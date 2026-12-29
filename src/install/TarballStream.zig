@@ -342,6 +342,7 @@ npm_mode: bool = true,
 bytes_received: usize = 0,
 entry_count: u32 = 0,
 fail: ?anyerror = null,
+fail_detail: []const u8 = "",
 allocator: std.mem.Allocator,
 drain_task: ThreadPool.Task = .{ .callback = (&drainCallback) },
 extract_task: *Task,
@@ -382,6 +383,12 @@ pub fn deinit(client: *TarballStream) void {
         }
         _ = client.pending.deinit();
         _ = client.reading.deinit();
+        if ((client.fail_detail.len > 0)) {
+            {
+                _ = client.allocator.free(client.fail_detail);
+            }
+            client.fail_detail = "";
+        }
         _ = bun.destroy(client);
 }
 
@@ -476,6 +483,7 @@ pub fn takePending(client: *TarballStream) bool {
             return client.closed;
         }
         _ = client.hasher.update(client.pending.items);
+        client.bytes_received = (client.bytes_received + client.pending.items.len);
         if ((client.reading.items.len == client.read_pos)) {
             _ = client.reading.clearRetainingCapacity();
             _ = std.mem.swap(std.array_list.Managed(u8), (&client.reading), (&client.pending));
@@ -493,6 +501,12 @@ pub fn takePending(client: *TarballStream) bool {
 
 pub fn step(client: *TarballStream) !void {
         if ((client.archive == null)) {
+            _ = (if (comptime @typeInfo(@TypeOf(client.mutex)) == .pointer) (client.mutex) else &(client.mutex)).lock();
+            const is_closed = client.closed;
+            _ = (if (comptime @typeInfo(@TypeOf(client.mutex)) == .pointer) (client.mutex) else &(client.mutex)).unlock();
+            if (((client.reading.items.len < 10) and (!is_closed))) {
+                return;
+            }
             _ = try client.openArchive();
         }
         if ((client.dest == null)) {
@@ -519,7 +533,14 @@ client.phase = .done;
 _ = try client.beginEntry(entry_arr[0]);
 },
 .failed, .fatal => {
-_ = log("readNextHeader: {s}", .{ archive.errorString() });
+const err_s: []const u8 = archive.errorString();
+            _ = log("readNextHeader: {s}", .{ err_s });
+            if (((client.fail_detail.len == 0) and (err_s.len > 0))) {
+                client.fail_detail = (blk_catch_1: { break :blk_catch_1 (((blk_u_0: {
+                break :blk_u_0 client.allocator.dupe(u8, err_s);
+
+})) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 ""; }); });
+            }
             return error.Fail;
 },
 }
@@ -543,6 +564,12 @@ else => {
 const db_err_msg: []const u8 = archive.errorString();
                 const db_err: struct { []const u8 } = .{ db_err_msg };
                 _ = log("read_data_block: {s}", db_err);
+                if (((client.fail_detail.len == 0) and (db_err_msg.len > 0))) {
+                    client.fail_detail = (blk_catch_2: { break :blk_catch_2 (((blk_u_1: {
+                    break :blk_u_1 client.allocator.dupe(u8, db_err_msg);
+
+})) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 ""; }); });
+                }
                 return error.Fail;
 },
 }
@@ -562,21 +589,21 @@ pub fn openArchive(client: *TarballStream) !void {
         _ = &guard_ar;
         var __guard_ar_moved = false; _ = &__guard_ar_moved;
         defer if (!__guard_ar_moved) { __guard_ar_moved = true; const __T = @TypeOf(guard_ar); if (@typeInfo(__T) == .optional) { if (guard_ar) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { guard_ar.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = guard_ar; _drop_val.__cp_deinit(); } };
-        if (((blk_u_0: {
-        break :blk_u_0 lib.archive_read_append_filter(@ptrCast(ar), 1);
+        if (((blk_u_2: {
+        break :blk_u_2 lib.archive_read_append_filter(@ptrCast(ar), 1);
 
 }) != 0)) {
             return error.Fail;
         }
-        if (((blk_u_1: {
-        break :blk_u_1 lib.archive_read_set_format(@ptrCast(ar), 196608);
+        if (((blk_u_3: {
+        break :blk_u_3 lib.archive_read_set_format(@ptrCast(ar), 196608);
 
 }) != 0)) {
             return error.Fail;
         }
         _ = ar.readSetOptions("read_concatenated_archives");
-        switch (@as(lib.Archive.Result, @enumFromInt((blk_u_2: {
-        break :blk_u_2 lib.archive_read_open(@ptrCast(ar), client, null, archiveReadCallback, null);
+        switch (@as(lib.Archive.Result, @enumFromInt((blk_u_4: {
+        break :blk_u_4 lib.archive_read_open(@ptrCast(ar), client, null, archiveReadCallback, null);
 
 })))) {
 .ok, .warn => {
@@ -605,8 +632,8 @@ pub fn openDestination(client: *TarballStream) !void {
         var buf: bun.PathBuffer = undefined;
         _ = &buf;
         const tmpname = try FileSystem.tmpname(basename[0..@min(basename.len, 32)], buf[0..], bun.fastRandom());
-        client.tmpname = try (blk_u_3: {
-        break :blk_u_3 client.allocator.dupeZ(u8, tmpname);
+        client.tmpname = try (blk_u_5: {
+        break :blk_u_5 client.allocator.dupeZ(u8, tmpname);
 
 });
         client.dest = .fromStdDir(try bun.MakePath.makeOpenPath(tarball.temp_dir, client.tmpname, .{}));
@@ -706,7 +733,7 @@ const mode = (if (comptime Environment.isWindows) (if (comptime @typeInfo(bun.Mo
         if (comptime Environment.isLinux) {
             const size: usize = @intCast(@max(entry.size(), 0));
             if ((size > 1000000)) {
-                if (bun.sys.preallocate_file(fd.cast(), 0, (if (comptime @typeInfo(@TypeOf(size)) == .@"enum") cp_cast_int(i32, @intFromEnum(size)) else if (comptime @typeInfo(@TypeOf(size)) == .pointer and @typeInfo(@TypeOf(size)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(size)) else cp_cast_int(i32, size)))) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                if (bun.sys.preallocate_file(fd.cast(), 0, (if (comptime @typeInfo(@TypeOf(size)) == .@"enum") cp_cast_int(i32, @intFromEnum(size)) else if (comptime @typeInfo(@TypeOf(size)) == .pointer and @typeInfo(@TypeOf(size)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(size)) else cp_cast_int(i32, size)))) |_| {} else |__ce_5| { _ = &__ce_5;  }
             }
         }
         client.out_fd = fd;
@@ -728,7 +755,7 @@ pub fn openOutputFile(dest_fd: bun.FD, path: [:0]bun.OSPathChar, path_slice: bun
 .result => |fd| fd,
 .err => |e| (switch (e.errno) {
 @intFromEnum(bun.sys.E.PERM), @intFromEnum(bun.sys.E.NOENT) => brk: {
-            if (dest_fd.makePath(u16, ((bun.Dirname.dirname(u16, path_slice)) orelse { return bun.errnoToZigErr(e.errno); }))) |_| {} else |__ce_4| { _ = &__ce_4;  }
+            if (dest_fd.makePath(u16, ((bun.Dirname.dirname(u16, path_slice)) orelse { return bun.errnoToZigErr(e.errno); }))) |_| {} else |__ce_6| { _ = &__ce_6;  }
             break :brk try bun.sys.openatWindows(dest_fd, path, flags, 0).unwrap();
 },
 else => {
@@ -741,7 +768,7 @@ return bun.errnoToZigErr(e.errno);
 .result => |fd| fd,
 .err => |e| (switch (e.getErrno()) {
 .ACCES, .NOENT => brk: {
-        if (dest_fd.makePath(u8, ((std.fs.path.dirname(path_slice)) orelse { return bun.errnoToZigErr(e.errno); }))) |_| {} else |__ce_5| { _ = &__ce_5;  }
+        if (dest_fd.makePath(u8, ((std.fs.path.dirname(path_slice)) orelse { return bun.errnoToZigErr(e.errno); }))) |_| {} else |__ce_7| { _ = &__ce_7;  }
         break :brk try bun.sys.openat(dest_fd, path, flags, mode).unwrap();
 },
 else => {
@@ -764,7 +791,7 @@ pub fn makeDirectory(entry: *lib.Archive.Entry, dest_fd: bun.FD, path: [:0]bun.O
             mode = (mode | 1);
         }
         if (comptime Environment.isWindows) {
-            if (dest_fd.makePath(u16, path)) |_| {} else |__ce_6| { _ = &__ce_6;  }
+            if (dest_fd.makePath(u16, path)) |_| {} else |__ce_8| { _ = &__ce_8;  }
         } else {
             switch (bun.sys.mkdiratZ(dest_fd, path, @intCast(mode))) {
 .result => {
@@ -776,7 +803,7 @@ switch (e.getErrno()) {
 
 },
 else => {
-if (dest_fd.makePath(u8, ((std.fs.path.dirname(path_slice)) orelse { return; }))) |_| {} else |__ce_7| { _ = &__ce_7;  }
+if (dest_fd.makePath(u8, ((std.fs.path.dirname(path_slice)) orelse { return; }))) |_| {} else |__ce_9| { _ = &__ce_9;  }
             _ = bun.sys.mkdiratZ(dest_fd, path, 511);
 },
 }
@@ -819,9 +846,9 @@ pub fn makeSymlink(entry: *lib.Archive.Entry, dest_fd: bun.FD, path: [:0]bun.OSP
             }
         }
         if (bun.sys.symlinkat(target, dest_fd, path).unwrap()) |_| {} else |e| { _ = &e; _ = (switch (e) {
-error.EPERM, error.ENOENT => blk_sw_arm_4: {
-if (dest_fd.makePath(u8, ((std.fs.path.dirname(path_slice)) orelse { return; }))) |_| {} else |__ce_9| { _ = &__ce_9;  }
-        break :blk_sw_arm_4 (blk_catch_10: { break :blk_catch_10 ((bun.sys.symlinkat(target, dest_fd, path).unwrap()) catch |__ce_10| { _ = &__ce_10;  }); });
+error.EPERM, error.ENOENT => blk_sw_arm_6: {
+if (dest_fd.makePath(u8, ((std.fs.path.dirname(path_slice)) orelse { return; }))) |_| {} else |__ce_11| { _ = &__ce_11;  }
+        break :blk_sw_arm_6 (blk_catch_12: { break :blk_catch_12 ((bun.sys.symlinkat(target, dest_fd, path).unwrap()) catch |__ce_12| { _ = &__ce_12;  }); });
 },
 else => {
 
@@ -922,7 +949,7 @@ pub fn finish(client: *TarballStream) void {
                         _ = d.close();
                         client.dest = null;
                     }
-                    if (task.request.extract.tarball.temp_dir.deleteTree(client.tmpname)) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                    if (task.request.extract.tarball.temp_dir.deleteTree(client.tmpname)) |_| {} else |__ce_13| { _ = &__ce_13;  }
                 }
                 network.response.fail = http_err;
                 network.streaming_committed = false;
@@ -939,7 +966,7 @@ pub fn finish(client: *TarballStream) void {
                 _ = d.close();
                 client.dest = null;
             }
-            if (task.request.extract.tarball.temp_dir.deleteTree(client.tmpname)) |_| {} else |__ce_12| { _ = &__ce_12;  }
+            if (task.request.extract.tarball.temp_dir.deleteTree(client.tmpname)) |_| {} else |__ce_14| { _ = &__ce_14;  }
         }
         _ = client.deinit();
         _ = manager.resolve_tasks.push(task);
@@ -951,13 +978,20 @@ pub fn populateResult(client: *TarballStream, task: *Task) void {
         task.data = .{ .extract = .{} };
         if (client.fail) |e| {
             _ = &e;
-            _ = (task.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "{s} extracting tarball for \"{s}\"", .{ @errorName(e), (if (@typeInfo(@TypeOf(tarball)) == .@"enum" or @typeInfo(@TypeOf(tarball)) == .@"union") @tagName(tarball) else if (@typeInfo(@TypeOf(tarball)) == .pointer and @typeInfo(@TypeOf(tarball)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"union")) @tagName(tarball.*) else tarball.name).slice() })) catch unreachable;
+            const sep: []const u8 = (if ((client.fail_detail.len > 0)) ": " else "");
+            _ = (task.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "{s} extracting tarball for \"{s}\"{s}{s} (at byte {d})", .{ @errorName(e), (if (@typeInfo(@TypeOf(tarball)) == .@"enum" or @typeInfo(@TypeOf(tarball)) == .@"union") @tagName(tarball) else if (@typeInfo(@TypeOf(tarball)) == .pointer and @typeInfo(@TypeOf(tarball)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"union")) @tagName(tarball.*) else tarball.name).slice(), sep, client.fail_detail, client.bytes_received })) catch unreachable;
             task.err = e;
             task.status = .fail;
             return;
         }
         if (((!tarball.skip_verify) and tarball.integrity.tag.isSupported())) {
             if ((!client.hasher.verify())) {
+                if (client.http_err) |http_err| {
+                    _ = &http_err;
+                    task.err = http_err;
+                    task.status = .fail;
+                    return;
+                }
                 _ = (task.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "Integrity check failed<r> for tarball: {s}", .{ (if (@typeInfo(@TypeOf(tarball)) == .@"enum" or @typeInfo(@TypeOf(tarball)) == .@"union") @tagName(tarball) else if (@typeInfo(@TypeOf(tarball)) == .pointer and @typeInfo(@TypeOf(tarball)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(tarball)).pointer.child) == .@"union")) @tagName(tarball.*) else tarball.name).slice() })) catch unreachable;
                 task.err = error.IntegrityCheckFailed;
                 task.status = .fail;
@@ -968,13 +1002,13 @@ pub fn populateResult(client: *TarballStream, task: *Task) void {
             if ((client.resolved_github_dirname.len > 0)) {
                 _ = insert_tag: {
                 const tag_flags = (((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC) | (if (comptime Environment.isWindows) 0 else bun.O.NOFOLLOW));
-                const gh_tag = (blk_catch_15: { break :blk_catch_15 ((bun.sys.openat(client.dest.?, ".bun-tag", tag_flags, 420).unwrap()) catch |__ce_15| { _ = &__ce_15; break :insert_tag; }); });
+                const gh_tag = (blk_catch_17: { break :blk_catch_17 ((bun.sys.openat(client.dest.?, ".bun-tag", tag_flags, 420).unwrap()) catch |__ce_17| { _ = &__ce_17; break :insert_tag; }); });
                 var _guard_gh_tag = CloseValGuard(@TypeOf(gh_tag)){ .val = gh_tag };
                 _ = &_guard_gh_tag;
                 var ___guard_gh_tag_moved = false; _ = &___guard_gh_tag_moved;
                 defer if (!___guard_gh_tag_moved) { ___guard_gh_tag_moved = true; const __T = @TypeOf(_guard_gh_tag); if (@typeInfo(__T) == .optional) { if (_guard_gh_tag) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_gh_tag.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_gh_tag; _drop_val.__cp_deinit(); } };
                 const gh_file = bun.sys.File{ .handle = gh_tag };
-                break :insert_tag (blk_catch_16: { break :blk_catch_16 ((gh_file.writeAll(client.resolved_github_dirname).unwrap()) catch |__ce_16| { _ = &__ce_16; _ = bun.sys.unlinkat(client.dest.?, ".bun-tag"); }); });
+                break :insert_tag (blk_catch_18: { break :blk_catch_18 ((gh_file.writeAll(client.resolved_github_dirname).unwrap()) catch |__ce_18| { _ = &__ce_18; _ = bun.sys.unlinkat(client.dest.?, ".bun-tag"); }); });
 
 };
             }
@@ -987,7 +1021,7 @@ pub fn populateResult(client: *TarballStream, task: *Task) void {
         const nb_pair = tarball.nameAndBasename();
         const name = nb_pair[0];
         const basename = nb_pair[1];
-        var result = (blk_catch_17: { break :blk_catch_17 ((tarball.moveToCacheDirectory((&task.log), client.tmpname, name, basename, client.resolved_github_dirname)) catch |e| { _ = &e; task.err = e;
+        var result = (blk_catch_19: { break :blk_catch_19 ((tarball.moveToCacheDirectory((&task.log), client.tmpname, name, basename, client.resolved_github_dirname)) catch |e| { _ = &e; task.err = e;
         task.status = .fail;
         return; }); });
         _ = &result;
@@ -1038,8 +1072,8 @@ const lib = bun.libarchive.lib;
 const string = []const u8;
 
 pub fn archiveReadCallback(_: *lib.struct_archive, ctx: *anyopaque, out_buffer: [*c]*const anyopaque) callconv(.c) lib.la_ssize_t {
-        const stream: *TarballStream = (blk_u_6: {
-        break :blk_u_6 @ptrCast(@alignCast(ctx));
+        const stream: *TarballStream = (blk_u_8: {
+        break :blk_u_8 @ptrCast(@alignCast(ctx));
 
 });
         const remaining = stream.reading.items[stream.read_pos..];

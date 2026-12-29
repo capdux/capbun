@@ -103,6 +103,7 @@ export class All {
     wtf_timers: TimerHeap = .{ .context = std.mem.zeroes(void) };
     wtf_lock: bun.Mutex = .{};
     active_timer_count: i32 = 0;
+    program_timer_count: u32 = 0;
     uv_timer: @if (Environment.isWindows) uv.Timer else void = if (Environment.isWindows) std.mem.zeroes(uv.Timer) else {};
     warned_negative_number: bool = false;
     warned_not_number: bool = false;
@@ -130,6 +131,14 @@ export class All {
         }
     }
 
+    static fn isProgramTimerTag(tag: EventLoopTimer.Tag): bool {
+        return tag == .TimeoutObject || tag == .ImmediateObject || tag == .AbortSignalTimeout;
+    }
+
+    pub fn hasProgramTimer(_: *const All): bool {
+        return _.program_timer_count > 0;
+    }
+
     pub fn insert(_: *All, timer: *EventLoopTimer) {
         _.assertJSThread();
         if (comptime Environment.ci_assert) bun.assert(timer.tag != .WTFTimer);
@@ -143,6 +152,9 @@ export class All {
             timer.in_heap = .fake;
         } else {
             _.timers.insert(timer);
+            if (All.isProgramTimerTag(timer.tag)) {
+                _.program_timer_count += 1;
+            }
             timer.state = .ACTIVE;
             timer.in_heap = .regular;
 
@@ -156,7 +168,12 @@ export class All {
         _.assertJSThread();
         switch (timer.in_heap) {
             .none => if (Environment.ci_assert) bun.assert(false) else @as(void, undefined),
-            .regular => _.timers.remove(timer),
+            .regular => {
+                _.timers.remove(timer);
+                if (All.isProgramTimerTag(timer.tag)) {
+                    _.program_timer_count -|= 1;
+                }
+            },
             .fake => _.fake_timers.timers.remove(timer),
         }
         timer.in_heap = .none;
@@ -464,6 +481,9 @@ export class All {
             }
 
             assert(_.timers.deleteMin().? == timer);
+            if (All.isProgramTimerTag(timer.tag)) {
+                _.program_timer_count -|= 1;
+            }
             return timer;
         }
         return null;
@@ -801,9 +821,17 @@ export class All {
         let to_keep = std.array_list.Managed(@TypeOf(@as(EventLoopTimerPtrHolder, undefined).p)).init(bun.default_allocator);
         defer to_keep.deinit();
         while (timer := _.timers.deleteMin()) {
+            if (All.isProgramTimerTag(timer.tag)) {
+                _.program_timer_count -|= 1;
+            }
             if (!All.cancelTimerForTestIsolation(vm, timer)) bun.handleOom(to_keep.append(timer));
         }
-        for (kept of to_keep.items) _.timers.insert(kept);
+        for (kept of to_keep.items) {
+            _.timers.insert(kept);
+            if (All.isProgramTimerTag(kept.tag)) {
+                _.program_timer_count += 1;
+            }
+        }
         for (task of vm.event_loop.immediate_tasks.items) { task.internals.cancel(vm); task.deref(); }
         vm.event_loop.immediate_tasks.clearRetainingCapacity();
         for (task of vm.event_loop.next_immediate_tasks.items) { task.internals.cancel(vm); task.deref(); }

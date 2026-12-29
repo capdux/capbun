@@ -211,6 +211,9 @@ fn parseJS(
     opts.features.no_macros = true;
     opts.features.trim_unused_imports = false;
     opts.features.minify_syntax = opts_in.minify_syntax;
+    opts.ignore_dce_annotations = true;
+    opts.features.top_level_await = true;
+    opts.features.standard_decorators = !loader.isTypeScript();
     opts.transform_only = true;
     opts.suppress_warnings_about_weird_code = true;
     const define = bun.options.Define.init(arena, null, null, false, false) catch return null;

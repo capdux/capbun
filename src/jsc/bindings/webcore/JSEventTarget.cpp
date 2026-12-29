@@ -352,8 +352,11 @@ bool JSEventTargetOwner::isReachableFromOpaqueRoots(JSC::Handle<JSC::Unknown> ha
             *reason = "EventTarget firing event listeners"_s;
         return true;
     }
-    UNUSED_PARAM(visitor);
-    UNUSED_PARAM(reason);
+    if (visitor.containsOpaqueRoot(&jsEventTarget->wrapped())) {
+        if (reason) [[unlikely]]
+            *reason = "EventTarget reachable from opaque root"_s;
+        return true;
+    }
     return false;
 }
 

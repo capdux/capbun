@@ -148,7 +148,7 @@ void JSEventListener::handleEvent(ScriptExecutionContext& scriptExecutionContext
 
     VM& vm = scriptExecutionContext.vm();
     JSLockHolder lock(vm);
-    auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+    auto scope = DECLARE_THROW_SCOPE(vm);
 
     // See https://dom.spec.whatwg.org/#dispatching-events spec on calling handleEvent.
     // "If this throws an exception, report the exception." It should not propagate the
@@ -208,9 +208,13 @@ void JSEventListener::handleEvent(ScriptExecutionContext& scriptExecutionContext
         handleEventFunction = jsFunction->get(lexicalGlobalObject, WebCore::builtinNames(vm).handleEventPublicName());
         if (scope.exception()) [[unlikely]] {
             auto* exception = scope.exception();
+            if (vm.isTerminationException(exception))
+                return;
             (void)scope.tryClearException();
             event.target()->uncaughtExceptionInEventHandler();
             reportException(lexicalGlobalObject, exception);
+            if (!scope.exception() && vm.hasTerminationRequest() && !vm.traps().isDeferringTermination())
+                vm.throwTerminationException();
             return;
         }
         callData = getCallData(handleEventFunction);
@@ -252,10 +256,13 @@ void JSEventListener::handleEvent(ScriptExecutionContext& scriptExecutionContext
 
         if (exception) {
             if (vm.isTerminationException(exception)) {
+                vm.throwTerminationException();
                 return true;
             }
             event.target()->uncaughtExceptionInEventHandler();
             reportException(lexicalGlobalObject, exception);
+            if (!scope.exception() && vm.hasTerminationRequest() && !vm.traps().isDeferringTermination())
+                vm.throwTerminationException();
             return true;
         }
         return false;
@@ -270,9 +277,13 @@ void JSEventListener::handleEvent(ScriptExecutionContext& scriptExecutionContext
         auto then = retval.get(lexicalGlobalObject, vm.propertyNames->then);
         if (scope.exception()) [[unlikely]] {
             auto* exception = scope.exception();
+            if (vm.isTerminationException(exception))
+                return;
             (void)scope.tryClearException();
             event.target()->uncaughtExceptionInEventHandler();
             reportException(lexicalGlobalObject, exception);
+            if (!scope.exception() && vm.hasTerminationRequest() && !vm.traps().isDeferringTermination())
+                vm.throwTerminationException();
             return;
         }
         if (then.isCallable()) {

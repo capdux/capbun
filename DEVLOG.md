@@ -3817,3 +3817,5 @@
 - **W697**: 导出 `bun.unfinished_file` 并在输出目录创建临时编译文件及注册信号/退出清理（`compile-interrupted` 5/2）；修复 `fs.cp` `.loose`→`.auto` 使 Linux 下含 `\` 的 `HOME` 自动安装通过（`run-autoinstall` 297/1）；`ncrypto.cpp` 补全 `sha3-224/384/512` 与 `sha512-224` 别名。
 
 - **W698**: `moduleLoaderResolve` 与 `moduleLoaderImportModule` 在回退磁盘解析前先检查 `Bun::isCompiledModule`，配合 `emitProgramVia4Stage` 绝对路径规范化，彻底修复独立 AOT 二进制 `Cannot find module`；`ast_lower.cp` 新增 `emitImportDynamic` 且在 `runs_tests && loads_code_from_disk` 时跳过相对依赖内联，使 `vi.doMock`/`mock.module` 可在 `bun test --aot` 下正常拦截。
+
+- **W699**: `FetchTasklet` 在开始流式/缓冲响应体时重新 `poll_ref.ref` 解决 6 个 `rc=13` 未结算 TLA 失败（`fetch-leak` 33/1）；`JSEventTargetOwner::isReachableFromOpaqueRoots` 补齐 `containsOpaqueRoot` 检查（`web-globals` 71/3）；`P.cp` 在 `no_macros` 模式下跳过未初始化 `macro_context.getRemap` 根除 `bun-pm-diff` 空指针段错误。

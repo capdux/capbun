@@ -2527,7 +2527,7 @@ pub fn processImportStatement(p: *P, stmt_: S.Import, path: ParsedPath, loc: log
                 }
                 return p.s(S.Empty, loc);
             }
-            const macro_remap = (if (comptime allow_macros) p.options.macro_context.getRemap(path.text) else null);
+            const macro_remap = (if (comptime allow_macros) (if ((!p.options.features.no_macros)) p.options.macro_context.getRemap(path.text) else null) else null);
             stmt.import_record_index = p.addImportRecord(.stmt, path.loc, path.text);
             p.import_records.items[@as(usize, @intCast(stmt.import_record_index))].flags.was_originally_bare_import = was_originally_bare_import;
             if (stmt.star_name_loc) |star| {

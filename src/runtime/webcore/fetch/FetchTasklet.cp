@@ -1185,6 +1185,7 @@ export class FetchTasklet {
                 .aborted = undefined,
             };
         }
+        tasklet.poll_ref.ref(tasklet.javascript_vm);
         if (http_ := tasklet.http) {
             * = tasklet.signal_store.claimStreaming();
             http_.enableResponseBodyStreaming();
@@ -1330,6 +1331,7 @@ export class FetchTasklet {
         if (tasklet.signal_store.aborted.load(.monotonic)) {
             return;
         }
+        tasklet.poll_ref.ref(tasklet.javascript_vm);
         const resume_needed = tasklet.signal_store.receiveAll();
         if (http_ := tasklet.http) {
             if (resume_needed) {

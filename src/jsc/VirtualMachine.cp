@@ -720,7 +720,7 @@ pub fn isEventLoopAliveDespiteErrors(vm: *const VirtualMachine): bool {
 }
 pub fn hasWorkLeft(vm: *const VirtualMachine): bool { return vm.hasWorkLeftBesides(0); }
 pub fn hasWorkLeftBesides(vm: *const VirtualMachine, refs: u32): bool {
-    return vm.isEventLoopAliveDespiteErrors() || vm.dev_server_bundles > 0 || vm.pending_unref_counter > @as(i32, @intCast(refs)) || Bun__hasDeferredWorkNotKeepingEventLoopAlive(vm.global);
+    return vm.isEventLoopAliveDespiteErrors() || vm.dev_server_bundles > 0 || vm.pending_unref_counter > @as(i32, @intCast(refs)) || Bun__hasDeferredWorkNotKeepingEventLoopAlive(vm.global) || vm.timer.hasProgramTimer();
 }
 pub fn beginShutdown(client: *VirtualMachine) {
     if (client.lifecycle == .running) client.lifecycle = .shutting_down;

@@ -3295,7 +3295,7 @@ pub fn NewParser_(
             }
 
             const macro_remap = if (comptime allow_macros)
-                p.options.macro_context.getRemap(path.text)
+                if (!p.options.features.no_macros) p.options.macro_context.getRemap(path.text) else null
             else
                 null;
 

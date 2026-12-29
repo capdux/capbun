@@ -247,6 +247,7 @@ pub const All = struct {
     wtf_timers: TimerHeap = .{ .context = std.mem.zeroes(void) },
     wtf_lock: bun.Mutex = .{},
     active_timer_count: i32 = 0,
+    program_timer_count: u32 = 0,
     uv_timer: if (Environment.isWindows) uv.Timer else void = (if (Environment.isWindows) std.mem.zeroes(uv.Timer) else ({
 })),
     warned_negative_number: bool = false,
@@ -261,7 +262,7 @@ pub const All = struct {
     maps: Maps = .{},
     date_header_timer: DateHeaderTimer = .{},
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.last_id = 1; self_ptr.thread_id = undefined; self_ptr.timers = .{ .context = std.mem.zeroes(void) }; self_ptr.wtf_timers = .{ .context = std.mem.zeroes(void) }; self_ptr.wtf_lock = .{}; self_ptr.active_timer_count = 0; self_ptr.uv_timer = (if (Environment.isWindows) std.mem.zeroes(uv.Timer) else ({
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.last_id = 1; self_ptr.thread_id = undefined; self_ptr.timers = .{ .context = std.mem.zeroes(void) }; self_ptr.wtf_timers = .{ .context = std.mem.zeroes(void) }; self_ptr.wtf_lock = .{}; self_ptr.active_timer_count = 0; self_ptr.program_timer_count = 0; self_ptr.uv_timer = (if (Environment.isWindows) std.mem.zeroes(uv.Timer) else ({
 })); self_ptr.warned_negative_number = false; self_ptr.warned_not_number = false; self_ptr.zero_delay_is_due_when_idle = false; self_ptr.epoch = 0; self_ptr.immediate_ref_count = 0; self_ptr.uv_idle = (if (Environment.isWindows) std.mem.zeroes(uv.uv_idle_t) else ({
 })); self_ptr.event_loop_delay = .{}; self_ptr.fake_timers = .{}; self_ptr.maps = .{}; self_ptr.date_header_timer = .{}; return self_ptr; }
 
@@ -273,6 +274,14 @@ pub inline fn assertJSThread(self: *const All) void {
             if (comptime Environment.ci_assert) {
                 _ = bun.assert((self.thread_id == std.Thread.getCurrentId()));
             }
+    }
+
+pub fn isProgramTimerTag(tag: EventLoopTimer.Tag) bool {
+            return (((tag == .TimeoutObject) or (tag == .ImmediateObject)) or (tag == .AbortSignalTimeout));
+    }
+
+pub fn hasProgramTimer(self: *const All) bool {
+            return (self.program_timer_count > 0);
     }
 
 pub fn insert(self: *All, timer: *EventLoopTimer) void {
@@ -291,6 +300,9 @@ pub fn insert(self: *All, timer: *EventLoopTimer) void {
                 timer.in_heap = .fake;
             } else {
                 _ = self.timers.insert(timer);
+                if (All.isProgramTimerTag(timer.tag)) {
+                    self.program_timer_count = (self.program_timer_count + 1);
+                }
                 timer.state = .ACTIVE;
                 timer.in_heap = .regular;
                 if (Environment.isWindows) {
@@ -310,6 +322,9 @@ _ = (if (Environment.ci_assert) bun.assert(false) else @as(void, undefined));
 },
 .regular => {
 _ = self.timers.remove(timer);
+            if (All.isProgramTimerTag(timer.tag)) {
+                self.program_timer_count = (self.program_timer_count -| 1);
+            }
 },
 .fake => {
 _ = self.fake_timers.timers.remove(timer);
@@ -654,6 +669,9 @@ pub fn next(self: *All, has_set_now: *bool, out_now: *timespec, started: *const 
                     }
                 }
                 _ = assert(((self.timers.deleteMin()).? == timer));
+                if (All.isProgramTimerTag(timer.tag)) {
+                    self.program_timer_count = (self.program_timer_count -| 1);
+                }
                 return timer;
             }
             return null;
@@ -1010,6 +1028,9 @@ pub fn cancelAllForTestIsolation(self: *All, vm: *VirtualMachine) void {
             _ = to_keep.deinit();
             }
             while (self.timers.deleteMin()) |timer| {
+                if (All.isProgramTimerTag(timer.tag)) {
+                    self.program_timer_count = (self.program_timer_count -| 1);
+                }
                 if ((!All.cancelTimerForTestIsolation(vm, timer))) {
                     _ = bun.handleOom(to_keep.append(timer));
                 }
@@ -1017,6 +1038,9 @@ pub fn cancelAllForTestIsolation(self: *All, vm: *VirtualMachine) void {
             for (to_keep.items) |kept| {
                 _ = &kept;
                 _ = self.timers.insert(kept);
+                if (All.isProgramTimerTag(kept.tag)) {
+                    self.program_timer_count = (self.program_timer_count + 1);
+                }
             }
             for (vm.event_loop.immediate_tasks.items) |task| {
                 _ = &task;

@@ -1518,6 +1518,7 @@ pub fn onStartStreamingHTTPResponseBodyCallback(ctx: *anyopaque) jsc.WebCore.Dra
                 }
                 return jsc.WebCore.DrainResult{ .aborted = undefined };
             }
+            _ = tasklet.poll_ref.ref(tasklet.javascript_vm);
             if (tasklet.http) |http_| {
                 _ = &http_;
                 _ = tasklet.signal_store.claimStreaming();
@@ -1635,6 +1636,7 @@ pub fn onStartBufferingCallback(ctx: *anyopaque) void {
             if (tasklet.signal_store.aborted.load(.monotonic)) {
                 return;
             }
+            _ = tasklet.poll_ref.ref(tasklet.javascript_vm);
             const resume_needed = tasklet.signal_store.receiveAll();
             if (tasklet.http) |http_| {
                 _ = &http_;

@@ -141,6 +141,7 @@ npm_mode: bool = true,
 bytes_received: usize = 0,
 entry_count: u32 = 0,
 fail: anyerror? = null,
+fail_detail: []const u8 = "",
 
 allocator: std.mem.Allocator,
 
@@ -208,6 +209,10 @@ pub static fn deinit(client: *TarballStream) {
     if (client.tmpname.len > 0) unsafe { client.allocator.free(client.tmpname); }
     client.pending.deinit();
     client.reading.deinit();
+    if (client.fail_detail.len > 0) {
+        unsafe { client.allocator.free(client.fail_detail); }
+        client.fail_detail = "";
+    }
     bun.destroy(client);
 }
 
@@ -339,6 +344,7 @@ static fn takePending(client: *TarballStream): bool {
     // Hash before libarchive sees the bytes so integrity covers exactly
     // what came off the socket.
     client.hasher.update(client.pending.items);
+    client.bytes_received += client.pending.items.len;
 
     if (client.reading.items.len == client.read_pos) {
         // Previous buffer fully consumed — swap so the HTTP thread can
@@ -368,7 +374,13 @@ static fn takePending(client: *TarballStream): bool {
 /// terminal state. All libarchive state persists on the heap, so
 /// returning from here and re-entering later is safe.
 static fn step(client: *TarballStream)! {
-    if (client.archive == null) client.openArchive()?;
+    if (client.archive == null) {
+        client.mutex.lock();
+        const is_closed = client.closed;
+        client.mutex.unlock();
+        if (client.reading.items.len < 10 && !is_closed) return;
+        client.openArchive()?;
+    }
     if (client.dest == null) client.openDestination()?;
 
     const archive = client.archive.?;
@@ -386,7 +398,11 @@ static fn step(client: *TarballStream)! {
                     },
                     .ok, .warn => client.beginEntry(entry_arr[0])?,
                     .failed, .fatal => {
-                        log("readNextHeader: {s}", .{ archive.errorString() });
+                        const err_s: []const u8 = archive.errorString();
+                        log("readNextHeader: {s}", .{ err_s });
+                        if (client.fail_detail.len == 0 && err_s.len > 0) {
+                            client.fail_detail = unsafe { client.allocator.dupe(u8, err_s) } catch "";
+                        }
                         return error.Fail;
                     },
                 }
@@ -405,6 +421,9 @@ static fn step(client: *TarballStream)! {
                             const db_err_msg: []const u8 = archive.errorString();
                             const db_err = .{ db_err_msg };
                             log("read_data_block: {s}", db_err);
+                            if (client.fail_detail.len == 0 && db_err_msg.len > 0) {
+                                client.fail_detail = unsafe { client.allocator.dupe(u8, db_err_msg) } catch "";
+                            }
                             return error.Fail;
                         },
                     }
@@ -869,12 +888,13 @@ static fn populateResult(client: *TarballStream, task: *Task) {
     task.data = { extract: {} };
 
     if (e := client.fail) {
+        const sep: []const u8 = if (client.fail_detail.len > 0) ": " else "";
         task.log.addErrorFmt(
             null,
             logger.Loc.Empty,
             client.allocator,
-            "{s} extracting tarball for \"{s}\"",
-            .{ @errorName(e), tarball.name.slice() },
+            "{s} extracting tarball for \"{s}\"{s}{s} (at byte {d})",
+            .{ @errorName(e), tarball.name.slice(), sep, client.fail_detail, client.bytes_received },
         ) catch unreachable;
         task.err = e;
         task.status = .fail;
@@ -883,6 +903,11 @@ static fn populateResult(client: *TarballStream, task: *Task) {
 
     if (!tarball.skip_verify && tarball.integrity.tag.isSupported()) {
         if (!client.hasher.verify()) {
+            if (http_err := client.http_err) {
+                task.err = http_err;
+                task.status = .fail;
+                return;
+            }
             task.log.addErrorFmt(
                 null,
                 logger.Loc.Empty,

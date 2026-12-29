@@ -1193,7 +1193,7 @@ pub fn hasWorkLeft(vm: *const VirtualMachine) bool {
 }
 
 pub fn hasWorkLeftBesides(vm: *const VirtualMachine, refs: u32) bool {
-        return (((vm.isEventLoopAliveDespiteErrors() or (vm.dev_server_bundles > 0)) or (vm.pending_unref_counter > @as(i32, @intCast(refs)))) or Bun__hasDeferredWorkNotKeepingEventLoopAlive(vm.global));
+        return ((((vm.isEventLoopAliveDespiteErrors() or (vm.dev_server_bundles > 0)) or (vm.pending_unref_counter > @as(i32, @intCast(refs)))) or Bun__hasDeferredWorkNotKeepingEventLoopAlive(vm.global)) or vm.timer.hasProgramTimer());
 }
 
 pub fn beginShutdown(client: *VirtualMachine) void {

@@ -5085,3 +5085,5 @@
 - **W697**: `src/bun.cp`、`src/bun_core/Global.cp`、`src/bun_core/unfinished_file.cp`、`src/standalone_graph/StandaloneModuleGraph.cp`、`src/aot/embed.cp`（`compile-interrupted` 5/2）；`src/resolver/fs.cp`、`src/jsc/VirtualMachine.cp`（`run-autoinstall` 297/1）；`src/jsc/bindings/ncrypto.cpp`（`sha3-224/384/512` 别名）；`src/http/h2_client/dispatch.cp`。
 
 - **W698**: `src/jsc/bindings/ZigGlobalObject.cpp`、`src/cli/build_command.cp`、`src/aot/emit/ast_lower.cp`、`src/aot/compile.cp`（独立 AOT 可执行文件 `isCompiledModule` 优先解析 + 相对入口规范化 + `bun test --aot` `OPCODE_IMPORT_DYNAMIC` mock 拦截）。
+
+- **W699**: `src/runtime/webcore/fetch/FetchTasklet.cp`（`fetch-leak` 33/1）；`src/jsc/bindings/webcore/JSEventTarget.cpp`、`src/jsc/bindings/webcore/JSEventListener.cpp`（`web-globals` 71/3）；`src/runtime/timer/Timer.cp`、`src/jsc/VirtualMachine.cp`；`src/js_parser/ast/P.cp`、`src/cli/pm_diff_normalize.cp`（消除 `bun-pm-diff` 段错误）；`src/install/TarballStream.cp`。
