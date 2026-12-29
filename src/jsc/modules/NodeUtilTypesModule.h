@@ -9,6 +9,10 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionIsError,
     (JSC::JSGlobalObject * globalObject,
         JSC::CallFrame* callframe));
 
+JSC_DEFINE_HOST_FUNCTION(jsFunctionIsDeepStrictEqual,
+    (JSC::JSGlobalObject * globalObject,
+        JSC::CallFrame* callframe));
+
 JSC_DEFINE_HOST_FUNCTION(jsFunctionIsMapIterator,
     (JSC::JSGlobalObject * globalObject,
         JSC::CallFrame* callframe));

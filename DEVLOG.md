@@ -3848,3 +3848,4 @@
 - **W723**: `bun.js.cp` 将 `aot_embed.activateFromFd` 移至 `bun.jsc.initializeWithOptions(..., false, is_aot_second_process)` 之后，打通 `bun run --debug-aot` 完整编译激活执行链路；扫盘收割 +13 `test/aot/` PASS 至 **2,589**。
 - **W724**: `bun-uws` 5 头文件实现异步 `server.upgrade()` 早到帧 `parkedRequestBytes` → `earlyFrames` 暂存与下轮 `consumeEarlyFrames` 回放（`websocket-server-upgrade-early-frames` 12/12→24/0）；扫盘收割 +7 `test/aot/` PASS 至 **2,597**。
 - **W725**: `bun-usockets` 补齐 Linux `EMFILE` `accept()` 退避重入与 TLS low-prio 队列超时延迟，并在 `src/uws_sys/InternalLoopData.cp` 精确镜像 `accept_retry_ns: i64` 对齐 C/Zig 布局（`socket-syscall-fault` 4/10→9/5）；40s 超时窗口扫盘收割 +17 `test/aot/` PASS 至 **2,618**。
+- **W726**: 全量同步上游 1.5.0 `Bun__deepEquals`（4 模板参数 + `JSC::AOT::PropertyWalk` + Error/Symbol/Proxy/DOM 节点比较）、补齐 `KeyObject::cryptoKeysEqual` 与 `NodeUtilTypesModule` `jsFunctionIsDeepStrictEqual`（`deep-equals` 254/24→275/3）；扫盘收割 +6 `test/aot/` PASS 至 **2,624**。

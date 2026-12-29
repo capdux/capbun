@@ -46,6 +46,7 @@ using namespace JSC;
     macro(addAbortAlgorithmToSignal) \
     macro(assignToStream) \
     macro(associatedReadableByteStreamController) \
+    macro(asymmetricMatch) \
     macro(atimeMs) \
     macro(attributes) \
     macro(autoAllocateChunkSize) \

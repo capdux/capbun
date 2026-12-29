@@ -823,6 +823,29 @@ std::optional<bool> KeyObject::equals(const KeyObject& other) const
     }
 }
 
+bool KeyObject::cryptoKeysEqual(WebCore::CryptoKey& a, WebCore::CryptoKey& b)
+{
+    if (a.type() != b.type() || a.extractable() != b.extractable() || a.usagesBitmap() != b.usagesBitmap() || a.algorithmIdentifier() != b.algorithmIdentifier()) {
+        return false;
+    }
+
+    static constexpr auto hash = [](WebCore::CryptoKey& key) {
+        if (auto* hmac = dynamicDowncast<WebCore::CryptoKeyHMAC>(key)) return hmac->hashAlgorithmIdentifier();
+        if (auto* rsa = dynamicDowncast<WebCore::CryptoKeyRSA>(key)) return rsa->hashAlgorithmIdentifier();
+        return key.algorithmIdentifier();
+    };
+    if (hash(a) != hash(b)) {
+        return false;
+    }
+
+    auto keyA = create(a);
+    auto keyB = create(b);
+    if (keyA.hasException() || keyB.hasException()) {
+        return false;
+    }
+    return keyA.returnValue().equals(keyB.returnValue()).value_or(false);
+}
+
 static std::optional<Vector<uint8_t>> marshalAsymmetricKey(const ncrypto::EVPKeyPointer& pkey, bool isPublic)
 {
     return WebCore::marshalEVPKey(pkey.get(), isPublic);
