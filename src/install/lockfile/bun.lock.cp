@@ -2498,6 +2498,8 @@ fn mapDepToPkg(dep: *Dependency, dep_id: DependencyID, pkg_id: PackageID, lockfi
                     }
                 }
             }
+        } else if (res.tag == .root && dep.version.tag == .workspace) {
+            dep.version.value = { workspace: String.init(".", ".") };
         }
     }
 }

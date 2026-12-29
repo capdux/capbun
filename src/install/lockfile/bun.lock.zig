@@ -2099,6 +2099,10 @@ pub fn mapDepToPkg(dep: *Dependency, dep_id: DependencyID, pkg_id: PackageID, lo
                         }
                     }
                 }
+            } else {
+                if (((res.tag == .root) and (dep.version.tag == .workspace))) {
+                    dep.version.value = .{ .workspace = String.init(".", ".") };
+                }
             }
         }
 }

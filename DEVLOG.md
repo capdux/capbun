@@ -3733,3 +3733,4 @@
 - [W624] `updatePackageJSONAndInstall.cp` 移除 `updates.len > 0 && ` 使无参数 `bun update -r`/`--filter` 进入 `updateFilteredWorkspacesAndInstall`；`bun.lock.cp` 提前设置 `root_pkg.resolution = .root` 消除重复 `packages[2]`。
 - [W625] `bin.cp` 移除 `createSymlink` 内 W450 `realpath`（`reg` +8 PASS）；`Package.cp`/`OverrideMap.cp` 先解析 `catalogs` 再校验 `catalog:` 规则；`install_with_manager.cp` `catalogs_changed` 重排 `catalog:` override 依赖；`bun.lock.cp` 对 walk-fallback 行输出 `lockfileVersion: 1`。
 - [W626] `bun.lock.cp` 将 `"."` 插入分组首位；`OverrideMap.cp` `getScoped` 改为特异性评分并修复 `"banana"` 父范围校验；`install_with_manager.cp` 补齐 `--silent` 抑制警告与 `--frozen-lockfile` 禁止重存；`migration.cp` 静默抑制迁移日志；`pnpm.cp` 跳过空 overrides 并输出 `copied pnpm.overrides...` 日志。
+- [W627] `bun.lock.cp:2501` 补齐 `res.tag == .root && dep.version.tag == .workspace` 归一化为 `"."`，消除 `Package.Diff.generate` 误报 `had_any_diffs = true` 与 `"Saved lockfile\n"`（12/12 命中）。
