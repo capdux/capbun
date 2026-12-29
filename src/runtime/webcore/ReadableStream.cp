@@ -394,7 +394,7 @@ static fn fromBlobCopyRef(globalThis: *JSGlobalObject, blob: *const Blob, recomm
                 globalThis: globalThis,
                 context: {
                     event_loop: jsc.EventLoopHandle.init(globalThis.bunVM().eventLoop()),
-                    start_offset: blob.offset,
+                    start_offset: if (blob.offset > 0) blob.offset else null,
                     max_size: if (blob.size != Blob.max_size) blob.size else null,
 
                     lazy: {

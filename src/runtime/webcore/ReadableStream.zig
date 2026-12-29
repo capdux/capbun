@@ -404,7 +404,7 @@ var reader = webcore.ByteBlobLoader.Source.new(.{ .globalThis = globalThis, .con
         return reader.toReadableStream(globalThis);
 },
 .file => {
-var reader = webcore.FileReader.Source.new(.{ .globalThis = globalThis, .context = .{ .event_loop = jsc.EventLoopHandle.init(globalThis.bunVM().eventLoop()), .start_offset = blob.offset, .max_size = (if ((blob.size != Blob.max_size)) blob.size else null), .lazy = .{ .blob = store } } });
+var reader = webcore.FileReader.Source.new(.{ .globalThis = globalThis, .context = .{ .event_loop = jsc.EventLoopHandle.init(globalThis.bunVM().eventLoop()), .start_offset = (if ((blob.offset > 0)) blob.offset else null), .max_size = (if ((blob.size != Blob.max_size)) blob.size else null), .lazy = .{ .blob = store } } });
         _ = &reader;
         _ = store.ref();
         return reader.toReadableStream(globalThis);

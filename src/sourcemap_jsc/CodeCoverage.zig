@@ -231,14 +231,10 @@ pub fn do(self: *Generator, blocks_ptr: [*]const BasicBlockRange, blocks_len: us
             break :blk_u_0 blocks_ptr[0..function_start_offset];
 
 });
-            var function_blocks = (blk_u_1: {
+            const function_blocks = (blk_u_1: {
             break :blk_u_1 blocks_ptr[function_start_offset..end];
 
 });
-            _ = &function_blocks;
-            if ((function_blocks.len > 1)) {
-                function_blocks = function_blocks[1..];
-            }
             if ((blocks.len == 0)) {
                 return;
             }
@@ -1428,14 +1424,10 @@ pub fn findExecutedLines(globalThis: *bun.jsc.JSGlobalObject, source_url: bun.St
             break :blk_u_21 blocks_ptr[0..function_start_offset];
 
 });
-            var function_blocks = (blk_u_22: {
+            const function_blocks = (blk_u_22: {
             break :blk_u_22 blocks_ptr[function_start_offset..end];
 
 });
-            _ = &function_blocks;
-            if ((function_blocks.len > 1)) {
-                function_blocks = function_blocks[1..];
-            }
             var url_slice = source_url.toUTF8(bun.default_allocator);
             _ = &url_slice;
             var _guard_url_slice = DeinitGuard(bun.jsc.ZigString.Slice){ .ptr = (&url_slice) };

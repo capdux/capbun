@@ -2855,6 +2855,17 @@ pub fn internalFlush(self: *@This()) void {
                             return;
                         }
                     }
+                    if ((self.buffered_data_for_node_net.len == 0)) {
+                        self.buffered_data_for_node_net = pending;
+                    } else {
+                        var new_buf = bun.ByteList.empty;
+                        _ = &new_buf;
+                        _ = bun.handleOom(new_buf.appendSlice(bun.default_allocator, pending.slice()));
+                        _ = bun.handleOom(new_buf.appendSlice(bun.default_allocator, self.buffered_data_for_node_net.slice()));
+                        _ = self.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
+                        _ = pending.clearAndFree(bun.default_allocator);
+                        self.buffered_data_for_node_net = new_buf;
+                    }
                 }
             }
             _ = self.tryWriteEmptyPacket();

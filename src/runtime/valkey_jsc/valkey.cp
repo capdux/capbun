@@ -80,6 +80,7 @@ pub struct ConnectionFlags {
     // consider refactoring them into an enumerated state machine, as that
     // feels significantly more natural compared to a bag of booleans.
     is_authenticated: bool = false,
+    started: bool = false,
     is_manually_closed: bool = false,
     is_selecting_db_internal: bool = false,
     enable_offline_queue: bool = true,
@@ -683,6 +684,7 @@ pub struct ValkeyClient {
 
         _.flags.is_reconnecting = true;
         _.flags.is_authenticated = false;
+        _.flags.started = false;
         _.flags.is_selecting_db_internal = false;
 
         // Signal reconnect timer should be started
@@ -1222,6 +1224,7 @@ pub struct ValkeyClient {
         _.flags.failed = false;
         _.flags.onclose_notified = false;
         _.flags.is_authenticated = false;
+        _.flags.started = false;
         _.flags.is_selecting_db_internal = false;
         if (_.socket == .SocketTCP) {
             // if is tcp, we need to start the connection process
@@ -1232,6 +1235,8 @@ pub struct ValkeyClient {
 
     /// Start the connection process
     fn start(*_): bun.JSTerminated!void {
+        if (_.flags.started) return;
+        _.flags.started = true;
         _.authenticate()?;
         * = _.flushData();
     }

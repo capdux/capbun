@@ -248,6 +248,7 @@ pub fn __cp_deinit(self: *@This()) void {
 
 pub const ConnectionFlags = struct {
     is_authenticated: bool = false,
+    started: bool = false,
     is_manually_closed: bool = false,
     is_selecting_db_internal: bool = false,
     enable_offline_queue: bool = true,
@@ -740,6 +741,7 @@ pub fn onClose(self: *ValkeyClient) bun.JSTerminated!void {
             }
             self.flags.is_reconnecting = true;
             self.flags.is_authenticated = false;
+            self.flags.started = false;
             self.flags.is_selecting_db_internal = false;
             _ = self.onValkeyReconnect();
     }
@@ -1159,6 +1161,7 @@ pub fn onOpen(self: *ValkeyClient, socket: uws.AnySocket) bun.JSTerminated!void 
             self.flags.failed = false;
             self.flags.onclose_notified = false;
             self.flags.is_authenticated = false;
+            self.flags.started = false;
             self.flags.is_selecting_db_internal = false;
             if ((self.socket == .SocketTCP)) {
                 _ = try self.start();
@@ -1166,6 +1169,10 @@ pub fn onOpen(self: *ValkeyClient, socket: uws.AnySocket) bun.JSTerminated!void 
     }
 
 pub fn start(self: *ValkeyClient) bun.JSTerminated!void {
+            if (self.flags.started) {
+                return;
+            }
+            self.flags.started = true;
             _ = try self.authenticate();
             _ = self.flushData();
     }

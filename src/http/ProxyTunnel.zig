@@ -351,6 +351,9 @@ pub fn onHandshake(client: *HTTPClient, handshake_success: bool, ssl_error: bun.
                         _ = proxy.close(cert_err);
                         return;
                     }
+                    if ((!is_initial_handshake)) {
+                        return;
+                    }
                     _ = bun.assert((proxy.wrapper != null));
                     const ssl_ptr = (((blk_om_2: { const __o_2 = proxy.wrapper; const __R_2 = CpOptType(@TypeOf(cp_opt_unwrap(__o_2).ssl)); if (cp_opt_is_null(__o_2)) break :blk_om_2 @as(__R_2, null); break :blk_om_2 @as(__R_2, cp_opt_unwrap(__o_2).ssl); })) orelse { return; });
                     switch (proxy.socket) {
@@ -562,7 +565,6 @@ _ = client.closeAndFail(err, false, socket);
 }
 
 pub fn start(client: *HTTPClient, comptime is_ssl: bool, socket: anytype, ssl_options: anytype, start_payload: []const u8) void {
-    _ = ssl_options;
         _ = live_tunnels.fetchAdd(1, .monotonic);
         var proxy_tunnel = bun.new(ProxyTunnel, .{ .ref_count = RefCount.init() });
         _ = &proxy_tunnel;
@@ -580,6 +582,13 @@ pub fn start(client: *HTTPClient, comptime is_ssl: bool, socket: anytype, ssl_op
         _ = proxy_tunnel.detachAndDeref();
         _ = client.closeAndFail(error.ConnectionRefused, is_ssl, socket);
         return; }); });
+        if (((ssl_options.client_renegotiation_limit != 0) or (ssl_options.client_renegotiation_window != 0))) {
+            if (proxy_tunnel.wrapper) |*w| {
+                _ = &w;
+                (w.*).renegotiation_limit = ssl_options.client_renegotiation_limit;
+                (w.*).renegotiation_window_ms = ((if (comptime @typeInfo(@TypeOf(ssl_options.client_renegotiation_window)) == .@"enum") cp_cast_int(u64, @intFromEnum(ssl_options.client_renegotiation_window)) else if (comptime @typeInfo(@TypeOf(ssl_options.client_renegotiation_window)) == .pointer and @typeInfo(@TypeOf(ssl_options.client_renegotiation_window)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(ssl_options.client_renegotiation_window)) else cp_cast_int(u64, ssl_options.client_renegotiation_window)) * 1000);
+            }
+        }
         client.proxy_tunnel = proxy_tunnel;
         if (is_ssl) {
             proxy_tunnel.socket = .{ .ssl = socket };

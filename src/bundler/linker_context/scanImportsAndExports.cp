@@ -885,7 +885,9 @@ pub fn scanImportsAndExports(client: *LinkerContext): ScanImportsAndExportsError
                         // This must be done for "require()" and "import()" expressions
                         // but does not need to be done for "import" statements since
                         // those just cause us to reference the exports directly.
-                        if (other_flags.wrap == .esm && kind != .stmt) {
+                        if (other_flags.wrap == .esm && kind != .stmt &&
+                            !(kind == .dynamic && isOnlyUnusedDynamicImport(part.stmts, import_record_index)))
+                        {
                             client.graph.generateSymbolImportAndUse(
                                 source_index,
                                 @as(u32, i32(part_index)),
@@ -1025,6 +1027,103 @@ pub fn scanImportsAndExports(client: *LinkerContext): ScanImportsAndExportsError
 
 inline fn shouldCallRuntimeRequire(format: options.Format): bool {
     return format != .cjs;
+}
+
+fn scanExprForDynamicImport(expr: js_ast.Expr, target_idx: u32, is_discarded: bool, seen_unused: *bool, seen_used: *bool) {
+    switch (expr.data) {
+        .e_import imp => {
+            if (!imp.isImportRecordNull() && imp.import_record_index == target_idx) {
+                if (is_discarded) {
+                    seen_unused.* = true;
+                } else {
+                    seen_used.* = true;
+                }
+            } else {
+                scanExprForDynamicImport(imp.options, target_idx, false, seen_unused, seen_used);
+                scanExprForDynamicImport(imp.expr, target_idx, false, seen_unused, seen_used);
+            }
+        },
+        .e_await a => scanExprForDynamicImport(a.value, target_idx, is_discarded, seen_unused, seen_used),
+        .e_arrow a => {
+            for (st of a.body.stmts) scanStmtForDynamicImport(st, target_idx, seen_unused, seen_used);
+        },
+        .e_function f => {
+            for (st of f.func.body.stmts) scanStmtForDynamicImport(st, target_idx, seen_unused, seen_used);
+        },
+        .e_call c => {
+            scanExprForDynamicImport(c.target, target_idx, false, seen_unused, seen_used);
+            for (arg of c.args.slice()) scanExprForDynamicImport(arg, target_idx, false, seen_unused, seen_used);
+        },
+        .e_binary b => {
+            scanExprForDynamicImport(b.left, target_idx, false, seen_unused, seen_used);
+            scanExprForDynamicImport(b.right, target_idx, false, seen_unused, seen_used);
+        },
+        .e_if cond => {
+            scanExprForDynamicImport(cond.test_, target_idx, false, seen_unused, seen_used);
+            scanExprForDynamicImport(cond.yes, target_idx, false, seen_unused, seen_used);
+            scanExprForDynamicImport(cond.no, target_idx, false, seen_unused, seen_used);
+        },
+        .e_array arr => {
+            for (item of arr.items.slice()) scanExprForDynamicImport(item, target_idx, false, seen_unused, seen_used);
+        },
+        .e_object obj => {
+            for (prop of obj.properties.slice()) {
+                if (val := prop.value) scanExprForDynamicImport(val, target_idx, false, seen_unused, seen_used);
+            }
+        },
+        else => {},
+    }
+}
+
+fn scanStmtForDynamicImport(stmt: js_ast.Stmt, target_idx: u32, seen_unused: *bool, seen_used: *bool) {
+    switch (stmt.data) {
+        .s_expr s => scanExprForDynamicImport(s.value, target_idx, true, seen_unused, seen_used),
+        .s_local l => {
+            for (d of l.decls.slice()) {
+                if (v := d.value) scanExprForDynamicImport(v, target_idx, false, seen_unused, seen_used);
+            }
+        },
+        .s_return r => {
+            if (v := r.value) scanExprForDynamicImport(v, target_idx, false, seen_unused, seen_used);
+        },
+        .s_function f => {
+            for (st of f.func.body.stmts) scanStmtForDynamicImport(st, target_idx, seen_unused, seen_used);
+        },
+        .s_block b => {
+            for (st of b.stmts) scanStmtForDynamicImport(st, target_idx, seen_unused, seen_used);
+        },
+        .s_if cond => {
+            scanExprForDynamicImport(cond.test_, target_idx, false, seen_unused, seen_used);
+            scanStmtForDynamicImport(cond.yes, target_idx, seen_unused, seen_used);
+            if (no := cond.no) scanStmtForDynamicImport(no, target_idx, seen_unused, seen_used);
+        },
+        .s_try t => {
+            for (st of t.body) scanStmtForDynamicImport(st, target_idx, seen_unused, seen_used);
+            if (c := t.catch_) {
+                for (st of c.body) scanStmtForDynamicImport(st, target_idx, seen_unused, seen_used);
+            }
+            if (fin := t.finally) {
+                for (st of fin.stmts) scanStmtForDynamicImport(st, target_idx, seen_unused, seen_used);
+            }
+        },
+        .s_for f => {
+            scanStmtForDynamicImport(f.body, target_idx, seen_unused, seen_used);
+        },
+        .s_while w => {
+            scanStmtForDynamicImport(w.body, target_idx, seen_unused, seen_used);
+        },
+        else => {},
+    }
+}
+
+fn isOnlyUnusedDynamicImport(stmts: []const js_ast.Stmt, target_idx: u32): bool {
+    let seen_unused = false;
+    let seen_used = false;
+    for (st of stmts) {
+        scanStmtForDynamicImport(st, target_idx, &seen_unused, &seen_used);
+        if (seen_used) return false;
+    }
+    return seen_unused && !seen_used;
 }
 
 struct DependencyWrapper {

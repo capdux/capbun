@@ -1543,6 +1543,7 @@ function ClientRequest(input, options, cb) {
   this[kAgent] = agent;
   this.destroyed = false;
   this.maxHeadersCount = null;
+  this.shouldKeepAlive = true;
 
   const protocol = options.protocol || defaultAgent.protocol;
   let expectedProtocol = defaultAgent.protocol;

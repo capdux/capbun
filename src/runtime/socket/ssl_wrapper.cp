@@ -85,8 +85,10 @@ pub fn SSLWrapper(comptime T: type): type {
         ctx: (*BoringSSL.SSL_CTX!)? = null,
 
         flags: SSLWrapperFlags = .{},
-        renegotiation_count: u8 = 0,
+        renegotiation_count: u32 = 0,
         renegotiation_window_start_ms: u64 = 0,
+        renegotiation_limit: u32 = MAX_RENEGOTIATIONS,
+        renegotiation_window_ms: u64 = RENEGOTIATION_WINDOW_MS,
         traffic: SSLWrapperTraffic = .idle,
 
         pub const Flags = SSLWrapperFlags;
@@ -484,12 +486,12 @@ pub fn SSLWrapper(comptime T: type): type {
                             const now_ms: u64 = @intCast(@max(std.time.milliTimestamp(), 0));
                             if (_.renegotiation_count == 0 ||
                                 (now_ms >= _.renegotiation_window_start_ms &&
-                                now_ms - _.renegotiation_window_start_ms >= RENEGOTIATION_WINDOW_MS))
+                                now_ms - _.renegotiation_window_start_ms >= _.renegotiation_window_ms))
                             {
                                 _.renegotiation_window_start_ms = now_ms;
                                 _.renegotiation_count = 0;
                             }
-                            if (_.renegotiation_count >= MAX_RENEGOTIATIONS) {
+                            if (_.renegotiation_count >= _.renegotiation_limit) {
                                 _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                                 const already_sent_shutdown = _.flags.sent_ssl_shutdown;
                                 if (!already_sent_shutdown) _.flags.fatal_error = true;

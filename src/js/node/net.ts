@@ -642,7 +642,10 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     const options = self[bunSocketServerOptions];
     const pauseOnConnect = Boolean(self.pauseOnConnect);
     const { connectionListener, [kSocketClass]: SClass, requestCert, rejectUnauthorized } = options;
-    const _socket = new SClass({ allowHalfOpen: self.allowHalfOpen }) as NetSocket | TLSSocket;
+    const socketOpts = self._secureContext
+      ? { allowHalfOpen: self.allowHalfOpen, secureContext: self._secureContext }
+      : { allowHalfOpen: self.allowHalfOpen };
+    const _socket = new SClass(socketOpts) as NetSocket | TLSSocket;
     _socket.isServer = true;
     _socket._requestCert = requestCert;
     _socket._rejectUnauthorized = rejectUnauthorized;
@@ -978,9 +981,9 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     const wasEnded = self[kended];
     self[kended] = true;
     if (!self.allowHalfOpen) self.write = writeAfterFIN;
-    self.push(null);
-    self.read(0);
     if (!self.destroyed) {
+      self.push(null);
+      self.read(0);
       if (self.secureConnecting && !self._hadError && (!err || err.code === "EPIPE")) {
         if (self[kStandaloneWrap] || self._readableState?.endEmitted) {
           onConnectEnd.$call(self);
@@ -3435,7 +3438,10 @@ function listenInCluster(
           const options = server[bunSocketServerOptions];
           const pauseOnConnect = Boolean(server.pauseOnConnect);
           const { connectionListener, [kSocketClass]: SClass, requestCert, rejectUnauthorized } = options;
-          const socket = new SClass({ allowHalfOpen: server.allowHalfOpen }) as NetSocket | TLSSocket;
+          const socketOpts = server._secureContext
+            ? { allowHalfOpen: server.allowHalfOpen, secureContext: server._secureContext }
+            : { allowHalfOpen: server.allowHalfOpen };
+          const socket = new SClass(socketOpts) as NetSocket | TLSSocket;
           socket.isServer = true;
           socket._requestCert = requestCert;
           socket._rejectUnauthorized = rejectUnauthorized;

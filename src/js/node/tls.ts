@@ -188,6 +188,7 @@ function getValidCiphersSet() {
       "!RC4",
       "!MD5",
       "!PSK",
+      "PSK",
       "!SRP",
       "!CAMELLIA",
     ]);
@@ -807,7 +808,7 @@ function TLSSocket(socket?, options?) {
           },
           end(s) {
             const self = s.data?.self;
-            if (!self || self._readableState?.ended) return;
+            if (!self || self.destroyed || self._readableState?.ended) return;
             self.push(null);
             self.read(0);
           },
@@ -1441,14 +1442,6 @@ function Server(options, secureConnectionListener): void {
     }
   };
 
-  Server.prototype.getTicketKeys = function () {
-    throw Error("Not implented in Bun yet");
-  };
-
-  Server.prototype.setTicketKeys = function () {
-    throw Error("Not implented in Bun yet");
-  };
-
   this[buntls] = function (port, host, isClient) {
     return [
       {
@@ -1479,6 +1472,12 @@ function Server(options, secureConnectionListener): void {
   this.setSecureContext(options);
 }
 $toClass(Server, "Server", NetServer);
+Server.prototype.getTicketKeys = function () {
+  throw Error("Not implented in Bun yet");
+};
+Server.prototype.setTicketKeys = function () {
+  throw Error("Not implented in Bun yet");
+};
 Server.prototype[Symbol.for("::buntlsnativesecurecontextctor::")] = NativeSecureContext;
 
 function createServer(options, connectionListener) {

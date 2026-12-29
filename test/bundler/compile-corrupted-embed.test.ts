@@ -198,7 +198,7 @@ test.skipIf(isMacOS)(
     const exe = await compileApp(String(dir));
 
     const bytes = readFileSync(exe);
-    const offsetsAt = bytes.lastIndexOf("\n---- Bun! ----\n") - 32;
+    const offsetsAt = bytes.lastIndexOf("\n---- Bun! ----\n") - 40;
     // There's one 52-byte module, so entry point ID 1 is one past the end.
     expect(bytes.readUInt32LE(offsetsAt + 12)).toBe(52);
 
@@ -226,7 +226,7 @@ test.skipIf(isMacOS)(
     expect(await run(exe)).toEqual({ stdout: "app.js:1\n", stderr: "", exitCode: 0 });
 
     const bytes = readFileSync(exe);
-    const offsetsAt = bytes.lastIndexOf("\n---- Bun! ----\n") - 32;
+    const offsetsAt = bytes.lastIndexOf("\n---- Bun! ----\n") - 40;
     const graphAt = offsetsAt - Number(bytes.readBigUInt64LE(offsetsAt));
     const moduleAt = graphAt + bytes.readUInt32LE(offsetsAt + 8);
     const mapAt = graphAt + bytes.readUInt32LE(moduleAt + 16);

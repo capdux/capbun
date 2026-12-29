@@ -230,6 +230,10 @@ export @root @value struct ProxyTunnel {
                         return;
                     }
 
+                    if (!is_initial_handshake) {
+                        return;
+                    }
+
                     bun.assert(proxy.wrapper != null);
                     const ssl_ptr = proxy.wrapper?.ssl ?? return;
 
@@ -466,6 +470,12 @@ export @root @value struct ProxyTunnel {
             client.closeAndFail(error.ConnectionRefused, is_ssl, socket);
             return;
         };
+        if (ssl_options.client_renegotiation_limit != 0 || ssl_options.client_renegotiation_window != 0) {
+            if (*w := proxy_tunnel.wrapper) {
+                w.renegotiation_limit = ssl_options.client_renegotiation_limit;
+                w.renegotiation_window_ms = @as(u64, ssl_options.client_renegotiation_window) * 1000;
+            }
+        }
 
         client.proxy_tunnel = proxy_tunnel;
         if (is_ssl) {

@@ -468,6 +468,7 @@ pub fn tryRewriteAwaitImportDestructuring(self: *@This(), stmt: *js_ast.Stmt, l:
                 }
             }
             const allocator = self.client.allocator();
+            _ = &allocator;
             for (cp_iter_slice(props)) |prop| {
                 _ = &prop;
                 const prop_name = prop.key.data.e_string.data;
@@ -484,12 +485,7 @@ pub fn tryRewriteAwaitImportDestructuring(self: *@This(), stmt: *js_ast.Stmt, l:
                 }
                 _ = self.client.graph.symbols.merge(local_ref, final_ref);
                 if ((target_id < self.client.graph.meta.len)) {
-                    const use_gop = ((self.symbol_uses.getOrPut(allocator, final_ref)) catch unreachable);
-                    if (use_gop.found_existing) {
-                        use_gop.value_ptr.count_estimate = (use_gop.value_ptr.count_estimate + 1);
-                    } else {
-                        use_gop.value_ptr.* = .{ .count_estimate = 1 };
-                    }
+                    _ = (self.client.graph.generateSymbolImportAndUse(self.source_id, self.part_index, final_ref, 1, final_source)) catch unreachable;
                 }
             }
             stmt.data = .{ .s_expr = js_ast.Stmt.Data.Store.append(js_ast.S.SExpr, .{ .value = init_val }) };

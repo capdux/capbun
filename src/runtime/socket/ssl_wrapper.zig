@@ -158,8 +158,10 @@ pub fn SSLWrapper(comptime T: type) type {
     ssl: ?*BoringSSL.SSL = null,
     ctx: ?*BoringSSL.SSL_CTX = null,
     flags: SSLWrapperFlags = .{},
-    renegotiation_count: u8 = 0,
+    renegotiation_count: u32 = 0,
     renegotiation_window_start_ms: u64 = 0,
+    renegotiation_limit: u32 = MAX_RENEGOTIATIONS,
+    renegotiation_window_ms: u64 = RENEGOTIATION_WINDOW_MS,
     traffic: SSLWrapperTraffic = .idle,
 
 pub fn initWithCTX(ctx: *BoringSSL.SSL_CTX, is_client: bool, handlers: Handlers) !This {
@@ -568,11 +570,11 @@ pub fn handleReading(self: *@This(), buffer: *[BUFFER_SIZE]u8) bool {
                             }
                             self.flags.handshake_state = HandshakeState.HANDSHAKE_RENEGOTIATION_PENDING;
                             const now_ms: u64 = @intCast(@max(std.time.milliTimestamp(), 0));
-                            if (((self.renegotiation_count == 0) or ((now_ms >= self.renegotiation_window_start_ms) and ((now_ms - self.renegotiation_window_start_ms) >= RENEGOTIATION_WINDOW_MS)))) {
+                            if (((self.renegotiation_count == 0) or ((now_ms >= self.renegotiation_window_start_ms) and ((now_ms - self.renegotiation_window_start_ms) >= self.renegotiation_window_ms)))) {
                                 self.renegotiation_window_start_ms = now_ms;
                                 self.renegotiation_count = 0;
                             }
-                            if ((self.renegotiation_count >= MAX_RENEGOTIATIONS)) {
+                            if ((self.renegotiation_count >= self.renegotiation_limit)) {
                                 self.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                                 const already_sent_shutdown = self.flags.sent_ssl_shutdown;
                                 if ((!already_sent_shutdown)) {

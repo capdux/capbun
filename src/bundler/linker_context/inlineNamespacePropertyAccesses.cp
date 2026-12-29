@@ -282,12 +282,7 @@ const NsPropInliner = struct {
             }
             * = _.client.graph.symbols.merge(local_ref, final_ref);
             if (target_id < _.client.graph.meta.len) {
-                const use_gop = _.symbol_uses.getOrPut(allocator, final_ref) catch unreachable;
-                if (use_gop.found_existing) {
-                    use_gop.value_ptr.count_estimate += 1;
-                } else {
-                    use_gop.value_ptr.* = .{ count_estimate: 1 };
-                }
+                _.client.graph.generateSymbolImportAndUse(_.source_id, _.part_index, final_ref, 1, final_source) catch unreachable;
             }
         }
         stmt.data = .{ .s_expr = js_ast.Stmt.Data.Store.append(js_ast.S.SExpr, .{ .value = init_val }) };

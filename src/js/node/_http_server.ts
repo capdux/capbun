@@ -1256,7 +1256,7 @@ Server.prototype.close = function (optionalCallback?) {
   }
   if (typeof optionalCallback === "function") this.once("close", optionalCallback);
   this.listening = false;
-  server.closeIdleConnections();
+  this.closeIdleConnections();
   server.stop();
 };
 

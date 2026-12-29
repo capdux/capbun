@@ -110,10 +110,7 @@ struct Generator {
     ) {
         const end = blocks_len;
         const blocks = unsafe { blocks_ptr[0..function_start_offset] };
-        let function_blocks = unsafe { blocks_ptr[function_start_offset..end] };
-        if (function_blocks.len > 1) {
-            function_blocks = function_blocks[1..];
-        }
+        const function_blocks = unsafe { blocks_ptr[function_start_offset..end] };
 
         if (blocks.len == 0) {
             return;
@@ -1130,10 +1127,7 @@ pub struct ByteRangeMapping {
 
         const end = blocks_len;
         const blocks = unsafe { blocks_ptr[0..function_start_offset] };
-        let function_blocks = unsafe { blocks_ptr[function_start_offset..end] };
-        if (function_blocks.len > 1) {
-            function_blocks = function_blocks[1..];
-        }
+        const function_blocks = unsafe { blocks_ptr[function_start_offset..end] };
         let url_slice = source_url.toUTF8(bun.default_allocator);
         const _guard_url_slice = DeinitGuard<bun.jsc.ZigString.Slice>{ ptr: &url_slice };
         let report: Report = mapping.generateReportFromBlocks(bun.default_allocator, url_slice, blocks, function_blocks, ignore_sourcemap) catch {

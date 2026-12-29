@@ -1966,28 +1966,40 @@ pub fn NewSocket(comptime ssl: bool): type {
                     } else {
                         pending.clearAndFree(bun.default_allocator);
                     }
-                } else if (comptime Environment.isPosix) {
-                    const err_no = std.c._errno().*;
-                    const wouldblock = if (@hasField(std.posix.E, "WOULDBLOCK")) @intFromEnum(std.posix.E.WOULDBLOCK) else @intFromEnum(std.posix.E.AGAIN);
-                    if (err_no != 0 && err_no != @intFromEnum(std.posix.E.AGAIN) && err_no != wouldblock) {
-                        pending.clearAndFree(bun.default_allocator);
-                        if (h := _.handlers) {
-                            if (h.vm.scriptExecutionStatus() == .running && h.onError != .zero) {
-                                _.ref();
-                                const _deref_guard = DerefGuard<This>{ ptr: _ };
-                                const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
-                                const globalObject = h.globalObject;
-                                const this_value = _.getThisValue(globalObject);
-                                const err_value = bun.sys.Error.fromCode(@enumFromInt(err_no), .write).toJS(globalObject) catch null;
-                                _.closeAndDetach(.failure);
-                                if (ev := err_value) {
-                                    * = h.callErrorHandler(this_value, &.{ this_value, ev });
+                } else {
+                    if (comptime Environment.isPosix) {
+                        const err_no = std.c._errno().*;
+                        const wouldblock = if (@hasField(std.posix.E, "WOULDBLOCK")) @intFromEnum(std.posix.E.WOULDBLOCK) else @intFromEnum(std.posix.E.AGAIN);
+                        if (err_no != 0 && err_no != @intFromEnum(std.posix.E.AGAIN) && err_no != wouldblock) {
+                            pending.clearAndFree(bun.default_allocator);
+                            if (h := _.handlers) {
+                                if (h.vm.scriptExecutionStatus() == .running && h.onError != .zero) {
+                                    _.ref();
+                                    const _deref_guard = DerefGuard<This>{ ptr: _ };
+                                    const _scope_guard = HandlersScopeGuard<This, @TypeOf(h.enter())>{ socket: _, scope: h.enter() };
+                                    const globalObject = h.globalObject;
+                                    const this_value = _.getThisValue(globalObject);
+                                    const err_value = bun.sys.Error.fromCode(@enumFromInt(err_no), .write).toJS(globalObject) catch null;
+                                    _.closeAndDetach(.failure);
+                                    if (ev := err_value) {
+                                        * = h.callErrorHandler(this_value, &.{ this_value, ev });
+                                    }
+                                    return;
                                 }
-                                return;
                             }
+                            _.closeAndDetach(.failure);
+                            return;
                         }
-                        _.closeAndDetach(.failure);
-                        return;
+                    }
+                    if (_.buffered_data_for_node_net.len == 0) {
+                        _.buffered_data_for_node_net = pending;
+                    } else {
+                        let new_buf = bun.ByteList.empty;
+                        bun.handleOom(new_buf.appendSlice(bun.default_allocator, pending.slice()));
+                        bun.handleOom(new_buf.appendSlice(bun.default_allocator, _.buffered_data_for_node_net.slice()));
+                        _.buffered_data_for_node_net.clearAndFree(bun.default_allocator);
+                        pending.clearAndFree(bun.default_allocator);
+                        _.buffered_data_for_node_net = new_buf;
                     }
                 }
             }
