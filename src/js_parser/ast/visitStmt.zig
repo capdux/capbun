@@ -702,8 +702,35 @@ else => {
 
 },
 }
+            var should_drop_label = false;
+            _ = &should_drop_label;
+            for (cp_iter_slice(p.define.drop_labels)) |lbl| {
+                _ = &lbl;
+                var it = std.mem.splitScalar(u8, lbl, 44);
+                _ = &it;
+                while (it.next()) |part| {
+                    if (strings.eqlLong(part, name, true)) {
+                        should_drop_label = true;
+                        break;
+                    }
+                }
+                if (should_drop_label) {
+                    break;
+                }
+            }
+            const was_dead = p.is_control_flow_dead;
+            if (should_drop_label) {
+                p.is_control_flow_dead = true;
+            }
             data.stmt = p.visitSingleStmt(data.stmt, StmtsKind.none);
             _ = p.popScope();
+            if (should_drop_label) {
+                p.is_control_flow_dead = was_dead;
+                if (SideEffects.shouldKeepStmtInDeadControlFlow(data.stmt, p.allocator)) {
+                    _ = try stmts.append(p.s(S.If{ .test_ = p.newExpr(E.Boolean{ .value = false }, stmt.loc), .yes = data.stmt, .no = null }, stmt.loc));
+                }
+                return;
+            }
             _ = try stmts.append(stmt.*);
     }
 

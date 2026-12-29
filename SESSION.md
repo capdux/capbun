@@ -4244,3 +4244,10 @@
   3. `ast_lower.cp:2416`：对象字面量支持 `[expr]() {}`、`"key"() {}`、`0() {}` 简写方法；
   4. `compile.cp:2111`：多模块构建补齐 `DeclaredTypes` (`dt_base`) 重定位；
   5. `libarchive.cp` 根目录分量提取 + `http.cp` `SendFile` `EPIPE`/`ECONNRESET` 容错。
+
+### 2026-12-29 W710 template-literal FULL PASS + node-net-server/bundler_bun/bundler_drop + 16 AOT PASS (PASS: 2,517)
+- `src/runtime.js` + `src/runtime.bun.js` (`__rawTemplate`) + `runtime.cp` (`ascii_only`) + `transpiler.cp` + `ParseTask.cp` + `visitExpr.cp` (`callTagWithRawStrings`) + `Parser.cp`（CJS `require("bun:wrap")`）→ **`test/bundler/transpiler/template-literal.test.ts` 10/0 FULL PASS**（1/9→10/0）。
+- `src/js/node/net.ts` + `src/js/node/_http_server.ts`（`listenException` / `::`→`0.0.0.0` 回退 / `noDelay`/`keepAlive` / `setImmediate` / `getConnections` `nextTick`）→ `node-net-server.test.ts` 42/18→54/6。
+- `LinkerContext.cp`（`default` import of `"bun"`）+ `options.cp` + `resolver.cp` + `scanImportsAndExports.cp` → `bundler_bun.test.ts` 22/14→31/5。
+- `--drop-labels` / `dropLabels` 全链路接线（`Context.cp`/`Arguments.cp`/`build_command.cp`/`JSBundler.cp`/`JSBundleCompletionTask.cp`/`options.cp`/`defines.cp`/`visitStmt.cp`）→ `bundler_drop.test.ts` 17/6→20/3（全部 3 个 Labels 用例转绿）。
+- 叠加 `3f593c3b` (+3)、`861d33ad` (+2)、`964d0c7e` (+9)、`task-21547` (+1) 共 +15 个 `test/aot/` FULL PASS，当前 **`PASS: 2,517`**（距 3,000 还差 **483**）。

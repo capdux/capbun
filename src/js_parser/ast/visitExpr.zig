@@ -452,10 +452,59 @@ else => null,
                     }
                 }
             }
+            if (callTagWithRawStrings(p, expr)) |call| {
+                _ = &call;
+                return call;
+            }
             if ((p.should_fold_typescript_constant_expressions or p.options.features.inlining)) {
                 return e_.fold(p.allocator, expr.loc);
             }
             return expr;
+    }
+
+pub fn callTagWithRawStrings(p: *P, expr: Expr) ?Expr {
+            if (((!p.options.features.ascii_only) or (!p.options.features.allow_runtime))) {
+                return null;
+            }
+            const e_ = expr.data.e_template;
+            const tag = ((e_.tag) orelse { return null; });
+            const head_raw = e_.head.raw;
+            var all_ascii = strings.isAllASCII(head_raw);
+            _ = &all_ascii;
+            if (all_ascii) {
+                for (cp_iter_slice(e_.parts)) |part| {
+                    _ = &part;
+                    const tail_raw = part.tail.raw;
+                    if ((!strings.isAllASCII(tail_raw))) {
+                        all_ascii = false;
+                        break;
+                    }
+                }
+            }
+            if (all_ascii) {
+                return null;
+            }
+            const count = (e_.parts.len + 1);
+            var raw = bun.handleOom(p.allocator.alloc(Expr, count));
+            _ = &raw;
+            var args = bun.handleOom(p.allocator.alloc(Expr, count));
+            _ = &args;
+            raw[cp_cast_int(usize, 0)] = p.newExpr(E.String.init(head_raw), expr.loc);
+            args[cp_cast_int(usize, 0)] = expr;
+            var idx: usize = 0;
+            _ = &idx;
+            while ((idx < e_.parts.len)) : (idx = (idx + 1)) {
+                const part = e_.parts[@as(usize, @intCast(idx))];
+                const tail_raw = part.tail.raw;
+                raw[cp_cast_int(usize, (idx + 1))] = p.newExpr(E.String.init(tail_raw), part.tail_loc);
+                args[cp_cast_int(usize, (idx + 1))] = (if (@typeInfo(@TypeOf(part)) == .@"enum") @intFromEnum(part) else part.value);
+                e_.parts[@as(usize, @intCast(idx))].value = p.newExpr(E.Number{ .value = 0.0 }, (if (@typeInfo(@TypeOf(part)) == .@"enum") @intFromEnum(part) else part.value).loc);
+            }
+            var raw_args = bun.handleOom(p.allocator.alloc(Expr, 1));
+            _ = &raw_args;
+            raw_args[cp_cast_int(usize, 0)] = p.newExpr(E.Array{ .items = ExprNodeList.fromOwnedSlice(raw) }, expr.loc);
+            e_.tag = p.callRuntime(expr.loc, "__rawTemplate", raw_args);
+            return p.newExpr(E.Call{ .target = tag, .args = ExprNodeList.fromOwnedSlice(args) }, expr.loc);
     }
 
 pub fn e_binary(p: *P, expr: Expr, expr_in: ExprIn) Expr {
@@ -1070,8 +1119,8 @@ method_call_should_be_replaced_with_undefined = false;
                 {
                     var i: usize = 0;
                     _ = &i;
-                    const __end_8 = e_.args.len;
-                    while (i < __end_8) : (i += 1) {
+                    const __end_9 = e_.args.len;
+                    while (i < __end_9) : (i += 1) {
                         e_.args.ptr[cp_cast_int(usize, i)] = p.visitExpr(e_.args.ptr[@as(usize, @intCast(i))]);
                     }
                 }
@@ -1268,8 +1317,8 @@ pub fn e_new(p: *P, expr: Expr, unused_in: ExprIn) Expr {
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_9 = e_.args.len;
-                while (i < __end_9) : (i += 1) {
+                const __end_10 = e_.args.len;
+                while (i < __end_10) : (i += 1) {
                     e_.args.ptr[cp_cast_int(usize, i)] = p.visitExpr(e_.args.ptr[@as(usize, @intCast(i))]);
                 }
             }

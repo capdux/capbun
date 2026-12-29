@@ -107,6 +107,7 @@ pub struct BuildCommand {
         this_transpiler.options.banner = ctx.bundler_options.banner;
         this_transpiler.options.footer = ctx.bundler_options.footer;
         this_transpiler.options.drop = ctx.args.drop;
+        this_transpiler.options.drop_labels = ctx.bundler_options.drop_labels;
         this_transpiler.options.bundler_feature_flags = Runtime.Features.initBundlerFeatureFlags(allocator, ctx.args.feature_flags);
 
         if (a := ctx.bundler_options.allow_unresolved) {

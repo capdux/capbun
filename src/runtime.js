@@ -356,3 +356,13 @@ export var __promiseAll = args => {
   }
   return Promise.all(started);
 };
+
+var __rawTemplates;
+export var __rawTemplate = raw => strings => {
+  var template = (__rawTemplates ??= new WeakMap()).get(strings);
+  if (!template) {
+    template = Object.freeze(__defProp(strings.slice(), "raw", { value: Object.freeze(raw) }));
+    __rawTemplates.set(strings, template);
+  }
+  return template;
+};

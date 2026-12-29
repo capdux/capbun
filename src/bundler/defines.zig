@@ -287,6 +287,7 @@ pub const Define = struct {
     identifiers: bun.StringHashMap(IdentifierDefine),
     dots: bun.StringHashMap(DotDefineSlice),
     drop_debugger: bool,
+    drop_labels: []const []const u8 = &.{},
     allocator: std.mem.Allocator,
 
 pub fn forIdentifier(self: *const Define, name: []const u8) ?*const IdentifierDefine {

@@ -1351,34 +1351,28 @@ Server.prototype.listen = function () {
     }
     const isPrimary = cluster ? cluster.isPrimary : Bun.env.NODE_UNIQUE_ID == null;
 
+    let lastHost = host;
+    const listenHere = (reuse: boolean) => {
+      if (host || socketPath) {
+        server[kRealListen](tls, port, host, socketPath, reuse, onListen);
+      } else {
+        lastHost = "::";
+        try {
+          server[kRealListen](tls, port, "::", socketPath, reuse, onListen);
+        } catch (err: any) {
+          if (err?.syscall !== "listen" || err.code === "EADDRINUSE") throw err;
+          lastHost = "0.0.0.0";
+          server[kRealListen](tls, port, "0.0.0.0", socketPath, reuse, onListen);
+        }
+      }
+    };
+
     if (isPrimary) {
-      server[kRealListen](tls, port, host, socketPath, false, onListen);
+      listenHere(false);
       return this;
     }
 
     if (cluster === undefined) cluster = require("node:cluster");
-
-    // TODO: our net.Server and http.Server use different Bun APIs and our IPC doesnt support sending and receiving handles yet. use reusePort instead for now.
-
-    // const serverQuery = {
-    //   // address: address,
-    //   port: port,
-    //   addressType: 4,
-    //   // fd: fd,
-    //   // flags,
-    //   // backlog,
-    //   // ...options,
-    // };
-    // cluster._getServer(server, serverQuery, function listenOnPrimaryHandle(err, handle) {
-    //   // err = checkBindError(err, port, handle);
-    //   // if (err) {
-    //   //   throw new ExceptionWithHostPort(err, "bind", address, port);
-    //   // }
-    //   if (err) {
-    //     throw err;
-    //   }
-    //   server[kRealListen](port, host, socketPath, onListen);
-    // });
 
     server.once("listening", () => {
       cluster.worker.state = "listening";
@@ -1397,9 +1391,33 @@ Server.prototype.listen = function () {
       sendHelper(message, null);
     });
 
-    server[kRealListen](tls, port, host, socketPath, true, onListen);
-  } catch (err) {
-    process.nextTick(() => server.emit("error", err));
+    listenHere(true);
+  } catch (err: any) {
+    const address = socketPath ?? lastHost ?? null;
+    const errPort = socketPath ? -1 : port;
+    let outErr = err;
+    if (err?.syscall !== "getaddrinfo") {
+      let code = err?.code;
+      if (address === null && (code === "EBADF" || code === "ENOTSOCK" || code === "EOPNOTSUPP")) code = "EINVAL";
+      else if (errPort === -1) {
+        if (code === "ENAMETOOLONG") code = "EINVAL";
+        else if (code === "ENOENT") code = "EACCES";
+      }
+      const errno = process.binding("uv")[`UV_${code}`];
+      if (errno !== undefined) {
+        const { getSystemErrorMessage, getSystemErrorName } = require("node:util");
+        const name = getSystemErrorName(errno);
+        const details = errPort && errPort > 0 ? ` ${address}:${errPort}` : address ? ` ${address}` : "";
+        const e: any = new Error(`listen ${name}: ${getSystemErrorMessage(errno)}${details}`);
+        e.code = name;
+        e.errno = errno;
+        e.syscall = "listen";
+        e.address = address;
+        if (errPort) e.port = errPort;
+        outErr = e;
+      }
+    }
+    process.nextTick(() => server.emit("error", outErr));
   }
 
   return this;

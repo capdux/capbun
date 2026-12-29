@@ -803,6 +803,7 @@ if (source.isWebAssembly()) {
             opts.use_define_for_class_fields = this_parse.use_define_for_class_fields;
             opts.features.standard_decorators = ((!loader.isTypeScript()) or (!(this_parse.experimental_decorators or this_parse.emit_decorator_metadata)));
             opts.features.allow_runtime = transpiler.options.allow_runtime;
+            opts.features.ascii_only = target.isBun();
             opts.features.set_breakpoint_on_first_line = this_parse.set_breakpoint_on_first_line;
             if (transpiler.options.trim_unused_imports) |v| {
                 _ = &v;

@@ -1793,7 +1793,20 @@ pub struct Resolver {
     }
 
     static fn checkRelativePath(r: *ThisResolver, source_dir: string, import_path: string, kind: ast.ImportKind, global_cache: GlobalCache): Result.Union {
-        const abs_path_checked = r.fs.absBufChecked(&.{ source_dir, import_path }, bufs(.relative_abs_path));
+        const abs_path_checked = if (comptime !Environment.isWindows) brk: {
+            if (kind.isCommonJS() || kind == .entry_point_build || kind == .entry_point_run) {
+                break :brk ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.relative_abs_path), &.{ source_dir, import_path }, .posix);
+            }
+            if (strings.indexOfChar(import_path, '\\') != null) {
+                let fwd = bun.handleOom(r.allocator.dupe(u8, import_path));
+                let ci: usize = 0;
+                while (ci < fwd.len) : (ci += 1) {
+                    if (fwd[ci] == '\\') fwd[ci] = '/';
+                }
+                break :brk ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.relative_abs_path), &.{ source_dir, fwd }, .posix);
+            }
+            break :brk r.fs.absBufChecked(&.{ source_dir, import_path }, bufs(.relative_abs_path));
+        } else r.fs.absBufChecked(&.{ source_dir, import_path }, bufs(.relative_abs_path));
         if (abs_path_checked == null) return .not_found;
         const abs_path = abs_path_checked.?;
 

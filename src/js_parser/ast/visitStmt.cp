@@ -743,8 +743,36 @@ fn VisitStmtVisitors(
                 else => {},
             }
 
+            let should_drop_label = false;
+            for (lbl of p.define.drop_labels) {
+                let it = std.mem.splitScalar(u8, lbl, ',');
+                while (part := it.next()) {
+                    if (strings.eqlLong(part, name, true)) {
+                        should_drop_label = true;
+                        break;
+                    }
+                }
+                if (should_drop_label) break;
+            }
+
+            const was_dead = p.is_control_flow_dead;
+            if (should_drop_label) {
+                p.is_control_flow_dead = true;
+            }
             data.stmt = p.visitSingleStmt(data.stmt, StmtsKind.none);
             p.popScope();
+
+            if (should_drop_label) {
+                p.is_control_flow_dead = was_dead;
+                if (SideEffects.shouldKeepStmtInDeadControlFlow(data.stmt, p.allocator)) {
+                    stmts.append(p.s(S.If{
+                        test_: p.newExpr(E.Boolean{ value: false }, stmt.loc),
+                        yes: data.stmt,
+                        no: null,
+                    }, stmt.loc))?;
+                }
+                return;
+            }
 
             stmts.append(stmt.*)?;
         }

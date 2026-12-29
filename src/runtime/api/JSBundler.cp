@@ -688,6 +688,7 @@ struct IndentGuard {
         css_chunking: bool = false,
         css_target: bun.css.targets.Browsers? = null,
         drop: bun.StringSet = bun.StringSet.init(bun.default_allocator),
+        drop_labels: bun.StringSet = bun.StringSet.init(bun.default_allocator),
         features: bun.StringSet = bun.StringSet.init(bun.default_allocator),
         has_any_on_before_parse: bool = false,
         throw_on_error: bool = true,
@@ -1153,6 +1154,14 @@ struct IndentGuard {
                 }
             }
 
+            if (drop_labels := config.getOwnArray(globalThis, "dropLabels")?) {
+                let iter = drop_labels.arrayIterator(globalThis)?;
+                while (entry := iter.next()?) {
+                    const slice_guard = ZigSliceGuard{ slice: entry.toSliceOrNull(globalThis)? };
+                    cfg_guard.cfg.drop_labels.insert(slice_guard.slice.slice())?;
+                }
+            }
+
             if (features := config.getOwnArray(globalThis, "features")?) {
                 let iter = features.arrayIterator(globalThis)?;
                 while (entry := iter.next()?) {
@@ -1536,6 +1545,7 @@ struct IndentGuard {
             _.public_path.deinit();
             _.conditions.deinit();
             _.drop.deinit();
+            _.drop_labels.deinit();
             _.features.deinit();
             _.banner.deinit();
             if (*compile := _.compile) {

@@ -1000,7 +1000,37 @@ const uses_any_import_statements = brk: {
                 }
                 _ = std.sort.pdq(u8, runtime_imports[0..i], @as(void, undefined), runtimeImportIsLessThan);
                 if ((i > 0)) {
-                    _ = (p.generateImportStmt(RuntimeImports.Name, runtime_imports[0..i], (&before), p.runtime_imports, null, "import_", true)) catch unreachable;
+                    if ((exports_kind == .cjs)) {
+                        var import_record_indices = bun.handleOom(p.allocator.alloc(u32, 1));
+                        _ = &import_record_indices;
+                        const import_record_id = p.addImportRecord(.require, logger.Loc.Empty, RuntimeImports.Name);
+                        p.import_records.items[@as(usize, @intCast(import_record_id))].path.namespace = "runtime";
+                        p.import_records.items[@as(usize, @intCast(import_record_id))].flags.is_internal = true;
+                        import_record_indices[cp_cast_int(usize, 0)] = import_record_id;
+                        var properties = ((p.allocator.alloc(B.Property, i)) catch unreachable);
+                        _ = &properties;
+                        var declared_symbols = js_ast.DeclaredSymbol.List{  };
+                        _ = &declared_symbols;
+                        _ = try declared_symbols.ensureTotalCapacity(p.allocator, i);
+                        var prop_i: usize = 0;
+                        _ = &prop_i;
+                        while ((prop_i < i)) : (prop_i = (prop_i + 1)) {
+                            const rt_idx = runtime_imports[@as(usize, @intCast(prop_i))];
+                            const name = RuntimeImports.all[@as(usize, @intCast(rt_idx))];
+                            const sym_ref = (p.runtime_imports.get(rt_idx)).?;
+                            properties[cp_cast_int(usize, prop_i)] = .{ .key = p.newExpr(E.String{ .data = name }, logger.Loc.Empty), .value = p.b(B.Identifier{ .ref = sym_ref }, logger.Loc.Empty) };
+                            _ = declared_symbols.appendAssumeCapacity(.{ .ref = sym_ref, .is_top_level = true });
+                        }
+                        var decls = ((p.allocator.alloc(G.Decl, 1)) catch unreachable);
+                        _ = &decls;
+                        decls[cp_cast_int(usize, 0)] = .{ .binding = p.b(B.Object{ .properties = properties }, logger.Loc.Empty), .value = p.newExpr(E.RequireString{ .import_record_index = import_record_id }, logger.Loc.Empty) };
+                        var part_stmts = ((p.allocator.alloc(Stmt, 1)) catch unreachable);
+                        _ = &part_stmts;
+                        part_stmts[cp_cast_int(usize, 0)] = p.s(S.Local{ .kind = .k_var, .decls = Decl.List.fromOwnedSlice(decls) }, logger.Loc.Empty);
+                        _ = (before.append(js_ast.Part{ .stmts = part_stmts, .declared_symbols = declared_symbols, .import_record_indices = bun.BabyList(u32).fromOwnedSlice(import_record_indices), .tag = .runtime })) catch unreachable;
+                    } else {
+                        _ = (p.generateImportStmt(RuntimeImports.Name, runtime_imports[0..i], (&before), p.runtime_imports, null, "import_", true)) catch unreachable;
+                    }
                 }
             }
             if (((p.options.jsx.parse and p.options.features.auto_import_jsx) and (p.options.jsx.runtime == .automatic))) {
@@ -1367,7 +1397,7 @@ pub fn assignsCommonJSExports(p: anytype, part_list: []const js_ast.Part) bool {
             for (cp_iter_slice(part.stmts)) |stmt| {
                 _ = &stmt;
                 if ((stmt.data == .s_expr)) {
-                    if (pending.append((if (@typeInfo(@TypeOf(stmt.data.s_expr)) == .@"enum") @intFromEnum(stmt.data.s_expr) else stmt.data.s_expr.value))) |_| {} else |__ce_34| { _ = &__ce_34; return false; }
+                    if (pending.append((if (@typeInfo(@TypeOf(stmt.data.s_expr)) == .@"enum") @intFromEnum(stmt.data.s_expr) else stmt.data.s_expr.value))) |_| {} else |__ce_38| { _ = &__ce_38; return false; }
                 }
             }
         }
@@ -1377,7 +1407,7 @@ pub fn assignsCommonJSExports(p: anytype, part_list: []const js_ast.Part) bool {
             }
             const bin = expr.data.e_binary;
             if ((bin.op == .bin_comma)) {
-                if (pending.append(bin.left)) |_| {} else |__ce_35| { _ = &__ce_35; return false; }
+                if (pending.append(bin.left)) |_| {} else |__ce_39| { _ = &__ce_39; return false; }
             } else {
                 if ((bin.op.binaryAssignTarget() == .none)) {
                     continue;
@@ -1387,7 +1417,7 @@ pub fn assignsCommonJSExports(p: anytype, part_list: []const js_ast.Part) bool {
                     }
                 }
             }
-            if (pending.append(bin.right)) |_| {} else |__ce_36| { _ = &__ce_36; return false; }
+            if (pending.append(bin.right)) |_| {} else |__ce_40| { _ = &__ce_40; return false; }
         }
         return false;
 }

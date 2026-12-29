@@ -1345,15 +1345,54 @@ pub struct Parser {
             );
 
             if (i > 0) {
-                p.generateImportStmt(
-                    RuntimeImports.Name,
-                    runtime_imports[0..i],
-                    &before,
-                    p.runtime_imports,
-                    null,
-                    "import_",
-                    true,
-                ) catch unreachable;
+                if (exports_kind == .cjs) {
+                    let import_record_indices = bun.handleOom(p.allocator.alloc(u32, 1));
+                    const import_record_id = p.addImportRecord(.require, logger.Loc.Empty, RuntimeImports.Name);
+                    p.import_records.items[import_record_id].path.namespace = "runtime";
+                    p.import_records.items[import_record_id].flags.is_internal = true;
+                    import_record_indices[0] = import_record_id;
+
+                    let properties = p.allocator.alloc(B.Property, i) catch unreachable;
+                    let declared_symbols = js_ast.DeclaredSymbol.List{};
+                    declared_symbols.ensureTotalCapacity(p.allocator, i)?;
+                    let prop_i: usize = 0;
+                    while (prop_i < i) : (prop_i += 1) {
+                        const rt_idx = runtime_imports[prop_i];
+                        const name = RuntimeImports.all[rt_idx];
+                        const sym_ref = p.runtime_imports.get(rt_idx).?;
+                        properties[prop_i] = {
+                            key: p.newExpr(E.String{ data: name }, logger.Loc.Empty),
+                            value: p.b(B.Identifier{ ref: sym_ref }, logger.Loc.Empty),
+                        };
+                        declared_symbols.appendAssumeCapacity({ ref: sym_ref, is_top_level: true });
+                    }
+                    let decls = p.allocator.alloc(G.Decl, 1) catch unreachable;
+                    decls[0] = {
+                        binding: p.b(B.Object{ properties: properties }, logger.Loc.Empty),
+                        value: p.newExpr(E.RequireString{ import_record_index: import_record_id }, logger.Loc.Empty),
+                    };
+                    let part_stmts = p.allocator.alloc(Stmt, 1) catch unreachable;
+                    part_stmts[0] = p.s(S.Local{
+                        kind: .k_var,
+                        decls: Decl.List.fromOwnedSlice(decls),
+                    }, logger.Loc.Empty);
+                    before.append(js_ast.Part{
+                        stmts: part_stmts,
+                        declared_symbols: declared_symbols,
+                        import_record_indices: bun.BabyList(u32).fromOwnedSlice(import_record_indices),
+                        tag: .runtime,
+                    }) catch unreachable;
+                } else {
+                    p.generateImportStmt(
+                        RuntimeImports.Name,
+                        runtime_imports[0..i],
+                        &before,
+                        p.runtime_imports,
+                        null,
+                        "import_",
+                        true,
+                    ) catch unreachable;
+                }
             }
         }
 

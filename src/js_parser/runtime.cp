@@ -117,6 +117,7 @@ pub struct RuntimeImports {
     __callDispose: Ref? = null,
     __jsonParse: Ref? = null,
     __promiseAll: Ref? = null,
+    __rawTemplate: Ref? = null,
 
     pub const all = [_][]const u8{
         "__name",
@@ -144,6 +145,7 @@ pub struct RuntimeImports {
         "__callDispose",
         "__jsonParse",
         "__promiseAll",
+        "__rawTemplate",
     };
 
     const all_sorted: [all.len]string = brk: {
@@ -400,6 +402,7 @@ pub struct _RuntimeFeatures {
     top_level_await: bool = false,
     auto_import_jsx: bool = false,
     allow_runtime: bool = true,
+    ascii_only: bool = false,
     inlining: bool = false,
 
     inject_jest_globals: bool = false,
@@ -489,6 +492,7 @@ pub struct _RuntimeFeatures {
         .top_level_await,
         .auto_import_jsx,
         .allow_runtime,
+        .ascii_only,
         .inlining,
         .commonjs_named_exports,
         .minify_syntax,

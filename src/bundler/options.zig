@@ -935,6 +935,23 @@ else => {
                         const normalized = validatePath(log, fs, cwd, external, allocator, "external path");
                         if ((normalized.len > 0)) {
                             _ = (result.abs_paths.insert(normalized)) catch unreachable;
+                            if (comptime (!Environment.isWindows)) {
+                                if ((strings.indexOfChar(external, 92) != null)) {
+                                    var converted = bun.handleOom(allocator.dupe(u8, external));
+                                    _ = &converted;
+                                    var ci: usize = 0;
+                                    _ = &ci;
+                                    while ((ci < converted.len)) : (ci = (ci + 1)) {
+                                        if ((converted[@as(usize, @intCast(ci))] == 92)) {
+                                            converted[cp_cast_int(usize, ci)] = 47;
+                                        }
+                                    }
+                                    const normalized_fwd = validatePath(log, fs, cwd, converted, allocator, "external path");
+                                    if ((normalized_fwd.len > 0)) {
+                                        _ = (result.abs_paths.insert(normalized_fwd)) catch unreachable;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1476,6 +1493,7 @@ pub fn loadDefines(self: *BundleOptions, allocator: std.mem.Allocator, loader_: 
             }
             break :node_env "\"development\"";
 }, self.drop, (self.dead_code_elimination and self.minify_syntax));
+            self.define.drop_labels = self.drop_labels;
             self.defines_loaded = true;
     }
 
@@ -1816,7 +1834,7 @@ pub fn normalizedPath(self: *const EntryPoint, allocator: std.mem.Allocator, top
 pub fn fromLoaded(self: *EntryPoint, framework_entry_point: api.FrameworkEntryPoint, allocator: std.mem.Allocator, kind: Kind) !void {
             self.path = framework_entry_point.path;
             self.kind = kind;
-            if (self.env.setFromLoaded(framework_entry_point.env, allocator)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+            if (self.env.setFromLoaded(framework_entry_point.env, allocator)) |_| {} else |__ce_17| { _ = &__ce_17;  }
     }
 
 pub fn fromAPI(self: *EntryPoint, framework_entry_point: api.FrameworkEntryPointMessage, allocator: std.mem.Allocator, kind: Kind) !void {
@@ -1940,7 +1958,7 @@ pub fn parseHashPlaceholderWidth(placeholder: []const u8) ?u8 {
                 return 8;
             }
             if (((placeholder.len > 4) and strings.startsWith(placeholder, "hash"))) {
-                const width = (blk_catch_17: { break :blk_catch_17 ((std.fmt.parseInt(u8, placeholder[4..], 10)) catch |__ce_17| { _ = &__ce_17; return null; }); });
+                const width = (blk_catch_18: { break :blk_catch_18 ((std.fmt.parseInt(u8, placeholder[4..], 10)) catch |__ce_18| { _ = &__ce_18; return null; }); });
                 if ((width >= 1)) {
                     return @min(width, 13);
                 }
@@ -2249,7 +2267,7 @@ pub fn validatePath(log: *logger.Log, _: *Fs.FileSystem.Implementation, cwd: []c
             return "";
         }
         const paths: [2][]const u8 = [2][]const u8{ cwd, rel_path };
-        const out = (blk_catch_18: { break :blk_catch_18 ((std.fs.path.resolve(allocator, (&paths))) catch |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "<r><red>{s}<r> resolving external: <b>\"{s}\"<r>", .{ @errorName(e), rel_path })) catch unreachable;
+        const out = (blk_catch_19: { break :blk_catch_19 ((std.fs.path.resolve(allocator, (&paths))) catch |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, allocator, "<r><red>{s}<r> resolving external: <b>\"{s}\"<r>", .{ @errorName(e), rel_path })) catch unreachable;
         return ""; }); });
         return out;
 }
@@ -2527,11 +2545,11 @@ pub fn loadersFromTransformOptions(allocator: std.mem.Allocator, _loaders: ?api.
 }
 
 pub fn openOutputDir(output_dir: []const u8) !std.fs.Dir {
-        return (blk_catch_22: { break :blk_catch_22 ((std.fs.cwd().openDir(output_dir, .{})) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 brk: {
+        return (blk_catch_23: { break :blk_catch_23 ((std.fs.cwd().openDir(output_dir, .{})) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 brk: {
         if (std.fs.cwd().makeDir(output_dir)) |_| {} else |e| { _ = &e; _ = Output.printErrorln("error: Unable to mkdir \"{s}\": \"{s}\"", .{ output_dir, @errorName(e) });
         _ = Global.crash(); }
-        const handle = (blk_catch_24: { break :blk_catch_24 ((std.fs.cwd().openDir(output_dir, .{})) catch |err2| { _ = &err2; _ = Output.printErrorln("error: Unable to open \"{s}\": \"{s}\"", .{ output_dir, @errorName(err2) });
-        break :blk_catch_24 Global.crash(); }); });
+        const handle = (blk_catch_25: { break :blk_catch_25 ((std.fs.cwd().openDir(output_dir, .{})) catch |err2| { _ = &err2; _ = Output.printErrorln("error: Unable to open \"{s}\": \"{s}\"", .{ output_dir, @errorName(err2) });
+        break :blk_catch_25 Global.crash(); }); });
         break :brk handle;
 }; }); });
 }

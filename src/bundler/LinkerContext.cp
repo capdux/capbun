@@ -2270,6 +2270,26 @@ pub struct LinkerContext {
                     // namespace.
                     const named_import: js_ast.NamedImport = named_imports[prev_source_index].get(tracker.import_ref).?;
 
+                    if (status == .external && _.options.output_format != .internal_bake_dev) {
+                        const prev_record = _.graph.ast.items(.import_records)[prev_source_index].at(named_import.import_record_index);
+                        if (prev_record.tag == .bun &&
+                            !prev_record.flags.is_source_phase &&
+                            named_import.namespace_ref != null &&
+                            named_import.namespace_ref.?.isValid() &&
+                            named_import.alias != null &&
+                            strings.eqlComptime(named_import.alias.?, "default") &&
+                            (_.graph.symbols.get(tracker.import_ref) == null || _.graph.symbols.get(tracker.import_ref).?.import_item_status != .generated))
+                        {
+                            result = MatchImport{
+                                kind: .normal,
+                                source_index: prev_source_index,
+                                ref: named_import.namespace_ref.?,
+                                name_loc: named_import.alias_loc ?? Logger.Loc.Empty,
+                            };
+                            break :loop;
+                        }
+                    }
+
                     if (named_import.namespace_ref != null && named_import.namespace_ref.?.isValid()) {
                         if (result.kind == .normal) {
                             result.kind = .normal_and_namespace;

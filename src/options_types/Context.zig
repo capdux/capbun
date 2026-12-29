@@ -46,6 +46,7 @@ pub const BundlerOptions_ = struct {
     output_format: BundleEnums.Format = .esm,
     bytecode: bool = false,
     bytecode_depth: ?u32 = null,
+    drop_labels: []const []const u8 = &.{},
     banner: []const u8 = "",
     footer: []const u8 = "",
     css_chunking: bool = false,

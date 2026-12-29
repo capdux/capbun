@@ -1836,6 +1836,13 @@ if (((status == .external) and self.options.output_format.keepES6ImportExportSyn
                     break;
                 }
                 const named_import: js_ast.NamedImport = (named_imports[@as(usize, @intCast(prev_source_index))].get(tracker.import_ref)).?;
+                if (((status == .external) and (self.options.output_format != .internal_bake_dev))) {
+                    const prev_record = self.graph.ast.items(.import_records)[@as(usize, @intCast(prev_source_index))].at(named_import.import_record_index);
+                    if ((((((((prev_record.tag == .bun) and (!prev_record.flags.is_source_phase)) and (named_import.namespace_ref != null)) and named_import.namespace_ref.?.isValid()) and (named_import.alias != null)) and strings.eqlComptime(named_import.alias.?, "default")) and ((self.graph.symbols.get(tracker.import_ref) == null) or ((self.graph.symbols.get(tracker.import_ref)).?.import_item_status != .generated)))) {
+                        result = MatchImport{ .kind = .normal, .source_index = prev_source_index, .ref = named_import.namespace_ref.?, .name_loc = ((named_import.alias_loc) orelse (Logger.Loc.Empty)) };
+                        break :loop;
+                    }
+                }
                 if (((named_import.namespace_ref != null) and named_import.namespace_ref.?.isValid())) {
                     if ((result.kind == .normal)) {
                         result.kind = .normal_and_namespace;

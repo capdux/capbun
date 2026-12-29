@@ -385,6 +385,40 @@ const js_ast = bun.bundle_v2.js_ast;
 const Dependency = js_ast.Dependency;
 const Ref = bun.bundle_v2.js_ast.Ref;
 
+pub fn specifierForRequire(specifier: []const u8, allocator: std.mem.Allocator) []const u8 {
+        const end = ((strings.indexOfChar(specifier, 63)) orelse (specifier.len));
+        if ((((((end == 0) or (specifier[0] == 46)) or (specifier[0] == 47)) or (specifier[0] == 92)) or (specifier[0] == 35))) {
+            return specifier;
+        }
+        if ((strings.indexOfChar(specifier[0..end], 92) == null)) {
+            return specifier;
+        }
+        var pkg_end: usize = end;
+        _ = &pkg_end;
+        if ((specifier[0] == 64)) {
+            const s1 = ((strings.indexOfChar(specifier[0..end], 47)) orelse { return specifier; });
+            const rest = specifier[(s1 + 1)..end];
+            const s2 = ((strings.indexOfChar(rest, 47)) orelse (rest.len));
+            pkg_end = ((s1 + 1) + s2);
+        } else {
+            pkg_end = ((strings.indexOfChar(specifier[0..end], 47)) orelse (end));
+        }
+        const pkg = specifier[0..pkg_end];
+        if ((((pkg.len == 0) or (strings.indexOfChar(pkg, 92) != null)) or (strings.indexOfChar(pkg, 58) != null))) {
+            return specifier;
+        }
+        var out = bun.handleOom(allocator.dupe(u8, specifier));
+        _ = &out;
+        var ci: usize = 0;
+        _ = &ci;
+        while ((ci < end)) : (ci = (ci + 1)) {
+            if ((out[@as(usize, @intCast(ci))] == 92)) {
+                out[cp_cast_int(usize, ci)] = 47;
+            }
+        }
+        return out;
+}
+
 pub fn scanImportsAndExports(client: *LinkerContext) ScanImportsAndExportsError!void {
         var outer_trace = bun.perf.trace("Bundler.scanImportsAndExports");
         _ = &outer_trace;
@@ -909,6 +943,9 @@ else => {
                                 } else {
                                     if ((((kind != .dynamic) and (!client.isExternalDynamicImport(record, source_index))) and shouldCallRuntimeRequire(output_format))) {
                                         runtime_require_uses = (runtime_require_uses + 1);
+                                    }
+                                    if ((kind == .stmt)) {
+                                        record.path.text = specifierForRequire(record.path.text, client.allocator());
                                     }
                                     if (((kind != .require) and ((((kind != .stmt) or record.flags.contains_import_star) or record.flags.contains_default_alias) or record.flags.contains_es_module_alias))) {
                                         if (((record.source_index.isValid() and client.isExternalDynamicImport(record, source_index)) and (exports_kind[@as(usize, @intCast(record.source_index.get()))] == .cjs))) {

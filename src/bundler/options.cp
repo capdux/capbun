@@ -404,6 +404,19 @@ pub struct ExternalModules {
 
                 if (normalized.len > 0) {
                     result.abs_paths.insert(normalized) catch unreachable;
+                    if (comptime !Environment.isWindows) {
+                        if (strings.indexOfChar(external, '\\') != null) {
+                            let converted = bun.handleOom(allocator.dupe(u8, external));
+                            let ci: usize = 0;
+                            while (ci < converted.len) : (ci += 1) {
+                                if (converted[ci] == '\\') converted[ci] = '/';
+                            }
+                            const normalized_fwd = validatePath(log, fs, cwd, converted, allocator, "external path");
+                            if (normalized_fwd.len > 0) {
+                                result.abs_paths.insert(normalized_fwd) catch unreachable;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -2279,6 +2292,7 @@ pub struct BundleOptions {
             _.drop,
             _.dead_code_elimination && _.minify_syntax,
         )?;
+        _.define.drop_labels = _.drop_labels;
         _.defines_loaded = true;
     }
 

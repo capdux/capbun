@@ -1744,7 +1744,24 @@ return .{ .failure = p };
     }
 
 pub fn checkRelativePath(r: *ThisResolver, source_dir: []const u8, import_path: []const u8, kind: ast.ImportKind, global_cache: GlobalCache) Result.Union {
-            const abs_path_checked = r.fs.absBufChecked((&.{ source_dir, import_path }), bufs(.relative_abs_path));
+            const abs_path_checked = (if (comptime (!Environment.isWindows)) brk: {
+            if (((kind.isCommonJS() or (kind == .entry_point_build)) or (kind == .entry_point_run))) {
+                break :brk ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.relative_abs_path), (&.{ source_dir, import_path }), .posix);
+            }
+            if ((strings.indexOfChar(import_path, 92) != null)) {
+                var fwd = bun.handleOom(r.allocator.dupe(u8, import_path));
+                _ = &fwd;
+                var ci: usize = 0;
+                _ = &ci;
+                while ((ci < fwd.len)) : (ci = (ci + 1)) {
+                    if ((fwd[@as(usize, @intCast(ci))] == 92)) {
+                        fwd[cp_cast_int(usize, ci)] = 47;
+                    }
+                }
+                break :brk ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.relative_abs_path), (&.{ source_dir, fwd }), .posix);
+            }
+            break :brk r.fs.absBufChecked((&.{ source_dir, import_path }), bufs(.relative_abs_path));
+} else r.fs.absBufChecked((&.{ source_dir, import_path }), bufs(.relative_abs_path)));
             if ((abs_path_checked == null)) {
                 return .not_found;
             }

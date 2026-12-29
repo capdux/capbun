@@ -29,6 +29,35 @@ pub struct EndGuard<T> {
     }
 }
 
+fn specifierForRequire(specifier: string, allocator: std.mem.Allocator): string {
+    const end = strings.indexOfChar(specifier, '?') ?? specifier.len;
+    if (end == 0 || specifier[0] == '.' || specifier[0] == '/' || specifier[0] == '\\' || specifier[0] == '#') {
+        return specifier;
+    }
+    if (strings.indexOfChar(specifier[0..end], '\\') == null) {
+        return specifier;
+    }
+    let pkg_end: usize = end;
+    if (specifier[0] == '@') {
+        const s1 = strings.indexOfChar(specifier[0..end], '/') ?? return specifier;
+        const rest = specifier[s1 + 1 .. end];
+        const s2 = strings.indexOfChar(rest, '/') ?? rest.len;
+        pkg_end = s1 + 1 + s2;
+    } else {
+        pkg_end = strings.indexOfChar(specifier[0..end], '/') ?? end;
+    }
+    const pkg = specifier[0..pkg_end];
+    if (pkg.len == 0 || strings.indexOfChar(pkg, '\\') != null || strings.indexOfChar(pkg, ':') != null) {
+        return specifier;
+    }
+    let out = bun.handleOom(allocator.dupe(u8, specifier));
+    let ci: usize = 0;
+    while (ci < end) : (ci += 1) {
+        if (out[ci] == '\\') out[ci] = '/';
+    }
+    return out;
+}
+
 pub const ScanImportsAndExportsError = bun.OOM || error{ImportResolutionFailed};
 
 pub fn scanImportsAndExports(client: *LinkerContext): ScanImportsAndExportsError!void {
@@ -750,6 +779,9 @@ pub fn scanImportsAndExports(client: *LinkerContext): ScanImportsAndExportsError
                                     shouldCallRuntimeRequire(output_format))
                                 {
                                     runtime_require_uses += 1;
+                                }
+                                if (kind == .stmt) {
+                                    record.path.text = specifierForRequire(record.path.text, client.allocator());
                                 }
 
                                 // If this wasn't originally a "require()" call, then we may need

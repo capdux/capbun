@@ -1426,6 +1426,7 @@ fn runWithSourceCode(
     opts.package_version = task.package_version;
 
     opts.features.allow_runtime = !source.index.isRuntime();
+    opts.features.ascii_only = transpiler.options.target.isBun();
     opts.features.unwrap_commonjs_to_esm = output_format == .esm && FeatureFlags.unwrap_commonjs_to_esm;
     opts.features.top_level_await = output_format == .esm || output_format == .internal_bake_dev;
     opts.features.auto_import_jsx = task.jsx.parse && transpiler.options.auto_import_jsx;

@@ -468,6 +468,10 @@ fn VisitExprVisitors(
                 }
             }
 
+            if (call := callTagWithRawStrings(p, expr)) {
+                return call;
+            }
+
             // When mangling, inline string values into the template literal. Note that
             // it may no longer be a template literal after this point (it may turn into
             // a plain string literal instead).
@@ -475,6 +479,44 @@ fn VisitExprVisitors(
                 return e_.fold(p.allocator, expr.loc);
             }
             return expr;
+        }
+        static fn callTagWithRawStrings(p: *P, expr: Expr): Expr? {
+            if (!p.options.features.ascii_only || !p.options.features.allow_runtime) return null;
+            const e_ = expr.data.e_template;
+            const tag = e_.tag ?? return null;
+            const head_raw = e_.head.raw;
+            let all_ascii = strings.isAllASCII(head_raw);
+            if (all_ascii) {
+                for (part of e_.parts) {
+                    const tail_raw = part.tail.raw;
+                    if (!strings.isAllASCII(tail_raw)) {
+                        all_ascii = false;
+                        break;
+                    }
+                }
+            }
+            if (all_ascii) return null;
+
+            const count = e_.parts.len + 1;
+            let raw = bun.handleOom(p.allocator.alloc(Expr, count));
+            let args = bun.handleOom(p.allocator.alloc(Expr, count));
+            raw[0] = p.newExpr(E.String.init(head_raw), expr.loc);
+            args[0] = expr;
+            let idx: usize = 0;
+            while (idx < e_.parts.len) : (idx += 1) {
+                const part = e_.parts[idx];
+                const tail_raw = part.tail.raw;
+                raw[idx + 1] = p.newExpr(E.String.init(tail_raw), part.tail_loc);
+                args[idx + 1] = part.value;
+                e_.parts[idx].value = p.newExpr(E.Number{ value: 0.0 }, part.value.loc);
+            }
+            let raw_args = bun.handleOom(p.allocator.alloc(Expr, 1));
+            raw_args[0] = p.newExpr(E.Array{ items: ExprNodeList.fromOwnedSlice(raw) }, expr.loc);
+            e_.tag = p.callRuntime(expr.loc, "__rawTemplate", raw_args);
+            return p.newExpr(E.Call{
+                target: tag,
+                args: ExprNodeList.fromOwnedSlice(args),
+            }, expr.loc);
         }
         static fn e_binary(p: *P, expr: Expr, expr_in: ExprIn): Expr {
             const e_ = expr.data.e_binary;

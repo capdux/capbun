@@ -389,6 +389,7 @@ pub struct Define {
     identifiers: bun.StringHashMap(IdentifierDefine),
     dots: bun.StringHashMap(DotDefineSlice),
     drop_debugger: bool,
+    drop_labels: []const []const u8 = [],
     allocator: std.mem.Allocator,
 
     pub const Data = DefineData;

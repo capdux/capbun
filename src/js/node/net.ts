@@ -23,6 +23,38 @@
 const Duplex = require("internal/streams/duplex");
 const { getDefaultHighWaterMark } = require("internal/streams/state");
 const EventEmitter = require("node:events");
+const setImmediate = $newCppFunction("node/NodeTimers.cpp", "functionSetImmediate", 1);
+function noop() {}
+function keepAliveDelayOf(server) {
+  const delay = server.keepAliveInitialDelay * 1000;
+  return delay > 0 && delay <= 2147483647 ? delay : 0;
+}
+function uvExceptionWithHostPort(err: number, syscall: string, address: string | null, port?: number) {
+  const { getSystemErrorMessage, getSystemErrorName } = require("node:util");
+  const code = getSystemErrorName(err);
+  let details = "";
+  if (port && port > 0) details = ` ${address}:${port}`;
+  else if (address) details = ` ${address}`;
+  const error: any = new Error(`${syscall} ${code}: ${getSystemErrorMessage(err)}${details}`);
+  error.code = code;
+  error.errno = err;
+  error.syscall = syscall;
+  error.address = address;
+  if (port) error.port = port;
+  return error;
+}
+function listenException(err, address: string | null, port?: number) {
+  if (err?.syscall === "getaddrinfo") return err;
+  let code = err?.code;
+  if (address === null) {
+    if (code === "EBADF" || code === "ENOTSOCK" || code === "EOPNOTSUPP") code = "EINVAL";
+  } else if (port === -1) {
+    if (code === "ENAMETOOLONG") code = "EINVAL";
+    else if (code === "ENOENT") code = "EACCES";
+  }
+  const errno = process.binding("uv")[`UV_${code}`];
+  return errno === undefined ? err : uvExceptionWithHostPort(errno, "listen", address, port);
+}
 
 function emitNetConnectPerfEntry(sock: any) {
   const notifyNet = (globalThis as any)[Symbol.for("bun.perf_hooks.notifyNet")];
@@ -615,16 +647,7 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     if (self.blockList) {
       const addressType = isIP(socket.remoteAddress);
       if (addressType && self.blockList.check(socket.remoteAddress, `ipv${addressType}`)) {
-        const data = {
-          localAddress: _socket.localAddress,
-          localPort: _socket.localPort || this.localPort,
-          localFamily: _socket.localFamily,
-          remoteAddress: _socket.remoteAddress,
-          remotePort: _socket.remotePort,
-          remoteFamily: _socket.remoteFamily || "IPv4",
-        };
         socket.end();
-        self.emit("drop", data);
         return;
       }
     }
@@ -648,6 +671,16 @@ const ServerHandlers: SocketHandler<NetSocket> = {
 
     self._connections++;
     _socket.server = self;
+
+    if (self.noDelay && socket.setNoDelay) {
+      _socket[kSetNoDelay] = true;
+      socket.setNoDelay(true);
+    }
+    if (self.keepAlive && socket.setKeepAlive) {
+      _socket[kSetKeepAlive] = true;
+      _socket[kSetKeepAliveInitialDelay] = keepAliveDelayOf(self);
+      socket.setKeepAlive(true, _socket[kSetKeepAliveInitialDelay]);
+    }
 
     if (pauseOnConnect) {
       _socket.pause();
@@ -2849,14 +2882,21 @@ function Server(options?, connectionListener?) {
   }
 
   // https://nodejs.org/api/net.html#netcreateserveroptions-connectionlistener
-  const {
+  let {
     allowHalfOpen = false,
     keepAlive = false,
-    keepAliveInitialDelay = 0,
+    keepAliveInitialDelay,
     highWaterMark = getDefaultHighWaterMark(),
     pauseOnConnect = false,
     noDelay = false,
   } = options;
+
+  if (keepAliveInitialDelay !== undefined) {
+    validateNumber(keepAliveInitialDelay, "options.keepAliveInitialDelay");
+    if (keepAliveInitialDelay < 0) keepAliveInitialDelay = 0;
+  } else {
+    keepAliveInitialDelay = 0;
+  }
 
   this._connections = 0;
 
@@ -2868,11 +2908,11 @@ function Server(options?, connectionListener?) {
 
   this[bunSocketServerOptions] = undefined;
   this.allowHalfOpen = allowHalfOpen;
-  this.keepAlive = keepAlive;
-  this.keepAliveInitialDelay = MathMax(0, ~~keepAliveInitialDelay);
+  this.keepAlive = Boolean(keepAlive);
+  this.keepAliveInitialDelay = ~~(keepAliveInitialDelay / 1000);
   this.highWaterMark = highWaterMark;
   this.pauseOnConnect = Boolean(pauseOnConnect);
-  this.noDelay = noDelay;
+  this.noDelay = Boolean(noDelay);
 
   options.connectionListener = connectionListener;
   this[bunSocketServerOptions] = options;
@@ -2917,6 +2957,7 @@ Server.prototype.close = function close(callback) {
 
   if (this._handle) {
     this._handle.stop(false);
+    setImmediate(noop);
     this._handle = null;
   }
 
@@ -2926,6 +2967,7 @@ Server.prototype.close = function close(callback) {
 };
 
 Server.prototype[Symbol.asyncDispose] = function () {
+  if (!this._handle) return Promise.$resolve();
   const { resolve, reject, promise } = Promise.withResolvers();
   this.close(function (err, ...args) {
     if (err) reject(err);
@@ -2961,20 +3003,19 @@ Server.prototype.address = function address() {
 
 Server.prototype.getConnections = function getConnections(callback) {
   if (typeof callback === "function") {
-    //in Bun case we will never error on getConnections
-    //node only errors if in the middle of the couting the server got disconnected, what never happens in Bun
-    //if disconnected will only pass null as well and 0 connected
-    callback(null, this._handle ? this._connections : 0);
+    process.nextTick(callback, null, this._connections);
   }
   return this;
 };
 
 Server.prototype.listen = function listen(port, hostname, onListen) {
-  const argsLength = arguments.length;
-  if (typeof port === "string") {
-    const numPort = Number(port);
-    if (!Number.isNaN(numPort)) port = numPort;
+  if (this._handle) {
+    throw $ERR_SERVER_ALREADY_LISTEN();
   }
+  const argsLength = arguments.length;
+  const lastArg = argsLength > 0 ? arguments[argsLength - 1] : undefined;
+  onListen = typeof lastArg === "function" ? lastArg : undefined;
+
   let backlog;
   let path;
   let exclusive = false;
@@ -2984,18 +3025,12 @@ Server.prototype.listen = function listen(port, hostname, onListen) {
   let readableAll = false;
   let writableAll = false;
   let fd;
-  //port is actually path
-  if (typeof port === "string") {
-    if (Number.isSafeInteger(hostname)) {
-      if (hostname > 0) {
-        //hostname is backlog
-        backlog = hostname;
-      }
-    } else if (typeof hostname === "function") {
-      //hostname is callback
-      onListen = hostname;
-    }
+  let hostDefaulted = false;
 
+  if (isPipeName(port)) {
+    if (Number.isSafeInteger(hostname) && hostname > 0) {
+      backlog = hostname;
+    }
     path = port;
     hostname = undefined;
     port = undefined;
@@ -3004,15 +3039,12 @@ Server.prototype.listen = function listen(port, hostname, onListen) {
       backlog = hostname;
       hostname = undefined;
     } else if (typeof hostname === "function") {
-      onListen = hostname;
       hostname = undefined;
-    } else if (typeof hostname === "string" && typeof onListen === "number") {
-      backlog = onListen;
-      onListen = argsLength > 3 ? arguments[3] : undefined;
+    } else if (typeof hostname === "string" && typeof arguments[2] === "number") {
+      backlog = arguments[2];
     }
 
-    if (typeof port === "function") {
-      onListen = port;
+    if (typeof port === "function" || port === undefined || port === null) {
       port = 0;
     } else if (typeof port === "object") {
       const options = port;
@@ -3036,17 +3068,20 @@ Server.prototype.listen = function listen(port, hostname, onListen) {
 
       const isLinux = process.platform === "linux" || process.platform === "android";
 
+      if (port != null && (typeof port === "number" || typeof port === "string")) {
+        validatePort(port, "options.port");
+        port = +port | 0;
+      }
+
       if (!Number.isSafeInteger(port) || port < 0) {
         if (path) {
           const isAbstractPath = path.startsWith("\0");
           if (isLinux && isAbstractPath && (options.writableAll || options.readableAll)) {
             const message = `The argument 'options' can not set readableAll or writableAll to true when path is abstract unix socket. Received ${JSON.stringify(options)}`;
-
             const error = new TypeError(message);
             error.code = "ERR_INVALID_ARG_VALUE";
             throw error;
           }
-
           hostname = path;
           port = undefined;
         } else {
@@ -3054,7 +3089,6 @@ Server.prototype.listen = function listen(port, hostname, onListen) {
           try {
             message = `${message}. Received ${JSON.stringify(options)}`;
           } catch {}
-
           const error = new TypeError(message);
           error.code = "ERR_INVALID_ARG_VALUE";
           throw error;
@@ -3063,29 +3097,17 @@ Server.prototype.listen = function listen(port, hostname, onListen) {
         port = 0;
       }
 
-      // port <number>
-      // host <string>
-      // path <string> Will be ignored if port is specified. See Identifying paths for IPC connections.
-      // backlog <number> Common parameter of server.listen() functions.
-      // exclusive <boolean> Default: false
-      // readableAll <boolean> For IPC servers makes the pipe readable for all users. Default: false.
-      // writableAll <boolean> For IPC servers makes the pipe writable for all users. Default: false.
-      // ipv6Only <boolean> For TCP servers, setting ipv6Only to true will disable dual-stack support, i.e., binding to host :: won't make 0.0.0.0 be bound. Default: false.
-      // signal <AbortSignal> An AbortSignal that may be used to close a listening server.
-
-      if (typeof options.callback === "function") onListen = options?.callback;
-    } else if (!Number.isSafeInteger(port) || port < 0) {
-      port = 0;
+      if (typeof options.callback === "function") onListen = options.callback;
+    } else {
+      validatePort(port, "options.port");
+      port = +port | 0;
     }
+    hostDefaulted = !hostname && fd === undefined && !path;
     hostname = hostname || "::";
   }
 
   if (typeof port === "number" && (port < 0 || port >= 65536)) {
     throw $ERR_SOCKET_BAD_PORT(`options.port should be >= 0 and < 65536. Received type number: (${port})`);
-  }
-
-  if (this._handle) {
-    throw $ERR_SERVER_ALREADY_LISTEN();
   }
 
   if (onListen != null) {
@@ -3112,27 +3134,40 @@ Server.prototype.listen = function listen(port, hostname, onListen) {
       options[kSocketClass] = Socket;
     }
 
-    listenInCluster(
-      this,
-      path ?? hostname ?? null,
-      path ? -1 : port,
-      path ? -1 : isIP(hostname) || 4,
-      backlog,
-      fd,
-      exclusive,
-      ipv6Only,
-      allowHalfOpen,
-      reusePort,
-      undefined,
-      { readableAll, writableAll },
-      path,
-      hostname,
-      tls,
-      contexts,
-      onListen,
-    );
+    for (;;) {
+      try {
+        listenInCluster(
+          this,
+          path ?? hostname ?? null,
+          path ? -1 : port,
+          path ? -1 : isIP(hostname) || 4,
+          backlog,
+          fd,
+          exclusive,
+          ipv6Only,
+          allowHalfOpen,
+          reusePort,
+          undefined,
+          { readableAll, writableAll },
+          path,
+          hostname,
+          tls,
+          contexts,
+          onListen,
+        );
+        break;
+      } catch (err: any) {
+        if (!hostDefaulted || err?.syscall !== "listen" || err.code === "EADDRINUSE") throw err;
+        hostDefaulted = false;
+        hostname = "0.0.0.0";
+      }
+    }
   } catch (err) {
-    process.nextTick(emitErrorNextTick, this, err);
+    process.nextTick(
+      emitErrorNextTick,
+      this,
+      listenException(err, path ?? (fd === undefined ? hostname : null), path != null ? -1 : port),
+    );
   }
   return this;
 };

@@ -1160,6 +1160,7 @@ pub fn runWithSourceCode(task: *ParseTask, worker: *ThreadPool.Worker, step: *Re
         opts.macro_context = (&transpiler.macro_context.?);
         opts.package_version = task.package_version;
         opts.features.allow_runtime = (!source.index.isRuntime());
+        opts.features.ascii_only = transpiler.options.target.isBun();
         opts.features.unwrap_commonjs_to_esm = ((output_format == .esm) and FeatureFlags.unwrap_commonjs_to_esm);
         opts.features.top_level_await = ((output_format == .esm) or (output_format == .internal_bake_dev));
         opts.features.auto_import_jsx = (task.jsx.parse and transpiler.options.auto_import_jsx);

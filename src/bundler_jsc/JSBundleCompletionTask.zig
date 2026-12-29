@@ -183,6 +183,7 @@ pub fn configureBundler(self: *JSBundleCompletionTask, transpiler: *Transpiler, 
             }
             transpiler.options.env.behavior = config.env_behavior;
             transpiler.options.env.prefix = config.env_prefix.slice();
+            transpiler.options.drop_labels = config.drop_labels.map.keys();
             transpiler.options.bundler_feature_flags = (&config.features);
             if ((config.force_node_env != .unspecified)) {
                 transpiler.options.force_node_env = config.force_node_env;
