@@ -4326,3 +4326,7 @@
 
 ### 2026-12-30 W727 AOT Rocket #8 (Call/`new` Spread + ESM Live Bindings + `for await` + Labeled `break`/`continue` + `finally` unwinding)
 - `src/aot/emit/ast_lower.{cp,zig}`（实现 `parseCallArgsEx` + `Reflect.apply`/`Reflect.construct` 展开参数、`ModuleBinding` 动态 ESM live bindings 与 `export let` 写穿透 `mod_exports_slot_pk`、`for await (... of ...)` 异步迭代协议、以及 `label: { ... }` / `label: loop` + 带标签 `break`/`continue` 展开 `finally_stack`）→ `test-runs-in-folders-2` 从全挂跃升至 11/12 通过、`module-identity-1` 跃升至 55/57（+50+ pass）。准备全量扫盘收割。
+
+### 2026-12-30 W728 AOT Rocket #9 (Object Literal `get`/`set` Accessors + `vi.mock` Hoisting) + 4 AOT harvests (+4 FULL PASS → 2,628)
+- `src/aot/emit/ast_lower.{cp,zig}`（支持对象字面量 `get`/`set` 访问器并保留 `runs_tests` 顶层 `vi.mock`/`jest.mock`/`vi.unmock`/`jest.unmock` 提升至静态 `import` 之前；验证对照：移除提升回退至 26/86，保留提升达 **93 pass / 19 fail**，`1.49s`）。
+- 扫盘收割 **+4 `test/aot/` FULL PASS**（`the-first-warning-of-an-executable-asks-no-replaced-basename` 1/0、`the-form-of-a-descriptor-is-planned-only-on-a-layout-that-the-definition-may-come-to` 12/0、`the-values-of-a-long-written-table-are-gathered-in-time-that-grows-with-its-length` 1/0、`two-captured-variables-that-hold-one-value-end-the-build-of-their-loop` 9/0）。当前 **`PASS: 2,628`**（距 3,000 还差 **372**）。

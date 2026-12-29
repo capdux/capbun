@@ -2519,22 +2519,57 @@ pub const LoweredModule = struct {
                     let is_async_method = false;
                     let key_name = _.readIdent();
                     _.skipWsAndComments();
-                    if (std.mem.eql(u8, key_name, "async") && (isIdentStart(_.peek()) || _.peek() == '"' || _.peek() == '\'')) {
-                        is_async_method = true;
-                        key_name = if (isIdentStart(_.peek())) _.readIdent() else _.readStringKey(_.peek())?;
+                    const is_get = std.mem.eql(u8, key_name, "get");
+                    const is_set = std.mem.eql(u8, key_name, "set");
+                    if ((is_get || is_set) && (isIdentStart(_.peek()) || _.peek() == '"' || _.peek() == '\'' || _.peek() == '[')) {
+                        let key_val: u32 = wire_records.NONE;
+                        let acc_name: []const u8 = "";
+                        if (_.peek() == '[') {
+                            _.pos += 1;
+                            key_val = _.parseExpr()?;
+                            * = _.matchByte(']');
+                        } else if (_.peek() == '"' || _.peek() == '\'') {
+                            acc_name = _.readStringKey(_.peek())?;
+                            key_val = _.emitString(acc_name)?;
+                        } else {
+                            acc_name = _.readIdent();
+                            key_val = _.emitString(acc_name)?;
+                        }
                         _.skipWsAndComments();
-                    }
-                    const pk = _.internPropKey(key_name)?;
-                    let val: u32 = 0;
-                    if (_.peek() == '(') {
-                        const m_fn_id = _.parseFuncDefWithName(key_name, is_async_method)?;
-                        val = _.emitClosureForFn(m_fn_id, false)?;
-                    } else if (_.matchByte(':')) {
-                        val = _.parseExpr()?;
+                        if (_.peek() == '(') {
+                            const acc_fn_id = _.parseFuncDefWithName(acc_name, false)?;
+                            const acc_fn = _.emitClosureForFn(acc_fn_id, false)?;
+                            const g_acc = _.emitGlobalThis()?;
+                            const obj_ctor = _.emitPropGet(g_acc, _.internPropKey("Object")?)?;
+                            const def_pk = _.internPropKey("defineProperty")?;
+                            const def_fn = _.emitPropGet(obj_ctor, def_pk)?;
+                            const desc = _.emitNewDictionary()?;
+                            const kind_pk = _.internPropKey(if (is_get) "get" else "set")?;
+                            * = _.emitPropDefine(desc, kind_pk, acc_fn)?;
+                            const true_v = _.emitBoolean(true)?;
+                            * = _.emitPropDefine(desc, _.internPropKey("enumerable")?, true_v)?;
+                            * = _.emitPropDefine(desc, _.internPropKey("configurable")?, true_v)?;
+                            const def_args: [3]u32 = [ obj, key_val, desc ];
+                            * = _.emitCall(def_fn, obj_ctor, def_args[0..3], def_pk)?;
+                        }
                     } else {
-                        val = _.getOrGlobal(key_name)?;
+                        if (std.mem.eql(u8, key_name, "async") && (isIdentStart(_.peek()) || _.peek() == '"' || _.peek() == '\'')) {
+                            is_async_method = true;
+                            key_name = if (isIdentStart(_.peek())) _.readIdent() else _.readStringKey(_.peek())?;
+                            _.skipWsAndComments();
+                        }
+                        const pk = _.internPropKey(key_name)?;
+                        let val: u32 = 0;
+                        if (_.peek() == '(') {
+                            const m_fn_id = _.parseFuncDefWithName(key_name, is_async_method)?;
+                            val = _.emitClosureForFn(m_fn_id, false)?;
+                        } else if (_.matchByte(':')) {
+                            val = _.parseExpr()?;
+                        } else {
+                            val = _.getOrGlobal(key_name)?;
+                        }
+                        * = _.emitPropDefine(obj, pk, val)?;
                     }
-                    * = _.emitPropDefine(obj, pk, val)?;
                 } else {
                     _.pos += 1;
                     continue;
@@ -6889,7 +6924,143 @@ pub const LoweredModule = struct {
         _.bindModuleVar("exports", exports_obj)?;
         _.bindModuleVar("module", cjs_mod_obj)?;
 
+        let hoisted_starts = std.array_list.Managed(usize).init(_.allocator);
+        defer hoisted_starts.deinit();
+        let hoisted_ends = std.array_list.Managed(usize).init(_.allocator);
+        defer hoisted_ends.deinit();
+
+        if (_.runs_tests && (std.mem.indexOf(u8, _.source, "vi.mock(") != null || std.mem.indexOf(u8, _.source, "jest.mock(") != null || std.mem.indexOf(u8, _.source, "vi.unmock(") != null || std.mem.indexOf(u8, _.source, "jest.unmock(") != null)) {
+            // Pass 1: hoist `import ... from "bun:test"` so vi/jest/mock are bound first
+            let scan_pos: usize = 0;
+            while (scan_pos < _.source.len) {
+                _.pos = scan_pos;
+                _.skipWsAndComments();
+                const h_start = _.pos;
+                if (h_start >= _.source.len) break;
+                if (_.peekKeyword("import")) {
+                    const line_end = std.mem.indexOfScalarPos(u8, _.source, h_start, '\n') ?? _.source.len;
+                    const line_slice = _.source[h_start..line_end];
+                    if (std.mem.indexOf(u8, line_slice, "\"bun:test\"") != null || std.mem.indexOf(u8, line_slice, "'bun:test'") != null) {
+                        _.parseStatement()?;
+                        hoisted_starts.append(h_start)?;
+                        hoisted_ends.append(_.pos)?;
+                        scan_pos = _.pos;
+                        continue;
+                    }
+                }
+                let depth: usize = 0;
+                let p = h_start;
+                while (p < _.source.len) {
+                    const ch = _.source[p];
+                    if (ch == '"' || ch == '\'' || ch == '`') {
+                        const q = ch;
+                        p += 1;
+                        while (p < _.source.len) {
+                            if (_.source[p] == '\\' && p + 1 < _.source.len) {
+                                p += 2;
+                                continue;
+                            }
+                            if (_.source[p] == q) {
+                                p += 1;
+                                break;
+                            }
+                            p += 1;
+                        }
+                        continue;
+                    }
+                    if (ch == '{' || ch == '(' || ch == '[') {
+                        depth += 1;
+                        p += 1;
+                        continue;
+                    }
+                    if (ch == '}' || ch == ')' || ch == ']') {
+                        if (depth > 0) depth -= 1;
+                        p += 1;
+                        if (ch == '}' && depth == 0) break;
+                        continue;
+                    }
+                    if ((ch == ';' || ch == '\n') && depth == 0) {
+                        p += 1;
+                        break;
+                    }
+                    p += 1;
+                }
+                scan_pos = if (p > h_start) p else h_start + 1;
+            }
+            // Pass 2: hoist top-level vi.mock / jest.mock / vi.unmock / jest.unmock calls
+            scan_pos = 0;
+            while (scan_pos < _.source.len) {
+                _.pos = scan_pos;
+                _.skipWsAndComments();
+                const h_start = _.pos;
+                if (h_start >= _.source.len) break;
+                const rem = _.source[h_start..];
+                const is_hoist_mock = std.mem.startsWith(u8, rem, "vi.mock(") ||
+                    std.mem.startsWith(u8, rem, "jest.mock(") ||
+                    std.mem.startsWith(u8, rem, "vi.unmock(") ||
+                    std.mem.startsWith(u8, rem, "jest.unmock(");
+                if (is_hoist_mock) {
+                    _.parseStatement()?;
+                    hoisted_starts.append(h_start)?;
+                    hoisted_ends.append(_.pos)?;
+                    scan_pos = _.pos;
+                    continue;
+                }
+                let depth: usize = 0;
+                let p = h_start;
+                while (p < _.source.len) {
+                    const ch = _.source[p];
+                    if (ch == '"' || ch == '\'' || ch == '`') {
+                        const q = ch;
+                        p += 1;
+                        while (p < _.source.len) {
+                            if (_.source[p] == '\\' && p + 1 < _.source.len) {
+                                p += 2;
+                                continue;
+                            }
+                            if (_.source[p] == q) {
+                                p += 1;
+                                break;
+                            }
+                            p += 1;
+                        }
+                        continue;
+                    }
+                    if (ch == '{' || ch == '(' || ch == '[') {
+                        depth += 1;
+                        p += 1;
+                        continue;
+                    }
+                    if (ch == '}' || ch == ')' || ch == ']') {
+                        if (depth > 0) depth -= 1;
+                        p += 1;
+                        if (ch == '}' && depth == 0) break;
+                        continue;
+                    }
+                    if ((ch == ';' || ch == '\n') && depth == 0) {
+                        p += 1;
+                        break;
+                    }
+                    p += 1;
+                }
+                scan_pos = if (p > h_start) p else h_start + 1;
+            }
+            _.pos = 0;
+        }
+
         while (!_.atEnd() && !_.cur_terminated) {
+            _.skipWsAndComments();
+            if (_.atEnd()) break;
+            let skipped_hoisted = false;
+            let h_idx: usize = 0;
+            while (h_idx < hoisted_starts.items.len) : (h_idx += 1) {
+                if (_.pos == hoisted_starts.items[h_idx]) {
+                    _.pos = hoisted_ends.items[h_idx];
+                    skipped_hoisted = true;
+                    break;
+                }
+            }
+            if (skipped_hoisted) continue;
             const before = _.pos;
             _.parseStatement()?;
             if (_.pos == before) {

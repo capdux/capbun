@@ -2807,25 +2807,64 @@ pub fn parseObjectLiteral(self: *@This()) anyerror!u32 {
                                         var key_name = self.readIdent();
                                         _ = &key_name;
                                         _ = self.skipWsAndComments();
-                                        if ((std.mem.eql(u8, key_name, "async") and ((isIdentStart(self.peek()) or (self.peek() == 34)) or (self.peek() == 39)))) {
-                                            is_async_method = true;
-                                            key_name = (if (isIdentStart(self.peek())) self.readIdent() else try self.readStringKey(self.peek()));
-                                            _ = self.skipWsAndComments();
-                                        }
-                                        const pk = try self.internPropKey(key_name);
-                                        var val: u32 = 0;
-                                        _ = &val;
-                                        if ((self.peek() == 40)) {
-                                            const m_fn_id = try self.parseFuncDefWithName(key_name, is_async_method);
-                                            val = try self.emitClosureForFn(m_fn_id, false);
-                                        } else {
-                                            if (self.matchByte(58)) {
-                                                val = try self.parseExpr();
+                                        const is_get = std.mem.eql(u8, key_name, "get");
+                                        const is_set = std.mem.eql(u8, key_name, "set");
+                                        if (((is_get or is_set) and (((isIdentStart(self.peek()) or (self.peek() == 34)) or (self.peek() == 39)) or (self.peek() == 91)))) {
+                                            var key_val: u32 = wire_records.NONE;
+                                            _ = &key_val;
+                                            var acc_name: []const u8 = "";
+                                            _ = &acc_name;
+                                            if ((self.peek() == 91)) {
+                                                self.pos = (self.pos + 1);
+                                                key_val = try self.parseExpr();
+                                                _ = self.matchByte(93);
                                             } else {
-                                                val = try self.getOrGlobal(key_name);
+                                                if (((self.peek() == 34) or (self.peek() == 39))) {
+                                                    acc_name = try self.readStringKey(self.peek());
+                                                    key_val = try self.emitString(acc_name);
+                                                } else {
+                                                    acc_name = self.readIdent();
+                                                    key_val = try self.emitString(acc_name);
+                                                }
                                             }
+                                            _ = self.skipWsAndComments();
+                                            if ((self.peek() == 40)) {
+                                                const acc_fn_id = try self.parseFuncDefWithName(acc_name, false);
+                                                const acc_fn = try self.emitClosureForFn(acc_fn_id, false);
+                                                const g_acc = try self.emitGlobalThis();
+                                                const obj_ctor = try self.emitPropGet(g_acc, try self.internPropKey("Object"));
+                                                const def_pk = try self.internPropKey("defineProperty");
+                                                const def_fn = try self.emitPropGet(obj_ctor, def_pk);
+                                                const desc = try self.emitNewDictionary();
+                                                const kind_pk = try self.internPropKey((if (is_get) "get" else "set"));
+                                                _ = try self.emitPropDefine(desc, kind_pk, acc_fn);
+                                                const true_v = try self.emitBoolean(true);
+                                                _ = try self.emitPropDefine(desc, try self.internPropKey("enumerable"), true_v);
+                                                _ = try self.emitPropDefine(desc, try self.internPropKey("configurable"), true_v);
+                                                const def_args: [3]u32 = [3]u32{ obj, key_val, desc };
+                                                _ = try self.emitCall(def_fn, obj_ctor, def_args[0..3], def_pk);
+                                            }
+                                        } else {
+                                            if ((std.mem.eql(u8, key_name, "async") and ((isIdentStart(self.peek()) or (self.peek() == 34)) or (self.peek() == 39)))) {
+                                                is_async_method = true;
+                                                key_name = (if (isIdentStart(self.peek())) self.readIdent() else try self.readStringKey(self.peek()));
+                                                _ = self.skipWsAndComments();
+                                            }
+                                            const pk = try self.internPropKey(key_name);
+                                            var val: u32 = 0;
+                                            _ = &val;
+                                            if ((self.peek() == 40)) {
+                                                const m_fn_id = try self.parseFuncDefWithName(key_name, is_async_method);
+                                                val = try self.emitClosureForFn(m_fn_id, false);
+                                            } else {
+                                                if (self.matchByte(58)) {
+                                                    val = try self.parseExpr();
+                                                } else {
+                                                    val = try self.getOrGlobal(key_name);
+                                                }
+                                            }
+                                            _ = try self.emitPropDefine(obj, pk, val);
                                         }
-                                        _ = try self.emitPropDefine(obj, pk, val);
                                     } else {
                                         self.pos = (self.pos + 1);
                                         continue;
@@ -7633,7 +7672,165 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             self.cjs_module_val = cjs_mod_obj;
             _ = try self.bindModuleVar("exports", exports_obj);
             _ = try self.bindModuleVar("module", cjs_mod_obj);
+            var hoisted_starts = std.array_list.Managed(usize).init(self.allocator);
+            _ = &hoisted_starts;
+            defer {
+            _ = hoisted_starts.deinit();
+            }
+            var hoisted_ends = std.array_list.Managed(usize).init(self.allocator);
+            _ = &hoisted_ends;
+            defer {
+            _ = hoisted_ends.deinit();
+            }
+            if ((self.runs_tests and ((((std.mem.indexOf(u8, self.source, "vi.mock(") != null) or (std.mem.indexOf(u8, self.source, "jest.mock(") != null)) or (std.mem.indexOf(u8, self.source, "vi.unmock(") != null)) or (std.mem.indexOf(u8, self.source, "jest.unmock(") != null)))) {
+                var scan_pos: usize = 0;
+                _ = &scan_pos;
+                while ((scan_pos < self.source.len)) {
+                    self.pos = scan_pos;
+                    _ = self.skipWsAndComments();
+                    const h_start = self.pos;
+                    if ((h_start >= self.source.len)) {
+                        break;
+                    }
+                    if (self.peekKeyword("import")) {
+                        const line_end = ((std.mem.indexOfScalarPos(u8, self.source, h_start, 10)) orelse (self.source.len));
+                        const line_slice = self.source[h_start..line_end];
+                        if (((std.mem.indexOf(u8, line_slice, "\"bun:test\"") != null) or (std.mem.indexOf(u8, line_slice, "'bun:test'") != null))) {
+                            _ = try self.parseStatement();
+                            _ = try hoisted_starts.append(h_start);
+                            _ = try hoisted_ends.append(self.pos);
+                            scan_pos = self.pos;
+                            continue;
+                        }
+                    }
+                    var depth: usize = 0;
+                    _ = &depth;
+                    var p = h_start;
+                    _ = &p;
+                    while ((p < self.source.len)) {
+                        const ch = self.source[@as(usize, @intCast(p))];
+                        if ((((ch == 34) or (ch == 39)) or (ch == 96))) {
+                            const q = ch;
+                            p = (p + 1);
+                            while ((p < self.source.len)) {
+                                if (((self.source[@as(usize, @intCast(p))] == 92) and ((p + 1) < self.source.len))) {
+                                    p = (p + 2);
+                                    continue;
+                                }
+                                if ((self.source[@as(usize, @intCast(p))] == q)) {
+                                    p = (p + 1);
+                                    break;
+                                }
+                                p = (p + 1);
+                            }
+                            continue;
+                        }
+                        if ((((ch == 123) or (ch == 40)) or (ch == 91))) {
+                            depth = (depth + 1);
+                            p = (p + 1);
+                            continue;
+                        }
+                        if ((((ch == 125) or (ch == 41)) or (ch == 93))) {
+                            if ((depth > 0)) {
+                                depth = (depth - 1);
+                            }
+                            p = (p + 1);
+                            if (((ch == 125) and (depth == 0))) {
+                                break;
+                            }
+                            continue;
+                        }
+                        if ((((ch == 59) or (ch == 10)) and (depth == 0))) {
+                            p = (p + 1);
+                            break;
+                        }
+                        p = (p + 1);
+                    }
+                    scan_pos = (if ((p > h_start)) p else (h_start + 1));
+                }
+                scan_pos = 0;
+                while ((scan_pos < self.source.len)) {
+                    self.pos = scan_pos;
+                    _ = self.skipWsAndComments();
+                    const h_start = self.pos;
+                    if ((h_start >= self.source.len)) {
+                        break;
+                    }
+                    const rem = self.source[h_start..];
+                    const is_hoist_mock = (((std.mem.startsWith(u8, rem, "vi.mock(") or std.mem.startsWith(u8, rem, "jest.mock(")) or std.mem.startsWith(u8, rem, "vi.unmock(")) or std.mem.startsWith(u8, rem, "jest.unmock("));
+                    if (is_hoist_mock) {
+                        _ = try self.parseStatement();
+                        _ = try hoisted_starts.append(h_start);
+                        _ = try hoisted_ends.append(self.pos);
+                        scan_pos = self.pos;
+                        continue;
+                    }
+                    var depth: usize = 0;
+                    _ = &depth;
+                    var p = h_start;
+                    _ = &p;
+                    while ((p < self.source.len)) {
+                        const ch = self.source[@as(usize, @intCast(p))];
+                        if ((((ch == 34) or (ch == 39)) or (ch == 96))) {
+                            const q = ch;
+                            p = (p + 1);
+                            while ((p < self.source.len)) {
+                                if (((self.source[@as(usize, @intCast(p))] == 92) and ((p + 1) < self.source.len))) {
+                                    p = (p + 2);
+                                    continue;
+                                }
+                                if ((self.source[@as(usize, @intCast(p))] == q)) {
+                                    p = (p + 1);
+                                    break;
+                                }
+                                p = (p + 1);
+                            }
+                            continue;
+                        }
+                        if ((((ch == 123) or (ch == 40)) or (ch == 91))) {
+                            depth = (depth + 1);
+                            p = (p + 1);
+                            continue;
+                        }
+                        if ((((ch == 125) or (ch == 41)) or (ch == 93))) {
+                            if ((depth > 0)) {
+                                depth = (depth - 1);
+                            }
+                            p = (p + 1);
+                            if (((ch == 125) and (depth == 0))) {
+                                break;
+                            }
+                            continue;
+                        }
+                        if ((((ch == 59) or (ch == 10)) and (depth == 0))) {
+                            p = (p + 1);
+                            break;
+                        }
+                        p = (p + 1);
+                    }
+                    scan_pos = (if ((p > h_start)) p else (h_start + 1));
+                }
+                self.pos = 0;
+            }
             while (((!self.atEnd()) and (!self.cur_terminated))) {
+                _ = self.skipWsAndComments();
+                if (self.atEnd()) {
+                    break;
+                }
+                var skipped_hoisted = false;
+                _ = &skipped_hoisted;
+                var h_idx: usize = 0;
+                _ = &h_idx;
+                while ((h_idx < hoisted_starts.items.len)) : (h_idx = (h_idx + 1)) {
+                    if ((self.pos == hoisted_starts.items[@as(usize, @intCast(h_idx))])) {
+                        self.pos = hoisted_ends.items[@as(usize, @intCast(h_idx))];
+                        skipped_hoisted = true;
+                        break;
+                    }
+                }
+                if (skipped_hoisted) {
+                    continue;
+                }
                 const before = self.pos;
                 _ = try self.parseStatement();
                 if ((self.pos == before)) {
