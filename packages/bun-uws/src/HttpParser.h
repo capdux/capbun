@@ -1260,19 +1260,17 @@ namespace uWS
                 consumedTotal += length;
                 break;
             }
-            if (lenientHeaders) {
-                /* RFC 9112 §2.2: ignore empty CRLF lines at request boundary before request-line */
-                while (length >= 2 && data[0] == '\r' && data[1] == '\n') {
-                    data += 2;
-                    length -= 2;
-                    consumedTotal += 2;
-                }
-                if (length == 0) {
-                    break;
-                }
-                if (length == 1 && data[0] == '\r') {
-                    return HttpParserResult::success(consumedTotal, user);
-                }
+            /* RFC 9112 §2.2: ignore empty CRLF lines at request boundary before request-line */
+            while (length >= 2 && data[0] == '\r' && data[1] == '\n') {
+                data += 2;
+                length -= 2;
+                consumedTotal += 2;
+            }
+            if (length == 0) {
+                break;
+            }
+            if (length == 1 && data[0] == '\r') {
+                return HttpParserResult::success(consumedTotal, user);
             }
             bool isConnect = isConnectRequest;
             auto result = getHeaders(data, data + length, req->headers, reserved, req->ancientHttp, isConnect, useStrictMethodValidation, maxHeaderSize, maxHeadersCount, lenientHeaders);

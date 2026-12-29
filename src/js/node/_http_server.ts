@@ -940,6 +940,9 @@ function attachExternalSocketParser(
         options?.onRequestEnd?.(socket);
       };
       const advancePipeline = () => {
+        if (socket[kRequest] === queuedReq) {
+          socket[kRequest] = null;
+        }
         if (socket.parser?.incoming === queuedReq) {
           socket.parser.incoming = null;
         }
@@ -964,7 +967,7 @@ function attachExternalSocketParser(
       if (handle) {
         handle.onfinished = function () {
           finishRequestTrack();
-          if (res.finished && !res._closed) {
+          if (!res._closed) {
             res.once("close", advancePipeline);
           } else {
             advancePipeline();
@@ -2495,7 +2498,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
           queued.handle.pause();
         }
       }
-    } else if (!(this[kUpgraded] && this._readableState?.flowing)) {
+    } else if (handle?.ondata || (this[kUpgraded] && !this._readableState?.flowing)) {
       handle?.pause?.();
     }
 
@@ -3260,7 +3263,7 @@ ServerResponse.prototype.detachSocket = function (socket) {
         socket[kActiveResponseHandle]?.resumeReads?.();
         socket[kHandle]?.resume?.();
       }
-      if (socket.server.keepAliveTimeout > 0) {
+      if (socket.server?.keepAliveTimeout > 0) {
         socket.setTimeout(socket.server.keepAliveTimeout);
         socket[kKeepAliveTimerArmed] = true;
       }

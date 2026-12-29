@@ -52,20 +52,45 @@ function readableFromOldStyleStream(source: any) {
 }
 
 function webStreamFromOldStyleStream(source: any) {
-  return require("node:stream").Readable.toWeb(readableFromOldStyleStream(source));
+  const { PassThrough, Readable } = require("node:stream");
+  const passthrough = new PassThrough();
+  const web = Readable.toWeb(passthrough);
+  source.on("error", err => {
+    if (!passthrough.writableEnded) passthrough.destroy(err);
+  });
+  source.pipe(passthrough);
+  return web;
 }
 
 function lazyWebStreamFromOldStyleStream(source: any) {
   let reader: ReadableStreamDefaultReader | undefined;
+  let hasEarlyError = false;
+  let earlyError: any;
+  const onEarlyError = (err: any) => {
+    if (!reader && !hasEarlyError) {
+      hasEarlyError = true;
+      earlyError = err;
+    }
+  };
+  source.on("error", onEarlyError);
   return new ReadableStream(
     {
       async pull(controller) {
-        reader ??= webStreamFromOldStyleStream(source).getReader();
+        if (hasEarlyError) {
+          source.removeListener("error", onEarlyError);
+          controller.error(earlyError);
+          return;
+        }
+        if (!reader) {
+          reader = webStreamFromOldStyleStream(source).getReader();
+          source.removeListener("error", onEarlyError);
+        }
         const { done, value } = await reader!.read();
         if (done) controller.close();
         else controller.enqueue(value);
       },
       cancel(reason) {
+        source.removeListener("error", onEarlyError);
         return reader?.cancel(reason);
       },
     },

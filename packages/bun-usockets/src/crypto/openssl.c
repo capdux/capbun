@@ -1837,6 +1837,17 @@ static void ssl_update_handshake(struct us_socket_t *s) {
 
   if (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN) {
     if (result <= 0) {
+      unsigned long ssl_err = ssl_peek_protocol_error();
+      if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
+          ERR_GET_REASON(ssl_err) != SSL_R_CERTIFICATE_VERIFY_FAILED) {
+        ERR_clear_error();
+        s->ssl_fatal_error = 1;
+        ssl_dispatch_protocol_error(s, ssl_err);
+        if (ssl_gone(s)) return;
+        ssl_flush_write_bio(s);
+        ssl_close(s, 0, NULL);
+        return;
+      }
       ssl_trigger_handshake_econnreset(s);
       if (ssl_gone(s)) return;
     }
@@ -2161,16 +2172,6 @@ restart:
             s->ssl_fatal_error = 1;
             ssl_dispatch_protocol_error(s, ssl_err);
             if (ssl_gone(s)) return NULL;
-          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
-                     (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {
-            s->ssl_fatal_error = 1;
-            ssl_trigger_handshake_econnreset(s);
-            if (ssl_gone(s)) return NULL;
-          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
-                     has_peer_cert &&
-                     us_internal_ssl_verify_error(s).error != 0) {
-            ssl_trigger_handshake(s, SSL_is_init_finished(s_ssl(s)) ? 1 : 0);
-            if (ssl_gone(s)) return NULL;
           } else if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
                      ERR_GET_REASON(ssl_err) != SSL_R_CERTIFICATE_VERIFY_FAILED) {
             if (read) {
@@ -2180,6 +2181,16 @@ restart:
             }
             s->ssl_fatal_error = 1;
             ssl_dispatch_protocol_error(s, ssl_err);
+            if (ssl_gone(s)) return NULL;
+          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
+                     (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {
+            s->ssl_fatal_error = 1;
+            ssl_trigger_handshake_econnreset(s);
+            if (ssl_gone(s)) return NULL;
+          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
+                     has_peer_cert &&
+                     us_internal_ssl_verify_error(s).error != 0) {
+            ssl_trigger_handshake(s, SSL_is_init_finished(s_ssl(s)) ? 1 : 0);
             if (ssl_gone(s)) return NULL;
           }
           s->ssl_fatal_error = 1;

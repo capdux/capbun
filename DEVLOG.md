@@ -3875,3 +3875,7 @@
 - **`bundler_files` `key_loader` + `file_map` 全闭环**：补齐 `onResolve` `.no_match` 查 `file_map`、`is_html_entrypoint` 转 `.browser` 及 `key_loader` 去重（用 `pretty` 字符串作 `ResolveQueue` key 避免改类型），`bundler_files.test.ts` 从 `37/3/12` 达 `49/0/3`。
 - **`ssl_in_open` 与 graceful `close_notify`**：在 `bun-usockets` 复用现有位域空闲 1-bit `ssl_in_open` 保证 ClientHello 先于 FIN 发出；`ssl_wrapper` 移除 `isShutdown()` 中 `received_ssl_shutdown` 并在未 `sent_ssl_shutdown` 时延迟关闭，使 `node-tls-duplex-end-verify` 累计从 `45/47` 飙升至 `111/16`。
 - **止损新增**：`npmrc.test.ts` (624/2/5 缺 `packageExtensions`)、`bundler_npm.test.ts` (`npm/ReactSSR` 仅 22B 压缩标识符快照漂移)、`compile-embedded-root-is-a-read-only-folder` (缺虚拟 `/$bunfs/root` chdir/EROFS)、`abort.test.ts` (7/8 为 `node:vm` `TerminationException` / `Watchdog`)。
+
+### W786 (2026-12-30)
+- **`node-fetch.test.js` 全绿**：`openssl.c` 中 `SSL_RECEIVED_SHUTDOWN` 优先级高于 `ERR_LIB_SSL` 导致全部 3 个 TLS agent 测试报 `ECONNRESET` 而非 `EPROTO`；调整分支顺序并让 `webStreamFromOldStyleStream` 先 `Readable.toWeb(passthrough)` 再 `pipe()` 后 `88/0` 581ms 全绿。
+- **`close-drain` 消除 2 个 5s 超时**：`HttpParser.h` 按 RFC 9112 §2.2 无条件跳过前导空 CRLF 行 + `_http_server.ts:2501` 避免在无请求/无 `ondata` 时暂停底层 socket，推进至 `45/24` (17.67s)。

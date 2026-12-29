@@ -4438,3 +4438,8 @@
 - **FULL PASS（3 项实测全绿）**：`test/js/bun/bun-object/deep-equals.test.ts` (**278/0/3, 329ms**)、`test/bundler/bundler_bun.test.ts` (**36/0, 2.36s**)、`test/bundler/bundler_files.test.ts` (**49/0/3, 519ms**)。
 - **关键进展**：`node-tls-duplex-end-verify.test.ts` `91/36` → **`111 pass / 16 fail`** (1.32s)；`node-tls-wrapped-socket-close.test.ts` `42/71/1` → **`56 pass / 1 skip / 57 fail`** (6.69s)；`fetch-keepalive.test.ts` `103/4` → **`104 pass / 3 fail`**（HTTP/1.1 & HTTPS 全绿）；`renegotiation.test.ts` `56/12` → **`57 pass / 11 fail`**；`bundler_minify.test.ts` 消除 `rc=132`（`226/153`）；`mock-module.test.ts -t "onResolve"` 1/0；`web-globals.test.js -t "Reflect.set"` 1/0。
 - **统计库同步**：`PASS: 2,736` | `FAIL: 245` | `TIMEOUT: 79` | `FROZEN_WEBKIT: 1,292` | `FROZEN_UNIMPLEMENTED: 462` | `FROZEN_DEP: 16` | `FROZEN_ENV: 3` | `CRASH: 0`。
+
+## 2026-12-30 W786 (+1 FULL PASS -> 2,737; CRASH: 0)
+- **FULL PASS**：`test/js/node/http/node-fetch.test.js` (**88 pass / 0 fail, 581ms**)。
+- **关键进展**：`node-http-server-close-drain.test.ts` `TIMEOUT (27/7)` → **`45 pass / 24 fail`** (17.67s，消除 `pause()` 与空 CRLF 两个 5s 超时)。
+- **统计库同步**：`PASS: 2,737` | `FAIL: 244` | `TIMEOUT: 79` | `FROZEN_WEBKIT: 1,292` | `FROZEN_UNIMPLEMENTED: 462` | `FROZEN_DEP: 16` | `FROZEN_ENV: 3` | `CRASH: 0`。

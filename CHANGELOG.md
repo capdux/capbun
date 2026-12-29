@@ -5188,3 +5188,9 @@
 - `src/runtime/dns_jsc/{dns,cares_jsc}.{cp,zig}`: use `removeTimer()` and guard `addTimer()`/`rejectLater()` on `is_shutting_down`.
 - `src/jsc/bindings/webcore/Worker.cpp`: cap `drainInbox` `limit = 128`.
 - `src/jsc/bindings/ZigGlobalObject.cpp`: fallback to `defaultGlobalObject(lexicalGlobalObject)` in `setGlobalOnMessage`/`setGlobalOnError`.
+
+### W786 (2026-12-30, +1 FULL PASS -> 2,737)
+- `packages/bun-usockets/src/crypto/openssl.c`: check `ERR_LIB_SSL` protocol errors before `SSL_RECEIVED_SHUTDOWN` fallback so client TLS handshake alerts report `EPROTO` instead of `ECONNRESET` (`node-fetch.test.js` 88/0 FULL PASS).
+- `src/js/thirdparty/node-fetch.ts`: attach `Readable.toWeb(passthrough)` before `source.pipe(passthrough)` and eagerly listen for early errors in `lazyWebStreamFromOldStyleStream`.
+- `src/js/node/_http_server.ts`: clear `socket[kRequest]` in `advancePipeline`, wait for `res.once("close")` in `handle.onfinished`, guard `socket.server?.keepAliveTimeout`, and avoid pausing idle un-upgraded sockets without `ondata` (`node-http-server-close-drain.test.ts` 27/7 → 45/24).
+- `packages/bun-uws/src/HttpParser.h`: skip leading empty CRLF lines unconditionally per RFC 9112 §2.2.
