@@ -4927,3 +4927,4 @@
 - [W521] `src/js_parser/ast/lowerDecorators.cp`: rewrite private accesses inside `.e_class`, `.s_class`, `.e_object` computed keys, function/arrow parameter defaults, and `.s_local` destructuring binding defaults.
 - [W522] `src/css/values/number.cp`: strip leading `'-'` before `trimLeadingChar(..., '0')` to prevent `--5e-8`/`--1`. `src/js_parser/ast/lowerDecorators.cp`: emit non-decorated public instance fields into `constructor_inject_stmts` when `lower_all_private` is set.
 - [W523] `src/js_parser/ast/lowerDecorators.cp`: pass optional `target_ref_opt` to `capturePrivateMethodWithSuper` so non-decorated private methods assign `fn_ref` directly inside the `static {}` block.
+- [W524] `src/js_parser/ast/lowerDecorators.cp`: declare Phase 5 rewrite temp refs (`_a`, `_b`, `_r`, `_t`) in `prefix_stmts` via `g_rewrite_temps` / `newTempSym`.

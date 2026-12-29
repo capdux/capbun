@@ -176,6 +176,7 @@ pub const RewriteKind = union(enum) {
 
 const PrivateLoweredMap = std.AutoHashMapUnmanaged(u32, PrivateLoweredInfo);
 const ListManaged = std.array_list.Managed;
+threadlocal var g_rewrite_temps: ?*ListManaged(Stmt) = null;
 const logger = bun.logger;
 const js_ast = bun.ast;
 const B = js_ast.B;
@@ -215,6 +216,15 @@ pub fn callRt(p: *P, l: logger.Loc, comptime name: []const u8, args: []const Exp
 pub fn newSym(p: *P, kind: Symbol.Kind, name: []const u8) Ref {
             const sym_ref = ((p.newSymbol(kind, name)) catch unreachable);
             _ = bun.handleOom(p.current_scope.generated.append(p.allocator, sym_ref));
+            return sym_ref;
+    }
+
+pub fn newTempSym(p: *P, name: []const u8, l: logger.Loc) Ref {
+            const sym_ref = newSym(p, .other, name);
+            if (g_rewrite_temps) |temps| {
+                _ = &temps;
+                _ = (temps.append(varDecl(p, sym_ref, null, l))) catch unreachable;
+            }
             return sym_ref;
     }
 
@@ -774,7 +784,7 @@ pub fn rewritePrivateDestructuringTarget(p: *P, target: *Expr, writes: *ListMana
                 _ = &info;
                 const l = target.loc;
                 _ = rewritePrivateAccessesInExpr(p, (&target.data.e_index.target), map);
-                const tmp = newSym(p, .other, "_t");
+                const tmp = newTempSym(p, "_t", l);
                 _ = (writes.append(privateSetExpr(p, target.data.e_index.target, info, useRef(p, tmp, l), l))) catch unreachable;
                 target.* = useRef(p, tmp, l);
                 return;
@@ -827,7 +837,7 @@ pub fn rewritePrivateDestructuringAssign(p: *P, lhs: Expr, rhs: Expr, map: *cons
             var lhs_copy = lhs;
             _ = &lhs_copy;
             _ = rewritePrivateDestructuringTarget(p, (&lhs_copy), (&writes), map);
-            const rhs_tmp = newSym(p, .other, "_r");
+            const rhs_tmp = newTempSym(p, "_r", l);
             var res = Expr.joinWithComma(assignTo(p, rhs_tmp, rhs, l), Expr.assign(lhs_copy, useRef(p, rhs_tmp, l)), p.allocator);
             _ = &res;
             for (writes.items) |w| {
@@ -909,7 +919,7 @@ if ((e.op == .bin_assign)) {
                     var obj_setup: ?Expr = null;
                     _ = &obj_setup;
                     if (((obj.data != .e_this) and (obj.data != .e_identifier))) {
-                        const tmp = newSym(p, .other, "_a");
+                        const tmp = newTempSym(p, "_a", l);
                         obj_tmp = tmp;
                         obj_setup = assignTo(p, tmp, obj, l);
                     }
@@ -938,7 +948,7 @@ if ((e.op == .bin_assign)) {
                     var obj_setup: ?Expr = null;
                     _ = &obj_setup;
                     if (((obj.data != .e_this) and (obj.data != .e_identifier))) {
-                        const tmp = newSym(p, .other, "_a");
+                        const tmp = newTempSym(p, "_a", l);
                         obj_tmp = tmp;
                         obj_setup = assignTo(p, tmp, obj, l);
                     }
@@ -1012,7 +1022,7 @@ if (((((e.op == .un_pre_inc) or (e.op == .un_pre_dec)) or (e.op == .un_post_inc)
                     var obj_setup: ?Expr = null;
                     _ = &obj_setup;
                     if (((obj.data != .e_this) and (obj.data != .e_identifier))) {
-                        const tmp = newSym(p, .other, "_a");
+                        const tmp = newTempSym(p, "_a", l);
                         obj_tmp = tmp;
                         obj_setup = assignTo(p, tmp, obj, l);
                     }
@@ -1022,7 +1032,7 @@ if (((((e.op == .un_pre_inc) or (e.op == .un_pre_dec)) or (e.op == .un_post_inc)
                     var res: Expr = undefined;
                     _ = &res;
                     if (((e.op == .un_post_inc) or (e.op == .un_post_dec))) {
-                        const val_tmp = newSym(p, .other, "_b");
+                        const val_tmp = newTempSym(p, "_b", l);
                         const save = assignTo(p, val_tmp, cur_num, l);
                         const next_val = p.newExpr(E.Binary{ .op = bin_op, .left = useRef(p, val_tmp, l), .right = one }, l);
                         const set_expr = privateSetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, next_val, l);
@@ -1895,6 +1905,13 @@ else => 5,
                 }
             }
             if ((private_lowered_map.count() > 0)) {
+                const prev_rewrite_temps = g_rewrite_temps;
+                g_rewrite_temps = (&prefix_stmts);
+                defer {
+                {
+                    g_rewrite_temps = prev_rewrite_temps;
+                }
+                }
                 for (new_properties.items) |*nprop| {
                     _ = &nprop;
                     if (((if (@typeInfo(@TypeOf((nprop.*))) == .@"enum") @intFromEnum((nprop.*)) else (nprop.*).value) != null)) {

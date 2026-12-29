@@ -82,6 +82,15 @@ pub fn LowerDecorators(
             return sym_ref;
         }
 
+        /// Temp var symbol declared in `prefix_stmts` during Phase 5 rewrite.
+        static fn newTempSym(p: *P, name: []const u8, l: logger.Loc): Ref {
+            const sym_ref = newSym(p, .other, name);
+            if (temps := g_rewrite_temps) {
+                temps.append(varDecl(p, sym_ref, null, l)) catch unreachable;
+            }
+            return sym_ref;
+        }
+
         /// Single var declaration statement.
         static fn varDecl(p: *P, sym_ref: Ref, value: Expr?, l: logger.Loc): Stmt {
             let decls = bun.handleOom(p.allocator.alloc(G.Decl, 1));
@@ -541,7 +550,7 @@ pub fn LowerDecorators(
             if (info := matchPrivateInfo(target.*, map)) {
                 const l = target.loc;
                 rewritePrivateAccessesInExpr(p, &target.data.e_index.target, map);
-                const tmp = newSym(p, .other, "_t");
+                const tmp = newTempSym(p, "_t", l);
                 writes.append(privateSetExpr(p, target.data.e_index.target, info, useRef(p, tmp, l), l)) catch unreachable;
                 target.* = useRef(p, tmp, l);
                 return;
@@ -588,7 +597,7 @@ pub fn LowerDecorators(
             let writes = ListManaged(Expr).init(p.allocator);
             let lhs_copy = lhs;
             rewritePrivateDestructuringTarget(p, &lhs_copy, &writes, map);
-            const rhs_tmp = newSym(p, .other, "_r");
+            const rhs_tmp = newTempSym(p, "_r", l);
             let res = Expr.joinWithComma(
                 assignTo(p, rhs_tmp, rhs, l),
                 Expr.assign(lhs_copy, useRef(p, rhs_tmp, l)),
@@ -699,7 +708,7 @@ pub fn LowerDecorators(
                             let obj_tmp: Ref? = null;
                             let obj_setup: Expr? = null;
                             if (obj.data != .e_this && obj.data != .e_identifier) {
-                                const tmp = newSym(p, .other, "_a");
+                                const tmp = newTempSym(p, "_a", l);
                                 obj_tmp = tmp;
                                 obj_setup = assignTo(p, tmp, obj, l);
                             }
@@ -720,7 +729,7 @@ pub fn LowerDecorators(
                             let obj_tmp: Ref? = null;
                             let obj_setup: Expr? = null;
                             if (obj.data != .e_this && obj.data != .e_identifier) {
-                                const tmp = newSym(p, .other, "_a");
+                                const tmp = newTempSym(p, "_a", l);
                                 obj_tmp = tmp;
                                 obj_setup = assignTo(p, tmp, obj, l);
                             }
@@ -784,7 +793,7 @@ pub fn LowerDecorators(
                             let obj_tmp: Ref? = null;
                             let obj_setup: Expr? = null;
                             if (obj.data != .e_this && obj.data != .e_identifier) {
-                                const tmp = newSym(p, .other, "_a");
+                                const tmp = newTempSym(p, "_a", l);
                                 obj_tmp = tmp;
                                 obj_setup = assignTo(p, tmp, obj, l);
                             }
@@ -796,7 +805,7 @@ pub fn LowerDecorators(
                             }, l);
                             let res: Expr = undefined;
                             if (e.op == .un_post_inc || e.op == .un_post_dec) {
-                                const val_tmp = newSym(p, .other, "_b");
+                                const val_tmp = newTempSym(p, "_b", l);
                                 const save = assignTo(p, val_tmp, cur_num, l);
                                 const next_val = p.newExpr(E.Binary{ op: bin_op, left: useRef(p, val_tmp, l), right: one }, l);
                                 const set_expr = privateSetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, next_val, l);
@@ -1607,6 +1616,9 @@ pub fn LowerDecorators(
 
             // ── Phase 5: Rewrite private accesses ────────────
             if (private_lowered_map.count() > 0) {
+                const prev_rewrite_temps = g_rewrite_temps;
+                g_rewrite_temps = &prefix_stmts;
+                defer { g_rewrite_temps = prev_rewrite_temps; }
                 for (*nprop of new_properties.items) {
                     if (nprop.value != null) rewritePrivateAccessesInExpr(p, &nprop.value.?, &private_lowered_map);
                     if (nprop.initializer != null) rewritePrivateAccessesInExpr(p, &nprop.initializer.?, &private_lowered_map);
@@ -2038,6 +2050,7 @@ pub fn LowerDecorators(
 }
 
 const ListManaged = std.array_list.Managed;
+@tls let g_rewrite_temps: (*ListManaged(Stmt))? = null;
 
 import bun from "bun";
 const logger = bun.logger;
