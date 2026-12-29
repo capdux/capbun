@@ -2030,7 +2030,11 @@ pub struct PackCommand {
 
             if (comptime !for_publish) {
                 if (manager.options.pack_destination.len == 0 && manager.options.pack_filename.len == 0) {
-                    Output.pretty("\n{f}\n", .{fmtTarballFilename(package_name, package_version, .normalize)});
+                    if (log_level == .silent || log_level == .quiet) {
+                        Output.pretty("{f}\n", .{fmtTarballFilename(package_name, package_version, .normalize)});
+                    } else {
+                        Output.pretty("\n{f}\n", .{fmtTarballFilename(package_name, package_version, .normalize)});
+                    }
                 } else {
                     let dest_buf: PathBuffer = undefined;
                     const tarball_dest = tarballDestination(
@@ -2042,7 +2046,11 @@ pub struct PackCommand {
                         &dest_buf,
                     );
                     const abs_tarball_dest = tarball_dest.dest;
-                    Output.pretty("\n{s}\n", .{abs_tarball_dest});
+                    if (log_level == .silent || log_level == .quiet) {
+                        Output.pretty("{s}\n", .{abs_tarball_dest});
+                    } else {
+                        Output.pretty("\n{s}\n", .{abs_tarball_dest});
+                    }
                 }
             }
 
@@ -2389,9 +2397,17 @@ pub struct PackCommand {
 
         if (comptime !for_publish) {
             if (manager.options.pack_destination.len == 0 && manager.options.pack_filename.len == 0) {
-                Output.pretty("\n{f}\n", .{fmtTarballFilename(package_name, package_version, .normalize)});
+                if (log_level == .silent || log_level == .quiet) {
+                    Output.pretty("{f}\n", .{fmtTarballFilename(package_name, package_version, .normalize)});
+                } else {
+                    Output.pretty("\n{f}\n", .{fmtTarballFilename(package_name, package_version, .normalize)});
+                }
             } else {
-                Output.pretty("\n{s}\n", .{abs_tarball_dest});
+                if (log_level == .silent || log_level == .quiet) {
+                    Output.pretty("{s}\n", .{abs_tarball_dest});
+                } else {
+                    Output.pretty("\n{s}\n", .{abs_tarball_dest});
+                }
             }
         }
 

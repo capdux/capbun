@@ -3758,3 +3758,4 @@
 - W652+W653: `bun-install-patch.test.ts` 39/14 (+5). All 10 non-color warning tests and isolated transitive/workspace patch tests now pass.
 - W654+W655: `bun-install-patch.test.ts` 43/10 (+4). All 6/6 isolated `bun patch` tests pass; 10 remaining fails are 2 colors `\x1b`, 3 parse-error line numbers, 1 contents_hash collision, 4 ignored `patchedDependencies`.
 - W657: +9 PASS (`bun-install-patch` 51/2 [96.2%, 19/19 snaps], `bun-workspaces` 357/28 [92.7%]). Only 2 identical tarball-dep tests remain in `bun-install-patch`.
+- W659: **`bun-install-patch.test.ts` 53/0 FULL PASS** (from 26/27 = +27 PASS).

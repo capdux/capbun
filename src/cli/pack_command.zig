@@ -1865,13 +1865,21 @@ const bin_dir = (blk_catch_30: { break :blk_catch_30 ((root_dir.openDir(bin.path
                 _ = printArchivedFilesAndPackages(ctx, root_dir, true, (&pack_queue_guard.queue), 0);
                 if (comptime (!for_publish)) {
                     if (((manager.options.pack_destination.len == 0) and (manager.options.pack_filename.len == 0))) {
-                        _ = Output.pretty("\n{f}\n", .{ fmtTarballFilename(package_name, package_version, .normalize) });
+                        if (((log_level == .silent) or (log_level == .quiet))) {
+                            _ = Output.pretty("{f}\n", .{ fmtTarballFilename(package_name, package_version, .normalize) });
+                        } else {
+                            _ = Output.pretty("\n{f}\n", .{ fmtTarballFilename(package_name, package_version, .normalize) });
+                        }
                     } else {
                         var dest_buf: PathBuffer = undefined;
                         _ = &dest_buf;
                         const tarball_dest = tarballDestination(ctx.manager.options.pack_destination, ctx.manager.options.pack_filename, abs_workspace_path, package_name, package_version, (&dest_buf));
                         const abs_tarball_dest = tarball_dest.dest;
-                        _ = Output.pretty("\n{s}\n", .{ abs_tarball_dest });
+                        if (((log_level == .silent) or (log_level == .quiet))) {
+                            _ = Output.pretty("{s}\n", .{ abs_tarball_dest });
+                        } else {
+                            _ = Output.pretty("\n{s}\n", .{ abs_tarball_dest });
+                        }
                     }
                 }
                 _ = Context.printSummary(ctx.stats, null, null, log_level);
@@ -2117,9 +2125,17 @@ else => {
             _ = printArchivedFilesAndPackages(ctx, root_dir, false, pack_list_guard.list, edited_package_json.len);
             if (comptime (!for_publish)) {
                 if (((manager.options.pack_destination.len == 0) and (manager.options.pack_filename.len == 0))) {
-                    _ = Output.pretty("\n{f}\n", .{ fmtTarballFilename(package_name, package_version, .normalize) });
+                    if (((log_level == .silent) or (log_level == .quiet))) {
+                        _ = Output.pretty("{f}\n", .{ fmtTarballFilename(package_name, package_version, .normalize) });
+                    } else {
+                        _ = Output.pretty("\n{f}\n", .{ fmtTarballFilename(package_name, package_version, .normalize) });
+                    }
                 } else {
-                    _ = Output.pretty("\n{s}\n", .{ abs_tarball_dest });
+                    if (((log_level == .silent) or (log_level == .quiet))) {
+                        _ = Output.pretty("{s}\n", .{ abs_tarball_dest });
+                    } else {
+                        _ = Output.pretty("\n{s}\n", .{ abs_tarball_dest });
+                    }
                 }
             }
             _ = Context.printSummary(ctx.stats, shasum, integrity, log_level);
