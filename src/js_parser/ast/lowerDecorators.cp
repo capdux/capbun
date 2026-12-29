@@ -930,24 +930,39 @@ pub fn LowerDecorators(
                             }
                             const bin_op: Op.Code = if (e.op == .un_pre_inc || e.op == .un_post_inc) .bin_add else .bin_sub;
                             const one = p.newExpr(E.Number{ value: 1 }, l);
-                            const cur_num = p.newExpr(E.Unary{
-                                op: .un_pos,
-                                value: privateGetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, l),
+                            const one_bi = p.newExpr(E.BigInt{ value: "1" }, l);
+                            const val_tmp = newTempSym(p, "_b", l);
+                            const raw_get = privateGetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, l);
+                            const is_bi = p.newExpr(E.Binary{
+                                op: .bin_strict_eq,
+                                left: p.newExpr(E.Unary{ op: .un_typeof, value: useRef(p, val_tmp, l) }, l),
+                                right: p.newExpr(E.String{ data: "bigint" }, l),
                             }, l);
+                            const old_val = p.newExpr(E.If{
+                                test_: is_bi,
+                                yes: useRef(p, val_tmp, l),
+                                no: p.newExpr(E.Unary{ op: .un_pos, value: useRef(p, val_tmp, l) }, l),
+                            }, l);
+                            const next_val = p.newExpr(E.If{
+                                test_: p.newExpr(E.Binary{
+                                    op: .bin_strict_eq,
+                                    left: p.newExpr(E.Unary{ op: .un_typeof, value: useRef(p, val_tmp, l) }, l),
+                                    right: p.newExpr(E.String{ data: "bigint" }, l),
+                                }, l),
+                                yes: p.newExpr(E.Binary{ op: bin_op, left: useRef(p, val_tmp, l), right: one_bi }, l),
+                                no: p.newExpr(E.Binary{ op: bin_op, left: p.newExpr(E.Unary{ op: .un_pos, value: useRef(p, val_tmp, l) }, l), right: one }, l),
+                            }, l);
+                            const save = assignTo(p, val_tmp, raw_get, l);
+                            const set_expr = privateSetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, next_val, l);
                             let res: Expr = undefined;
                             if (e.op == .un_post_inc || e.op == .un_post_dec) {
-                                const val_tmp = newTempSym(p, "_b", l);
-                                const save = assignTo(p, val_tmp, cur_num, l);
-                                const next_val = p.newExpr(E.Binary{ op: bin_op, left: useRef(p, val_tmp, l), right: one }, l);
-                                const set_expr = privateSetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, next_val, l);
                                 res = Expr.joinWithComma(
                                     Expr.joinWithComma(save, set_expr, p.allocator),
-                                    useRef(p, val_tmp, l),
+                                    old_val,
                                     p.allocator,
                                 );
                             } else {
-                                const next_val = p.newExpr(E.Binary{ op: bin_op, left: cur_num, right: one }, l);
-                                res = privateSetExpr(p, clonePrivateObj(p, obj, obj_tmp, l), info, next_val, l);
+                                res = Expr.joinWithComma(save, set_expr, p.allocator);
                             }
                             if (setup := obj_setup) res = Expr.joinWithComma(setup, res, p.allocator);
                             expr.* = res;

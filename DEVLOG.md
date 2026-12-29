@@ -3664,3 +3664,4 @@
 - [W529] `nestedSuperCall` passes 100%. Next is `classesInLoop`: `varDecl`/`varDecl2` defaulted to `kind: .k_var`, causing `for` loop iterations to share and overwrite `_plain`/`_decorated` `WeakMap`s. Switching to `kind: .k_let` block-scopes per iteration.
 - [W530] Block-scoping `varDecl`/`varDecl2` cleared `classesInLoop` (`line 6723 -> 6821`).
 - [W531] Cleared `accessorStorageNames` and jumped +274 lines to `privateUpdates` line 7095 (BigInt `++`/`--` failing on unary `+`).
+- [W532] Cleared `privateUpdates` (`line 7095 -> 7166`). Next is `rewriteStmts` skipping `decl.binding` defaults (`const { x = this.q } = {}`) in extracted `static {}` blocks.

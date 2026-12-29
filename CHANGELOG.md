@@ -4935,3 +4935,4 @@
 - [W529] `src/js_parser/ast/lowerDecorators.cp`: wrap `const { a } = super()` initializers so `constructor_inject_stmts` run before destructuring reads `this`.
 - [W530] `src/js_parser/ast/lowerDecorators.cp`: emit `let` instead of `var` in `varDecl`/`varDecl2` so loop iterations get distinct `WeakMap`/`WeakSet` storage.
 - [W531] `src/js_parser/ast/lowerDecorators.cp`: disambiguate `accessor` storage names with `_acc{d}` and require `kind == .normal && !is_static` when finding the class constructor.
+- [W532] `src/js_parser/ast/lowerDecorators.cp`: handle BigInt operands in lowered private `++`/`--` expressions.
