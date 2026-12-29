@@ -114,9 +114,125 @@ function resolveLenientHeader(header: string, bunRoot: string): string | null {
   return null;
 }
 
+const BINDGEN_GENERATED_CLASS_RE = /^Bun::Bindgen::Generated::(JS[A-Za-z0-9_]+)$/;
+
+// Legacy .classes.ts classes emitted into ZigGeneratedClasses.h (namespace WebCore)
+// with public JSC::LazyClassStructure m_<Name> and <Name>Prototype() on Zig::GlobalObject.
+const ZIG_GENERATED_JS_CLASSES = new Set([
+  "JSArchive",
+  "JSAttributeIterator",
+  "JSBlob",
+  "JSBlobInternalReadableStreamSource",
+  "JSBlockList",
+  "JSBuildArtifact",
+  "JSBuildMessage",
+  "JSBytesInternalReadableStreamSource",
+  "JSComment",
+  "JSCronJob",
+  "JSCrypto",
+  "JSCryptoHasher",
+  "JSDNSResolver",
+  "JSDebugHTTPSServer",
+  "JSDebugHTTPServer",
+  "JSDocEnd",
+  "JSDocType",
+  "JSDoneCallback",
+  "JSElement",
+  "JSEndTag",
+  "JSExpect",
+  "JSExpectAny",
+  "JSExpectAnything",
+  "JSExpectArrayContaining",
+  "JSExpectCloseTo",
+  "JSExpectCustomAsymmetricMatcher",
+  "JSExpectMatcherContext",
+  "JSExpectMatcherUtils",
+  "JSExpectObjectContaining",
+  "JSExpectStatic",
+  "JSExpectStringContaining",
+  "JSExpectStringMatching",
+  "JSExpectTypeOf",
+  "JSFFI",
+  "JSFSWatcher",
+  "JSFetchSession",
+  "JSFileInternalReadableStreamSource",
+  "JSFileSystemRouter",
+  "JSFrameworkFileSystemRouter",
+  "JSGlob",
+  "JSH2FrameParser",
+  "JSHTMLBundle",
+  "JSHTMLRewriter",
+  "JSHTTPSServer",
+  "JSHTTPServer",
+  "JSImage",
+  "JSImmediate",
+  "JSListener",
+  "JSMD4",
+  "JSMD5",
+  "JSMatchedRoute",
+  "JSMySQLConnection",
+  "JSMySQLQuery",
+  "JSNativeBrotli",
+  "JSNativeZlib",
+  "JSNativeZstd",
+  "JSNodeHTTPResponse",
+  "JSNodeJSFS",
+  "JSParsedShellScript",
+  "JSPostgresSQLConnection",
+  "JSPostgresSQLQuery",
+  "JSQuicEndpoint",
+  "JSQuicSession",
+  "JSQuicStream",
+  "JSRedisClient",
+  "JSRequest",
+  "JSResolveMessage",
+  "JSResourceUsage",
+  "JSResponse",
+  "JSResumableFetchSink",
+  "JSResumableS3UploadSink",
+  "JSS3Client",
+  "JSS3Stat",
+  "JSSHA1",
+  "JSSHA224",
+  "JSSHA256",
+  "JSSHA384",
+  "JSSHA512",
+  "JSSHA512_256",
+  "JSScopeFunctions",
+  "JSSecureContext",
+  "JSServerWebSocket",
+  "JSShellInterpreter",
+  "JSSocketAddress",
+  "JSSourceMap",
+  "JSStatWatcher",
+  "JSSubprocess",
+  "JSTCPSocket",
+  "JSTLSSocket",
+  "JSTerminal",
+  "JSTextChunk",
+  "JSTextDecoder",
+  "JSTextEncoderStreamEncoder",
+  "JSTimeout",
+  "JSTranspiler",
+  "JSUDPSocket",
+]);
+
 function filterModelForLenientHostBindings(model: TableModel, bunRoot: string): TableModel {
   const classes = model.classes.flatMap(c => {
     if (c.origin !== "Host") return [c];
+    const generatedMatch = c.instanceCppClass?.name.match(BINDGEN_GENERATED_CLASS_RE);
+    const zigJsClass = generatedMatch?.[1];
+    if (zigJsClass !== undefined && ZIG_GENERATED_JS_CLASSES.has(zigJsClass)) {
+      return [
+        {
+          ...c,
+          instanceCppClass: { name: `WebCore::${zigJsClass}`, header: "ZigGeneratedClasses.h" },
+          prototypeCppExpression: c.prototypeCppExpression !== null ? `globalObject->${zigJsClass}Prototype()` : null,
+          instanceStructureCppExpression:
+            c.instanceStructureCppExpression !== null ? `globalObject->m_${zigJsClass}.getConcurrently()` : null,
+        },
+      ];
+    }
     if (c.instanceCppClass?.name.includes("Bindgen::Generated")) return [];
     if (c.prototypeCppExpression?.includes("Bindgen::Generated")) return [];
     let instanceCppClass = c.instanceCppClass;

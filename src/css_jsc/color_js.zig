@@ -204,8 +204,22 @@ pub fn from(rgba: RGBA, buf: *Ansi256Buffer) []u8 {
             buf[cp_cast_int(usize, 4)] = 59;
             buf[cp_cast_int(usize, 5)] = 53;
             buf[cp_cast_int(usize, 6)] = 59;
-            const extra = ((std.fmt.bufPrint(buf[7..], "{d}m", .{ val })) catch unreachable);
-            return buf[0..(7 + extra.len)];
+            var i: usize = 7;
+            _ = &i;
+            if ((val >= 100)) {
+                buf[cp_cast_int(usize, i)] = ((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48)) + @as(u8, @intCast((val / 100))));
+                i = (i + 1);
+                buf[cp_cast_int(usize, i)] = ((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48)) + @as(u8, @intCast(((val / 10) % 10))));
+                i = (i + 1);
+            } else {
+                if ((val >= 10)) {
+                    buf[cp_cast_int(usize, i)] = ((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48)) + @as(u8, @intCast((val / 10))));
+                    i = (i + 1);
+                }
+            }
+            buf[cp_cast_int(usize, i)] = ((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48)) + @as(u8, @intCast((val % 10))));
+            buf[cp_cast_int(usize, (i + 1))] = 109;
+            return buf[0..(i + 2)];
     }
     pub const Buffer = Ansi256Buffer;
 };
@@ -233,6 +247,34 @@ pub fn jsFunctionColor(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFram
         if (args[0].isUndefined()) {
             return globalThis.throwInvalidArgumentType("color", "input", "string, number, or object");
         }
+        const unresolved_format: OutputColorFormat = brk: {
+        if ((!args[1].isEmptyOrUndefinedOrNull())) {
+            if ((!args[1].isString())) {
+                return globalThis.throwInvalidArgumentType("color", "format", "string");
+            }
+            if (try OutputColorFormatMap.fromJS(globalThis, args[1])) |fmt| {
+                _ = &fmt;
+                break :brk fmt;
+            }
+            return globalThis.throwInvalidArguments("outputFormat must be one of '[r,g,b,a]', '[rgb]', '[rgba]', '{r,g,b}', '{rgb}', '{rgba}', 'ansi_256', 'ansi-256', 'ansi_16', 'ansi-16', 'ansi_16m', 'ansi-16m', 'ansi-24bit', 'ansi-truecolor', 'ansi', 'ansi256', 'css', 'hex', 'HEX', 'hsl', 'lab', 'number', 'rgb' or 'rgba'", .{});
+        }
+        break :brk OutputColorFormat.css;
+};
+        if ((args[0].isNumber() and (unresolved_format == .ansi_256))) {
+            const number: i64 = args[0].toInt64();
+            const int_val: u32 = @truncate(@as(u64, @bitCast(number)));
+            const rgba_packed: PackedColor = @bitCast(int_val);
+            const rgba = RGBA{ .alpha = 255, .red = rgba_packed.red, .green = rgba_packed.green, .blue = rgba_packed.blue };
+            var buf: Ansi256Buffer = undefined;
+            _ = &buf;
+            const val = Ansi256.from(rgba, (&buf));
+            var str = bun.String.cloneLatin1(val);
+            _ = &str;
+            defer {
+            _ = str.deref();
+            }
+            return str.toJS(globalThis);
+        }
         var arena_alloc: std.heap.ArenaAllocator = std.heap.ArenaAllocator.init(bun.default_allocator);
         _ = &arena_alloc;
         var _arena_guard = DeinitGuard(std.heap.ArenaAllocator){ .ptr = (blk_u_0: {
@@ -256,19 +298,6 @@ pub fn jsFunctionColor(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFram
         var ___log_guard_moved = false; _ = &___log_guard_moved;
         defer if (!___log_guard_moved) { ___log_guard_moved = true; const __T = @TypeOf(_log_guard); if (@typeInfo(__T) == .optional) { if (_log_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _log_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _log_guard; _drop_val.__cp_deinit(); } };
         _ = (&_log_guard);
-        const unresolved_format: OutputColorFormat = brk: {
-        if ((!args[1].isEmptyOrUndefinedOrNull())) {
-            if ((!args[1].isString())) {
-                return globalThis.throwInvalidArgumentType("color", "format", "string");
-            }
-            if (try OutputColorFormatMap.fromJS(globalThis, args[1])) |fmt| {
-                _ = &fmt;
-                break :brk fmt;
-            }
-            return globalThis.throwInvalidArguments("outputFormat must be one of '[r,g,b,a]', '[rgb]', '[rgba]', '{r,g,b}', '{rgb}', '{rgba}', 'ansi_256', 'ansi-256', 'ansi_16', 'ansi-16', 'ansi_16m', 'ansi-16m', 'ansi-24bit', 'ansi-truecolor', 'ansi', 'ansi256', 'css', 'hex', 'HEX', 'hsl', 'lab', 'number', 'rgb' or 'rgba'", .{});
-        }
-        break :brk OutputColorFormat.css;
-};
         var input: jsc.ZigString.Slice = jsc.ZigString.Slice.empty;
         _ = &input;
         var _input_guard = DeinitGuard(jsc.ZigString.Slice){ .ptr = (blk_u_2: {
@@ -346,13 +375,15 @@ if ((log.msgs.items.len == 0)) {
         return globalThis.throw("color() failed to parse {s}", .{ @tagName(if (comptime @typeInfo(@TypeOf(e.basic().kind)) == .pointer) e.basic().kind.* else e.basic().kind) });
 },
 .result => |*result| {
-if (((unresolved_format == .ansi) and (bun.Output.Source.colorDepth() == .none))) {
+const format: OutputColorFormat = (if ((unresolved_format == .ansi)) brk: {
+        const depth = bun.Output.Source.colorDepth();
+        if ((depth == .none)) {
             return jsc.JSValue.jsEmptyString(globalThis);
         }
-        const depth = bun.Output.Source.colorDepth();
-        const format: OutputColorFormat = (if ((unresolved_format == .ansi)) (if ((depth == .@"16m")) OutputColorFormat.ansi_16m else (if ((@intFromEnum(depth) == 1)) OutputColorFormat.ansi_16 else OutputColorFormat.ansi_256)) else unresolved_format);
+        break :brk (if ((depth == .@"16m")) OutputColorFormat.ansi_16m else (if ((@intFromEnum(depth) == 1)) OutputColorFormat.ansi_16 else OutputColorFormat.ansi_256));
+} else unresolved_format);
         _ = formatted: {
-        var str = (blk_catch_2: { break :blk_catch_2 ((color: {
+        var str = (blk_catch_1: { break :blk_catch_1 ((color: {
         break :color (switch (format) {
 .ansi => unreachable,
 .css => break :formatted,
@@ -505,7 +536,7 @@ return .null;
 },
 });
 
-}) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); });
+}) catch |e| { _ = &e; break :blk_catch_1 bun.handleOom(e); }); });
         _ = &str;
         return str.transferToJS(globalThis);
 };

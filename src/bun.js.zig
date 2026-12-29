@@ -542,6 +542,12 @@ break :brk promise.result(vm.jsc_vm);
                         _ = to_print.print(vm.global, .Log, .Log);
                     }
                     _ = vm.onBeforeExit();
+                    if (vm.pendingInternalPromise()) |p| {
+                        _ = &p;
+                        if ((((p.status() == .pending) and (vm.exit_handler.exit_code == 0)) and (vm.unhandled_error_counter == 0))) {
+                            vm.exit_handler.exit_code = 13;
+                        }
+                    }
                 }
                 if ((vm.log.msgs.items.len > 0)) {
                     _ = dumpBuildError(vm);

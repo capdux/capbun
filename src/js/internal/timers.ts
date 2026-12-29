@@ -22,7 +22,10 @@ function getTimerDuration(msecs, name) {
   return msecs;
 }
 
+const setRealTimeout = $newZigFunction("runtime/timer/Timer.zig", "internal_bindings.setRealTimeout", 2);
+
 export default {
   kTimeout: Symbol("timeout"), // For hiding Timeouts on other internals.
   getTimerDuration,
+  setRealTimeout,
 };

@@ -135,7 +135,7 @@ export class All {
             _.epoch +%= 1;
             flags.epoch = _.epoch;
         }
-        if (_.fake_timers.isActive() && timer.tag.allowFakeTimers()) {
+        if (_.fake_timers.isActive() && timer.tag.allowFakeTimers() && !timer.bypass_fake_timers) {
             _.fake_timers.insert(timer);
             timer.state = .ACTIVE;
             timer.in_heap = .fake;
@@ -810,6 +810,15 @@ pub struct internal_bindings {
         }
         vm.timer.last_id = @intCast(id);
         return JSValue.js_undefined;
+    }
+
+    static fn setRealTimeout(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame): bun.JSError!JSValue {
+        const args = callFrame.argumentsAsArray(2);
+        const vm = globalThis.bunVM();
+        const id = vm.timer.nextId();
+        const wrapped_callback = args[0].withAsyncContextIfNeeded(globalThis);
+        const countdown_int = vm.timer.jsValueToCountdown(globalThis, args[1], .one_ms, true)?;
+        return TimeoutObject.initReal(globalThis, id, .setTimeout, countdown_int, wrapped_callback, .js_undefined);
     }
 }
 

@@ -563,3 +563,58 @@ export const resolveComputedSpecifier = (
   kind: "import" | "require" = "import",
 ): { kind: "computed"; candidates: string[] } | { kind: "all"; cause: string } =>
   JSON.parse(resolveComputedSpecifierNative(importer, prefix, suffix, kind));
+
+export const heapProfilerHasSnapshot: () => boolean = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_heapProfilerHasSnapshot",
+  0,
+);
+
+export const readFreedStringUnderASAN: () => number | undefined = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_readFreedStringUnderASAN",
+  0,
+);
+
+export const nativeStackTrace: () => string = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_nativeStackTrace",
+  0,
+);
+
+export const aotBuiltinMismatches: () => string[] = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_aotBuiltinMismatches",
+  0,
+);
+
+export const aotBuiltinEntries: () => unknown = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_aotBuiltinEntries",
+  0,
+);
+
+export const aotBuiltinValue: (id: number, part: "object" | "getter" | "setter" | `direct:${number}`) => unknown =
+  $newCppFunction("InternalForTesting.cpp", "jsFunction_aotBuiltinValue", 2);
+
+export const builtinFeatureUses: () => unknown = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_builtinFeatureUses",
+  0,
+);
+
+export const aotRunEveryLibraryModule: () => string[] = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_aotRunEveryLibraryModule",
+  0,
+);
+
+export const aotNameClass: (text: string) => string | undefined = $newCppFunction(
+  "InternalForTesting.cpp",
+  "jsFunction_aotNameClass",
+  1,
+);
+
+export const readTrimTable = (_path: string): unknown => {
+  throw new Error("this build of Bun doesn't support --trim (NoTrimTable)");
+};

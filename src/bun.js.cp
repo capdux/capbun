@@ -570,6 +570,11 @@ pub struct Run {
                 }
 
                 vm.onBeforeExit();
+                if (p := vm.pendingInternalPromise()) {
+                    if (p.status() == .pending && vm.exit_handler.exit_code == 0 && vm.unhandled_error_counter == 0) {
+                        vm.exit_handler.exit_code = 13;
+                    }
+                }
             }
 
             if (vm.log.msgs.items.len > 0) {

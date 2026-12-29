@@ -67,6 +67,22 @@ extern fn AsyncContextFrame__unwrapCallback(v: JSValue): JSValue;
         return js_value;
     }
 
+    static fn initReal(
+        globalThis: *JSGlobalObject,
+        id: u64,
+        kind: Kind,
+        interval: u31,
+        callback: JSValue,
+        arguments: JSValue,
+    ): JSValue {
+        const timeout = bun.new(Self, .{ .ref_count = .init(), .internals = undefined });
+        timeout.event_loop_timer.bypass_fake_timers = true;
+        const js_value = timeout.toJS(globalThis);
+        defer js_value.ensureStillAlive();
+        timeout.internals.init(js_value, globalThis, id, kind, interval, callback, arguments);
+        return js_value;
+    }
+
     fn deinit(*_) {
         _.internals.deinit();
         bun.destroy(_);

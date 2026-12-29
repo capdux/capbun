@@ -17,6 +17,15 @@ extern "C" JSC::EncodedJSValue ByteStream__JSReadableStreamSource__load(JSC::JSG
 namespace Bun {
 namespace JS2Native {
 
+JSC::JSValue nativeBinding(JSC::JSGlobalObject* globalObject, uint32_t index)
+{
+    RELEASE_ASSERT(
+        index < JS2NATIVE_COUNT,
+        "In call to $lazy, got invalid id '%u'. This is a bug in Bun's JS2Native code generator.",
+        index);
+    return JS2NativeGenerated::callJS2Native(index, uncheckedDowncast<Zig::GlobalObject>(globalObject));
+}
+
 // This is the implementation of the generated $lazy
 JSC_DEFINE_HOST_FUNCTION(jsDollarLazy, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))
 {
@@ -31,8 +40,7 @@ JSC_DEFINE_HOST_FUNCTION(jsDollarLazy, (JSC::JSGlobalObject * lexicalGlobalObjec
         id <= JS2NATIVE_COUNT && id >= 0,
         "In call to $lazy, got invalid id '%d'. This is a bug in Bun's JS2Native code generator.",
         id);
-    Zig::GlobalObject* ptr = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
-    return JSValue::encode(JS2NativeGenerated::callJS2Native(id, ptr));
+    return JSValue::encode(nativeBinding(lexicalGlobalObject, static_cast<uint32_t>(id)));
 }
 
 } // namespace JS2Native

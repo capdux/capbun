@@ -7170,6 +7170,7 @@ pub struct NodeFS {
                 globalObject.ERR(.FS_CP_NON_DIR_TO_DIR, "Cannot overwrite directory {s} with non-directory", .{ e.path }).toJS(),
             .EXIST => globalObject.ERR(.FS_CP_EEXIST, "File already exists: {s}", .{ e.path }).toJS(),
             .OPNOTSUPP => globalObject.ERR(.FS_CP_FIFO_PIPE, "Cannot copy a FIFO pipe: {s}", .{ e.path }).toJS(),
+            .NOTDIR => globalObject.ERR(.FS_CP_DIR_TO_NON_DIR, "Cannot overwrite non-directory {s} with directory", .{ e.path }).toJS(),
             else => return null,
         };
         if (e.path.len > 0) {

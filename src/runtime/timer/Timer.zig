@@ -283,7 +283,7 @@ pub fn insert(self: *All, timer: *EventLoopTimer) void {
                 self.epoch = (self.epoch +% 1);
                 flags.epoch = self.epoch;
             }
-            if ((self.fake_timers.isActive() and timer.tag.allowFakeTimers())) {
+            if (((self.fake_timers.isActive() and timer.tag.allowFakeTimers()) and (!timer.bypass_fake_timers))) {
                 _ = self.fake_timers.insert(timer);
                 timer.state = .ACTIVE;
                 timer.in_heap = .fake;
@@ -1041,6 +1041,15 @@ pub fn setNextTimerId(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame
             }
             vm.timer.last_id = @intCast(id);
             return JSValue.js_undefined;
+    }
+
+pub fn setRealTimeout(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFrame) bun.JSError!JSValue {
+            const args = callFrame.argumentsAsArray(2);
+            const vm = globalThis.bunVM();
+            const id = vm.timer.nextId();
+            const wrapped_callback = args[0].withAsyncContextIfNeeded(globalThis);
+            const countdown_int = try vm.timer.jsValueToCountdown(globalThis, args[1], .one_ms, true);
+            return TimeoutObject.initReal(globalThis, id, .setTimeout, countdown_int, wrapped_callback, .js_undefined);
     }
 };
 

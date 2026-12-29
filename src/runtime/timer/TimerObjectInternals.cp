@@ -464,7 +464,7 @@ export class TimerObjectInternals {
 
         if (!_.shouldRescheduleTimer(repeat, idle_timeout)) return;
 
-        const now = timespec.now(.allow_mocked_time);
+        const now = if (_.eventLoopTimer().bypass_fake_timers) timespec.now(.force_real_time) else timespec.now(.allow_mocked_time);
         const scheduled_time = now.addMs(_.interval);
         const was_active = _.eventLoopTimer().state == .ACTIVE;
         if (was_active) {

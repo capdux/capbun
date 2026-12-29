@@ -4120,3 +4120,12 @@
   - **Track 1（CLI + JS API）**：`src/options_types/Context.cp`、`src/cli/Arguments.cp`、`src/cli/build_command.cp`、`src/runtime/api/JSBundler.cp`、`src/bundler/BundleThread.cp`、`src/bundler_jsc/JSBundleCompletionTask.cp` — 接入 `Bun.build({ compile: { aot, trim, ... } })` 4 阶段 AOT 管线、修正 `--aot-harden <STR>` / `--aot-record-order` / `--compile-inspector` / `--trim-locales` 语义，支持 `--no-compile-runtime` 原始产物写入与 `--aot-order` 传递。
   - **Track 2（运行时与宿主绑定）**：`src/runtime/webcore/encoding.cp`（导出 `Bun__encoding__encodeLatin1` / `UTF16`）、`src/jsc/VirtualMachine.cp`（导出 `Bun__VM__entryRootKey`）、`src/jsc/bindings/BunAOTCompatStubs.cpp`（移除 `s_minimalHostBindings` 桩，实装 6 项 C++ 模块解析/内建/主模块钩子）、`src/codegen/builtins/index.ts` + `scripts/build/bun.ts`（过滤并正式编译链接 `BunAOTHostBindings.cpp`）。
 - 实测：`build:release` 0 报错通过；CLI `bun build --compile --aot` 与 JS API `Bun.build({ compile: { aot: true } })` 均端到端输出独立可执行文件并执行 `sync: 3`。
+
+### 2026-12-29 W672 合并交付（+6 FULL PASS 套件 + AOT 异步 `setTimeout` 端到端跑通 + 89 legacy 宿主类接入）
+- 变更：
+  - `src/css/values/color.cp`（`multiplyMatrix` `f64` 累加消除 1 ULP 误差）+ `src/css_jsc/color_js.cp`（`ansi256` 整数快路径与手写十进制格式化）；
+  - `src/event_loop/EventLoopTimer.cp` + `src/runtime/timer/{Timer.cp,TimerObjectInternals.cp,TimeoutObject.cp}` + `src/js/{internal/timers.ts,node/_http_server.ts,node/net.ts}`（`bypass_fake_timers` + `setRealTimeout`）；
+  - `src/bun.js.cp`（未决顶层 Promise 退出码 13）、`src/runtime/node/node_fs.cp`（`.NOTDIR => FS_CP_DIR_TO_NON_DIR`）；
+  - `src/jsc/bindings/{JS2Native.h,JS2Native.cpp,InternalForTesting.h,InternalForTesting.cpp}` + `src/js/internal-for-testing.ts`（补齐 9 项 C++ 导出与 `readTrimTable`）；
+  - `src/codegen/builtins/index.ts`（89 个 legacy `.classes.ts` 宿主类 1-to-1 映射到 `BunAOTHostBindings.cpp`）。
+- 实测：AOT 独立二进制异步冒烟 `sync: 3` → `async: ok`（退出码 0）首次全通！新增 **6 个 FULL PASS**（`css/color.test.ts` 1154/0、`node-http-timeouts-under-fake-timers.test.ts` 1/0、`address-sanitizer-sees-wtf-allocations.test.ts` 1/0、`native-stack-trace-on-every-thread.test.ts` 1/0、`napi/uv_stub.test.ts` 243/0、`aot/builtins/name-classes.test.ts` 4/0），外加 W671 扫雷解冻 5 个（`zlib-golden-damaged`、`restart-after-crash`、`aot/mocks-laid-twice`、`aot/mock-ends`、`aot/run-parallel-full-disk-message`），`PASS` 升至 **2,347**。

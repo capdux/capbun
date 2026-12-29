@@ -15,7 +15,7 @@ const {
 } = require("node:_http_common");
 const { allMethods } = process.binding("http_parser");
 const { validateObject, validateLinkHeaderValue, validateBoolean, validateInteger, validateFunction, isUint8Array } = require("internal/validators");
-const { kTimeout, getTimerDuration } = require("internal/timers");
+const { kTimeout, getTimerDuration, setRealTimeout } = require("internal/timers");
 const { addServerAbortSignalOption } = require("internal/net/server_abort_signal");
 const { ConnResetException, ErrnoException } = require("internal/shared");
 const { UV_ECANCELED } = process.binding("uv");
@@ -2399,7 +2399,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         this.removeListener("timeout", callback);
       }
     } else {
-      this[kTimeout] = setTimeout(this._onTimeout.bind(this), msecs).unref();
+      this[kTimeout] = setRealTimeout(this._onTimeout.bind(this), msecs).unref();
       if (callback !== undefined) {
         validateFunction(callback, "callback");
         this.once("timeout", callback);

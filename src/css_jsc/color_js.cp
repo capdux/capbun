@@ -152,8 +152,19 @@ pub struct Ansi256 {
         buf[4] = ';';
         buf[5] = '5';
         buf[6] = ';';
-        const extra = std.fmt.bufPrint(buf[7..], "{d}m", [val]) catch unreachable;
-        return buf[0 .. 7 + extra.len];
+        let i: usize = 7;
+        if (val >= 100) {
+            buf[i] = @as(u8, '0') + @as(u8, @intCast(val / 100));
+            i += 1;
+            buf[i] = @as(u8, '0') + @as(u8, @intCast((val / 10) % 10));
+            i += 1;
+        } else if (val >= 10) {
+            buf[i] = @as(u8, '0') + @as(u8, @intCast(val / 10));
+            i += 1;
+        }
+        buf[i] = @as(u8, '0') + @as(u8, @intCast(val % 10));
+        buf[i + 1] = 'm';
+        return buf[0 .. i + 2];
     }
 }
 
@@ -162,16 +173,6 @@ pub fn jsFunctionColor(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFram
     if (args[0].isUndefined()) {
         return globalThis.throwInvalidArgumentType("color", "input", "string, number, or object");
     }
-
-    let arena_alloc: std.heap.ArenaAllocator = std.heap.ArenaAllocator.init(bun.default_allocator);
-    const _arena_guard = DeinitGuard<std.heap.ArenaAllocator>{ ptr: unsafe { &arena_alloc } };
-    * = &_arena_guard;
-    let stack_fallback = std.heap.stackFallback(4096, arena_alloc.allocator());
-    const allocator = stack_fallback.get();
-
-    let log: bun.logger.Log = bun.logger.Log.init(allocator);
-    const _log_guard = DeinitGuard<bun.logger.Log>{ ptr: unsafe { &log } };
-    * = &_log_guard;
 
     const unresolved_format: OutputColorFormat = brk: {
         if (!args[1].isEmptyOrUndefinedOrNull()) {
@@ -190,6 +191,28 @@ pub fn jsFunctionColor(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFram
 
         break :brk OutputColorFormat.css;
     };
+
+    if (args[0].isNumber() && unresolved_format == .ansi_256) {
+        const number: i64 = args[0].toInt64();
+        const int_val: u32 = @truncate(@as(u64, @bitCast(number)));
+        const rgba_packed: PackedColor = @bitCast(int_val);
+        const rgba = RGBA{ alpha: 255, red: rgba_packed.red, green: rgba_packed.green, blue: rgba_packed.blue };
+        let buf: Ansi256Buffer = undefined;
+        const val = Ansi256.from(rgba, &buf);
+        let str = bun.String.cloneLatin1(val);
+        defer str.deref();
+        return str.toJS(globalThis);
+    }
+
+    let arena_alloc: std.heap.ArenaAllocator = std.heap.ArenaAllocator.init(bun.default_allocator);
+    const _arena_guard = DeinitGuard<std.heap.ArenaAllocator>{ ptr: unsafe { &arena_alloc } };
+    * = &_arena_guard;
+    let stack_fallback = std.heap.stackFallback(4096, arena_alloc.allocator());
+    const allocator = stack_fallback.get();
+
+    let log: bun.logger.Log = bun.logger.Log.init(allocator);
+    const _log_guard = DeinitGuard<bun.logger.Log>{ ptr: unsafe { &log } };
+    * = &_log_guard;
     let input: jsc.ZigString.Slice = jsc.ZigString.Slice.empty;
     const _input_guard = DeinitGuard<jsc.ZigString.Slice>{ ptr: unsafe { &input } };
     * = &_input_guard;
@@ -268,18 +291,18 @@ pub fn jsFunctionColor(globalThis: *jsc.JSGlobalObject, callFrame: *jsc.CallFram
             return globalThis.throw("color() failed to parse {s}", [@tagName(e.basic().kind)]);
         },
         .result => |*result| {
-            if (unresolved_format == .ansi && bun.Output.Source.colorDepth() == .none) {
-                return jsc.JSValue.jsEmptyString(globalThis);
-            }
-            const depth = bun.Output.Source.colorDepth();
-            const format: OutputColorFormat = if (unresolved_format == .ansi) (
-                if (depth == .@"16m")
+            const format: OutputColorFormat = if (unresolved_format == .ansi) brk: {
+                const depth = bun.Output.Source.colorDepth();
+                if (depth == .none) {
+                    return jsc.JSValue.jsEmptyString(globalThis);
+                }
+                break :brk if (depth == .@"16m")
                     OutputColorFormat.ansi_16m
                 else if (@intFromEnum(depth) == 1)
                     OutputColorFormat.ansi_16
                 else
-                    OutputColorFormat.ansi_256
-            ) else unresolved_format;
+                    OutputColorFormat.ansi_256;
+            } else unresolved_format;
 
             formatted: {
                 let str = color: {

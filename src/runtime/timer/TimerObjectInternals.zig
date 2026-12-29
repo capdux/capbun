@@ -513,7 +513,7 @@ pub fn reschedule(self: *TimerObjectInternals, timer: JSValue, vm: *VirtualMachi
             if ((!self.shouldRescheduleTimer(repeat, idle_timeout))) {
                 return;
             }
-            const now = timespec.now(.allow_mocked_time);
+            const now = (if (self.eventLoopTimer().bypass_fake_timers) timespec.now(.force_real_time) else timespec.now(.allow_mocked_time));
             const scheduled_time = now.addMs(self.interval);
             const was_active = (self.eventLoopTimer().state == .ACTIVE);
             if (was_active) {

@@ -229,6 +229,7 @@ heap: bun.io.heap.IntrusiveField(EventLoopTimer) = .{},
 in_heap: InHeap = .none,
 clock: Clock = .real,
 is_due_when_idle: bool = false,
+bypass_fake_timers: bool = false,
 epoch: u32 = 0,
 
 pub fn initPaused(tag: Tag) EventLoopTimer {

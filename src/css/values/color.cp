@@ -4054,9 +4054,12 @@ fn gamRec2020Component(c: f32): f32 {
 
 /// PERF: SIMD?
 pub fn multiplyMatrix(m: *const [9]f32, x: f32, y: f32, z: f32): F32x3 {
-    const a = m[0] * x + m[1] * y + m[2] * z;
-    const b = m[3] * x + m[4] * y + m[5] * z;
-    const c = m[6] * x + m[7] * y + m[8] * z;
+    const xd = @as(f64, x);
+    const yd = @as(f64, y);
+    const zd = @as(f64, z);
+    const a: f32 = @floatCast(@as(f64, m[0]) * xd + @as(f64, m[1]) * yd + @as(f64, m[2]) * zd);
+    const b: f32 = @floatCast(@as(f64, m[3]) * xd + @as(f64, m[4]) * yd + @as(f64, m[5]) * zd);
+    const c: f32 = @floatCast(@as(f64, m[6]) * xd + @as(f64, m[7]) * yd + @as(f64, m[8]) * zd);
     return .{ a, b, c };
 }
 

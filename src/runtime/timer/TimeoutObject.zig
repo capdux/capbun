@@ -81,6 +81,17 @@ pub fn init(globalThis: *JSGlobalObject, id: u64, kind: Kind, interval: u31, cal
         return js_value;
 }
 
+pub fn initReal(globalThis: *JSGlobalObject, id: u64, kind: Kind, interval: u31, callback: JSValue, arguments: JSValue) JSValue {
+        const timeout = bun.new(Self, .{ .ref_count = .init(), .internals = undefined });
+        timeout.event_loop_timer.bypass_fake_timers = true;
+        const js_value = timeout.toJS(globalThis);
+        defer {
+        _ = js_value.ensureStillAlive();
+        }
+        _ = timeout.internals.init(js_value, globalThis, id, kind, interval, callback, arguments);
+        return js_value;
+}
+
 pub fn deinit(self: *TimeoutObject) void {
         _ = self.internals.deinit();
         _ = bun.destroy(self);
