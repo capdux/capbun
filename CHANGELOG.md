@@ -4929,3 +4929,4 @@
 - [W523] `src/js_parser/ast/lowerDecorators.cp`: pass optional `target_ref_opt` to `capturePrivateMethodWithSuper` so non-decorated private methods assign `fn_ref` directly inside the `static {}` block.
 - [W524] `src/js_parser/ast/lowerDecorators.cp`: declare Phase 5 rewrite temp refs (`_a`, `_b`, `_r`, `_t`) in `prefix_stmts` via `g_rewrite_temps` / `newTempSym`.
 - [W525] `src/js_parser/ast/lowerDecorators.cp`: bind `this` on tagged-template private member tags (`.e_template`).
+- [W526] `src/js_parser/ast/lowerDecorators.cp`: handle `optional_chain != null` on private `.e_index` and `.e_call` expressions.

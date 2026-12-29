@@ -677,6 +677,16 @@ pub fn LowerDecorators(
                     rewritePrivateAccessesInExpr(p, &e.target, map);
                     if (e.index.data == .e_private_identifier) {
                         if (info := map.get(e.index.data.e_private_identifier.ref.innerIndex())) {
+                            if (e.optional_chain != null) {
+                                const l = expr.loc;
+                                const obj = e.target;
+                                const tmp = newTempSym(p, "_a", l);
+                                const setup = assignTo(p, tmp, obj, l);
+                                const eq_null = p.newExpr(E.Binary{ op: .bin_loose_eq, left: setup, right: p.newExpr(E.Null{}, l) }, l);
+                                const get_expr = privateGetExpr(p, useRef(p, tmp, l), info, l);
+                                expr.* = p.newExpr(E.If{ test_: eq_null, yes: p.newExpr(E.Undefined{}, l), no: get_expr }, l);
+                                return;
+                            }
                             expr.* = privateGetExpr(p, e.target, info, expr.loc);
                             return;
                         }
@@ -758,25 +768,57 @@ pub fn LowerDecorators(
                     if (e.target.data == .e_index) {
                         if (e.target.data.e_index.index.data == .e_private_identifier) {
                             if (info := map.get(e.target.data.e_index.index.data.e_private_identifier.ref.innerIndex())) {
+                                const l = expr.loc;
+                                const is_opt_idx = e.target.data.e_index.optional_chain != null;
+                                const is_opt_call = e.optional_chain != null;
                                 rewritePrivateAccessesInExpr(p, &e.target.data.e_index.target, map);
                                 const obj_expr = e.target.data.e_index.target;
-                                const private_access = privateGetExpr(p, obj_expr, info, expr.loc);
-                                const call_target = p.newExpr(E.Dot{
-                                    target: private_access,
-                                    name: "call",
-                                    name_loc: expr.loc,
-                                }, expr.loc);
+                                let obj_tmp: Ref? = null;
+                                if (is_opt_idx || is_opt_call || (obj_expr.data != .e_this && obj_expr.data != .e_identifier)) {
+                                    obj_tmp = newTempSym(p, "_a", l);
+                                }
+                                const obj_ref = clonePrivateObj(p, obj_expr, obj_tmp, l);
+                                const private_access = privateGetExpr(p, obj_ref, info, l);
                                 const orig_args = e.args.slice();
                                 const new_args = bun.handleOom(p.allocator.alloc(Expr, 1 + orig_args.len));
-                                new_args[0] = obj_expr;
+                                new_args[0] = clonePrivateObj(p, obj_expr, obj_tmp, l);
                                 let ai: usize = 0;
                                 while (ai < orig_args.len) : (ai += 1) {
                                     const arg = &orig_args[ai];
                                     rewritePrivateAccessesInExpr(p, arg, map);
                                     new_args[1 + ai] = arg.*;
                                 }
-                                e.target = call_target;
-                                e.args = ExprNodeList.fromOwnedSlice(new_args);
+                                if (is_opt_idx) {
+                                    const eq_null = p.newExpr(E.Binary{
+                                        op: .bin_loose_eq,
+                                        left: assignTo(p, obj_tmp.?, obj_expr, l),
+                                        right: p.newExpr(E.Null{}, l),
+                                    }, l);
+                                    const call_target = p.newExpr(E.Dot{ target: private_access, name: "call", name_loc: l }, l);
+                                    const do_call = p.newExpr(E.Call{ target: call_target, args: ExprNodeList.fromOwnedSlice(new_args) }, l);
+                                    expr.* = p.newExpr(E.If{ test_: eq_null, yes: p.newExpr(E.Undefined{}, l), no: do_call }, l);
+                                    return;
+                                }
+                                if (is_opt_call) {
+                                    const fn_tmp = newTempSym(p, "_b", l);
+                                    const obj_setup = assignTo(p, obj_tmp.?, obj_expr, l);
+                                    const fn_eq_null = p.newExpr(E.Binary{
+                                        op: .bin_loose_eq,
+                                        left: assignTo(p, fn_tmp, private_access, l),
+                                        right: p.newExpr(E.Null{}, l),
+                                    }, l);
+                                    const call_target = p.newExpr(E.Dot{ target: useRef(p, fn_tmp, l), name: "call", name_loc: l }, l);
+                                    const do_call = p.newExpr(E.Call{ target: call_target, args: ExprNodeList.fromOwnedSlice(new_args) }, l);
+                                    const cond = p.newExpr(E.If{ test_: fn_eq_null, yes: p.newExpr(E.Undefined{}, l), no: do_call }, l);
+                                    expr.* = Expr.joinWithComma(obj_setup, cond, p.allocator);
+                                    return;
+                                }
+                                const call_target = p.newExpr(E.Dot{ target: private_access, name: "call", name_loc: l }, l);
+                                let call_expr = p.newExpr(E.Call{ target: call_target, args: ExprNodeList.fromOwnedSlice(new_args) }, l);
+                                if (tmp := obj_tmp) {
+                                    call_expr = Expr.joinWithComma(assignTo(p, tmp, obj_expr, l), call_expr, p.allocator);
+                                }
+                                expr.* = call_expr;
                                 return;
                             }
                         }
