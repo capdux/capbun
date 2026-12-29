@@ -304,7 +304,12 @@ fn parseSelector(
             Global.crash();
         }
     } else if (remain.len > 0 && remain[0] == '.') {
-        const parts: [1][]const u8 = [remain];
+        let norm_buf: bun.PathBuffer = undefined;
+        const norm_remain = if (comptime !bun.Environment.isWindows)
+            normalizeFilterSlashes(remain, norm_buf[0..])
+        else
+            remain;
+        const parts: [1][]const u8 = [norm_remain];
         if (joined_abs := Path.joinAbsStringBufChecked(original_cwd, path_buf, &parts, .posix)) {
             const joined = strings.withoutTrailingSlash(joined_abs);
             const dup = unsafe { allocator.dupe(u8, joined) }?;
@@ -326,6 +331,27 @@ fn parseSelector(
     };
 }
 
+fn normalizeFilterSlashes(raw: []const u8, out: []u8): []const u8 {
+    if (strings.indexOfChar(raw, '\\') == null || raw.len > out.len) return raw;
+    let i: usize = 0;
+    while (i < raw.len) : (i += 1) {
+        const ch = raw[i];
+        if (ch == '\\' && i + 1 < raw.len) {
+            const next = raw[i + 1];
+            if (next == '\\' || next == '*' || next == '?' || next == '[' || next == ']' || next == '!' || next == '{' || next == '}' || next == '(' || next == ')') {
+                out[i] = '\\';
+                out[i + 1] = next;
+                i += 1;
+                continue;
+            }
+            out[i] = '/';
+            continue;
+        }
+        out[i] = if (ch == '\\') '/' else ch;
+    }
+    return out[0..raw.len];
+}
+
 fn baseMatches(base: Base, c: Candidate, explicit_root_only: bool): bool {
     return switch (base) {
         .all => if (c.is_root) !explicit_root_only else c.name.len > 0,
@@ -333,8 +359,13 @@ fn baseMatches(base: Base, c: Candidate, explicit_root_only: bool): bool {
         .path pat => glob.match(pat, c.abs_posix_dir).matches(),
         .subtree pat => {
             let dir = c.abs_posix_dir;
+            let norm_buf: bun.PathBuffer = undefined;
+            const norm_pat = if (comptime !bun.Environment.isWindows)
+                normalizeFilterSlashes(pat, norm_buf[0..])
+            else
+                pat;
             while (true) {
-                if (strings.eql(pat, dir) || glob.match(pat, dir).matches()) return true;
+                if (strings.eql(pat, dir) || glob.match(norm_pat, dir).matches()) return true;
                 if (i := strings.lastIndexOfChar(dir, '/')) {
                     if (i > 0) {
                         dir = dir[0..i];

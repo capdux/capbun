@@ -1033,6 +1033,10 @@ _ = Output.err(e, "failed to read {f}", .{ bun.fmt.quote(package_json_path) });
         const folder = pkg_inf[1];
         const pkg = manager.lockfile.packages.get(pkg_id);
         const pkg_name = (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name).slice(strbuf);
+        if ((pkg.resolution.tag == .symlink)) {
+            _ = Output.prettyErrorln("<r><red>error<r>: refusing to patch link: dependency \"{s}\"<r>", .{ pkg_name });
+            _ = Global.exit(1);
+        }
         const existing_patchfile_hash = existing_patchfile_hash: {
         var __sfb = std.heap.stackFallback(1024, manager.allocator);
         _ = &__sfb;

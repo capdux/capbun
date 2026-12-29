@@ -5027,3 +5027,4 @@
 - W654+W655: `PackageManager/patchPackage.cp` (`resolveLocalStoreTarget` in `doPatchCommit` `.path` & `.name_and_version` branches, `indexOf("node_modules/.bun/") != null`).
 - W657: `src/logger/logger.cp:345` (`\x1b` escape), `src/patch/patch.cp` + `src/install/patch_install.cp` (3 parse-error line numbers/messages + `Sha256` contents_hash), `PackageManager.cp:184` + `Package.cp:2060` (workspace `patchedDependencies` warning deduped per install), `src/glob/GlobWalker.cp:1618` (`@(`/ `+(` in `checkSpecialSyntax`).
 - W659: `src/cli/pack_command.cp` (`log_level == .silent || log_level == .quiet` drops leading `\n` on `bun pm pack --quiet`).
+- W660: `src/install/PackageManager/workspace_selection.cp` (`normalizeFilterSlashes` preserving `\\` and glob meta escapes), `src/install/PackageManager/patchPackage.cp:953` (refuse `.symlink` in `bun patch`).

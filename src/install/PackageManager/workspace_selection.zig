@@ -465,7 +465,10 @@ pub fn parseSelector(allocator: Allocator, raw: []const u8, original_cwd: []cons
                 }
             } else {
                 if (((remain.len > 0) and (remain[0] == 46))) {
-                    const parts: [1][]const u8 = [1][]const u8{ remain };
+                    var norm_buf: bun.PathBuffer = undefined;
+                    _ = &norm_buf;
+                    const norm_remain = (if (comptime (!bun.Environment.isWindows)) normalizeFilterSlashes(remain, norm_buf[0..]) else remain);
+                    const parts: [1][]const u8 = [1][]const u8{ norm_remain };
                     if (Path.joinAbsStringBufChecked(original_cwd, path_buf, (&parts), .posix)) |joined_abs| {
                         _ = &joined_abs;
                         const joined = strings.withoutTrailingSlash(joined_abs);
@@ -485,6 +488,30 @@ pub fn parseSelector(allocator: Allocator, raw: []const u8, original_cwd: []cons
         return Selector{ .negated = negated, .dependencies = dependencies, .dependents = dependents, .exclude_self = exclude_self, .base = base, .owned_buf = owned_buf };
 }
 
+pub fn normalizeFilterSlashes(raw: []const u8, out: []u8) []const u8 {
+        if (((strings.indexOfChar(raw, 92) == null) or (raw.len > out.len))) {
+            return raw;
+        }
+        var i: usize = 0;
+        _ = &i;
+        while ((i < raw.len)) : (i = (i + 1)) {
+            const ch = raw[@as(usize, @intCast(i))];
+            if (((ch == 92) and ((i + 1) < raw.len))) {
+                const next = raw[@as(usize, @intCast((i + 1)))];
+                if (((((((((((next == 92) or (next == 42)) or (next == 63)) or (next == 91)) or (next == 93)) or (next == 33)) or (next == 123)) or (next == 125)) or (next == 40)) or (next == 41))) {
+                    out[cp_cast_int(usize, i)] = 92;
+                    out[cp_cast_int(usize, (i + 1))] = next;
+                    i = (i + 1);
+                    continue;
+                }
+                out[cp_cast_int(usize, i)] = 47;
+                continue;
+            }
+            out[cp_cast_int(usize, i)] = (if ((ch == 92)) 47 else ch);
+        }
+        return out[0..raw.len];
+}
+
 pub fn baseMatches(base: Base, c: Candidate, explicit_root_only: bool) bool {
         return (switch (base) {
 .all => (if (c.is_root) (!explicit_root_only) else ((if (@typeInfo(@TypeOf(c)) == .@"enum" or @typeInfo(@TypeOf(c)) == .@"union") @tagName(c) else if (@typeInfo(@TypeOf(c)) == .pointer and @typeInfo(@TypeOf(c)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(c)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(c)).pointer.child) == .@"union")) @tagName(c.*) else c.name).len > 0)),
@@ -493,8 +520,11 @@ pub fn baseMatches(base: Base, c: Candidate, explicit_root_only: bool) bool {
 .subtree => |pat| {
 var dir = c.abs_posix_dir;
         _ = &dir;
+        var norm_buf: bun.PathBuffer = undefined;
+        _ = &norm_buf;
+        const norm_pat = (if (comptime (!bun.Environment.isWindows)) normalizeFilterSlashes(pat, norm_buf[0..]) else pat);
         while (true) {
-            if ((strings.eql(pat, dir) or glob.match(pat, dir).matches())) {
+            if ((strings.eql(pat, dir) or glob.match(norm_pat, dir).matches())) {
                 return true;
             }
             if (strings.lastIndexOfChar(dir, 47)) |i| {
