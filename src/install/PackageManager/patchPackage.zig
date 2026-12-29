@@ -91,6 +91,16 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start_idx: usize, comptime
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
+pub const DeletePatchResult = enum {
+    deleted,
+    kept_shared,
+    did_not_delete,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
 pub const PatchArgKind = enum {
     path,
     name_and_version,
@@ -227,6 +237,7 @@ pub const PatchCommitResult = struct {
     patch_key: []const u8,
     patchfile_path: []const u8,
     not_in_workspace_root: bool = false,
+    remove: bool = false,
 };
 
 pub const IdPair = struct { DependencyID, PackageID };
@@ -757,10 +768,50 @@ var _guard_stderr = DeinitValGuard(@TypeOf(stderr)){ .val = stderr };
 },
 });
         if ((contents.items.len == 0)) {
+            const name_and_version_hash = String.Builder.stringHash(patch_key);
+            if (lockfile.patched_dependencies.get(name_and_version_hash)) |patched_dep| {
+                _ = &patched_dep;
+                _ = contents.deinit();
+                const patchfile_path = patched_dep.path.slice(lockfile.buffers.string_bytes.items);
+                switch (deletePatchFileIfUnshared(lockfile, name_and_version_hash, patchfile_path)) {
+.deleted => {
+_ = Output.pretty("<r>Removed the patch for <b>{f}<r> (deleted {f})\n", .{ bun.fmt.forTerminal(patch_key), bun.fmt.escapeControlChars(patchfile_path) });
+},
+.kept_shared => {
+_ = Output.pretty("<r>Removed the patch for <b>{f}<r> (kept {f}, used by another package)\n", .{ bun.fmt.forTerminal(patch_key), bun.fmt.escapeControlChars(patchfile_path) });
+},
+.did_not_delete => {
+_ = Output.pretty("<r>Removed the patch for <b>{f}<r> (did not delete {f})\n", .{ bun.fmt.forTerminal(patch_key), bun.fmt.escapeControlChars(patchfile_path) });
+},
+}
+                _ = Output.flush();
+                _ = bun.sys.unlink(bun.path.joinZ((&.{ changes_dir, ".bun-patch-tag" }), .auto));
+                return .{ .patch_key = patch_key, .patchfile_path = "", .not_in_workspace_root = not_in_workspace_root, .remove = true };
+            }
             _ = Output.pretty("\n<r>No changes detected, comparing <red>{s}<r> to <green>{s}<r>\n", .{ old_folder, new_folder });
             _ = Output.flush();
             _ = contents.deinit();
             return null;
+        }
+        var found_binary = false;
+        _ = &found_binary;
+        var bin_iter = std.mem.splitScalar(u8, contents.items, 10);
+        _ = &bin_iter;
+        while (bin_iter.next()) |raw_line| {
+            const line = std.mem.trimRight(u8, raw_line, "\r");
+            if ((std.mem.startsWith(u8, line, "Binary files ") and std.mem.endsWith(u8, line, " differ"))) {
+                if ((!found_binary)) {
+                    found_binary = true;
+                    _ = Output.prettyError("<r><red>error<r>: patches cannot contain binary file changes. found in {s}:\n", .{ new_folder });
+                }
+                _ = Output.prettyError("  {s}\n", .{ line });
+            }
+        }
+        if (found_binary) {
+            _ = Output.prettyError("<r><cyan>note<r>: undo the changes to these files, then commit again\n", .{});
+            _ = Output.flush();
+            _ = contents.deinit();
+            _ = Global.crash();
         }
         break :brk contents;
 };
@@ -1123,12 +1174,116 @@ pub fn pathExists(path: []const u8) bool {
         }
 }
 
+pub fn hasDotDotSegment(path: []const u8) bool {
+        var it = std.mem.tokenizeAny(u8, path, (if (comptime Environment.isWindows) "/\\" else "/"));
+        _ = &it;
+        while (it.next()) |seg| {
+            if (std.mem.eql(u8, seg, "..")) {
+                return true;
+            }
+        }
+        return false;
+}
+
+pub fn isPathWithinRoot(root_real: []const u8, candidate_real: []const u8) bool {
+        const prefix = strings.withoutTrailingSlash(root_real);
+        if ((prefix.len == 0)) {
+            return ((candidate_real.len > 0) and (candidate_real[0] == std.fs.path.sep));
+        }
+        if ((!strings.hasPrefix(candidate_real, prefix))) {
+            return false;
+        }
+        if ((candidate_real.len == prefix.len)) {
+            return false;
+        }
+        const next_ch = candidate_real[@as(usize, @intCast(prefix.len))];
+        return ((next_ch == std.fs.path.sep) or ((comptime Environment.isWindows) and (next_ch == 47)));
+}
+
+pub fn deletePatchFileIfUnshared(lockfile: *const Lockfile, removed_hash: u64, patchfile_path: []const u8) DeletePatchResult {
+        const project_dir = FileSystem.instance.topLevelDirWithoutTrailingSlash();
+        var target_buf: bun.PathBuffer = undefined;
+        _ = &target_buf;
+        const target_norm = bun.path.joinStringBuf(target_buf[0..], (&.{ project_dir, patchfile_path }), .auto);
+        var target_real_buf: bun.PathBuffer = undefined;
+        _ = &target_real_buf;
+        const target_real_opt: ?[]const u8 = ((std.fs.cwd().realpath(target_norm, (&target_real_buf))) catch null);
+        var iter = lockfile.patched_dependencies.iterator();
+        _ = &iter;
+        while (iter.next()) |entry| {
+            if ((entry.key_ptr.* == removed_hash)) {
+                continue;
+            }
+            const other_path = entry.value_ptr.path.slice(lockfile.buffers.string_bytes.items);
+            if (strings.eql(other_path, patchfile_path)) {
+                return .kept_shared;
+            }
+            var other_buf: bun.PathBuffer = undefined;
+            _ = &other_buf;
+            const other_norm = bun.path.joinStringBuf(other_buf[0..], (&.{ project_dir, other_path }), .auto);
+            if (strings.eql(other_norm, target_norm)) {
+                return .kept_shared;
+            }
+            if (target_real_opt) |target_real| {
+                _ = &target_real;
+                var other_real_buf: bun.PathBuffer = undefined;
+                _ = &other_real_buf;
+                if (((std.fs.cwd().realpath(other_norm, (&other_real_buf))) catch null)) |other_real| {
+                    _ = &other_real;
+                    if (strings.eql(other_real, target_real)) {
+                        return .kept_shared;
+                    }
+                }
+            }
+        }
+        if ((((patchfile_path.len == 0) or bun.path.Platform.auto.isAbsolute(patchfile_path)) or hasDotDotSegment(patchfile_path))) {
+            return .did_not_delete;
+        }
+        var root_real_buf: bun.PathBuffer = undefined;
+        _ = &root_real_buf;
+        const root_real = (blk_catch_16: { break :blk_catch_16 ((std.fs.cwd().realpath(project_dir, (&root_real_buf))) catch |__ce_16| { _ = &__ce_16; return .did_not_delete; }); });
+        const target_real = ((target_real_opt) orelse { return .did_not_delete; });
+        if ((!isPathWithinRoot(root_real, target_real))) {
+            return .did_not_delete;
+        }
+        var unlink_buf: bun.PathBuffer = undefined;
+        _ = &unlink_buf;
+        const target_z = bun.path.joinZBuf(unlink_buf[0..], (&.{ target_norm }), .auto);
+        if ((bun.sys.unlink(target_z).asErr() != null)) {
+            return .did_not_delete;
+        }
+        return .deleted;
+}
+
 pub fn isolatedStoreModuleFolder(buf: *bun.PathBuffer, pkg: *const Package, strbuf: []const u8) ?[]const u8 {
         const raw_name = (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name).slice(strbuf);
         const prefix = (if ((pkg.resolution.tag == .folder)) "file+" else "");
-        const candidate = (blk_catch_14: { break :blk_catch_14 ((std.fmt.bufPrint(buf[0..], "node_modules/.bun/{f}@{s}{f}/node_modules/{s}", .{ (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name).fmtStorePath(strbuf), prefix, pkg.resolution.fmtStorePath(strbuf), raw_name })) catch |__ce_14| { _ = &__ce_14; return null; }); });
+        const candidate = (blk_catch_17: { break :blk_catch_17 ((std.fmt.bufPrint(buf[0..], "node_modules/.bun/{f}@{s}{f}/node_modules/{s}", .{ (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name).fmtStorePath(strbuf), prefix, pkg.resolution.fmtStorePath(strbuf), raw_name })) catch |__ce_17| { _ = &__ce_17; return null; }); });
         if (pathExists(candidate)) {
             return candidate;
+        }
+        var entry_prefix_buf: bun.PathBuffer = undefined;
+        _ = &entry_prefix_buf;
+        const entry_prefix = (blk_catch_18: { break :blk_catch_18 ((std.fmt.bufPrint(entry_prefix_buf[0..], "{f}@{s}{f}+", .{ (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name).fmtStorePath(strbuf), prefix, pkg.resolution.fmtStorePath(strbuf) })) catch |__ce_18| { _ = &__ce_18; return null; }); });
+        var store_dir = (blk_catch_19: { break :blk_catch_19 ((std.fs.cwd().openDir("node_modules/.bun", .{ .iterate = true })) catch |__ce_19| { _ = &__ce_19; return null; }); });
+        _ = &store_dir;
+        var _guard_store = CloseGuard(*std.fs.Dir){ .ptr = (&store_dir) };
+        _ = &_guard_store;
+        var ___guard_store_moved = false; _ = &___guard_store_moved;
+        defer if (!___guard_store_moved) { ___guard_store_moved = true; const __T = @TypeOf(_guard_store); if (@typeInfo(__T) == .optional) { if (_guard_store) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_store.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_store; _drop_val.__cp_deinit(); } };
+        var iter = store_dir.iterate();
+        _ = &iter;
+        while ((blk_catch_20: { break :blk_catch_20 ((iter.next()) catch |__ce_20| { _ = &__ce_20; return null; }); })) |entry| {
+            if ((entry.kind != .directory)) {
+                continue;
+            }
+            if ((!std.mem.startsWith(u8, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), entry_prefix))) {
+                continue;
+            }
+            const peer_candidate = (blk_catch_21: { break :blk_catch_21 ((std.fmt.bufPrint(buf[0..], "node_modules/.bun/{s}/node_modules/{s}", .{ (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), raw_name })) catch |__ce_21| { _ = &__ce_21; continue; }); });
+            if (pathExists(peer_candidate)) {
+                return peer_candidate;
+            }
         }
         return null;
 }
@@ -1287,7 +1442,7 @@ pub fn detachModuleFolderFromSharedStore(module_folder: []const u8) void {
                 }
                 const parent = bun.path.dirname(native, .auto);
                 if ((parent.len > 0)) {
-                    if (FD.cwd().makePath(u8, parent)) |_| {} else |__ce_15| { _ = &__ce_15;  }
+                    if (FD.cwd().makePath(u8, parent)) |_| {} else |__ce_22| { _ = &__ce_22;  }
                 }
                 return;
             }
@@ -1325,7 +1480,7 @@ pub fn overwritePackageInNodeModulesFolder(cache_dir: std.fs.Dir, cache_dir_subp
         _ = &_guard_cached;
         var ___guard_cached_moved = false; _ = &___guard_cached_moved;
         defer if (!___guard_cached_moved) { ___guard_cached_moved = true; const __T = @TypeOf(_guard_cached); if (@typeInfo(__T) == .optional) { if (_guard_cached) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_cached.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_cached; _drop_val.__cp_deinit(); } };
-        if (FD.cwd().deleteTree(node_modules_folder_path)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+        if (FD.cwd().deleteTree(node_modules_folder_path)) |_| {} else |__ce_23| { _ = &__ce_23;  }
         const ignore_directories: []const bun.OSPathSlice = (&.{ (comptime bun.OSPathLiteral("node_modules")), (comptime bun.OSPathLiteral(".git")), (comptime bun.OSPathLiteral("CMakeFiles")) });
         var copier: bun.install.FileCopier = try .init(.fromStdDir(cached_package_folder), src_path, dest_subpath, ignore_directories);
         _ = &copier;

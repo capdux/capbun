@@ -342,8 +342,14 @@ if ((manager.options.patch_features == .commit)) {
                 if (stuff.not_in_workspace_root) {
                     not_in_workspace_root = stuff;
                 } else {
-                    _ = try PackageJSONEditor.editPatchedDependencies(manager, (&current_package_json.root), stuff.patch_key, stuff.patchfile_path);
-                    any_changes = true;
+                    if (stuff.remove) {
+                        if (PackageJSONEditor.removeEntry((&current_package_json.root), "patchedDependencies", stuff.patch_key)) {
+                            any_changes = true;
+                        }
+                    } else {
+                        _ = try PackageJSONEditor.editPatchedDependencies(manager, (&current_package_json.root), stuff.patch_key, stuff.patchfile_path);
+                        any_changes = true;
+                    }
                 }
             }
         }
@@ -385,7 +391,11 @@ _ = Output.errGeneric("failed to read package.json \"{s}\": {s}", .{ manager.ori
             const root_target = WorkspaceTarget{ .name = "", .name_hash = null, .package_json_path = add_remove_with_filter.rootPackageJsonPath(manager.allocator) };
             var root_expr = add_remove_with_filter.fetchEntryRoot(manager, (&root_target));
             _ = &root_expr;
-            _ = try PackageJSONEditor.editPatchedDependencies(manager, (&root_expr), stuff.patch_key, stuff.patchfile_path);
+            if (stuff.remove) {
+                _ = PackageJSONEditor.removeEntry((&root_expr), "patchedDependencies", stuff.patch_key);
+            } else {
+                _ = try PackageJSONEditor.editPatchedDependencies(manager, (&root_expr), stuff.patch_key, stuff.patchfile_path);
+            }
             _ = add_remove_with_filter.storeEntry(manager, (&root_target), root_expr);
             _ = package_json_write_back.record(manager, root_target, false);
         } else {

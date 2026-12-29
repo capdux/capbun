@@ -332,6 +332,10 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
                     // root json, not the `current_package_json`
                     if (stuff.not_in_workspace_root) {
                         not_in_workspace_root = stuff;
+                    } else if (stuff.remove) {
+                        if (PackageJSONEditor.removeEntry(&current_package_json.root, "patchedDependencies", stuff.patch_key)) {
+                            any_changes = true;
+                        }
                     } else {
                         PackageJSONEditor.editPatchedDependencies(
                             manager,
@@ -411,12 +415,16 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
                 package_json_path: add_remove_with_filter.rootPackageJsonPath(manager.allocator),
             };
             let root_expr = add_remove_with_filter.fetchEntryRoot(manager, &root_target);
-            PackageJSONEditor.editPatchedDependencies(
-                manager,
-                &root_expr,
-                stuff.patch_key,
-                stuff.patchfile_path,
-            )?;
+            if (stuff.remove) {
+                * = PackageJSONEditor.removeEntry(&root_expr, "patchedDependencies", stuff.patch_key);
+            } else {
+                PackageJSONEditor.editPatchedDependencies(
+                    manager,
+                    &root_expr,
+                    stuff.patch_key,
+                    stuff.patchfile_path,
+                )?;
+            }
             add_remove_with_filter.storeEntry(manager, &root_target, root_expr);
             package_json_write_back.record(manager, root_target, false);
         } else if (manager.options.add_catalog != null && manager.workspace_name_hash != null) {

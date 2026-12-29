@@ -2062,7 +2062,11 @@ pub fn diffPostProcess(result: *bun.spawn.sync.Result, old_folder: []const u8, n
         _ = &stderr_guard;
         var __stderr_guard_moved = false; _ = &__stderr_guard_moved;
         defer if (!__stderr_guard_moved) { __stderr_guard_moved = true; const __T = @TypeOf(stderr_guard); if (@typeInfo(__T) == .optional) { if (stderr_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { stderr_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = stderr_guard; _drop_val.__cp_deinit(); } };
-        if ((stderr.items.len > 0)) {
+        const git_ok = (switch (result.status) {
+.exited => |ex| ((ex.code == 0) or (ex.code == 1)),
+else => false,
+});
+        if (((stderr.items.len > 0) and (!git_ok))) {
             stderr_guard.ptr = null;
             return .{ .err = stderr };
         }

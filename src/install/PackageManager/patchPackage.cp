@@ -90,6 +90,7 @@ pub struct PatchCommitResult {
     patch_key: []const u8,
     patchfile_path: []const u8,
     not_in_workspace_root: bool = false,
+    remove: bool = false,
 }
 
 /// - Arg is the dir containing the package with changes OR name and version
@@ -668,10 +669,50 @@ pub fn doPatchCommit(
         };
 
         if (contents.items.len == 0) {
+            const name_and_version_hash = String.Builder.stringHash(patch_key);
+            if (patched_dep := lockfile.patched_dependencies.get(name_and_version_hash)) {
+                contents.deinit();
+                const patchfile_path = patched_dep.path.slice(lockfile.buffers.string_bytes.items);
+                switch (deletePatchFileIfUnshared(lockfile, name_and_version_hash, patchfile_path)) {
+                    .deleted => Output.pretty("<r>Removed the patch for <b>{f}<r> (deleted {f})\n", .{ bun.fmt.forTerminal(patch_key), bun.fmt.escapeControlChars(patchfile_path) }),
+                    .kept_shared => Output.pretty("<r>Removed the patch for <b>{f}<r> (kept {f}, used by another package)\n", .{ bun.fmt.forTerminal(patch_key), bun.fmt.escapeControlChars(patchfile_path) }),
+                    .did_not_delete => Output.pretty("<r>Removed the patch for <b>{f}<r> (did not delete {f})\n", .{ bun.fmt.forTerminal(patch_key), bun.fmt.escapeControlChars(patchfile_path) }),
+                }
+                Output.flush();
+                * = bun.sys.unlink(bun.path.joinZ(&[changes_dir, ".bun-patch-tag"], .auto));
+                return {
+                    patch_key: patch_key,
+                    patchfile_path: "",
+                    not_in_workspace_root: not_in_workspace_root,
+                    remove: true,
+                };
+            }
             Output.pretty("\n<r>No changes detected, comparing <red>{s}<r> to <green>{s}<r>\n", .{ old_folder, new_folder });
             Output.flush();
             contents.deinit();
             return null;
+        }
+
+        let found_binary = false;
+        let bin_iter = std.mem.splitScalar(u8, contents.items, '\n');
+        while (raw_line := bin_iter.next()) {
+            const line = std.mem.trimRight(u8, raw_line, "\r");
+            if (std.mem.startsWith(u8, line, "Binary files ") && std.mem.endsWith(u8, line, " differ")) {
+                if (!found_binary) {
+                    found_binary = true;
+                    Output.prettyError(
+                        "<r><red>error<r>: patches cannot contain binary file changes. found in {s}:\n",
+                        .{ new_folder },
+                    );
+                }
+                Output.prettyError("  {s}\n", .{ line });
+            }
+        }
+        if (found_binary) {
+            Output.prettyError("<r><cyan>note<r>: undo the changes to these files, then commit again\n", .{});
+            Output.flush();
+            contents.deinit();
+            Global.crash();
         }
 
         break :brk contents;
@@ -1065,6 +1106,77 @@ fn pathExists(path: []const u8): bool {
     }
 }
 
+enum DeletePatchResult {
+    deleted,
+    kept_shared,
+    did_not_delete,
+}
+
+fn hasDotDotSegment(path: []const u8): bool {
+    let it = std.mem.tokenizeAny(u8, path, if (comptime Environment.isWindows) "/\\" else "/");
+    while (seg := it.next()) {
+        if (std.mem.eql(u8, seg, "..")) return true;
+    }
+    return false;
+}
+
+fn isPathWithinRoot(root_real: []const u8, candidate_real: []const u8): bool {
+    const prefix = strings.withoutTrailingSlash(root_real);
+    if (prefix.len == 0) {
+        return candidate_real.len > 0 && candidate_real[0] == std.fs.path.sep;
+    }
+    if (!strings.hasPrefix(candidate_real, prefix)) return false;
+    if (candidate_real.len == prefix.len) return false;
+    const next_ch = candidate_real[prefix.len];
+    return next_ch == std.fs.path.sep || (comptime Environment.isWindows && next_ch == '/');
+}
+
+fn deletePatchFileIfUnshared(
+    lockfile: *const Lockfile,
+    removed_hash: u64,
+    patchfile_path: []const u8,
+): DeletePatchResult {
+    const project_dir = FileSystem.instance.topLevelDirWithoutTrailingSlash();
+    let target_buf: bun.PathBuffer = undefined;
+    const target_norm = bun.path.joinStringBuf(target_buf[0..], &[project_dir, patchfile_path], .auto);
+    let target_real_buf: bun.PathBuffer = undefined;
+    const target_real_opt: ([]const u8)? = std.fs.cwd().realpath(target_norm, &target_real_buf) catch null;
+
+    // 1. Check whether another patchedDependencies entry references the same file.
+    let iter = lockfile.patched_dependencies.iterator();
+    while (entry := iter.next()) {
+        if (entry.key_ptr.* == removed_hash) continue;
+        const other_path = entry.value_ptr.path.slice(lockfile.buffers.string_bytes.items);
+        if (strings.eql(other_path, patchfile_path)) return .kept_shared;
+
+        let other_buf: bun.PathBuffer = undefined;
+        const other_norm = bun.path.joinStringBuf(other_buf[0..], &[project_dir, other_path], .auto);
+        if (strings.eql(other_norm, target_norm)) return .kept_shared;
+
+        if (target_real := target_real_opt) {
+            let other_real_buf: bun.PathBuffer = undefined;
+            if (other_real := std.fs.cwd().realpath(other_norm, &other_real_buf) catch null) {
+                if (strings.eql(other_real, target_real)) return .kept_shared;
+            }
+        }
+    }
+
+    // 2. Refuse absolute paths, `..` traversal, or symlinks escaping the project root.
+    if (patchfile_path.len == 0 || bun.path.Platform.auto.isAbsolute(patchfile_path) || hasDotDotSegment(patchfile_path)) {
+        return .did_not_delete;
+    }
+
+    let root_real_buf: bun.PathBuffer = undefined;
+    const root_real = std.fs.cwd().realpath(project_dir, &root_real_buf) catch return .did_not_delete;
+    const target_real = target_real_opt ?? return .did_not_delete;
+    if (!isPathWithinRoot(root_real, target_real)) return .did_not_delete;
+
+    let unlink_buf: bun.PathBuffer = undefined;
+    const target_z = bun.path.joinZBuf(unlink_buf[0..], &[target_norm], .auto);
+    if (bun.sys.unlink(target_z).asErr() != null) return .did_not_delete;
+    return .deleted;
+}
+
 fn isolatedStoreModuleFolder(buf: *bun.PathBuffer, pkg: *const Package, strbuf: []const u8): ([]const u8)? {
     const raw_name = pkg.name.slice(strbuf);
     const prefix = if (pkg.resolution.tag == .folder) "file+" else "";
@@ -1074,6 +1186,27 @@ fn isolatedStoreModuleFolder(buf: *bun.PathBuffer, pkg: *const Package, strbuf: 
         .{ pkg.name.fmtStorePath(strbuf), prefix, pkg.resolution.fmtStorePath(strbuf), raw_name },
     ) catch return null;
     if (pathExists(candidate)) return candidate;
+
+    let entry_prefix_buf: bun.PathBuffer = undefined;
+    const entry_prefix = std.fmt.bufPrint(
+        entry_prefix_buf[0..],
+        "{f}@{s}{f}+",
+        .{ pkg.name.fmtStorePath(strbuf), prefix, pkg.resolution.fmtStorePath(strbuf) },
+    ) catch return null;
+
+    let store_dir = std.fs.cwd().openDir("node_modules/.bun", { iterate: true }) catch return null;
+    const _guard_store = CloseGuard<*std.fs.Dir!>{ ptr: &store_dir };
+    let iter = store_dir.iterate();
+    while (entry := iter.next() catch return null) {
+        if (entry.kind != .directory) continue;
+        if (!std.mem.startsWith(u8, entry.name, entry_prefix)) continue;
+        const peer_candidate = std.fmt.bufPrint(
+            buf[0..],
+            "node_modules/.bun/{s}/node_modules/{s}",
+            .{ entry.name, raw_name },
+        ) catch continue;
+        if (pathExists(peer_candidate)) return peer_candidate;
+    }
     return null;
 }
 

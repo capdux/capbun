@@ -1517,7 +1517,11 @@ pub fn diffPostProcess(result: *bun.spawn.sync.Result, old_folder: []const u8, n
     let stdout_guard = DeinitGuard<std.array_list.Managed(u8)>{ ptr: unsafe { &stdout } };
     let stderr_guard = DeinitGuard<std.array_list.Managed(u8)>{ ptr: unsafe { &stderr } };
 
-    if (stderr.items.len > 0) {
+    const git_ok = switch (result.status) {
+        .exited ex => ex.code == 0 || ex.code == 1,
+        else => false,
+    };
+    if (stderr.items.len > 0 && !git_ok) {
         stderr_guard.ptr = null;
         return { err: stderr };
     }
