@@ -591,8 +591,8 @@ else => pkg_cache_dir_subpath: {
                 const patch_info = try installer.packagePatchInfo(pkg_name, pkg_name_hash, (&pkg_res));
                 break :pkg_cache_dir_subpath (switch (pkg_res.tag) {
 .npm => manager.cachedNPMPackageFolderName(pkg_name.slice(string_buf), (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version, patch_info.contentsHash()),
-.git => manager.cachedGitFolderName((&(if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).git), patch_info.contentsHash()),
-.github => manager.cachedGitHubFolderName((&(if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).github), patch_info.contentsHash()),
+.git => manager.cachedGitFolderName((&pkg_res.value.git), patch_info.contentsHash()),
+.github => manager.cachedGitHubFolderName((&pkg_res.value.github), patch_info.contentsHash()),
 .local_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).local_tarball, patch_info.contentsHash()),
 .remote_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).remote_tarball, patch_info.contentsHash()),
 else => {
@@ -610,6 +610,12 @@ const path = (switch (pkg_res.tag) {
 .root => ".",
 else => unreachable,
 });
+                if (((pkg_res.tag == .folder) and install.folder_resolver.isRootAboveProject(path))) {
+                    if ((installer.manager.options.log_level != .silent)) {
+                        _ = Output.prettyErrorln("<r><red>error<r>: refusing to install dependency {s} with unsafe folder path", .{ pkg_name.slice(string_buf) });
+                    }
+                    return Yield.failure(.{ .link_package = bun.sys.Error.fromCode(.INVAL, .open) });
+                }
                 var folder_dir = CloseGuard{ .fd = (switch (bun.openDirForIteration(FD.cwd(), path)) {
 .result => |fd| fd,
 .err => |err| {

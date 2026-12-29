@@ -168,14 +168,11 @@ fn findMatchingWorkspaces(
     while (i < workspace_pkg_ids.items.len) {
         const workspace_pkg_id = workspace_pkg_ids.items[i];
 
-        let is_filter_matched = converted_filters.len == 0;
+        let is_filter_matched = true;
         for (filter of converted_filters) {
             switch (filter) {
                 .path pattern => {
-                    if (pattern.len == 0) {
-                        is_filter_matched = true;
-                        break;
-                    }
+                    if (pattern.len == 0) continue;
                     const res = pkg_resolutions[workspace_pkg_id];
 
                     const res_path = switch (res.tag) {
@@ -187,23 +184,20 @@ fn findMatchingWorkspaces(
                     const res_paths: [1][]const u8 = [res_path];
                     const abs_res_path = path.joinAbsStringBuf(FileSystem.instance.top_level_dir, &path_buf, res_paths[0..1], .posix);
 
-                    if (glob.match(pattern, strings.withoutTrailingSlash(abs_res_path)).matches()) {
-                        is_filter_matched = true;
+                    if (!glob.match(pattern, strings.withoutTrailingSlash(abs_res_path)).matches()) {
+                        is_filter_matched = false;
                         break;
                     }
                 },
                 .name pattern => {
                     const name = pkg_names[workspace_pkg_id].slice(string_buf);
 
-                    if (glob.match(pattern, name).matches()) {
-                        is_filter_matched = true;
+                    if (!glob.match(pattern, name).matches()) {
+                        is_filter_matched = false;
                         break;
                     }
                 },
-                .all => {
-                    is_filter_matched = true;
-                    break;
-                },
+                .all => {},
             }
         }
 

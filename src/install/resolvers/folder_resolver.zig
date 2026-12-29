@@ -367,7 +367,9 @@ pub fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: [
                 return error.NameTooLong;
             }
             abs = abs_opt.?;
-            rel = FileSystem.instance.relative(FileSystem.instance.top_level_dir, abs[0..(abs.len - "/package.json".len)]);
+            const dir_end = (abs.len - "/package.json".len);
+            const abs_dir = (if ((dir_end == 0)) std.fs.path.sep_str else abs[0..dir_end]);
+            rel = FileSystem.instance.relative(FileSystem.instance.top_level_dir, abs_dir);
         } else {
             var remain: []u8 = joined[0..];
             _ = &remain;
@@ -428,7 +430,9 @@ const path = global_or_relative.cache_folder;
             _ = bun.copy(u8, remain[(normalized.len + 1)..], "package.json");
             remain = remain[(normalized.len + "/package.json".len)..];
             abs = joined[0..(joined.len - remain.len)];
-            rel = FileSystem.instance.relative(FileSystem.instance.top_level_dir, abs[0..(abs.len - "/package.json".len)]);
+            const dir_end = (abs.len - "/package.json".len);
+            const abs_dir = (if ((dir_end == 0)) std.fs.path.sep_str else abs[0..dir_end]);
+            rel = FileSystem.instance.relative(FileSystem.instance.top_level_dir, abs_dir);
         }
         if ((abs.len >= joined.len)) {
             return error.NameTooLong;

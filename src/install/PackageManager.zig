@@ -1567,23 +1567,28 @@ else => null,
 });
             } else {
                 const ca_base: []const u8 = (if (((cli.ca_file_name.len > 0) and (invocation_cwd.len > 0))) invocation_cwd else original_cwd_clone);
+                const ca_parts: [1][]const u8 = [1][]const u8{ manager.options.ca_file_name };
                 var path_buf: bun.PathBuffer = undefined;
                 _ = &path_buf;
-                var joined = bun.path.joinAbsStringBuf(ca_base, (&path_buf), (&.{ manager.options.ca_file_name }), .auto);
+                var joined: []const u8 = manager.options.ca_file_name;
                 _ = &joined;
-                if ((((!Environment.isWindows) and (std.mem.indexOfScalar(u8, manager.options.ca_file_name, 92) != null)) and (!bun.sys.exists(joined)))) {
-                    var norm_buf: bun.PathBuffer = undefined;
-                    _ = &norm_buf;
-                    var n: usize = 0;
-                    _ = &n;
-                    while (((n < manager.options.ca_file_name.len) and (n < (norm_buf.len - 1)))) : (n = (n + 1)) {
-                        norm_buf[cp_cast_int(usize, n)] = (if ((manager.options.ca_file_name[@as(usize, @intCast(n))] == 92)) 47 else manager.options.ca_file_name[@as(usize, @intCast(n))]);
+                if (bun.path.joinAbsStringBufChecked(ca_base, (&path_buf), ca_parts[0..1], .auto)) |j| {
+                    _ = &j;
+                    joined = j;
+                    if ((((!Environment.isWindows) and (std.mem.indexOfScalar(u8, manager.options.ca_file_name, 92) != null)) and (!bun.sys.exists(joined)))) {
+                        var norm_buf: bun.PathBuffer = undefined;
+                        _ = &norm_buf;
+                        var n: usize = 0;
+                        _ = &n;
+                        while (((n < manager.options.ca_file_name.len) and (n < (norm_buf.len - 1)))) : (n = (n + 1)) {
+                            norm_buf[cp_cast_int(usize, n)] = (if ((manager.options.ca_file_name[@as(usize, @intCast(n))] == 92)) 47 else manager.options.ca_file_name[@as(usize, @intCast(n))]);
+                        }
+                        norm_buf[cp_cast_int(usize, n)] = 0;
+                        const norm_parts: [1][]const u8 = [1][]const u8{ bun.sliceTo((&norm_buf), 0) };
+                        var path_buf2: bun.PathBuffer = undefined;
+                        _ = &path_buf2;
+                        joined = ((bun.path.joinAbsStringBufChecked(ca_base, (&path_buf2), norm_parts[0..1], .auto)) orelse (joined));
                     }
-                    norm_buf[cp_cast_int(usize, n)] = 0;
-                    const norm_slice: []const u8 = bun.sliceTo((&norm_buf), 0);
-                    var path_buf2: bun.PathBuffer = undefined;
-                    _ = &path_buf2;
-                    joined = bun.path.joinAbsStringBuf(ca_base, (&path_buf2), (&.{ norm_slice }), .auto);
                 }
                 abs_ca_file_name = try (blk_u_25: {
                 break :blk_u_25 manager.allocator.dupeZ(u8, joined);

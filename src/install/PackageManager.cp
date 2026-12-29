@@ -1243,28 +1243,22 @@ fn isSharedDirectory(dir: []const u8): bool {
             abs_ca_file_name = unsafe { manager.allocator.dupeZ(u8, manager.options.ca_file_name) }?;
         } else {
             const ca_base: string = if (cli.ca_file_name.len > 0 && invocation_cwd.len > 0) invocation_cwd else original_cwd_clone;
+            const ca_parts: [1]string = [manager.options.ca_file_name];
             let path_buf: bun.PathBuffer = undefined;
-            let joined = bun.path.joinAbsStringBuf(
-                ca_base,
-                &path_buf,
-                &.{manager.options.ca_file_name},
-                .auto,
-            );
-            if (!Environment.isWindows && std.mem.indexOfScalar(u8, manager.options.ca_file_name, '\\') != null && !bun.sys.exists(joined)) {
-                let norm_buf: bun.PathBuffer = undefined;
-                let n: usize = 0;
-                while (n < manager.options.ca_file_name.len && n < norm_buf.len - 1) : (n += 1) {
-                    norm_buf[n] = if (manager.options.ca_file_name[n] == '\\') '/' else manager.options.ca_file_name[n];
+            let joined: string = manager.options.ca_file_name;
+            if (j := bun.path.joinAbsStringBufChecked(ca_base, &path_buf, ca_parts[0..1], .auto)) {
+                joined = j;
+                if (!Environment.isWindows && std.mem.indexOfScalar(u8, manager.options.ca_file_name, '\\') != null && !bun.sys.exists(joined)) {
+                    let norm_buf: bun.PathBuffer = undefined;
+                    let n: usize = 0;
+                    while (n < manager.options.ca_file_name.len && n < norm_buf.len - 1) : (n += 1) {
+                        norm_buf[n] = if (manager.options.ca_file_name[n] == '\\') '/' else manager.options.ca_file_name[n];
+                    }
+                    norm_buf[n] = 0;
+                    const norm_parts: [1]string = [bun.sliceTo(&norm_buf, 0)];
+                    let path_buf2: bun.PathBuffer = undefined;
+                    joined = bun.path.joinAbsStringBufChecked(ca_base, &path_buf2, norm_parts[0..1], .auto) ?? joined;
                 }
-                norm_buf[n] = 0;
-                const norm_slice: string = bun.sliceTo(&norm_buf, 0);
-                let path_buf2: bun.PathBuffer = undefined;
-                joined = bun.path.joinAbsStringBuf(
-                    ca_base,
-                    &path_buf2,
-                    &.{norm_slice},
-                    .auto,
-                );
             }
             abs_ca_file_name = unsafe { manager.allocator.dupeZ(u8, joined) }?;
         }

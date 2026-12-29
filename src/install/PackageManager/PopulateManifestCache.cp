@@ -160,7 +160,7 @@ pub fn populateManifestCache(manager: *PackageManager, packages: Packages)! {
     manager.flushNetworkQueue();
     * = manager.scheduleTasks();
 
-    if (log_level.showProgress()) {
+    if (manager.pendingTaskCount() > 0 && log_level.showProgress()) {
         manager.startProgressBarIfNone();
     }
 

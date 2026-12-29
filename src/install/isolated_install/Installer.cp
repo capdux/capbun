@@ -377,6 +377,15 @@ pub struct TopTask {
                                 .root => ".",
                                 else => unreachable,
                             };
+                            if (pkg_res.tag == .folder && install.folder_resolver.isRootAboveProject(path)) {
+                                if (installer.manager.options.log_level != .silent) {
+                                    Output.prettyErrorln(
+                                        "<r><red>error<r>: refusing to install dependency {s} with unsafe folder path",
+                                        .{pkg_name.slice(string_buf)},
+                                    );
+                                }
+                                return Yield.failure(.{ .link_package = bun.sys.Error.fromCode(.INVAL, .open) });
+                            }
                         // the folder does not exist in the cache. xdev is per folder dependency
                         const folder_dir = CloseGuard{
                             fd: switch (bun.openDirForIteration(FD.cwd(), path)) {

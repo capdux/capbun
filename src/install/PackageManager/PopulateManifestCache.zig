@@ -227,7 +227,7 @@ for (cp_iter_slice(ids)) |root_pkg_id| {
 }
         _ = manager.flushNetworkQueue();
         _ = manager.scheduleTasks();
-        if (log_level.showProgress()) {
+        if (((manager.pendingTaskCount() > 0) and log_level.showProgress())) {
             _ = manager.startProgressBarIfNone();
         }
         if ((manager.pendingTaskCount() > 0)) {

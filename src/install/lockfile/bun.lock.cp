@@ -146,8 +146,10 @@ pub struct Stringifier {
         {
             const output_version: Version = if (lockfile.overrides.scoped.items.len > 0)
                 .v3
-            else if (lockfile.text_lockfile_version == .v0 || lockfile.text_lockfile_version == .v3)
+            else if (lockfile.text_lockfile_version == .v0)
                 .v1
+            else if (lockfile.text_lockfile_version == .v3)
+                .v2
             else
                 lockfile.text_lockfile_version;
             writer.print("\"lockfileVersion\": {d},\n", .{@intFromEnum(output_version)})?;

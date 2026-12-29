@@ -133,7 +133,9 @@ fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: []u8,
         const abs_opt = bun.path.joinAbsStringBufChecked(FileSystem.instance.top_level_dir, joined[0 .. joined.len - 1], &parts, .auto);
         if (abs_opt == null) return error.NameTooLong;
         abs = abs_opt.?;
-        rel = FileSystem.instance.relative(FileSystem.instance.top_level_dir, abs[0..abs.len - "/package.json".len]);
+        const dir_end = abs.len - "/package.json".len;
+        const abs_dir = if (dir_end == 0) std.fs.path.sep_str else abs[0..dir_end];
+        rel = FileSystem.instance.relative(FileSystem.instance.top_level_dir, abs_dir);
     } else {
         let remain: []u8 = joined[0..];
         switch (global_or_relative) {
@@ -182,7 +184,9 @@ fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: []u8,
         remain = remain[normalized.len + "/package.json".len..];
         abs = joined[0..joined.len - remain.len];
         // We store the folder name without package.json
-        rel = FileSystem.instance.relative(FileSystem.instance.top_level_dir, abs[0..abs.len - "/package.json".len]);
+        const dir_end = abs.len - "/package.json".len;
+        const abs_dir = if (dir_end == 0) std.fs.path.sep_str else abs[0..dir_end];
+        rel = FileSystem.instance.relative(FileSystem.instance.top_level_dir, abs_dir);
     }
     if (abs.len >= joined.len) return error.NameTooLong;
     joined[abs.len] = 0;
