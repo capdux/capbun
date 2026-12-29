@@ -3823,3 +3823,5 @@
 - **W700**: `ProcessObjectInternals.ts` `nextTick` 无条件置位 `nextTickQueue[0]=1`，消除 `waitForPromise` 嵌套事件循环下 `draining===true` 引发的 `nextTick` 永不唤醒死锁；`Parser.cp` 补齐 `keepsImportStatement`/`assignsCommonJSExports` 与 `is_source_phase`（`ImportRecordFlags` 扩为 `@packed(u32)`）。
 
 - **W701**: `openssl.c` 在 `FAST_SHUTDOWN`/`CLEAN_SHUTDOWN` 存在 spill 时延迟关闭并保留 `ssl_deferred_close_code`，在 `FAST_SHUTDOWN` 延迟期间通过 `ssl_dispatch_read` 停止向 JS 派发对端读数据（`tls-close-notify-backpressure` 14/1）；`worker_threads.ts` 修正 `onExitPromise !== undefined` 判空并统一 `#resolveOnExit` 结算。
+
+- **W702**: 在 `encoding.cp` 新增 `createFromUTF16NarrowingLatin1` 并接入 `TextDecoder.cp`/`Blob.cp`，当 UTF-8 解码码点全在 `<= 0xFF` 时窄化为 8-bit Latin-1 字符串（`text-decoder` 152/1）；`BunPlugin.cpp` 对 `importerNamespace`/`resolveDir` 加空指针守卫根除 `Bun.plugin({ onResolve })` `0x10` 崩溃。

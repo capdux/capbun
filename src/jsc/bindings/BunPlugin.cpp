@@ -302,20 +302,32 @@ static JSC::EncodedJSValue jsFunctionAppendOnResolvePluginBody(JSC::JSGlobalObje
     return JSValue::encode(callframe->thisValue().toThis(globalObject, JSC::ECMAMode::strict()));
 }
 
+extern "C" void Bun__onDidAppendPlugin(void*, JSC::JSGlobalObject*);
+
 static JSC::EncodedJSValue jsFunctionAppendOnResolvePluginGlobal(JSC::JSGlobalObject* globalObject, JSC::CallFrame* callframe, BunPluginTarget target)
 {
     Zig::GlobalObject* global = defaultGlobalObject(globalObject);
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
 
     auto& plugins = global->onResolvePlugins;
-    return jsFunctionAppendOnResolvePluginBody(globalObject, callframe, target, plugins);
+    auto result = jsFunctionAppendOnResolvePluginBody(globalObject, callframe, target, plugins);
+    if (!scope.exception())
+        Bun__onDidAppendPlugin(global->bunVM(), global);
+    return result;
 }
 
 static JSC::EncodedJSValue jsFunctionAppendOnLoadPluginGlobal(JSC::JSGlobalObject* globalObject, JSC::CallFrame* callframe, BunPluginTarget target)
 {
     Zig::GlobalObject* global = defaultGlobalObject(globalObject);
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
 
     auto& plugins = global->onLoadPlugins;
-    return jsFunctionAppendOnLoadPluginBody(globalObject, callframe, target, plugins);
+    auto result = jsFunctionAppendOnLoadPluginBody(globalObject, callframe, target, plugins);
+    if (!scope.exception())
+        Bun__onDidAppendPlugin(global->bunVM(), global);
+    return result;
 }
 
 JSC_DEFINE_HOST_FUNCTION(jsFunctionAppendOnLoadPluginNode, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
@@ -9448,11 +9460,11 @@ EncodedJSValue BunPlugin::OnResolve::run(JSC::JSGlobalObject* globalObject, cons
         paramsObject->putDirect(
             vm, builtinNames.importerPublicName(),
             importerJS);
-        auto* importerNamespaceJS = Bun::toJS(globalObject, *importerNamespace);
+        auto* importerNamespaceJS = importerNamespace ? Bun::toJS(globalObject, *importerNamespace) : jsEmptyString(vm);
         RETURN_IF_EXCEPTION(scope, {});
         paramsObject->putDirect(vm, Identifier::fromString(vm, "namespace"_s), importerNamespaceJS);
         JSValue resolveDirJS = jsUndefined();
-        if (!resolveDir->isEmpty()) {
+        if (resolveDir && !resolveDir->isEmpty()) {
             resolveDirJS = Bun::toJS(globalObject, *resolveDir);
             RETURN_IF_EXCEPTION(scope, {});
         }

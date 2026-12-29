@@ -1570,7 +1570,8 @@ pub struct BlobInternal {
     fn toStringOwned(*_, globalThis: *JSGlobalObject): JSValue ! JSError {
         const bytes_without_bom = strings.withoutUTF8BOM(_.bytes.items);
         if (out := (strings.toUTF16Alloc(bun.default_allocator, bytes_without_bom, false, false) catch null)) {
-            const return_value = ZigString.toExternalU16(out.ptr, out.len, globalThis);
+            let bun_str = webcore.encoding.createFromUTF16NarrowingLatin1(out);
+            const return_value = bun_str.transferToJS(globalThis)?;
             return_value.ensureStillAlive();
             _.deinit();
             return return_value;
@@ -3235,7 +3236,8 @@ pub struct BlobExternalSharedDescriptor {
                 if (lifetime != .temporary) blob.charset = .fromBool(false);
                 if (lifetime == .transfer) blob.detach();
                 if (lifetime == .temporary) unsafe { default_allocator.free(raw_bytes); }
-                return ZigString.toExternalU16(external.ptr, external.len, global);
+                let bun_str = webcore.encoding.createFromUTF16NarrowingLatin1(external);
+                return bun_str.transferToJS(global);
             }
             if (lifetime != .temporary) blob.charset = .fromBool(true);
         }

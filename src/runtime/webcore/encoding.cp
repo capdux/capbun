@@ -262,13 +262,47 @@ pub fn toBunStringFromOwnedSlice(input: []u8, encoding: Encoding): BunString {
     }
 }
 
+pub fn createFromUTF16NarrowingLatin1(decoded: []u16): BunString {
+    let all_latin1 = true;
+    for (c of decoded) {
+        if (c > 0xFF) {
+            all_latin1 = false;
+            break;
+        }
+    }
+    if (all_latin1) {
+        const res = BunString.createUninitialized(.latin1, decoded.len);
+        const str = res[0];
+        let chars = res[1];
+        if (str.tag != .Dead) {
+            let i: usize = 0;
+            while (i < decoded.len) : (i += 1) {
+                chars[i] = @truncate(decoded[i]);
+            }
+            unsafe { default_allocator.free(decoded); }
+            return str;
+        }
+    }
+    return BunString.createExternalGloballyAllocated(.utf16, decoded);
+}
+
 pub fn toStringComptime(input: []const u8, global: *JSGlobalObject, comptime encoding: Encoding): JSValue ! JSError {
+    const max_len: usize = @min(jsc.VirtualMachine.string_allocation_limit, std.math.maxInt(i32));
+    if (encoding == .latin1 || encoding == .ascii) {
+        if (input.len > max_len) {
+            return global.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ max_len }).throw();
+        }
+    }
     let bun_string = toBunStringComptime(input, encoding);
     if (bun_string.tag == .Dead) {
-        if (input.len > std.math.maxInt(i32) || (encoding == .hex && input.len > std.math.maxInt(i32) / 2)) {
-            return global.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ std.math.maxInt(i32) }).throw();
+        if (input.len > max_len || (encoding == .hex && input.len > max_len / 2)) {
+            return global.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ max_len }).throw();
         }
         return global.ERR(.MEMORY_ALLOCATION_FAILED, "Failed to allocate memory", {}).throw();
+    }
+    if (bun_string.length() > max_len) {
+        bun_string.deref();
+        return global.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ max_len }).throw();
     }
     return bun_string.transferToJS(global)?;
 }
@@ -307,7 +341,7 @@ pub fn toBunStringComptime(input: []const u8, comptime encoding: Encoding): BunS
         .buffer, .utf8 => {
             const converted = strings.toUTF16Alloc(default_allocator, input, false, false) catch return BunString.dead;
             if (utf16 := converted) {
-                return BunString.createExternalGloballyAllocated(.utf16, utf16);
+                return createFromUTF16NarrowingLatin1(utf16);
             }
 
             return BunString.cloneLatin1(input);

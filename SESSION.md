@@ -4211,3 +4211,5 @@
 - **W700 (`2026-12-29`)**: 落盘并构建 W700（1m48s）：`ProcessObjectInternals.ts` 移除 `if (!draining)` 守卫解除嵌套 `waitForPromise` `nextTick` 死锁 → `fetch-gzip.test.ts` 由 35 死锁跃升至 **132 pass**；`import_record.cp`/`parseStmt.cp`/`Parser.cp` 实现 `is_source_phase` 与 `keepsImportStatement`/`assignsCommonJSExports` → `build-error.test.ts` 9/10→**18/1**（已回退 `BunPlugin.cpp` `Bun__onDidAppendPlugin` 回归）。
 
 - **W701 (`2026-12-29`)**: 落盘并构建 W701（1m59s）：`packages/bun-usockets/src/internal/internal.h` + `crypto/openssl.c` 补齐 `ssl_deferred_close_code`、`ssl_dispatch_read` 与 `SSL_ERROR_ZERO_RETURN` 保护 → `tls-close-notify-backpressure.test.ts` 11/4→**14/1**；`src/js/node/worker_threads.ts` 补齐 `#resolveOnExit` 与 `terminate()` 边界修复。
+
+- **W702 (`2026-12-29`)**: 落盘并构建 W702（2m12s）：`encoding.cp`/`TextDecoder.cp`/`Blob.cp` 实现 `createFromUTF16NarrowingLatin1` 8-bit 窄化 → `text-decoder.test.js` 141/12→**152/1**（全部 11 个 8-bit 窄化用例清零）；`BunPlugin.cpp` 补齐 `OnResolve::run` 空指针守卫与 `Bun__onDidAppendPlugin` → 根除 `0x10` 段错误（`plugins.test.ts` 97→100 pass 无崩溃）；同步零编译解冻收割 **`test/js/bun/util/system-library-calls.test.ts` 36/0 FULL PASS**。`test/stats.db` `PASS` 突破 **2,410**！

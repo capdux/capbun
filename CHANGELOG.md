@@ -5091,3 +5091,5 @@
 - **W700**: `src/js/builtins/ProcessObjectInternals.ts`（解除 `nextTick` 嵌套死锁，`fetch-gzip` 35→132 pass）；`src/options_types/import_record.cp`、`src/js_parser/ast/parseStmt.cp`、`src/js_parser/ast/Parser.cp`（`build-error` 18/1）。
 
 - **W701**: `packages/bun-usockets/src/internal/internal.h`、`packages/bun-usockets/src/crypto/openssl.c`（`tls-close-notify-backpressure` 14/1）；`src/js/node/worker_threads.ts`。
+
+- **W702**: `src/runtime/webcore/encoding.cp`、`src/runtime/webcore/TextDecoder.cp`、`src/runtime/webcore/Blob.cp`（`text-decoder` 152/1）；`src/jsc/bindings/BunPlugin.cpp`（`OnResolve::run` 空指针守卫 + `Bun__onDidAppendPlugin`）。

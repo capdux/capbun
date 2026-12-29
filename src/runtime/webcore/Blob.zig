@@ -678,7 +678,9 @@ pub fn toStringOwned(self: *BlobInternal, globalThis: *JSGlobalObject) JSError!J
             const bytes_without_bom = strings.withoutUTF8BOM(self.bytes.items);
             if (((strings.toUTF16Alloc(bun.default_allocator, bytes_without_bom, false, false)) catch null)) |out| {
                 _ = &out;
-                const return_value = ZigString.toExternalU16(out.ptr, out.len, globalThis);
+                var bun_str = webcore.encoding.createFromUTF16NarrowingLatin1(out);
+                _ = &bun_str;
+                const return_value = try bun_str.transferToJS(globalThis);
                 _ = return_value.ensureStillAlive();
                 _ = self.deinit();
                 return return_value;
@@ -2173,7 +2175,9 @@ pub fn toStringWithBytes(blob: *Blob, global: *JSGlobalObject, raw_bytes: []cons
                         _ = default_allocator.free(raw_bytes);
                     }
                 }
-                return ZigString.toExternalU16(external.ptr, external.len, global);
+                var bun_str = webcore.encoding.createFromUTF16NarrowingLatin1(external);
+                _ = &bun_str;
+                return bun_str.transferToJS(global);
             }
             if ((lifetime != .temporary)) {
                 blob.charset = .fromBool(true);
@@ -3158,7 +3162,7 @@ if ((!fail_if_top_value_is_not_typed_array_like)) {
                         var _blob = blob.*;
                         _ = &_blob;
                         _ = _blob.setNotHeapAllocated();
-                        (if (@typeInfo(@TypeOf(_blob)) == .@"enum" or @typeInfo(@TypeOf(_blob)) == .@"union") @tagName(_blob) else if (@typeInfo(@TypeOf(_blob)) == .pointer and @typeInfo(@TypeOf(_blob)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(_blob)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(_blob)).pointer.child) == .@"union")) @tagName(_blob.*) else _blob.name) = (if (@typeInfo(@TypeOf(blob)) == .@"enum" or @typeInfo(@TypeOf(blob)) == .@"union") @tagName(blob) else if (@typeInfo(@TypeOf(blob)) == .pointer and @typeInfo(@TypeOf(blob)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(blob)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(blob)).pointer.child) == .@"union")) @tagName(blob.*) else blob.name).dupeRef();
+                        _blob.name = (if (@typeInfo(@TypeOf(blob)) == .@"enum" or @typeInfo(@TypeOf(blob)) == .@"union") @tagName(blob) else if (@typeInfo(@TypeOf(blob)) == .pointer and @typeInfo(@TypeOf(blob)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(blob)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(blob)).pointer.child) == .@"union")) @tagName(blob.*) else blob.name).dupeRef();
                         if (blob.content_type_allocated) {
                             _blob.content_type = bun.handleOom((blk_u_27: {
                             break :blk_u_27 bun.default_allocator.dupe(u8, blob.content_type);

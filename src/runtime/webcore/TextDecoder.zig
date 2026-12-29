@@ -438,6 +438,19 @@ var input = buffer_slice;
             const decoded = decode_result[0];
             const leftover = decode_result[1];
             const leftover_len = decode_result[2];
+            const max_len: usize = @min(jsc.VirtualMachine.string_allocation_limit, std.math.maxInt(i32));
+            if ((decoded.len > max_len)) {
+                {
+                    _ = default_allocator.free(decoded);
+                }
+                if (flush) {
+                    self.buffered.len = 0;
+                    self.bom_seen = false;
+                } else {
+                    self.bom_seen = prev_bom_seen;
+                }
+                return globalThis.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ max_len }).throw();
+            }
             self.buffered.len = 0;
             if ((!flush)) {
                 if ((leftover_len != 0)) {
@@ -447,7 +460,9 @@ var input = buffer_slice;
             } else {
                 self.bom_seen = false;
             }
-            return ZigString.toExternalU16(decoded.ptr, decoded.len, globalThis);
+            var bun_str = encoding_mod.createFromUTF16NarrowingLatin1(decoded);
+            _ = &bun_str;
+            return bun_str.transferToJS(globalThis);
         }
         const js_ascii = (blk_catch_5: { break :blk_catch_5 ((encoding_mod.toStringComptime(input, globalThis, .latin1)) catch |e| { _ = &e; if (flush) {
             self.buffered.len = 0;

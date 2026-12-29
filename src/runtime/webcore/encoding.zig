@@ -79,6 +79,8 @@ inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
 inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
 fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
+fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
+fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
@@ -380,14 +382,54 @@ var _input_guard = OwnedBytesGuard{ .bytes = input, .allocator = default_allocat
 }
 }
 
+pub fn createFromUTF16NarrowingLatin1(decoded: []u16) BunString {
+        var all_latin1 = true;
+        _ = &all_latin1;
+        for (cp_iter_slice(decoded)) |c| {
+            _ = &c;
+            if ((c > 255)) {
+                all_latin1 = false;
+                break;
+            }
+        }
+        if (all_latin1) {
+            const res = BunString.createUninitialized(.latin1, decoded.len);
+            const str = res[0];
+            var chars = res[1];
+            _ = &chars;
+            if ((str.tag != .Dead)) {
+                var i: usize = 0;
+                _ = &i;
+                while ((i < decoded.len)) : (i = (i + 1)) {
+                    chars[cp_cast_int(usize, i)] = @truncate(decoded[@as(usize, @intCast(i))]);
+                }
+                {
+                    _ = default_allocator.free(decoded);
+                }
+                return str;
+            }
+        }
+        return BunString.createExternalGloballyAllocated(.utf16, decoded);
+}
+
 pub fn toStringComptime(input: []const u8, global: *JSGlobalObject, comptime encoding: Encoding) JSError!JSValue {
+        const max_len: usize = @min(jsc.VirtualMachine.string_allocation_limit, std.math.maxInt(i32));
+        if (((encoding == .latin1) or (encoding == .ascii))) {
+            if ((input.len > max_len)) {
+                return global.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ max_len }).throw();
+            }
+        }
         var bun_string = toBunStringComptime(input, encoding);
         _ = &bun_string;
         if ((bun_string.tag == .Dead)) {
-            if (((input.len > std.math.maxInt(i32)) or ((encoding == .hex) and (input.len > (std.math.maxInt(i32) / 2))))) {
-                return global.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ std.math.maxInt(i32) }).throw();
+            if (((input.len > max_len) or ((encoding == .hex) and (input.len > (max_len / 2))))) {
+                return global.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ max_len }).throw();
             }
             return global.ERR(.MEMORY_ALLOCATION_FAILED, "Failed to allocate memory", .{}).throw();
+        }
+        if ((bun_string.length() > max_len)) {
+            _ = bun_string.deref();
+            return global.ERR(.STRING_TOO_LONG, "Cannot create a string longer than {d} characters", .{ max_len }).throw();
         }
         return try bun_string.transferToJS(global);
 }
@@ -427,7 +469,7 @@ const res = BunString.createUninitialized(.latin1, input.len);
 const converted = (blk_catch_6: { break :blk_catch_6 ((strings.toUTF16Alloc(default_allocator, input, false, false)) catch |__ce_6| { _ = &__ce_6; return BunString.dead; }); });
         if (converted) |utf16| {
             _ = &utf16;
-            return BunString.createExternalGloballyAllocated(.utf16, utf16);
+            return createFromUTF16NarrowingLatin1(utf16);
         }
         return BunString.cloneLatin1(input);
 },
@@ -491,12 +533,12 @@ const written = @min(len, to_len);
 },
 .ascii => {
 const written = @min(len, to_len);
-        const to = (blk_u_4: {
-        break :blk_u_4 to_ptr[0..written];
+        const to = (blk_u_5: {
+        break :blk_u_5 to_ptr[0..written];
 
 });
-        var remain = (blk_u_5: {
-        break :blk_u_5 input[0..written];
+        var remain = (blk_u_6: {
+        break :blk_u_6 input[0..written];
 
 });
         _ = &remain;
@@ -510,11 +552,11 @@ const written = @min(len, to_len);
         return written;
 },
 .utf8 => {
-return strings.copyLatin1IntoUTF8AllowPartial((blk_u_6: {
-        break :blk_u_6 to_ptr[0..to_len];
+return strings.copyLatin1IntoUTF8AllowPartial((blk_u_7: {
+        break :blk_u_7 to_ptr[0..to_len];
 
-}), (blk_u_7: {
-        break :blk_u_7 input[0..len];
+}), (blk_u_8: {
+        break :blk_u_8 input[0..len];
 
 }), allow_partial_write).written;
 },
@@ -530,34 +572,34 @@ if ((to_len < 2)) {
         }
         var written: usize = 0;
         _ = &written;
-        if (mem.isAligned((blk_u_8: {
-        break :blk_u_8 @intFromPtr(to_ptr);
+        if (mem.isAligned((blk_u_9: {
+        break :blk_u_9 @intFromPtr(to_ptr);
 
 }), @alignOf([*]u16))) {
-            const buf = (blk_u_9: {
-            break :blk_u_9 input[0..len];
+            const buf = (blk_u_10: {
+            break :blk_u_10 input[0..len];
 
 });
-            const output_ptr: [*]u16 = (blk_u_10: {
-            break :blk_u_10 @ptrCast(@alignCast(to_ptr));
+            const output_ptr: [*]u16 = (blk_u_11: {
+            break :blk_u_11 @ptrCast(@alignCast(to_ptr));
 
 });
-            const output = (blk_u_11: {
-            break :blk_u_11 output_ptr[0..(to_len / 2)];
+            const output = (blk_u_12: {
+            break :blk_u_12 output_ptr[0..(to_len / 2)];
 
 });
             written = strings.copyLatin1IntoUTF16(Types.U16SliceAligned, output, buf).written;
         } else {
-            const buf = (blk_u_12: {
-            break :blk_u_12 input[0..len];
+            const buf = (blk_u_13: {
+            break :blk_u_13 input[0..len];
 
 });
-            const output_ptr: Types.U16Ptr = (blk_u_13: {
-            break :blk_u_13 @ptrCast(to_ptr);
+            const output_ptr: Types.U16Ptr = (blk_u_14: {
+            break :blk_u_14 @ptrCast(to_ptr);
 
 });
-            const output = (blk_u_14: {
-            break :blk_u_14 output_ptr[0..(to_len / 2)];
+            const output = (blk_u_15: {
+            break :blk_u_15 output_ptr[0..(to_len / 2)];
 
 });
             written = strings.copyLatin1IntoUTF16(Types.U16Slice, output, buf).written;
@@ -573,21 +615,21 @@ if ((to_len < 2)) {
         return (written * 2);
 },
 .hex => {
-return strings.decodeHexToBytesTruncate((blk_u_15: {
-        break :blk_u_15 to_ptr[0..to_len];
+return strings.decodeHexToBytesTruncate((blk_u_16: {
+        break :blk_u_16 to_ptr[0..to_len];
 
-}), u8, (blk_u_16: {
-        break :blk_u_16 input[0..len];
+}), u8, (blk_u_17: {
+        break :blk_u_17 input[0..len];
 
 }));
 },
 .base64, .base64url => {
 const is_urlsafe = (encoding == .base64url);
-        return base64.decodeLenient((blk_u_17: {
-        break :blk_u_17 to_ptr[0..to_len];
+        return base64.decodeLenient((blk_u_18: {
+        break :blk_u_18 to_ptr[0..to_len];
 
-}), (blk_u_18: {
-        break :blk_u_18 input[0..len];
+}), (blk_u_19: {
+        break :blk_u_19 input[0..len];
 
 }), is_urlsafe);
 },
@@ -600,8 +642,8 @@ pub fn byteLengthU8(input: [*]const u8, len: usize, comptime encoding: Encoding)
         }
         switch (encoding) {
 .utf8 => {
-return strings.elementLengthLatin1IntoUTF8((blk_u_19: {
-        break :blk_u_19 input[0..len];
+return strings.elementLengthLatin1IntoUTF8((blk_u_20: {
+        break :blk_u_20 input[0..len];
 
 }));
 },
@@ -609,8 +651,8 @@ return strings.elementLengthLatin1IntoUTF8((blk_u_19: {
 return len;
 },
 .ucs2, .utf16le => {
-return (strings.elementLengthUTF8IntoUTF16((blk_u_20: {
-        break :blk_u_20 input[0..len];
+return (strings.elementLengthUTF8IntoUTF16((blk_u_21: {
+        break :blk_u_21 input[0..len];
 
 })) * 2);
 },
@@ -618,8 +660,8 @@ return (strings.elementLengthUTF8IntoUTF16((blk_u_20: {
 return (len / 2);
 },
 .base64, .base64url => {
-return base64.decodeLen((blk_u_21: {
-        break :blk_u_21 input[0..len];
+return base64.decodeLen((blk_u_22: {
+        break :blk_u_22 input[0..len];
 
 }));
 },
@@ -640,21 +682,21 @@ pub fn writeU16(input: [*]const u16, len: usize, to: [*]u8, to_len: usize, compt
         }
         switch (encoding) {
 .utf8 => {
-return strings.copyUTF16IntoUTF8Impl((blk_u_22: {
-        break :blk_u_22 to[0..to_len];
+return strings.copyUTF16IntoUTF8Impl((blk_u_23: {
+        break :blk_u_23 to[0..to_len];
 
-}), (blk_u_23: {
-        break :blk_u_23 input[0..len];
+}), (blk_u_24: {
+        break :blk_u_24 input[0..len];
 
 }), allow_partial_write).written;
 },
 .latin1, .ascii, .buffer => {
 const out = @min(len, to_len);
-        _ = strings.copyU16IntoU8((blk_u_24: {
-        break :blk_u_24 to[0..to_len];
+        _ = strings.copyU16IntoU8((blk_u_25: {
+        break :blk_u_25 to[0..to_len];
 
-}), (blk_u_25: {
-        break :blk_u_25 input[0..out];
+}), (blk_u_26: {
+        break :blk_u_26 input[0..out];
 
 }));
         return out;
@@ -663,8 +705,8 @@ const out = @min(len, to_len);
 if (allow_partial_write) {
             const bytes_input_len = (len * 2);
             const written = @min(bytes_input_len, to_len);
-            const input_u8: [*]const u8 = (blk_u_26: {
-            break :blk_u_26 @ptrCast(input);
+            const input_u8: [*]const u8 = (blk_u_27: {
+            break :blk_u_27 @ptrCast(input);
 
 });
             {
@@ -678,8 +720,8 @@ if (allow_partial_write) {
                 return 0;
             }
             const fixed_len = ((written / 2) * 2);
-            const input_u8: [*]const u8 = (blk_u_27: {
-            break :blk_u_27 @ptrCast(input);
+            const input_u8: [*]const u8 = (blk_u_28: {
+            break :blk_u_28 @ptrCast(input);
 
 });
             {
@@ -689,11 +731,11 @@ if (allow_partial_write) {
         }
 },
 .hex => {
-return strings.decodeHexToBytesTruncate((blk_u_28: {
-        break :blk_u_28 to[0..to_len];
+return strings.decodeHexToBytesTruncate((blk_u_29: {
+        break :blk_u_29 to[0..to_len];
 
-}), u16, (blk_u_29: {
-        break :blk_u_29 input[0..len];
+}), u16, (blk_u_30: {
+        break :blk_u_30 input[0..len];
 
 }));
 },
@@ -703,16 +745,16 @@ if (((to_len == 0) or (len == 0))) {
         }
         var narrowed = (blk_catch_9: { break :blk_catch_9 ((ManagedList(u8).initCapacity(default_allocator, len)) catch |__ce_9| { _ = &__ce_9; return 0; }); });
         _ = &narrowed;
-        var _narrowed_guard = DeinitGuard(@TypeOf(narrowed)){ .ptr = (blk_u_30: {
-        break :blk_u_30 (&narrowed);
+        var _narrowed_guard = DeinitGuard(@TypeOf(narrowed)){ .ptr = (blk_u_31: {
+        break :blk_u_31 (&narrowed);
 
 }) };
         _ = &_narrowed_guard;
         var ___narrowed_guard_moved = false; _ = &___narrowed_guard_moved;
         defer if (!___narrowed_guard_moved) { ___narrowed_guard_moved = true; const __T = @TypeOf(_narrowed_guard); if (@typeInfo(__T) == .optional) { if (_narrowed_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _narrowed_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _narrowed_guard; _drop_val.__cp_deinit(); } };
         narrowed.items.len = len;
-        _ = strings.copyU16IntoU8(narrowed.items, (blk_u_31: {
-        break :blk_u_31 input[0..len];
+        _ = strings.copyU16IntoU8(narrowed.items, (blk_u_32: {
+        break :blk_u_32 input[0..len];
 
 }));
         return writeU8(narrowed.items.ptr, narrowed.items.len, to, to_len, encoding, false);
@@ -741,15 +783,15 @@ pub fn constructFromU8(input: [*]const u8, len: usize, allocator: Allocator, com
 var to = (blk_catch_10: { break :blk_catch_10 ((ManagedList(u8).initCapacity(allocator, len)) catch |__ce_10| { _ = &__ce_10; return empty_u8[0..0]; }); });
         _ = &to;
         to.items.len = len;
-        _ = @memcpy(to.items[0..len], (blk_u_32: {
-        break :blk_u_32 input[0..len];
+        _ = @memcpy(to.items[0..len], (blk_u_33: {
+        break :blk_u_33 input[0..len];
 
 }));
         return to.items;
 },
 .utf8 => {
-return (blk_catch_11: { break :blk_catch_11 ((strings.allocateLatin1IntoUTF8(allocator, (blk_u_33: {
-        break :blk_u_33 input[0..len];
+return (blk_catch_11: { break :blk_catch_11 ((strings.allocateLatin1IntoUTF8(allocator, (blk_u_34: {
+        break :blk_u_34 input[0..len];
 
 }))) catch |__ce_11| { _ = &__ce_11; return empty_u8[0..0]; }); });
 },
@@ -757,8 +799,8 @@ return (blk_catch_11: { break :blk_catch_11 ((strings.allocateLatin1IntoUTF8(all
 var to = (blk_catch_12: { break :blk_catch_12 ((ManagedList(u16).initCapacity(allocator, len)) catch |__ce_12| { _ = &__ce_12; return empty_u8[0..0]; }); });
         _ = &to;
         to.items.len = len;
-        const _copied = strings.copyLatin1IntoUTF16(Types.U16SliceAligned, to.items, (blk_u_34: {
-        break :blk_u_34 input[0..len];
+        const _copied = strings.copyLatin1IntoUTF16(Types.U16SliceAligned, to.items, (blk_u_35: {
+        break :blk_u_35 input[0..len];
 
 }));
         _ = &_copied;
@@ -771,8 +813,8 @@ if ((len < 2)) {
         var to = (blk_catch_13: { break :blk_catch_13 ((ManagedList(u8).initCapacity(allocator, (len / 2))) catch |__ce_13| { _ = &__ce_13; return empty_u8[0..0]; }); });
         _ = &to;
         to.items.len = (len / 2);
-        const wrote = strings.decodeHexToBytesTruncate(to.items, u8, (blk_u_35: {
-        break :blk_u_35 input[0..len];
+        const wrote = strings.decodeHexToBytesTruncate(to.items, u8, (blk_u_36: {
+        break :blk_u_36 input[0..len];
 
 }));
         if ((wrote == 0)) {
@@ -790,8 +832,8 @@ const is_urlsafe = (encoding == .base64url);
         var to = (blk_catch_14: { break :blk_catch_14 ((ManagedList(u8).initCapacity(allocator, outlen)) catch |__ce_14| { _ = &__ce_14; return empty_u8[0..0]; }); });
         _ = &to;
         to.items.len = outlen;
-        const wrote = base64.decodeLenient(to.items[0..outlen], (blk_u_36: {
-        break :blk_u_36 input[0..len];
+        const wrote = base64.decodeLenient(to.items[0..outlen], (blk_u_37: {
+        break :blk_u_37 input[0..len];
 
 }), is_urlsafe);
         if ((wrote == 0)) {
@@ -809,8 +851,8 @@ pub fn constructFromU16(input: [*]const u16, len: usize, allocator: Allocator, c
         }
         switch (encoding) {
 .utf8 => {
-return (blk_catch_15: { break :blk_catch_15 ((strings.toUTF8AllocWithType(allocator, (blk_u_37: {
-        break :blk_u_37 input[0..len];
+return (blk_catch_15: { break :blk_catch_15 ((strings.toUTF8AllocWithType(allocator, (blk_u_38: {
+        break :blk_u_38 input[0..len];
 
 }))) catch |__ce_15| { _ = &__ce_15; return empty_u8[0..0]; }); });
 },
@@ -818,8 +860,8 @@ return (blk_catch_15: { break :blk_catch_15 ((strings.toUTF8AllocWithType(alloca
 var to = (blk_catch_16: { break :blk_catch_16 ((ManagedList(u8).initCapacity(allocator, len)) catch |__ce_16| { _ = &__ce_16; return empty_u8[0..0]; }); });
         _ = &to;
         to.items.len = len;
-        _ = strings.copyU16IntoU8(to.items[0..len], (blk_u_38: {
-        break :blk_u_38 input[0..len];
+        _ = strings.copyU16IntoU8(to.items[0..len], (blk_u_39: {
+        break :blk_u_39 input[0..len];
 
 }));
         return to.items;
@@ -830,8 +872,8 @@ var to_u16 = (blk_catch_17: { break :blk_catch_17 ((ManagedList(u16).initCapacit
         to_u16.items.len = len;
         var to = mem.sliceAsBytes(to_u16.items);
         _ = &to;
-        const bytes = mem.sliceAsBytes((blk_u_39: {
-        break :blk_u_39 input[0..len];
+        const bytes = mem.sliceAsBytes((blk_u_40: {
+        break :blk_u_40 input[0..len];
 
 }));
         _ = @memcpy(to[0..bytes.len], bytes);
@@ -844,8 +886,8 @@ if ((len < 2)) {
         var to = (blk_catch_18: { break :blk_catch_18 ((ManagedList(u8).initCapacity(allocator, (len / 2))) catch |__ce_18| { _ = &__ce_18; return empty_u8[0..0]; }); });
         _ = &to;
         to.items.len = (len / 2);
-        const wrote = strings.decodeHexToBytesTruncate(to.items, u16, (blk_u_40: {
-        break :blk_u_40 input[0..len];
+        const wrote = strings.decodeHexToBytesTruncate(to.items, u16, (blk_u_41: {
+        break :blk_u_41 input[0..len];
 
 }));
         if ((wrote == 0)) {
@@ -857,16 +899,16 @@ if ((len < 2)) {
 .base64, .base64url => {
 var narrowed = (blk_catch_19: { break :blk_catch_19 ((ManagedList(u8).initCapacity(allocator, len)) catch |__ce_19| { _ = &__ce_19; return empty_u8[0..0]; }); });
         _ = &narrowed;
-        var _narrowed_guard = DeinitGuard(@TypeOf(narrowed)){ .ptr = (blk_u_41: {
-        break :blk_u_41 (&narrowed);
+        var _narrowed_guard = DeinitGuard(@TypeOf(narrowed)){ .ptr = (blk_u_42: {
+        break :blk_u_42 (&narrowed);
 
 }) };
         _ = &_narrowed_guard;
         var ___narrowed_guard_moved = false; _ = &___narrowed_guard_moved;
         defer if (!___narrowed_guard_moved) { ___narrowed_guard_moved = true; const __T = @TypeOf(_narrowed_guard); if (@typeInfo(__T) == .optional) { if (_narrowed_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _narrowed_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _narrowed_guard; _drop_val.__cp_deinit(); } };
         narrowed.items.len = len;
-        _ = strings.copyU16IntoU8(narrowed.items, (blk_u_42: {
-        break :blk_u_42 input[0..len];
+        _ = strings.copyU16IntoU8(narrowed.items, (blk_u_43: {
+        break :blk_u_43 input[0..len];
 
 }));
         return constructFromU8(narrowed.items.ptr, narrowed.items.len, allocator, encoding);
