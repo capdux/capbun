@@ -4183,3 +4183,5 @@
 - **W686 (`2026-12-29`)**: 落盘并构建 W686（1m41s）：`toHaveReturnedWith.cp`/`expect.cp`/`jest.classes.ts` 补齐 `toHaveResolvedWith`/`toHaveLastResolvedWith` → **`expect.test.js` 477/0 FULL PASS**；`FormatStackTraceForJS.cpp` 溢出安全截断 + `CallSite.cpp` → `capture-stack-trace.test.js` 111/2；`engine.cp`/`compile.cp`/`build_command.cp` 清除 `EXCLUDED_LIBRARY_TEXT`。`test/stats.db` `PASS` 升至 **2,397**。
 
 - **W687 (`2026-12-29`)**: 落盘并构建 W687（1m41s）：`E.cp`/`visitStmt.cp`/`KnownGlobal.cp`（`is_in_tail_position` 尾调用 `new` 标记）、`PackageManager.cp`（清理非 npm lockfile resolutions，修复 `run-autoinstall.test.ts` 两项 `overrides/resolutions with file:` 测试）、`resolver.cp`（`ResolvePath.joinAbsStringBufChecked`）。同时 Lane 2 完成 `test/cli/check/`（261 套件）可行性评估：需移植 ~307K 行 `typescript-go` 类型检查器，确认暂不纳入 3,000 PASS 冲刺，全部火力聚焦 `test/aot/` 批量解冻 + 高 ROI 低失败套件。
+
+- **W688 (`2026-12-29`)**: 落盘并构建 W688（1m41s）：MySQL 认证协议修复（`AnyMySQLError.cp`、`any_mysql_error_jsc.cp`、`JSMySQLConnection.cp`、`MySQLConnection.cp`），`sql-mysql.auth.test.ts` 由 3/10 跃升至 **7/6**（+4 用例）；同时 Lane 1 精准定位 AOT `requireSpecifier` 触发 `The module loader was not compiled` 的 C++ 根因（仅 12 行纯 C++ 补丁）。

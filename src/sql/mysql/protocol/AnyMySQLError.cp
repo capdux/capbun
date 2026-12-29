@@ -9,6 +9,7 @@ pub err Error {
     LifetimeTimeout,
     IdleTimeout,
     PasswordRequired,
+    PublicKeyRetrievalNotAllowed,
     MissingAuthData,
     AuthenticationFailed,
     FailedToEncryptPassword,

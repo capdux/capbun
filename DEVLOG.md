@@ -3795,3 +3795,5 @@
 - **W686**: 补齐 `toHaveResolvedWith`/`toHaveLastResolvedWith` 与 `settledResults` 匹配使 `expect.test.js` 477/0 满绿；在 `FormatStackTraceForJS.cpp` 使用 `OverflowPolicy::RecordOverflow` + `stackTraceHeaderOnly` 根治超长栈溢出崩溃。
 
 - **W687**: 在 `PackageManager.cp` 加载 `bun.lock` 时清除 npm 依赖指向非 npm/workspace/root 的残留 resolution，修复 `run-autoinstall.test.ts` 中 `overrides/resolutions with file:` 用例。
+
+- **W688**: 修复 MySQL 握手与 `AuthSwitchRequest` 的 20 字节 nonce 截断及 `sha256_password`/`caching_sha2_password` 空密码与公钥检索策略，`sql-mysql.auth.test.ts` 推进至 7/6。

@@ -5063,3 +5063,5 @@
 - **W686**: `toHaveReturnedWith.cp`、`expect.cp`、`jest.classes.ts`（`expect.test.js` 477/0 满绿）；`CallSite.cpp`、`FormatStackTraceForJS.cpp`；`engine.cp`、`compile.cp`、`build_command.cp`（`allowLibraryText`）。
 
 - **W687**: `E.cp`、`visitStmt.cp`、`KnownGlobal.cp`；`PackageManager.cp`；`resolver.cp`。
+
+- **W688**: `AnyMySQLError.cp`、`any_mysql_error_jsc.cp`、`JSMySQLConnection.cp`、`MySQLConnection.cp`（MySQL 20B nonce 截断、TLS/Unix socket/RSA 公钥检索策略、`sql-mysql.auth` 7/6）。

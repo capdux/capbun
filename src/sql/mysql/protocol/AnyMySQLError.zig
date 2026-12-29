@@ -57,6 +57,7 @@ pub const Error = error{
     LifetimeTimeout,
     IdleTimeout,
     PasswordRequired,
+    PublicKeyRetrievalNotAllowed,
     MissingAuthData,
     AuthenticationFailed,
     FailedToEncryptPassword,

@@ -224,6 +224,8 @@ export struct Reader {
     @"#tls_config": SSLConfig = SSLConfig{},
     @"#tls_status": TLSStatus = .none,
     @"#ssl_mode": SSLMode = .disable,
+    @"#allow_public_key_retrieval": bool = false,
+    @"#is_unix_socket": bool = false,
     @"#flags": ConnectionFlags = ConnectionFlags{},
 
     pub static fn init(
@@ -235,6 +237,8 @@ export struct Reader {
         tls_config: SSLConfig,
         secure: (*uws.SslCtx)?,
         ssl_mode: SSLMode,
+        allow_public_key_retrieval: bool,
+        is_unix_socket: bool,
     ): MySQLConnection {
         return MySQLConnection{
             @"#database": database,
@@ -248,6 +252,8 @@ export struct Reader {
             @"#tls_config": tls_config,
             @"#secure": secure,
             @"#ssl_mode": ssl_mode,
+            @"#allow_public_key_retrieval": allow_public_key_retrieval,
+            @"#is_unix_socket": is_unix_socket,
             @"#tls_status": if (ssl_mode != .disable) .pending else .none,
             @"#character_set": CharacterSet.default,
         };
@@ -643,7 +649,8 @@ export struct Reader {
 
         _.@"#auth_data".ensureTotalCapacity(handshake.auth_plugin_data_part_1.len + handshake.auth_plugin_data_part_2.len)?;
         _.@"#auth_data".appendSlice(handshake.auth_plugin_data_part_1[0..])?;
-        _.@"#auth_data".appendSlice(handshake.auth_plugin_data_part_2[0..])?;
+        const part2_len = @min(handshake.auth_plugin_data_part_2.len, 20 -| handshake.auth_plugin_data_part_1.len);
+        _.@"#auth_data".appendSlice(handshake.auth_plugin_data_part_2[0..part2_len])?;
 
         if (handshake.auth_plugin_name.slice().len > 0) {
             if (auth_method := AuthMethod.fromString(handshake.auth_plugin_name.slice())) {
@@ -766,19 +773,27 @@ export struct Reader {
                                     }
                                     _.@"#full_auth_requested" = true;
 
-                                    if (_.@"#ssl_mode" == .disable) {
-                                        _.setStatus(.authentication_awaiting_pk);
-                                        debug("awaiting public key", .{});
+                                    const is_tls = _.@"#tls_status" == .ssl_ok;
+                                    const reads_in_clear = switch (plugin) {
+                                        .caching_sha2_password => is_tls || _.@"#is_unix_socket",
+                                        .sha256_password => is_tls,
+                                        .mysql_native_password => false,
+                                    };
+                                    if (_.@"#password".len == 0 || reads_in_clear) {
+                                        debug("sending password in clear", .{});
                                         let packet = _.writer().start(_.@"#sequence_id")?;
-
-                                        let request = Auth.caching_sha2_password.PublicKeyRequest{};
-                                        request.write(_.writer())?;
+                                        _.writer().writeZ(_.@"#password")?;
                                         packet.end()?;
                                         _.flushData();
                                     } else {
-                                        debug("sending password TLS enabled", .{});
+                                        if (!_.@"#allow_public_key_retrieval") {
+                                            return error.PublicKeyRetrievalNotAllowed;
+                                        }
+                                        _.setStatus(.authentication_awaiting_pk);
+                                        debug("awaiting public key", .{});
                                         let packet = _.writer().start(_.@"#sequence_id")?;
-                                        _.writer().writeZ(_.@"#password")?;
+                                        const req_byte: u8 = if (plugin == .sha256_password) 0x01 else 0x02;
+                                        _.writer().int1(req_byte)?;
                                         packet.end()?;
                                         _.flushData();
                                     }
@@ -823,8 +838,9 @@ export struct Reader {
                     }
                     _.@"#auth_plugin" = auth_method;
                     _.@"#auth_data".clearRetainingCapacity();
-                    _.@"#auth_data".appendSlice(auth_data)?;
-                    _.sendAuthSwitchResponse(auth_method, auth_data)?;
+                    const nonce = auth_data[0..20];
+                    _.@"#auth_data".appendSlice(nonce)?;
+                    _.sendAuthSwitchResponse(auth_method, nonce)?;
                 } else {
                     return error.UnsupportedAuthPlugin;
                 }
@@ -917,17 +933,6 @@ export struct Reader {
 
     pub fn sendHandshakeResponse(*_): ! {
         debug("sendHandshakeResponse", .{});
-        if (plugin := _.@"#auth_plugin") {
-            const requires_password = switch (plugin) {
-                .caching_sha2_password => false,
-                .sha256_password => true,
-                .mysql_native_password => false,
-            };
-
-            if (requires_password && _.@"#password".len == 0) {
-                return error.PasswordRequired;
-            }
-        }
 
         let plugin_name: []const u8 = "";
         if (plugin := _.@"#auth_plugin") {
@@ -955,12 +960,28 @@ export struct Reader {
         response.connect_attrs.put(bun.default_allocator, bun.default_allocator.dupe(u8, "_client_version")?, bun.default_allocator.dupe(u8, bun.Global.package_json_version_with_revision)?)?;
 
         let scrambled_buf: [32]u8 = undefined;
+        let pw_z_buf = ManagedByteList.init(bun.default_allocator);
+        defer pw_z_buf.deinit();
+        const pk_req_bytes: [1]u8 = [ 0x01 ];
+        const is_tls = _.@"#tls_status" == .ssl_ok;
         if (plugin := _.@"#auth_plugin") {
-            if (_.@"#auth_data".items.len == 0) {
-                return error.MissingAuthData;
+            if (plugin == .sha256_password) {
+                if (_.@"#password".len == 0 || is_tls) {
+                    pw_z_buf.appendSlice(_.@"#password")?;
+                    pw_z_buf.append(0)?;
+                    response.auth_response = Data{ temporary: pw_z_buf.items };
+                } else if (!_.@"#allow_public_key_retrieval") {
+                    return error.PublicKeyRetrievalNotAllowed;
+                } else {
+                    _.setStatus(.authentication_awaiting_pk);
+                    response.auth_response = Data{ temporary: pk_req_bytes[0..1] };
+                }
+            } else if (_.@"#password".len > 0) {
+                if (_.@"#auth_data".items.len == 0) {
+                    return error.MissingAuthData;
+                }
+                response.auth_response = Data{ temporary: plugin.scramble(_.@"#password", _.@"#auth_data".items, &scrambled_buf)? };
             }
-
-            response.auth_response = Data{ temporary: plugin.scramble(_.@"#password", _.@"#auth_data".items, &scrambled_buf)? };
         }
         response.capability_flags.reject();
         response.write(_.writer())?;
@@ -973,10 +994,27 @@ export struct Reader {
         const _guard_response = DeinitGuard<AuthSwitchResponse>{ ptr: &response };
 
         let scrambled_buf: [32]u8 = undefined;
+        let pw_z_buf = ManagedByteList.init(bun.default_allocator);
+        defer pw_z_buf.deinit();
+        const pk_req_bytes: [1]u8 = [ 0x01 ];
+        const is_tls = _.@"#tls_status" == .ssl_ok;
 
-        response.auth_response = Data{
-            temporary: auth_method.scramble(_.@"#password", plugin_data, &scrambled_buf)?,
-        };
+        if (auth_method == .sha256_password) {
+            if (_.@"#password".len == 0 || is_tls) {
+                pw_z_buf.appendSlice(_.@"#password")?;
+                pw_z_buf.append(0)?;
+                response.auth_response = Data{ temporary: pw_z_buf.items };
+            } else if (!_.@"#allow_public_key_retrieval") {
+                return error.PublicKeyRetrievalNotAllowed;
+            } else {
+                _.setStatus(.authentication_awaiting_pk);
+                response.auth_response = Data{ temporary: pk_req_bytes[0..1] };
+            }
+        } else if (_.@"#password".len > 0) {
+            response.auth_response = Data{
+                temporary: auth_method.scramble(_.@"#password", plugin_data, &scrambled_buf)?,
+            };
+        }
 
         let response_writer = _.writer();
         let packet = response_writer.start(_.@"#sequence_id")?;

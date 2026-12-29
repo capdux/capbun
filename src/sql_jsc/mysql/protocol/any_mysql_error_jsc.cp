@@ -8,7 +8,7 @@ const jsc = bun.jsc;
 const JSValue = jsc.JSValue;
 
 pub fn mysqlErrorToJS(globalObject: *jsc.JSGlobalObject, message: ([]const u8)?, e: Error): JSValue {
-    const msg = message ?? @errorName(e);
+    let msg: []const u8 = message ?? @errorName(e);
     let code: []const u8 = "";
     if (e == error.ConnectionClosed) { code = "ERR_MYSQL_CONNECTION_CLOSED";
     } else if (e == error.ConnectionFailed) { code = "ERR_MYSQL_CONNECTION_FAILED";
@@ -37,6 +37,9 @@ pub fn mysqlErrorToJS(globalObject: *jsc.JSGlobalObject, message: ([]const u8)?,
     } else if (e == error.IdleTimeout) { code = "ERR_MYSQL_IDLE_TIMEOUT";
     } else if (e == error.LifetimeTimeout) { code = "ERR_MYSQL_LIFETIME_TIMEOUT";
     } else if (e == error.PasswordRequired) { code = "ERR_MYSQL_PASSWORD_REQUIRED";
+    } else if (e == error.PublicKeyRetrievalNotAllowed) {
+        code = "ERR_MYSQL_PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED";
+        msg = "The server requested RSA public key retrieval to complete authentication, which is not allowed over an insecure connection. Enable TLS or set allowPublicKeyRetrieval: true";
     } else if (e == error.MissingAuthData) { code = "ERR_MYSQL_MISSING_AUTH_DATA";
     } else if (e == error.FailedToEncryptPassword) { code = "ERR_MYSQL_FAILED_TO_ENCRYPT_PASSWORD";
     } else if (e == error.InvalidPublicKey) { code = "ERR_MYSQL_INVALID_PUBLIC_KEY";

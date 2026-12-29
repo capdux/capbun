@@ -894,7 +894,9 @@ else => .disable,
         const connection_timeout = arguments[12].toInt32();
         const max_lifetime = arguments[13].toInt32();
         _ = arguments[14].asBoolean();
-        var ptr = bun.new(JSMySQLConnection, .{ .@"#globalObject" = globalObject, .@"#vm" = vm, .check_server_identity = check_server_identity, .idle_timeout_interval_ms = timeoutMs(idle_timeout), .connection_timeout_ms = timeoutMs(connection_timeout), .max_lifetime_interval_ms = timeoutMs(max_lifetime), .@"#connection" = MySQLConnection.init(database, username, password, options, options_buf, tls_config, secure, ssl_mode), .hostname = saved_hostname, .port = port });
+        const allow_public_key_retrieval = (if ((arguments.len > 15)) arguments[15].toBoolean() else false);
+        const is_unix_socket = (path.len > 0);
+        var ptr = bun.new(JSMySQLConnection, .{ .@"#globalObject" = globalObject, .@"#vm" = vm, .check_server_identity = check_server_identity, .idle_timeout_interval_ms = timeoutMs(idle_timeout), .connection_timeout_ms = timeoutMs(connection_timeout), .max_lifetime_interval_ms = timeoutMs(max_lifetime), .@"#connection" = MySQLConnection.init(database, username, password, options, options_buf, tls_config, secure, ssl_mode, allow_public_key_retrieval, is_unix_socket), .hostname = saved_hostname, .port = port });
         _ = &ptr;
         check_server_identity = .empty;
         _guard_tls.committed = true;
