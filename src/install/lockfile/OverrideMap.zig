@@ -637,6 +637,7 @@ const OvrBound = struct {
     version: Semver.Version,
     buf: []const u8,
     inclusive: bool,
+    derived: bool = false,
 };
 const OvrInterval = struct {
     lower: ?OvrBound = null,
@@ -742,6 +743,19 @@ pub fn isNonEmpty(self: @This()) bool {
             }
             return true;
     }
+
+pub fn exactVersion(self: @This()) ?OvrBound {
+            if (self.lower) |l| {
+                _ = &l;
+                if (self.upper) |u| {
+                    _ = &u;
+                    if (((l.inclusive and u.inclusive) and (l.version.orderWithoutBuild(u.version, l.buf, u.buf) == .eq))) {
+                        return l;
+                    }
+                }
+            }
+            return null;
+    }
 };
 
 pub fn isEmptyWildcardAlternative(raw: []const u8) bool {
@@ -749,7 +763,94 @@ pub fn isEmptyWildcardAlternative(raw: []const u8) bool {
         return (((((strings.eqlComptime(t, "<x") or strings.eqlComptime(t, "<X")) or strings.eqlComptime(t, "<*")) or strings.eqlComptime(t, ">x")) or strings.eqlComptime(t, ">X")) or strings.eqlComptime(t, ">*"));
 }
 
+pub fn countNumericSegments(tok: []const u8) u8 {
+        var segs: u8 = 0;
+        _ = &segs;
+        var it = std.mem.splitScalar(u8, tok, 46);
+        _ = &it;
+        while (it.next()) |part| {
+            if ((part.len == 0)) {
+                break;
+            }
+            if ((((part[0] == 120) or (part[0] == 88)) or (part[0] == 42))) {
+                break;
+            }
+            if (((part[0] >= 48) and (part[0] <= 57))) {
+                segs = (segs + 1);
+            } else {
+                break;
+            }
+        }
+        return segs;
+}
+
+pub fn isDerivedUpperAlternative(raw_in: []const u8) bool {
+        const raw = std.mem.trim(u8, raw_in, " \t\r\n");
+        if ((raw.len == 0)) {
+            return true;
+        }
+        if ((std.mem.indexOf(u8, raw, " - ") != null)) {
+            if (std.mem.lastIndexOf(u8, raw, " - ")) |last_sep| {
+                _ = &last_sep;
+                const rhs_part = std.mem.trim(u8, raw[(last_sep + 3)..], " \t\r\n");
+                if ((countNumericSegments(rhs_part) < 3)) {
+                    return true;
+                }
+                return false;
+            }
+        }
+        var it = std.mem.tokenizeAny(u8, raw, " \t\r\n");
+        _ = &it;
+        var saw_upper_explicit = false;
+        _ = &saw_upper_explicit;
+        while (it.next()) |tok| {
+            if (((tok[0] == 94) or (tok[0] == 126))) {
+                return true;
+            }
+            if (strings.eqlComptime(tok, "*")) {
+                return false;
+            }
+            if ((std.mem.indexOfAny(u8, tok, "xX*") != null)) {
+                return true;
+            }
+            if ((tok[0] == 60)) {
+                var rest = tok[1..];
+                _ = &rest;
+                if (((rest.len > 0) and (rest[0] == 61))) {
+                    rest = rest[1..];
+                }
+                if (((rest.len > 0) and (rest[0] == 118))) {
+                    rest = rest[1..];
+                }
+                if ((countNumericSegments(rest) < 3)) {
+                    return true;
+                }
+                saw_upper_explicit = true;
+                continue;
+            }
+            if ((tok[0] == 62)) {
+                continue;
+            }
+            if ((tok[0] == 61)) {
+                continue;
+            }
+            var bare = tok;
+            _ = &bare;
+            if ((bare[0] == 118)) {
+                bare = bare[1..];
+            }
+            if ((((bare.len > 0) and (bare[0] >= 48)) and (bare[0] <= 57))) {
+                if ((countNumericSegments(bare) < 3)) {
+                    return true;
+                }
+            }
+        }
+        return ((!saw_upper_explicit) and false);
+}
+
 pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const u8, rhs: *const Semver.Query.Group, rhs_buf: []const u8) bool {
+        var a_it = std.mem.splitSequence(u8, lhs.input, "||");
+        _ = &a_it;
         var a: ?*const Semver.Query.List = (blk_u_15: {
         break :blk_u_15 (&lhs.head);
 
@@ -760,6 +861,7 @@ pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const 
             break :blk_u_16 list_a.next;
 
 });
+            const a_raw = ((a_it.next()) orelse (@as([]const u8, "")));
             var base = OvrInterval{  };
             _ = &base;
             _ = base.andQuery((blk_u_17: {
@@ -769,6 +871,17 @@ pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const 
             if ((!base.isNonEmpty())) {
                 continue;
             }
+            if (base.upper) |u| {
+                _ = &u;
+                if (((!u.version.tag.hasPre()) and isDerivedUpperAlternative(a_raw))) {
+                    var uu = u;
+                    _ = &uu;
+                    uu.derived = true;
+                    base.upper = uu;
+                }
+            }
+            var b_it = std.mem.splitSequence(u8, rhs.input, "||");
+            _ = &b_it;
             var b: ?*const Semver.Query.List = (blk_u_18: {
             break :blk_u_18 (&rhs.head);
 
@@ -779,6 +892,7 @@ pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const 
                 break :blk_u_19 list_b.next;
 
 });
+                const b_raw = ((b_it.next()) orelse (@as([]const u8, "")));
                 var other = OvrInterval{  };
                 _ = &other;
                 _ = other.andQuery((blk_u_20: {
@@ -787,6 +901,41 @@ pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const 
 }), rhs_buf);
                 if ((!other.isNonEmpty())) {
                     continue;
+                }
+                if (other.upper) |u| {
+                    _ = &u;
+                    if (((!u.version.tag.hasPre()) and isDerivedUpperAlternative(b_raw))) {
+                        var uu = u;
+                        _ = &uu;
+                        uu.derived = true;
+                        other.upper = uu;
+                    }
+                }
+                if (base.exactVersion()) |exact_a| {
+                    _ = &exact_a;
+                    if ((exact_a.version.tag.hasPre() and (!rhs.@"is *"()))) {
+                        var pre_matched = false;
+                        _ = &pre_matched;
+                        if ((!((blk_u_21: {
+                        break :blk_u_21 list_b.head.satisfiesPre(exact_a.version, rhs_buf, exact_a.buf, (&pre_matched));
+
+}) and pre_matched))) {
+                            continue;
+                        }
+                    }
+                }
+                if (other.exactVersion()) |exact_b| {
+                    _ = &exact_b;
+                    if ((exact_b.version.tag.hasPre() and (!lhs.@"is *"()))) {
+                        var pre_matched = false;
+                        _ = &pre_matched;
+                        if ((!((blk_u_22: {
+                        break :blk_u_22 list_a.head.satisfiesPre(exact_b.version, lhs_buf, exact_b.buf, (&pre_matched));
+
+}) and pre_matched))) {
+                            continue;
+                        }
+                    }
                 }
                 var combined = base;
                 _ = &combined;
@@ -805,7 +954,9 @@ pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const 
                     _ = &l;
                     if (combined.upper) |u| {
                         _ = &u;
-                        if (((((l.version.tag.hasPre() and (!u.version.tag.hasPre())) and (l.version.major == u.version.major)) and (l.version.minor == u.version.minor)) and (l.version.patch == u.version.patch))) {
+                        const a_has_explicit_upper = ((a_raw.len > 0) and (!isDerivedUpperAlternative(a_raw)));
+                        const b_has_explicit_upper = ((b_raw.len > 0) and (!isDerivedUpperAlternative(b_raw)));
+                        if (((((((!(a_has_explicit_upper and b_has_explicit_upper)) and l.version.tag.hasPre()) and (!u.version.tag.hasPre())) and (l.version.major == u.version.major)) and (l.version.minor == u.version.minor)) and (l.version.patch == u.version.patch))) {
                             continue;
                         }
                     }

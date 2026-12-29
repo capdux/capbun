@@ -1211,6 +1211,13 @@ pub fn effectiveVersion(lockfile: *const Lockfile, dep_id: DependencyID, dep: De
             const pres = lockfile.packages.items(.resolution)[@as(usize, @intCast(parent))];
             if ((pres.tag == .npm)) {
                 parent_version = (if (@typeInfo(@TypeOf(pres)) == .@"enum") @intFromEnum(pres) else pres.value).npm.version;
+            } else {
+                if ((pres.tag == .workspace)) {
+                    if (parent_name_hash) |pnh| {
+                        _ = &pnh;
+                        parent_version = lockfile.workspace_versions.get(pnh);
+                    }
+                }
             }
         }
         const target_version: ?Semver.Version = (if ((dep.version.tag == .npm)) (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.getExactVersion() else null);

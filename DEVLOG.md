@@ -3753,3 +3753,4 @@
 - W644: +9 PASS (`without-fd-paths` 12/3, `security-provider` 99/3). Both suites now blocked almost exclusively by the shared `git+... failed to resolve` cluster (2+3=5 fails).
 - W645: `bun-install-env-file.test.ts` **FULL PASS 46/0** (from 8/38).
 - W646: Removing hardcoded `runtime_auto_install: true` in `PackageManager.init` flipped +25 subtests across 5 suites (`security-provider` 102/0 FULL PASS, `without-fd-paths` 14/1, `patch` 29/24, `nested-overrides` 290/28, `registry` 389/103) and exposed a latent hang in `bun-workspaces` git cold-cache test.
+- W647+W648: `bun-workspaces` 350/35 (+6, git cold-cache hang resolved), `nested-overrides` 292/26 (+2, 91.8%).

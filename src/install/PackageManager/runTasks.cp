@@ -1047,7 +1047,7 @@ pub fn runTasks(
 
                 manager.git_repositories.put(manager.allocator, task.id, repo_fd) catch unreachable;
 
-                if (comptime (@TypeOf(callbacks.onExtract) != void && @TypeOf(callbacks.onExtract) != @TypeOf(.{})) && (@typeInfo(Ctx) == .pointer && @typeInfo(Ctx).pointer.child == PackageInstaller)) {
+                if (comptime (@TypeOf(callbacks.onExtract) != void && @TypeOf(callbacks.onExtract) != @TypeOf(.{})) && (@typeInfo(Ctx) == .pointer && (@typeInfo(Ctx).pointer.child == PackageInstaller || @typeInfo(Ctx).pointer.child == Store.Installer))) {
                     // Installing! The clone task is shared by every dependency on
                     // this repo URL; enqueue a checkout per waiter, not just one.
                     if (removed := manager.task_queue.fetchRemove(task.id)) {

@@ -911,6 +911,10 @@ pub fn effectiveVersion(
         const pres = lockfile.packages.items(.resolution)[parent];
         if (pres.tag == .npm) {
             parent_version = pres.value.npm.version;
+        } else if (pres.tag == .workspace) {
+            if (pnh := parent_name_hash) {
+                parent_version = lockfile.workspace_versions.get(pnh);
+            }
         }
     }
     const target_version: Semver.Version? = if (dep.version.tag == .npm)

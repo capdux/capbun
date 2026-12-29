@@ -518,6 +518,13 @@ else => dependency.name_hash,
                 const pres = mgr.lockfile.packages.items(.resolution)[@as(usize, @intCast(declarer))];
                 if ((pres.tag == .npm)) {
                     parent_version = (if (@typeInfo(@TypeOf(pres)) == .@"enum") @intFromEnum(pres) else pres.value).npm.version;
+                } else {
+                    if ((pres.tag == .workspace)) {
+                        if (parent_name_hash) |pnh| {
+                            _ = &pnh;
+                            parent_version = mgr.lockfile.workspace_versions.get(pnh);
+                        }
+                    }
                 }
             }
             const target_version: ?Semver.Version = (if ((dependency.version.tag == .npm)) (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.version.getExactVersion() else null);
@@ -1269,6 +1276,13 @@ pub fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID) bo
             const pres = lockfile.packages.items(.resolution)[@as(usize, @intCast(declarer))];
             if ((pres.tag == .npm)) {
                 parent_version = (if (@typeInfo(@TypeOf(pres)) == .@"enum") @intFromEnum(pres) else pres.value).npm.version;
+            } else {
+                if ((pres.tag == .workspace)) {
+                    if (parent_name_hash) |pnh| {
+                        _ = &pnh;
+                        parent_version = lockfile.workspace_versions.get(pnh);
+                    }
+                }
             }
         }
         const target_version: ?Semver.Version = (if ((dep.version.tag == .npm)) (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.getExactVersion() else null);
@@ -1405,7 +1419,7 @@ pub fn getOrPutResolvedPackageWithFindResult(mgr: *PackageManager, name_hash: Pa
         _ = successFn(mgr, dependency_id, package.@"meta".id);
         }
         const placed = behavior.isPlaced(mgr.options.local_package_features);
-        const unplaced = (if (mgr.options.runtime_auto_install) (behavior.isBundled() or mgr.lockfile.isInUnplacedSubtree(dependency_id)) else (((!placed) or package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os)) or mgr.lockfile.isInUnplacedSubtree(dependency_id)));
+        const unplaced = (if (mgr.options.runtime_auto_install) false else (((!placed) or package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os)) or mgr.lockfile.isInUnplacedSubtree(dependency_id)));
         if (unplaced) {
             _ = mgr.lockfile.markUnplacedSubtree(package.dependencies);
         }

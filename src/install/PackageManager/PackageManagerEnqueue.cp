@@ -511,6 +511,10 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                 const pres = mgr.lockfile.packages.items(.resolution)[declarer];
                 if (pres.tag == .npm) {
                     parent_version = pres.value.npm.version;
+                } else if (pres.tag == .workspace) {
+                    if (pnh := parent_name_hash) {
+                        parent_version = mgr.lockfile.workspace_versions.get(pnh);
+                    }
                 }
             }
             const target_version: Semver.Version? = if (dependency.version.tag == .npm)
@@ -1786,6 +1790,10 @@ fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID): bool 
         const pres = lockfile.packages.items(.resolution)[declarer];
         if (pres.tag == .npm) {
             parent_version = pres.value.npm.version;
+        } else if (pres.tag == .workspace) {
+            if (pnh := parent_name_hash) {
+                parent_version = lockfile.workspace_versions.get(pnh);
+            }
         }
     }
     const target_version: Semver.Version? = if (dep.version.tag == .npm)
@@ -2053,7 +2061,7 @@ fn getOrPutResolvedPackageWithFindResult(
 
     const placed = behavior.isPlaced(mgr.options.local_package_features);
     const unplaced = if (mgr.options.runtime_auto_install)
-        behavior.isBundled() || mgr.lockfile.isInUnplacedSubtree(dependency_id)
+        false
     else
         !placed || package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os) || mgr.lockfile.isInUnplacedSubtree(dependency_id);
     if (unplaced) {

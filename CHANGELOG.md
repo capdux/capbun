@@ -5021,3 +5021,4 @@
 - W644: `extract_tarball.cp:676` (`resolved + sep + "package.json"` replacing regular-fd `json_file.getPath`), `repository.cp:809` (`bun.getFdPath(bun.FD.fromStdDir(package_dir))` + `/package.json`), `tree_printer.cp:485` (remove erroneous W614 `if (manager.options.global)` guard).
 - W645: `PackageManager.cp` (`cli.global && cli.config == null` loads `<fs.top_level_dir>/bunfig.toml` + propagate `ParentDeathWatchdog.isEnabled()` to `BUN_FEATURE_FLAG_NO_ORPHANS=1` in `env.map`).
 - W646: `PackageManager.cp:1168` remove erroneous hardcoded `runtime_auto_install: true` in `PackageManager.init`.
+- W647+W648: `runTasks.cp:1050` (`Store.Installer` git clone completion), `OverrideMap.cp` (`OvrInterval.exactVersion()`, `isDerivedUpperAlternative`, `!(a_has_explicit_upper && b_has_explicit_upper)`), `PackageManagerEnqueue.cp` + `dedupe.cp` + `audit_fix.cp` (`.workspace` `workspace_versions.get(pnh)`).

@@ -4095,3 +4095,4 @@
 - [W644] `bun-install-without-fd-paths` `4/11` → `12/3` (**+8**, 404ms), `bun-install-security-provider` `98/4` → `99/3` (**+1**, 97.1%); 合计 **+9 PASS**，0 回退。
 - [W645] **`bun-install-env-file.test.ts` `43/3` → `46/0 FULL PASS`** (`rc=0`, 1.11s, **+3 PASS**, 较 `8/38` 累计 **+38 PASS**), 0 回退。
 - [W646] **MEGA 1-line fix** (`PackageManager.cp:1168` 移除误硬编码 `runtime_auto_install: true`)：**+25 PASS**，**`security-provider` `102/0 FULL PASS`** (`rc=0`)，`without-fd-paths` `14/1` (+2)，`patch` `29/24` (+2)，`nested-overrides` `290/28` (+3)，`registry` `389/103` (+15)；`npmrc` `622/4`、`env-file` `46/0`、`config-precedence` `149/0` 全保持。(`bun-workspaces` 1 个 git 测试因不再早退暴露挂起，待修。)
+- [W647+W648] `bun-workspaces` `344/41` → **`350/35`** (**+6 PASS**, 2.07s, 90.9%, git hang 清零)，`nested-overrides` `290/28` → **`292/26`** (**+2 PASS**, 1.25s, 91.8%)；`bun-install-registry` `389/103` → `388/104`（-1 待 W649 回滚 `unplaced = false`）。

@@ -850,7 +850,7 @@ else => continue,
                 continue;
             }
             _ = (manager.git_repositories.put(manager.allocator, task.id, repo_fd)) catch unreachable;
-            if (comptime (((@TypeOf(callbacks.onExtract) != void) and (@TypeOf(callbacks.onExtract) != @TypeOf(.{}))) and ((@typeInfo(Ctx) == .pointer) and (@typeInfo(Ctx).pointer.child == PackageInstaller)))) {
+            if (comptime (((@TypeOf(callbacks.onExtract) != void) and (@TypeOf(callbacks.onExtract) != @TypeOf(.{}))) and ((@typeInfo(Ctx) == .pointer) and ((@typeInfo(Ctx).pointer.child == PackageInstaller) or (@typeInfo(Ctx).pointer.child == Store.Installer))))) {
                 if (manager.task_queue.fetchRemove(task.id)) |removed| {
                     _ = &removed;
                     var waiters = (if (@typeInfo(@TypeOf(removed)) == .@"enum") @intFromEnum(removed) else removed.value);

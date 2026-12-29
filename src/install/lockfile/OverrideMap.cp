@@ -49,6 +49,7 @@ const OvrBound = struct {
     version: Semver.Version,
     buf: string,
     inclusive: bool,
+    derived: bool = false,
 };
 
 const OvrInterval = struct {
@@ -139,6 +140,19 @@ const OvrInterval = struct {
         }
         return true;
     }
+
+    fn exactVersion(): OvrBound? {
+        if (l := _.lower) {
+            if (u := _.upper) {
+                if (l.inclusive && u.inclusive &&
+                    l.version.orderWithoutBuild(u.version, l.buf, u.buf) == .eq)
+                {
+                    return l;
+                }
+            }
+        }
+        return null;
+    }
 };
 
 fn isEmptyWildcardAlternative(raw: string): bool {
@@ -147,24 +161,111 @@ fn isEmptyWildcardAlternative(raw: string): bool {
         strings.eqlComptime(t, ">x") || strings.eqlComptime(t, ">X") || strings.eqlComptime(t, ">*");
 }
 
+fn countNumericSegments(tok: string): u8 {
+    let segs: u8 = 0;
+    let it = std.mem.splitScalar(u8, tok, '.');
+    while (part := it.next()) {
+        if (part.len == 0) break;
+        if (part[0] == 'x' || part[0] == 'X' || part[0] == '*') break;
+        if (part[0] >= '0' && part[0] <= '9') {
+            segs += 1;
+        } else {
+            break;
+        }
+    }
+    return segs;
+}
+
+fn isDerivedUpperAlternative(raw_in: string): bool {
+    const raw = std.mem.trim(u8, raw_in, " \t\r\n");
+    if (raw.len == 0) return true;
+    // Hyphen range: `a - b` derives upper bound when `b` has fewer than 3 numeric segments.
+    if (std.mem.indexOf(u8, raw, " - ") != null) {
+        if (last_sep := std.mem.lastIndexOf(u8, raw, " - ")) {
+            const rhs_part = std.mem.trim(u8, raw[last_sep + 3 ..], " \t\r\n");
+            if (countNumericSegments(rhs_part) < 3) return true;
+            return false;
+        }
+    }
+    let it = std.mem.tokenizeAny(u8, raw, " \t\r\n");
+    let saw_upper_explicit = false;
+    while (tok := it.next()) {
+        if (tok[0] == '^' || tok[0] == '~') return true;
+        if (strings.eqlComptime(tok, "*")) return false;
+        if (std.mem.indexOfAny(u8, tok, "xX*") != null) return true;
+        if (tok[0] == '<') {
+            let rest = tok[1..];
+            if (rest.len > 0 && rest[0] == '=') rest = rest[1..];
+            if (rest.len > 0 && rest[0] == 'v') rest = rest[1..];
+            if (countNumericSegments(rest) < 3) return true;
+            saw_upper_explicit = true;
+            continue;
+        }
+        if (tok[0] == '>') continue;
+        if (tok[0] == '=') continue;
+        let bare = tok;
+        if (bare[0] == 'v') bare = bare[1..];
+        if (bare.len > 0 && bare[0] >= '0' && bare[0] <= '9') {
+            if (countNumericSegments(bare) < 3) return true;
+        }
+    }
+    return !saw_upper_explicit && false;
+}
+
 fn overrideRangesIntersect(
     lhs: *const Semver.Query.Group,
     lhs_buf: string,
     rhs: *const Semver.Query.Group,
     rhs_buf: string,
 ): bool {
+    let a_it = std.mem.splitSequence(u8, lhs.input, "||");
     let a: (*const Semver.Query.List!)? = unsafe { &lhs.head };
     while (list_a := a) {
         a = unsafe { list_a.next };
+        const a_raw = a_it.next() ?? "";
         let base = OvrInterval{};
         base.andQuery(unsafe { &list_a.head }, lhs_buf);
         if (!base.isNonEmpty()) continue;
+        if (u := base.upper) {
+            if (!u.version.tag.hasPre() && isDerivedUpperAlternative(a_raw)) {
+                let uu = u;
+                uu.derived = true;
+                base.upper = uu;
+            }
+        }
+        let b_it = std.mem.splitSequence(u8, rhs.input, "||");
         let b: (*const Semver.Query.List!)? = unsafe { &rhs.head };
         while (list_b := b) {
             b = unsafe { list_b.next };
+            const b_raw = b_it.next() ?? "";
             let other = OvrInterval{};
             other.andQuery(unsafe { &list_b.head }, rhs_buf);
             if (!other.isNonEmpty()) continue;
+            if (u := other.upper) {
+                if (!u.version.tag.hasPre() && isDerivedUpperAlternative(b_raw)) {
+                    let uu = u;
+                    uu.derived = true;
+                    other.upper = uu;
+                }
+            }
+            // An exact prerelease on either side only intersects when the other alternative
+            // satisfies it via prerelease matching (or is `*`).
+            if (exact_a := base.exactVersion()) {
+                if (exact_a.version.tag.hasPre() && !rhs.@"is *"()) {
+                    let pre_matched = false;
+                    if (!(unsafe { list_b.head.satisfiesPre(exact_a.version, rhs_buf, exact_a.buf, *pre_matched) } && pre_matched)) {
+                        continue;
+                    }
+                }
+            }
+            if (exact_b := other.exactVersion()) {
+                if (exact_b.version.tag.hasPre() && !lhs.@"is *"()) {
+                    let pre_matched = false;
+                    if (!(unsafe { list_a.head.satisfiesPre(exact_b.version, lhs_buf, exact_b.buf, *pre_matched) } && pre_matched)) {
+                        continue;
+                    }
+                }
+            }
             let combined = base;
             if (ol := other.lower) combined.raise(ol);
             if (ou := other.upper) combined.cap(ou);
@@ -173,7 +274,10 @@ fn overrideRangesIntersect(
             // meets a prerelease lower bound with the same major.minor.patch triple.
             if (l := combined.lower) {
                 if (u := combined.upper) {
-                    if (l.version.tag.hasPre() && !u.version.tag.hasPre() &&
+                    const a_has_explicit_upper = a_raw.len > 0 && !isDerivedUpperAlternative(a_raw);
+                    const b_has_explicit_upper = b_raw.len > 0 && !isDerivedUpperAlternative(b_raw);
+                    if (!(a_has_explicit_upper && b_has_explicit_upper) &&
+                        l.version.tag.hasPre() && !u.version.tag.hasPre() &&
                         l.version.major == u.version.major &&
                         l.version.minor == u.version.minor &&
                         l.version.patch == u.version.patch)

@@ -361,7 +361,14 @@ fn pinFor(
     const is_alias = dep.version.tag == .npm && dep.version.value.npm.is_alias;
     if (!is_alias) {
         const parent_name_hash: u64? = lockfile.packages.items(.name_hash)[parent];
-        const parent_version: Semver.Version? = if (parent_res.tag == .npm) parent_res.value.npm.version else null;
+        let parent_version: Semver.Version? = null;
+        if (parent_res.tag == .npm) {
+            parent_version = parent_res.value.npm.version;
+        } else if (parent_res.tag == .workspace) {
+            if (pnh := parent_name_hash) {
+                parent_version = lockfile.workspace_versions.get(pnh);
+            }
+        }
         const target_version: Semver.Version? = if (dep.version.tag == .npm)
             dep.version.value.npm.version.getExactVersion()
         else
