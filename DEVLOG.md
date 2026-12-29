@@ -3765,3 +3765,4 @@
 - W663: `bun-install-link-path.test.ts` 48/3 (+10, 94.1%). Only 3 `ENAMETOOLONG` tests remain before `51/0 FULL PASS`.
 - W664: **`bun-install-link-path.test.ts` 51/0 FULL PASS** (from 18/33 = +33 PASS).
 - W665: `bun-patch.test.ts` 94/147 (+5, 0 regressions on `bun-install-patch` 53/0).
+- W666: `bun-add.test.ts` 178/46 (+1, 0 regressions on `security-provider` 102/0).

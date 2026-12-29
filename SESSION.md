@@ -4108,3 +4108,4 @@
 - [W663] **`bun-install-link-path.test.ts` `38/13` → `48/3`** (**+10 PASS**, 94.1%, 500ms, 369 expect(), 较 `18/33` 累计 **+30 PASS**)，`native-binlink` `22/9` & `config-precedence` `149/0` 全保持，0 回退。
 - [W664] **`bun-install-link-path.test.ts` `48/3` → `51/0 FULL PASS`** (`rc=0`, **714ms**, **375 expect()**, 较 `18/33` 累计 **+33 PASS**)，0 回退。
 - [W665] **`bun-patch.test.ts` `89/152` → `94/147`** (**+5 PASS**, 1.54s)，`bun-install-patch` **`53/0 FULL PASS`** 保持，0 回退。
+- [W666] **`bun-add.test.ts` `177/47` → `178/46`** (**+1 PASS**, 3.77s, 79.5%, 较 `144/80` 累计 **+34 PASS**)，`security-provider` **`102/0 FULL PASS`** 保持，0 回退。

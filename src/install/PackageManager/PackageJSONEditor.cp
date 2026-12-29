@@ -80,19 +80,24 @@ pub fn editTrustedDependencies(allocator: std.mem.Allocator, package_json: *Expr
         }
         break :brk empty_arr;
     };
-    for (i of 0..len) {
-        const name = names_to_add[i];
+    let idx: usize = 0;
+    while (idx < len) {
+        const name = names_to_add[idx];
+        let dup = false;
         for (item of original_trusted_dependencies.items.slice()) {
             if (item.data == .e_string) {
                 if (item.data.e_string.eql(string, name)) {
-                    const temp = names_to_add[i];
-                    names_to_add[i] = names_to_add[len - 1];
+                    const temp = names_to_add[idx];
+                    names_to_add[idx] = names_to_add[len - 1];
                     names_to_add[len - 1] = temp;
                     len -= 1;
+                    dup = true;
                     break;
                 }
             }
         }
+        if (dup) continue;
+        idx += 1;
     }
     let trusted_dependencies: []Expr = [];
     if (query := package_json.asProperty(trusted_dependencies_string)) {

@@ -502,8 +502,9 @@ else => {
                 const fmt = (comptime Output.prettyFmt("<r><green>installed<r> <b>{f}<r>", enable_ansi_colors));
                 _ = try writer.print(fmt, .{ bun.fmt.forTerminal(package_name) });
             }
-            if (((dependency.version.tag == .npm) and (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.is_alias)) {
-                const npm_name = sliceFn((&dependency.version.value.npm.name), string_buf);
+            const resolved_pkg_names = manager.lockfile.packages.items(.name);
+            if (((dependency.version.tag == .npm) and ((if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.is_alias or (!resolved_pkg_names[@as(usize, @intCast(package_id))].eql((if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name), string_buf, string_buf))))) {
+                const npm_name = sliceFn((&resolved_pkg_names[@as(usize, @intCast(package_id))]), string_buf);
                 const fmt = (comptime Output.prettyFmt("<d>@npm:<r><b>{f}<r>", enable_ansi_colors));
                 _ = try writer.print(fmt, .{ bun.fmt.forTerminal(npm_name) });
             } else {

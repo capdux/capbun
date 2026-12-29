@@ -485,8 +485,9 @@ pub fn printImpl(
             const fmt = comptime Output.prettyFmt("<r><green>installed<r> <b>{f}<r>", enable_ansi_colors);
             writer.print(fmt, .{bun.fmt.forTerminal(package_name)})?;
         }
-        if (dependency.version.tag == .npm && dependency.version.value.npm.is_alias) {
-            const npm_name = sliceFn(&dependency.version.value.npm.name, string_buf);
+        const resolved_pkg_names = manager.lockfile.packages.items(.name);
+        if (dependency.version.tag == .npm && (dependency.version.value.npm.is_alias || !resolved_pkg_names[package_id].eql(dependency.name, string_buf, string_buf))) {
+            const npm_name = sliceFn(&resolved_pkg_names[package_id], string_buf);
             const fmt = comptime Output.prettyFmt("<d>@npm:<r><b>{f}<r>", enable_ansi_colors);
             writer.print(fmt, .{bun.fmt.forTerminal(npm_name)})?;
         } else if (dependency.version.tag == .dist_tag && !dependency.version.value.dist_tag.name.eql(dependency.name, string_buf, string_buf)) {
