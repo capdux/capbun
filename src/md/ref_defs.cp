@@ -32,24 +32,7 @@ struct LabelBufGuard {
     }
 }
 
-/// Normalize a link label for comparison: collapse whitespace runs to single space,
-/// strip leading/trailing whitespace, case-fold.
-pub fn normalizeLabel(*_: *Parser, raw: []const u8): []const u8 {
-    // Collapse whitespace && apply Unicode case folding (per CommonMark §6.7)
-    // Case folding expands at most 3x per byte (worst-case 3 codepoints).
-    const max_cap = raw.len * 3 + 4;
-    let stack_buf: [512]u8 = undefined;
-    let empty_slice: [0]u8 = undefined;
-    let heap_buf: []u8 = empty_slice[0..0];
-    let dst: []u8 = empty_slice[0..0];
-    if (max_cap <= stack_buf.len) {
-        dst = stack_buf[0..max_cap];
-    } else {
-        heap_buf = unsafe { _.allocator.alloc(u8, max_cap) } catch return raw;
-        dst = heap_buf;
-    }
-    const _guard = LabelBufGuard{ slice: heap_buf, alloc: _.allocator };
-
+fn normalizeLabelInto(raw: []const u8, dst: []u8): usize {
     let out_len: usize = 0;
     let in_ws = true; // skip leading whitespace
     let i: usize = 0;
@@ -97,16 +80,51 @@ pub fn normalizeLabel(*_: *Parser, raw: []const u8): []const u8 {
     if (out_len > 0 && dst[out_len - 1] == ' ') {
         out_len -= 1;
     }
+    return out_len;
+}
+
+/// Normalize a link label for comparison: collapse whitespace runs to single space,
+/// strip leading/trailing whitespace, case-fold.
+pub fn normalizeLabel(*_: *Parser, raw: []const u8): []const u8 {
+    // Collapse whitespace && apply Unicode case folding (per CommonMark §6.7)
+    // Case folding expands at most 3x per byte (worst-case 3 codepoints).
+    const max_cap = raw.len * 3 + 4;
+    let stack_buf: [512]u8 = undefined;
+    let empty_slice: [0]u8 = undefined;
+    let heap_buf: []u8 = empty_slice[0..0];
+    let dst: []u8 = empty_slice[0..0];
+    if (max_cap <= stack_buf.len) {
+        dst = stack_buf[0..max_cap];
+    } else {
+        heap_buf = unsafe { _.allocator.alloc(u8, max_cap) } catch return raw;
+        dst = heap_buf;
+    }
+    const _guard = LabelBufGuard{ slice: heap_buf, alloc: _.allocator };
+
+    const out_len = normalizeLabelInto(raw, dst);
     if (out_len == 0) return "";
     return unsafe { _.allocator.dupe(u8, dst[0..out_len]) } catch return raw;
 }
 
 /// Look up a reference definition by label (case-insensitive, whitespace-normalized).
 pub fn lookupRefDef(*_: *Parser, raw_label: []const u8): RefDef? {
-    if (raw_label.len == 0) return null;
-    const normalized = _.normalizeLabel(raw_label);
-    if (normalized.len == 0) return null; // whitespace-only labels are invalid
-    if (idx := _.ref_def_map.get(normalized)) return _.ref_defs.items[idx];
+    if (raw_label.len == 0 || _.ref_defs.items.len == 0) return null;
+    const max_cap = raw_label.len * 3 + 4;
+    let stack_buf: [512]u8 = undefined;
+    let empty_slice: [0]u8 = undefined;
+    let heap_buf: []u8 = empty_slice[0..0];
+    let dst: []u8 = empty_slice[0..0];
+    if (max_cap <= stack_buf.len) {
+        dst = stack_buf[0..max_cap];
+    } else {
+        heap_buf = unsafe { _.allocator.alloc(u8, max_cap) } catch return null;
+        dst = heap_buf;
+    }
+    const _guard = LabelBufGuard{ slice: heap_buf, alloc: _.allocator };
+
+    const out_len = normalizeLabelInto(raw_label, dst);
+    if (out_len == 0) return null; // whitespace-only labels are invalid
+    if (idx := _.ref_def_map.get(dst[0..out_len])) return _.ref_defs.items[idx];
     return null;
 }
 
@@ -352,6 +370,8 @@ pub fn buildRefDefHashtable(*_: *Parser): std.mem.Allocator.Error!void {
                     * = _.ref_defs.pop();
                     return error.OutOfMemory;
                 };
+            } else if (norm_label.ptr != result.label.ptr) {
+                unsafe { _.allocator.free(norm_label); }
             }
 
             // Count how many newlines were consumed to track lines

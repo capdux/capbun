@@ -136,29 +136,7 @@ const Align = types.Align;
 const Mark = types.Mark;
 const VerbatimLine = types.VerbatimLine;
 
-pub fn normalizeLabel(self: *Parser, raw: []const u8) []const u8 {
-        const max_cap = ((raw.len * 3) + 4);
-        var stack_buf: [512]u8 = undefined;
-        _ = &stack_buf;
-        var empty_slice: [0]u8 = undefined;
-        _ = &empty_slice;
-        var heap_buf: []u8 = empty_slice[0..0];
-        _ = &heap_buf;
-        var dst: []u8 = empty_slice[0..0];
-        _ = &dst;
-        if ((max_cap <= stack_buf.len)) {
-            dst = stack_buf[0..max_cap];
-        } else {
-            heap_buf = (blk_catch_0: { break :blk_catch_0 (((blk_u_0: {
-            break :blk_u_0 self.allocator.alloc(u8, max_cap);
-
-})) catch |__ce_0| { _ = &__ce_0; return raw; }); });
-            dst = heap_buf;
-        }
-        var _guard = LabelBufGuard{ .slice = heap_buf, .alloc = self.allocator };
-        _ = &_guard;
-        var ___guard_moved = false; _ = &___guard_moved;
-        defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
+pub fn normalizeLabelInto(raw: []const u8, dst: []u8) usize {
         var out_len: usize = 0;
         _ = &out_len;
         var in_ws = true;
@@ -208,6 +186,33 @@ if ((out_len < dst.len)) {
         if (((out_len > 0) and (dst[@as(usize, @intCast((out_len - 1)))] == 32))) {
             out_len = (out_len - 1);
         }
+        return out_len;
+}
+
+pub fn normalizeLabel(self: *Parser, raw: []const u8) []const u8 {
+        const max_cap = ((raw.len * 3) + 4);
+        var stack_buf: [512]u8 = undefined;
+        _ = &stack_buf;
+        var empty_slice: [0]u8 = undefined;
+        _ = &empty_slice;
+        var heap_buf: []u8 = empty_slice[0..0];
+        _ = &heap_buf;
+        var dst: []u8 = empty_slice[0..0];
+        _ = &dst;
+        if ((max_cap <= stack_buf.len)) {
+            dst = stack_buf[0..max_cap];
+        } else {
+            heap_buf = (blk_catch_0: { break :blk_catch_0 (((blk_u_0: {
+            break :blk_u_0 self.allocator.alloc(u8, max_cap);
+
+})) catch |__ce_0| { _ = &__ce_0; return raw; }); });
+            dst = heap_buf;
+        }
+        var _guard = LabelBufGuard{ .slice = heap_buf, .alloc = self.allocator };
+        _ = &_guard;
+        var ___guard_moved = false; _ = &___guard_moved;
+        defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
+        const out_len = normalizeLabelInto(raw, dst);
         if ((out_len == 0)) {
             return "";
         }
@@ -218,14 +223,36 @@ if ((out_len < dst.len)) {
 }
 
 pub fn lookupRefDef(self: *Parser, raw_label: []const u8) ?RefDef {
-        if ((raw_label.len == 0)) {
+        if (((raw_label.len == 0) or (self.ref_defs.items.len == 0))) {
             return null;
         }
-        const normalized = self.normalizeLabel(raw_label);
-        if ((normalized.len == 0)) {
+        const max_cap = ((raw_label.len * 3) + 4);
+        var stack_buf: [512]u8 = undefined;
+        _ = &stack_buf;
+        var empty_slice: [0]u8 = undefined;
+        _ = &empty_slice;
+        var heap_buf: []u8 = empty_slice[0..0];
+        _ = &heap_buf;
+        var dst: []u8 = empty_slice[0..0];
+        _ = &dst;
+        if ((max_cap <= stack_buf.len)) {
+            dst = stack_buf[0..max_cap];
+        } else {
+            heap_buf = (blk_catch_2: { break :blk_catch_2 (((blk_u_2: {
+            break :blk_u_2 self.allocator.alloc(u8, max_cap);
+
+})) catch |__ce_2| { _ = &__ce_2; return null; }); });
+            dst = heap_buf;
+        }
+        var _guard = LabelBufGuard{ .slice = heap_buf, .alloc = self.allocator };
+        _ = &_guard;
+        var ___guard_moved = false; _ = &___guard_moved;
+        defer if (!___guard_moved) { ___guard_moved = true; const __T = @TypeOf(_guard); if (@typeInfo(__T) == .optional) { if (_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard; _drop_val.__cp_deinit(); } };
+        const out_len = normalizeLabelInto(raw_label, dst);
+        if ((out_len == 0)) {
             return null;
         }
-        if (self.ref_def_map.get(normalized)) |idx| {
+        if (self.ref_def_map.get(dst[0..out_len])) |idx| {
             _ = &idx;
             return self.ref_defs.items[@as(usize, @intCast(idx))];
         }
@@ -443,8 +470,8 @@ pub fn buildRefDefHashtable(self: *Parser) std.mem.Allocator.Error!void {
             if (((off + @sizeOf(BlockHeader)) > bytes.len)) {
                 break;
             }
-            const hdr: *BlockHeader = (blk_u_2: {
-            break :blk_u_2 @ptrCast(@alignCast((bytes.ptr + off)));
+            const hdr: *BlockHeader = (blk_u_3: {
+            break :blk_u_3 @ptrCast(@alignCast((bytes.ptr + off)));
 
 });
             const hdr_off = off;
@@ -454,12 +481,12 @@ pub fn buildRefDefHashtable(self: *Parser) std.mem.Allocator.Error!void {
             if (((off + lines_size) > bytes.len)) {
                 break;
             }
-            const line_ptr: [*]VerbatimLine = (blk_u_3: {
-            break :blk_u_3 @ptrCast(@alignCast((bytes.ptr + off)));
+            const line_ptr: [*]VerbatimLine = (blk_u_4: {
+            break :blk_u_4 @ptrCast(@alignCast((bytes.ptr + off)));
 
 });
-            const block_lines = (blk_u_4: {
-            break :blk_u_4 line_ptr[0..n_lines];
+            const block_lines = (blk_u_5: {
+            break :blk_u_5 line_ptr[0..n_lines];
 
 });
             off = (off + lines_size);
@@ -479,9 +506,9 @@ pub fn buildRefDefHashtable(self: *Parser) std.mem.Allocator.Error!void {
                     continue;
                 }
                 if ((self.buffer.items.len > 0)) {
-                    if (self.buffer.append(self.allocator, 10)) |_| {} else |__ce_2| { _ = &__ce_2;  }
+                    if (self.buffer.append(self.allocator, 10)) |_| {} else |__ce_3| { _ = &__ce_3;  }
                 }
-                if (self.buffer.appendSlice(self.allocator, self.text[vline.beg..vline.end])) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                if (self.buffer.appendSlice(self.allocator, self.text[vline.beg..vline.end])) |_| {} else |__ce_4| { _ = &__ce_4;  }
             }
             const merged = self.buffer.items;
             var pos: usize = 0;
@@ -495,18 +522,24 @@ pub fn buildRefDefHashtable(self: *Parser) std.mem.Allocator.Error!void {
                     break;
                 }
                 if ((!self.ref_def_map.contains(norm_label))) {
-                    const dest_dupe = (blk_catch_4: { break :blk_catch_4 (((blk_u_6: {
-                    break :blk_u_6 self.allocator.dupe(u8, result.dest);
-
-})) catch |__ce_4| { _ = &__ce_4; return error.OutOfMemory; }); });
-                    const title_dupe = (blk_catch_5: { break :blk_catch_5 (((blk_u_7: {
-                    break :blk_u_7 self.allocator.dupe(u8, result.title);
+                    const dest_dupe = (blk_catch_5: { break :blk_catch_5 (((blk_u_7: {
+                    break :blk_u_7 self.allocator.dupe(u8, result.dest);
 
 })) catch |__ce_5| { _ = &__ce_5; return error.OutOfMemory; }); });
+                    const title_dupe = (blk_catch_6: { break :blk_catch_6 (((blk_u_8: {
+                    break :blk_u_8 self.allocator.dupe(u8, result.title);
+
+})) catch |__ce_6| { _ = &__ce_6; return error.OutOfMemory; }); });
                     const idx = self.ref_defs.items.len;
                     _ = try self.ref_defs.append(self.allocator, RefDef{ .label = norm_label, .dest = dest_dupe, .title = title_dupe });
-                    if (self.ref_def_map.put(self.allocator, norm_label, idx)) |_| {} else |__ce_6| { _ = &__ce_6; _ = self.ref_defs.pop();
+                    if (self.ref_def_map.put(self.allocator, norm_label, idx)) |_| {} else |__ce_7| { _ = &__ce_7; _ = self.ref_defs.pop();
                     return error.OutOfMemory; }
+                } else {
+                    if ((norm_label.ptr != result.label.ptr)) {
+                        {
+                            _ = self.allocator.free(norm_label);
+                        }
+                    }
                 }
                 var newlines: u32 = 0;
                 _ = &newlines;
@@ -526,8 +559,8 @@ pub fn buildRefDefHashtable(self: *Parser) std.mem.Allocator.Error!void {
                 if ((lines_consumed >= n_lines)) {
                     hdr.flags = (hdr.flags | types.BLOCK_REF_DEF_ONLY);
                 } else {
-                    const line_base: [*]VerbatimLine = (blk_u_9: {
-                    break :blk_u_9 @ptrCast(@alignCast(((bytes.ptr + hdr_off) + @sizeOf(BlockHeader))));
+                    const line_base: [*]VerbatimLine = (blk_u_10: {
+                    break :blk_u_10 @ptrCast(@alignCast(((bytes.ptr + hdr_off) + @sizeOf(BlockHeader))));
 
 });
                     var i: u32 = 0;

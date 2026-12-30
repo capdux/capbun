@@ -831,6 +831,8 @@ pub fn consumeRefDefsFromCurrentBlock(p: *Parser) {
                 }
                 return;
             };
+        } else if (norm_label.ptr != result.label.ptr) {
+            unsafe { p.allocator.free(norm_label); }
         }
 
         let newlines: u32 = 0;

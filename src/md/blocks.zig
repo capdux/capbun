@@ -791,6 +791,12 @@ pub fn consumeRefDefsFromCurrentBlock(p: *Parser) void {
                     _ = p.allocator.free(title_dupe);
                 }
                 return; }
+            } else {
+                if ((norm_label.ptr != result.label.ptr)) {
+                    {
+                        _ = p.allocator.free(norm_label);
+                    }
+                }
             }
             var newlines: u32 = 0;
             _ = &newlines;
