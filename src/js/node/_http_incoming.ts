@@ -723,9 +723,16 @@ function readStart(socket) {
   }
 }
 
+const kInReadStop = Symbol.for("bun.http.inReadStop");
+
 function readStop(socket) {
   if (socket) {
-    socket.pause();
+    socket[kInReadStop] = true;
+    try {
+      socket.pause();
+    } finally {
+      socket[kInReadStop] = false;
+    }
   }
 }
 

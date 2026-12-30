@@ -106,6 +106,9 @@ const ObjectKeys = Object.keys;
 const MathMin = Math.min;
 
 let cluster;
+const kInRequestListener = Symbol("kInRequestListener");
+const kPausedAfterListener = Symbol("kPausedAfterListener");
+const kInReadStop = Symbol.for("bun.http.inReadStop");
 
 function emitCloseServer(self: Server, closeGeneration?: number) {
   if (
@@ -2538,6 +2541,10 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     const response = handle?.response;
     const req = this[kRequest];
     if (response && !handle?.ondata) {
+      if (this[kPausedAfterListener]) {
+        this[kPausedAfterListener] = false;
+        response.resumeReads?.();
+      }
       if (req?.upgrade && !req.complete && !req[eofInProgress]) {
         return;
       }
@@ -2717,6 +2724,9 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         const queued = this[kPipelineQueue]?.find(e => e.http_req && !e.http_req.complete && !e.http_req.destroyed);
         if (queued?.handle) {
           queued.handle.pause();
+        } else if (!this[kInRequestListener] && !this[kInReadStop] && !this[kUpgraded]) {
+          this[kPausedAfterListener] = true;
+          response.pauseReads?.();
         }
       }
     } else if (handle?.ondata || (this[kUpgraded] && !this._readableState?.flowing)) {
@@ -3534,6 +3544,11 @@ ServerResponse.prototype.detachSocket = function (socket) {
         socket[kPausedByReadStop] = false;
         socket.resume();
       }
+      if (socket[kPausedAfterListener]) {
+        socket[kPausedAfterListener] = false;
+        handle?.response?.resumeReads?.();
+        socket[kActiveResponseHandle]?.resumeReads?.();
+      }
       if (socket[kPipelineBackpressurePaused] && (socket[kActiveResponseHandle]?.bufferedAmount ?? 0) === 0) {
         socket[kPipelineBackpressurePaused] = false;
         socket[kActiveResponseHandle]?.resumeReads?.();
@@ -3713,14 +3728,24 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       emitEOFIncomingMessage(http_req);
     }
     if (typeof http_req.headers.expect === "string" && /(?:^|\W)100-continue(?:$|\W)/i.test(http_req.headers.expect)) {
-      if (server.listenerCount("checkContinue") > 0) {
-        server.emit("checkContinue", http_req, http_res);
-      } else {
-        http_res.writeContinue();
-        server.emit("request", http_req, http_res);
+      socket[kInRequestListener] = true;
+      try {
+        if (server.listenerCount("checkContinue") > 0) {
+          server.emit("checkContinue", http_req, http_res);
+        } else {
+          http_res.writeContinue();
+          server.emit("request", http_req, http_res);
+        }
+      } finally {
+        socket[kInRequestListener] = false;
       }
     } else if (server.listenerCount("checkExpectation") > 0) {
-      server.emit("checkExpectation", http_req, http_res);
+      socket[kInRequestListener] = true;
+      try {
+        server.emit("checkExpectation", http_req, http_res);
+      } finally {
+        socket[kInRequestListener] = false;
+      }
     } else {
       http_res.writeHead(417);
       http_res.end();
@@ -3730,7 +3755,12 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       http_req[eofInProgress] = true;
       setImmediate(emitEOFIncomingMessage, http_req);
     }
-    server.emit("request", http_req, http_res);
+    socket[kInRequestListener] = true;
+    try {
+      server.emit("request", http_req, http_res);
+    } finally {
+      socket[kInRequestListener] = false;
+    }
   }
 
   if (!isQueued) {
