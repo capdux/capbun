@@ -1904,8 +1904,28 @@ pub fn abortListener(self: *FetchTasklet, reason: JSValue) void {
             }
             if ((self.is_waiting_request_stream_start and (self.request_body == .ReadableStream))) {
                 self.is_waiting_request_stream_start = false;
+                if (self.global_this.hasException()) {
+                    if ((!self.javascript_vm.isShuttingDown())) {
+                        _ = self.ref();
+                        _ = self.javascript_vm.eventLoop().enqueueTaskConcurrent(jsc.ConcurrentTask.fromCallback(self, FetchTasklet.deferredCancelRequestStream));
+                    }
+                } else {
+                    if (self.request_body.ReadableStream.get(self.global_this)) |stream| {
+                        _ = &stream;
+                        _ = stream.cancelWithReason(self.global_this, reason);
+                    }
+                }
+            }
+    }
+
+pub fn deferredCancelRequestStream(self: *FetchTasklet) void {
+            defer {
+            _ = self.deref();
+            }
+            if ((self.request_body == .ReadableStream)) {
                 if (self.request_body.ReadableStream.get(self.global_this)) |stream| {
                     _ = &stream;
+                    const reason = ((self.abort_reason.get()) orelse (.js_undefined));
                     _ = stream.cancelWithReason(self.global_this, reason);
                 }
             }

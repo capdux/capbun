@@ -923,6 +923,19 @@ if ((ctx.log.errors > 0)) {
                     return error.InstallFailed;
                 }
             }
+            if (((manager.options.enable.frozen_lockfile and (load_result == .ok)) and (load_result.ok.migrated != .none))) {
+                if ((manager.summary.overrides_changed or (!bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))))) {
+                    if ((log_level != .silent)) {
+                        _ = Output.prettyErrorln("<r><red>error<r><d>:<r> lockfile had changes, but lockfile is frozen", .{});
+                        if (manager.summary.overrides_changed) {
+                            const field: []const u8 = (if (manager.lockfile.overrides.from_resolutions) "resolutions" else "overrides");
+                            _ = Output.note("{s} in package.json changed since bun.lock was saved", .{ field });
+                        }
+                        _ = Output.note("try re-running without <d>--frozen-lockfile<r> and commit the updated lockfile", .{});
+                    }
+                    _ = Global.crash();
+                }
+            }
             _ = manager.verifyResolutions(log_level);
             if (try package_json_write_back.editAfterResolve(manager)) {
                 _ = manager.drainDependencyList();

@@ -294,32 +294,10 @@ void AbortSignal::signalAbort(JSC::JSValue reason)
             Vector<std::pair<Ref<AbortSignal>, EventListenerVector>> remaining;
             for (size_t j = i; j < dependentSignalsToAbort.size(); ++j) {
                 auto& dep = dependentSignalsToAbort[j];
-                auto* depCtx = dep->scriptExecutionContext();
-                if (depCtx && depCtx->jsGlobalObject()) {
-                    auto& vm = depCtx->vm();
-                    bool hadTerm = vm.hasPendingTerminationException() || vm.hasTerminationRequest();
-                    if (hadTerm) {
-                        auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
-                        vm.clearHasTerminationRequest();
-                        if (scope.exception() && vm.isTerminationException(scope.exception()))
-                            scope.clearException();
-                    }
-                    auto depReason = dep->jsReason(*depCtx->jsGlobalObject());
-                    for (auto callback : std::exchange(dep->m_native_callbacks, {})) {
-                        const auto [ctxCb, func] = callback;
-                        func(ctxCb, JSC::JSValue::encode(depReason));
-                    }
-                    if (hadTerm) {
-                        vm.ensureTerminationException();
-                        vm.setHasTerminationRequest();
-                        vm.throwTerminationException();
-                    }
-                } else {
-                    auto depReason = dep->m_reason.getValue();
-                    for (auto callback : std::exchange(dep->m_native_callbacks, {})) {
-                        const auto [ctxCb, func] = callback;
-                        func(ctxCb, JSC::JSValue::encode(depReason));
-                    }
+                auto depReason = dep->m_reason.getValue();
+                for (auto callback : std::exchange(dep->m_native_callbacks, {})) {
+                    const auto [ctxCb, func] = callback;
+                    func(ctxCb, JSC::JSValue::encode(depReason));
                 }
                 EventListenerVector snap = dep->eventListeners(eventNames().abortEvent);
                 remaining.append({ WTF::move(dep), WTF::move(snap) });

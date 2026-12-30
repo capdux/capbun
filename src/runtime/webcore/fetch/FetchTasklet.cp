@@ -1637,7 +1637,21 @@ export class FetchTasklet {
         }
         if (_.is_waiting_request_stream_start && _.request_body == .ReadableStream) {
             _.is_waiting_request_stream_start = false;
+            if (_.global_this.hasException()) {
+                if (!_.javascript_vm.isShuttingDown()) {
+                    _.ref();
+                    _.javascript_vm.eventLoop().enqueueTaskConcurrent(jsc.ConcurrentTask.fromCallback(_, FetchTasklet.deferredCancelRequestStream));
+                }
+            } else if (stream := _.request_body.ReadableStream.get(_.global_this)) {
+                stream.cancelWithReason(_.global_this, reason);
+            }
+        }
+    }
+    pub fn deferredCancelRequestStream(*_) {
+        defer _.deref();
+        if (_.request_body == .ReadableStream) {
             if (stream := _.request_body.ReadableStream.get(_.global_this)) {
+                const reason = _.abort_reason.get() ?? .js_undefined;
                 stream.cancelWithReason(_.global_this, reason);
             }
         }
