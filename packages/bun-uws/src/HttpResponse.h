@@ -642,6 +642,9 @@ public:
             if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_TRANSFER_ENCODING_HEADER)) {
                 writeHeader("Transfer-Encoding", "chunked");
             }
+            if ((closeConnection || httpResponseData->closeDelimited || (httpResponseData->state & (HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE | HttpResponseData<SSL>::HTTP_CLOSE_WHEN_IDLE))) && !httpResponseData->wroteConnectionHeader) {
+                writeHeader("Connection", "close");
+            }
             Super::write("\r\n", 2);
             httpResponseData->state |= HttpResponseData<SSL>::HTTP_WRITE_CALLED;
         }
