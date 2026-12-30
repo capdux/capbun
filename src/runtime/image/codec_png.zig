@@ -269,6 +269,27 @@ pub fn decodeInner(bytes: []const u8, max_pixels: u64, allow_strip_iccp: bool) c
         if ((spng_set_png_buffer(ctx, bytes.ptr, bytes.len) != 0)) {
             return error.DecodeFailed;
         }
+        if ((((bytes.len >= 29) and std.mem.eql(u8, bytes[0..8], "\x89PNG\r\n\x1a\n")) and std.mem.eql(u8, bytes[12..16], "IHDR"))) {
+            const w = std.mem.readInt(u32, bytes[16..20], .big);
+            const h = std.mem.readInt(u32, bytes[20..24], .big);
+            const bd = bytes[24];
+            const ct = bytes[25];
+            if (((((w >= 1) and (h >= 1)) and (w <= std.math.maxInt(i32))) and (h <= std.math.maxInt(i32)))) {
+                const pre_channels: u64 = (switch (ct) {
+0, 3 => 1,
+2 => 3,
+4 => 2,
+6 => 4,
+else => 0,
+});
+                if (((pre_channels > 0) and (((((bd == 1) or (bd == 2)) or (bd == 4)) or (bd == 8)) or (bd == 16)))) {
+                    const pre_row_bytes: u64 = (((((if (comptime @typeInfo(@TypeOf(w)) == .@"enum") cp_cast_int(u64, @intFromEnum(w)) else if (comptime @typeInfo(@TypeOf(w)) == .pointer and @typeInfo(@TypeOf(w)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(w)) else cp_cast_int(u64, w)) * pre_channels) * (if (comptime @typeInfo(@TypeOf(bd)) == .@"enum") cp_cast_int(u64, @intFromEnum(bd)) else if (comptime @typeInfo(@TypeOf(bd)) == .pointer and @typeInfo(@TypeOf(bd)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(bd)) else cp_cast_int(u64, bd))) + 7) / 8);
+                    if ((@max(pre_row_bytes, ((if (comptime @typeInfo(@TypeOf(w)) == .@"enum") cp_cast_int(u64, @intFromEnum(w)) else if (comptime @typeInfo(@TypeOf(w)) == .pointer and @typeInfo(@TypeOf(w)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(w)) else cp_cast_int(u64, w)) * 4)) >= std.math.maxInt(u32))) {
+                        return error.TooManyPixels;
+                    }
+                }
+            }
+        }
         var ihdr: Ihdr = undefined;
         _ = &ihdr;
         if ((spng_get_ihdr(ctx, (&ihdr)) != 0)) {

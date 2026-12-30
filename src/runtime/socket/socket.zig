@@ -2119,8 +2119,6 @@ pub fn onHandshake(self: *@This(), s: Socket, success: i32, ssl_error: uws.us_bu
 
 pub fn onClose(self: *@This(), socket: Socket, code: c_int, reason: ?*anyopaque) bun.JSError!void {
             _ = jsc.markBinding(@src());
-            const h = self.getHandlers();
-            _ = log("onClose {s}", .{ (if ((h.mode == .server)) "S" else "C") });
             _ = self.detachNativeCallback();
             _ = self.socket.detach();
             if (self.twin) |raw| {
@@ -2137,6 +2135,8 @@ pub fn onClose(self: *@This(), socket: Socket, code: c_int, reason: ?*anyopaque)
             _ = &_inactive_guard;
             var ___inactive_guard_moved = false; _ = &___inactive_guard_moved;
             defer if (!___inactive_guard_moved) { ___inactive_guard_moved = true; const __T = @TypeOf(_inactive_guard); if (@typeInfo(__T) == .optional) { if (_inactive_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _inactive_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _inactive_guard; _drop_val.__cp_deinit(); } };
+            const h = ((self.handlers) orelse { return; });
+            _ = log("onClose {s}", .{ (if ((h.mode == .server)) "S" else "C") });
             if (self.flags.finalizing) {
                 return;
             }

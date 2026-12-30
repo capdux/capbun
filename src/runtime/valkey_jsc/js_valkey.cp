@@ -198,6 +198,7 @@ pub struct SubscriptionCtx {
     is_subscriber: bool,
     original_enable_offline_queue: bool,
     original_enable_auto_pipelining: bool,
+    subscribed_channels: std.StringArrayHashMapUnmanaged(void) = .{},
 
     const ParentJS = JSValkeyClient.js;
 
@@ -211,8 +212,58 @@ pub struct SubscriptionCtx {
             .original_enable_offline_queue = valkey_parent.client.flags.enable_offline_queue,
             .original_enable_auto_pipelining = valkey_parent.client.flags.enable_auto_pipelining,
             .is_subscriber = false,
+            .subscribed_channels = .{},
         };
         return result;
+    }
+
+    fn addSubscribedChannel(*_, globalObject: *jsc.JSGlobalObject, channelName: JSValue) {
+        if (!channelName.isString()) return;
+        const ch_str = channelName.toBunString(globalObject) catch return;
+        const _ch_guard = DerefGuard<@TypeOf(ch_str)>{ val: ch_str };
+        const utf8 = ch_str.toUTF8(bun.default_allocator);
+        const _utf8_guard = DeinitGuard<@TypeOf(utf8)>{ val: utf8 };
+        const key = utf8.slice();
+        if (_.subscribed_channels.contains(key)) return;
+        const owned = bun.default_allocator.dupe(u8, key) catch return;
+        _.subscribed_channels.put(bun.default_allocator, owned, {}) catch {
+            bun.default_allocator.free(owned);
+        };
+    }
+
+    fn removeSubscribedChannel(*_, globalObject: *jsc.JSGlobalObject, channelName: JSValue) {
+        if (!channelName.isString()) return;
+        const ch_str = channelName.toBunString(globalObject) catch return;
+        const _ch_guard = DerefGuard<@TypeOf(ch_str)>{ val: ch_str };
+        const utf8 = ch_str.toUTF8(bun.default_allocator);
+        const _utf8_guard = DeinitGuard<@TypeOf(utf8)>{ val: utf8 };
+        if (removed := _.subscribed_channels.fetchOrderedRemove(utf8.slice())) {
+            bun.default_allocator.free(removed.key);
+        }
+    }
+
+    fn clearSubscribedChannels(*_) {
+        for (key of _.subscribed_channels.keys()) {
+            bun.default_allocator.free(key);
+        }
+        _.subscribed_channels.clearRetainingCapacity();
+    }
+
+    pub fn resubscribe(*_, globalObject: *jsc.JSGlobalObject, this_value: JSValue) {
+        const count = _.subscribed_channels.count();
+        if (count == 0) return;
+
+        const command: Command = Command{
+            command: "SUBSCRIBE",
+            args: .{ .raw = _.subscribed_channels.keys() },
+            meta: .{
+                .subscription_request = true,
+            },
+        };
+        const send_fn = JSValkeyClient.send;
+        * = send_fn(_.parent(), globalObject, this_value, &command) catch {
+            return;
+        };
     }
 
     fn parent(*_): *JSValkeyClient {
@@ -246,11 +297,13 @@ pub struct SubscriptionCtx {
         globalObject: *jsc.JSGlobalObject,
         channelName: JSValue,
     ): void ! bun.JSError {
+        _.removeSubscribedChannel(globalObject, channelName);
         const map = _.subscriptionCallbackMap();
         * = (map.remove(globalObject, channelName))?;
     }
 
     pub fn clearAllReceiveHandlers(*_, globalObject: *jsc.JSGlobalObject): void ! bun.JSError {
+        _.clearSubscribedChannels();
         _.subscriptionCallbackMap().clear(globalObject)?;
     }
 
@@ -306,6 +359,8 @@ pub struct SubscriptionCtx {
 
         if (new_length != 0) {
             map.set(globalObject, channelName, updated_array)?;
+        } else {
+            _.removeSubscribedChannel(globalObject, channelName);
         }
 
         return new_length;
@@ -347,6 +402,7 @@ pub struct SubscriptionCtx {
 
         // Set the updated array back in the map
         map.set(globalObject, channelName, handlers_array)?;
+        _.addSubscribedChannel(globalObject, channelName);
     }
 
     pub fn getCallbacks(*_, globalObject: *jsc.JSGlobalObject, channelName: JSValue): JSValue? ! bun.JSError {
@@ -410,6 +466,11 @@ pub struct SubscriptionCtx {
         if (comptime bun.Environment.isDebug) {
             bun.debugAssert(_.isDeletable(_.parent().globalObject) catch unreachable);
         }
+
+        for (key of _.subscribed_channels.keys()) {
+            bun.default_allocator.free(key);
+        }
+        _.subscribed_channels.deinit(bun.default_allocator);
 
         if (parent_this := _.parent().this_value.tryGet()) {
             ParentJS.gc.set(.subscriptionCallbackMap, parent_this, global_object, .js_undefined);
@@ -1124,6 +1185,11 @@ pub struct JSValkeyClient {
                 }
                 _.client.flags.connection_promise_returns_client = false;
             }
+
+            if (_.isSubscriber()) {
+                _._subscription_ctx.resubscribe(globalObject, this_value);
+            }
+            _.resetConnectionTimeout();
         }
     }
 
@@ -1921,6 +1987,9 @@ pub fn SocketHandler(comptime ssl: bool): type {
                 jsc.Strong.Optional.empty;
             defer strong_this.deinit();
             client.client.onData(data) catch {}; // TODO: properly propagate exception upwards
+            if (client.client.status == .connected && !client.client.flags.failed) {
+                client.resetConnectionTimeout();
+            }
             client.updatePollRef();
         }
 

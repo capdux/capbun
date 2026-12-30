@@ -153,10 +153,15 @@ export class TimerObjectInternals {
         timer.ensureStillAlive();
 
         vm.eventLoop().enter();
-        const callback = ImmediateObject.js.callbackGetCached(timer).?;
-        const arguments = ImmediateObject.js.argumentsGetCached(timer).?;
+        const callback = ImmediateObject.js.callbackGetCached(timer) ?? JSValue.js_undefined;
+        const arguments = ImmediateObject.js.argumentsGetCached(timer) ?? JSValue.js_undefined;
         ImmediateObject.js.callbackSetCached(timer, globalThis, JSValue.js_undefined);
         ImmediateObject.js.argumentsSetCached(timer, globalThis, JSValue.js_undefined);
+        if (callback == .zero || !callback.toBoolean()) {
+            _.deref();
+            vm.eventLoop().exitMaybeDrainMicrotasks(true) catch return true;
+            return false;
+        }
         callback.ensureStillAlive();
         arguments.ensureStillAlive();
 

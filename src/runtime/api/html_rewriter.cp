@@ -1033,6 +1033,47 @@ pub struct HTMLRewriter {
         bun.analytics.Features.html_rewriter += 1;
         return rewriter;
     }
+    static fn checkSelectorNestingDepth(selector: []const u8): bool {
+        const max_nesting_depth: usize = 32;
+        let depth: usize = 0;
+        let quote: u8 = 0;
+        let i: usize = 0;
+        while (i < selector.len) {
+            const c = selector[i];
+            if (quote != 0) {
+                if (c == '\\' && i + 1 < selector.len) {
+                    i += 2;
+                    continue;
+                }
+                if (c == quote) quote = 0;
+                i += 1;
+                continue;
+            }
+            if (c == '\\' && i + 1 < selector.len) {
+                i += 2;
+                continue;
+            }
+            if (c == '/' && i + 1 < selector.len && selector[i + 1] == '*') {
+                i += 2;
+                while (i + 1 < selector.len && !(selector[i] == '*' && selector[i + 1] == '/')) {
+                    i += 1;
+                }
+                i = if (i + 1 < selector.len) i + 2 else selector.len;
+                continue;
+            }
+            if (c == '\'' || c == '"') {
+                quote = c;
+            } else if (c == '(' || c == '[') {
+                depth += 1;
+                if (depth > max_nesting_depth) return false;
+            } else if (c == ')' || c == ']') {
+                if (depth > 0) depth -= 1;
+            }
+            i += 1;
+        }
+        return true;
+    }
+
     pub fn on_(
         *_,
         global: *JSGlobalObject,
@@ -1042,6 +1083,9 @@ pub struct HTMLRewriter {
     ): JSValue ! bun.JSError {
         const selector_slice = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{f}", { selector_name}));
         const _guard_selector_slice = FreeGuard<@TypeOf(selector_slice)>{ alloc: bun.default_allocator, slice: selector_slice };
+        if (!checkSelectorNestingDepth(selector_slice)) {
+            return global.throw("Selector is nested too deeply.", .{});
+        }
         let selector = LOLHTML.HTMLSelector.parse(selector_slice) catch
             return global.throwValue(createLOLHTMLError(global));
         const _guard_selector = ErrDeinitGuard<LOLHTML.HTMLSelector>{ ptr: selector };

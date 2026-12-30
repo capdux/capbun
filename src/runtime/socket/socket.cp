@@ -1232,8 +1232,6 @@ pub fn NewSocket(comptime ssl: bool): type {
 
         pub fn onClose(*_, socket: Socket, code: c_int, reason: *!?): bun.JSError!void {
             jsc.markBinding(@src());
-            const h = _.getHandlers();
-            log("onClose {s}", .{if (h.mode == .server) "S" else "C"});
             _.detachNativeCallback();
             _.socket.detach();
             if (raw := _.twin) {
@@ -1243,6 +1241,9 @@ pub fn NewSocket(comptime ssl: bool): type {
             }
             const _deref_guard = DerefGuard<This>{ ptr: _ };
             const _inactive_guard = MarkInactiveGuard<This>{ ptr: _ };
+
+            const h = _.handlers ?? return;
+            log("onClose {s}", .{if (h.mode == .server) "S" else "C"});
 
             if (_.flags.finalizing) {
                 return;

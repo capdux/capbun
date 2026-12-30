@@ -85,11 +85,12 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
             dest_end = pos;
             if (pos < content.len) pos += 1; // skip >
         } else {
-            // Bare destination — balance parentheses
+            // Bare destination — balance parentheses (cap nesting at 32 for cmark parity)
             let paren_depth: u32 = 0;
             while (pos < content.len && !helpers.isWhitespace(content[pos])) {
                 if (content[pos] == '(') {
                     paren_depth += 1;
+                    if (paren_depth > 32) return null;
                 } else if (content[pos] == ')') {
                     if (paren_depth == 0) break;
                     paren_depth -= 1;
@@ -407,6 +408,8 @@ pub fn processWikiLink(p: *Parser, content: []const u8, start: usize): usize? ! 
             }
         } else if (content[pos] == '|' && pipe_pos == null && bracket_depth == 0) {
             pipe_pos = pos;
+        } else if (pipe_pos == null && pos - inner_start > 100) {
+            return null;
         }
         pos += 1;
     }

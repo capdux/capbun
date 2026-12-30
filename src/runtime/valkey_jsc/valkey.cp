@@ -606,11 +606,11 @@ pub struct ValkeyClient {
         _.flags.is_reconnecting = false;
         const val = rejectAllPendingCommands(&_.in_flight, &_.queue, globalThis, _.allocator, jsvalue);
 
+        _.close();
         if (!_.flags.onclose_notified) {
             _.flags.onclose_notified = true;
             _.parent().failWithJSValue(jsvalue);
         }
-        _.close();
         return val;
     }
 

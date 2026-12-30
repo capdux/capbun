@@ -1492,7 +1492,8 @@ pub fn subscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, cal
         const handler_callback = sub_args[1];
         var stack_fallback = std.heap.stackFallback(512, bun.default_allocator);
         _ = &stack_fallback;
-        var redis_channels = try std.array_list.Managed(JSArgument).initCapacity(stack_fallback.get(), 1);
+        const allocator = stack_fallback.get();
+        var redis_channels = try std.array_list.Managed(JSArgument).initCapacity(allocator, 1);
         _ = &redis_channels;
         const _redis_channels_ptr = (blk_u_16: {
         break :blk_u_16 (&redis_channels);
@@ -1508,17 +1509,18 @@ pub fn subscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, cal
         if (((!channel_or_many.isString()) and (!channel_or_many.isArray()))) {
             return globalObject.throwInvalidArgumentType("subscribe", "channel", "string or array");
         }
-        _ = client.ensureDialing();
-        if (client.client.sendRejection()) |msg| {
-            _ = &msg;
-            const err_val = valkey.ValkeyClient.sendRejectionError(globalObject, msg);
-            return jsc.JSPromise.rejectedPromise(globalObject, err_val).toJS();
+        var validated_channel_args = try std.array_list.Managed(JSValue).initCapacity(allocator, 1);
+        _ = &validated_channel_args;
+        defer {
+        _ = validated_channel_args.deinit();
         }
         if (channel_or_many.isArray()) {
-            if ((try channel_or_many.getLength(globalObject) == 0)) {
+            const len = try channel_or_many.getLength(globalObject);
+            if ((len == 0)) {
                 return globalObject.throwInvalidArguments("subscribe requires at least one channel", .{});
             }
-            _ = try redis_channels.ensureTotalCapacity(try channel_or_many.getLength(globalObject));
+            _ = try redis_channels.ensureTotalCapacity(len);
+            _ = try validated_channel_args.ensureTotalCapacity(len);
             var array_iter = try channel_or_many.arrayIterator(globalObject);
             _ = &array_iter;
             while (try array_iter.next()) |channel_arg| {
@@ -1526,16 +1528,34 @@ pub fn subscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, cal
                 if ((channel_opt == null)) {
                     return globalObject.throwInvalidArgumentType("subscribe", "channel", "string");
                 }
-                _ = redis_channels.appendAssumeCapacity(channel_opt.?);
-                _ = try client._subscription_ctx.upsertReceiveHandler(globalObject, channel_arg, handler_callback);
+                const channel_val = channel_opt.?;
+                if ((!std.unicode.utf8ValidateSlice(channel_val.slice()))) {
+                    return globalObject.throwInvalidArguments("subscribe channel must be valid UTF-8", .{});
+                }
+                _ = redis_channels.appendAssumeCapacity(channel_val);
+                _ = validated_channel_args.appendAssumeCapacity(channel_arg);
             }
         } else {
             const channel_opt = try fromJS(globalObject, channel_or_many);
             if ((channel_opt == null)) {
                 return globalObject.throwInvalidArgumentType("subscribe", "channel", "string");
             }
-            _ = redis_channels.appendAssumeCapacity(channel_opt.?);
-            _ = try client._subscription_ctx.upsertReceiveHandler(globalObject, channel_or_many, handler_callback);
+            const channel_val = channel_opt.?;
+            if ((!std.unicode.utf8ValidateSlice(channel_val.slice()))) {
+                return globalObject.throwInvalidArguments("subscribe channel must be valid UTF-8", .{});
+            }
+            _ = redis_channels.appendAssumeCapacity(channel_val);
+            _ = validated_channel_args.appendAssumeCapacity(channel_or_many);
+        }
+        _ = client.ensureDialing();
+        if (client.client.sendRejection()) |msg| {
+            _ = &msg;
+            const err_val = valkey.ValkeyClient.sendRejectionError(globalObject, msg);
+            return jsc.JSPromise.rejectedPromise(globalObject, err_val).toJS();
+        }
+        for (validated_channel_args.items) |channel_arg| {
+            _ = &channel_arg;
+            _ = try client._subscription_ctx.upsertReceiveHandler(globalObject, channel_arg, handler_callback);
         }
         const command: Command = Command{ .command = "SUBSCRIBE", .args = .{ .args = redis_channels.items }, .meta = .{ .subscription_request = true } };
         const promise = (blk_catch_24: { break :blk_catch_24 ((valkeySend(client, globalObject, callframe.this(), (&command))) catch |e| { _ = &e; _ = try client._subscription_ctx.clearAllReceiveHandlers(globalObject);
@@ -1554,10 +1574,11 @@ pub fn unsubscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, c
         const args_view = callframe.arguments();
         var stack_fallback = std.heap.stackFallback(512, bun.default_allocator);
         _ = &stack_fallback;
-        var redis_channels = try std.array_list.Managed(JSArgument).initCapacity(stack_fallback.get(), 1);
+        const allocator = stack_fallback.get();
+        var redis_channels = try std.array_list.Managed(JSArgument).initCapacity(allocator, 1);
         _ = &redis_channels;
-        const _redis_channels_ptr = (blk_u_17: {
-        break :blk_u_17 (&redis_channels);
+        const _redis_channels_ptr = (blk_u_18: {
+        break :blk_u_18 (&redis_channels);
 
 });
         var _redis_channels_list_guard = DeinitListPtrGuard(@TypeOf(_redis_channels_ptr)){ .list = _redis_channels_ptr };
@@ -1572,12 +1593,13 @@ pub fn unsubscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, c
         if ((!client._subscription_ctx.is_subscriber)) {
             return jsc.JSPromise.resolvedPromiseValue(globalObject, .js_undefined);
         }
-        if ((callframe.arguments().len == 2)) {
+        const listener_opt: ?JSValue = (if (((args_view.len == 2) and (!args_view[1].isUndefined()))) args_view[1] else (if ((((args_view.len >= 2) and channel_or_many.isString()) and args_view[1].isCallable())) args_view[1] else null));
+        if (listener_opt) |listener_cb| {
+            _ = &listener_cb;
             if ((!channel_or_many.isString())) {
                 return globalObject.throwInvalidArgumentType("unsubscribe", "channel", "string");
             }
             const channel = channel_or_many;
-            const listener_cb = callframe.argument(1);
             if ((!listener_cb.isCallable())) {
                 return globalObject.throwInvalidArgumentType("unsubscribe", "listener", "function");
             }
@@ -1597,10 +1619,17 @@ pub fn unsubscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, c
             return jsc.JSPromise.resolvedPromiseValue(globalObject, .js_undefined);
         }
         if (channel_or_many.isArray()) {
-            if ((try channel_or_many.getLength(globalObject) == 0)) {
+            const len = try channel_or_many.getLength(globalObject);
+            if ((len == 0)) {
                 return globalObject.throwInvalidArguments("unsubscribe requires at least one channel", .{});
             }
-            _ = try redis_channels.ensureTotalCapacity(try channel_or_many.getLength(globalObject));
+            var validated_channel_args = try std.array_list.Managed(JSValue).initCapacity(allocator, 1);
+            _ = &validated_channel_args;
+            defer {
+            _ = validated_channel_args.deinit();
+            }
+            _ = try redis_channels.ensureTotalCapacity(len);
+            _ = try validated_channel_args.ensureTotalCapacity(len);
             var array_iter = try channel_or_many.arrayIterator(globalObject);
             _ = &array_iter;
             while (try array_iter.next()) |channel_arg| {
@@ -1609,6 +1638,10 @@ pub fn unsubscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, c
                     return globalObject.throwInvalidArgumentType("unsubscribe", "channel", "string");
                 }
                 _ = redis_channels.appendAssumeCapacity(channel_opt.?);
+                _ = validated_channel_args.appendAssumeCapacity(channel_arg);
+            }
+            for (validated_channel_args.items) |channel_arg| {
+                _ = &channel_arg;
                 _ = try client._subscription_ctx.clearReceiveHandlers(globalObject, channel_arg);
             }
         } else {
@@ -1663,8 +1696,8 @@ pub fn parseReplyOptions(globalObject: *jsc.JSGlobalObject, value: JSValue, requ
         if (require_buffer_key) {
             var check = ReplyOptionsKeyCheck{  };
             _ = &check;
-            _ = try value.forEachProperty(globalObject, (blk_u_18: {
-            break :blk_u_18 (&check);
+            _ = try value.forEachProperty(globalObject, (blk_u_20: {
+            break :blk_u_20 (&check);
 
 }), ReplyOptionsKeyCheck.callback);
             if (check.unknown_key) |unknown| {

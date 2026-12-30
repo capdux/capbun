@@ -666,11 +666,11 @@ pub fn failWithJSValue(self: *ValkeyClient, globalThis: *jsc.JSGlobalObject, jsv
             self.flags.failed = true;
             self.flags.is_reconnecting = false;
             const val = ValkeyClient.rejectAllPendingCommands((&self.in_flight), (&self.queue), globalThis, self.allocator, jsvalue);
+            _ = self.close();
             if ((!self.flags.onclose_notified)) {
                 self.flags.onclose_notified = true;
                 _ = self.parent().failWithJSValue(jsvalue);
             }
-            _ = self.close();
             return val;
     }
 

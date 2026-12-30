@@ -21,6 +21,13 @@ static bool call(JSGlobalObject* globalObject, JSValue timerObject, JSValue call
     auto& vm = JSC::getVM(globalObject);
     auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
 
+    if (!callbackValue) [[unlikely]] {
+        return false;
+    }
+    if (!argumentsValue) [[unlikely]] {
+        argumentsValue = jsUndefined();
+    }
+
     JSValue restoreAsyncContext {};
     JSC::InternalFieldTuple* asyncContextData = nullptr;
     if (globalObject->isAsyncContextTrackingEnabled()) {

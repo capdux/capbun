@@ -175,6 +175,9 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                 while (((pos < content.len) and (!helpers.isWhitespace(content[@as(usize, @intCast(pos))])))) {
                     if ((content[@as(usize, @intCast(pos))] == 40)) {
                         paren_depth = (paren_depth + 1);
+                        if ((paren_depth > 32)) {
+                            return null;
+                        }
                     } else {
                         if ((content[@as(usize, @intCast(pos))] == 41)) {
                             if ((paren_depth == 0)) {
@@ -504,6 +507,10 @@ pub fn processWikiLink(p: *Parser, content: []const u8, start: usize) Parser.Err
                 } else {
                     if ((((content[@as(usize, @intCast(pos))] == 124) and (pipe_pos == null)) and (bracket_depth == 0))) {
                         pipe_pos = pos;
+                    } else {
+                        if (((pipe_pos == null) and ((pos - inner_start) > 100))) {
+                            return null;
+                        }
                     }
                 }
             }

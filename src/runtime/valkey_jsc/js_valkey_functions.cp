@@ -1227,7 +1227,8 @@ pub fn subscribe(
     const channel_or_many = sub_args[0];
     const handler_callback = sub_args[1];
     let stack_fallback = std.heap.stackFallback(512, bun.default_allocator);
-    let redis_channels = std.array_list.Managed(JSArgument).initCapacity(stack_fallback.get(), 1)?;
+    const allocator = stack_fallback.get();
+    let redis_channels = std.array_list.Managed(JSArgument).initCapacity(allocator, 1)?;
     const _redis_channels_ptr = unsafe { &redis_channels };
     const _redis_channels_list_guard = DeinitListPtrGuard<@TypeOf(_redis_channels_ptr)>{ list: _redis_channels_ptr };
 
@@ -1238,18 +1239,17 @@ pub fn subscribe(
         return globalObject.throwInvalidArgumentType("subscribe", "channel", "string or array");
     }
 
-    client.ensureDialing();
-    if (msg := client.client.sendRejection()) {
-        const err_val = valkey.ValkeyClient.sendRejectionError(globalObject, msg);
-        return jsc.JSPromise.rejectedPromise(globalObject, err_val).toJS();
-    }
+    // Validate all channels before dialing or mutating subscription handlers.
+    let validated_channel_args = std.array_list.Managed(JSValue).initCapacity(allocator, 1)?;
+    defer validated_channel_args.deinit();
 
-    // The first argument given is the channel || may be an array of channels.
     if (channel_or_many.isArray()) {
-        if ((channel_or_many.getLength(globalObject)?) == 0) {
+        const len = channel_or_many.getLength(globalObject)?;
+        if (len == 0) {
             return globalObject.throwInvalidArguments("subscribe requires at least one channel", .{});
         }
-        redis_channels.ensureTotalCapacity(channel_or_many.getLength(globalObject)?)?;
+        redis_channels.ensureTotalCapacity(len)?;
+        validated_channel_args.ensureTotalCapacity(len)?;
 
         let array_iter = channel_or_many.arrayIterator(globalObject)?;
         while (channel_arg := array_iter.next()?) {
@@ -1257,15 +1257,12 @@ pub fn subscribe(
             if (channel_opt == null) {
                 return globalObject.throwInvalidArgumentType("subscribe", "channel", "string");
             }
-            redis_channels.appendAssumeCapacity(channel_opt.?);
-
-            // What we do here is add our receive handler. Notice that this doesn't really do anything until the
-            // "SUBSCRIBE" command is sent to redis && we get a response.
-            //
-            // TODO(markovejnovic): This is less-than-ideal, still, because this assumes a happy path. What happens if
-            //                      the SUBSCRIBE command fails? We have no way to roll back the addition of the
-            //                      handler.
-            client._subscription_ctx.upsertReceiveHandler(globalObject, channel_arg, handler_callback)?;
+            const channel_val = channel_opt.?;
+            if (!std.unicode.utf8ValidateSlice(channel_val.slice())) {
+                return globalObject.throwInvalidArguments("subscribe channel must be valid UTF-8", .{});
+            }
+            redis_channels.appendAssumeCapacity(channel_val);
+            validated_channel_args.appendAssumeCapacity(channel_arg);
         }
     } else {
         // It is a single string channel
@@ -1273,9 +1270,24 @@ pub fn subscribe(
         if (channel_opt == null) {
             return globalObject.throwInvalidArgumentType("subscribe", "channel", "string");
         }
-        redis_channels.appendAssumeCapacity(channel_opt.?);
+        const channel_val = channel_opt.?;
+        if (!std.unicode.utf8ValidateSlice(channel_val.slice())) {
+            return globalObject.throwInvalidArguments("subscribe channel must be valid UTF-8", .{});
+        }
+        redis_channels.appendAssumeCapacity(channel_val);
+        validated_channel_args.appendAssumeCapacity(channel_or_many);
+    }
 
-        client._subscription_ctx.upsertReceiveHandler(globalObject, channel_or_many, handler_callback)?;
+    client.ensureDialing();
+    if (msg := client.client.sendRejection()) {
+        const err_val = valkey.ValkeyClient.sendRejectionError(globalObject, msg);
+        return jsc.JSPromise.rejectedPromise(globalObject, err_val).toJS();
+    }
+
+    for (channel_arg of validated_channel_args.items) {
+        // What we do here is add our receive handler. Notice that this doesn't really do anything until the
+        // "SUBSCRIBE" command is sent to redis && we get a response.
+        client._subscription_ctx.upsertReceiveHandler(globalObject, channel_arg, handler_callback)?;
     }
 
     const command: Command = Command{
@@ -1337,7 +1349,8 @@ pub fn unsubscribe(
     const args_view = callframe.arguments();
 
     let stack_fallback = std.heap.stackFallback(512, bun.default_allocator);
-    let redis_channels = std.array_list.Managed(JSArgument).initCapacity(stack_fallback.get(), 1)?;
+    const allocator = stack_fallback.get();
+    let redis_channels = std.array_list.Managed(JSArgument).initCapacity(allocator, 1)?;
     const _redis_channels_ptr = unsafe { &redis_channels };
     const _redis_channels_list_guard = DeinitListPtrGuard<@TypeOf(_redis_channels_ptr)>{ list: _redis_channels_ptr };
 
@@ -1355,8 +1368,15 @@ pub fn unsubscribe(
         return jsc.JSPromise.resolvedPromiseValue(globalObject, .js_undefined);
     }
 
-    // Two arguments means .unsubscribe(channel, listener) is invoked.
-    if (callframe.arguments().len == 2) {
+    // Handle .unsubscribe(channel, listener[, ...]) when a listener is provided.
+    const listener_opt: JSValue? = if (args_view.len == 2 && !args_view[1].isUndefined())
+        args_view[1]
+    else if (args_view.len >= 2 && channel_or_many.isString() && args_view[1].isCallable())
+        args_view[1]
+    else
+        null;
+
+    if (listener_cb := listener_opt) {
         // In this case, the first argument is a channel string && the second
         // argument is the handler to remove.
         if (!channel_or_many.isString()) {
@@ -1368,7 +1388,6 @@ pub fn unsubscribe(
         }
 
         const channel = channel_or_many;
-        const listener_cb = callframe.argument(1);
 
         if (!listener_cb.isCallable()) {
             return globalObject.throwInvalidArgumentType(
@@ -1411,15 +1430,20 @@ pub fn unsubscribe(
     }
 
     if (channel_or_many.isArray()) {
-        if ((channel_or_many.getLength(globalObject)?) == 0) {
+        const len = channel_or_many.getLength(globalObject)?;
+        if (len == 0) {
             return globalObject.throwInvalidArguments(
                 "unsubscribe requires at least one channel",
                 .{},
             );
         }
 
-        redis_channels.ensureTotalCapacity(channel_or_many.getLength(globalObject)?)?;
-        // It is an array, so let's iterate over it
+        let validated_channel_args = std.array_list.Managed(JSValue).initCapacity(allocator, 1)?;
+        defer validated_channel_args.deinit();
+
+        redis_channels.ensureTotalCapacity(len)?;
+        validated_channel_args.ensureTotalCapacity(len)?;
+        // Validate all channels before clearing any handlers.
         let array_iter = channel_or_many.arrayIterator(globalObject)?;
         while (channel_arg := array_iter.next()?) {
             const channel_opt = fromJS(globalObject, channel_arg)?;
@@ -1427,6 +1451,9 @@ pub fn unsubscribe(
                 return globalObject.throwInvalidArgumentType("unsubscribe", "channel", "string");
             }
             redis_channels.appendAssumeCapacity(channel_opt.?);
+            validated_channel_args.appendAssumeCapacity(channel_arg);
+        }
+        for (channel_arg of validated_channel_args.items) {
             // Clear the handlers for this channel
             client._subscription_ctx.clearReceiveHandlers(globalObject, channel_arg)?;
         }

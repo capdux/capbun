@@ -215,10 +215,15 @@ pub fn runImmediateTask(self: *TimerObjectInternals, vm: *VirtualMachine) bool {
             _ = self.setEnableKeepingEventLoopAlive(vm, false);
             _ = timer.ensureStillAlive();
             _ = vm.eventLoop().enter();
-            const callback = (ImmediateObject.js.callbackGetCached(timer)).?;
-            const arguments = (ImmediateObject.js.argumentsGetCached(timer)).?;
+            const callback = ((ImmediateObject.js.callbackGetCached(timer)) orelse (JSValue.js_undefined));
+            const arguments = ((ImmediateObject.js.argumentsGetCached(timer)) orelse (JSValue.js_undefined));
             _ = ImmediateObject.js.callbackSetCached(timer, globalThis, JSValue.js_undefined);
             _ = ImmediateObject.js.argumentsSetCached(timer, globalThis, JSValue.js_undefined);
+            if (((callback == .zero) or (!callback.toBoolean()))) {
+                _ = self.deref();
+                if (vm.eventLoop().exitMaybeDrainMicrotasks(true)) |_| {} else |__ce_0| { _ = &__ce_0; return true; }
+                return false;
+            }
             _ = callback.ensureStillAlive();
             _ = arguments.ensureStillAlive();
             const _internals_ptr: *TimerObjectInternals = (blk_u_0: {
@@ -233,7 +238,7 @@ pub fn runImmediateTask(self: *TimerObjectInternals, vm: *VirtualMachine) bool {
             defer if (!___run_guard_moved) { ___run_guard_moved = true; const __T = @TypeOf(_run_guard); if (@typeInfo(__T) == .optional) { if (_run_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _run_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _run_guard; _drop_val.__cp_deinit(); } };
             break :blk self.run(globalThis, timer, callback, arguments, self.asyncID(), vm);
 };
-            if (vm.eventLoop().exitMaybeDrainMicrotasks((!exception_thrown))) |_| {} else |__ce_0| { _ = &__ce_0; return true; }
+            if (vm.eventLoop().exitMaybeDrainMicrotasks((!exception_thrown))) |_| {} else |__ce_1| { _ = &__ce_1; return true; }
             return exception_thrown;
     }
 

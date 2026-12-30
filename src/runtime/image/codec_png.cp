@@ -136,6 +136,26 @@ fn decodeInner(bytes: []const u8, max_pixels: u64, allow_strip_iccp: bool): code
     const ctx_guard = SpngCtxGuard{ ctx: ctx };
     * = spng_set_crc_action(ctx, SPNG_CRC_USE, SPNG_CRC_USE);
     if (spng_set_png_buffer(ctx, bytes.ptr, bytes.len) != 0) return error.DecodeFailed;
+    // Pre-check IHDR row-bytes overflow before spng_get_ihdr() fails with SPNG_EOVERFLOW -> DecodeFailed.
+    if (bytes.len >= 29 && std.mem.eql(u8, bytes[0..8], "\x89PNG\r\n\x1a\n") && std.mem.eql(u8, bytes[12..16], "IHDR")) {
+        const w = std.mem.readInt(u32, bytes[16..20], .big);
+        const h = std.mem.readInt(u32, bytes[20..24], .big);
+        const bd = bytes[24];
+        const ct = bytes[25];
+        if (w >= 1 && h >= 1 && w <= std.math.maxInt(i32) && h <= std.math.maxInt(i32)) {
+            const pre_channels: u64 = switch (ct) {
+                0, 3 => 1,
+                2 => 3,
+                4 => 2,
+                6 => 4,
+                else => 0,
+            };
+            if (pre_channels > 0 && (bd == 1 || bd == 2 || bd == 4 || bd == 8 || bd == 16)) {
+                const pre_row_bytes: u64 = (@as(u64, w) * pre_channels * @as(u64, bd) + 7) / 8;
+                if (@max(pre_row_bytes, @as(u64, w) * 4) >= std.math.maxInt(u32)) return error.TooManyPixels;
+            }
+        }
+    }
     let ihdr: Ihdr = undefined;
     if (spng_get_ihdr(ctx, &ihdr) != 0) return error.DecodeFailed;
     codecs.guard(ihdr.width, ihdr.height, max_pixels)?;

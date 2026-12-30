@@ -1,8 +1,12 @@
 // clang-format off
 #pragma once
 #include "JSBuffer.h"
+#include <JavaScriptCore/GetterSetter.h>
+#include <JavaScriptCore/JSBoundFunction.h>
+#include <JavaScriptCore/JSFunctionInlines.h>
 #include <JavaScriptCore/JSGlobalObject.h>
 #include <JavaScriptCore/ObjectConstructor.h>
+#include <JavaScriptCore/PropertyNameArray.h>
 #include "ZigGlobalObject.h"
 
 
@@ -39,8 +43,10 @@
 #define BUN_FOREACH_ESM_NATIVE_MODULE(macro) \
     BUN_FOREACH_ESM_AND_CJS_NATIVE_MODULE(macro) \
     macro("node:module"_s, NodeModule)  \
-    macro("node:process"_s, NodeProcess) \
     macro("bun"_s, BunObject)
+
+#define BUN_FOREACH_LAZY_ESM_NATIVE_MODULE(macro) \
+    macro("node:process"_s, NodeProcess)
 
 #define BUN_FOREACH_CJS_NATIVE_MODULE(macro) \
     BUN_FOREACH_ESM_AND_CJS_NATIVE_MODULE(macro)
@@ -70,6 +76,11 @@
 
 #define DEFINE_NATIVE_MODULE(name)                                             \
   inline void generateNativeModule_##name(                                     \
+      JSC::JSGlobalObject *lexicalGlobalObject, JSC::Identifier moduleKey,     \
+      Vector<JSC::Identifier, 4> &exportNames,                                 \
+      JSC::MarkedArgumentBuffer &exportValues)
+#define DEFINE_LAZY_NATIVE_MODULE(name)                                        \
+  inline JSC::JSObject *generateNativeModule_##name(                           \
       JSC::JSGlobalObject *lexicalGlobalObject, JSC::Identifier moduleKey,     \
       Vector<JSC::Identifier, 4> &exportNames,                                 \
       JSC::MarkedArgumentBuffer &exportValues)
@@ -115,4 +126,75 @@ void generateNativeModule_##enumName( \
   Vector<JSC::Identifier, 4> &exportNames, \
   JSC::MarkedArgumentBuffer &exportValues);
 BUN_FOREACH_ESM_NATIVE_MODULE(FORWARD_DECL_GENERATOR)
+// Returns the object that exports appended as an empty JSValue are read from on first binding.
+#define FORWARD_DECL_LAZY_GENERATOR(id, enumName) \
+JSC::JSObject* generateNativeModule_##enumName( \
+  JSC::JSGlobalObject *lexicalGlobalObject, JSC::Identifier moduleKey, \
+  Vector<JSC::Identifier, 4> &exportNames, \
+  JSC::MarkedArgumentBuffer &exportValues);
+BUN_FOREACH_LAZY_ESM_NATIVE_MODULE(FORWARD_DECL_LAZY_GENERATOR)
+
+inline bool isBunDefinedGetter(JSC::JSObject *getter) {
+  auto *function = dynamicDowncast<JSC::JSFunction>(getter);
+  return function && (function->isNonBoundHostFunction() || function->isBuiltinFunction());
+}
+
+inline JSC::JSValue bindInheritedMethod(JSC::JSGlobalObject *globalObject,
+                                        JSC::JSObject *object,
+                                        const JSC::Identifier &name,
+                                        JSC::JSObject *method) {
+  auto &vm = JSC::getVM(globalObject);
+  auto scope = DECLARE_THROW_SCOPE(vm);
+  JSC::JSValue length = method->get(globalObject, vm.propertyNames->length);
+  RETURN_IF_EXCEPTION(scope, {});
+  RELEASE_AND_RETURN(scope, JSC::JSBoundFunction::create(
+      vm, globalObject, method, object, JSC::ArgList(), length.isNumber() ? length.asNumber() : 0,
+      JSC::jsString(vm, name.string()),
+      JSC::makeSource(name.string(), JSC::SourceOrigin(), JSC::SourceTaintedOrigin::Untainted)));
+}
+
+inline JSC::JSObject *exportObjectProperties(
+    JSC::JSGlobalObject *globalObject, JSC::JSObject *object,
+    const JSC::PropertyNameArrayBuilder &propertyNames,
+    Vector<JSC::Identifier, 4> &exportNames,
+    JSC::MarkedArgumentBuffer &exportValues) {
+  auto &vm = JSC::getVM(globalObject);
+  auto scope = DECLARE_THROW_SCOPE(vm);
+
+  exportNames.reserveCapacity(propertyNames.size() + 1);
+  exportValues.ensureCapacity(propertyNames.size() + 1);
+
+  exportNames.append(vm.propertyNames->defaultKeyword);
+  exportValues.append(object);
+
+  for (const auto &propertyName : propertyNames) {
+    if (propertyName == vm.propertyNames->defaultKeyword) [[unlikely]]
+      continue;
+    JSC::JSValue value = object->getDirect(vm, propertyName);
+    bool deferred;
+    if (value) {
+      deferred = value.isCustomGetterSetter() ||
+                 (value.isGetterSetter() &&
+                  isBunDefinedGetter(uncheckedDowncast<JSC::GetterSetter>(value)->getter()));
+    } else {
+      deferred = object->hasNonReifiedStaticProperties() &&
+                 object->findPropertyHashEntry(propertyName).has_value();
+    }
+    if (deferred) {
+      value = JSC::JSValue();
+    } else if (!value || value.isGetterSetter()) {
+      bool inherited = !value;
+      value = object->get(globalObject, propertyName);
+      RETURN_IF_EXCEPTION(scope, nullptr);
+      if (inherited && value.isCallable()) {
+        value = bindInheritedMethod(globalObject, object, propertyName, asObject(value));
+        RETURN_IF_EXCEPTION(scope, nullptr);
+      }
+    }
+    exportNames.append(propertyName);
+    exportValues.append(value);
+  }
+
+  return object;
+}
 } // namespace Zig

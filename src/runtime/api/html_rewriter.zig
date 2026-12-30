@@ -1289,12 +1289,69 @@ pub fn constructor(_: *JSGlobalObject, _: *jsc.CallFrame) bun.JSError!*HTMLRewri
             return rewriter;
     }
 
+pub fn checkSelectorNestingDepth(selector: []const u8) bool {
+            const max_nesting_depth: usize = 32;
+            var depth: usize = 0;
+            _ = &depth;
+            var quote: u8 = 0;
+            _ = &quote;
+            var i: usize = 0;
+            _ = &i;
+            while ((i < selector.len)) {
+                const c = selector[@as(usize, @intCast(i))];
+                if ((quote != 0)) {
+                    if (((c == 92) and ((i + 1) < selector.len))) {
+                        i = (i + 2);
+                        continue;
+                    }
+                    if ((c == quote)) {
+                        quote = 0;
+                    }
+                    i = (i + 1);
+                    continue;
+                }
+                if (((c == 92) and ((i + 1) < selector.len))) {
+                    i = (i + 2);
+                    continue;
+                }
+                if ((((c == 47) and ((i + 1) < selector.len)) and (selector[@as(usize, @intCast((i + 1)))] == 42))) {
+                    i = (i + 2);
+                    while ((((i + 1) < selector.len) and (!((selector[@as(usize, @intCast(i))] == 42) and (selector[@as(usize, @intCast((i + 1)))] == 47))))) {
+                        i = (i + 1);
+                    }
+                    i = (if (((i + 1) < selector.len)) (i + 2) else selector.len);
+                    continue;
+                }
+                if (((c == 39) or (c == 34))) {
+                    quote = c;
+                } else {
+                    if (((c == 40) or (c == 91))) {
+                        depth = (depth + 1);
+                        if ((depth > max_nesting_depth)) {
+                            return false;
+                        }
+                    } else {
+                        if (((c == 41) or (c == 93))) {
+                            if ((depth > 0)) {
+                                depth = (depth - 1);
+                            }
+                        }
+                    }
+                }
+                i = (i + 1);
+            }
+            return true;
+    }
+
 pub fn on_(self: *HTMLRewriter, global: *JSGlobalObject, selector_name: ZigString, callFrame: *jsc.CallFrame, listener: JSValue) bun.JSError!JSValue {
             const selector_slice = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{f}", .{ .selector_name = selector_name }));
             var _guard_selector_slice = FreeGuard(@TypeOf(selector_slice)){ .alloc = bun.default_allocator, .slice = selector_slice };
             _ = &_guard_selector_slice;
             var ___guard_selector_slice_moved = false; _ = &___guard_selector_slice_moved;
             defer if (!___guard_selector_slice_moved) { ___guard_selector_slice_moved = true; const __T = @TypeOf(_guard_selector_slice); if (@typeInfo(__T) == .optional) { if (_guard_selector_slice) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_selector_slice.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_selector_slice; _drop_val.__cp_deinit(); } };
+            if ((!HTMLRewriter.checkSelectorNestingDepth(selector_slice))) {
+                return global.throw("Selector is nested too deeply.", .{});
+            }
             var selector = (blk_catch_17: { break :blk_catch_17 ((LOLHTML.HTMLSelector.parse(selector_slice)) catch |__ce_17| { _ = &__ce_17; return global.throwValue(createLOLHTMLError(global)); }); });
             _ = &selector;
             var _guard_selector = ErrDeinitGuard(LOLHTML.HTMLSelector){ .ptr = selector };
