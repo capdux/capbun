@@ -872,7 +872,16 @@ pub fn edit(
                                     })?;
                                 }
                             }
-                            break :npm new_version;
+                            if (request.version.tag == .dist_tag) {
+                            const target_name = request.version.value.dist_tag.name.slice(request.version_buf);
+                            if (target_name.len > 0 && !strings.eqlLong(target_name, request.name, true)) {
+                                break :npm std.fmt.allocPrint(allocator, "npm:{s}@{s}", .{
+                                    target_name,
+                                    new_version,
+                                })?;
+                            }
+                        }
+                        break :npm new_version;
                         }
                     }
                     if ((request.version.tag == .dist_tag && (manager.subcommand != .update || manager.options.do.update_to_latest)) ||
@@ -900,6 +909,15 @@ pub fn edit(
                                 alias,
                                 new_version,
                             })?;
+                        }
+                        if (request.version.tag == .dist_tag) {
+                            const target_name = request.version.value.dist_tag.name.slice(request.version_buf);
+                            if (target_name.len > 0 && !strings.eqlLong(target_name, request.name, true)) {
+                                break :npm std.fmt.allocPrint(allocator, "npm:{s}@{s}", .{
+                                    target_name,
+                                    new_version,
+                                })?;
+                            }
                         }
                         break :npm new_version;
                     }

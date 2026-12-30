@@ -1413,6 +1413,7 @@ pub fn installIsolatedPackages(
 
                     sys.renameat(FD.cwd(), workspace_node_modules.sliceZ(), FD.cwd(), rename_path.sliceZ()).unwrap() catch {};
                 }
+                * = std.posix.unlinkat(FD.cwd().cast(), rename_path.sliceZ(), std.posix.AT.REMOVEDIR) catch {};
             }
 
             break :is_new_bun_modules true;

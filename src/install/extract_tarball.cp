@@ -292,8 +292,13 @@ struct DirnameReader {
             }
         }
 
-        let needs_to_decompress = true;
-        if (bun.FeatureFlags.isLibdeflateEnabled() && zlib_pool.data.list.capacity > 16 && esimated_output_size > 0) use_libdeflate: {
+        const is_gzip = tgz_bytes.len >= 2 && tgz_bytes[0] == 0x1f && tgz_bytes[1] == 0x8b;
+        let needs_to_decompress = is_gzip;
+        if (!is_gzip) {
+            zlib_pool.data.list.clearRetainingCapacity();
+            zlib_pool.data.list.appendSlice(zlib_pool.data.allocator, tgz_bytes) catch unreachable;
+        }
+        if (is_gzip && bun.FeatureFlags.isLibdeflateEnabled() && zlib_pool.data.list.capacity > 16 && esimated_output_size > 0) use_libdeflate: {
             if (decompressor := bun.libdeflate.Decompressor.alloc()) {
                 let _decompressor_guard = DeinitPtrGuard<@TypeOf(decompressor)>{ ptr: decompressor };
 
