@@ -2069,6 +2069,9 @@ pub fn prepareForVisitPass(p: *P) !void {
                 p.jest.xit = try p.declareCommonJSSymbol(.unbound, "xit");
                 p.jest.xtest = try p.declareCommonJSSymbol(.unbound, "xtest");
                 p.jest.xdescribe = try p.declareCommonJSSymbol(.unbound, "xdescribe");
+                p.jest.onTestFinished = try p.declareCommonJSSymbol(.unbound, "onTestFinished");
+                p.jest.aroundEach = try p.declareCommonJSSymbol(.unbound, "aroundEach");
+                p.jest.aroundAll = try p.declareCommonJSSymbol(.unbound, "aroundAll");
             }
             if (p.options.features.react_fast_refresh) {
                 p.react_refresh.create_signature_ref = try p.declareGeneratedSymbol(.other, "$RefreshSig$");

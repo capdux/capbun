@@ -2667,6 +2667,9 @@ pub fn NewParser_(
                 p.jest.xit = p.declareCommonJSSymbol(.unbound, "xit")?;
                 p.jest.xtest = p.declareCommonJSSymbol(.unbound, "xtest")?;
                 p.jest.xdescribe = p.declareCommonJSSymbol(.unbound, "xdescribe")?;
+                p.jest.onTestFinished = p.declareCommonJSSymbol(.unbound, "onTestFinished")?;
+                p.jest.aroundEach = p.declareCommonJSSymbol(.unbound, "aroundEach")?;
+                p.jest.aroundAll = p.declareCommonJSSymbol(.unbound, "aroundAll")?;
             }
 
             if (p.options.features.react_fast_refresh) {

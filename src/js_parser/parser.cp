@@ -1043,6 +1043,9 @@ pub struct Jest {
     xit: Ref = Ref.None,
     xtest: Ref = Ref.None,
     xdescribe: Ref = Ref.None,
+    onTestFinished: Ref = Ref.None,
+    aroundEach: Ref = Ref.None,
+    aroundAll: Ref = Ref.None,
 }
 
 // Doing this seems to yield a 1% performance improvement parsing larger files

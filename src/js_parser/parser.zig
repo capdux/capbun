@@ -884,6 +884,9 @@ pub const Jest = struct {
     xit: Ref = Ref.None,
     xtest: Ref = Ref.None,
     xdescribe: Ref = Ref.None,
+    onTestFinished: Ref = Ref.None,
+    aroundEach: Ref = Ref.None,
+    aroundAll: Ref = Ref.None,
 };
 
 pub const DeferredArrowArgErrors = struct {

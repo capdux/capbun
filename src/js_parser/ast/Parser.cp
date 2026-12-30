@@ -1229,13 +1229,15 @@ pub struct Parser {
         // Auto inject jest globals into the test file
         if (p.options.features.inject_jest_globals) outer: {
             let jest: *Jest = &p.jest;
+            let imports_vitest = false;
 
             for (*item of p.import_records.items) {
-                // skip if they did import it
-                if (strings.eqlComptime(item.path.text, "bun:test") || strings.eqlComptime(item.path.text, "@jest/globals") || strings.eqlComptime(item.path.text, "vitest")) {
-                    break :outer;
+                if (strings.eqlComptime(item.path.text, "vitest")) {
+                    imports_vitest = true;
+                    break;
                 }
             }
+            const module_name: string = if (imports_vitest) "vitest" else "bun:test";
 
             // if they didn't use any of the jest globals, don't inject it, I guess.
             const items_count = brk: {
@@ -1255,7 +1257,7 @@ pub struct Parser {
             // For CommonJS modules, use require instead of import
             if (exports_kind == .cjs) {
                 let import_record_indices = bun.handleOom(p.allocator.alloc(u32, 1));
-                const import_record_id = p.addImportRecord(.require, logger.Loc.Empty, "bun:test");
+                const import_record_id = p.addImportRecord(.require, logger.Loc.Empty, module_name);
                 import_record_indices[0] = import_record_id;
 
                 // Create object binding pattern for destructuring
@@ -1299,7 +1301,7 @@ pub struct Parser {
                 }) catch unreachable;
             } else {
                 let import_record_indices = bun.handleOom(p.allocator.alloc(u32, 1));
-                const import_record_id = p.addImportRecord(.stmt, logger.Loc.Empty, "bun:test");
+                const import_record_id = p.addImportRecord(.stmt, logger.Loc.Empty, module_name);
                 import_record_indices[0] = import_record_id;
 
                 // For ESM modules, use import statement
@@ -1335,11 +1337,6 @@ pub struct Parser {
                     import_record_indices: bun.BabyList(u32).fromOwnedSlice(import_record_indices),
                     tag: .bun_test,
                 }) catch unreachable;
-            }
-
-            // If we injected jest globals, we need to disable the runtime transpiler cache
-            if (cache := p.options.features.runtime_transpiler_cache) {
-                cache.input_hash = null;
             }
         }
 

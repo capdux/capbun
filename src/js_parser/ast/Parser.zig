@@ -934,12 +934,16 @@ const uses_any_import_statements = brk: {
                 _ = outer: {
                 var jest: *Jest = (&p.jest);
                 _ = &jest;
+                var imports_vitest = false;
+                _ = &imports_vitest;
                 for (p.import_records.items) |*item| {
                     _ = &item;
-                    if (((strings.eqlComptime((item.*).path.text, "bun:test") or strings.eqlComptime((item.*).path.text, "@jest/globals")) or strings.eqlComptime((item.*).path.text, "vitest"))) {
-                        break :outer;
+                    if (strings.eqlComptime((item.*).path.text, "vitest")) {
+                        imports_vitest = true;
+                        break;
                     }
                 }
+                const module_name: []const u8 = (if (imports_vitest) "vitest" else "bun:test");
                 const items_count = brk: {
                 var count: usize = 0;
                 _ = &count;
@@ -957,7 +961,7 @@ const uses_any_import_statements = brk: {
                 if ((exports_kind == .cjs)) {
                     var import_record_indices = bun.handleOom(p.allocator.alloc(u32, 1));
                     _ = &import_record_indices;
-                    const import_record_id = p.addImportRecord(.require, logger.Loc.Empty, "bun:test");
+                    const import_record_id = p.addImportRecord(.require, logger.Loc.Empty, module_name);
                     import_record_indices[cp_cast_int(usize, 0)] = import_record_id;
                     var properties = ((p.allocator.alloc(B.Property, items_count)) catch unreachable);
                     _ = &properties;
@@ -980,7 +984,7 @@ const uses_any_import_statements = brk: {
                 } else {
                     var import_record_indices = bun.handleOom(p.allocator.alloc(u32, 1));
                     _ = &import_record_indices;
-                    const import_record_id = p.addImportRecord(.stmt, logger.Loc.Empty, "bun:test");
+                    const import_record_id = p.addImportRecord(.stmt, logger.Loc.Empty, module_name);
                     import_record_indices[cp_cast_int(usize, 0)] = import_record_id;
                     var clauses: []js_ast.ClauseItem = ((p.allocator.alloc(js_ast.ClauseItem, items_count)) catch unreachable);
                     _ = &clauses;
@@ -998,10 +1002,6 @@ const uses_any_import_statements = brk: {
                     _ = &part_stmts;
                     part_stmts[cp_cast_int(usize, 0)] = import_stmt;
                     _ = (before.append(js_ast.Part{ .stmts = part_stmts, .declared_symbols = declared_symbols, .import_record_indices = bun.BabyList(u32).fromOwnedSlice(import_record_indices), .tag = .bun_test })) catch unreachable;
-                }
-                if (p.options.features.runtime_transpiler_cache) |cache| {
-                    _ = &cache;
-                    cache.input_hash = null;
                 }
 };
             }
