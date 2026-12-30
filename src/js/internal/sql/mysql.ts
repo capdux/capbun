@@ -841,6 +841,9 @@ class MySQLAdapter
     }
 
     if (connection.state !== PooledConnectionState.connected) {
+      if (!connectingEvent) {
+        return;
+      }
       // connection is not ready
       if (connection.storedError) {
         // this connection got a error but maybe we can wait for another

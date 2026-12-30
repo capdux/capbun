@@ -792,7 +792,7 @@ class PooledPostgresConnection {
         onFinish(err);
       }
 
-      this.adapter.release(this, true);
+      this.adapter.release(this, true, established);
     }
   }
 
@@ -1527,7 +1527,7 @@ class PostgresAdapter
     }
   }
 
-  release(connection: PooledPostgresConnection, connectingEvent: boolean = false) {
+  release(connection: PooledPostgresConnection, connectingEvent: boolean = false, established: boolean = false) {
     if (!connectingEvent) {
       if (connection.queryCount > 0) {
         connection.queryCount--;
@@ -1548,11 +1548,23 @@ class PostgresAdapter
     }
 
     if (connection.state !== PooledConnectionState.connected) {
+      if (!connectingEvent) {
+        return;
+      }
       // connection is not ready
       if (connection.storedError) {
         // this connection got a error but maybe we can wait for another
 
         if (this.hasConnectionsAvailable()) {
+          return;
+        }
+
+        if (
+          established &&
+          !this.closed &&
+          (this.waitingQueue.length > 0 || this.reservedQueue.length > 0) &&
+          connection.retry()
+        ) {
           return;
         }
 
