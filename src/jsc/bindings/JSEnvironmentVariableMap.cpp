@@ -28,6 +28,15 @@ extern "C" size_t Bun__getEnvKey(void* list, size_t index, unsigned char** out);
 
 extern "C" bool Bun__getEnvValue(JSGlobalObject* globalObject, ZigString* name, ZigString* value);
 extern "C" bool Bun__getEnvValueBunString(JSGlobalObject* globalObject, BunString* name, BunString* value);
+static bool isProxyEnvVarName(JSC::PropertyName propertyName)
+{
+    if (propertyName.isSymbol()) return false;
+    return propertyName == "HTTP_PROXY"_s || propertyName == "http_proxy"_s
+        || propertyName == "HTTPS_PROXY"_s || propertyName == "https_proxy"_s
+        || propertyName == "ALL_PROXY"_s || propertyName == "all_proxy"_s
+        || propertyName == "NO_PROXY"_s || propertyName == "no_proxy"_s;
+}
+
 extern "C" void Bun__setEnvValue(JSGlobalObject* globalObject, BunString* name, BunString* value);
 
 namespace Bun {
@@ -532,6 +541,18 @@ bool JSEnvironmentVariableMap::put(JSC::JSCell* cell, JSC::JSGlobalObject* globa
         }
     }
 
+    if (isProxyEnvVarName(propertyName) && !thisObject->getDirect(vm, propertyName)) {
+        bool extensible = thisObject->isExtensible(globalObject);
+        RETURN_IF_EXCEPTION(scope, false);
+        if (extensible) {
+            thisObject->putDirectCustomAccessor(
+                vm,
+                propertyName,
+                JSC::CustomGetterSetter::create(vm, jsGetterProxyEnvironmentVariable, jsSetterProxyEnvironmentVariable),
+                JSC::PropertyAttribute::CustomAccessor | 0);
+        }
+    }
+
     slot.disableCaching();
     RELEASE_AND_RETURN(scope, Base::put(cell, globalObject, propertyName, JSC::jsString(vm, str), slot));
 }
@@ -579,6 +600,11 @@ bool JSEnvironmentVariableMap::deleteProperty(JSC::JSCell* cell, JSC::JSGlobalOb
         const auto& privateName = NODE_TLS_REJECT_UNAUTHORIZED_PRIVATE_PROPERTY(vm);
         JSC::DeletePropertySlot privateSlot;
         Base::deleteProperty(cell, globalObject, privateName, privateSlot);
+    }
+    if (isProxyEnvVarName(propertyName)) {
+        BunString name = Bun::toString(propertyName.publicName());
+        BunString empty = BunStringEmpty;
+        Bun__setEnvValue(globalObject, &name, &empty);
     }
     return Base::deleteProperty(cell, globalObject, propertyName, slot);
 }
@@ -768,19 +794,12 @@ JSValue createEnvironmentVariablesMap(Zig::GlobalObject* globalObject)
         Identifier::fromString(vm, BUN_CONFIG_VERBOSE_FETCH), JSC::CustomGetterSetter::create(vm, jsBunConfigVerboseFetchGetter, jsBunConfigVerboseFetchSetter), BUN_CONFIG_VERBOSE_FETCH_Attrs);
 
     for (size_t j = 0; j < proxyVarCount; j++) {
-        // Known limitation: `delete process.env.NO_PROXY` removes the accessor
-        // without calling the setter, leaving Zig's env map stale (same as TZ).
-        // Use `process.env.NO_PROXY = ""` to unset. DontDelete would throw in
-        // strict mode, so we leave it deletable and document the gap.
-        unsigned attrs = JSC::PropertyAttribute::CustomAccessor | 0;
-        if (!hasProxyVar[j]) {
-            attrs |= JSC::PropertyAttribute::DontEnum;
-        }
+        if (!hasProxyVar[j]) continue;
         object->putDirectCustomAccessor(
             vm,
             Identifier::fromString(vm, proxyVarNames[j]),
             proxy_getter_setter,
-            attrs);
+            JSC::PropertyAttribute::CustomAccessor | 0);
     }
 
 #if OS(WINDOWS)

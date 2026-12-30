@@ -787,7 +787,7 @@ pub fn jsNoProxyMatches(globalThis: *bun.jsc.JSGlobalObject, callframe: *bun.jsc
         _ = &loader;
         var host_buf: [bun.MAX_PATH_BYTES]u8 = undefined;
         _ = &host_buf;
-        const host: []const u8 = (if ((port > 0)) (if (((std.mem.indexOfScalar(u8, hn, 58) != null) and (hn[0] != 91))) (blk_catch_9: { break :blk_catch_9 ((std.fmt.bufPrint((&host_buf), "[{s}]:{d}", .{ hn, port })) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 hn; }); }) else (blk_catch_10: { break :blk_catch_10 ((std.fmt.bufPrint((&host_buf), "{s}:{d}", .{ hn, port })) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 hn; }); })) else hn);
+        const host: []const u8 = (if ((port >= 0)) (if (((std.mem.indexOfScalar(u8, hn, 58) != null) and (hn[0] != 91))) (blk_catch_9: { break :blk_catch_9 ((std.fmt.bufPrint((&host_buf), "[{s}]:{d}", .{ hn, port })) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 hn; }); }) else (blk_catch_10: { break :blk_catch_10 ((std.fmt.bufPrint((&host_buf), "{s}:{d}", .{ hn, port })) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 hn; }); })) else hn);
         return bun.jsc.JSValue.jsBoolean(loader.isNoProxy(hn, host));
 }
 

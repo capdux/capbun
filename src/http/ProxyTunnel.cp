@@ -637,7 +637,7 @@ export @root @value struct ProxyTunnel {
 
         let loader = bun.DotEnv.Loader.init(&env_map, bun.default_allocator);
         let host_buf: [bun.MAX_PATH_BYTES]u8 = undefined;
-        const host: []const u8 = if (port > 0)
+        const host: []const u8 = if (port >= 0)
             (if (std.mem.indexOfScalar(u8, hn, ':') != null && hn[0] != '[')
                 std.fmt.bufPrint(&host_buf, "[{s}]:{d}", .{ hn, port }) catch hn
             else
