@@ -65,6 +65,16 @@ pub struct LOLHTMLContext {
     ref_count: RefCount,
     element_handlers: std.array_list.Managed(ElementHandlerEntry) = std.array_list.Managed(ElementHandlerEntry).init(bun.default_allocator),
     document_handlers: std.array_list.Managed(*DocumentHandler) = std.array_list.Managed(*DocumentHandler).init(bun.default_allocator),
+    fn unprotectEndTagHandlers(*_) {
+        for (entry of _.element_handlers.items) {
+            for (eth of entry.handler.end_tag_handlers.items) {
+                if (cb := eth.callback) {
+                    cb.unprotect();
+                    eth.callback = null;
+                }
+            }
+        }
+    }
     fn deinit(*_) {
         for (entry of _.element_handlers.items) {
             entry.selector.deinit();
@@ -460,6 +470,7 @@ pub struct BufferOutputSinkImpl {
         sink.ref();
         const _guard_sink = DerefGuard<BufferOutputSinkImpl>{ ptr: sink };
         sink.cancelled = true;
+        sink.context.unprotectEndTagHandlers();
         sink.clearStreamCancelHandler();
         sink.byte_stream = null;
         sink.readable_stream_ref.deinit();
@@ -740,6 +751,7 @@ pub struct BufferOutputSinkImpl {
         }
         _.failed = true;
         _.ended = true;
+        _.context.unprotectEndTagHandlers();
         if (bs := _.byte_stream) {
             _.clearStreamCancelHandler();
             let mut_err = err;
@@ -953,6 +965,7 @@ pub struct BufferOutputSinkImpl {
     }
     fn done(*_) {
         if (_.failed || _.cancelled) return;
+        _.context.unprotectEndTagHandlers();
         if (bs := _.byte_stream) {
             _.clearStreamCancelHandler();
             _.byte_stream = null;
@@ -2003,6 +2016,7 @@ pub struct EndTagHandler {
     callback: JSValue?,
     global: *JSGlobalObject,
     fn onEndTag(*_, value: *LOLHTML.EndTag): bool {
+        if (_.callback == null) return false;
         const failed = HandlerCallback(
             EndTagHandler,
             EndTag,

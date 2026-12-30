@@ -258,6 +258,20 @@ pub const LOLHTMLContext = struct {
     element_handlers: std.array_list.Managed(ElementHandlerEntry) = std.array_list.Managed(ElementHandlerEntry).init(bun.default_allocator),
     document_handlers: std.array_list.Managed(*DocumentHandler) = std.array_list.Managed(*DocumentHandler).init(bun.default_allocator),
 
+pub fn unprotectEndTagHandlers(self: *LOLHTMLContext) void {
+            for (self.element_handlers.items) |entry| {
+                _ = &entry;
+                for (entry.handler.end_tag_handlers.items) |eth| {
+                    _ = &eth;
+                    if (eth.callback) |cb| {
+                        _ = &cb;
+                        _ = cb.unprotect();
+                        eth.callback = null;
+                    }
+                }
+            }
+    }
+
 pub fn deinit(self: *LOLHTMLContext) void {
             for (self.element_handlers.items) |entry| {
                 _ = &entry;
@@ -358,8 +372,8 @@ pub fn sink(self: *HTMLRewriterLoaderImpl) jsc.WebCore.Sink {
     }
 
 pub fn writeBytes(self: *HTMLRewriterLoaderImpl, bytes: bun.ByteList, comptime deinit_: bool) ?bun.sys.Error {
-            if (self.rewriter.write(bytes.slice())) |_| {} else |__ce_2| { _ = &__ce_2; return bun.sys.Error{ .errno = 1, .path = bun.handleOom((blk_u_2: {
-            break :blk_u_2 bun.default_allocator.dupe(u8, LOLHTML.HTMLString.lastError().slice());
+            if (self.rewriter.write(bytes.slice())) |_| {} else |__ce_2| { _ = &__ce_2; return bun.sys.Error{ .errno = 1, .path = bun.handleOom((blk_u_4: {
+            break :blk_u_4 bun.default_allocator.dupe(u8, LOLHTML.HTMLString.lastError().slice());
 
 })) }; }
             if (comptime deinit_) {
@@ -626,6 +640,7 @@ pub fn onStreamCancelled(ctx: ?*anyopaque) void {
             var ___guard_sink_moved = false; _ = &___guard_sink_moved;
             defer if (!___guard_sink_moved) { ___guard_sink_moved = true; const __T = @TypeOf(_guard_sink); if (@typeInfo(__T) == .optional) { if (_guard_sink) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_sink.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_sink; _drop_val.__cp_deinit(); } };
             sink.cancelled = true;
+            _ = sink.context.unprotectEndTagHandlers();
             _ = sink.clearStreamCancelHandler();
             sink.byte_stream = null;
             _ = sink.readable_stream_ref.deinit();
@@ -670,8 +685,8 @@ pub fn detachInputStream(self: *BufferOutputSinkImpl, cancel_stream: bool) void 
 pub fn runInput(self: *BufferOutputSinkImpl, value: *jsc.WebCore.Body.Value, owned_readable_stream: ?jsc.WebCore.ReadableStream) !void {
             _ = value.toBlobIfPossible();
             if ((value.* == .Locked)) {
-                const locked = (blk_u_3: {
-                break :blk_u_3 (&@field(value, "Locked"));
+                const locked = (blk_u_5: {
+                break :blk_u_5 (&@field(value, "Locked"));
 
 });
                 var stream_ref: jsc.WebCore.ReadableStream.Strong = .{};
@@ -773,8 +788,8 @@ if ((!stream.tryLockNative(self.global))) {
                 }
             }
             _ = self.ref();
-            self.bodyValueBufferer = jsc.WebCore.Body.ValueBufferer.init(self, (blk_u_4: {
-            break :blk_u_4 @ptrCast((&onFinishedBuffering));
+            self.bodyValueBufferer = jsc.WebCore.Body.ValueBufferer.init(self, (blk_u_6: {
+            break :blk_u_6 @ptrCast((&onFinishedBuffering));
 
 }), self.global, bun.default_allocator);
             if (self.bodyValueBufferer.?.run(value, owned_readable_stream)) |_| {} else |err_val| { _ = &err_val; _ = self.deref();
@@ -784,8 +799,8 @@ if ((!stream.tryLockNative(self.global))) {
 pub fn createInputJSSink(self: *BufferOutputSinkImpl, stream: jsc.WebCore.ReadableStream) !void {
             const ArrayBufferSink = bun.webcore.Sink.ArrayBufferSink;
             _ = (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value).ensureStillAlive();
-            var buffer_stream = try (blk_u_5: {
-            break :blk_u_5 bun.default_allocator.create(ArrayBufferSink.JSSink);
+            var buffer_stream = try (blk_u_7: {
+            break :blk_u_7 bun.default_allocator.create(ArrayBufferSink.JSSink);
 
 });
             _ = &buffer_stream;
@@ -798,8 +813,8 @@ pub fn createInputJSSink(self: *BufferOutputSinkImpl, stream: jsc.WebCore.Readab
             signal.* = ArrayBufferSink.JSSink.SinkSignal.init(JSValue.zero);
             _ = signal.clear();
             _ = bun.assert(signal.isDead());
-            const assignment_result: JSValue = ArrayBufferSink.JSSink.assignToStream(globalThis, (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value), buffer_stream, (blk_u_6: {
-            break :blk_u_6 @ptrCast((&signal.ptr));
+            const assignment_result: JSValue = ArrayBufferSink.JSSink.assignToStream(globalThis, (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value), buffer_stream, (blk_u_8: {
+            break :blk_u_8 @ptrCast((&signal.ptr));
 
 }));
             _ = assignment_result.ensureStillAlive();
@@ -960,6 +975,7 @@ pub fn failWithBodyError(self: *BufferOutputSinkImpl, err: jsc.WebCore.Body.Valu
             }
             self.failed = true;
             self.ended = true;
+            _ = self.context.unprotectEndTagHandlers();
             if (self.byte_stream) |bs| {
                 _ = &bs;
                 _ = self.clearStreamCancelHandler();
@@ -1211,6 +1227,7 @@ pub fn done(self: *BufferOutputSinkImpl) void {
             if ((self.failed or self.cancelled)) {
                 return;
             }
+            _ = self.context.unprotectEndTagHandlers();
             if (self.byte_stream) |bs| {
                 _ = &bs;
                 _ = self.clearStreamCancelHandler();
@@ -1280,8 +1297,8 @@ pub const HTMLRewriter = struct {
     context: *LOLHTMLContext,
 
 pub fn constructor(_: *JSGlobalObject, _: *jsc.CallFrame) bun.JSError!*HTMLRewriter {
-            const rewriter = bun.handleOom((blk_u_7: {
-            break :blk_u_7 bun.default_allocator.create(HTMLRewriter);
+            const rewriter = bun.handleOom((blk_u_9: {
+            break :blk_u_9 bun.default_allocator.create(HTMLRewriter);
 
 }));
             rewriter.* = HTMLRewriter{ .builder = LOLHTML.HTMLRewriter.Builder.init(), .context = bun.new(LOLHTMLContext, .{ .ref_count = .init() }) };
@@ -1359,8 +1376,8 @@ pub fn on_(self: *HTMLRewriter, global: *JSGlobalObject, selector_name: ZigStrin
             var ___guard_selector_moved = false; _ = &___guard_selector_moved;
             errdefer if (!___guard_selector_moved) { ___guard_selector_moved = true; const __T = @TypeOf(_guard_selector); if (@typeInfo(__T) == .optional) { if (_guard_selector) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { __cp_opt_v.__cp_errdeinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_errdeinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_errdeinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_errdeinit")) { _guard_selector.__cp_errdeinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_errdeinit")) { var _drop_val = _guard_selector; _drop_val.__cp_errdeinit(); } };
             const handler_ = try ElementHandler.init(global, listener);
-            const handler = bun.handleOom((blk_u_8: {
-            break :blk_u_8 bun.default_allocator.create(ElementHandler);
+            const handler = bun.handleOom((blk_u_10: {
+            break :blk_u_10 bun.default_allocator.create(ElementHandler);
 
 }));
             handler.* = handler_;
@@ -1375,8 +1392,8 @@ pub fn on_(self: *HTMLRewriter, global: *JSGlobalObject, selector_name: ZigStrin
 
 pub fn onDocument_(self: *HTMLRewriter, global: *JSGlobalObject, listener: JSValue, callFrame: *jsc.CallFrame) bun.JSError!JSValue {
             const handler_ = try DocumentHandler.init(global, listener);
-            const handler = bun.handleOom((blk_u_9: {
-            break :blk_u_9 bun.default_allocator.create(DocumentHandler);
+            const handler = bun.handleOom((blk_u_11: {
+            break :blk_u_11 bun.default_allocator.create(DocumentHandler);
 
 }));
             handler.* = handler_;
@@ -1970,6 +1987,9 @@ pub const EndTagHandler = struct {
     global: *JSGlobalObject,
 
 pub fn onEndTag(self: *EndTagHandler, value: *LOLHTML.EndTag) bool {
+            if ((self.callback == null)) {
+                return false;
+            }
             const failed = HandlerCallback(EndTagHandler, EndTag, LOLHTML.EndTag, "end_tag", "callback")(self, value);
             if (self.callback) |cb| {
                 _ = &cb;
@@ -2175,8 +2195,8 @@ pub fn onEndTag_(self: *Element, globalObject: *JSGlobalObject, function: JSValu
             if ((function.isUndefinedOrNull() or (!function.isCallable()))) {
                 return ZigString.init("Expected a function").withEncoding().toJS(globalObject);
             }
-            const end_tag_handler = bun.handleOom((blk_u_12: {
-            break :blk_u_12 bun.default_allocator.create(EndTag.Handler);
+            const end_tag_handler = bun.handleOom((blk_u_14: {
+            break :blk_u_14 bun.default_allocator.create(EndTag.Handler);
 
 }));
             end_tag_handler.* = .{ .global = globalObject, .callback = function };
