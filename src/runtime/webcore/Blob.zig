@@ -4932,6 +4932,9 @@ pub export fn Blob__dupeFromJS(value: JSValue) callconv(.c) ?*Blob {
 
 pub export fn Blob__setAsFile(blob: *Blob, path_str: *String) callconv(.c) void {
         blob.is_jsdom_file = true;
+        if (((path_str.tag == .Dead) or path_str.isEmpty())) {
+            return;
+        }
         var old_name = blob.name;
         _ = &old_name;
         blob.name = path_str.dupeRef();
@@ -5090,10 +5093,16 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
                         }
                         blob.content_type_was_set = true;
                         if ((slice.len > 0)) {
+                            var used_interned = false;
+                            _ = &used_interned;
                             if (internBlobMimeType(globalThis.bunVM(), slice)) |mime| {
                                 _ = &mime;
-                                blob.content_type = mime;
-                            } else {
+                                if ((mime.len == slice.len)) {
+                                    blob.content_type = mime;
+                                    used_interned = true;
+                                }
+                            }
+                            if ((!used_interned)) {
                                 const content_type_buf = bun.handleOom((blk_u_43: {
                                 break :blk_u_43 allocator.alloc(u8, slice.len);
 

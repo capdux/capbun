@@ -717,6 +717,7 @@ pub const JsCallbackRenderer = struct {
     @"#callbacks": Callbacks = .{},
     @"#heading_tracker": md.helpers.HeadingIdTracker = md.helpers.HeadingIdTracker.init(false),
     @"#stack_check": bun.StackCheck,
+    @"#list_depth": u32 = 0,
 
 pub fn init(globalObject: *jsc.JSGlobalObject, src_text: []const u8, heading_ids: bool) !JsCallbackRenderer {
             var r = JsCallbackRenderer{ .@"#globalObject" = globalObject, .@"#allocator" = bun.default_allocator, .@"#src_text" = src_text, .@"#stack" = std.array_list.Managed(StackEntry).init(bun.default_allocator), .@"#heading_tracker" = md.helpers.HeadingIdTracker.init(heading_ids), .@"#stack_check" = bun.StackCheck.init() };
@@ -840,6 +841,9 @@ pub fn enterBlockImpl(ptr: *anyopaque, block_type: md.BlockType, data: u32, flag
             if ((block_type == .h)) {
                 _ = r.@"#heading_tracker".enterHeading();
             }
+            if (((block_type == .ul) or (block_type == .ol))) {
+                r.@"#list_depth" = (r.@"#list_depth" + 1);
+            }
             var child_index: u32 = 0;
             _ = &child_index;
             if (((block_type == .li) and (r.@"#stack".items.len > 0))) {
@@ -864,8 +868,12 @@ pub fn leaveBlockImpl(ptr: *anyopaque, block_type: md.BlockType, unused_data: u3
             }
             const callback = r.getBlockCallback(block_type);
             const saved = (if ((r.@"#stack".items.len > 1)) r.@"#stack".items[@as(usize, @intCast((r.@"#stack".items.len - 1)))] else StackEntry{  });
-            const meta_val = try r.createBlockMeta(block_type, saved.data, saved.flags);
+            const meta_val: ?JSValue = (if ((callback != .zero)) try r.createBlockMeta(block_type, saved.data, saved.flags) else null);
+            const had_stack_entry = (r.@"#stack".items.len > 1);
             _ = try r.popAndCallback(callback, meta_val);
+            if (((had_stack_entry and ((block_type == .ul) or (block_type == .ol))) and (r.@"#list_depth" > 0))) {
+                r.@"#list_depth" = (r.@"#list_depth" - 1);
+            }
             if ((block_type == .h)) {
                 _ = r.@"#heading_tracker".clearAfterHeading();
             }
@@ -917,8 +925,7 @@ pub fn leaveSpanImpl(ptr: *anyopaque, span_type: md.SpanType) bun.JSError!void {
                 return r.@"#globalObject".throwStackOverflow();
             }
             const callback = r.getSpanCallback(span_type);
-            const detail = (if ((r.@"#stack".items.len > 1)) r.@"#stack".items[@as(usize, @intCast((r.@"#stack".items.len - 1)))].detail else md.SpanDetail{  });
-            const meta_val = try r.createSpanMeta(span_type, detail);
+            const meta_val: ?JSValue = (if ((callback != .zero)) try r.createSpanMeta(span_type, (if ((r.@"#stack".items.len > 1)) r.@"#stack".items[@as(usize, @intCast((r.@"#stack".items.len - 1)))].detail else md.SpanDetail{  })) else null);
             _ = try r.popAndCallback(callback, meta_val);
     }
 
@@ -1019,19 +1026,7 @@ else => .zero,
     }
 
 pub fn countListDepth(self: *JsCallbackRenderer) u32 {
-            var depth: u32 = 0;
-            _ = &depth;
-            const len = self.@"#stack".items.len;
-            if ((len < 2)) {
-                return 0;
-            }
-            for (cp_iter_slice(self.@"#stack".items[0..(len - 1)])) |entry| {
-                _ = &entry;
-                if (((entry.block_type == .ul) or (entry.block_type == .ol))) {
-                    depth = (depth + 1);
-                }
-            }
-            return depth;
+            return (if ((self.@"#list_depth" > 0)) (self.@"#list_depth" - 1) else 0);
     }
 
 pub fn parentList(self: *JsCallbackRenderer) ?*const StackEntry {
@@ -1092,8 +1087,7 @@ const len = self.@"#stack".items.len;
             const item_index = (if ((len > 1)) self.@"#stack".items[@as(usize, @intCast((len - 1)))].child_index else 0);
             const parent = self.parentList();
             const is_ordered = ((parent != null) and (parent.?.block_type == .ol));
-            const enclosing = self.countListDepth();
-            const depth: u32 = (if ((enclosing > 0)) (enclosing - 1) else 0);
+            const depth: u32 = self.countListDepth();
             const task_mark = md.types.taskMarkFromData(data);
             const start_js = (if (is_ordered) JSValue.jsNumber(parent.?.data) else JSValue.js_undefined);
             const checked_js = (if ((task_mark != 0)) JSValue.jsBoolean(md.types.isTaskChecked(task_mark)) else JSValue.js_undefined);
@@ -1213,16 +1207,16 @@ pub fn renderToAnsi(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
             return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
         }
         const buffer = buffer_opt.?;
-        const pinned = (if ((buffer == .buffer)) ((blk_u_18: {
-        break :blk_u_18 JSC__JSValue__pinArrayBuffer(input_value);
+        const pinned = (if ((buffer == .buffer)) ((blk_u_17: {
+        break :blk_u_17 JSC__JSValue__pinArrayBuffer(input_value);
 
 }) == 1) else false);
         var _g_pin = ArrayBufferPinGuard{ .value = input_value, .pinned = pinned };
         _ = &_g_pin;
         var ___g_pin_moved = false; _ = &___g_pin_moved;
         defer if (!___g_pin_moved) { ___g_pin_moved = true; const __T = @TypeOf(_g_pin); if (@typeInfo(__T) == .optional) { if (_g_pin) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_pin.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_pin; _drop_val.__cp_deinit(); } };
-        const input = (if ((buffer == .buffer)) (blk_u_19: {
-        break :blk_u_19 (blk_catch_9: { break :blk_catch_9 ((arena_.allocator().dupe(u8, buffer.slice())) catch |__ce_9| { _ = &__ce_9; return globalThis.throwOutOfMemory(); }); });
+        const input = (if ((buffer == .buffer)) (blk_u_18: {
+        break :blk_u_18 (blk_catch_9: { break :blk_catch_9 ((arena_.allocator().dupe(u8, buffer.slice())) catch |__ce_9| { _ = &__ce_9; return globalThis.throwOutOfMemory(); }); });
 
 }) else buffer.slice());
         const result_opt = (blk_catch_10: { break :blk_catch_10 ((md.renderToAnsi(input, arena_.allocator(), .terminal, theme)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
@@ -1255,16 +1249,16 @@ pub fn renderToHTML(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
             return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
         }
         const buffer = buffer_opt.?;
-        const pinned = (if ((buffer == .buffer)) ((blk_u_20: {
-        break :blk_u_20 JSC__JSValue__pinArrayBuffer(input_value);
+        const pinned = (if ((buffer == .buffer)) ((blk_u_19: {
+        break :blk_u_19 JSC__JSValue__pinArrayBuffer(input_value);
 
 }) == 1) else false);
         var _g_pin = ArrayBufferPinGuard{ .value = input_value, .pinned = pinned };
         _ = &_g_pin;
         var ___g_pin_moved = false; _ = &___g_pin_moved;
         defer if (!___g_pin_moved) { ___g_pin_moved = true; const __T = @TypeOf(_g_pin); if (@typeInfo(__T) == .optional) { if (_g_pin) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_pin.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_pin; _drop_val.__cp_deinit(); } };
-        const input = (if ((buffer == .buffer)) (blk_u_21: {
-        break :blk_u_21 (blk_catch_11: { break :blk_catch_11 ((arena_.allocator().dupe(u8, buffer.slice())) catch |__ce_11| { _ = &__ce_11; return globalThis.throwOutOfMemory(); }); });
+        const input = (if ((buffer == .buffer)) (blk_u_20: {
+        break :blk_u_20 (blk_catch_11: { break :blk_catch_11 ((arena_.allocator().dupe(u8, buffer.slice())) catch |__ce_11| { _ = &__ce_11; return globalThis.throwOutOfMemory(); }); });
 
 }) else buffer.slice());
         const result = (blk_catch_12: { break :blk_catch_12 ((md.renderToHtmlWithOptions(input, arena_.allocator(), options)) catch |__ce_12| { _ = &__ce_12; return globalThis.throwOutOfMemory(); }); });
@@ -1391,16 +1385,16 @@ pub fn render(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JS
             return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
         }
         const buffer = buffer_opt.?;
-        const pinned = (if ((buffer == .buffer)) ((blk_u_24: {
-        break :blk_u_24 JSC__JSValue__pinArrayBuffer(input_value);
+        const pinned = (if ((buffer == .buffer)) ((blk_u_23: {
+        break :blk_u_23 JSC__JSValue__pinArrayBuffer(input_value);
 
 }) == 1) else false);
         var _g_pin = ArrayBufferPinGuard{ .value = input_value, .pinned = pinned };
         _ = &_g_pin;
         var ___g_pin_moved = false; _ = &___g_pin_moved;
         defer if (!___g_pin_moved) { ___g_pin_moved = true; const __T = @TypeOf(_g_pin); if (@typeInfo(__T) == .optional) { if (_g_pin) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_pin.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_pin; _drop_val.__cp_deinit(); } };
-        const input = (if ((buffer == .buffer)) (blk_u_25: {
-        break :blk_u_25 (blk_catch_13: { break :blk_catch_13 ((arena_.allocator().dupe(u8, buffer.slice())) catch |__ce_13| { _ = &__ce_13; return globalThis.throwOutOfMemory(); }); });
+        const input = (if ((buffer == .buffer)) (blk_u_24: {
+        break :blk_u_24 (blk_catch_13: { break :blk_catch_13 ((arena_.allocator().dupe(u8, buffer.slice())) catch |__ce_13| { _ = &__ce_13; return globalThis.throwOutOfMemory(); }); });
 
 }) else buffer.slice());
         const options = try parseOptions(globalThis, opts_value);
@@ -1467,16 +1461,16 @@ pub fn renderAST(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, mar
             return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
         }
         const buffer = buffer_opt.?;
-        const pinned = (if ((buffer == .buffer)) ((blk_u_26: {
-        break :blk_u_26 JSC__JSValue__pinArrayBuffer(input_value);
+        const pinned = (if ((buffer == .buffer)) ((blk_u_25: {
+        break :blk_u_25 JSC__JSValue__pinArrayBuffer(input_value);
 
 }) == 1) else false);
         var _g_pin = ArrayBufferPinGuard{ .value = input_value, .pinned = pinned };
         _ = &_g_pin;
         var ___g_pin_moved = false; _ = &___g_pin_moved;
         defer if (!___g_pin_moved) { ___g_pin_moved = true; const __T = @TypeOf(_g_pin); if (@typeInfo(__T) == .optional) { if (_g_pin) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _g_pin.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _g_pin; _drop_val.__cp_deinit(); } };
-        const input = (if ((buffer == .buffer)) (blk_u_27: {
-        break :blk_u_27 (blk_catch_16: { break :blk_catch_16 ((arena_.allocator().dupe(u8, buffer.slice())) catch |__ce_16| { _ = &__ce_16; return globalThis.throwOutOfMemory(); }); });
+        const input = (if ((buffer == .buffer)) (blk_u_26: {
+        break :blk_u_26 (blk_catch_16: { break :blk_catch_16 ((arena_.allocator().dupe(u8, buffer.slice())) catch |__ce_16| { _ = &__ce_16; return globalThis.throwOutOfMemory(); }); });
 
 }) else buffer.slice());
         var renderer = (blk_catch_17: { break :blk_catch_17 ((ParseRenderer.init(globalThis, input, marked_args, options.heading_ids, react_version)) catch |__ce_17| { _ = &__ce_17; return globalThis.throwOutOfMemory(); }); });

@@ -893,7 +893,7 @@ pub fn edit(
                                 allocator,
                                 if (comptime exact_versions) "{f}" else "^{f}",
                                 .{
-                                    resolutions[request.package_id].value.npm.version.fmt(request.version_buf),
+                                    resolutions[request.package_id].value.npm.version.fmt(manager.lockfile.buffers.string_bytes.items),
                                 },
                             )?,
                         };

@@ -12,10 +12,8 @@ JSC::JSValue toJS(JSC::JSGlobalObject* lexicalGlobalObject, JSDOMGlobalObject* g
         return cached;
 
     auto fileNameStr = impl.fileName();
-    if (!fileNameStr.isNull()) {
-        BunString filename = Bun::toString(fileNameStr);
-        Blob__setAsFile(impl.impl(), &filename);
-    }
+    BunString filename = Bun::toString(fileNameStr);
+    Blob__setAsFile(impl.impl(), &filename);
 
     JSC::JSValue result = JSC::JSValue::decode(Blob__create(lexicalGlobalObject, Blob__dupe(impl.impl())));
     if (result.isObject())

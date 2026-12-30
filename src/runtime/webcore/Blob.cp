@@ -4702,6 +4702,7 @@ pub struct BlobExternalSharedDescriptor {
 
 @export @c fn Blob__setAsFile(blob: *Blob, path_str: *String) {
     blob.is_jsdom_file = true;
+    if (path_str.tag == .Dead || path_str.isEmpty()) return;
     let old_name = blob.name;
     blob.name = path_str.dupeRef();
     old_name.deref();
@@ -4848,9 +4849,14 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
                         blob.content_type_was_set = true;
 
                         if (slice.len > 0) {
+                            let used_interned = false;
                             if (mime := internBlobMimeType(globalThis.bunVM(), slice)) {
-                                blob.content_type = mime;
-                            } else {
+                                if (mime.len == slice.len) {
+                                    blob.content_type = mime;
+                                    used_interned = true;
+                                }
+                            }
+                            if (!used_interned) {
                                 const content_type_buf = bun.handleOom(unsafe { allocator.alloc(u8, slice.len) });
                                 blob.content_type = strings.copyLowercase(slice, content_type_buf);
                                 blob.content_type_allocated = true;

@@ -952,6 +952,7 @@ struct JsCallbackRenderer {
     #callbacks: Callbacks = {},
     #heading_tracker: md.helpers.HeadingIdTracker = md.helpers.HeadingIdTracker.init(false),
     #stack_check: bun.StackCheck,
+    #list_depth: u32 = 0,
 
     static fn init(globalObject: *jsc.JSGlobalObject, src_text: []const u8, heading_ids: bool): JsCallbackRenderer! {
         let r = JsCallbackRenderer{
@@ -1070,6 +1071,9 @@ struct JsCallbackRenderer {
         if (block_type == .h) {
             r.#heading_tracker.enterHeading();
         }
+        if (block_type == .ul || block_type == .ol) {
+            r.#list_depth += 1;
+        }
 
         // For li: record its 0-based index within the parent list, then
         // increment the parent's counter so the next sibling gets index+1.
@@ -1098,8 +1102,15 @@ struct JsCallbackRenderer {
             r.#stack.items[r.#stack.items.len - 1]
         else
             StackEntry{};
-        const meta_val = r.createBlockMeta(block_type, saved.data, saved.flags)?;
+        const meta_val: JSValue? = if (callback != .zero)
+            r.createBlockMeta(block_type, saved.data, saved.flags)?
+        else
+            null;
+        const had_stack_entry = r.#stack.items.len > 1;
         r.popAndCallback(callback, meta_val)?;
+        if (had_stack_entry && (block_type == .ul || block_type == .ol) && r.#list_depth > 0) {
+            r.#list_depth -= 1;
+        }
 
         if (block_type == .h) {
             r.#heading_tracker.clearAfterHeading();
@@ -1133,11 +1144,10 @@ struct JsCallbackRenderer {
         if (!r.#stack_check.isSafeToRecurse()) return r.#globalObject.throwStackOverflow();
 
         const callback = r.getSpanCallback(span_type);
-        const detail = if (r.#stack.items.len > 1)
-            r.#stack.items[r.#stack.items.len - 1].detail
-        else
-            md.SpanDetail{};
-        const meta_val = r.createSpanMeta(span_type, detail)?;
+        const meta_val: JSValue? = if (callback != .zero) (
+            r.createSpanMeta(span_type, if (r.#stack.items.len > 1) r.#stack.items[r.#stack.items.len - 1].detail else md.SpanDetail{})?
+        ) else
+            null;
         r.popAndCallback(callback, meta_val)?;
     }
 
@@ -1239,14 +1249,7 @@ struct JsCallbackRenderer {
     /// so the top entry is the block itself (skip it for li, count it for ul/ol's
     /// own depth which excludes self).
     fn countListDepth(*_): u32 {
-        let depth: u32 = 0;
-        // Skip the top entry (self) — we want enclosing lists only.
-        const len = _.#stack.items.len;
-        if (len < 2) return 0;
-        for (entry of _.#stack.items[0 .. len - 1]) {
-            if (entry.block_type == .ul || entry.block_type == .ol) depth += 1;
-        }
-        return depth;
+        return if (_.#list_depth > 0) _.#list_depth - 1 else 0;
     }
 
     /// Returns the parent ul/ol entry for the current li (top of stack).
@@ -1303,10 +1306,7 @@ struct JsCallbackRenderer {
                 const item_index = if (len > 1) _.#stack.items[len - 1].child_index else 0;
                 const parent = _.parentList();
                 const is_ordered = parent != null && parent.?.block_type == .ol;
-                // countListDepth() includes the immediate parent list; subtract it
-                // so that items in a top-level list report depth 0.
-                const enclosing = _.countListDepth();
-                const depth: u32 = if (enclosing > 0) enclosing - 1 else 0;
+                const depth: u32 = _.countListDepth();
                 const task_mark = md.types.taskMarkFromData(data);
 
                 const start_js = if (is_ordered) JSValue.jsNumber(parent.?.data) else JSValue.js_undefined;
