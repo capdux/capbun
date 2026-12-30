@@ -1238,8 +1238,8 @@ pub struct Transpiler {
                             let i: usize = 0;
                             while (i < properties.len) : (i += 1) {
                                 let prop = &properties[i];
-                                let decl = &decls.items[i];
-                                let symbol = &symbols[i];
+                                if (prop.key == null || prop.key.?.data != .e_string)
+                                    continue;
                                 const name = prop.key.?.data.e_string.slice(allocator);
                                 // Do not make named exports for "default" exports
                                 if (strings.eqlComptime(name, "default"))
@@ -1250,20 +1250,22 @@ pub struct Transpiler {
                                     decls.items[visited.value_ptr.*].value = prop.value.?;
                                     continue;
                                 }
-                                visited.value_ptr.* = @truncate(i);
+                                visited.value_ptr.* = @truncate(count);
 
+                                let decl = &decls.items[count];
+                                let symbol = &symbols[count];
                                 symbol.* = js_ast.Symbol{
                                     original_name: MutableString.ensureValidIdentifier(name, allocator) catch return null,
                                 };
 
-                                const r = Ref.init(@truncate(i), 0, false);
+                                const r = Ref.init(@truncate(count), 0, false);
                                 decl.* = js_ast.G.Decl{
                                     binding: js_ast.Binding.alloc(allocator, js_ast.B.Identifier{
                                         @"ref": r,
                                     }, prop.key.?.loc),
                                     value: prop.value.?,
                                 };
-                                export_clauses[i] = js_ast.ClauseItem{
+                                export_clauses[count] = js_ast.ClauseItem{
                                     name: .{
                                         @"ref": r,
                                         loc: prop.key.?.loc,
@@ -1276,6 +1278,7 @@ pub struct Transpiler {
                             }
 
                             decls.shrinkRetainingCapacity(count);
+                            symbols = symbols[0..count];
                             stmts[0] = js_ast.Stmt.alloc(
                                 js_ast.S.Local,
                                 js_ast.S.Local{

@@ -952,10 +952,9 @@ else => null,
                     while ((i < properties.len)) : (i = (i + 1)) {
                         var prop = (&properties[@as(usize, @intCast(i))]);
                         _ = &prop;
-                        var decl = (&decls.items[@as(usize, @intCast(i))]);
-                        _ = &decl;
-                        var symbol = (&symbols[@as(usize, @intCast(i))]);
-                        _ = &symbol;
+                        if (((prop.key == null) or (prop.key.?.data != .e_string))) {
+                            continue;
+                        }
                         const name = prop.key.?.data.e_string.slice(allocator);
                         if (strings.eqlComptime(name, "default")) {
                             continue;
@@ -965,15 +964,20 @@ else => null,
                             decls.items[@as(usize, @intCast(visited.value_ptr.*))].value = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?;
                             continue;
                         }
-                        visited.value_ptr.* = @truncate(i);
+                        visited.value_ptr.* = @truncate(count);
+                        var decl = (&decls.items[@as(usize, @intCast(count))]);
+                        _ = &decl;
+                        var symbol = (&symbols[@as(usize, @intCast(count))]);
+                        _ = &symbol;
                         symbol.* = js_ast.Symbol{ .original_name = (blk_catch_35: { break :blk_catch_35 ((MutableString.ensureValidIdentifier(name, allocator)) catch |__ce_35| { _ = &__ce_35; return null; }); }) };
-                        const r = Ref.init(@truncate(i), 0, false);
+                        const r = Ref.init(@truncate(count), 0, false);
                         decl.* = js_ast.G.Decl{ .binding = js_ast.Binding.alloc(allocator, js_ast.B.Identifier{ .@"ref" = r }, prop.key.?.loc), .value = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).? };
-                        export_clauses[cp_cast_int(usize, i)] = js_ast.ClauseItem{ .name = .{ .@"ref" = r, .loc = prop.key.?.loc }, .alias = name, .alias_loc = prop.key.?.loc };
+                        export_clauses[cp_cast_int(usize, count)] = js_ast.ClauseItem{ .name = .{ .@"ref" = r, .loc = prop.key.?.loc }, .alias = name, .alias_loc = prop.key.?.loc };
                         prop.value = js_ast.Expr.initIdentifier(r, (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?.loc);
                         count = (count + 1);
                     }
                     _ = decls.shrinkRetainingCapacity(count);
+                    symbols = symbols[0..count];
                     stmts[cp_cast_int(usize, 0)] = js_ast.Stmt.alloc(js_ast.S.Local, js_ast.S.Local{ .decls = js_ast.G.Decl.List.moveFromList((&decls)), .kind = .k_var }, logger.Loc{ .start = 0 });
                     stmts[cp_cast_int(usize, 1)] = js_ast.Stmt.alloc(js_ast.S.ExportClause, js_ast.S.ExportClause{ .items = export_clauses[0..count], .is_single_line = false }, logger.Loc{ .start = 0 });
                     stmts[cp_cast_int(usize, 2)] = js_ast.Stmt.alloc(js_ast.S.ExportDefault, js_ast.S.ExportDefault{ .value = js_ast.StmtOrExpr{ .expr = expr }, .default_name = js_ast.LocRef{ .loc = logger.Loc{  }, .@"ref" = Ref.None } }, logger.Loc{ .start = 0 });
