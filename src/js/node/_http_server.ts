@@ -583,6 +583,7 @@ function hasUpgradedConnectionForServer(connections, bunServer) {
 
 function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout) {
   let head = null;
+  let deferredHeaders = null;
   let headWritten = false;
   let chunked = false;
   let drainCallback = null;
@@ -667,12 +668,17 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
             break;
         }
         const outName = (rawNames instanceof Map ? rawNames.get(lower) : rawNames?.[lower]) ?? name;
-        if (Array.isArray(value)) {
-          for (const item of value) {
+        const deferredEntry =
+          lower !== "set-cookie" && deferredHeaders && lower in deferredHeaders ? deferredHeaders[lower] : undefined;
+        const outValue = deferredEntry ? deferredEntry.value : value;
+        if (lower === "cookie" && Array.isArray(outValue)) {
+          out += `${outName}: ${outValue.join("; ")}\r\n`;
+        } else if (Array.isArray(outValue)) {
+          for (const item of outValue) {
             out += `${outName}: ${item}\r\n`;
           }
         } else {
-          out += `${outName}: ${value}\r\n`;
+          out += `${outName}: ${outValue}\r\n`;
         }
       }
     }
@@ -736,6 +742,9 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
     onwritable: null,
     cork(callback) {
       return callback();
+    },
+    setDeferredHeaders(deferred) {
+      deferredHeaders = deferred;
     },
     writeHead(statusCode, statusMessage, headers) {
       head = { statusCode, statusMessage, headers };
@@ -2831,6 +2840,7 @@ function materializeDeferredHeaders(response) {
   const deferred = response[kDeferredHeaders];
   if (!deferred) return;
   response[kDeferredHeaders] = undefined;
+  response[kHandle]?.setDeferredHeaders?.(deferred);
   const headers = (response[headersSymbol] ??= new Headers());
   for (const lower in deferred) {
     const entry = deferred[lower];
@@ -3201,9 +3211,6 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
       if (socket) {
         socket.removeListener("close", finishEnd);
       }
-      if (socket && handle.bufferedAmount === 0) {
-        this.once("close", () => this.detachSocket(socket));
-      }
       emitFinishAndClose(this, callback);
     };
     handle.onwritable = finishEnd;
@@ -3392,6 +3399,19 @@ ServerResponse.prototype._finish = function () {
   this.emit("prefinish");
 };
 
+function keepAliveIdleTimeout(socket) {
+  const { keepAliveTimeout } = socket.server;
+  return keepAliveTimeout;
+}
+
+function onResponseFinishHandleSocket(socket) {
+  const keepAliveTimeout = keepAliveIdleTimeout(socket);
+  if (typeof keepAliveTimeout === "number" && keepAliveTimeout > 0) {
+    socket.setTimeout(keepAliveTimeout);
+    socket[kKeepAliveTimerArmed] = true;
+  }
+}
+
 ServerResponse.prototype.detachSocket = function (socket) {
   if (!socket) return;
   if (socket._httpMessage === this) {
@@ -3428,9 +3448,10 @@ ServerResponse.prototype.detachSocket = function (socket) {
         socket[kActiveResponseHandle]?.resumeReads?.();
         socket[kHandle]?.resume?.();
       }
-      const keepAliveTimeout = this._keepAliveTimeout || socket.server?.keepAliveTimeout;
-      if (typeof keepAliveTimeout === "number" && keepAliveTimeout > 0) {
-        socket.setTimeout(keepAliveTimeout);
+      if (socket.server !== undefined) {
+        onResponseFinishHandleSocket(socket);
+      } else if (typeof this._keepAliveTimeout === "number" && this._keepAliveTimeout > 0) {
+        socket.setTimeout(this._keepAliveTimeout);
         socket[kKeepAliveTimerArmed] = true;
       }
     }
@@ -3607,13 +3628,9 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       http_res.end();
     }
   } else {
-    if (http_req[noBodySymbol]) {
-      if (isQueued && socket._httpMessage?.req?.[eofInProgress]) {
-        http_req[eofInProgress] = true;
-        setImmediate(emitEOFIncomingMessage, http_req);
-      } else {
-        emitEOFIncomingMessage(http_req);
-      }
+    if (http_req[noBodySymbol] && isQueued && socket._httpMessage?.req?.[eofInProgress]) {
+      http_req[eofInProgress] = true;
+      setImmediate(emitEOFIncomingMessage, http_req);
     }
     server.emit("request", http_req, http_res);
   }

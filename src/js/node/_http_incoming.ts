@@ -305,7 +305,9 @@ const IncomingMessagePrototype = {
       // If there is buffered data, it may trigger 'data' events.
       // Remove 'data' event listeners explicitly.
       this.removeAllListeners("data");
-      this.resume();
+      if (!this._readableState.flowing) {
+        this.resume();
+      }
     }
   },
   _read(_size) {
