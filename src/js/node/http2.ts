@@ -3054,7 +3054,13 @@ class ServerHttp2Stream extends Http2Stream {
     if (headers[HTTP2_HEADER_AUTHORITY] === undefined && parentRequestHeaders) {
       defaults[HTTP2_HEADER_AUTHORITY] = parentRequestHeaders[HTTP2_HEADER_AUTHORITY];
     }
-    headers = { ...defaults, ...headers };
+    const materializedPush: Record<string, any> = Object.create(null);
+    const mergedPush = { ...defaults, ...headers };
+    for (const k in mergedPush) {
+      const v = mergedPush[k];
+      materializedPush[k] = $isArray(v) ? v.map(x => String(x)) : String(v);
+    }
+    headers = materializedPush;
     const pushId = parser.getNextStream();
     if (pushId === -1) {
       process.nextTick(callback, $ERR_HTTP2_OUT_OF_STREAMS());
@@ -3122,7 +3128,7 @@ class ServerHttp2Stream extends Http2Stream {
     }
     const statusCode = (headers[HTTP2_HEADER_STATUS] |= 0);
     if (statusCode === HTTP_STATUS_SWITCHING_PROTOCOLS) throw $ERR_HTTP2_STATUS_101();
-    if (statusCode < 100 || statusCode > 599) throw $ERR_HTTP2_STATUS_INVALID(statusCode);
+    if (statusCode < 200 || statusCode > 599) throw $ERR_HTTP2_STATUS_INVALID(statusCode);
     options = { ...options };
     delete options.endStream;
 
@@ -3184,7 +3190,7 @@ class ServerHttp2Stream extends Http2Stream {
     }
     const statusCode = (headers[HTTP2_HEADER_STATUS] |= 0);
     if (statusCode === HTTP_STATUS_SWITCHING_PROTOCOLS) throw $ERR_HTTP2_STATUS_101();
-    if (statusCode < 100 || statusCode > 599) throw $ERR_HTTP2_STATUS_INVALID(statusCode);
+    if (statusCode < 200 || statusCode > 599) throw $ERR_HTTP2_STATUS_INVALID(statusCode);
 
     // Payload/DATA frames are not permitted in these cases
     if (
@@ -3287,8 +3293,6 @@ class ServerHttp2Stream extends Http2Stream {
     }
     if (options !== undefined) {
       validateObject(options, "options");
-      if (options.endStream !== undefined) validateBoolean(options.endStream, "options.endStream");
-      if (options.waitForTrailers !== undefined) validateBoolean(options.waitForTrailers, "options.waitForTrailers");
     }
 
     const session = this[bunHTTP2Session];
@@ -3379,12 +3383,8 @@ class ServerHttp2Stream extends Http2Stream {
       }
       statusCode = headers[HTTP2_HEADER_STATUS] |= 0;
     }
-    // RFC 9113 8.1.1 removes 101 (Switching Protocols) from HTTP/2; node uses a dedicated code.
-    if (statusCode === 101) {
-      throw $ERR_HTTP2_STATUS_101();
-    }
-    // RFC 9110: only 1xx-5xx status codes exist; node rejects anything outside 100-599.
-    if (statusCode < 100 || statusCode > 599) {
+    // Node rejects all non-final / out-of-range status codes in respond() with ERR_HTTP2_STATUS_INVALID.
+    if (statusCode < 200 || statusCode > 599) {
       throw $ERR_HTTP2_STATUS_INVALID(statusCode);
     }
     let endStream = Boolean(options?.endStream);
@@ -3792,7 +3792,7 @@ class ServerHttp2Session extends Http2Session {
       self.#connections++;
       if (self[kPerfSessionState]) self[kPerfSessionState].streamCount++;
       if (stream_id % 2 === 1) self.#peerInitiatedStreams++;
-      const stream = new ServerHttp2Stream(stream_id, self, null);
+      const stream = new ServerHttp2Stream(stream_id, self, undefined);
       stream[kNeverAnnounced] = true;
       // Returned to the native caller, which stores it as the stream context — no
       // setStreamContext host call needed.
@@ -4209,6 +4209,7 @@ class ServerHttp2Session extends Http2Session {
       handlers: ServerHttp2Session.#Handlers,
     });
     socket.on("close", this.#onClose.bind(this));
+    socket.on("end", this.#onClose.bind(this));
     socket.on("error", this.#onError.bind(this));
     socket.on("timeout", this.#onTimeout.bind(this));
     socket.on("data", this.#onRead.bind(this));
@@ -4594,7 +4595,7 @@ class ClientHttp2Session extends Http2Session {
           headers = toHeaderObject(filtered, headersTuple[2] || []);
         }
       }
-      const pushedStream = new ClientHttp2Stream(pushId, self, headers);
+      const pushedStream = new ClientHttp2Stream(pushId, self, undefined);
       pushedStream[kPush] = true;
       pushedStream.once("close", () => {
         self.#reservedStreamsCount--;
@@ -5269,6 +5270,7 @@ class ClientHttp2Session extends Http2Session {
     socket.on("data", this.#onRead.bind(this));
     socket.on("drain", this.#onDrain.bind(this));
     socket.on("close", this.#onClose.bind(this));
+    socket.on("end", this.#onClose.bind(this));
     socket.on("error", this.#onError.bind(this));
     socket.on("timeout", this.#onTimeout.bind(this));
   }
@@ -5423,9 +5425,9 @@ class ClientHttp2Session extends Http2Session {
         let method, scheme, authority, path, protocol;
         for (let i = 0; i < raw.length; i += 2) {
           const key = raw[i];
+          const value = raw[i + 1];
           if (typeof key !== "string" || key.charCodeAt(0) !== 0x3a /* ':' */) continue;
           const lowered = key.toLowerCase();
-          const value = raw[i + 1];
           if (lowered === HTTP2_HEADER_METHOD) method = value;
           else if (lowered === HTTP2_HEADER_SCHEME) scheme = value;
           else if (lowered === HTTP2_HEADER_AUTHORITY) authority = value;
@@ -5465,15 +5467,18 @@ class ClientHttp2Session extends Http2Session {
           if (path !== undefined) throw $ERR_HTTP2_CONNECT_PATH();
         }
         rawHeadersList = additionalPseudoHeaders.length ? additionalPseudoHeaders.concat(raw) : raw;
+        const materializedRaw: string[] = [];
         const headersObject = { __proto__: null };
         for (let i = 0; i < rawHeadersList.length; i += 2) {
           const key = rawHeadersList[i];
-          const value = rawHeadersList[i + 1];
+          const value = String(rawHeadersList[i + 1]);
+          materializedRaw.push(key, value);
           const existing = headersObject[key];
           if (existing === undefined) headersObject[key] = value;
           else if ($isArray(existing)) existing.push(value);
           else headersObject[key] = [existing, value];
         }
+        rawHeadersList = materializedRaw;
         if (raw[sensitiveHeaders] !== undefined) {
           headersObject[sensitiveHeaders] = raw[sensitiveHeaders];
         }
@@ -5639,6 +5644,24 @@ class ClientHttp2Session extends Http2Session {
         }
       }
 
+      if (rawHeadersList === null) {
+        const materialized = Object.create(null);
+        for (const k in headers) {
+          const v = headers[k];
+          materialized[k] = $isArray(v) ? v.map(x => String(x)) : String(v);
+        }
+        headers = materialized;
+      }
+      if (this.destroyed || !this.#parser) {
+        const req = new ClientHttp2Stream(undefined, this, headers);
+        req.authority = authority;
+        req[kHeadRequest] = method === HTTP2_METHOD_HEAD;
+        process.nextTick(() => {
+          if (!req.destroyed) req.destroy(this[kSessionDestroyError] ?? createPendingStreamCancelError());
+        });
+        return req;
+      }
+
       // Peer SETTINGS_MAX_CONCURRENT_STREAMS: when no slot is available the request is not
       // submitted yet — node returns a "pending" stream (no id) and sends its HEADERS frame once a
       // slot frees, keeping stream id allocation in submission order.
@@ -5673,14 +5696,6 @@ class ClientHttp2Session extends Http2Session {
         return req;
       }
 
-      if (rawHeadersList === null) {
-        const materialized = Object.create(null);
-        for (const k in headers) {
-          const v = headers[k];
-          materialized[k] = $isArray(v) ? v.map(x => String(x)) : String(v);
-        }
-        headers = materialized;
-      }
       connectionsCounted = true;
       let stream_id: number = this.#parser.getNextStream();
       if (stream_id < 0) {
@@ -5692,7 +5707,6 @@ class ClientHttp2Session extends Http2Session {
       req.authority = authority;
       req[kHeadRequest] = method === HTTP2_METHOD_HEAD;
       if (this.destroyed || !this.#parser) {
-        req[kNeverAnnounced] = true;
         process.nextTick(() => {
           if (!req.destroyed) req.destroy(this[kSessionDestroyError] ?? createPendingStreamCancelError());
         });
@@ -5705,7 +5719,6 @@ class ClientHttp2Session extends Http2Session {
         this.#parser.request(stream_id, req, wireHeaders, sensitiveNames, options);
       }
       if (this.destroyed || !this.#parser) {
-        req[kNeverAnnounced] = true;
         process.nextTick(() => {
           if (!req.destroyed) req.destroy(this[kSessionDestroyError] ?? createPendingStreamCancelError());
         });

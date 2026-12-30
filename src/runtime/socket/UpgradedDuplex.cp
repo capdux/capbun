@@ -135,19 +135,31 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
                 const global_obj: *jsc.JSGlobalObject = g;
                 const teardown = data == null || _.isShutdown();
                 if (teardown) {
-                    const ended_opt = duplex.get(global_obj, "writableEnded") catch e => blk: {
-                        * = global_obj.takeException(e);
-                        break :blk null;
-                    };
-                    if (done := ended_opt) {
-                        if (done.toBoolean()) return;
-                    }
                     const destroyed_opt = duplex.get(global_obj, "destroyed") catch e => blk: {
                         * = global_obj.takeException(e);
                         break :blk null;
                     };
                     if (done := destroyed_opt) {
                         if (done.toBoolean()) return;
+                    }
+                    const ended_opt = duplex.get(global_obj, "writableEnded") catch e => blk: {
+                        * = global_obj.takeException(e);
+                        break :blk null;
+                    };
+                    if (done := ended_opt) {
+                        if (done.toBoolean()) {
+                            if (data == null && _.transport_eof) {
+                                const destroy_fn_opt = duplex.getFunction(global_obj, "destroy") catch return;
+                                if (destroy_fn := destroy_fn_opt) {
+                                    let empty_args: [0]jsc.JSValue = undefined;
+                                    * = destroy_fn.call(global_obj, duplex, empty_args[0..0]) catch e => {
+                                        if (e == error.JSTerminated || global_obj.vm().hasTerminationRequest()) return;
+                                        _.handlers.onError(_.handlers.ctx, global_obj.takeError(e));
+                                    };
+                                }
+                            }
+                            return;
+                        }
                     }
                 }
                 const writeOrEnd_opt = if (msg_more) (duplex.getFunction(global_obj, "write") catch return) else (duplex.getFunction(global_obj, "end") catch return);
@@ -420,6 +432,9 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
 
         _.wrapper.?.start();
         _.flushPendingReceiveData();
+        if (_.transport_eof && !_.closed) {
+            _.handlers.onEnd(_.handlers.ctx);
+        }
         if (_.shutdown_pending) {
             _.shutdown_pending = false;
             _.shutdown();
@@ -441,6 +456,9 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
 
         _.wrapper.?.start();
         _.flushPendingReceiveData();
+        if (_.transport_eof && !_.closed) {
+            _.handlers.onEnd(_.handlers.ctx);
+        }
         if (_.shutdown_pending) {
             _.shutdown_pending = false;
             _.shutdown();

@@ -525,7 +525,7 @@ const SocketHandlers: SocketHandler = {
       }
     } else {
       if (self[kVerifyError] !== undefined) self[kVerifyError] = null;
-      self.authorized = true;
+      if (!self[kStandaloneWrap]) self.authorized = true;
     }
     try {
       if (!self[kStandaloneWrap]) self.emit("secureConnect");
@@ -1185,7 +1185,7 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
       }
     } else {
       if (self[kVerifyError] !== undefined) self[kVerifyError] = null;
-      self.authorized = true;
+      if (!self[kStandaloneWrap]) self.authorized = true;
     }
     try {
       if (!self[kStandaloneWrap]) self.emit("secureConnect");

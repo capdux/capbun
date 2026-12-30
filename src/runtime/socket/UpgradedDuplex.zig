@@ -187,17 +187,7 @@ pub fn callWriteOrEnd(self: *UpgradedDuplex, data: ?[]const u8, msg_more: bool) 
                 const global_obj: *jsc.JSGlobalObject = g;
                 const teardown = ((data == null) or self.isShutdown());
                 if (teardown) {
-                    const ended_opt = (blk_catch_0: { break :blk_catch_0 ((duplex.get(global_obj, "writableEnded")) catch |e| { _ = &e; break :blk_catch_0 blk: {
-                    _ = global_obj.takeException(e);
-                    break :blk null;
-}; }); });
-                    if (ended_opt) |done| {
-                        _ = &done;
-                        if (done.toBoolean()) {
-                            return;
-                        }
-                    }
-                    const destroyed_opt = (blk_catch_1: { break :blk_catch_1 ((duplex.get(global_obj, "destroyed")) catch |e| { _ = &e; break :blk_catch_1 blk: {
+                    const destroyed_opt = (blk_catch_0: { break :blk_catch_0 ((duplex.get(global_obj, "destroyed")) catch |e| { _ = &e; break :blk_catch_0 blk: {
                     _ = global_obj.takeException(e);
                     break :blk null;
 }; }); });
@@ -207,15 +197,37 @@ pub fn callWriteOrEnd(self: *UpgradedDuplex, data: ?[]const u8, msg_more: bool) 
                             return;
                         }
                     }
+                    const ended_opt = (blk_catch_1: { break :blk_catch_1 ((duplex.get(global_obj, "writableEnded")) catch |e| { _ = &e; break :blk_catch_1 blk: {
+                    _ = global_obj.takeException(e);
+                    break :blk null;
+}; }); });
+                    if (ended_opt) |done| {
+                        _ = &done;
+                        if (done.toBoolean()) {
+                            if (((data == null) and self.transport_eof)) {
+                                const destroy_fn_opt = (blk_catch_2: { break :blk_catch_2 ((duplex.getFunction(global_obj, "destroy")) catch |__ce_2| { _ = &__ce_2; return; }); });
+                                if (destroy_fn_opt) |destroy_fn| {
+                                    _ = &destroy_fn;
+                                    var empty_args: [0]jsc.JSValue = undefined;
+                                    _ = &empty_args;
+                                    if (destroy_fn.call(global_obj, duplex, empty_args[0..0])) |_| {} else |e| { _ = &e; if (((e == error.JSTerminated) or global_obj.vm().hasTerminationRequest())) {
+                                        return;
+                                    }
+                                    _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
+                                }
+                            }
+                            return;
+                        }
+                    }
                 }
-                const writeOrEnd_opt = (if (msg_more) (blk_catch_2: { break :blk_catch_2 ((duplex.getFunction(global_obj, "write")) catch |__ce_2| { _ = &__ce_2; return; }); }) else (blk_catch_3: { break :blk_catch_3 ((duplex.getFunction(global_obj, "end")) catch |__ce_3| { _ = &__ce_3; return; }); }));
+                const writeOrEnd_opt = (if (msg_more) (blk_catch_4: { break :blk_catch_4 ((duplex.getFunction(global_obj, "write")) catch |__ce_4| { _ = &__ce_4; return; }); }) else (blk_catch_5: { break :blk_catch_5 ((duplex.getFunction(global_obj, "end")) catch |__ce_5| { _ = &__ce_5; return; }); }));
                 if ((writeOrEnd_opt == null)) {
                     return;
                 }
                 const writeOrEnd = writeOrEnd_opt.?;
                 if (data) |data_| {
                     _ = &data_;
-                    const buffer = (blk_catch_4: { break :blk_catch_4 ((jsc.ArrayBuffer.BinaryType.toJS(.Buffer, data_, global_obj)) catch |e| { _ = &e; if (((e == error.JSTerminated) or global_obj.vm().hasTerminationRequest())) {
+                    const buffer = (blk_catch_6: { break :blk_catch_6 ((jsc.ArrayBuffer.BinaryType.toJS(.Buffer, data_, global_obj)) catch |e| { _ = &e; if (((e == error.JSTerminated) or global_obj.vm().hasTerminationRequest())) {
                         return;
                     }
                     _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e));
@@ -251,7 +263,7 @@ pub fn callPauseOrResume(self: *UpgradedDuplex, pause: bool) void {
             if (self.global) |g| {
                 _ = &g;
                 const global_obj: *jsc.JSGlobalObject = g;
-                const fn_opt = (blk_catch_7: { break :blk_catch_7 (((if (pause) duplex.getFunction(global_obj, "pause") else duplex.getFunction(global_obj, "resume"))) catch |__ce_7| { _ = &__ce_7; return; }); });
+                const fn_opt = (blk_catch_9: { break :blk_catch_9 (((if (pause) duplex.getFunction(global_obj, "pause") else duplex.getFunction(global_obj, "resume"))) catch |__ce_9| { _ = &__ce_9; return; }); });
                 if ((fn_opt == null)) {
                     return;
                 }
@@ -452,6 +464,9 @@ pub fn startTLS(self: *UpgradedDuplex, ssl_options: jsc.API.ServerConfig.SSLConf
         self.wrapper = try WrapperType.init(ssl_options, is_client, .{ .ctx = self, .onOpen = UpgradedDuplex.onOpen, .onHandshake = UpgradedDuplex.onHandshake, .onData = UpgradedDuplex.onData, .onClose = UpgradedDuplex.onClose, .write = UpgradedDuplex.internalWrite, .onSSLError = UpgradedDuplex.onSSLError });
         _ = self.wrapper.?.start();
         _ = self.flushPendingReceiveData();
+        if ((self.transport_eof and (!self.closed))) {
+            _ = self.handlers.onEnd(self.handlers.ctx);
+        }
         if (self.shutdown_pending) {
             self.shutdown_pending = false;
             _ = self.shutdown();
@@ -467,6 +482,9 @@ pub fn startTLSWithCTX(self: *UpgradedDuplex, ctx: *bun.BoringSSL.c.SSL_CTX, is_
         _ = _ctx_guard.disarm();
         _ = self.wrapper.?.start();
         _ = self.flushPendingReceiveData();
+        if ((self.transport_eof and (!self.closed))) {
+            _ = self.handlers.onEnd(self.handlers.ctx);
+        }
         if (self.shutdown_pending) {
             self.shutdown_pending = false;
             _ = self.shutdown();
@@ -477,7 +495,7 @@ pub fn encodeAndWrite(self: *UpgradedDuplex, data: []const u8) i32 {
         _ = log("encodeAndWrite (len: {})", .{ data.len });
         if (self.wrapper) |*wrapper| {
             _ = &wrapper;
-            return @as(i32, @intCast((blk_catch_9: { break :blk_catch_9 (((wrapper.*).writeData(data)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 0; }); })));
+            return @as(i32, @intCast((blk_catch_11: { break :blk_catch_11 (((wrapper.*).writeData(data)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 0; }); })));
         }
         return 0;
 }
@@ -505,7 +523,7 @@ pub fn shutdownUnderlying(self: *UpgradedDuplex) void {
             if (self.global) |g| {
                 _ = &g;
                 const global_obj: *jsc.JSGlobalObject = g;
-                const destroyed_opt = (blk_catch_10: { break :blk_catch_10 ((duplex.get(global_obj, "destroyed")) catch |e| { _ = &e; break :blk_catch_10 blk: {
+                const destroyed_opt = (blk_catch_12: { break :blk_catch_12 ((duplex.get(global_obj, "destroyed")) catch |e| { _ = &e; break :blk_catch_12 blk: {
                 _ = global_obj.takeException(e);
                 break :blk null;
 }; }); });
@@ -515,20 +533,20 @@ pub fn shutdownUnderlying(self: *UpgradedDuplex) void {
                         return;
                     }
                 }
-                const writable_len_opt = (blk_catch_11: { break :blk_catch_11 ((duplex.get(global_obj, "writableLength")) catch |e| { _ = &e; break :blk_catch_11 blk: {
+                const writable_len_opt = (blk_catch_13: { break :blk_catch_13 ((duplex.get(global_obj, "writableLength")) catch |e| { _ = &e; break :blk_catch_13 blk: {
                 _ = global_obj.takeException(e);
                 break :blk null;
 }; }); });
                 const has_buffered = (if (writable_len_opt) |wl| (wl.isNumber() and (wl.asNumber() > 0)) else false);
                 if ((!has_buffered)) {
-                    const handle_opt = (blk_catch_12: { break :blk_catch_12 ((duplex.get(global_obj, "_handle")) catch |e| { _ = &e; break :blk_catch_12 blk: {
+                    const handle_opt = (blk_catch_14: { break :blk_catch_14 ((duplex.get(global_obj, "_handle")) catch |e| { _ = &e; break :blk_catch_14 blk: {
                     _ = global_obj.takeException(e);
                     break :blk null;
 }; }); });
                     if (handle_opt) |handle| {
                         _ = &handle;
                         if (handle.isObject()) {
-                            const shutdown_opt = (blk_catch_13: { break :blk_catch_13 ((handle.getFunction(global_obj, "shutdown")) catch |e| { _ = &e; break :blk_catch_13 blk: {
+                            const shutdown_opt = (blk_catch_15: { break :blk_catch_15 ((handle.getFunction(global_obj, "shutdown")) catch |e| { _ = &e; break :blk_catch_15 blk: {
                             _ = global_obj.takeException(e);
                             break :blk null;
 }; }); });
