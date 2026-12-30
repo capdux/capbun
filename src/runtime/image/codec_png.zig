@@ -177,6 +177,7 @@ const SPNG_FMT_PNG = 256;
 const SPNG_DECODE_TRNS = 1;
 const SPNG_ENCODE_FINALIZE = 2;
 const SPNG_IMG_COMPRESSION_LEVEL = 2;
+const SPNG_IMG_WINDOW_BITS = 3;
 const SPNG_ENCODE_TO_BUFFER = 12;
 const SPNG_COLOR_TYPE_INDEXED = 3;
 const SPNG_COLOR_TYPE_TRUECOLOR_ALPHA = 6;
@@ -266,6 +267,7 @@ pub fn decodeInner(bytes: []const u8, max_pixels: u64, allow_strip_iccp: bool) c
         var __ctx_guard_moved = false; _ = &__ctx_guard_moved;
         defer if (!__ctx_guard_moved) { __ctx_guard_moved = true; const __T = @TypeOf(ctx_guard); if (@typeInfo(__T) == .optional) { if (ctx_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { ctx_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = ctx_guard; _drop_val.__cp_deinit(); } };
         _ = spng_set_crc_action(ctx, SPNG_CRC_USE, SPNG_CRC_USE);
+        _ = spng_set_option(ctx, SPNG_IMG_WINDOW_BITS, 0);
         if ((spng_set_png_buffer(ctx, bytes.ptr, bytes.len) != 0)) {
             return error.DecodeFailed;
         }

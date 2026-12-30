@@ -57,6 +57,7 @@ const SPNG_DECODE_TRNS = 1; // apply tRNS chunk so paletted/grey get real alpha
 const SPNG_ENCODE_FINALIZE = 2;
 // spng_option enum
 const SPNG_IMG_COMPRESSION_LEVEL = 2;
+const SPNG_IMG_WINDOW_BITS = 3;
 const SPNG_ENCODE_TO_BUFFER = 12;
 const SPNG_COLOR_TYPE_INDEXED = 3;
 const SPNG_COLOR_TYPE_TRUECOLOR_ALPHA = 6;
@@ -135,6 +136,7 @@ fn decodeInner(bytes: []const u8, max_pixels: u64, allow_strip_iccp: bool): code
     const ctx = ctx_opt.?;
     const ctx_guard = SpngCtxGuard{ ctx: ctx };
     * = spng_set_crc_action(ctx, SPNG_CRC_USE, SPNG_CRC_USE);
+    * = spng_set_option(ctx, SPNG_IMG_WINDOW_BITS, 0);
     if (spng_set_png_buffer(ctx, bytes.ptr, bytes.len) != 0) return error.DecodeFailed;
     // Pre-check IHDR row-bytes overflow before spng_get_ihdr() fails with SPNG_EOVERFLOW -> DecodeFailed.
     if (bytes.len >= 29 && std.mem.eql(u8, bytes[0..8], "\x89PNG\r\n\x1a\n") && std.mem.eql(u8, bytes[12..16], "IHDR")) {
