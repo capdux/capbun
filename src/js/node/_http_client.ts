@@ -133,7 +133,42 @@ function ClientRequest(input, options, cb) {
 
   let writeCount = 0;
   let bytesWritten = 0;
+  let corked = 0;
+  let needDrain = false;
+  let pendingCallbacks: Array<() => void> = [];
   let resolveNextChunk: ((end: boolean) => void) | undefined = _end => {};
+
+  const flushPendingCallbacks = () => {
+    if (pendingCallbacks.length === 0) return;
+    const cbs = pendingCallbacks;
+    pendingCallbacks = [];
+    for (let i = 0; i < cbs.length; i++) cbs[i]();
+  };
+
+  Object.defineProperty(this, "writableCorked", {
+    get: () => corked,
+    configurable: true,
+  });
+
+  this.cork = function () {
+    corked++;
+  };
+
+  this.uncork = function () {
+    if (corked > 0) corked--;
+    if (corked === 0 && !this.destroyed) {
+      if (this[kBodyChunks]?.length > 0) {
+        if (!fetching) {
+          startFetch();
+        }
+        resolveNextChunk?.(false);
+      } else if (needDrain) {
+        needDrain = false;
+        this.emit("drain");
+        flushPendingCallbacks();
+      }
+    }
+  };
 
   const getStrictContentLength = (): number | undefined => {
     if (
@@ -169,16 +204,18 @@ function ClientRequest(input, options, cb) {
 
   const pushChunk = chunk => {
     this[kBodyChunks].push(chunk);
-    if (writeCount > 1) {
-      startFetch();
-    } else if (writeCount === 1) {
-      process.nextTick(startFetchAfterFirstWriteNT, this);
+    if (corked === 0) {
+      if (writeCount > 1) {
+        startFetch();
+      } else if (writeCount === 1) {
+        process.nextTick(startFetchAfterFirstWriteNT, this);
+      }
+      resolveNextChunk?.(false);
     }
-    resolveNextChunk?.(false);
   };
 
   const write_ = (chunk, encoding, callback, fromEnd = false) => {
-    const MAX_FAKE_BACKPRESSURE_SIZE = 1024 * 1024;
+    const hwm = this.writableHighWaterMark ?? (process.platform === "win32" ? 16 * 1024 : 64 * 1024);
     const canSkipReEncodingData =
       // UTF-8 string:
       (typeof chunk === "string" && (encoding === "utf-8" || encoding === "utf8" || !encoding)) ||
@@ -205,26 +242,24 @@ function ClientRequest(input, options, cb) {
 
     if (!this[kBodyChunks]) {
       this[kBodyChunks] = [];
-      pushChunk(chunk);
-
-      if (callback) callback();
-      return true;
-    }
-
-    // Signal fake backpressure if the body size is > 1024 * 1024
-    // So that code which loops forever until backpressure is signaled
-    // will eventually exit.
-
-    for (let chunk of this[kBodyChunks]) {
-      bodySize += chunk.length;
-      if (bodySize >= MAX_FAKE_BACKPRESSURE_SIZE) {
-        break;
+    } else {
+      for (let existing of this[kBodyChunks]) {
+        bodySize += existing.length;
+        if (bodySize >= hwm) {
+          break;
+        }
       }
     }
     pushChunk(chunk);
 
-    if (callback) callback();
-    return bodySize < MAX_FAKE_BACKPRESSURE_SIZE;
+    const ok = bodySize < hwm;
+    if (!ok) {
+      needDrain = true;
+      if (callback) pendingCallbacks.push(callback);
+    } else if (callback) {
+      callback();
+    }
+    return ok;
   };
 
   const oldEnd = this.end;
@@ -727,8 +762,10 @@ function ClientRequest(input, options, cb) {
             yield self[kBodyChunks].shift();
           }
 
-          if (self[kBodyChunks]?.length === 0) {
+          if (needDrain && self[kBodyChunks]?.length === 0) {
+            needDrain = false;
             self.emit("drain");
+            flushPendingCallbacks();
           }
 
           while (!self.finished) {
@@ -743,8 +780,10 @@ function ClientRequest(input, options, cb) {
               };
             });
 
-            if (self[kBodyChunks]?.length === 0) {
+            if (needDrain && self[kBodyChunks]?.length === 0) {
+              needDrain = false;
               self.emit("drain");
+              flushPendingCallbacks();
             }
           }
 

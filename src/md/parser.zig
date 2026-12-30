@@ -188,6 +188,15 @@ pub const Parser = struct {
     last_list_item_starts_with_two_blank_lines: bool = false,
     prev_line_was_empty_task: bool = false,
     max_ref_def_output: u64 = 0,
+    link_cache_content_ptr: usize = 0,
+    link_cache_content_len: usize = 0,
+    link_cache_no_rparen_after: usize = std.math.maxInt(usize),
+    link_cache_no_rangle_after: usize = std.math.maxInt(usize),
+    link_cache_no_dquote_after: usize = std.math.maxInt(usize),
+    link_cache_no_squote_after: usize = std.math.maxInt(usize),
+    link_cache_bracket_built: bool = false,
+    link_cache_bracket_matches: MdList(u32) = .{},
+    link_cache_open_stack: MdList(u32) = .{},
     stack_check: bun.StackCheck,
 
 pub fn init(allocator: Allocator, text: []const u8, flags: Flags, rend: Renderer) Parser {
@@ -206,6 +215,8 @@ pub fn deinit(self: *Parser) void {
             _ = self.current_block_lines.deinit(self.allocator);
             _ = self.ref_defs.deinit(self.allocator);
             _ = self.emph_delims.deinit(self.allocator);
+            _ = self.link_cache_bracket_matches.deinit(self.allocator);
+            _ = self.link_cache_open_stack.deinit(self.allocator);
     }
 
 pub fn chargeRefDef(self: *Parser, added: usize) bool {

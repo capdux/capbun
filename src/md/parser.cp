@@ -88,6 +88,15 @@ pub struct Parser {
     last_list_item_starts_with_two_blank_lines: bool = false,
     prev_line_was_empty_task: bool = false,
     max_ref_def_output: u64 = 0,
+    link_cache_content_ptr: usize = 0,
+    link_cache_content_len: usize = 0,
+    link_cache_no_rparen_after: usize = std.math.maxInt(usize),
+    link_cache_no_rangle_after: usize = std.math.maxInt(usize),
+    link_cache_no_dquote_after: usize = std.math.maxInt(usize),
+    link_cache_no_squote_after: usize = std.math.maxInt(usize),
+    link_cache_bracket_built: bool = false,
+    link_cache_bracket_matches: MdList<u32> = {},
+    link_cache_open_stack: MdList<u32> = {},
     stack_check: bun.StackCheck,
     pub const BlockHeader = ParserBlockHeader;
     pub const EmphDelim = inlines_mod.EmphDelim;
@@ -120,6 +129,8 @@ pub struct Parser {
         _.current_block_lines.deinit(_.allocator);
         _.ref_defs.deinit(_.allocator);
         _.emph_delims.deinit(_.allocator);
+        _.link_cache_bracket_matches.deinit(_.allocator);
+        _.link_cache_open_stack.deinit(_.allocator);
     }
 
     /// Charge one resolved reference link/image against the reference-definition output budget (bun-v1.5.0).

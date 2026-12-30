@@ -10,56 +10,139 @@ pub enum AutolinkKind : u8 {
     email,
 }
 
+fn ensureLinkCache(p: *Parser, content: []const u8): bool {
+    if (content.len < 64) return false;
+    const content_ptr = unsafe { @intFromPtr(content.ptr) };
+    if (p.link_cache_content_ptr != content_ptr || p.link_cache_content_len != content.len) {
+        p.link_cache_content_ptr = content_ptr;
+        p.link_cache_content_len = content.len;
+        p.link_cache_no_rparen_after = std.math.maxInt(usize);
+        p.link_cache_no_rangle_after = std.math.maxInt(usize);
+        p.link_cache_no_dquote_after = std.math.maxInt(usize);
+        p.link_cache_no_squote_after = std.math.maxInt(usize);
+        p.link_cache_bracket_built = false;
+    }
+    if (!p.link_cache_bracket_built) {
+        p.link_cache_bracket_matches.clearRetainingCapacity();
+        p.link_cache_open_stack.clearRetainingCapacity();
+        let cap_ok = true;
+        p.link_cache_bracket_matches.ensureUnusedCapacity(p.allocator, content.len) catch {
+            cap_ok = false;
+        };
+        if (cap_ok) {
+            unsafe {
+                p.link_cache_bracket_matches.items = p.link_cache_bracket_matches.items.ptr[0..content.len];
+            }
+            @memset(p.link_cache_bracket_matches.items, std.math.maxInt(u32));
+            let sp: usize = 0;
+            while (sp < content.len) {
+                if (content[sp] == '\\' && sp + 1 < content.len) {
+                    sp += 2;
+                    continue;
+                }
+                if (content[sp] == '`') {
+                    const count = inlines_mod.countBackticks(content, sp);
+                    if (end_pos := p.findCodeSpanEnd(content, sp + count, count)) {
+                        sp = end_pos + count;
+                        continue;
+                    } else {
+                        sp += count;
+                        continue;
+                    }
+                }
+                if (content[sp] == '<' && !p.flags.no_html_spans) {
+                    if (tag_end := p.findHtmlTag(content, sp)) {
+                        sp = tag_end;
+                        continue;
+                    }
+                    if (autolink := p.findAutolink(content, sp)) {
+                        sp = autolink.end_pos;
+                        continue;
+                    }
+                }
+                if (content[sp] == '[') {
+                    p.link_cache_open_stack.append(p.allocator, @intCast(sp)) catch break;
+                } else if (content[sp] == ']') {
+                    if (p.link_cache_open_stack.items.len > 0) {
+                        const open_idx = p.link_cache_open_stack.pop() ?? unreachable;
+                        p.link_cache_bracket_matches.items[open_idx] = @intCast(sp);
+                    }
+                }
+                sp += 1;
+            }
+            p.link_cache_bracket_built = true;
+        }
+    }
+    return p.link_cache_bracket_built && p.link_cache_bracket_matches.items.len == content.len;
+}
+
 pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32, is_image: bool): usize? ! Parser.Error {
     * = base_off;
     // start points at '['
     // Find matching ']', skipping code spans && HTML tags (which take precedence)
-    let pos = start + 1;
-    let bracket_depth: u32 = 1;
+    const use_cache = ensureLinkCache(p, content);
+    let label_end: usize = 0;
     let has_inner_bracket = false;
-    while (pos < content.len && bracket_depth > 0) {
-        if (content[pos] == '\\' && pos + 1 < content.len) {
-            pos += 2;
-            continue;
+    if (use_cache) {
+        if (start < p.link_cache_bracket_matches.items.len) {
+            const matched = p.link_cache_bracket_matches.items[start];
+            if (matched == std.math.maxInt(u32)) return null;
+            label_end = matched;
+            has_inner_bracket = (label_end > start + 1) && (bun.strings.indexOfChar(content[start + 1 .. label_end], '[') != null);
+        } else {
+            return null;
         }
-        // Skip code spans — they take precedence over brackets (CommonMark §6.3)
-        if (content[pos] == '`') {
-            const count = inlines_mod.countBackticks(content, pos);
-            if (end_pos := p.findCodeSpanEnd(content, pos + count, count)) {
-                pos = end_pos + count;
+    } else {
+        let pos = start + 1;
+        let bracket_depth: u32 = 1;
+        while (pos < content.len && bracket_depth > 0) {
+            if (content[pos] == '\\' && pos + 1 < content.len) {
+                pos += 2;
                 continue;
             }
-        }
-        // Skip HTML tags && autolinks — they take precedence over brackets
-        if (content[pos] == '<' && !p.flags.no_html_spans) {
-            if (tag_end := p.findHtmlTag(content, pos)) {
-                pos = tag_end;
-                continue;
+            // Skip code spans — they take precedence over brackets (CommonMark §6.3)
+            if (content[pos] == '`') {
+                const count = inlines_mod.countBackticks(content, pos);
+                if (end_pos := p.findCodeSpanEnd(content, pos + count, count)) {
+                    pos = end_pos + count;
+                    continue;
+                } else {
+                    pos += count;
+                    continue;
+                }
             }
-            if (autolink := p.findAutolink(content, pos)) {
-                pos = autolink.end_pos;
-                continue;
+            // Skip HTML tags && autolinks — they take precedence over brackets
+            if (content[pos] == '<' && !p.flags.no_html_spans) {
+                if (tag_end := p.findHtmlTag(content, pos)) {
+                    pos = tag_end;
+                    continue;
+                }
+                if (autolink := p.findAutolink(content, pos)) {
+                    pos = autolink.end_pos;
+                    continue;
+                }
             }
+            if (content[pos] == '[') {
+                bracket_depth += 1;
+                has_inner_bracket = true;
+            }
+            if (content[pos] == ']') bracket_depth -= 1;
+            if (bracket_depth > 0) pos += 1;
         }
-        if (content[pos] == '[') {
-            bracket_depth += 1;
-            has_inner_bracket = true;
-        }
-        if (content[pos] == ']') bracket_depth -= 1;
-        if (bracket_depth > 0) pos += 1;
+
+        if (bracket_depth != 0) return null;
+        label_end = pos;
     }
 
-    if (bracket_depth != 0) return null;
-
-    const label_end = pos;
     const label = content[start + 1 .. label_end];
-    pos += 1; // skip ']'
+    let pos = label_end + 1; // skip ']'
 
     // Inline link: [text](url "title")
     if (pos < content.len && content[pos] == '(') {
         pos += 1;
         // Skip whitespace (including newlines from merged paragraph lines)
         while (pos < content.len && (helpers.isBlank(content[pos]) || content[pos] == '\n' || content[pos] == '\r')) pos += 1;
+        if (use_cache && pos >= p.link_cache_no_rparen_after) return null;
 
         // Parse destination
         let dest_start = pos;
@@ -69,6 +152,7 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
             // Angle-bracket destination (no newlines allowed)
             dest_start = pos + 1;
             pos += 1;
+            if (use_cache && pos >= p.link_cache_no_rangle_after) return null;
             let angle_valid = true;
             while (pos < content.len && content[pos] != '>') {
                 if (content[pos] == '\n' || content[pos] == '\r') {
@@ -81,12 +165,19 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                     pos += 1;
                 }
             }
+            if (pos >= content.len && angle_valid) {
+                if (use_cache && dest_start < p.link_cache_no_rangle_after) {
+                    p.link_cache_no_rangle_after = dest_start;
+                }
+                return null;
+            }
             if (!angle_valid) return null;
             dest_end = pos;
             if (pos < content.len) pos += 1; // skip >
         } else {
             // Bare destination — balance parentheses (cap nesting at 32 for cmark parity)
             let paren_depth: u32 = 0;
+            const bare_start = pos;
             while (pos < content.len && !helpers.isWhitespace(content[pos])) {
                 if (content[pos] == '(') {
                     paren_depth += 1;
@@ -101,6 +192,12 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                     pos += 1;
                 }
             }
+            if (pos >= content.len) {
+                if (use_cache && bare_start < p.link_cache_no_rparen_after) {
+                    p.link_cache_no_rparen_after = bare_start;
+                }
+                return null;
+            }
             dest_end = pos;
         }
 
@@ -113,12 +210,25 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
             const close_char: u8 = if (content[pos] == '(') ')' else content[pos];
             pos += 1;
             const title_start = pos;
+            if (use_cache) {
+                if (close_char == ')' && title_start >= p.link_cache_no_rparen_after) return null;
+                if (close_char == '"' && title_start >= p.link_cache_no_dquote_after) return null;
+                if (close_char == '\'' && title_start >= p.link_cache_no_squote_after) return null;
+            }
             while (pos < content.len && content[pos] != close_char) {
                 if (content[pos] == '\\' && pos + 1 < content.len) {
                     pos += 2;
                 } else {
                     pos += 1;
                 }
+            }
+            if (pos >= content.len) {
+                if (use_cache) {
+                    if (close_char == ')' && title_start < p.link_cache_no_rparen_after) p.link_cache_no_rparen_after = title_start;
+                    if (close_char == '"' && title_start < p.link_cache_no_dquote_after) p.link_cache_no_dquote_after = title_start;
+                    if (close_char == '\'' && title_start < p.link_cache_no_squote_after) p.link_cache_no_squote_after = title_start;
+                }
+                return null;
             }
             title = content[title_start..pos];
             if (pos < content.len) pos += 1; // skip closing quote
@@ -195,7 +305,7 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
     // Per CommonMark spec, shortcut refs must NOT be followed by [
     // Note: if followed by ( && inline link parsing failed above, still try shortcut
     const char_after_label: u8 = if (label_end + 1 < content.len) content[label_end + 1] else 0;
-    if (char_after_label != '[') {
+    if (char_after_label != '[' && label.len <= 999) {
         if (ref_def := p.lookupRefDef(label)) {
             // Link nesting prohibition
             if (!is_image && has_inner_bracket && p.labelContainsLink(label)) {
@@ -218,43 +328,55 @@ pub struct AutolinkResult { end_pos: usize, is_email: bool }
 /// Try to match a bracket pair starting at `start` && check if it forms a link.
 /// Returns whether it's a link, where the label ends, && the full link end position.
 pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize): BracketLinkResult {
-    let pos = start + 1;
-    let depth: u32 = 1;
-    while (pos < content.len && depth > 0) {
-        if (content[pos] == '\\' && pos + 1 < content.len) {
-            pos += 2;
-            continue;
-        }
-        if (content[pos] == '`') {
-            const count = inlines_mod.countBackticks(content, pos);
-            if (end_pos := p.findCodeSpanEnd(content, pos + count, count)) {
-                pos = end_pos + count;
+    const use_cache = ensureLinkCache(p, content);
+    let label_end: usize = 0;
+    if (use_cache) {
+        if (start >= p.link_cache_bracket_matches.items.len) return { is_link: false, label_end: 0, link_end: 0 };
+        const matched = p.link_cache_bracket_matches.items[start];
+        if (matched == std.math.maxInt(u32)) return { is_link: false, label_end: 0, link_end: 0 };
+        label_end = matched;
+    } else {
+        let pos = start + 1;
+        let depth: u32 = 1;
+        while (pos < content.len && depth > 0) {
+            if (content[pos] == '\\' && pos + 1 < content.len) {
+                pos += 2;
                 continue;
             }
-        }
-        if (content[pos] == '<' && !p.flags.no_html_spans) {
-            if (tag_end := p.findHtmlTag(content, pos)) {
-                pos = tag_end;
-                continue;
+            if (content[pos] == '`') {
+                const count = inlines_mod.countBackticks(content, pos);
+                if (end_pos := p.findCodeSpanEnd(content, pos + count, count)) {
+                    pos = end_pos + count;
+                    continue;
+                } else {
+                    pos += count;
+                    continue;
+                }
             }
-            if (al := p.findAutolink(content, pos)) {
-                pos = al.end_pos;
-                continue;
+            if (content[pos] == '<' && !p.flags.no_html_spans) {
+                if (tag_end := p.findHtmlTag(content, pos)) {
+                    pos = tag_end;
+                    continue;
+                }
+                if (al := p.findAutolink(content, pos)) {
+                    pos = al.end_pos;
+                    continue;
+                }
             }
+            if (content[pos] == '[') depth += 1;
+            if (content[pos] == ']') depth -= 1;
+            if (depth > 0) pos += 1;
         }
-        if (content[pos] == '[') depth += 1;
-        if (content[pos] == ']') depth -= 1;
-        if (depth > 0) pos += 1;
+        if (depth != 0) return { is_link: false, label_end: 0, link_end: 0 };
+        label_end = pos;
     }
-    if (depth != 0) return { is_link: false, label_end: 0, link_end: 0 };
 
-    const label_end = pos;
-    pos += 1; // skip ]
+    const pos = label_end + 1; // skip ]
 
     if (pos >= content.len) {
         // Shortcut reference check
         const inner_label = content[start + 1 .. label_end];
-        const is_ref = p.lookupRefDef(inner_label) != null;
+        const is_ref = inner_label.len <= 999 && p.lookupRefDef(inner_label) != null;
         return { is_link: is_ref, label_end: label_end, link_end: label_end + 1 };
     }
 
@@ -263,52 +385,93 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize): Brack
         let cur = pos + 1;
         // Skip whitespace
         while (cur < content.len && (helpers.isBlank(content[cur]) || content[cur] == '\n' || content[cur] == '\r')) cur += 1;
-        // Parse dest
-        if (cur < content.len && content[cur] == '<') {
-            cur += 1;
-            while (cur < content.len && content[cur] != '>' && content[cur] != '\n') {
-                if (content[cur] == '\\' && cur + 1 < content.len) {
-                    cur += 2;
+        if (!use_cache || cur < p.link_cache_no_rparen_after) {
+            let tail_ok = true;
+            // Parse dest
+            if (cur < content.len && content[cur] == '<') {
+                const dest_start = cur + 1;
+                cur += 1;
+                if (use_cache && cur >= p.link_cache_no_rangle_after) {
+                    tail_ok = false;
                 } else {
-                    cur += 1;
+                    while (cur < content.len && content[cur] != '>' && content[cur] != '\n') {
+                        if (content[cur] == '\\' && cur + 1 < content.len) {
+                            cur += 2;
+                        } else {
+                            cur += 1;
+                        }
+                    }
+                    if (cur >= content.len) {
+                        if (use_cache && dest_start < p.link_cache_no_rangle_after) p.link_cache_no_rangle_after = dest_start;
+                        tail_ok = false;
+                    } else if (content[cur] == '>') {
+                        cur += 1;
+                    } else {
+                        tail_ok = false;
+                    }
+                }
+            } else {
+                const bare_start = cur;
+                let paren_depth: u32 = 0;
+                while (cur < content.len && !helpers.isWhitespace(content[cur])) {
+                    if (content[cur] == '(') {
+                        paren_depth += 1;
+                    } else if (content[cur] == ')') {
+                        if (paren_depth == 0) break;
+                        paren_depth -= 1;
+                    }
+                    if (content[cur] == '\\' && cur + 1 < content.len) {
+                        cur += 2;
+                    } else {
+                        cur += 1;
+                    }
+                }
+                if (cur >= content.len) {
+                    if (use_cache && bare_start < p.link_cache_no_rparen_after) p.link_cache_no_rparen_after = bare_start;
+                    tail_ok = false;
                 }
             }
-            if (cur < content.len && content[cur] == '>') cur += 1 else return { is_link: false, label_end: label_end, link_end: label_end + 1 };
-        } else {
-            let paren_depth: u32 = 0;
-            while (cur < content.len && !helpers.isWhitespace(content[cur])) {
-                if (content[cur] == '(') {
-                    paren_depth += 1;
-                } else if (content[cur] == ')') {
-                    if (paren_depth == 0) break;
-                    paren_depth -= 1;
-                }
-                if (content[cur] == '\\' && cur + 1 < content.len) {
-                    cur += 2;
-                } else {
+            if (tail_ok) {
+                // Skip whitespace
+                while (cur < content.len && (helpers.isBlank(content[cur]) || content[cur] == '\n' || content[cur] == '\r')) cur += 1;
+                // Optional title
+                if (cur < content.len && (content[cur] == '"' || content[cur] == '\'' || content[cur] == '(')) {
+                    const close_ch: u8 = if (content[cur] == '(') ')' else content[cur];
                     cur += 1;
+                    const title_start = cur;
+                    if (use_cache && ((close_ch == ')' && title_start >= p.link_cache_no_rparen_after) ||
+                        (close_ch == '"' && title_start >= p.link_cache_no_dquote_after) ||
+                        (close_ch == '\'' && title_start >= p.link_cache_no_squote_after)))
+                    {
+                        tail_ok = false;
+                    } else {
+                        while (cur < content.len && content[cur] != close_ch) {
+                            if (content[cur] == '\\' && cur + 1 < content.len) {
+                                cur += 2;
+                            } else {
+                                cur += 1;
+                            }
+                        }
+                        if (cur >= content.len) {
+                            if (use_cache) {
+                                if (close_ch == ')' && title_start < p.link_cache_no_rparen_after) p.link_cache_no_rparen_after = title_start;
+                                if (close_ch == '"' && title_start < p.link_cache_no_dquote_after) p.link_cache_no_dquote_after = title_start;
+                                if (close_ch == '\'' && title_start < p.link_cache_no_squote_after) p.link_cache_no_squote_after = title_start;
+                            }
+                            tail_ok = false;
+                        } else {
+                            cur += 1;
+                        }
+                    }
                 }
             }
-        }
-        // Skip whitespace
-        while (cur < content.len && (helpers.isBlank(content[cur]) || content[cur] == '\n' || content[cur] == '\r')) cur += 1;
-        // Optional title
-        if (cur < content.len && (content[cur] == '"' || content[cur] == '\'' || content[cur] == '(')) {
-            const close_ch: u8 = if (content[cur] == '(') ')' else content[cur];
-            cur += 1;
-            while (cur < content.len && content[cur] != close_ch) {
-                if (content[cur] == '\\' && cur + 1 < content.len) {
-                    cur += 2;
-                } else {
-                    cur += 1;
+            if (tail_ok) {
+                // Skip whitespace
+                while (cur < content.len && (helpers.isBlank(content[cur]) || content[cur] == '\n' || content[cur] == '\r')) cur += 1;
+                if (cur < content.len && content[cur] == ')') {
+                    return { is_link: true, label_end: label_end, link_end: cur + 1 };
                 }
             }
-            if (cur < content.len) cur += 1;
-        }
-        // Skip whitespace
-        while (cur < content.len && (helpers.isBlank(content[cur]) || content[cur] == '\n' || content[cur] == '\r')) cur += 1;
-        if (cur < content.len && content[cur] == ')') {
-            return { is_link: true, label_end: label_end, link_end: cur + 1 };
         }
     }
 
@@ -325,13 +488,13 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize): Brack
         }
         if (cur < content.len && content[cur] == ']') {
             const ref_label = if (cur > pos + 1) content[pos + 1 .. cur] else content[start + 1 .. label_end];
-            if (p.lookupRefDef(ref_label) != null) return { is_link: true, label_end: label_end, link_end: cur + 1 };
+            if (ref_label.len <= 999 && p.lookupRefDef(ref_label) != null) return { is_link: true, label_end: label_end, link_end: cur + 1 };
         }
     }
 
     // Shortcut reference
     const inner_label = content[start + 1 .. label_end];
-    if (p.lookupRefDef(inner_label) != null) return { is_link: true, label_end: label_end, link_end: label_end + 1 };
+    if (inner_label.len <= 999 && p.lookupRefDef(inner_label) != null) return { is_link: true, label_end: label_end, link_end: label_end + 1 };
 
     return { is_link: false, label_end: label_end, link_end: label_end + 1 };
 }
@@ -350,6 +513,9 @@ pub fn labelContainsLink(p: *Parser, label: []const u8): bool {
             const count = inlines_mod.countBackticks(label, pos);
             if (end_pos := p.findCodeSpanEnd(label, pos + count, count)) {
                 pos = end_pos + count;
+                continue;
+            } else {
+                pos += count;
                 continue;
             }
         }

@@ -33,6 +33,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -48,6 +49,11 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
+fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
+fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
+fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
+fn cp_array_pop(__arr_ptr: anytype) ?CpArrayElemType(@TypeOf(__arr_ptr)) { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __s = __target_ptr.*; if (__s.len == 0) return null; const __last = __s[__s.len - 1]; __target_ptr.* = __s[0 .. __s.len - 1]; return __last; }
+fn cp_container_clear(__cp_ptr: anytype) void { const __S0 = @TypeOf(__cp_ptr.*); if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one and @typeInfo(@typeInfo(__S0).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__S0).pointer.child, "clear"))) { __cp_ptr.*.clear(); } else { const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __cp_ptr.* else __cp_ptr; __target_ptr.* = __target_ptr.*[0..0]; } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const bun = @import("bun");
@@ -87,60 +93,159 @@ pub const AutolinkResult = struct {
 const Parser = parser_mod.Parser;
 const RefDef = ref_defs_mod.RefDef;
 
+pub fn ensureLinkCache(p: *Parser, content: []const u8) bool {
+        if ((content.len < 64)) {
+            return false;
+        }
+        const content_ptr = (blk_u_0: {
+        break :blk_u_0 @intFromPtr(content.ptr);
+
+});
+        if (((p.link_cache_content_ptr != content_ptr) or (p.link_cache_content_len != content.len))) {
+            p.link_cache_content_ptr = content_ptr;
+            p.link_cache_content_len = content.len;
+            p.link_cache_no_rparen_after = std.math.maxInt(usize);
+            p.link_cache_no_rangle_after = std.math.maxInt(usize);
+            p.link_cache_no_dquote_after = std.math.maxInt(usize);
+            p.link_cache_no_squote_after = std.math.maxInt(usize);
+            p.link_cache_bracket_built = false;
+        }
+        if ((!p.link_cache_bracket_built)) {
+            _ = p.link_cache_bracket_matches.clearRetainingCapacity();
+            _ = p.link_cache_open_stack.clearRetainingCapacity();
+            var cap_ok = true;
+            _ = &cap_ok;
+            if (p.link_cache_bracket_matches.ensureUnusedCapacity(p.allocator, content.len)) |_| {} else |__ce_0| { _ = &__ce_0; cap_ok = false; }
+            if (cap_ok) {
+                {
+                    p.link_cache_bracket_matches.items = p.link_cache_bracket_matches.items.ptr[0..content.len];
+                }
+                _ = @memset(p.link_cache_bracket_matches.items, std.math.maxInt(u32));
+                var sp: usize = 0;
+                _ = &sp;
+                while ((sp < content.len)) {
+                    if (((content[@as(usize, @intCast(sp))] == 92) and ((sp + 1) < content.len))) {
+                        sp = (sp + 2);
+                        continue;
+                    }
+                    if ((content[@as(usize, @intCast(sp))] == 96)) {
+                        const count = inlines_mod.countBackticks(content, sp);
+                        if (p.findCodeSpanEnd(content, (sp + count), count)) |end_pos| {
+                            _ = &end_pos;
+                            sp = (end_pos + count);
+                            continue;
+                        } else {
+                            sp = (sp + count);
+                            continue;
+                        }
+                    }
+                    if (((content[@as(usize, @intCast(sp))] == 60) and (!p.flags.no_html_spans))) {
+                        if (p.findHtmlTag(content, sp)) |tag_end| {
+                            _ = &tag_end;
+                            sp = tag_end;
+                            continue;
+                        }
+                        if (p.findAutolink(content, sp)) |autolink| {
+                            _ = &autolink;
+                            sp = autolink.end_pos;
+                            continue;
+                        }
+                    }
+                    if ((content[@as(usize, @intCast(sp))] == 91)) {
+                        if (p.link_cache_open_stack.append(p.allocator, @intCast(sp))) |_| {} else |__ce_1| { _ = &__ce_1; break; }
+                    } else {
+                        if ((content[@as(usize, @intCast(sp))] == 93)) {
+                            if ((p.link_cache_open_stack.items.len > 0)) {
+                                const open_idx = ((p.link_cache_open_stack.pop()) orelse unreachable);
+                                p.link_cache_bracket_matches.items[cp_cast_int(usize, open_idx)] = @intCast(sp);
+                            }
+                        }
+                    }
+                    sp = (sp + 1);
+                }
+                p.link_cache_bracket_built = true;
+            }
+        }
+        return (p.link_cache_bracket_built and (p.link_cache_bracket_matches.items.len == content.len));
+}
+
 pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32, is_image: bool) Parser.Error!?usize {
         _ = &base_off;
-        var pos = (start + 1);
-        _ = &pos;
-        var bracket_depth: u32 = 1;
-        _ = &bracket_depth;
+        const use_cache = ensureLinkCache(p, content);
+        var label_end: usize = 0;
+        _ = &label_end;
         var has_inner_bracket = false;
         _ = &has_inner_bracket;
-        while (((pos < content.len) and (bracket_depth > 0))) {
-            if (((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len))) {
-                pos = (pos + 2);
-                continue;
+        if (use_cache) {
+            if ((start < p.link_cache_bracket_matches.items.len)) {
+                const matched = p.link_cache_bracket_matches.items[@as(usize, @intCast(start))];
+                if ((matched == std.math.maxInt(u32))) {
+                    return null;
+                }
+                label_end = matched;
+                has_inner_bracket = ((label_end > (start + 1)) and (bun.strings.indexOfChar(content[(start + 1)..label_end], 91) != null));
+            } else {
+                return null;
             }
-            if ((content[@as(usize, @intCast(pos))] == 96)) {
-                const count = inlines_mod.countBackticks(content, pos);
-                if (p.findCodeSpanEnd(content, (pos + count), count)) |end_pos| {
-                    _ = &end_pos;
-                    pos = (end_pos + count);
+        } else {
+            var pos = (start + 1);
+            _ = &pos;
+            var bracket_depth: u32 = 1;
+            _ = &bracket_depth;
+            while (((pos < content.len) and (bracket_depth > 0))) {
+                if (((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len))) {
+                    pos = (pos + 2);
                     continue;
                 }
-            }
-            if (((content[@as(usize, @intCast(pos))] == 60) and (!p.flags.no_html_spans))) {
-                if (p.findHtmlTag(content, pos)) |tag_end| {
-                    _ = &tag_end;
-                    pos = tag_end;
-                    continue;
+                if ((content[@as(usize, @intCast(pos))] == 96)) {
+                    const count = inlines_mod.countBackticks(content, pos);
+                    if (p.findCodeSpanEnd(content, (pos + count), count)) |end_pos| {
+                        _ = &end_pos;
+                        pos = (end_pos + count);
+                        continue;
+                    } else {
+                        pos = (pos + count);
+                        continue;
+                    }
                 }
-                if (p.findAutolink(content, pos)) |autolink| {
-                    _ = &autolink;
-                    pos = autolink.end_pos;
-                    continue;
+                if (((content[@as(usize, @intCast(pos))] == 60) and (!p.flags.no_html_spans))) {
+                    if (p.findHtmlTag(content, pos)) |tag_end| {
+                        _ = &tag_end;
+                        pos = tag_end;
+                        continue;
+                    }
+                    if (p.findAutolink(content, pos)) |autolink| {
+                        _ = &autolink;
+                        pos = autolink.end_pos;
+                        continue;
+                    }
+                }
+                if ((content[@as(usize, @intCast(pos))] == 91)) {
+                    bracket_depth = (bracket_depth + 1);
+                    has_inner_bracket = true;
+                }
+                if ((content[@as(usize, @intCast(pos))] == 93)) {
+                    bracket_depth = (bracket_depth - 1);
+                }
+                if ((bracket_depth > 0)) {
+                    pos = (pos + 1);
                 }
             }
-            if ((content[@as(usize, @intCast(pos))] == 91)) {
-                bracket_depth = (bracket_depth + 1);
-                has_inner_bracket = true;
+            if ((bracket_depth != 0)) {
+                return null;
             }
-            if ((content[@as(usize, @intCast(pos))] == 93)) {
-                bracket_depth = (bracket_depth - 1);
-            }
-            if ((bracket_depth > 0)) {
-                pos = (pos + 1);
-            }
+            label_end = pos;
         }
-        if ((bracket_depth != 0)) {
-            return null;
-        }
-        const label_end = pos;
         const label = content[(start + 1)..label_end];
-        pos = (pos + 1);
+        var pos = (label_end + 1);
+        _ = &pos;
         if (((pos < content.len) and (content[@as(usize, @intCast(pos))] == 40))) {
             pos = (pos + 1);
             while (((pos < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(pos))]) or (content[@as(usize, @intCast(pos))] == 10)) or (content[@as(usize, @intCast(pos))] == 13)))) {
                 pos = (pos + 1);
+            }
+            if ((use_cache and (pos >= p.link_cache_no_rparen_after))) {
+                return null;
             }
             var dest_start = pos;
             _ = &dest_start;
@@ -149,6 +254,9 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
             if (((pos < content.len) and (content[@as(usize, @intCast(pos))] == 60))) {
                 dest_start = (pos + 1);
                 pos = (pos + 1);
+                if ((use_cache and (pos >= p.link_cache_no_rangle_after))) {
+                    return null;
+                }
                 var angle_valid = true;
                 _ = &angle_valid;
                 while (((pos < content.len) and (content[@as(usize, @intCast(pos))] != 62))) {
@@ -162,6 +270,12 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                         pos = (pos + 1);
                     }
                 }
+                if (((pos >= content.len) and angle_valid)) {
+                    if ((use_cache and (dest_start < p.link_cache_no_rangle_after))) {
+                        p.link_cache_no_rangle_after = dest_start;
+                    }
+                    return null;
+                }
                 if ((!angle_valid)) {
                     return null;
                 }
@@ -172,6 +286,7 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
             } else {
                 var paren_depth: u32 = 0;
                 _ = &paren_depth;
+                const bare_start = pos;
                 while (((pos < content.len) and (!helpers.isWhitespace(content[@as(usize, @intCast(pos))])))) {
                     if ((content[@as(usize, @intCast(pos))] == 40)) {
                         paren_depth = (paren_depth + 1);
@@ -192,6 +307,12 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                         pos = (pos + 1);
                     }
                 }
+                if ((pos >= content.len)) {
+                    if ((use_cache and (bare_start < p.link_cache_no_rparen_after))) {
+                        p.link_cache_no_rparen_after = bare_start;
+                    }
+                    return null;
+                }
                 dest_end = pos;
             }
             while (((pos < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(pos))]) or (content[@as(usize, @intCast(pos))] == 10)) or (content[@as(usize, @intCast(pos))] == 13)))) {
@@ -203,12 +324,37 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                 const close_char: u8 = (if ((content[@as(usize, @intCast(pos))] == 40)) 41 else content[@as(usize, @intCast(pos))]);
                 pos = (pos + 1);
                 const title_start = pos;
+                if (use_cache) {
+                    if (((close_char == 41) and (title_start >= p.link_cache_no_rparen_after))) {
+                        return null;
+                    }
+                    if (((close_char == 34) and (title_start >= p.link_cache_no_dquote_after))) {
+                        return null;
+                    }
+                    if (((close_char == 39) and (title_start >= p.link_cache_no_squote_after))) {
+                        return null;
+                    }
+                }
                 while (((pos < content.len) and (content[@as(usize, @intCast(pos))] != close_char))) {
                     if (((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len))) {
                         pos = (pos + 2);
                     } else {
                         pos = (pos + 1);
                     }
+                }
+                if ((pos >= content.len)) {
+                    if (use_cache) {
+                        if (((close_char == 41) and (title_start < p.link_cache_no_rparen_after))) {
+                            p.link_cache_no_rparen_after = title_start;
+                        }
+                        if (((close_char == 34) and (title_start < p.link_cache_no_dquote_after))) {
+                            p.link_cache_no_dquote_after = title_start;
+                        }
+                        if (((close_char == 39) and (title_start < p.link_cache_no_squote_after))) {
+                            p.link_cache_no_squote_after = title_start;
+                        }
+                    }
+                    return null;
                 }
                 title = content[title_start..pos];
                 if ((pos < content.len)) {
@@ -277,7 +423,7 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
             }
         }
         const char_after_label: u8 = (if (((label_end + 1) < content.len)) content[@as(usize, @intCast((label_end + 1)))] else 0);
-        if ((char_after_label != 91)) {
+        if (((char_after_label != 91) and (label.len <= 999))) {
             if (p.lookupRefDef(label)) |ref_def| {
                 _ = &ref_def;
                 if ((((!is_image) and has_inner_bracket) and p.labelContainsLink(label))) {
@@ -294,53 +440,70 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
 }
 
 pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) BracketLinkResult {
-        var pos = (start + 1);
-        _ = &pos;
-        var depth: u32 = 1;
-        _ = &depth;
-        while (((pos < content.len) and (depth > 0))) {
-            if (((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len))) {
-                pos = (pos + 2);
-                continue;
+        const use_cache = ensureLinkCache(p, content);
+        var label_end: usize = 0;
+        _ = &label_end;
+        if (use_cache) {
+            if ((start >= p.link_cache_bracket_matches.items.len)) {
+                return .{ .is_link = false, .label_end = 0, .link_end = 0 };
             }
-            if ((content[@as(usize, @intCast(pos))] == 96)) {
-                const count = inlines_mod.countBackticks(content, pos);
-                if (p.findCodeSpanEnd(content, (pos + count), count)) |end_pos| {
-                    _ = &end_pos;
-                    pos = (end_pos + count);
+            const matched = p.link_cache_bracket_matches.items[@as(usize, @intCast(start))];
+            if ((matched == std.math.maxInt(u32))) {
+                return .{ .is_link = false, .label_end = 0, .link_end = 0 };
+            }
+            label_end = matched;
+        } else {
+            var pos = (start + 1);
+            _ = &pos;
+            var depth: u32 = 1;
+            _ = &depth;
+            while (((pos < content.len) and (depth > 0))) {
+                if (((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len))) {
+                    pos = (pos + 2);
                     continue;
                 }
-            }
-            if (((content[@as(usize, @intCast(pos))] == 60) and (!p.flags.no_html_spans))) {
-                if (p.findHtmlTag(content, pos)) |tag_end| {
-                    _ = &tag_end;
-                    pos = tag_end;
-                    continue;
+                if ((content[@as(usize, @intCast(pos))] == 96)) {
+                    const count = inlines_mod.countBackticks(content, pos);
+                    if (p.findCodeSpanEnd(content, (pos + count), count)) |end_pos| {
+                        _ = &end_pos;
+                        pos = (end_pos + count);
+                        continue;
+                    } else {
+                        pos = (pos + count);
+                        continue;
+                    }
                 }
-                if (p.findAutolink(content, pos)) |al| {
-                    _ = &al;
-                    pos = al.end_pos;
-                    continue;
+                if (((content[@as(usize, @intCast(pos))] == 60) and (!p.flags.no_html_spans))) {
+                    if (p.findHtmlTag(content, pos)) |tag_end| {
+                        _ = &tag_end;
+                        pos = tag_end;
+                        continue;
+                    }
+                    if (p.findAutolink(content, pos)) |al| {
+                        _ = &al;
+                        pos = al.end_pos;
+                        continue;
+                    }
+                }
+                if ((content[@as(usize, @intCast(pos))] == 91)) {
+                    depth = (depth + 1);
+                }
+                if ((content[@as(usize, @intCast(pos))] == 93)) {
+                    depth = (depth - 1);
+                }
+                if ((depth > 0)) {
+                    pos = (pos + 1);
                 }
             }
-            if ((content[@as(usize, @intCast(pos))] == 91)) {
-                depth = (depth + 1);
+            if ((depth != 0)) {
+                return .{ .is_link = false, .label_end = 0, .link_end = 0 };
             }
-            if ((content[@as(usize, @intCast(pos))] == 93)) {
-                depth = (depth - 1);
-            }
-            if ((depth > 0)) {
-                pos = (pos + 1);
-            }
+            label_end = pos;
         }
-        if ((depth != 0)) {
-            return .{ .is_link = false, .label_end = 0, .link_end = 0 };
-        }
-        const label_end = pos;
-        pos = (pos + 1);
+        const pos = (label_end + 1);
         if ((pos >= content.len)) {
             const inner_label = content[(start + 1)..label_end];
-            const is_ref = (p.lookupRefDef(inner_label) != null);
+            const is_ref = ((inner_label.len <= 999) and (p.lookupRefDef(inner_label) != null));
             return .{ .is_link = is_ref, .label_end = label_end, .link_end = (label_end + 1) };
         }
         if ((content[@as(usize, @intCast(pos))] == 40)) {
@@ -349,63 +512,108 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
             while (((cur < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(cur))]) or (content[@as(usize, @intCast(cur))] == 10)) or (content[@as(usize, @intCast(cur))] == 13)))) {
                 cur = (cur + 1);
             }
-            if (((cur < content.len) and (content[@as(usize, @intCast(cur))] == 60))) {
-                cur = (cur + 1);
-                while ((((cur < content.len) and (content[@as(usize, @intCast(cur))] != 62)) and (content[@as(usize, @intCast(cur))] != 10))) {
-                    if (((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len))) {
-                        cur = (cur + 2);
-                    } else {
-                        cur = (cur + 1);
-                    }
-                }
-                if (((cur < content.len) and (content[@as(usize, @intCast(cur))] == 62))) {
+            if (((!use_cache) or (cur < p.link_cache_no_rparen_after))) {
+                var tail_ok = true;
+                _ = &tail_ok;
+                if (((cur < content.len) and (content[@as(usize, @intCast(cur))] == 60))) {
+                    const dest_start = (cur + 1);
                     cur = (cur + 1);
-                } else {
-                    return .{ .is_link = false, .label_end = label_end, .link_end = (label_end + 1) };
-                }
-            } else {
-                var paren_depth: u32 = 0;
-                _ = &paren_depth;
-                while (((cur < content.len) and (!helpers.isWhitespace(content[@as(usize, @intCast(cur))])))) {
-                    if ((content[@as(usize, @intCast(cur))] == 40)) {
-                        paren_depth = (paren_depth + 1);
+                    if ((use_cache and (cur >= p.link_cache_no_rangle_after))) {
+                        tail_ok = false;
                     } else {
-                        if ((content[@as(usize, @intCast(cur))] == 41)) {
-                            if ((paren_depth == 0)) {
-                                break;
+                        while ((((cur < content.len) and (content[@as(usize, @intCast(cur))] != 62)) and (content[@as(usize, @intCast(cur))] != 10))) {
+                            if (((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len))) {
+                                cur = (cur + 2);
+                            } else {
+                                cur = (cur + 1);
                             }
-                            paren_depth = (paren_depth - 1);
+                        }
+                        if ((cur >= content.len)) {
+                            if ((use_cache and (dest_start < p.link_cache_no_rangle_after))) {
+                                p.link_cache_no_rangle_after = dest_start;
+                            }
+                            tail_ok = false;
+                        } else {
+                            if ((content[@as(usize, @intCast(cur))] == 62)) {
+                                cur = (cur + 1);
+                            } else {
+                                tail_ok = false;
+                            }
                         }
                     }
-                    if (((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len))) {
-                        cur = (cur + 2);
-                    } else {
-                        cur = (cur + 1);
+                } else {
+                    const bare_start = cur;
+                    var paren_depth: u32 = 0;
+                    _ = &paren_depth;
+                    while (((cur < content.len) and (!helpers.isWhitespace(content[@as(usize, @intCast(cur))])))) {
+                        if ((content[@as(usize, @intCast(cur))] == 40)) {
+                            paren_depth = (paren_depth + 1);
+                        } else {
+                            if ((content[@as(usize, @intCast(cur))] == 41)) {
+                                if ((paren_depth == 0)) {
+                                    break;
+                                }
+                                paren_depth = (paren_depth - 1);
+                            }
+                        }
+                        if (((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len))) {
+                            cur = (cur + 2);
+                        } else {
+                            cur = (cur + 1);
+                        }
+                    }
+                    if ((cur >= content.len)) {
+                        if ((use_cache and (bare_start < p.link_cache_no_rparen_after))) {
+                            p.link_cache_no_rparen_after = bare_start;
+                        }
+                        tail_ok = false;
                     }
                 }
-            }
-            while (((cur < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(cur))]) or (content[@as(usize, @intCast(cur))] == 10)) or (content[@as(usize, @intCast(cur))] == 13)))) {
-                cur = (cur + 1);
-            }
-            if (((cur < content.len) and (((content[@as(usize, @intCast(cur))] == 34) or (content[@as(usize, @intCast(cur))] == 39)) or (content[@as(usize, @intCast(cur))] == 40)))) {
-                const close_ch: u8 = (if ((content[@as(usize, @intCast(cur))] == 40)) 41 else content[@as(usize, @intCast(cur))]);
-                cur = (cur + 1);
-                while (((cur < content.len) and (content[@as(usize, @intCast(cur))] != close_ch))) {
-                    if (((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len))) {
-                        cur = (cur + 2);
-                    } else {
+                if (tail_ok) {
+                    while (((cur < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(cur))]) or (content[@as(usize, @intCast(cur))] == 10)) or (content[@as(usize, @intCast(cur))] == 13)))) {
                         cur = (cur + 1);
                     }
+                    if (((cur < content.len) and (((content[@as(usize, @intCast(cur))] == 34) or (content[@as(usize, @intCast(cur))] == 39)) or (content[@as(usize, @intCast(cur))] == 40)))) {
+                        const close_ch: u8 = (if ((content[@as(usize, @intCast(cur))] == 40)) 41 else content[@as(usize, @intCast(cur))]);
+                        cur = (cur + 1);
+                        const title_start = cur;
+                        if ((use_cache and ((((close_ch == 41) and (title_start >= p.link_cache_no_rparen_after)) or ((close_ch == 34) and (title_start >= p.link_cache_no_dquote_after))) or ((close_ch == 39) and (title_start >= p.link_cache_no_squote_after))))) {
+                            tail_ok = false;
+                        } else {
+                            while (((cur < content.len) and (content[@as(usize, @intCast(cur))] != close_ch))) {
+                                if (((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len))) {
+                                    cur = (cur + 2);
+                                } else {
+                                    cur = (cur + 1);
+                                }
+                            }
+                            if ((cur >= content.len)) {
+                                if (use_cache) {
+                                    if (((close_ch == 41) and (title_start < p.link_cache_no_rparen_after))) {
+                                        p.link_cache_no_rparen_after = title_start;
+                                    }
+                                    if (((close_ch == 34) and (title_start < p.link_cache_no_dquote_after))) {
+                                        p.link_cache_no_dquote_after = title_start;
+                                    }
+                                    if (((close_ch == 39) and (title_start < p.link_cache_no_squote_after))) {
+                                        p.link_cache_no_squote_after = title_start;
+                                    }
+                                }
+                                tail_ok = false;
+                            } else {
+                                cur = (cur + 1);
+                            }
+                        }
+                    }
                 }
-                if ((cur < content.len)) {
-                    cur = (cur + 1);
+                if (tail_ok) {
+                    while (((cur < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(cur))]) or (content[@as(usize, @intCast(cur))] == 10)) or (content[@as(usize, @intCast(cur))] == 13)))) {
+                        cur = (cur + 1);
+                    }
+                    if (((cur < content.len) and (content[@as(usize, @intCast(cur))] == 41))) {
+                        return .{ .is_link = true, .label_end = label_end, .link_end = (cur + 1) };
+                    }
                 }
-            }
-            while (((cur < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(cur))]) or (content[@as(usize, @intCast(cur))] == 10)) or (content[@as(usize, @intCast(cur))] == 13)))) {
-                cur = (cur + 1);
-            }
-            if (((cur < content.len) and (content[@as(usize, @intCast(cur))] == 41))) {
-                return .{ .is_link = true, .label_end = label_end, .link_end = (cur + 1) };
             }
         }
         if ((content[@as(usize, @intCast(pos))] == 91)) {
@@ -423,13 +631,13 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
             }
             if (((cur < content.len) and (content[@as(usize, @intCast(cur))] == 93))) {
                 const ref_label = (if ((cur > (pos + 1))) content[(pos + 1)..cur] else content[(start + 1)..label_end]);
-                if ((p.lookupRefDef(ref_label) != null)) {
+                if (((ref_label.len <= 999) and (p.lookupRefDef(ref_label) != null))) {
                     return .{ .is_link = true, .label_end = label_end, .link_end = (cur + 1) };
                 }
             }
         }
         const inner_label = content[(start + 1)..label_end];
-        if ((p.lookupRefDef(inner_label) != null)) {
+        if (((inner_label.len <= 999) and (p.lookupRefDef(inner_label) != null))) {
             return .{ .is_link = true, .label_end = label_end, .link_end = (label_end + 1) };
         }
         return .{ .is_link = false, .label_end = label_end, .link_end = (label_end + 1) };
@@ -448,6 +656,9 @@ pub fn labelContainsLink(p: *Parser, label: []const u8) bool {
                 if (p.findCodeSpanEnd(label, (pos + count), count)) |end_pos| {
                     _ = &end_pos;
                     pos = (end_pos + count);
+                    continue;
+                } else {
+                    pos = (pos + count);
                     continue;
                 }
             }
