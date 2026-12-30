@@ -1172,6 +1172,24 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
                         destination_blob.detach();
                         return globalThis.throwInvalidArguments("ReadableStream has already been used", .{});
                     }
+                    if (!destination_blob.isS3() && bodyValue.Locked.onStartStreaming != null) {
+                        * = bodyValue.toReadableStream(globalThis)?;
+                        if (bodyValue.* == .Locked) {
+                            if (readable := response.getBodyReadableStream(globalThis) ?? bodyValue.Locked.readable.get(globalThis)) {
+                                if (readable.isDisturbed(globalThis)) {
+                                    destination_blob.detach();
+                                    return globalThis.throwInvalidArguments("ReadableStream has already been used", .{});
+                                }
+                                return destination_blob.pipeReadableStreamToBlob(globalThis, readable, options.extra_options);
+                            }
+                        } else if (readable := response.getBodyReadableStream(globalThis)) {
+                            if (readable.isDisturbed(globalThis)) {
+                                destination_blob.detach();
+                                return globalThis.throwInvalidArguments("ReadableStream has already been used", .{});
+                            }
+                            return destination_blob.pipeReadableStreamToBlob(globalThis, readable, options.extra_options);
+                        }
+                    }
                     let task = bun.new(WriteFileWaitFromLockedValueTask, .{
                         .globalThis = globalThis,
                         .file_blob = destination_blob,

@@ -4337,6 +4337,28 @@ if (((response.getBodyReadableStream(globalThis)) orelse (bodyValue.Locked.reada
                 _ = destination_blob.detach();
                 return globalThis.throwInvalidArguments("ReadableStream has already been used", .{});
             }
+            if (((!destination_blob.isS3()) and (bodyValue.Locked.onStartStreaming != null))) {
+                _ = try bodyValue.toReadableStream(globalThis);
+                if ((bodyValue.* == .Locked)) {
+                    if (((response.getBodyReadableStream(globalThis)) orelse (bodyValue.Locked.readable.get(globalThis)))) |readable| {
+                        _ = &readable;
+                        if (readable.isDisturbed(globalThis)) {
+                            _ = destination_blob.detach();
+                            return globalThis.throwInvalidArguments("ReadableStream has already been used", .{});
+                        }
+                        return destination_blob.pipeReadableStreamToBlob(globalThis, readable, options.extra_options);
+                    }
+                } else {
+                    if (response.getBodyReadableStream(globalThis)) |readable| {
+                        _ = &readable;
+                        if (readable.isDisturbed(globalThis)) {
+                            _ = destination_blob.detach();
+                            return globalThis.throwInvalidArguments("ReadableStream has already been used", .{});
+                        }
+                        return destination_blob.pipeReadableStreamToBlob(globalThis, readable, options.extra_options);
+                    }
+                }
+            }
             var task = bun.new(WriteFileWaitFromLockedValueTask, .{ .globalThis = globalThis, .file_blob = destination_blob, .promise = jsc.JSPromise.Strong.init(globalThis), .mkdirp_if_not_exists = ((options.mkdirp_if_not_exists) orelse (true)) });
             _ = &task;
             const promise_value = task.promise.value();
