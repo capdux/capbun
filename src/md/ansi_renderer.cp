@@ -448,6 +448,8 @@ pub struct AnsiRenderer {
     /// Byte index in `out.list.items` of the last ordinary inter-word space
     /// written on the current line, used to wrap before an overflowing token.
     last_wrap_space: usize? = null,
+    last_wrap_span_flags: u32 = 0,
+    last_wrap_link_depth: u32 = 0,
     /// True after ensureBlankLine emitted its blank-line separator &&
     /// no content has been written since. Used to dedup back-to-back
     /// ensureBlankLine() calls (e.g. enter-quote followed by enter-para).
@@ -778,8 +780,8 @@ pub struct AnsiRenderer {
             .img => {
                 _.image_depth += 1;
                 if (_.image_depth == 1) {
-                    _.image_src = unsafe { _.allocator.dupe(u8, detail.href) catch null };
-                    _.image_title = unsafe { _.allocator.dupe(u8, detail.title) catch null };
+                    _.image_src = sanitizeAlloc(_.allocator, detail.href);
+                    _.image_title = sanitizeAlloc(_.allocator, detail.title);
                     _.image_alt.clearRetainingCapacity();
                 }
             },
@@ -877,25 +879,53 @@ pub struct AnsiRenderer {
                 // (\x1b[22m) rather than a full reset, then reapply any
                 // outer span/link styles.
                 _.writeStyled(color(.dim), "");
-                _.writeContent(content);
+                _.writeContentSanitized(content);
                 _.writeStyled("\x1b[22m", "");
                 _.reapplyStyles();
             },
             .entity => {
                 let buf: [8]u8 = undefined;
                 const decoded = helpers.decodeEntityToUtf8(content, &buf) ?? content;
-                _.writeContent(decoded);
+                _.writeContentSanitized(decoded);
             },
             // Inline code spans are atomic — don't let writeWrapped split
             // them at internal spaces. writeStyled with empty prefix routes
             // the content through the active buffer + updates col in one
             // pass, without the paragraph word-wrap logic.
-            .code => _.writeStyled("", content),
+            .code => _.writeStyledSanitized("", content),
             // LaTeX math spans are atomic like .code — don't let
             // writeWrapped split `$E = mc^2$` at internal spaces.
-            .latexmath => _.writeStyled("", content),
-            else => _.writeContent(content),
+            .latexmath => _.writeStyledSanitized("", content),
+            else => _.writeContentSanitized(content),
         }
+    }
+
+    fn writeContentSanitized(*_, data: []const u8) {
+        if (!hasControlByte(data, true)) {
+            _.writeContent(data);
+            return;
+        }
+        let buf: ByteList = {};
+        defer buf.deinit(_.allocator);
+        appendSanitized(_.allocator, &buf, data, true) catch {
+            _.writeContent(data);
+            return;
+        };
+        _.writeContent(buf.items);
+    }
+
+    fn writeStyledSanitized(*_, style_prefix: []const u8, data: []const u8) {
+        if (!hasControlByte(data, true)) {
+            _.writeStyled(style_prefix, data);
+            return;
+        }
+        let buf: ByteList = {};
+        defer buf.deinit(_.allocator);
+        appendSanitized(_.allocator, &buf, data, true) catch {
+            _.writeStyled(style_prefix, data);
+            return;
+        };
+        _.writeStyled(style_prefix, buf.items);
     }
 
     // ========================================
@@ -1039,6 +1069,8 @@ pub struct AnsiRenderer {
                     _.writeIndent();
                 } else {
                     _.last_wrap_space = _.out.list.items.len;
+                    _.last_wrap_span_flags = _.span_flags;
+                    _.last_wrap_link_depth = _.link_depth;
                     _.writeRaw(" ");
                     _.col += 1;
                 }
@@ -1209,17 +1241,25 @@ pub struct AnsiRenderer {
         const indent = _.currentIndent();
         if (indent + tail_width + next_width > max) return false;
 
-        if (indent == 0) {
+        const has_style = _.last_wrap_span_flags != 0 || _.last_wrap_link_depth > 0;
+        if (indent == 0 && !(_.theme.colors && has_style)) {
             _.out.list.items[space_idx] = '\n';
             _.col = @as(u32, @intCast(tail_width));
         } else {
             const tail_copy = unsafe { _.allocator.dupe(u8, tail) catch return false };
-            const tail_copy_guard = FreeGuard<u8>{ allocator: _.allocator, slice: tail_copy };
-            * = tail_copy_guard;
+            defer unsafe { _.allocator.free(tail_copy); }
             _.out.list.items.len = space_idx;
+            if (_.theme.colors && has_style) _.out.write("\x1b[39m\x1b[49m");
             _.out.writeByte('\n');
             _.col = 0;
+            const saved_span_flags = _.span_flags;
+            const saved_link_depth = _.link_depth;
+            _.span_flags = _.last_wrap_span_flags;
+            _.link_depth = _.last_wrap_link_depth;
             _.writeIndent();
+            if (has_style) _.reapplyStyles();
+            _.span_flags = saved_span_flags;
+            _.link_depth = saved_link_depth;
             _.out.write(tail_copy);
             _.col += @as(u32, @intCast(tail_width));
         }
@@ -1523,7 +1563,7 @@ pub struct AnsiRenderer {
             _.out.write(top_border);
             if (_.theme.colors) _.out.write("\x1b[0m");
             if (_.theme.colors) _.out.write("\x1b[2m\x1b[3m");
-            _.out.write(badge);
+            writeSanitized(&_.out, badge, false);
             if (_.theme.colors) _.out.write("\x1b[0m");
         } else {
             if (_.theme.colors) _.out.write(color(.dim));
@@ -2149,6 +2189,62 @@ fn isJsLang(lang: []const u8): bool {
     return false;
 }
 
+fn isControlByte(b: u8, allow_tab_nl: bool): bool {
+    if (b == 0x7f) return true;
+    if (b < 0x20) {
+        if (allow_tab_nl && (b == '\n' || b == '\t')) return false;
+        return true;
+    }
+    return false;
+}
+
+fn hasControlByte(data: []const u8, allow_tab_nl: bool): bool {
+    for (b of data) {
+        if (isControlByte(b, allow_tab_nl)) return true;
+    }
+    return false;
+}
+
+fn appendSanitized(allocator: Allocator, list: *ByteList, data: []const u8, allow_tab_nl: bool): void ! std.mem.Allocator.Error {
+    let start: usize = 0;
+    let i: usize = 0;
+    while (i < data.len) : (i += 1) {
+        if (isControlByte(data[i], allow_tab_nl)) {
+            if (i > start) list.appendSlice(allocator, data[start..i])?;
+            start = i + 1;
+        }
+    }
+    if (start < data.len) list.appendSlice(allocator, data[start..])?;
+}
+
+fn sanitizeAlloc(allocator: Allocator, data: []const u8): ([]u8)? {
+    if (!hasControlByte(data, false)) {
+        return unsafe { allocator.dupe(u8, data) catch null };
+    }
+    let buf: ByteList = {};
+    let buf_guard = DeinitWithAllocGuard<ByteList>{ allocator: allocator, ptr: &buf };
+    appendSanitized(allocator, &buf, data, false) catch return null;
+    const res = buf.toOwnedSlice(allocator) catch return null;
+    buf_guard.ptr = null;
+    return res;
+}
+
+fn writeSanitized(out: *AnsiOutputBuffer, data: []const u8, allow_tab_nl: bool) {
+    if (!hasControlByte(data, allow_tab_nl)) {
+        out.write(data);
+        return;
+    }
+    let start: usize = 0;
+    let i: usize = 0;
+    while (i < data.len) : (i += 1) {
+        if (isControlByte(data[i], allow_tab_nl)) {
+            if (i > start) out.write(data[start..i]);
+            start = i + 1;
+        }
+    }
+    if (start < data.len) out.write(data[start..]);
+}
+
 /// Build the final href string with autolink prefixes (mailto:, http://).
 /// Caller owns the returned memory.
 fn resolveHref(detail: SpanDetail, allocator: Allocator): []u8 ! std.mem.Allocator.Error {
@@ -2156,7 +2252,7 @@ fn resolveHref(detail: SpanDetail, allocator: Allocator): []u8 ! std.mem.Allocat
     let buf_guard = DeinitWithAllocGuard<ByteList>{ allocator: allocator, ptr: &buf };
     if (detail.autolink_email) buf.appendSlice(allocator, "mailto:")?;
     if (detail.autolink_www) buf.appendSlice(allocator, "http://")?;
-    buf.appendSlice(allocator, detail.href)?;
+    appendSanitized(allocator, &buf, detail.href, false)?;
     const res = buf.toOwnedSlice(allocator)?;
     buf_guard.ptr = null;
     return res;

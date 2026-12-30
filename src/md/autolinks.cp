@@ -284,19 +284,18 @@ fn postProcessAutolinkEnd(content: []const u8, beg: usize, end_in: usize): usize
         }
     }
 
-    // Trim trailing unbalanced `)`: count all ( && ) in the URL.
+    // Trim trailing unbalanced `)`: count all ( && ) in the URL once.
     // If closing > opening, remove trailing ) until balanced.
-    while (end > beg && content[end - 1] == ')') {
-        let open: i32 = 0;
-        let close: i32 = 0;
+    if (end > beg && content[end - 1] == ')') {
+        let open: usize = 0;
+        let close: usize = 0;
         for (ch of content[beg..end]) {
             if (ch == '(') open += 1;
             if (ch == ')') close += 1;
         }
-        if (close > open) {
+        while (end > beg && content[end - 1] == ')' && close > open) {
             end -= 1;
-        } else {
-            break;
+            close -= 1;
         }
     }
 

@@ -725,6 +725,8 @@ pub const AnsiRenderer = struct {
     cell_align: types.Align = .default,
     last_was_newline: bool = true,
     last_wrap_space: ?usize = null,
+    last_wrap_span_flags: u32 = 0,
+    last_wrap_link_depth: u32 = 0,
     blank_emitted: bool = false,
 
 pub fn init(allocator: Allocator, src_text: []const u8, theme: Theme) AnsiRenderer {
@@ -1066,14 +1068,8 @@ self.link_depth = (self.link_depth + 1);
 .img => {
 self.image_depth = (self.image_depth + 1);
             if ((self.image_depth == 1)) {
-                self.image_src = (blk_u_20: {
-                break :blk_u_20 ((self.allocator.dupe(u8, detail.href)) catch null);
-
-});
-                self.image_title = (blk_u_21: {
-                break :blk_u_21 ((self.allocator.dupe(u8, detail.title)) catch null);
-
-});
+                self.image_src = sanitizeAlloc(self.allocator, detail.href);
+                self.image_title = sanitizeAlloc(self.allocator, detail.title);
                 _ = self.image_alt.clearRetainingCapacity();
             }
 },
@@ -1188,7 +1184,7 @@ _ = self.writeContent(" ");
 },
 .html => {
 _ = self.writeStyled(color(.dim), "");
-            _ = self.writeContent(content);
+            _ = self.writeContentSanitized(content);
             _ = self.writeStyled("\x1b[22m", "");
             _ = self.reapplyStyles();
 },
@@ -1196,18 +1192,48 @@ _ = self.writeStyled(color(.dim), "");
 var buf: [8]u8 = undefined;
             _ = &buf;
             const decoded = ((helpers.decodeEntityToUtf8(content, (&buf))) orelse (content));
-            _ = self.writeContent(decoded);
+            _ = self.writeContentSanitized(decoded);
 },
 .code => {
-_ = self.writeStyled("", content);
+_ = self.writeStyledSanitized("", content);
 },
 .latexmath => {
-_ = self.writeStyled("", content);
+_ = self.writeStyledSanitized("", content);
 },
 else => {
-_ = self.writeContent(content);
+_ = self.writeContentSanitized(content);
 },
 }
+    }
+
+pub fn writeContentSanitized(self: *AnsiRenderer, data: []const u8) void {
+            if ((!hasControlByte(data, true))) {
+                _ = self.writeContent(data);
+                return;
+            }
+            var buf: ByteList = .{};
+            _ = &buf;
+            defer {
+            _ = buf.deinit(self.allocator);
+            }
+            if (appendSanitized(self.allocator, (&buf), data, true)) |_| {} else |__ce_15| { _ = &__ce_15; _ = self.writeContent(data);
+            return; }
+            _ = self.writeContent(buf.items);
+    }
+
+pub fn writeStyledSanitized(self: *AnsiRenderer, style_prefix: []const u8, data: []const u8) void {
+            if ((!hasControlByte(data, true))) {
+                _ = self.writeStyled(style_prefix, data);
+                return;
+            }
+            var buf: ByteList = .{};
+            _ = &buf;
+            defer {
+            _ = buf.deinit(self.allocator);
+            }
+            if (appendSanitized(self.allocator, (&buf), data, true)) |_| {} else |__ce_16| { _ = &__ce_16; _ = self.writeStyled(style_prefix, data);
+            return; }
+            _ = self.writeStyled(style_prefix, buf.items);
     }
 
 pub fn writeContent(self: *AnsiRenderer, data: []const u8) void {
@@ -1338,6 +1364,8 @@ pub fn writeWrapped(self: *AnsiRenderer, data: []const u8) void {
                         _ = self.writeIndent();
                     } else {
                         self.last_wrap_space = self.out.list.items.len;
+                        self.last_wrap_span_flags = self.span_flags;
+                        self.last_wrap_link_depth = self.link_depth;
                         _ = self.writeRaw(" ");
                         self.col = (self.col + 1);
                     }
@@ -1495,23 +1523,36 @@ pub fn tryWrapAtLastSpace(self: *AnsiRenderer, next_width: usize) bool {
             if ((((indent + tail_width) + next_width) > max)) {
                 return false;
             }
-            if ((indent == 0)) {
+            const has_style = ((self.last_wrap_span_flags != 0) or (self.last_wrap_link_depth > 0));
+            if (((indent == 0) and (!(self.theme.colors and has_style)))) {
                 self.out.list.items[cp_cast_int(usize, space_idx)] = 10;
                 self.col = @as(u32, @intCast(tail_width));
             } else {
-                const tail_copy = (blk_u_22: {
-                break :blk_u_22 (blk_catch_24: { break :blk_catch_24 ((self.allocator.dupe(u8, tail)) catch |__ce_24| { _ = &__ce_24; return false; }); });
+                const tail_copy = (blk_u_20: {
+                break :blk_u_20 (blk_catch_24: { break :blk_catch_24 ((self.allocator.dupe(u8, tail)) catch |__ce_24| { _ = &__ce_24; return false; }); });
 
 });
-                var tail_copy_guard = FreeGuard(u8){ .allocator = self.allocator, .slice = tail_copy };
-                _ = &tail_copy_guard;
-                var __tail_copy_guard_moved = false; _ = &__tail_copy_guard_moved;
-                defer if (!__tail_copy_guard_moved) { __tail_copy_guard_moved = true; const __T = @TypeOf(tail_copy_guard); if (@typeInfo(__T) == .optional) { if (tail_copy_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { tail_copy_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = tail_copy_guard; _drop_val.__cp_deinit(); } };
-                _ = &tail_copy_guard;
+                defer {
+                {
+                    _ = self.allocator.free(tail_copy);
+                }
+                }
                 self.out.list.items.len = space_idx;
+                if ((self.theme.colors and has_style)) {
+                    _ = self.out.write("\x1b[39m\x1b[49m");
+                }
                 _ = self.out.writeByte(10);
                 self.col = 0;
+                const saved_span_flags = self.span_flags;
+                const saved_link_depth = self.link_depth;
+                self.span_flags = self.last_wrap_span_flags;
+                self.link_depth = self.last_wrap_link_depth;
                 _ = self.writeIndent();
+                if (has_style) {
+                    _ = self.reapplyStyles();
+                }
+                self.span_flags = saved_span_flags;
+                self.link_depth = saved_link_depth;
                 _ = self.out.write(tail_copy);
                 self.col = (self.col + @as(u32, @intCast(tail_width)));
             }
@@ -1830,7 +1871,7 @@ pub fn flushCodeBlock(self: *AnsiRenderer) void {
                 if (self.theme.colors) {
                     _ = self.out.write("\x1b[2m\x1b[3m");
                 }
-                _ = self.out.write(badge);
+                _ = writeSanitized((&self.out), badge, false);
                 if (self.theme.colors) {
                     _ = self.out.write("\x1b[0m");
                 }
@@ -1910,8 +1951,8 @@ pub fn flushTable(self: *AnsiRenderer) void {
             if ((col_count == 0)) {
                 return;
             }
-            var widths = (blk_u_27: {
-            break :blk_u_27 (blk_catch_28: { break :blk_catch_28 ((self.allocator.alloc(usize, col_count)) catch |__ce_28| { _ = &__ce_28; self.out.oom = true;
+            var widths = (blk_u_25: {
+            break :blk_u_25 (blk_catch_28: { break :blk_catch_28 ((self.allocator.alloc(usize, col_count)) catch |__ce_28| { _ = &__ce_28; self.out.oom = true;
             return; }); });
 
 });
@@ -1921,8 +1962,8 @@ pub fn flushTable(self: *AnsiRenderer) void {
             var __widths_guard_moved = false; _ = &__widths_guard_moved;
             defer if (!__widths_guard_moved) { __widths_guard_moved = true; const __T = @TypeOf(widths_guard); if (@typeInfo(__T) == .optional) { if (widths_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { widths_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = widths_guard; _drop_val.__cp_deinit(); } };
             _ = @memset(widths, 3);
-            var aligns = (blk_u_28: {
-            break :blk_u_28 (blk_catch_29: { break :blk_catch_29 ((self.allocator.alloc(types.Align, col_count)) catch |__ce_29| { _ = &__ce_29; self.out.oom = true;
+            var aligns = (blk_u_26: {
+            break :blk_u_26 (blk_catch_29: { break :blk_catch_29 ((self.allocator.alloc(types.Align, col_count)) catch |__ce_29| { _ = &__ce_29; self.out.oom = true;
             return; }); });
 
 });
@@ -2083,8 +2124,8 @@ pub fn lastWordBreakOutsideEscapes(bytes: []const u8) ?usize {
 
 pub fn writeRowCells(self: *AnsiRenderer, row: TableRow, widths: []const usize, aligns: []const types.Align) void {
             const chars = self.boxChars();
-            var segments = (blk_u_34: {
-            break :blk_u_34 (blk_catch_30: { break :blk_catch_30 ((self.allocator.alloc(SliceList, widths.len)) catch |__ce_30| { _ = &__ce_30; self.out.oom = true;
+            var segments = (blk_u_32: {
+            break :blk_u_32 (blk_catch_30: { break :blk_catch_30 ((self.allocator.alloc(SliceList, widths.len)) catch |__ce_30| { _ = &__ce_30; self.out.oom = true;
             return; }); });
 
 });
@@ -2094,8 +2135,8 @@ pub fn writeRowCells(self: *AnsiRenderer, row: TableRow, widths: []const usize, 
             var __segments_guard_moved = false; _ = &__segments_guard_moved;
             defer if (!__segments_guard_moved) { __segments_guard_moved = true; const __T = @TypeOf(segments_guard); if (@typeInfo(__T) == .optional) { if (segments_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { segments_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = segments_guard; _drop_val.__cp_deinit(); } };
             _ = @memset(segments, .{});
-            var state_at = (blk_u_35: {
-            break :blk_u_35 (blk_catch_31: { break :blk_catch_31 ((self.allocator.alloc(StateList, widths.len)) catch |__ce_31| { _ = &__ce_31; self.out.oom = true;
+            var state_at = (blk_u_33: {
+            break :blk_u_33 (blk_catch_31: { break :blk_catch_31 ((self.allocator.alloc(StateList, widths.len)) catch |__ce_31| { _ = &__ce_31; self.out.oom = true;
             return; }); });
 
 });
@@ -2313,8 +2354,8 @@ pub fn emitImage(self: *AnsiRenderer) void {
 
 pub fn emitKittyImageFile(self: *AnsiRenderer, path: []const u8) void {
             const encoded_len = bun.base64.encodeLen(path);
-            const encoded = (blk_u_36: {
-            break :blk_u_36 (blk_catch_34: { break :blk_catch_34 ((self.allocator.alloc(u8, encoded_len)) catch |__ce_34| { _ = &__ce_34; self.out.oom = true;
+            const encoded = (blk_u_34: {
+            break :blk_u_34 (blk_catch_34: { break :blk_catch_34 ((self.allocator.alloc(u8, encoded_len)) catch |__ce_34| { _ = &__ce_34; self.out.oom = true;
             return; }); });
 
 });
@@ -2422,6 +2463,88 @@ pub fn isJsLang(lang: []const u8) bool {
         return false;
 }
 
+pub fn isControlByte(b: u8, allow_tab_nl: bool) bool {
+        if ((b == 127)) {
+            return true;
+        }
+        if ((b < 32)) {
+            if ((allow_tab_nl and ((b == 10) or (b == 9)))) {
+                return false;
+            }
+            return true;
+        }
+        return false;
+}
+
+pub fn hasControlByte(data: []const u8, allow_tab_nl: bool) bool {
+        for (cp_iter_slice(data)) |b| {
+            _ = &b;
+            if (isControlByte(b, allow_tab_nl)) {
+                return true;
+            }
+        }
+        return false;
+}
+
+pub fn appendSanitized(allocator: Allocator, list: *ByteList, data: []const u8, allow_tab_nl: bool) std.mem.Allocator.Error!void {
+        var start: usize = 0;
+        _ = &start;
+        var i: usize = 0;
+        _ = &i;
+        while ((i < data.len)) : (i = (i + 1)) {
+            if (isControlByte(data[@as(usize, @intCast(i))], allow_tab_nl)) {
+                if ((i > start)) {
+                    _ = try list.appendSlice(allocator, data[start..i]);
+                }
+                start = (i + 1);
+            }
+        }
+        if ((start < data.len)) {
+            _ = try list.appendSlice(allocator, data[start..]);
+        }
+}
+
+pub fn sanitizeAlloc(allocator: Allocator, data: []const u8) ?[]u8 {
+        if ((!hasControlByte(data, false))) {
+            return (blk_u_37: {
+            break :blk_u_37 ((allocator.dupe(u8, data)) catch null);
+
+});
+        }
+        var buf: ByteList = .{};
+        _ = &buf;
+        var buf_guard = DeinitWithAllocGuard(ByteList){ .allocator = allocator, .ptr = (&buf) };
+        _ = &buf_guard;
+        var __buf_guard_moved = false; _ = &__buf_guard_moved;
+        defer if (!__buf_guard_moved) { __buf_guard_moved = true; const __T = @TypeOf(buf_guard); if (@typeInfo(__T) == .optional) { if (buf_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { buf_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = buf_guard; _drop_val.__cp_deinit(); } };
+        if (appendSanitized(allocator, (&buf), data, false)) |_| {} else |__ce_37| { _ = &__ce_37; return null; }
+        const res = (blk_catch_38: { break :blk_catch_38 ((buf.toOwnedSlice(allocator)) catch |__ce_38| { _ = &__ce_38; return null; }); });
+        buf_guard.ptr = null;
+        return res;
+}
+
+pub fn writeSanitized(out: *AnsiOutputBuffer, data: []const u8, allow_tab_nl: bool) void {
+        if ((!hasControlByte(data, allow_tab_nl))) {
+            _ = out.write(data);
+            return;
+        }
+        var start: usize = 0;
+        _ = &start;
+        var i: usize = 0;
+        _ = &i;
+        while ((i < data.len)) : (i = (i + 1)) {
+            if (isControlByte(data[@as(usize, @intCast(i))], allow_tab_nl)) {
+                if ((i > start)) {
+                    _ = out.write(data[start..i]);
+                }
+                start = (i + 1);
+            }
+        }
+        if ((start < data.len)) {
+            _ = out.write(data[start..]);
+        }
+}
+
 pub fn resolveHref(detail: SpanDetail, allocator: Allocator) std.mem.Allocator.Error![]u8 {
         var buf: ByteList = .{};
         _ = &buf;
@@ -2435,7 +2558,7 @@ pub fn resolveHref(detail: SpanDetail, allocator: Allocator) std.mem.Allocator.E
         if (detail.autolink_www) {
             _ = try buf.appendSlice(allocator, "http://");
         }
-        _ = try buf.appendSlice(allocator, detail.href);
+        _ = try appendSanitized(allocator, (&buf), detail.href, false);
         const res = try buf.toOwnedSlice(allocator);
         buf_guard.ptr = null;
         return res;
@@ -2452,7 +2575,7 @@ pub fn detectLightBackground() bool {
                 last = part;
             }
             if ((last.len > 0)) {
-                const bg = (blk_catch_36: { break :blk_catch_36 ((std.fmt.parseInt(u8, last, 10)) catch |__ce_36| { _ = &__ce_36; return false; }); });
+                const bg = (blk_catch_39: { break :blk_catch_39 ((std.fmt.parseInt(u8, last, 10)) catch |__ce_39| { _ = &__ce_39; return false; }); });
                 return ((bg == 7) or (bg == 15));
             }
         }
@@ -2503,14 +2626,14 @@ pub fn probeKittyGraphics() bool {
         if ((bun.getenvZ("BUN_DISABLE_KITTY_PROBE") != null)) {
             return false;
         }
-        const saved_termios = (blk_catch_37: { break :blk_catch_37 ((std.posix.tcgetattr(0)) catch |__ce_37| { _ = &__ce_37; return false; }); });
+        const saved_termios = (blk_catch_40: { break :blk_catch_40 ((std.posix.tcgetattr(0)) catch |__ce_40| { _ = &__ce_40; return false; }); });
         switch (bun.tty.setMode(0, .raw)) {
 else => {
 
 },
 }
         defer {
-        if (std.posix.tcsetattr(0, .NOW, saved_termios)) |_| {} else |__ce_38| { _ = &__ce_38; switch (bun.tty.setMode(0, .normal)) {
+        if (std.posix.tcsetattr(0, .NOW, saved_termios)) |_| {} else |__ce_41| { _ = &__ce_41; switch (bun.tty.setMode(0, .normal)) {
 else => {
 
 },
@@ -2527,7 +2650,7 @@ return false;
 }
         var pfd: [1]std.posix.pollfd = [1]std.posix.pollfd{ .{ .fd = 0, .events = std.posix.POLL.IN, .revents = 0 } };
         _ = &pfd;
-        const ready = (blk_catch_39: { break :blk_catch_39 ((std.posix.poll((&pfd), 80)) catch |__ce_39| { _ = &__ce_39; return false; }); });
+        const ready = (blk_catch_42: { break :blk_catch_42 ((std.posix.poll((&pfd), 80)) catch |__ce_42| { _ = &__ce_42; return false; }); });
         if ((ready <= 0)) {
             return false;
         }
@@ -2562,7 +2685,7 @@ pub fn resolveLocalImagePath(src: []const u8, allocator: Allocator, base_dir: ?[
                 }
             }
         }
-        const decoded = (blk_catch_40: { break :blk_catch_40 ((PercentEncoding.decodeAlloc(allocator, path)) catch |__ce_40| { _ = &__ce_40; return null; }); });
+        const decoded = (blk_catch_43: { break :blk_catch_43 ((PercentEncoding.decodeAlloc(allocator, path)) catch |__ce_43| { _ = &__ce_43; return null; }); });
         var decoded_guard = FreeGuard(u8){ .allocator = allocator, .slice = decoded };
         _ = &decoded_guard;
         var __decoded_guard_moved = false; _ = &__decoded_guard_moved;
@@ -2584,11 +2707,11 @@ return null;
         }
         const joined = bun.path.joinAbsString(base, (&.{ decoded }), .auto);
         const abs = (blk_u_38: {
-        break :blk_u_38 (blk_catch_41: { break :blk_catch_41 ((allocator.dupe(u8, joined)) catch |__ce_41| { _ = &__ce_41; return null; }); });
+        break :blk_u_38 (blk_catch_44: { break :blk_catch_44 ((allocator.dupe(u8, joined)) catch |__ce_44| { _ = &__ce_44; return null; }); });
 
 });
         const abs_z = (blk_u_39: {
-        break :blk_u_39 (blk_catch_42: { break :blk_catch_42 ((allocator.dupeZ(u8, abs)) catch |__ce_42| { _ = &__ce_42; _ = allocator.free(abs);
+        break :blk_u_39 (blk_catch_45: { break :blk_catch_45 ((allocator.dupeZ(u8, abs)) catch |__ce_45| { _ = &__ce_45; _ = allocator.free(abs);
         return null; }); });
 
 });
