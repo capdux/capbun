@@ -178,6 +178,14 @@ void AbortSignal::markAborted(JSC::JSValue reason)
     cancelTimer();
 }
 
+static bool isTerminatingScript(ScriptExecutionContext* context)
+{
+    if (!context || !context->jsGlobalObject())
+        return false;
+    auto& vm = context->vm();
+    return vm.hasPendingTerminationException() || (vm.hasTerminationRequest() && !vm.traps().isDeferringTermination());
+}
+
 void AbortSignal::runAbortSteps()
 {
     auto* context = scriptExecutionContext();
@@ -192,16 +200,54 @@ void AbortSignal::runAbortSteps()
 
     // 1. For each algorithm of signal's abort algorithms: run algorithm.
     //    2. Empty signal's abort algorithms. (std::exchange empties)
-    for (auto& algorithm : std::exchange(m_algorithms, {}))
-        algorithm.second(reason);
+    auto algorithms = std::exchange(m_algorithms, {});
+    for (size_t i = 0; i < algorithms.size(); ++i) {
+        if (isTerminatingScript(context)) {
+            Vector<std::pair<uint32_t, Algorithm>> remainingAlgs;
+            for (size_t j = i; j < algorithms.size(); ++j)
+                remainingAlgs.append(WTF::move(algorithms[j]));
+            Vector<std::pair<uint32_t, Ref<AbortAlgorithm>>> abortAlgorithms;
+            {
+                Locker locker { m_abortAlgorithmsLock };
+                abortAlgorithms = std::exchange(m_abortAlgorithms, {});
+            }
+            context->postTask([self = Ref<AbortSignal>(*this), reasonVal = JSC::Strong<JSC::Unknown>(context->vm(), reason), algs = WTF::move(remainingAlgs), abortAlgs = WTF::move(abortAlgorithms)](ScriptExecutionContext&) mutable {
+                auto r = reasonVal.get();
+                for (auto& alg : algs)
+                    alg.second(r);
+                for (auto& pair : abortAlgs)
+                    pair.second->handleEvent(r);
+                if (self->hasEventListeners(eventNames().abortEvent))
+                    self->dispatchEvent(Event::create(eventNames().abortEvent, Event::CanBubble::No, Event::IsCancelable::No));
+                self->setIsFiringEventListeners(false);
+            });
+            return;
+        }
+        algorithms[i].second(reason);
+    }
 
     Vector<std::pair<uint32_t, Ref<AbortAlgorithm>>> abortAlgorithms;
     {
         Locker locker { m_abortAlgorithmsLock };
         abortAlgorithms = std::exchange(m_abortAlgorithms, {});
     }
-    for (auto& pair : abortAlgorithms)
-        pair.second->handleEvent(reason);
+    for (size_t i = 0; i < abortAlgorithms.size(); ++i) {
+        if (isTerminatingScript(context)) {
+            Vector<std::pair<uint32_t, Ref<AbortAlgorithm>>> remainingAbortAlgs;
+            for (size_t j = i; j < abortAlgorithms.size(); ++j)
+                remainingAbortAlgs.append(WTF::move(abortAlgorithms[j]));
+            context->postTask([self = Ref<AbortSignal>(*this), reasonVal = JSC::Strong<JSC::Unknown>(context->vm(), reason), abortAlgs = WTF::move(remainingAbortAlgs)](ScriptExecutionContext&) mutable {
+                auto r = reasonVal.get();
+                for (auto& pair : abortAlgs)
+                    pair.second->handleEvent(r);
+                if (self->hasEventListeners(eventNames().abortEvent))
+                    self->dispatchEvent(Event::create(eventNames().abortEvent, Event::CanBubble::No, Event::IsCancelable::No));
+                self->setIsFiringEventListeners(false);
+            });
+            return;
+        }
+        abortAlgorithms[i].second->handleEvent(reason);
+    }
 
     // 3. Fire an event named abort at signal.
     if (hasEventListeners(eventNames().abortEvent))
@@ -240,8 +286,20 @@ void AbortSignal::signalAbort(JSC::JSValue reason)
     runAbortSteps();
 
     // 6. For each dependentSignal of dependentSignalsToAbort, run the abort steps for dependentSignal.
-    for (auto& dependentSignal : dependentSignalsToAbort)
-        dependentSignal->runAbortSteps();
+    auto* context = scriptExecutionContext();
+    for (size_t i = 0; i < dependentSignalsToAbort.size(); ++i) {
+        if (isTerminatingScript(context)) {
+            Vector<Ref<AbortSignal>> remaining;
+            for (size_t j = i; j < dependentSignalsToAbort.size(); ++j)
+                remaining.append(WTF::move(dependentSignalsToAbort[j]));
+            context->postTask([rest = WTF::move(remaining)](ScriptExecutionContext&) mutable {
+                for (auto& dep : rest)
+                    dep->runAbortSteps();
+            });
+            break;
+        }
+        dependentSignalsToAbort[i]->runAbortSteps();
+    }
 
     // Release the extra ref from timeout() now that all abort work is done.
     if (hadTimeout)

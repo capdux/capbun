@@ -304,7 +304,9 @@ void EventTarget::innerInvokeEventListeners(Event& event, EventListenerVector li
     // if (contextIsDocument)
     //     InspectorInstrumentation::willDispatchEvent(downcast<Document>(context), event);
 
-    for (auto& registeredListener : listeners) {
+    const size_t listenerCount = listeners.size();
+    for (size_t i = 0; i < listenerCount; ++i) {
+        auto& registeredListener = listeners[i];
         if (registeredListener->wasRemoved()) [[unlikely]]
             continue;
 
@@ -347,8 +349,18 @@ void EventTarget::innerInvokeEventListeners(Event& event, EventListenerVector li
 
         if (auto* globalObject = context.jsGlobalObject()) {
             auto& vm = JSC::getVM(globalObject);
-            if (vm.hasPendingTerminationException() || (vm.hasTerminationRequest() && !vm.traps().isDeferringTermination()))
+            if (vm.hasPendingTerminationException() || (vm.hasTerminationRequest() && !vm.traps().isDeferringTermination())) {
+                if (eventTargetInterface() == AbortSignalEventTargetInterfaceType && i + 1 < listenerCount) {
+                    EventListenerVector remaining;
+                    remaining.reserveInitialCapacity(listenerCount - (i + 1));
+                    for (size_t j = i + 1; j < listenerCount; ++j)
+                        remaining.append(WTF::move(listeners[j]));
+                    context.postTask([target = protectedThis, ev = Ref<Event>(event), rest = WTF::move(remaining), phase](ScriptExecutionContext&) mutable {
+                        target->innerInvokeEventListeners(ev.get(), WTF::move(rest), phase);
+                    });
+                }
                 break;
+            }
         }
     }
 
