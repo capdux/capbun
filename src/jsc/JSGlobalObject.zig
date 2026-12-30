@@ -758,7 +758,10 @@ pub fn takeError(self: *JSGlobalObject, proof: bun.JSError) JSValue {
                 }
             }
             const exc = ((self.tryTakeException()) orelse (@panic("A JavaScript exception was thrown, but it was cleared before it could be read.")));
-            return ((exc.toError()) orelse (@panic("Couldn't convert a JavaScript exception to an Error instance.")));
+            if (exc.isTerminationException()) {
+                return exc;
+            }
+            return ((exc.toError()) orelse (exc));
     }
 
 pub fn tryTakeException(self: *JSGlobalObject) ?JSValue {

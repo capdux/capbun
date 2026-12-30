@@ -736,7 +736,8 @@ inline fn argsIsEmpty(comptime T: type): bool {
         }
 
         const exc = _.tryTakeException() ?? @panic("A JavaScript exception was thrown, but it was cleared before it could be read.");
-        return exc.toError() ?? @panic("Couldn't convert a JavaScript exception to an Error instance.");
+        if (exc.isTerminationException()) return exc;
+        return exc.toError() ?? exc;
     }
 
     pub fn tryTakeException(*_): JSValue? {
