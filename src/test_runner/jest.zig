@@ -317,7 +317,7 @@ pub fn Bun__Jest__createTestModuleObject(globalObject: *JSGlobalObject) callconv
     }
 
 pub fn createTestModule(globalObject: *JSGlobalObject) bun.JSError!JSValue {
-            const module = JSValue.createEmptyObject(globalObject, 23);
+            const module = JSValue.createEmptyObject(globalObject, 25);
             const test_scope_functions = try bun_test.ScopeFunctions.createBound(globalObject, .@"test", .zero, .{}, bun_test.ScopeFunctions.strings.@"test");
             _ = module.put(globalObject, ZigString.static("test"), test_scope_functions);
             _ = module.put(globalObject, ZigString.static("it"), test_scope_functions);
@@ -332,9 +332,16 @@ pub fn createTestModule(globalObject: *JSGlobalObject) bun.JSError!JSValue {
             _ = module.put(globalObject, ZigString.static("beforeAll"), jsc.JSFunction.create(globalObject, "beforeAll", bun_test.js_fns.genericHook(.beforeAll).hookFn, 1, .{}));
             _ = module.put(globalObject, ZigString.static("afterAll"), jsc.JSFunction.create(globalObject, "afterAll", bun_test.js_fns.genericHook(.afterAll).hookFn, 1, .{}));
             _ = module.put(globalObject, ZigString.static("afterEach"), jsc.JSFunction.create(globalObject, "afterEach", bun_test.js_fns.genericHook(.afterEach).hookFn, 1, .{}));
+            _ = module.put(globalObject, ZigString.static("aroundAll"), jsc.JSFunction.create(globalObject, "aroundAll", jsAroundAll, 1, .{}));
+            _ = module.put(globalObject, ZigString.static("aroundEach"), jsc.JSFunction.create(globalObject, "aroundEach", jsAroundEach, 1, .{}));
             _ = module.put(globalObject, ZigString.static("onTestFinished"), jsc.JSFunction.create(globalObject, "onTestFinished", bun_test.js_fns.genericHook(.onTestFinished).hookFn, 1, .{}));
             _ = module.put(globalObject, ZigString.static("setDefaultTimeout"), jsc.JSFunction.create(globalObject, "setDefaultTimeout", jsSetDefaultTimeout, 1, .{}));
-            _ = module.put(globalObject, ZigString.static("markNodeTest"), jsc.JSFunction.create(globalObject, "markNodeTest", jsMarkNodeTest, 0, .{}));
+            const mark_node_test = jsc.JSFunction.create(globalObject, "markNodeTest", jsMarkNodeTest, 0, .{});
+            const mark_prop = JSStringCreateWithUTF8CString("markNodeTest");
+            defer {
+            _ = JSStringRelease(mark_prop);
+            }
+            _ = JSObjectSetProperty(globalObject, module.asObjectRef(), mark_prop, mark_node_test.asRef(), .kJSPropertyAttributeDontEnum, null);
             _ = module.put(globalObject, ZigString.static("expect"), Expect.js.getConstructor(globalObject));
             _ = module.put(globalObject, ZigString.static("expectTypeOf"), ExpectTypeOf.js.getConstructor(globalObject));
             _ = createMockObjects(globalObject, module);
@@ -458,6 +465,14 @@ pub fn jsSetDefaultTimeout(globalObject: *JSGlobalObject, callframe: *CallFrame)
             return JSValue.js_undefined;
     }
 
+pub fn jsAroundAll(globalObject: *JSGlobalObject, _: *CallFrame) bun.JSError!JSValue {
+            return globalObject.throw("Cannot use aroundAll() outside of the test runner. Run \"bun test\" to run tests.", .{});
+    }
+
+pub fn jsAroundEach(globalObject: *JSGlobalObject, _: *CallFrame) bun.JSError!JSValue {
+            return globalObject.throw("Cannot use aroundEach() outside of the test runner. Run \"bun test\" to run tests.", .{});
+    }
+
 pub fn jsMarkNodeTest(globalObject: *JSGlobalObject, _: *CallFrame) bun.JSError!JSValue {
             if (globalObject.bunVM().macro_mode) {
                 return JSValue.js_undefined;
@@ -520,6 +535,7 @@ pub const Utf8Step = struct {
 };
 
 const string = []const u8;
+const JSStringRef = ?*anyopaque;
 const CommandLineReporter = CommandLineReporterModule.CommandLineReporter;
 const Snapshots = SnapshotsModule.Snapshots;
 const Expect = expect.Expect;
@@ -535,6 +551,12 @@ const JSValue = jsc.JSValue;
 const RegularExpression = jsc.RegularExpression;
 const VirtualMachine = jsc.VirtualMachine;
 const ZigString = jsc.ZigString;
+
+extern "c" fn JSObjectSetProperty(ctx: *JSGlobalObject, object: bun.jsc.C.JSObjectRef, propertyName: JSStringRef, value: bun.jsc.C.JSValueRef, attributes: bun.jsc.C.JSPropertyAttributes, exception: bun.jsc.C.ExceptionRef) callconv(.c) void;
+
+extern "c" fn JSStringCreateWithUTF8CString(str: [*:0]const u8) callconv(.c) JSStringRef;
+
+extern "c" fn JSStringRelease(str: JSStringRef) callconv(.c) void;
 
 pub export fn Bun__Jest__createTestModuleObject(globalObject: *JSGlobalObject) callconv(.c) JSValue {
         return (blk_catch_5: { break :blk_catch_5 ((Jest.createTestModule(globalObject)) catch |__ce_5| { _ = &__ce_5; return JSValue.zero; }); });

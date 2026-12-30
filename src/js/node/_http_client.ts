@@ -84,11 +84,13 @@ const ObjectAssign = Object.assign;
 const RegExpPrototypeExec = RegExp.prototype.exec;
 const StringPrototypeToUpperCase = String.prototype.toUpperCase;
 
+const kClientFakeSockets = new WeakMap<any, any>();
+
 function emitClientCloseNTAndComplete(self, deferFakeSocketClose = false) {
   const wasClosed = self._closed;
   emitCloseNTAndComplete(self);
   if (!wasClosed && !deferFakeSocketClose) {
-    const socket = self[fakeSocketSymbol];
+    const socket = kClientFakeSockets.get(self);
     if (socket instanceof FakeSocket) {
       socket.emit("close");
     }
@@ -350,7 +352,7 @@ function ClientRequest(input, options, cb) {
         this._closed = true;
         callCloseCallback(this);
         this.emit("close");
-        this[fakeSocketSymbol]?.emit?.("close");
+        kClientFakeSockets.get(this)?.emit?.("close");
         cleanupAgentSocket();
       }
       if (!res.aborted && res.readable) {
@@ -398,7 +400,7 @@ function ClientRequest(input, options, cb) {
     if (!agentSocket) return;
     const s = agentSocket;
     agentSocket = undefined;
-    const fakeSocket = this[fakeSocketSymbol];
+    const fakeSocket = kClientFakeSockets.get(this);
     const emitFakeClose = () => {
       if (emitFakeSocketClose && fakeSocket instanceof FakeSocket) {
         fakeSocket.emit("close");
@@ -498,8 +500,9 @@ function ClientRequest(input, options, cb) {
         : Array.isArray(connHeader) && connHeader.some(v => typeof v === "string" && /\bupgrade\b/i.test(v))) &&
       (Array.isArray(upgradeHeader) ? upgradeHeader.length > 0 : Boolean(upgradeHeader)) &&
       this.listenerCount("upgrade") > 0;
+    const hasInfoListener = this.listenerCount("information") > 0;
 
-    if (method === "CONNECT" || isUpgrade) {
+    if (method === "CONNECT" || isUpgrade || hasInfoListener) {
       this[kUpgradeOrConnect] = true;
       const net = require("node:net");
       const port = Number(this[kPort]) || (protocol === "https:" ? 443 : 80);
@@ -540,74 +543,95 @@ function ClientRequest(input, options, cb) {
       };
       const onData = (chunk: Buffer) => {
         buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
-        const idx = buf.indexOf("\r\n\r\n");
-        if (idx === -1) return;
-        socket.removeListener("data", onData);
-        socket.removeListener("error", onError);
-        const headerPart = buf.subarray(0, idx).toString("latin1");
-        const head = buf.subarray(idx + 4);
-        const lines = headerPart.split("\r\n");
-        const statusMatch = /^HTTP\/(\d+\.\d+)\s+(\d+)(?:\s+(.*))?$/.exec(lines[0] || "");
-        const res = new IncomingMessage(socket, {
-          [reqSymbol]: this,
-        });
-        res.httpVersion = statusMatch ? statusMatch[1] : "1.1";
-        res.statusCode = statusMatch ? Number(statusMatch[2]) : 200;
-        res.statusMessage = statusMatch?.[3] || "";
-        const headersObj = Object.create(null);
-        const rawHeadersArr: string[] = [];
-        for (let i = 1; i < lines.length; i++) {
-          const colon = lines[i].indexOf(":");
-          if (colon > 0) {
-            const name = lines[i].slice(0, colon).trim();
-            const val = lines[i].slice(colon + 1).trim();
-            rawHeadersArr.push(name, val);
-            const lower = name.toLowerCase();
-            if (lower === "set-cookie") {
-              const prev = headersObj[lower];
-              if (prev !== undefined) prev.push(val);
-              else headersObj[lower] = [val];
-            } else {
-              const prev = headersObj[lower];
-              headersObj[lower] = prev !== undefined ? prev + ", " + val : val;
+        while (true) {
+          const idx = buf.indexOf("\r\n\r\n");
+          if (idx === -1) return;
+          const headerPart = buf.subarray(0, idx).toString("latin1");
+          const head = buf.subarray(idx + 4);
+          const lines = headerPart.split("\r\n");
+          const statusMatch = /^HTTP\/(\d+\.\d+)\s+(\d+)(?:\s+(.*))?$/.exec(lines[0] || "");
+          const httpVersion = statusMatch ? statusMatch[1] : "1.1";
+          const statusCode = statusMatch ? Number(statusMatch[2]) : 200;
+          const statusMessage = statusMatch?.[3] || "";
+          const headersObj = Object.create(null);
+          const rawHeadersArr: string[] = [];
+          for (let i = 1; i < lines.length; i++) {
+            const colon = lines[i].indexOf(":");
+            if (colon > 0) {
+              const name = lines[i].slice(0, colon).trim();
+              const val = lines[i].slice(colon + 1).trim();
+              rawHeadersArr.push(name, val);
+              const lower = name.toLowerCase();
+              if (lower === "set-cookie") {
+                const prev = headersObj[lower];
+                if (prev !== undefined) prev.push(val);
+                else headersObj[lower] = [val];
+              } else {
+                const prev = headersObj[lower];
+                headersObj[lower] = prev !== undefined ? prev + ", " + val : val;
+              }
             }
           }
-        }
-        Object.defineProperty(res, "headers", {
-          value: headersObj,
-          writable: true,
-          configurable: true,
-          enumerable: true,
-        });
-        Object.defineProperty(res, "rawHeaders", {
-          value: rawHeadersArr,
-          writable: true,
-          configurable: true,
-          enumerable: true,
-        });
-        this.res = res;
-        this[kClearTimeout]();
-        if (method === "CONNECT") {
-          if (this.listenerCount("connect") > 0) {
-            this.emit("connect", res, socket, head);
+          if (statusCode >= 100 && statusCode < 200 && statusCode !== 101 && method !== "CONNECT") {
+            const verParts = httpVersion.split(".");
+            this.emit("information", {
+              httpVersion,
+              httpVersionMajor: Number(verParts[0]),
+              httpVersionMinor: Number(verParts[1]),
+              statusCode,
+              statusMessage,
+              headers: headersObj,
+              rawHeaders: rawHeadersArr,
+            });
+            buf = head;
+            if (buf.length === 0) return;
+            continue;
+          }
+          socket.removeListener("data", onData);
+          socket.removeListener("error", onError);
+          const res = new IncomingMessage(socket, {
+            [reqSymbol]: this,
+          });
+          res.httpVersion = httpVersion;
+          res.statusCode = statusCode;
+          res.statusMessage = statusMessage;
+          Object.defineProperty(res, "headers", {
+            value: headersObj,
+            writable: true,
+            configurable: true,
+            enumerable: true,
+          });
+          Object.defineProperty(res, "rawHeaders", {
+            value: rawHeadersArr,
+            writable: true,
+            configurable: true,
+            enumerable: true,
+          });
+          this.res = res;
+          this[kClearTimeout]();
+          if (method === "CONNECT") {
+            if (this.listenerCount("connect") > 0) {
+              this.emit("connect", res, socket, head);
+            } else {
+              socket.destroy();
+            }
+          } else if (res.statusCode === 101) {
+            if (this.listenerCount("upgrade") > 0) {
+              this.emit("upgrade", res, socket, head);
+            } else {
+              socket.destroy();
+            }
           } else {
-            socket.destroy();
+            if (head.length > 0) res.push(head);
+            socket.on("data", c => res.push(c));
+            socket.once("end", () => res.push(null));
+            socket.once("error", err => res.emit("error", err));
+            if (this.aborted || !this.emit("response", res)) {
+              res._dump();
+            }
+            maybeEmitClose();
           }
-        } else if (res.statusCode === 101) {
-          if (this.listenerCount("upgrade") > 0) {
-            this.emit("upgrade", res, socket, head);
-          } else {
-            socket.destroy();
-          }
-        } else {
-          if (head.length > 0) res.push(head);
-          socket.on("data", c => res.push(c));
-          socket.once("end", () => res.push(null));
-          socket.once("error", err => res.emit("error", err));
-          if (this.aborted || !this.emit("response", res)) {
-            res._dump();
-          }
-          maybeEmitClose();
+          return;
         }
       };
       socket.on("error", onError);
@@ -1961,6 +1985,20 @@ const ClientRequestPrototype = {
 };
 
 ClientRequest.prototype = ClientRequestPrototype;
+Object.defineProperty(ClientRequestPrototype, "socket", {
+  get() {
+    let fake = kClientFakeSockets.get(this);
+    if (fake === undefined) {
+      fake = new FakeSocket(this);
+      kClientFakeSockets.set(this, fake);
+    }
+    return fake;
+  },
+  set(value) {
+    kClientFakeSockets.set(this, value);
+  },
+  configurable: true,
+});
 $setPrototypeDirect.$call(ClientRequest, OutgoingMessage);
 
 function validateHost(host, name) {

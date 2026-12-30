@@ -27,6 +27,13 @@ const ZigString = jsc.ZigString;
 pub import bun_test from "./bun_test.zig";
 
 type string = []const u8;
+type JSStringRef = *!?;
+
+@c {
+    fn JSObjectSetProperty(ctx: *JSGlobalObject, object: bun.jsc.C.JSObjectRef, propertyName: JSStringRef, value: bun.jsc.C.JSValueRef, attributes: bun.jsc.C.JSPropertyAttributes, exception: bun.jsc.C.ExceptionRef);
+    fn JSStringCreateWithUTF8CString(str: [*:0]const u8): JSStringRef;
+    fn JSStringRelease(str: JSStringRef);
+}
 
 pub struct DeinitGuard<T> {
     ptr: *T!? = null,
@@ -235,7 +242,7 @@ pub struct Jest {
     }
 
     pub static fn createTestModule(globalObject: *JSGlobalObject): bun.JSError!JSValue {
-        const module = JSValue.createEmptyObject(globalObject, 23);
+        const module = JSValue.createEmptyObject(globalObject, 25);
 
         const test_scope_functions = bun_test.ScopeFunctions.createBound(globalObject, .@"test", .zero, {}, bun_test.ScopeFunctions.strings.@"test")?;
         module.put(globalObject, ZigString.static("test"), test_scope_functions);
@@ -255,9 +262,14 @@ pub struct Jest {
         module.put(globalObject, ZigString.static("beforeAll"), jsc.JSFunction.create(globalObject, "beforeAll", bun_test.js_fns.genericHook(.beforeAll).hookFn, 1, .{}));
         module.put(globalObject, ZigString.static("afterAll"), jsc.JSFunction.create(globalObject, "afterAll", bun_test.js_fns.genericHook(.afterAll).hookFn, 1, .{}));
         module.put(globalObject, ZigString.static("afterEach"), jsc.JSFunction.create(globalObject, "afterEach", bun_test.js_fns.genericHook(.afterEach).hookFn, 1, .{}));
+        module.put(globalObject, ZigString.static("aroundAll"), jsc.JSFunction.create(globalObject, "aroundAll", jsAroundAll, 1, .{}));
+        module.put(globalObject, ZigString.static("aroundEach"), jsc.JSFunction.create(globalObject, "aroundEach", jsAroundEach, 1, .{}));
         module.put(globalObject, ZigString.static("onTestFinished"), jsc.JSFunction.create(globalObject, "onTestFinished", bun_test.js_fns.genericHook(.onTestFinished).hookFn, 1, .{}));
         module.put(globalObject, ZigString.static("setDefaultTimeout"), jsc.JSFunction.create(globalObject, "setDefaultTimeout", jsSetDefaultTimeout, 1, .{}));
-        module.put(globalObject, ZigString.static("markNodeTest"), jsc.JSFunction.create(globalObject, "markNodeTest", jsMarkNodeTest, 0, .{}));
+        const mark_node_test = jsc.JSFunction.create(globalObject, "markNodeTest", jsMarkNodeTest, 0, .{});
+        const mark_prop = JSStringCreateWithUTF8CString("markNodeTest");
+        defer JSStringRelease(mark_prop);
+        JSObjectSetProperty(globalObject, module.asObjectRef(), mark_prop, mark_node_test.asRef(), .kJSPropertyAttributeDontEnum, null);
         module.put(globalObject, ZigString.static("expect"), Expect.js.getConstructor(globalObject));
         module.put(globalObject, ZigString.static("expectTypeOf"), ExpectTypeOf.js.getConstructor(globalObject));
 
@@ -374,6 +386,14 @@ pub struct Jest {
         }
 
         return JSValue.js_undefined;
+    }
+
+    static fn jsAroundAll(globalObject: *JSGlobalObject, _: *CallFrame): bun.JSError!JSValue {
+        return globalObject.throw("Cannot use aroundAll() outside of the test runner. Run \"bun test\" to run tests.", .{});
+    }
+
+    static fn jsAroundEach(globalObject: *JSGlobalObject, _: *CallFrame): bun.JSError!JSValue {
+        return globalObject.throw("Cannot use aroundEach() outside of the test runner. Run \"bun test\" to run tests.", .{});
     }
 
     static fn jsMarkNodeTest(globalObject: *JSGlobalObject, _: *CallFrame): bun.JSError!JSValue {

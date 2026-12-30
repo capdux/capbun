@@ -41,6 +41,7 @@ struct GeneratePrimeJobCtx {
     int32_t m_size;
     bool m_safe;
     bool m_bigint;
+    uint32_t m_error { 0 };
     ncrypto::BignumPointer m_add;
     ncrypto::BignumPointer m_rem;
     ncrypto::BignumPointer m_prime;

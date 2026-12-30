@@ -196,6 +196,10 @@ extern "C" void Bun__GeneratePrimeJobCtx__runTask(GeneratePrimeJobCtx* ctx, JSGl
 }
 void GeneratePrimeJobCtx::runTask(JSGlobalObject* lexicalGlobalObject)
 {
+    if (m_safe && !m_add && (m_size == 2 || m_size == 4 || m_size == 5)) {
+        m_error = ERR_PACK(ERR_LIB_BN, BN_R_BITS_TOO_SMALL);
+        return;
+    }
     m_prime.generate({ .bits = m_size, .safe = m_safe, .add = m_add, .rem = m_rem }, [](int32_t a, int32_t b) -> bool {
         // TODO(dylan-conway): ideally we check for !vm->isShuttingDown() here
         return true;
@@ -210,6 +214,20 @@ void GeneratePrimeJobCtx::runFromJS(JSGlobalObject* globalObject, JSValue callba
 {
     auto& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+
+    if (m_error) {
+        JSValue err = createCryptoError(globalObject, scope, m_error, "could not generate prime");
+        if (scope.exception()) [[unlikely]] {
+            err = scope.exception();
+            (void)scope.tryClearException();
+        }
+        Bun__EventLoop__runCallback1(
+            globalObject,
+            JSValue::encode(callback),
+            JSValue::encode(jsUndefined()),
+            JSValue::encode(err));
+        return;
+    }
 
     JSValue result = GeneratePrimeJob::result(globalObject, scope, m_prime, m_bigint);
     EXCEPTION_ASSERT(result.isEmpty() == !!scope.exception());
@@ -392,11 +410,6 @@ JSC_DEFINE_HOST_FUNCTION(jsGeneratePrime, (JSC::JSGlobalObject * lexicalGlobalOb
             throwError(lexicalGlobalObject, scope, ErrorCode::ERR_OUT_OF_RANGE, "invalid options.rem"_s);
             return {};
         }
-    }
-
-    if (safe && !add && (size == 2 || size == 4 || size == 5)) {
-        throwCryptoError(lexicalGlobalObject, scope, ERR_PACK(ERR_LIB_BN, BN_R_BITS_TOO_SMALL), "could not generate prime"_s);
-        return {};
     }
 
     ncrypto::BignumPointer prime = ncrypto::BignumPointer::NewSecure();

@@ -85,9 +85,21 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncComputeSecretTemplate(JSC::JSGlobalO
     if (checkResult != ncrypto::DHPointer::CheckPublicKeyResult::NONE) {
         switch (checkResult) {
         // TOO_SMALL/TOO_LARGE only exist on OpenSSL builds; BoringSSL reports them as INVALID.
-        case ncrypto::DHPointer::CheckPublicKeyResult::INVALID:
+        case ncrypto::DHPointer::CheckPublicKeyResult::INVALID: {
+            if (BN_cmp(publicKey.get(), BN_value_one()) <= 0) {
+                throwError(globalObject, scope, ErrorCode::ERR_CRYPTO_INVALID_KEYLEN, "Supplied key is too small"_s);
+                return {};
+            }
+            if (auto primeData = dh.getPrime()) {
+                ncrypto::BignumPointer primeMinusOne(static_cast<const uint8_t*>(primeData.get()), primeData.size());
+                if (primeMinusOne && BN_sub_word(primeMinusOne.get(), 1) == 1 && BN_cmp(publicKey.get(), primeMinusOne.get()) >= 0) {
+                    throwError(globalObject, scope, ErrorCode::ERR_CRYPTO_INVALID_KEYLEN, "Supplied key is too large"_s);
+                    return {};
+                }
+            }
             throwError(globalObject, scope, ErrorCode::ERR_CRYPTO_INVALID_KEYTYPE, "Supplied key is invalid"_s);
             return {};
+        }
         case ncrypto::DHPointer::CheckPublicKeyResult::CHECK_FAILED:
         default:
             throwError(globalObject, scope, ErrorCode::ERR_CRYPTO_INVALID_KEYTYPE, "Unspecified validation error"_s);
