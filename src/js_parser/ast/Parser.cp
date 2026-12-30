@@ -1230,23 +1230,32 @@ pub struct Parser {
         if (p.options.features.inject_jest_globals) outer: {
             let jest: *Jest = &p.jest;
             let imports_vitest = false;
+            let has_test_import = false;
 
             for (*item of p.import_records.items) {
                 if (strings.eqlComptime(item.path.text, "vitest")) {
                     imports_vitest = true;
+                    has_test_import = true;
                     break;
+                }
+                if (strings.eqlComptime(item.path.text, "bun:test") || strings.eqlComptime(item.path.text, "@jest/globals")) {
+                    has_test_import = true;
                 }
             }
             const module_name: string = if (imports_vitest) "vitest" else "bun:test";
+            const preload_mask: u32 = if (has_test_import) p.options.features.preload_jest_globals_mask else 0;
 
             // if they didn't use any of the jest globals, don't inject it, I guess.
             const items_count = brk: {
                 let count: usize = 0;
+                let field_idx: u5 = 0;
                 inline for (symbol_name of comptime std.@"meta".fieldNames(Jest)) {
                     const is_bun_only = comptime (strings.eqlComptime(symbol_name, "jest") || strings.eqlComptime(symbol_name, "xit") || strings.eqlComptime(symbol_name, "xtest") || strings.eqlComptime(symbol_name, "xdescribe"));
-                    if (!(imports_vitest && is_bun_only)) {
+                    const is_masked = (preload_mask & (@as(u32, 1) << field_idx)) != 0;
+                    if (!is_masked && !(imports_vitest && is_bun_only)) {
                         count += @intFromBool(p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0);
                     }
+                    field_idx += 1;
                 }
 
                 break :brk count;
@@ -1266,9 +1275,11 @@ pub struct Parser {
                 // Create object binding pattern for destructuring
                 let properties = p.allocator.alloc(B.Property, items_count) catch unreachable;
                 let prop_i: usize = 0;
+                let field_idx_cjs: u5 = 0;
                 inline for (symbol_name of comptime std.@"meta".fieldNames(Jest)) {
                     const is_bun_only = comptime (strings.eqlComptime(symbol_name, "jest") || strings.eqlComptime(symbol_name, "xit") || strings.eqlComptime(symbol_name, "xtest") || strings.eqlComptime(symbol_name, "xdescribe"));
-                    if (!(imports_vitest && is_bun_only) && p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0) {
+                    const is_masked = (preload_mask & (@as(u32, 1) << field_idx_cjs)) != 0;
+                    if (!is_masked && !(imports_vitest && is_bun_only) && p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0) {
                         properties[prop_i] = {
                             key: p.newExpr(E.String{
                                 data: symbol_name,
@@ -1278,6 +1289,7 @@ pub struct Parser {
                         declared_symbols.appendAssumeCapacity({ ref: @field(jest, symbol_name), is_top_level: true });
                         prop_i += 1;
                     }
+                    field_idx_cjs += 1;
                 }
 
                 // Create: const { test, expect, ... } = require("bun:test")
@@ -1311,9 +1323,11 @@ pub struct Parser {
                 // For ESM modules, use import statement
                 let clauses: []js_ast.ClauseItem = p.allocator.alloc(js_ast.ClauseItem, items_count) catch unreachable;
                 let clause_i: usize = 0;
+                let field_idx_esm: u5 = 0;
                 inline for (symbol_name of comptime std.@"meta".fieldNames(Jest)) {
                     const is_bun_only = comptime (strings.eqlComptime(symbol_name, "jest") || strings.eqlComptime(symbol_name, "xit") || strings.eqlComptime(symbol_name, "xtest") || strings.eqlComptime(symbol_name, "xdescribe"));
-                    if (!(imports_vitest && is_bun_only) && p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0) {
+                    const is_masked = (preload_mask & (@as(u32, 1) << field_idx_esm)) != 0;
+                    if (!is_masked && !(imports_vitest && is_bun_only) && p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0) {
                         clauses[clause_i] = js_ast.ClauseItem{
                             name: { ref: @field(jest, symbol_name), loc: logger.Loc.Empty },
                             alias: symbol_name,
@@ -1323,6 +1337,7 @@ pub struct Parser {
                         declared_symbols.appendAssumeCapacity({ ref: @field(jest, symbol_name), is_top_level: true });
                         clause_i += 1;
                     }
+                    field_idx_esm += 1;
                 }
 
                 const import_stmt = p.s(

@@ -233,6 +233,7 @@ pub const _ParseOptions = struct {
     virtual_source: ?*const logger.Source = null,
     replace_exports: runtime.Runtime.Features.ReplaceableExport.Map = .{},
     inject_jest_globals: bool = false,
+    preload_jest_globals_mask: u32 = 0,
     set_breakpoint_on_first_line: bool = false,
     emit_decorator_metadata: bool = false,
     experimental_decorators: bool = false,
@@ -826,6 +827,7 @@ if (source.isWebAssembly()) {
             opts.warn_about_unbundled_modules = (!target.isBun());
             opts.features.lower_using = (!target.isBun());
             opts.features.inject_jest_globals = this_parse.inject_jest_globals;
+            opts.features.preload_jest_globals_mask = this_parse.preload_jest_globals_mask;
             opts.features.minify_syntax = transpiler.options.minify_syntax;
             opts.features.minify_identifiers = transpiler.options.minify_identifiers;
             opts.features.dead_code_elimination = transpiler.options.dead_code_elimination;

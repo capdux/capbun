@@ -571,7 +571,7 @@ pub fn printJS(out_alloc: std.mem.Allocator, arena: std.mem.Allocator, ast: *js_
         _ = &collector;
         var printer = js_printer.BufferPrinter.init(js_printer.BufferWriter.init(arena));
         _ = &printer;
-        const symbols = js_ast.Symbol.Map.initWithOneList(ast.symbols);
+        const symbols = js_ast.Symbol.Map.initWithOneList((&ast.symbols));
         const print_opts = js_printer.Options{ .allocator = arena, .transform_only = true, .minify_syntax = opts_in.minify_syntax, .require_ref = ast.require_ref, .import_meta_ref = ast.import_meta_ref, .source_map_handler = js_printer.SourceMapHandler.For(ChunkCollector, ChunkCollector.onChunk).init((&collector)), .mangled_props = null };
         if (js_printer.printAst(*js_printer.BufferPrinter, (&printer), ast.*, symbols, source, false, print_opts, true)) |_| {} else |__ce_19| { _ = &__ce_19; return null; }
         const text = (blk_catch_20: { break :blk_catch_20 ((out_alloc.dupe(u8, printer.ctx.getWritten())) catch |__ce_20| { _ = &__ce_20; return null; }); });

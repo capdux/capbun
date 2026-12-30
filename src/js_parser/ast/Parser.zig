@@ -85,6 +85,34 @@ fn cp_array_pop(__arr_ptr: anytype) ?CpArrayElemType(@TypeOf(__arr_ptr)) { const
 fn cp_container_clear(__cp_ptr: anytype) void { const __S0 = @TypeOf(__cp_ptr.*); if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one and @typeInfo(@typeInfo(__S0).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__S0).pointer.child, "clear"))) { __cp_ptr.*.clear(); } else { const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __cp_ptr.* else __cp_ptr; __target_ptr.* = __target_ptr.*[0..0]; } }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) << @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val << @as(ShiftType, @truncate(u_shift));
+    }
+    return val << shift;
+}
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) {
+    const __T = @TypeOf(val);
+    if (comptime @typeInfo(__T) == .comptime_int) {
+        if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift;
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return @as(i64, val) >> @as(u6, @truncate(u_shift));
+    }
+    if (comptime @typeInfo(__T) == .int) {
+        const ShiftType = std.math.Log2Int(__T);
+        const u_shift: usize = if (@typeInfo(@TypeOf(shift)) == .int and @typeInfo(@TypeOf(shift)).int.signedness == .signed) @intCast(@max(0, shift)) else @intCast(shift);
+        return val >> @as(ShiftType, @truncate(u_shift));
+    }
+    return val >> shift;
+}
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -936,22 +964,33 @@ const uses_any_import_statements = brk: {
                 _ = &jest;
                 var imports_vitest = false;
                 _ = &imports_vitest;
+                var has_test_import = false;
+                _ = &has_test_import;
                 for (p.import_records.items) |*item| {
                     _ = &item;
                     if (strings.eqlComptime((item.*).path.text, "vitest")) {
                         imports_vitest = true;
+                        has_test_import = true;
                         break;
+                    }
+                    if ((strings.eqlComptime((item.*).path.text, "bun:test") or strings.eqlComptime((item.*).path.text, "@jest/globals"))) {
+                        has_test_import = true;
                     }
                 }
                 const module_name: []const u8 = (if (imports_vitest) "vitest" else "bun:test");
+                const preload_mask: u32 = (if (has_test_import) p.options.features.preload_jest_globals_mask else 0);
                 const items_count = brk: {
                 var count: usize = 0;
                 _ = &count;
+                var field_idx: u5 = 0;
+                _ = &field_idx;
                 inline for ((comptime std.@"meta".fieldNames(Jest))) |symbol_name| {
                     const is_bun_only = (comptime (((strings.eqlComptime(symbol_name, "jest") or strings.eqlComptime(symbol_name, "xit")) or strings.eqlComptime(symbol_name, "xtest")) or strings.eqlComptime(symbol_name, "xdescribe")));
-                    if ((!(imports_vitest and is_bun_only))) {
+                    const is_masked = ((preload_mask & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), field_idx)) != 0);
+                    if (((!is_masked) and (!(imports_vitest and is_bun_only)))) {
                         count = (count + @intFromBool((p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0)));
                     }
+                    field_idx = (field_idx + 1);
                 }
                 break :brk count;
 };
@@ -970,13 +1009,17 @@ const uses_any_import_statements = brk: {
                     _ = &properties;
                     var prop_i: usize = 0;
                     _ = &prop_i;
+                    var field_idx_cjs: u5 = 0;
+                    _ = &field_idx_cjs;
                     inline for ((comptime std.@"meta".fieldNames(Jest))) |symbol_name| {
                         const is_bun_only = (comptime (((strings.eqlComptime(symbol_name, "jest") or strings.eqlComptime(symbol_name, "xit")) or strings.eqlComptime(symbol_name, "xtest")) or strings.eqlComptime(symbol_name, "xdescribe")));
-                        if (((!(imports_vitest and is_bun_only)) and (p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0))) {
+                        const is_masked = ((preload_mask & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), field_idx_cjs)) != 0);
+                        if ((((!is_masked) and (!(imports_vitest and is_bun_only))) and (p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0))) {
                             properties[cp_cast_int(usize, prop_i)] = .{ .key = p.newExpr(E.String{ .data = symbol_name }, logger.Loc.Empty), .value = p.b(B.Identifier{ .ref = @field(jest, symbol_name) }, logger.Loc.Empty) };
                             _ = declared_symbols.appendAssumeCapacity(.{ .ref = @field(jest, symbol_name), .is_top_level = true });
                             prop_i = (prop_i + 1);
                         }
+                        field_idx_cjs = (field_idx_cjs + 1);
                     }
                     var decls = ((p.allocator.alloc(G.Decl, 1)) catch unreachable);
                     _ = &decls;
@@ -994,13 +1037,17 @@ const uses_any_import_statements = brk: {
                     _ = &clauses;
                     var clause_i: usize = 0;
                     _ = &clause_i;
+                    var field_idx_esm: u5 = 0;
+                    _ = &field_idx_esm;
                     inline for ((comptime std.@"meta".fieldNames(Jest))) |symbol_name| {
                         const is_bun_only = (comptime (((strings.eqlComptime(symbol_name, "jest") or strings.eqlComptime(symbol_name, "xit")) or strings.eqlComptime(symbol_name, "xtest")) or strings.eqlComptime(symbol_name, "xdescribe")));
-                        if (((!(imports_vitest and is_bun_only)) and (p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0))) {
+                        const is_masked = ((preload_mask & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), field_idx_esm)) != 0);
+                        if ((((!is_masked) and (!(imports_vitest and is_bun_only))) and (p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0))) {
                             clauses[cp_cast_int(usize, clause_i)] = js_ast.ClauseItem{ .name = .{ .ref = @field(jest, symbol_name), .loc = logger.Loc.Empty }, .alias = symbol_name, .alias_loc = logger.Loc.Empty, .original_name = "" };
                             _ = declared_symbols.appendAssumeCapacity(.{ .ref = @field(jest, symbol_name), .is_top_level = true });
                             clause_i = (clause_i + 1);
                         }
+                        field_idx_esm = (field_idx_esm + 1);
                     }
                     const import_stmt = p.s(S.Import{ .namespace_ref = ((p.declareSymbol(.unbound, logger.Loc.Empty, "bun_test_import_namespace_for_internal_use_only")) catch unreachable), .items = clauses, .import_record_index = import_record_id }, logger.Loc.Empty);
                     var part_stmts = try p.allocator.alloc(Stmt, 1);

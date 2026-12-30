@@ -2917,6 +2917,24 @@ fn importPreload(client: *VirtualMachine, preload: []const u8, top_level_dir: []
 
 fn loadAfterPreloads(client: *VirtualMachine, then: AfterPreloads, entry_file_name: []const u8): !*JSInternalPromise {
     if (then == .test_runner) {
+        let own_mask: u32 = 0;
+        const global_obj = client.global.toJSValue();
+        const jest_names: [17][:0]const u8 = [
+            "test", "it", "describe", "expect", "expectTypeOf",
+            "beforeAll", "beforeEach", "afterEach", "afterAll",
+            "jest", "vi", "xit", "xtest", "xdescribe",
+            "onTestFinished", "aroundEach", "aroundAll",
+        ];
+        let jest_idx: u5 = 0;
+        inline for (jest_name of jest_names) {
+            if (key_js := String.static(jest_name).toJS(client.global) catch null) {
+                if (global_obj.hasOwnPropertyValue(client.global, key_js) catch false) {
+                    own_mask |= (@as(u32, 1) << jest_idx);
+                }
+            }
+            jest_idx += 1;
+        }
+        client.transpiler.options.own_test_globals = own_mask;
         const promise_opt = JSModuleLoader.loadAndEvaluateModule(client.global, &String.fromBytes(client.main));
         if (promise_opt == null) return error.JSError;
         const promise = promise_opt.?;

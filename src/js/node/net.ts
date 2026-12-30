@@ -1907,9 +1907,14 @@ Socket.prototype._destroy = function _destroy(err, callback) {
     }
     callback(err);
     if (upgraded && !upgraded.destroyed) {
+      const hasError = Boolean(err);
+      upgraded.once("close", () => {
+        process.nextTick(emitCloseNT, this, hasError);
+      });
       upgraded.destroy();
+    } else {
+      process.nextTick(emitCloseNT, this, Boolean(err));
     }
-    process.nextTick(emitCloseNT, this, Boolean(err));
   }
 
   if (this.server) {

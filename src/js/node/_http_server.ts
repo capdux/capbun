@@ -1619,10 +1619,9 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
             socket.once("close", () => $resolvePromiseWithFirstResolvingFunctionCallCheck(promise, undefined));
             // Pass the pipelined data (head buffer) if any was received with the CONNECT request
             const head = connectHead ? connectHead : kEmptyBuffer;
-            if (http_req[noBodySymbol]) {
-              http_req.push(null);
-              http_req.complete = true;
-            }
+            http_req.push(null);
+            http_req.complete = true;
+            socket[kRequestStartTime] = 0;
             server.emit("connect", http_req, socket, head);
             return promise;
           } else {

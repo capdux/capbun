@@ -243,7 +243,7 @@ fn printJS(
 
     let collector = ChunkCollector{};
     let printer = js_printer.BufferPrinter.init(js_printer.BufferWriter.init(arena));
-    const symbols = js_ast.Symbol.Map.initWithOneList(ast.symbols);
+    const symbols = js_ast.Symbol.Map.initWithOneList(&ast.symbols);
     const print_opts = js_printer.Options{
         allocator: arena,
         transform_only: true,

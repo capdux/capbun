@@ -253,8 +253,8 @@ pub struct Map {
         return Map{ symbols_for_source: symbols_for_source };
     }
 
-    static fn initWithOneList(list: List): Map {
-        const baby_list = BabyList(List).fromBorrowedSliceDangerous(unsafe { (&list)[0..1] });
+    static fn initWithOneList(list: *const List): Map {
+        const baby_list = BabyList(List).fromBorrowedSliceDangerous(unsafe { list[0..1] });
         return initList(baby_list);
     }
 
