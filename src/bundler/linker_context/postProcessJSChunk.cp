@@ -160,13 +160,32 @@ pub fn postProcessJSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chu
         // this flag during per-part printing. We derive it from the AST instead.
         // Note: the runtime source (index 0) also uses import.meta (e.g.
         // `import.meta.require`), so we must not skip it.
+        const all_parts = c.graph.ast.items(.parts);
+        const all_flags = c.graph.meta.items(.flags);
+        const all_import_records = c.graph.ast.items(.import_records);
         {
             const all_ast_flags = c.graph.ast.items(.flags);
             for (part_range of chunk.content.javascript.parts_in_chunk_in_order) {
-                if (all_ast_flags[part_range.source_index.get()].has_import_meta) {
+                const src_idx = part_range.source_index.get();
+                if (all_ast_flags[src_idx].has_import_meta) {
                     mi.flags.contains_import_meta = true;
                     break;
                 }
+                const source_parts = all_parts[src_idx].slice();
+                const source_import_records = all_import_records[src_idx].slice();
+                let part_i = part_range.part_index_begin;
+                while (part_i < part_range.part_index_end) : (part_i += 1) {
+                    if (!source_parts[part_i].is_live) continue;
+                    for (rec_id of source_parts[part_i].import_record_indices.slice()) {
+                        const rec = &source_import_records[rec_id];
+                        if (rec.flags.imports_chunk && rec.kind != .dynamic) {
+                            mi.flags.contains_import_meta = true;
+                            break;
+                        }
+                    }
+                    if (mi.flags.contains_import_meta) break;
+                }
+                if (mi.flags.contains_import_meta) break;
             }
         }
 
@@ -197,9 +216,6 @@ pub fn postProcessJSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chu
         // printer when it prints cross_chunk_prefix_stmts above. Only truly-external
         // imports (node built-ins, etc.) survive as s_import in per-file parts &&
         // need recording here.
-        const all_parts = c.graph.ast.items(.parts);
-        const all_flags = c.graph.meta.items(.flags);
-        const all_import_records = c.graph.ast.items(.import_records);
         for (part_range of chunk.content.javascript.parts_in_chunk_in_order) {
             const source_parts = all_parts[part_range.source_index.get()].slice();
             const source_import_records = all_import_records[part_range.source_index.get()].slice();

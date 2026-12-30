@@ -59,7 +59,7 @@ JSC_DEFINE_HOST_FUNCTION(jsCipherUpdate, (JSC::JSGlobalObject * lexicalGlobalObj
     JSArrayBufferView* dataView = getArrayBufferOrView(lexicalGlobalObject, scope, dataValue, "data"_s, encodingValue, true);
     RETURN_IF_EXCEPTION(scope, {});
 
-    MarkPopErrorOnReturn popError;
+    ClearErrorOnReturn popError;
 
     if (dataView->byteLength() > INT_MAX) {
         return ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "data is too big"_s, 0, INT_MAX, jsNumber(dataView->byteLength()));
@@ -130,7 +130,7 @@ JSC_DEFINE_HOST_FUNCTION(jsCipherFinal, (JSC::JSGlobalObject * lexicalGlobalObje
     auto scope = DECLARE_THROW_SCOPE(vm);
     auto* globalObject = defaultGlobalObject(lexicalGlobalObject);
 
-    MarkPopErrorOnReturn popError;
+    ClearErrorOnReturn popError;
 
     JSCipher* cipher = dynamicDowncast<JSCipher>(callFrame->thisValue());
     if (!cipher) {
@@ -206,7 +206,7 @@ JSC_DEFINE_HOST_FUNCTION(jsCipherSetAutoPadding, (JSC::JSGlobalObject * globalOb
     bool padding = paddingValue.toBoolean(globalObject);
     RETURN_IF_EXCEPTION(scope, {});
 
-    MarkPopErrorOnReturn popError;
+    ClearErrorOnReturn popError;
     if (!cipher->m_ctx.setPadding(padding)) {
         return ERR::CRYPTO_INVALID_STATE(scope, globalObject, "Invalid state for operation setAutoPadding"_s);
     }
@@ -256,19 +256,18 @@ JSC_DEFINE_HOST_FUNCTION(jsCipherSetAuthTag, (JSC::JSGlobalObject * globalObject
 
     JSValue authTagValue = callFrame->argument(0);
     JSValue encodingValue = callFrame->argument(1);
-    JSArrayBufferView* authTag = getArrayBufferOrView(globalObject, scope, authTagValue, "buffer"_s, encodingValue);
+    auto authTag = getArrayBufferOrView2(globalObject, scope, authTagValue, "buffer"_s, encodingValue);
     RETURN_IF_EXCEPTION(scope, {});
-    ASSERT(authTag);
 
     if (!cipher->m_ctx || !cipher->isAuthenticatedMode() || cipher->m_kind != CipherKind::Decipher || cipher->m_authTagState != AuthTagState::AuthTagUnknown) {
         return ERR::CRYPTO_INVALID_STATE(scope, globalObject, "Invalid state for operation setAuthTag"_s);
     }
 
-    if (authTag->byteLength() > INT_MAX) {
-        return ERR::OUT_OF_RANGE(scope, globalObject, "buffer is too big"_s, 0, INT_MAX, jsNumber(authTag->byteLength()));
+    if (authTag->size() > INT_MAX) {
+        return ERR::OUT_OF_RANGE(scope, globalObject, "buffer is too big"_s, 0, INT_MAX, jsNumber(authTag->size()));
     }
 
-    uint32_t tagLen = authTag->byteLength();
+    uint32_t tagLen = authTag->size();
 
     // m_authTagLen is always set at construction, so the supplied tag must match exactly;
     // Node 26 no longer accepts implicit short GCM tags (former DEP0182).
@@ -283,7 +282,7 @@ JSC_DEFINE_HOST_FUNCTION(jsCipherSetAuthTag, (JSC::JSGlobalObject * globalObject
     cipher->m_authTagState = AuthTagState::AuthTagKnown;
 
     memset(cipher->m_authTag, 0, sizeof(cipher->m_authTag));
-    memcpy(cipher->m_authTag, authTag->vector(), *cipher->m_authTagLen);
+    memcpy(cipher->m_authTag, authTag->data(), *cipher->m_authTagLen);
 
     return JSValue::encode(jsUndefined());
 }
@@ -325,12 +324,11 @@ JSC_DEFINE_HOST_FUNCTION(jsCipherSetAAD, (JSC::JSGlobalObject * globalObject, JS
         }
     }
 
-    JSArrayBufferView* aadbuf = getArrayBufferOrView(globalObject, scope, aadbufValue, "aadbuf"_s, encodingValue);
+    auto aadbuf = getArrayBufferOrView2(globalObject, scope, aadbufValue, "aadbuf"_s, encodingValue);
     RETURN_IF_EXCEPTION(scope, {});
-    ASSERT(aadbuf);
 
-    if (aadbuf->byteLength() > std::numeric_limits<int>::max()) {
-        return ERR::OUT_OF_RANGE(scope, globalObject, "buffer is too big"_s, 0, INT_MAX, jsNumber(aadbuf->byteLength()));
+    if (aadbuf->size() > std::numeric_limits<int>::max()) {
+        return ERR::OUT_OF_RANGE(scope, globalObject, "buffer is too big"_s, 0, INT_MAX, jsNumber(aadbuf->size()));
     }
 
     // Passing a NULL output buffer to EVP_CipherUpdate is only valid for AEAD
@@ -339,7 +337,7 @@ JSC_DEFINE_HOST_FUNCTION(jsCipherSetAAD, (JSC::JSGlobalObject * globalObject, JS
         return ERR::CRYPTO_INVALID_STATE(scope, globalObject, "Invalid state for operation setAAD"_s);
     }
 
-    MarkPopErrorOnReturn popError;
+    ClearErrorOnReturn popError;
 
     int32_t outlen;
 
@@ -367,8 +365,8 @@ JSC_DEFINE_HOST_FUNCTION(jsCipherSetAAD, (JSC::JSGlobalObject * globalObject, JS
     }
 
     ncrypto::Buffer<const unsigned char> buf {
-        .data = reinterpret_cast<uint8_t*>(aadbuf->vector()),
-        .len = aadbuf->byteLength(),
+        .data = aadbuf->data(),
+        .len = aadbuf->size(),
     };
 
     if (!cipher->m_ctx.update(buf, nullptr, &outlen)) {

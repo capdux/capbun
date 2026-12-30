@@ -22,6 +22,7 @@ void KeyPairJobCtx::runTask(JSGlobalObject* globalObject, ncrypto::EVPKeyCtxPoin
     EVP_PKEY* pkey = nullptr;
     if (!EVP_PKEY_keygen(keyCtx.get(), &pkey)) {
         m_opensslError = ERR_get_error();
+        ERR_clear_error();
         return;
     }
 
@@ -33,6 +34,7 @@ void KeyPairJobCtx::runFromJS(JSGlobalObject* lexicalGlobalObject, JSValue callb
 {
     VM& vm = lexicalGlobalObject->vm();
     ThrowScope scope = DECLARE_THROW_SCOPE(vm);
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto exceptionCallback = [lexicalGlobalObject, callback](JSValue exceptionValue) {
         Bun__EventLoop__runCallback1(lexicalGlobalObject, JSValue::encode(callback), JSValue::encode(jsUndefined()), JSValue::encode(exceptionValue));

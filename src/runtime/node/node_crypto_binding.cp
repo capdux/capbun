@@ -869,6 +869,8 @@ pub struct Scrypt {
             null,
             0,
         ) == 0) {
+            const clear_err = BoringSSL.ERR_clear_error;
+            clear_err();
             return global.throwInvalidScryptParams();
         }
     }
@@ -916,6 +918,8 @@ pub struct Scrypt {
         if (res == 0) {
             const get_err = BoringSSL.ERR_peek_last_error;
             _.e = get_err();
+            const clear_err = BoringSSL.ERR_clear_error;
+            clear_err();
             return;
         }
     }

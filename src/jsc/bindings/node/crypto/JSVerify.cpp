@@ -333,7 +333,7 @@ JSC_DEFINE_HOST_FUNCTION(jsVerifyProtoFuncVerify, (JSGlobalObject * globalObject
     JSValue signatureValue = callFrame->argument(1);
     JSValue sigEncodingValue = callFrame->argument(2);
 
-    JSC::JSArrayBufferView* signatureBuffer = getArrayBufferOrView(globalObject, scope, signatureValue, "signature"_s, sigEncodingValue);
+    auto signatureBuffer = getArrayBufferOrView2(globalObject, scope, signatureValue, "signature"_s, sigEncodingValue);
     RETURN_IF_EXCEPTION(scope, {});
 
     auto prepareResult = KeyObject::preparePublicOrPrivateKey(globalObject, scope, options);
@@ -357,15 +357,6 @@ JSC_DEFINE_HOST_FUNCTION(jsVerifyProtoFuncVerify, (JSGlobalObject * globalObject
 
     const auto& keyPtr = keyObject.asymmetricKey();
 
-    if (keyPtr.isOneShotVariant()) {
-        return Bun::ERR::CRYPTO_UNSUPPORTED_OPERATION(scope, globalObject);
-    }
-
-    // Check if the context is initialized
-    if (!thisObject->m_mdCtx) {
-        return Bun::ERR::CRYPTO_INVALID_STATE(scope, globalObject, "Not initialised"_s);
-    }
-
     // Get RSA padding mode and salt length if applicable
     int32_t padding = getPadding(globalObject, scope, options, keyPtr);
     RETURN_IF_EXCEPTION(scope, {});
@@ -376,6 +367,15 @@ JSC_DEFINE_HOST_FUNCTION(jsVerifyProtoFuncVerify, (JSGlobalObject * globalObject
     // Get DSA signature encoding format
     DSASigEnc dsaSigEnc = getDSASigEnc(globalObject, scope, options);
     RETURN_IF_EXCEPTION(scope, {});
+
+    if (keyPtr.isOneShotVariant()) {
+        return Bun::ERR::CRYPTO_UNSUPPORTED_OPERATION(scope, globalObject);
+    }
+
+    // Check if the context is initialized
+    if (!thisObject->m_mdCtx) {
+        return Bun::ERR::CRYPTO_INVALID_STATE(scope, globalObject, "Not initialised"_s);
+    }
 
     // Move mdCtx out of JSVerify object to finalize it
     ncrypto::EVPMDCtxPointer mdCtx = WTF::move(thisObject->m_mdCtx);
@@ -418,14 +418,17 @@ JSC_DEFINE_HOST_FUNCTION(jsVerifyProtoFuncVerify, (JSGlobalObject * globalObject
 
     // Set signature MD from the digest context
     if (!pkctx.setSignatureMd(mdCtx)) {
+        if (keyPtr.isRsaVariant() && padding == RSA_NO_PADDING) {
+            return JSValue::encode(jsBoolean(false));
+        }
         throwCryptoError(globalObject, scope, ERR_peek_error(), "Failed to set signature message digest"_s);
         return {};
     }
 
     // Handle P1363 format conversion for EC keys if needed
     ncrypto::Buffer<const unsigned char> sigBuf {
-        .data = static_cast<const unsigned char*>(signatureBuffer->vector()),
-        .len = signatureBuffer->byteLength(),
+        .data = signatureBuffer->data(),
+        .len = signatureBuffer->size(),
     };
 
     if (dsaSigEnc == DSASigEnc::P1363 && keyPtr.isSigVariant()) {

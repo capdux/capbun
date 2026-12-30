@@ -2290,6 +2290,7 @@ Socket.prototype._write = function _write(chunk, encoding, callback) {
     }
     this.once("connect", function connect() {
       this.off("close", onClose);
+      if (this._pendingData !== chunk || this[kwriteCallback] !== callback) return;
       this._write(chunk, encoding, callback);
     });
     this.once("close", onClose);

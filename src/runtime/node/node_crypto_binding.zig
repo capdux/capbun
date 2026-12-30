@@ -599,6 +599,8 @@ pub fn checkScryptParams(self: Scrypt, global: *JSGlobalObject) !void {
             const p = self.p;
             const maxmem = self.maxmem;
             if ((BoringSSL.EVP_PBE_validate_scrypt_params(null, 0, null, 0, N, r, p, maxmem, null, 0) == 0)) {
+                const clear_err = BoringSSL.ERR_clear_error;
+                _ = clear_err();
                 return global.throwInvalidScryptParams();
             }
     }
@@ -628,6 +630,8 @@ pub fn runTask(self: *Scrypt, key: []u8) void {
             if ((res == 0)) {
                 const get_err = BoringSSL.ERR_peek_last_error;
                 self.e = get_err();
+                const clear_err = BoringSSL.ERR_clear_error;
+                _ = clear_err();
                 return;
             }
     }

@@ -21,6 +21,7 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncGenerateKeysTemplate(JSC::JSGlobalOb
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* thisObject = dynamicDowncast<DiffieHellmanType>(callFrame->thisValue());
     if (!thisObject) [[unlikely]] {
@@ -46,6 +47,7 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncComputeSecretTemplate(JSC::JSGlobalO
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* thisObject = dynamicDowncast<DiffieHellmanType>(callFrame->thisValue());
     if (!thisObject) [[unlikely]] {
@@ -59,11 +61,10 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncComputeSecretTemplate(JSC::JSGlobalO
     JSC::JSValue outputEncodingArg = callFrame->argument(2);
 
     // Process the public key input
-    auto* keyBuffer = Bun::getArrayBufferOrView(globalObject, scope, keyArg, "key"_s, inputEncodingArg, false, true);
+    auto keyBuffer = Bun::getArrayBufferOrView2(globalObject, scope, keyArg, "key"_s, inputEncodingArg);
     RETURN_IF_EXCEPTION(scope, {});
-    ASSERT(keyBuffer);
 
-    auto span = keyBuffer->span();
+    std::span<const uint8_t> span(keyBuffer->data(), keyBuffer->size());
 
     // Check for unusually large buffer sizes
     if (span.size() > INT32_MAX) {
@@ -113,6 +114,7 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncGetPrimeTemplate(JSC::JSGlobalObject
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* thisObject = dynamicDowncast<DiffieHellmanType>(callFrame->thisValue());
     if (!thisObject) [[unlikely]] {
@@ -139,6 +141,7 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncGetGeneratorTemplate(JSC::JSGlobalOb
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* thisObject = dynamicDowncast<DiffieHellmanType>(callFrame->thisValue());
     if (!thisObject) [[unlikely]] {
@@ -165,6 +168,7 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncGetPublicKeyTemplate(JSC::JSGlobalOb
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* thisObject = dynamicDowncast<DiffieHellmanType>(callFrame->thisValue());
     if (!thisObject) [[unlikely]] {
@@ -191,6 +195,7 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncGetPrivateKeyTemplate(JSC::JSGlobalO
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* thisObject = dynamicDowncast<DiffieHellmanType>(callFrame->thisValue());
     if (!thisObject) [[unlikely]] {
@@ -216,6 +221,7 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncSetPublicKeyTemplate(JSC::JSGlobalOb
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* thisObject = dynamicDowncast<DiffieHellmanType>(callFrame->thisValue());
     if (!thisObject) [[unlikely]] {
@@ -226,11 +232,10 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncSetPublicKeyTemplate(JSC::JSGlobalOb
     JSC::JSValue keyArg = callFrame->argument(0);
 
     // Process the public key input
-    auto* keyBuffer = Bun::getArrayBufferOrView(globalObject, scope, keyArg, "key"_s, callFrame->argument(1), false, true);
+    auto keyBuffer = Bun::getArrayBufferOrView2(globalObject, scope, keyArg, "key"_s, callFrame->argument(1));
     RETURN_IF_EXCEPTION(scope, {});
-    ASSERT(keyBuffer);
 
-    auto span = keyBuffer->span();
+    std::span<const uint8_t> span(keyBuffer->data(), keyBuffer->size());
 
     ncrypto::BignumPointer key(span.data(), span.size());
     if (!key) {
@@ -254,6 +259,7 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncSetPrivateKeyTemplate(JSC::JSGlobalO
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* thisObject = dynamicDowncast<DiffieHellmanType>(callFrame->thisValue());
     if (!thisObject) [[unlikely]] {
@@ -263,11 +269,10 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncSetPrivateKeyTemplate(JSC::JSGlobalO
 
     JSC::JSValue keyArg = callFrame->argument(0);
 
-    auto* keyBuffer = Bun::getArrayBufferOrView(globalObject, scope, keyArg, "key"_s, callFrame->argument(1), false, true);
+    auto keyBuffer = Bun::getArrayBufferOrView2(globalObject, scope, keyArg, "key"_s, callFrame->argument(1));
     RETURN_IF_EXCEPTION(scope, {});
-    ASSERT(keyBuffer);
 
-    auto span = keyBuffer->span();
+    std::span<const uint8_t> span(keyBuffer->data(), keyBuffer->size());
     ncrypto::BignumPointer key(span.data(), span.size());
     if (!key) {
         ERR_clear_error();

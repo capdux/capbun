@@ -295,12 +295,39 @@ else => continue,
                     if (mi.addVar(string_id, var_kind)) |_| {} else |__ce_3| { _ = &__ce_3; continue; }
                 }
             }
+            const all_parts = c.graph.ast.items(.parts);
+            const all_flags = c.graph.meta.items(.flags);
+            const all_import_records = c.graph.ast.items(.import_records);
             {
                 const all_ast_flags = c.graph.ast.items(.flags);
                 for (cp_iter_slice(chunk.content.javascript.parts_in_chunk_in_order)) |part_range| {
                     _ = &part_range;
-                    if (all_ast_flags[@as(usize, @intCast(part_range.source_index.get()))].has_import_meta) {
+                    const src_idx = part_range.source_index.get();
+                    if (all_ast_flags[@as(usize, @intCast(src_idx))].has_import_meta) {
                         mi.flags.contains_import_meta = true;
+                        break;
+                    }
+                    const source_parts = all_parts[@as(usize, @intCast(src_idx))].slice();
+                    const source_import_records = all_import_records[@as(usize, @intCast(src_idx))].slice();
+                    var part_i = part_range.part_index_begin;
+                    _ = &part_i;
+                    while ((part_i < part_range.part_index_end)) : (part_i = (part_i + 1)) {
+                        if ((!source_parts[@as(usize, @intCast(part_i))].is_live)) {
+                            continue;
+                        }
+                        for (cp_iter_slice(source_parts[@as(usize, @intCast(part_i))].import_record_indices.slice())) |rec_id| {
+                            _ = &rec_id;
+                            const rec = (&source_import_records[@as(usize, @intCast(rec_id))]);
+                            if ((rec.flags.imports_chunk and (rec.kind != .dynamic))) {
+                                mi.flags.contains_import_meta = true;
+                                break;
+                            }
+                        }
+                        if (mi.flags.contains_import_meta) {
+                            break;
+                        }
+                    }
+                    if (mi.flags.contains_import_meta) {
                         break;
                     }
                 }
@@ -323,9 +350,6 @@ else => continue,
                     }
                 }
             }
-            const all_parts = c.graph.ast.items(.parts);
-            const all_flags = c.graph.meta.items(.flags);
-            const all_import_records = c.graph.ast.items(.import_records);
             for (cp_iter_slice(chunk.content.javascript.parts_in_chunk_in_order)) |part_range| {
                 _ = &part_range;
                 const source_parts = all_parts[@as(usize, @intCast(part_range.source_index.get()))].slice();
@@ -450,8 +474,8 @@ else => {
         }
         var j = StringJoiner{ .allocator = worker.allocator, .watcher = .{ .input = chunk.unique_key } };
         _ = &j;
-        var j_guard = DeinitOptGuard(StringJoiner){ .ptr = (blk_u_14: {
-        break :blk_u_14 (&j);
+        var j_guard = DeinitOptGuard(StringJoiner){ .ptr = (blk_u_15: {
+        break :blk_u_15 (&j);
 
 }) };
         _ = &j_guard;
@@ -741,8 +765,8 @@ pub fn generateEntryPointTailJS(c: *LinkerContext, toCommonJSRef: Ref, toESMRef:
         const flags: JSMeta.Flags = c.graph.meta.items(.flags)[@as(usize, @intCast(source_index))];
         var stmts = std.array_list.Managed(Stmt).init(temp_allocator);
         _ = &stmts;
-        var stmts_guard = DeinitGuard(@TypeOf(stmts)){ .ptr = (blk_u_19: {
-        break :blk_u_19 (&stmts);
+        var stmts_guard = DeinitGuard(@TypeOf(stmts)){ .ptr = (blk_u_20: {
+        break :blk_u_20 (&stmts);
 
 }) };
         _ = &stmts_guard;
@@ -803,8 +827,8 @@ if (((flags.wrap == .esm) and ast.wrapper_ref.isValid())) {
             if ((flags.needs_synthetic_default_export and (!had_default_export))) {
                 var properties = ((G.Property.List.initCapacity(allocator, items.items.len)) catch unreachable);
                 _ = &properties;
-                const getter_fn_body = (((blk_u_21: {
-                break :blk_u_21 allocator.alloc(Stmt, items.items.len);
+                const getter_fn_body = (((blk_u_22: {
+                break :blk_u_22 allocator.alloc(Stmt, items.items.len);
 
 })) catch unreachable);
                 var remain_getter_fn_body = getter_fn_body;

@@ -1231,6 +1231,7 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
       }
       if (!add_ca_cert_to_ctx_store(ssl_context, options.ca[i], cert_store)) {
         *err = CREATE_BUN_SOCKET_ERROR_INVALID_CA;
+        ERR_clear_error();
         ssl_ctx_build_fail(ssl_context);
         return NULL;
       }
@@ -1265,6 +1266,7 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
     for (unsigned int i = 0; i < options.crl_count; i++) {
       if (!add_crl_to_ctx_store(ssl_context, options.crl[i], crl_store)) {
         *err = CREATE_BUN_SOCKET_ERROR_INVALID_CRL;
+        ERR_clear_error();
         ssl_ctx_build_fail(ssl_context);
         return NULL;
       }

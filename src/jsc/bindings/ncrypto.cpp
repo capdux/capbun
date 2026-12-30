@@ -2772,7 +2772,7 @@ EVPKeyPointer::ParseKeyResult EVPKeyPointer::TryParsePublicKey(
     }
 
     if (config.format != PKFormatType::DER) {
-        return ParseKeyResult(PKParseError::FAILED);
+        return ParseKeyResult(PKParseError::FAILED, ERR_peek_error());
     }
 
     const unsigned char* start = buffer.data;
@@ -2787,7 +2787,7 @@ EVPKeyPointer::ParseKeyResult EVPKeyPointer::TryParsePublicKey(
         return EVPKeyPointer::ParseKeyResult(EVPKeyPointer(key));
     }
 
-    return ParseKeyResult(PKParseError::FAILED);
+    return ParseKeyResult(PKParseError::FAILED, ERR_peek_error());
 }
 
 namespace {
@@ -2819,7 +2819,6 @@ EVPKeyPointer::ParseKeyResult EVPKeyPointer::TryParsePrivateKey(
     const PrivateKeyEncodingConfig& config,
     const Buffer<const unsigned char>& buffer)
 {
-    ClearErrorOnReturn clear_error_on_return;
     static constexpr auto keyOrError = [](EVPKeyPointer pkey,
                                            bool had_passphrase = false) {
         if (int err = ERR_peek_error()) {
@@ -2847,7 +2846,7 @@ EVPKeyPointer::ParseKeyResult EVPKeyPointer::TryParsePrivateKey(
     }
 
     if (config.format != PKFormatType::DER) {
-        return ParseKeyResult(PKParseError::FAILED);
+        return ParseKeyResult(PKParseError::FAILED, ERR_peek_error());
     }
 
     switch (config.type) {

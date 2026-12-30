@@ -121,9 +121,9 @@ JSC_DEFINE_HOST_FUNCTION(constructCipher, (JSC::JSGlobalObject * globalObject, J
 
     auto keyData = keyObject.symmetricKey().span();
 
-    JSArrayBufferView* ivView = nullptr;
+    std::optional<GCOwnedDataScope<std::span<const uint8_t>>> ivView;
     if (!ivValue.isNull()) {
-        ivView = getArrayBufferOrView(globalObject, scope, ivValue, "iv"_s, jsUndefined());
+        ivView = getArrayBufferOrView2(globalObject, scope, ivValue, "iv"_s, jsUndefined());
         RETURN_IF_EXCEPTION(scope, {});
     }
 
@@ -151,10 +151,10 @@ JSC_DEFINE_HOST_FUNCTION(constructCipher, (JSC::JSGlobalObject * globalObject, J
 
     int32_t ivLen = 0;
     if (ivView) {
-        if (ivView->byteLength() > INT_MAX) [[unlikely]] {
-            return ERR::OUT_OF_RANGE(scope, globalObject, "iv is too big"_s, 0, INT_MAX, jsNumber(ivView->byteLength()));
+        if ((*ivView)->size() > INT_MAX) [[unlikely]] {
+            return ERR::OUT_OF_RANGE(scope, globalObject, "iv is too big"_s, 0, INT_MAX, jsNumber((*ivView)->size()));
         }
-        ivLen = ivView->byteLength();
+        ivLen = (*ivView)->size();
     }
 
     MarkPopErrorOnReturn popError;
@@ -170,14 +170,14 @@ JSC_DEFINE_HOST_FUNCTION(constructCipher, (JSC::JSGlobalObject * globalObject, J
         return ERR::CRYPTO_INVALID_IV(scope, globalObject);
     }
 
-    if (!cipher.isSupportedAuthenticatedMode() && ivView && ivView->byteLength() != expectedIvLen) {
+    if (!cipher.isSupportedAuthenticatedMode() && ivView && (*ivView)->size() != expectedIvLen) {
         return ERR::CRYPTO_INVALID_IV(scope, globalObject);
     }
 
     if (cipher.isChaCha20Poly1305()) {
         ASSERT(ivView);
 
-        if (ivView->byteLength() > 12) {
+        if ((*ivView)->size() > 12) {
             return ERR::CRYPTO_INVALID_IV(scope, globalObject);
         }
     }
@@ -187,7 +187,7 @@ JSC_DEFINE_HOST_FUNCTION(constructCipher, (JSC::JSGlobalObject * globalObject, J
     if (cipher.isGcmMode()) {
         ASSERT(ivView);
 
-        if (ivView->byteLength() > 128) {
+        if ((*ivView)->size() > 128) {
             return ERR::CRYPTO_INVALID_IV(scope, globalObject);
         }
     }
@@ -217,7 +217,7 @@ JSC_DEFINE_HOST_FUNCTION(constructCipher, (JSC::JSGlobalObject * globalObject, J
         return ERR::CRYPTO_INVALID_KEYLEN(scope, globalObject);
     }
 
-    if (!ctx.init(Cipher(), encrypt, keyData.data(), ivView ? reinterpret_cast<uint8_t*>(ivView->vector()) : nullptr)) {
+    if (!ctx.init(Cipher(), encrypt, keyData.data(), ivView ? (*ivView)->data() : nullptr)) {
         throwCryptoError(globalObject, scope, ERR_get_error(), "Failed to initialize cipher"_s);
     }
 

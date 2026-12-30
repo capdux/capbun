@@ -131,12 +131,15 @@ JSC_DEFINE_HOST_FUNCTION(jsECDHConvertKey, (JSC::JSGlobalObject * lexicalGlobalO
             }
         }
     }
-    if (!keyView) {
-        keyView = getArrayBufferOrView(lexicalGlobalObject, scope, keyValue, "key"_s, inEncValue);
+    std::span<const uint8_t> buffer;
+    GCOwnedDataScope<std::span<const uint8_t>> keyScope(nullptr, {});
+    if (keyView) {
+        buffer = keyView->span();
+    } else {
+        keyScope = getArrayBufferOrView2(lexicalGlobalObject, scope, keyValue, "key"_s, inEncValue);
         RETURN_IF_EXCEPTION(scope, {});
+        buffer = { keyScope->data(), keyScope->size() };
     }
-
-    auto buffer = keyView->span();
 
     JSValue formatValue = callFrame->argument(4);
     point_conversion_form_t form = JSECDH::getFormat(lexicalGlobalObject, scope, formatValue);

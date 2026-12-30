@@ -394,6 +394,11 @@ JSC_DEFINE_HOST_FUNCTION(jsGeneratePrime, (JSC::JSGlobalObject * lexicalGlobalOb
         }
     }
 
+    if (safe && !add && (size == 2 || size == 4 || size == 5)) {
+        throwCryptoError(lexicalGlobalObject, scope, ERR_PACK(ERR_LIB_BN, BN_R_BITS_TOO_SMALL), "could not generate prime"_s);
+        return {};
+    }
+
     ncrypto::BignumPointer prime = ncrypto::BignumPointer::NewSecure();
     if (!prime) {
         return ERR::CRYPTO_OPERATION_FAILED(scope, lexicalGlobalObject, "could not generate prime"_s);

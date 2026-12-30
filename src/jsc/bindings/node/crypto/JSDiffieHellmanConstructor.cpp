@@ -118,18 +118,16 @@ JSC_DEFINE_HOST_FUNCTION(constructDiffieHellman, (JSC::JSGlobalObject * globalOb
         }
     } else {
 
-        auto* keyView = keyEncoding.has_value()
-            ? getArrayBufferOrView(globalObject, scope, sizeOrKey, "sizeOrKey"_s, keyEncoding.value())
-            : getArrayBufferOrView(globalObject, scope, sizeOrKey, "sizeOrKey"_s, keyEncodingValue, true);
+        auto keyView = getArrayBufferOrView2(globalObject, scope, sizeOrKey, "sizeOrKey"_s, keyEncodingValue);
 
         RETURN_IF_EXCEPTION(scope, {});
 
-        if (keyView->byteLength() > INT32_MAX) {
+        if (keyView->size() > INT32_MAX) {
             throwError(globalObject, scope, ErrorCode::ERR_OUT_OF_RANGE, "prime is too big"_s);
             return {};
         }
 
-        ncrypto::BignumPointer bn_p(reinterpret_cast<uint8_t*>(keyView->vector()), keyView->byteLength());
+        ncrypto::BignumPointer bn_p(keyView->data(), keyView->size());
         if (!bn_p) {
             throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_VALUE, "Invalid prime"_s);
             return {};
@@ -150,15 +148,15 @@ JSC_DEFINE_HOST_FUNCTION(constructDiffieHellman, (JSC::JSGlobalObject * globalOb
                 throwCryptoError(globalObject, scope, ERR_get_error(), "Invalid generator"_s);
             }
         } else {
-            auto* generatorView = getArrayBufferOrView(globalObject, scope, generatorValue, "generator"_s, genEncodingValue);
+            auto generatorView = getArrayBufferOrView2(globalObject, scope, generatorValue, "generator"_s, genEncodingValue);
             RETURN_IF_EXCEPTION(scope, {});
 
-            if (generatorView->byteLength() > INT32_MAX) {
+            if (generatorView->size() > INT32_MAX) {
                 throwError(globalObject, scope, ErrorCode::ERR_OUT_OF_RANGE, "generator is too big"_s);
                 return {};
             }
 
-            bn_g = ncrypto::BignumPointer(reinterpret_cast<uint8_t*>(generatorView->vector()), generatorView->byteLength());
+            bn_g = ncrypto::BignumPointer(generatorView->data(), generatorView->size());
             if (!bn_g) {
                 throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_VALUE, "Invalid generator"_s);
                 return {};

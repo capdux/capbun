@@ -600,6 +600,10 @@ GCOwnedDataScope<std::span<const uint8_t>> getArrayBufferOrView2(JSGlobalObject*
     using Return = GCOwnedDataScope<std::span<const uint8_t>>;
 
     if (auto* view = dynamicDowncast<JSArrayBufferView>(dataValue)) {
+        if (view->isDetached()) {
+            throwTypeError(globalObject, scope, "Buffer is detached"_s);
+            return { nullptr, {} };
+        }
         return { view, view->span() };
     }
 
@@ -609,6 +613,10 @@ GCOwnedDataScope<std::span<const uint8_t>> getArrayBufferOrView2(JSGlobalObject*
     };
 
     if (auto* arrayBuffer = dynamicDowncast<JSArrayBuffer>(dataValue)) {
+        if (arrayBuffer->impl()->isDetached()) {
+            throwTypeError(globalObject, scope, "Buffer is detached"_s);
+            return { nullptr, {} };
+        }
         return { arrayBuffer, arrayBuffer->impl()->span() };
     }
 
@@ -626,8 +634,12 @@ GCOwnedDataScope<std::span<const uint8_t>> getArrayBufferOrView2(JSGlobalObject*
             RETURN_IF_EXCEPTION(scope, Return(nullptr, {}));
 
             if (encodingView != "buffer"_s) {
-                encoding = parseEnumerationFromView<BufferEncodingType>(encodingView).value_or(BufferEncodingType::utf8);
-                RETURN_IF_EXCEPTION(scope, Return(nullptr, {}));
+                auto maybeEncoding = parseEnumerationFromView<BufferEncodingType>(encodingView);
+                if (!maybeEncoding.has_value()) {
+                    ERR::UNKNOWN_ENCODING(scope, globalObject, encodingView);
+                    return Return(nullptr, {});
+                }
+                encoding = *maybeEncoding;
             }
         }
 
@@ -945,13 +957,13 @@ void parseKeyEncoding(JSGlobalObject* globalObject, ThrowScope& scope, JSObject*
     }
 
     if (!passphraseValue.isUndefined()) {
-        JSArrayBufferView* passphraseView = getArrayBufferOrView(globalObject, scope, passphraseValue, "key.passphrase"_s, encodingValue);
+        auto passphraseView = getArrayBufferOrView2(globalObject, scope, passphraseValue, "key.passphrase"_s, encodingValue);
         RETURN_IF_EXCEPTION(scope, );
-        if (passphraseView->byteLength() > INT_MAX) {
+        if (passphraseView->size() > INT_MAX) {
             ERR::OUT_OF_RANGE(scope, globalObject, "passphrase is too big"_s);
             return;
         }
-        config.passphrase = DataPointer::FromSpan(passphraseView->span());
+        config.passphrase = DataPointer::FromSpan({ passphraseView->data(), passphraseView->size() });
     }
 
     if (config.output_key_object) {
