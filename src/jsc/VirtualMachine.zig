@@ -2537,6 +2537,7 @@ if ((!retry_on_not_found)) {
             break :name bun.path.joinAbsStringBufZ(jsc_vm.transpiler.fs.top_level_dir, specifier_cache_resolver_buf, (&parts), .auto);
 };
             const buster_key = bun.strings.withoutTrailingSlashWindowsPath(buster_name);
+            _ = &buster_key;
             var did_bust = (if (is_bare) brk: {
             const src_key = bun.strings.withoutTrailingSlashWindowsPath(source_to_use);
             var pkg_busted = false;
@@ -2569,7 +2570,7 @@ if ((!retry_on_not_found)) {
                 pkg_busted = true;
             }
             break :brk (pkg_busted or src_busted);
-} else jsc_vm.transpiler.resolver.bustDirCacheOfNewFile(bun.strings.withoutTrailingSlashWindowsPath(source_to_use), buster_key));
+} else jsc_vm.transpiler.resolver.bustDirCache(bun.strings.withoutTrailingSlashWindowsPath(source_to_use)));
             _ = &did_bust;
             {
                 var probed = Resolver.ProbedDirs{ .buf_len = 0, .count = 0 };

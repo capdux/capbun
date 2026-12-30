@@ -2365,7 +2365,7 @@ fn _resolve(
                     }
                     break :brk pkg_busted || src_busted;
                 } else
-                    jsc_vm.transpiler.resolver.bustDirCacheOfNewFile(bun.strings.withoutTrailingSlashWindowsPath(source_to_use), buster_key);
+                    jsc_vm.transpiler.resolver.bustDirCache(bun.strings.withoutTrailingSlashWindowsPath(source_to_use));
 
                 // Refresh the actual directories probed by the resolver (covers ./sub, #imports, exports, main subdirs).
                 {
