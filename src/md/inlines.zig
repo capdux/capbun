@@ -34,6 +34,7 @@ fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
 fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -627,7 +628,11 @@ pub fn resolveEmphasisDelimiters(p: *Parser) void {
         if ((delims.len == 0)) {
             return;
         }
-        var closer_idx: usize = 0;
+        const NONE = std.math.maxInt(usize);
+        var prev = (blk_catch_5: { break :blk_catch_5 (((blk_u_3: {
+        break :blk_u_3 p.allocator.alloc(usize, delims.len);
+
+})) catch |__ce_5| { _ = &__ce_5; var closer_idx: usize = 0;
         _ = &closer_idx;
         while ((closer_idx < delims.len)) : (closer_idx = (closer_idx + 1)) {
             if (((!delims[@as(usize, @intCast(closer_idx))].can_close) or (delims[@as(usize, @intCast(closer_idx))].remaining == 0))) {
@@ -648,12 +653,10 @@ pub fn resolveEmphasisDelimiters(p: *Parser) void {
                     if ((((!opener.can_open) or (opener.remaining == 0)) or (!opener.active))) {
                         continue;
                     }
-                    if ((opener.emph_char == 126)) {
-                        if ((opener.count != delims[@as(usize, @intCast(closer_idx))].count)) {
-                            continue;
-                        }
+                    if (((opener.emph_char == 126) and (opener.count != delims[@as(usize, @intCast(closer_idx))].count))) {
+                        continue;
                     }
-                    if ((((((opener.emph_char != 126) and (opener.can_close or delims[@as(usize, @intCast(closer_idx))].can_open)) and ((blk_mod_3: { const __ml_3 = (opener.count + delims[@as(usize, @intCast(closer_idx))].count); const __mr_3 = 3; const __mT_3 = @TypeOf(__ml_3); break :blk_mod_3 if (comptime (@typeInfo(__mT_3) == .int and @typeInfo(__mT_3).int.signedness == .signed) or @typeInfo(__mT_3) == .float) @rem(__ml_3, __mr_3) else (__ml_3 % __mr_3); }) == 0)) and ((blk_mod_4: { const __ml_4 = opener.count; const __mr_4 = 3; const __mT_4 = @TypeOf(__ml_4); break :blk_mod_4 if (comptime (@typeInfo(__mT_4) == .int and @typeInfo(__mT_4).int.signedness == .signed) or @typeInfo(__mT_4) == .float) @rem(__ml_4, __mr_4) else (__ml_4 % __mr_4); }) != 0)) and ((blk_mod_5: { const __ml_5 = delims[@as(usize, @intCast(closer_idx))].count; const __mr_5 = 3; const __mT_5 = @TypeOf(__ml_5); break :blk_mod_5 if (comptime (@typeInfo(__mT_5) == .int and @typeInfo(__mT_5).int.signedness == .signed) or @typeInfo(__mT_5) == .float) @rem(__ml_5, __mr_5) else (__ml_5 % __mr_5); }) != 0))) {
+                    if ((((((opener.emph_char != 126) and (opener.can_close or delims[@as(usize, @intCast(closer_idx))].can_open)) and ((blk_mod_4: { const __ml_4 = (opener.count + delims[@as(usize, @intCast(closer_idx))].count); const __mr_4 = 3; const __mT_4 = @TypeOf(__ml_4); break :blk_mod_4 if (comptime (@typeInfo(__mT_4) == .int and @typeInfo(__mT_4).int.signedness == .signed) or @typeInfo(__mT_4) == .float) @rem(__ml_4, __mr_4) else (__ml_4 % __mr_4); }) == 0)) and ((blk_mod_5: { const __ml_5 = opener.count; const __mr_5 = 3; const __mT_5 = @TypeOf(__ml_5); break :blk_mod_5 if (comptime (@typeInfo(__mT_5) == .int and @typeInfo(__mT_5).int.signedness == .signed) or @typeInfo(__mT_5) == .float) @rem(__ml_5, __mr_5) else (__ml_5 % __mr_5); }) != 0)) and ((blk_mod_6: { const __ml_6 = delims[@as(usize, @intCast(closer_idx))].count; const __mr_6 = 3; const __mT_6 = @TypeOf(__ml_6); break :blk_mod_6 if (comptime (@typeInfo(__mT_6) == .int and @typeInfo(__mT_6).int.signedness == .signed) or @typeInfo(__mT_6) == .float) @rem(__ml_6, __mr_6) else (__ml_6 % __mr_6); }) != 0))) {
                         continue;
                     }
                     const use: usize = (if ((opener.emph_char == 126)) opener.remaining else (if (((opener.remaining >= 2) and (delims[@as(usize, @intCast(closer_idx))].remaining >= 2))) 2 else 1));
@@ -683,6 +686,69 @@ pub fn resolveEmphasisDelimiters(p: *Parser) void {
                 delims[@as(usize, @intCast(closer_idx))].active = false;
             }
         }
+        return; }); });
+        _ = &prev;
+        defer {
+        {
+            _ = p.allocator.free(prev);
+        }
+        }
+        var openers_bottom: [14]usize = @splat(0);
+        _ = &openers_bottom;
+        var active_tail: usize = NONE;
+        _ = &active_tail;
+        var closer_idx: usize = 0;
+        _ = &closer_idx;
+        while ((closer_idx < delims.len)) : (closer_idx = (closer_idx + 1)) {
+            prev[cp_cast_int(usize, closer_idx)] = active_tail;
+            if ((delims[@as(usize, @intCast(closer_idx))].can_close and (delims[@as(usize, @intCast(closer_idx))].remaining > 0))) {
+                const ch = delims[@as(usize, @intCast(closer_idx))].emph_char;
+                const slot: usize = (if ((ch == 126)) (12 + (if ((delims[@as(usize, @intCast(closer_idx))].count == 2)) (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(1)) else cp_cast_int(usize, 1)) else (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(usize, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(0)) else cp_cast_int(usize, 0)))) else (((if ((ch == 95)) (if (comptime @typeInfo(@TypeOf(6)) == .@"enum") cp_cast_int(usize, @intFromEnum(6)) else if (comptime @typeInfo(@TypeOf(6)) == .pointer and @typeInfo(@TypeOf(6)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(6)) else cp_cast_int(usize, 6)) else (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(usize, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(0)) else cp_cast_int(usize, 0))) + (if (delims[@as(usize, @intCast(closer_idx))].can_open) (if (comptime @typeInfo(@TypeOf(3)) == .@"enum") cp_cast_int(usize, @intFromEnum(3)) else if (comptime @typeInfo(@TypeOf(3)) == .pointer and @typeInfo(@TypeOf(3)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(3)) else cp_cast_int(usize, 3)) else (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(usize, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(0)) else cp_cast_int(usize, 0)))) + (blk_mod_7: { const __ml_7 = delims[@as(usize, @intCast(closer_idx))].count; const __mr_7 = 3; const __mT_7 = @TypeOf(__ml_7); break :blk_mod_7 if (comptime (@typeInfo(__mT_7) == .int and @typeInfo(__mT_7).int.signedness == .signed) or @typeInfo(__mT_7) == .float) @rem(__ml_7, __mr_7) else (__ml_7 % __mr_7); })));
+                var matched_any = false;
+                _ = &matched_any;
+                while (((delims[@as(usize, @intCast(closer_idx))].remaining > 0) and delims[@as(usize, @intCast(closer_idx))].can_close)) {
+                    var found_match = false;
+                    _ = &found_match;
+                    const bottom = openers_bottom[@as(usize, @intCast(slot))];
+                    var oi: usize = prev[@as(usize, @intCast(closer_idx))];
+                    _ = &oi;
+                    while (((oi != NONE) and ((oi + 1) > bottom))) {
+                        var opener = (&delims[@as(usize, @intCast(oi))]);
+                        _ = &opener;
+                        if (((((opener.emph_char == ch) and opener.can_open) and (opener.remaining > 0)) and opener.active)) {
+                            const tilde_ok = ((ch != 126) or (opener.count == delims[@as(usize, @intCast(closer_idx))].count));
+                            const rule3_ok = ((ch == 126) or (!((((opener.can_close or delims[@as(usize, @intCast(closer_idx))].can_open) and ((blk_mod_8: { const __ml_8 = (opener.count + delims[@as(usize, @intCast(closer_idx))].count); const __mr_8 = 3; const __mT_8 = @TypeOf(__ml_8); break :blk_mod_8 if (comptime (@typeInfo(__mT_8) == .int and @typeInfo(__mT_8).int.signedness == .signed) or @typeInfo(__mT_8) == .float) @rem(__ml_8, __mr_8) else (__ml_8 % __mr_8); }) == 0)) and ((blk_mod_9: { const __ml_9 = opener.count; const __mr_9 = 3; const __mT_9 = @TypeOf(__ml_9); break :blk_mod_9 if (comptime (@typeInfo(__mT_9) == .int and @typeInfo(__mT_9).int.signedness == .signed) or @typeInfo(__mT_9) == .float) @rem(__ml_9, __mr_9) else (__ml_9 % __mr_9); }) != 0)) and ((blk_mod_10: { const __ml_10 = delims[@as(usize, @intCast(closer_idx))].count; const __mr_10 = 3; const __mT_10 = @TypeOf(__ml_10); break :blk_mod_10 if (comptime (@typeInfo(__mT_10) == .int and @typeInfo(__mT_10).int.signedness == .signed) or @typeInfo(__mT_10) == .float) @rem(__ml_10, __mr_10) else (__ml_10 % __mr_10); }) != 0))));
+                            if ((tilde_ok and rule3_ok)) {
+                                const use: usize = (if ((ch == 126)) opener.remaining else (if (((opener.remaining >= 2) and (delims[@as(usize, @intCast(closer_idx))].remaining >= 2))) 2 else 1));
+                                opener.remaining = (opener.remaining - use);
+                                opener.open_count = (opener.open_count + use);
+                                if (opener.hasRoom(.opener)) {
+                                    _ = opener.pushMatch(.opener, @intCast(use));
+                                }
+                                delims[@as(usize, @intCast(closer_idx))].remaining = (delims[@as(usize, @intCast(closer_idx))].remaining - use);
+                                delims[@as(usize, @intCast(closer_idx))].close_count = (delims[@as(usize, @intCast(closer_idx))].close_count + use);
+                                if (delims[@as(usize, @intCast(closer_idx))].hasRoom(.closer)) {
+                                    _ = delims[@as(usize, @intCast(closer_idx))].pushMatch(.closer, @intCast(use));
+                                }
+                                prev[cp_cast_int(usize, closer_idx)] = (if ((opener.remaining > 0)) oi else prev[@as(usize, @intCast(oi))]);
+                                found_match = true;
+                                matched_any = true;
+                                break;
+                            }
+                        }
+                        oi = prev[@as(usize, @intCast(oi))];
+                    }
+                    if ((!found_match)) {
+                        openers_bottom[cp_cast_int(usize, slot)] = (closer_idx + 1);
+                        break;
+                    }
+                }
+                if (((!matched_any) and (!delims[@as(usize, @intCast(closer_idx))].can_open))) {
+                    delims[@as(usize, @intCast(closer_idx))].active = false;
+                }
+            }
+            active_tail = (if (((delims[@as(usize, @intCast(closer_idx))].active and delims[@as(usize, @intCast(closer_idx))].can_open) and (delims[@as(usize, @intCast(closer_idx))].remaining > 0))) closer_idx else prev[@as(usize, @intCast(closer_idx))]);
+        }
 }
 
 pub fn findEntity(p: *const Parser, content: []const u8, start: usize) ?usize {
@@ -694,8 +760,8 @@ pub fn findHtmlTag(p: *Parser, content: []const u8, start: usize) ?usize {
         if (((start + 1) >= content.len)) {
             return null;
         }
-        const content_ptr: usize = (if ((content.len > 0)) (blk_u_6: {
-        break :blk_u_6 @intFromPtr(content.ptr);
+        const content_ptr: usize = (if ((content.len > 0)) (blk_u_11: {
+        break :blk_u_11 @intFromPtr(content.ptr);
 
 }) else 0);
         const content_end: usize = (content_ptr + content.len);

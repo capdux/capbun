@@ -552,81 +552,129 @@ pub fn collectEmphasisDelimiters(p: *Parser, content: []const u8) {
     }
 }
 
-/// Resolve emphasis delimiters using the CommonMark algorithm.
+/// Resolve emphasis delimiters using the CommonMark O(n) algorithm
+/// with an active-predecessor chain and openers_bottom table.
 pub fn resolveEmphasisDelimiters(p: *Parser) {
     let delims = p.emph_delims.items;
     if (delims.len == 0) return;
 
-    // Process potential closers from left to right
+    const NONE = std.math.maxInt(usize);
+    let prev = unsafe { p.allocator.alloc(usize, delims.len) } catch {
+        // Fallback to quadratic path on allocation failure
+        let closer_idx: usize = 0;
+        while (closer_idx < delims.len) : (closer_idx += 1) {
+            if (!delims[closer_idx].can_close || delims[closer_idx].remaining == 0) continue;
+            let found_match = false;
+            if (closer_idx > 0) {
+                let oi: usize = closer_idx;
+                while (oi > 0) {
+                    oi -= 1;
+                    let opener = &delims[oi];
+                    if (opener.emph_char != delims[closer_idx].emph_char) continue;
+                    if (!opener.can_open || opener.remaining == 0 || !opener.active) continue;
+                    if (opener.emph_char == '~' && opener.count != delims[closer_idx].count) continue;
+                    if (opener.emph_char != '~' &&
+                        (opener.can_close || delims[closer_idx].can_open) &&
+                        (opener.count + delims[closer_idx].count) % 3 == 0 &&
+                        opener.count % 3 != 0 && delims[closer_idx].count % 3 != 0)
+                    {
+                        continue;
+                    }
+                    const use: usize = if (opener.emph_char == '~')
+                        opener.remaining
+                    else if (opener.remaining >= 2 && delims[closer_idx].remaining >= 2) 2 else 1;
+                    opener.remaining -= use;
+                    opener.open_count += use;
+                    if (opener.hasRoom(.opener)) opener.pushMatch(.opener, @intCast(use));
+                    delims[closer_idx].remaining -= use;
+                    delims[closer_idx].close_count += use;
+                    if (delims[closer_idx].hasRoom(.closer)) delims[closer_idx].pushMatch(.closer, @intCast(use));
+                    let k = oi + 1;
+                    while (k < closer_idx) : (k += 1) delims[k].active = false;
+                    found_match = true;
+                    if (delims[closer_idx].remaining > 0 && delims[closer_idx].can_close) {
+                        closer_idx = closer_idx -% 1;
+                    }
+                    break;
+                }
+            }
+            if (!found_match && !delims[closer_idx].can_open) delims[closer_idx].active = false;
+        }
+        return;
+    };
+    defer unsafe { p.allocator.free(prev); }
+
+    // 0 means no lower bound; otherwise stored as (index + 1).
+    let openers_bottom: [14]usize = @splat(0);
+    let active_tail: usize = NONE;
+
     let closer_idx: usize = 0;
     while (closer_idx < delims.len) : (closer_idx += 1) {
-        if (!delims[closer_idx].can_close || delims[closer_idx].remaining == 0) continue;
+        prev[closer_idx] = active_tail;
 
-        // Look backward for a matching opener
-        let found_match = false;
-        if (closer_idx > 0) {
-            let oi: usize = closer_idx;
-            while (oi > 0) {
-                oi -= 1;
-                let opener = &delims[oi];
-                if (opener.emph_char != delims[closer_idx].emph_char) continue;
-                if (!opener.can_open || opener.remaining == 0 || !opener.active) continue;
+        if (delims[closer_idx].can_close && delims[closer_idx].remaining > 0) {
+            const ch = delims[closer_idx].emph_char;
+            const slot: usize = if (ch == '~')
+                12 + (if (delims[closer_idx].count == 2) @as(usize, 1) else @as(usize, 0))
+            else
+                (if (ch == '_') @as(usize, 6) else @as(usize, 0)) +
+                    (if (delims[closer_idx].can_open) @as(usize, 3) else @as(usize, 0)) +
+                    (delims[closer_idx].count % 3);
 
-                // Strikethrough: exact count match required
-                if (opener.emph_char == '~') {
-                    if (opener.count != delims[closer_idx].count) continue;
+            let matched_any = false;
+            while (delims[closer_idx].remaining > 0 && delims[closer_idx].can_close) {
+                let found_match = false;
+                const bottom = openers_bottom[slot];
+                let oi: usize = prev[closer_idx];
+                while (oi != NONE && (oi + 1) > bottom) {
+                    let opener = &delims[oi];
+                    if (opener.emph_char == ch && opener.can_open && opener.remaining > 0 && opener.active) {
+                        const tilde_ok = (ch != '~') || (opener.count == delims[closer_idx].count);
+                        const rule3_ok = (ch == '~') ||
+                            !((opener.can_close || delims[closer_idx].can_open) &&
+                                (opener.count + delims[closer_idx].count) % 3 == 0 &&
+                                opener.count % 3 != 0 && delims[closer_idx].count % 3 != 0);
+                        if (tilde_ok && rule3_ok) {
+                            const use: usize = if (ch == '~')
+                                opener.remaining
+                            else if (opener.remaining >= 2 && delims[closer_idx].remaining >= 2) 2 else 1;
+
+                            opener.remaining -= use;
+                            opener.open_count += use;
+                            if (opener.hasRoom(.opener)) {
+                                opener.pushMatch(.opener, @intCast(use));
+                            }
+                            delims[closer_idx].remaining -= use;
+                            delims[closer_idx].close_count += use;
+                            if (delims[closer_idx].hasRoom(.closer)) {
+                                delims[closer_idx].pushMatch(.closer, @intCast(use));
+                            }
+
+                            // Drop all delimiters strictly between opener and closer in O(1),
+                            // and drop opener itself if exhausted.
+                            prev[closer_idx] = if (opener.remaining > 0) oi else prev[oi];
+                            found_match = true;
+                            matched_any = true;
+                            break;
+                        }
+                    }
+                    oi = prev[oi];
                 }
-
-                // Rule of three: if closer can also open OR opener can also close,
-                // && the sum is a multiple of 3, && neither is individually a multiple of 3, skip
-                if (opener.emph_char != '~' &&
-                    (opener.can_close || delims[closer_idx].can_open) &&
-                    (opener.count + delims[closer_idx].count) % 3 == 0 &&
-                    opener.count % 3 != 0 && delims[closer_idx].count % 3 != 0)
-                {
-                    continue;
+                if (!found_match) {
+                    openers_bottom[slot] = closer_idx + 1;
+                    break;
                 }
+            }
 
-                // Match found! Determine how many chars to use
-                // For strikethrough (~): consume entire run at once
-                const use: usize = if (opener.emph_char == '~')
-                    opener.remaining
-                else if (opener.remaining >= 2 && delims[closer_idx].remaining >= 2) 2 else 1;
-
-                opener.remaining -= use;
-                opener.open_count += use;
-                if (opener.hasRoom(.opener)) {
-                    opener.pushMatch(.opener, @intCast(use));
-                }
-                delims[closer_idx].remaining -= use;
-                delims[closer_idx].close_count += use;
-                if (delims[closer_idx].hasRoom(.closer)) {
-                    delims[closer_idx].pushMatch(.closer, @intCast(use));
-                }
-
-                // Remove all delimiters between opener && closer (CommonMark §6.4)
-                let k = oi + 1;
-                while (k < closer_idx) : (k += 1) {
-                    delims[k].active = false;
-                }
-
-                found_match = true;
-
-                // If closer still has remaining, re-process it (don't increment closer_idx)
-                if (delims[closer_idx].remaining > 0 && delims[closer_idx].can_close) {
-                    // Decrement so the while loop's `: (closer_idx += 1)` brings us back
-                    // to this same index, allowing another matching attempt with the
-                    // remaining delimiter characters
-                    closer_idx = closer_idx -% 1;
-                }
-                break;
+            if (!matched_any && !delims[closer_idx].can_open) {
+                delims[closer_idx].active = false;
             }
         }
 
-        // If no match && can't open, deactivate
-        if (!found_match && !delims[closer_idx].can_open) {
-            delims[closer_idx].active = false;
-        }
+        active_tail = if (delims[closer_idx].active && delims[closer_idx].can_open && delims[closer_idx].remaining > 0)
+            closer_idx
+        else
+            prev[closer_idx];
     }
 }
 
