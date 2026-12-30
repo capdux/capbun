@@ -37,8 +37,23 @@ function writeU64At(fd: number, position: number, value: bigint): void {
   writeSync(fd, buf, 0, 8, position);
 }
 
+function retryOnETXTBSY<T>(fn: () => T): T {
+  const deadline = Date.now() + 2000;
+  while (true) {
+    try {
+      return fn();
+    } catch (e: any) {
+      if (e?.code === "ETXTBSY" && Date.now() < deadline) {
+        Bun.sleepSync(5);
+        continue;
+      }
+      throw e;
+    }
+  }
+}
+
 function stompU32(path: string, position: number, value: number): void {
-  const fd = openSync(path, "r+");
+  const fd = retryOnETXTBSY(() => openSync(path, "r+"));
   try {
     const u32 = Buffer.alloc(4);
     u32.writeUInt32LE(value);
@@ -328,7 +343,7 @@ test.if(reportsTruncation)(
     const cut = corruptedCopy(exe, "cut", () => {});
     const ASAN_OPTIONS = [bunEnv.ASAN_OPTIONS, "detect_leaks=0"].filter(Boolean).join(":");
     for (const length of lengths) {
-      truncateSync(cut, length);
+      retryOnETXTBSY(() => truncateSync(cut, length));
       const payloadBytesLeft = length - fileOffset;
       expect({
         payloadBytesLeft,
