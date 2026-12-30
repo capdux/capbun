@@ -133,6 +133,20 @@ pub fn __cp_deinit(self: *@This()) void {
     };
 }
 
+pub const OwnedBytesGuard = struct {
+    bytes: ?[]u8 = null,
+    __cp_dropped: bool = false,
+
+pub fn __cp_deinit(self: *OwnedBytesGuard) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            if (self.bytes) |b| {
+                _ = &b;
+                _ = freeBytesManaged(default_allocator, b);
+            }
+    }
+};
+
 pub const _Encoding = union(enum) {
     URLEncoded: void,
     Multipart: []const u8,
@@ -264,7 +278,7 @@ pub fn onEntry(self: *_MultipartWrapper, name: Semver.String, field: _Field, buf
                                 }
                             }
                         } else {
-                            if ((if (ext_mime) |em| activeExtOverride((if (@typeInfo(@TypeOf(em)) == .@"enum") @intFromEnum(em) else em.value), essence) else null)) |override_ct| {
+                            if ((if (ext_mime) |em| activeExtOverride(ext, (if (@typeInfo(@TypeOf(em)) == .@"enum") @intFromEnum(em) else em.value), essence) else null)) |override_ct| {
                                 _ = &override_ct;
                                 const non_utf8_js = ((std.mem.eql(u8, override_ct, "text/javascript;charset=utf-8") and isLegacyJsEssence(essence)) and (!mimeHasNonUtf8Charset(p)));
                                 _ = default_allocator.free(p);
@@ -325,8 +339,8 @@ pub fn onEntry(self: *_MultipartWrapper, name: Semver.String, field: _Field, buf
             } else {
                 var value = jsc.ZigString.initUTF8(value_str);
                 _ = &value;
-                if ((!self.form.append((&key), (&value)))) {
-                    return self.globalThis.throwOutOfMemory();
+                if ((!self.form.append(self.globalThis, (&key), (&value)))) {
+                    return error.JSError;
                 }
             }
     }
@@ -393,6 +407,10 @@ pub fn fromMultipartData(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame)
             _ = &boundary_guard;
             var __boundary_guard_moved = false; _ = &__boundary_guard_moved;
             defer if (!__boundary_guard_moved) { __boundary_guard_moved = true; const __T = @TypeOf(boundary_guard); if (@typeInfo(__T) == .optional) { if (boundary_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { boundary_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = boundary_guard; _drop_val.__cp_deinit(); } };
+            var boundary_copy_guard = OwnedBytesGuard{  };
+            _ = &boundary_copy_guard;
+            var __boundary_copy_guard_moved = false; _ = &__boundary_copy_guard_moved;
+            defer if (!__boundary_copy_guard_moved) { __boundary_copy_guard_moved = true; const __T = @TypeOf(boundary_copy_guard); if (@typeInfo(__T) == .optional) { if (boundary_copy_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { boundary_copy_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = boundary_copy_guard; _drop_val.__cp_deinit(); } };
             var encoding = _Encoding{ .URLEncoded = undefined };
             _ = &encoding;
             if (input_value.isEmptyOrUndefinedOrNull()) {
@@ -402,7 +420,9 @@ pub fn fromMultipartData(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame)
                 if (boundary_value.asArrayBuffer(globalThis)) |array_buffer| {
                     _ = &array_buffer;
                     if ((array_buffer.byteSlice().len > 0)) {
-                        encoding = .{ .Multipart = array_buffer.byteSlice() };
+                        const copied = (blk_catch_3: { break :blk_catch_3 ((dupeBytesManaged(default_allocator, array_buffer.byteSlice())) catch |__ce_3| { _ = &__ce_3; return globalThis.throwOutOfMemory(); }); });
+                        boundary_copy_guard.bytes = copied;
+                        encoding = .{ .Multipart = copied };
                     }
                 } else {
                     if (boundary_value.isString()) {
@@ -419,11 +439,17 @@ pub fn fromMultipartData(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame)
             _ = &input_guard;
             var __input_guard_moved = false; _ = &__input_guard_moved;
             defer if (!__input_guard_moved) { __input_guard_moved = true; const __T = @TypeOf(input_guard); if (@typeInfo(__T) == .optional) { if (input_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { input_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = input_guard; _drop_val.__cp_deinit(); } };
+            var input_copy_guard = OwnedBytesGuard{  };
+            _ = &input_copy_guard;
+            var __input_copy_guard_moved = false; _ = &__input_copy_guard_moved;
+            defer if (!__input_copy_guard_moved) { __input_copy_guard_moved = true; const __T = @TypeOf(input_copy_guard); if (@typeInfo(__T) == .optional) { if (input_copy_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { input_copy_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = input_copy_guard; _drop_val.__cp_deinit(); } };
             var input: []const u8 = "";
             _ = &input;
             if (input_value.asArrayBuffer(globalThis)) |array_buffer| {
                 _ = &array_buffer;
-                input = array_buffer.byteSlice();
+                const copied = (blk_catch_4: { break :blk_catch_4 ((dupeBytesManaged(default_allocator, array_buffer.byteSlice())) catch |__ce_4| { _ = &__ce_4; return globalThis.throwOutOfMemory(); }); });
+                input_copy_guard.bytes = copied;
+                input = copied;
             } else {
                 if (input_value.isString()) {
                     input_guard.val = try input_value.toSliceOrNull(globalThis);
@@ -437,7 +463,7 @@ pub fn fromMultipartData(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame)
                     }
                 }
             }
-            return (blk_catch_3: { break :blk_catch_3 ((FormData.toJS(globalThis, input, encoding)) catch |e| { _ = &e; if ((e == error.JSError)) {
+            return (blk_catch_5: { break :blk_catch_5 ((FormData.toJS(globalThis, input, encoding)) catch |e| { _ = &e; if ((e == error.JSError)) {
                 return error.JSError;
             }
             if ((e == error.JSTerminated)) {
@@ -472,7 +498,7 @@ pub fn forEachMultipartEntry(input: []const u8, boundary: []const u8, comptime C
             var buf: [76]u8 = undefined;
             _ = &buf;
             {
-                const final_boundary = (blk_catch_5: { break :blk_catch_5 ((std.fmt.bufPrint((&buf), "--{s}--", .{ boundary })) catch |e| { _ = &e; if ((e == error.NoSpaceLeft)) {
+                const final_boundary = (blk_catch_7: { break :blk_catch_7 ((std.fmt.bufPrint((&buf), "--{s}--", .{ boundary })) catch |e| { _ = &e; if ((e == error.NoSpaceLeft)) {
                     return error.@"boundary is too long";
                 }
                 return e; }); });
@@ -758,13 +784,16 @@ pub fn mimeHasNonUtf8Charset(serialized: []const u8) bool {
         return false;
 }
 
-pub fn activeExtOverride(ext_mime_val: []const u8, essence: []const u8) ?[]const u8 {
+pub fn activeExtOverride(ext: []const u8, ext_mime_val: []const u8, essence: []const u8) ?[]const u8 {
         if (std.mem.eql(u8, ext_mime_val, "text/html;charset=utf-8")) {
             if ((!std.mem.eql(u8, essence, "text/html"))) {
                 return "text/html;charset=utf-8";
             }
         } else {
             if (std.mem.eql(u8, ext_mime_val, "text/javascript;charset=utf-8")) {
+                if ((std.ascii.eqlIgnoreCase(ext, "ts") or std.ascii.eqlIgnoreCase(ext, "tsx"))) {
+                    return null;
+                }
                 if ((!std.mem.eql(u8, essence, "text/javascript"))) {
                     return "text/javascript;charset=utf-8";
                 }

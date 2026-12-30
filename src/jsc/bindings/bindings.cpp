@@ -7564,10 +7564,22 @@ extern "C" int JSC__JSValue__DateNowISOString(JSC::JSGlobalObject* globalObject,
 
 #pragma mark - WebCore::DOMFormData
 
-CPP_DECL bool WebCore__DOMFormData__append(WebCore::DOMFormData* arg0, ZigString* arg1, ZigString* arg2)
+CPP_DECL bool WebCore__DOMFormData__append(WebCore::DOMFormData* arg0, JSC::JSGlobalObject* arg1, ZigString* arg2, ZigString* arg3)
 {
-    auto result = arg0->append(toStringCopy(*arg1), toStringCopy(*arg2));
-    return !result.hasException();
+    auto name = toStringCopy(*arg2);
+    auto value = toStringCopy(*arg3);
+    if ((name.isEmpty() && arg2->len > 0) || (value.isEmpty() && arg3->len > 0)) {
+        auto scope = DECLARE_THROW_SCOPE(arg1->vm());
+        Bun::ERR::STRING_TOO_LONG(scope, arg1);
+        return false;
+    }
+    auto result = arg0->append(WTF::move(name), WTF::move(value));
+    if (result.hasException()) [[unlikely]] {
+        auto scope = DECLARE_THROW_SCOPE(arg1->vm());
+        propagateException(*arg1, scope, result.releaseException());
+        return false;
+    }
+    return true;
 }
 
 CPP_DECL bool WebCore__DOMFormData__appendBlob(WebCore::DOMFormData* arg0, JSC::JSGlobalObject* arg1, ZigString* arg2, void* blobValueInner, ZigString* fileName)

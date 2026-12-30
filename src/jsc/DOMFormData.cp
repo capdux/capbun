@@ -12,7 +12,7 @@ const ZigString = jsc.ZigString;
     fn WebCore__DOMFormData__createFromURLQuery(arg0: *JSGlobalObject, arg1: *ZigString): JSValue;
     fn WebCore__DOMFormData__toQueryString(arg0: *DOMFormData, arg1: *!, arg2: *const fn (arg0: *!, *ZigString) callconv(.c) void);
     fn WebCore__DOMFormData__fromJS(JSValue0: JSValue): (*DOMFormData)?;
-    fn WebCore__DOMFormData__append(arg0: *DOMFormData, arg1: *ZigString, arg2: *ZigString): bool;
+    fn WebCore__DOMFormData__append(arg0: *DOMFormData, arg1: *JSGlobalObject, arg2: *ZigString, arg3: *ZigString): bool;
     fn WebCore__DOMFormData__appendBlob(arg0: *DOMFormData, arg1: *JSGlobalObject, arg2: *ZigString, arg3: *!, arg4: *ZigString): bool;
     fn WebCore__DOMFormData__count(arg0: *DOMFormData): usize;
     fn DOMFormData__forEach(
@@ -102,10 +102,11 @@ fn ForEachWrap(comptime Context: type, comptime callback_wrapper: auto): type {
 
     fn append(
         *_,
+        global: *jsc.JSGlobalObject,
         name_: *ZigString,
         value_: *ZigString,
     ): bool {
-        return WebCore__DOMFormData__append(_, name_, value_);
+        return WebCore__DOMFormData__append(_, global, name_, value_);
     }
 
     fn appendBlob(

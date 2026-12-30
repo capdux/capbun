@@ -4702,6 +4702,9 @@ pub struct BlobExternalSharedDescriptor {
 
 @export @c fn Blob__setAsFile(blob: *Blob, path_str: *String) {
     blob.is_jsdom_file = true;
+    let old_name = blob.name;
+    blob.name = path_str.dupeRef();
+    old_name.deref();
     if (*store := blob.store) {
         if (store.data == .bytes) {
             if (store.data.bytes.stored_name.len == 0) {
@@ -4717,6 +4720,9 @@ pub struct BlobExternalSharedDescriptor {
 }
 
 @export @c fn Blob__getFileNameString(blob: *Blob): String {
+    if (blob.name.tag != .Dead) {
+        return blob.name;
+    }
     if (filename := blob.getFileName()) {
         return String.fromBytes(filename);
     }

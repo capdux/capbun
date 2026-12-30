@@ -8,13 +8,19 @@ namespace WebCore {
 
 JSC::JSValue toJS(JSC::JSGlobalObject* lexicalGlobalObject, JSDOMGlobalObject* globalObject, WebCore::Blob& impl)
 {
+    if (auto* cached = impl.jsObject())
+        return cached;
+
     auto fileNameStr = impl.fileName();
     if (!fileNameStr.isNull()) {
         BunString filename = Bun::toString(fileNameStr);
         Blob__setAsFile(impl.impl(), &filename);
     }
 
-    return JSC::JSValue::decode(Blob__create(lexicalGlobalObject, Blob__dupe(impl.impl())));
+    JSC::JSValue result = JSC::JSValue::decode(Blob__create(lexicalGlobalObject, Blob__dupe(impl.impl())));
+    if (result.isObject())
+        impl.setJSObject(lexicalGlobalObject->vm(), JSC::asObject(result));
+    return result;
 }
 
 JSC::JSValue toJSNewlyCreated(JSC::JSGlobalObject* lexicalGlobalObject, JSDOMGlobalObject* globalObject, Ref<WebCore::Blob>&& impl)

@@ -3,6 +3,8 @@
 #include "root.h"
 #include "JSDOMGlobalObject.h"
 #include "BunClientData.h"
+#include <JavaScriptCore/Strong.h>
+#include <JavaScriptCore/StrongInlines.h>
 
 namespace WebCore {
 
@@ -76,6 +78,9 @@ public:
         m_fileName = fileName;
     }
 
+    JSC::JSObject* jsObject() const { return m_jsObject.get(); }
+    void setJSObject(JSC::VM& vm, JSC::JSObject* object) { m_jsObject.set(vm, object); }
+
     size_t memoryCost() const;
 
 private:
@@ -95,6 +100,7 @@ private:
 
     BlobRefPtr m_impl;
     String m_fileName;
+    JSC::Strong<JSC::JSObject> m_jsObject;
 };
 
 JSC::JSValue toJS(JSC::JSGlobalObject*, JSDOMGlobalObject*, Blob&);

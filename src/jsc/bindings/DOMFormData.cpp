@@ -172,8 +172,8 @@ ExceptionOr<void> DOMFormData::set(const String& name, const String& value)
 
 ExceptionOr<void> DOMFormData::set(const String& name, RefPtr<Blob> blob, const String& filename)
 {
-    blob->setFileName(filename);
-    return set(name, { name, blob });
+    blob->setFileName(replaceUnpairedSurrogatesWithReplacementCharacter(String(filename)));
+    return set(name, { replaceUnpairedSurrogatesWithReplacementCharacter(String(name)), blob });
 }
 
 ExceptionOr<void> DOMFormData::set(const String& name, Item&& item)

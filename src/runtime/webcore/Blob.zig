@@ -4932,6 +4932,10 @@ pub export fn Blob__dupeFromJS(value: JSValue) callconv(.c) ?*Blob {
 
 pub export fn Blob__setAsFile(blob: *Blob, path_str: *String) callconv(.c) void {
         blob.is_jsdom_file = true;
+        var old_name = blob.name;
+        _ = &old_name;
+        blob.name = path_str.dupeRef();
+        _ = old_name.deref();
         if (blob.store) |*store| {
             _ = &store;
             if (((store.*).data == .bytes)) {
@@ -4948,6 +4952,9 @@ pub export fn Blob__dupe(blob: *Blob) callconv(.c) *Blob {
 }
 
 pub export fn Blob__getFileNameString(blob: *Blob) callconv(.c) String {
+        if ((blob.name.tag != .Dead)) {
+            return blob.name;
+        }
         if (blob.getFileName()) |filename| {
             _ = &filename;
             return String.fromBytes(filename);

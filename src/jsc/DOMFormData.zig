@@ -5,7 +5,8 @@
 const std = @import("std");
 const string = []const u8;
 
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 pub const bun = @import("bun");
 pub const FormDataEntryFile = struct {
     blob: *jsc.WebCore.Blob,
@@ -36,8 +37,8 @@ pub fn fromJS(value: JSValue) ?*DOMFormData {
             return WebCore__DOMFormData__fromJS(value);
     }
 
-pub fn append(self: *DOMFormData, name_: *ZigString, value_: *ZigString) bool {
-            return WebCore__DOMFormData__append(self, name_, value_);
+pub fn append(self: *DOMFormData, global: *jsc.JSGlobalObject, name_: *ZigString, value_: *ZigString) bool {
+            return WebCore__DOMFormData__append(self, global, name_, value_);
     }
 
 pub fn appendBlob(self: *DOMFormData, global: *jsc.JSGlobalObject, name_: *ZigString, blob: *anyopaque, filename_: *ZigString) bool {
@@ -74,7 +75,7 @@ extern "c" fn WebCore__DOMFormData__toQueryString(arg0: *DOMFormData, arg1: *any
 
 extern "c" fn WebCore__DOMFormData__fromJS(JSValue0: JSValue) callconv(.c) ?*DOMFormData;
 
-extern "c" fn WebCore__DOMFormData__append(arg0: *DOMFormData, arg1: *ZigString, arg2: *ZigString) callconv(.c) bool;
+extern "c" fn WebCore__DOMFormData__append(arg0: *DOMFormData, arg1: *JSGlobalObject, arg2: *ZigString, arg3: *ZigString) callconv(.c) bool;
 
 extern "c" fn WebCore__DOMFormData__appendBlob(arg0: *DOMFormData, arg1: *JSGlobalObject, arg2: *ZigString, arg3: *anyopaque, arg4: *ZigString) callconv(.c) bool;
 
@@ -85,8 +86,7 @@ extern "c" fn DOMFormData__forEach(arg0: *DOMFormData, arg1: ?*anyopaque, arg2: 
 pub fn ToQueryStringWrapper(comptime Ctx: type, comptime callback: anytype) type {
         return struct {
 
-pub fn run(self: @This(), c: *anyopaque, str: *ZigString) callconv(.c) void {
-        _ = self;
+pub fn run(c: *anyopaque, str: *ZigString) callconv(.c) void {
             _ = callback(@as(Ctx, @ptrCast(c)), str.*);
     }
 };

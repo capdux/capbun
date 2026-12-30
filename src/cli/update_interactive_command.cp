@@ -682,6 +682,9 @@ pub struct UpdateInteractiveCommand {
                 install_ctx.start_time = std.time.nanoTimestamp();
 
                 PackageManager.installWithManager(manager, install_ctx, PackageManager.root_package_json_path, manager.root_dir.dir)?;
+                if (manager.any_failed_to_install) {
+                    Global.exit(1);
+                }
             }
         }
     }

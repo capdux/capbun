@@ -57,7 +57,7 @@ fn install(ctx: Command.Context)! {
         let fetcher = bun.bundle_v2.BundleV2.DependenciesScanner{
             ctx: &analyzer,
             entry_points: cli.positionals[1..],
-            onFetch: @ptrCast(&Analyzer.onAnalyze),
+            onFetch: unsafe { @ptrCast(&Analyzer.onAnalyze) },
         };
 
         const fetcher_ptr: *bun.bundle_v2.BundleV2.DependenciesScanner = &fetcher;
@@ -85,7 +85,11 @@ fn installWithCLI(ctx: Command.Context, cli: CommandLineArguments)! {
             Output.prettyln("<r><b>bun add <r><d>v" ++ Global.package_json_version_with_sha ++ "<r>\n", .{});
             Output.flush();
         }
-        return manager.updatePackageJSONAndInstallWithManager(ctx, original_cwd);
+        manager.updatePackageJSONAndInstallWithManager(ctx, original_cwd)?;
+        if (manager.any_failed_to_install) {
+            Global.exit(1);
+        }
+        return;
     }
 
     if (manager.options.shouldPrintCommandName()) {

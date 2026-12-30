@@ -289,6 +289,7 @@ static inline JSC::EncodedJSValue jsDOMFormDataPrototypeFunction_append1Body(JSC
 }
 
 extern "C" BunString Blob__getFileNameString(void* impl);
+extern "C" bool JSDOMFile__hasInstance(JSC::EncodedJSValue, JSC::JSGlobalObject*, JSC::EncodedJSValue);
 
 static inline JSC::EncodedJSValue jsDOMFormDataPrototypeFunction_append2Body(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callFrame, typename IDLOperation<JSDOMFormData>::ClassParameter castedThis)
 {
@@ -315,6 +316,10 @@ static inline JSC::EncodedJSValue jsDOMFormDataPrototypeFunction_append2Body(JSC
     EnsureStillAliveScope argument2 = callFrame->argument(2);
     auto filename = argument2.value().isUndefined() ? Blob__getFileNameString(blobValue->impl()).toWTFString(BunString::ZeroCopy) : convert<IDLUSVString>(*lexicalGlobalObject, argument2.value());
     RETURN_IF_EXCEPTION(throwScope, {});
+
+    if (argument2.value().isUndefined() && JSDOMFile__hasInstance(JSValue::encode(JSValue()), lexicalGlobalObject, JSValue::encode(argument1.value()))) {
+        blobValue->setJSObject(vm, JSC::asObject(argument1.value()));
+    }
 
     RELEASE_AND_RETURN(throwScope, JSValue::encode(toJS<IDLUndefined>(*lexicalGlobalObject, throwScope, [&]() -> decltype(auto) { return impl.append(WTF::move(name), WTF::move(blobValue), WTF::move(filename)); })));
 }
@@ -398,13 +403,14 @@ static inline JSC::EncodedJSValue jsDOMFormDataPrototypeFunction_getAllBody(JSC:
     auto entries = impl.getAll(name);
     JSC::JSArray* result = JSC::constructEmptyArray(lexicalGlobalObject, nullptr, 0);
     RETURN_IF_EXCEPTION(throwScope, {});
+    unsigned resultIndex = 0;
     for (auto entry : entries) {
         if (auto string = std::get_if<String>(&entry)) {
-            result->push(lexicalGlobalObject, jsString(vm, *string));
+            result->putDirectIndex(lexicalGlobalObject, resultIndex++, jsString(vm, *string));
             RETURN_IF_EXCEPTION(throwScope, {});
         } else {
             auto blob = std::get<RefPtr<Blob>>(entry);
-            result->push(lexicalGlobalObject, toJS(lexicalGlobalObject, castedThis->globalObject(), blob.get()));
+            result->putDirectIndex(lexicalGlobalObject, resultIndex++, toJS(lexicalGlobalObject, castedThis->globalObject(), blob.get()));
             RETURN_IF_EXCEPTION(throwScope, {});
         }
     }
@@ -478,6 +484,10 @@ static inline JSC::EncodedJSValue jsDOMFormDataPrototypeFunction_set2Body(JSC::J
 
     auto filename = argument2.value().isUndefined() ? Blob__getFileNameString(blobValue->impl()).toWTFString(BunString::ZeroCopy) : convert<IDLUSVString>(*lexicalGlobalObject, argument2.value());
     RETURN_IF_EXCEPTION(throwScope, {});
+
+    if (argument2.value().isUndefined() && JSDOMFile__hasInstance(JSValue::encode(JSValue()), lexicalGlobalObject, JSValue::encode(argument1.value()))) {
+        blobValue->setJSObject(vm, JSC::asObject(argument1.value()));
+    }
 
     RELEASE_AND_RETURN(throwScope, JSValue::encode(toJS<IDLUndefined>(*lexicalGlobalObject, throwScope, [&]() -> decltype(auto) { return impl.set(WTF::move(name), WTF::move(blobValue), WTF::move(filename)); })));
 }
@@ -673,7 +683,7 @@ JSC::JSValue getInternalProperties(JSC::VM& vm, JSGlobalObject* lexicalGlobalObj
                 JSC::JSArray* array = uncheckedDowncast<JSC::JSArray>(jsValue.getObject());
                 JSValue jsValue = toJSValue(value);
                 RETURN_IF_EXCEPTION(throwScope, {});
-                array->push(lexicalGlobalObject, jsValue);
+                array->putDirectIndex(lexicalGlobalObject, array->length(), jsValue);
                 RETURN_IF_EXCEPTION(throwScope, {});
 
             } else {

@@ -202,6 +202,9 @@ fn link(ctx: Command.Context)! {
     } else {
         // bun link lodash
         manager.updatePackageJSONAndInstallWithManager(ctx, original_cwd)?;
+        if (manager.any_failed_to_install) {
+            Global.exit(1);
+        }
     }
 }
 

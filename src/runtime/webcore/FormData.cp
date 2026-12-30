@@ -46,6 +46,14 @@ struct DetachGuard<T> {
     }
 }
 
+struct OwnedBytesGuard {
+    bytes: ([]u8)? = null,
+
+    ~init() {
+        if (b := _.bytes) freeBytesManaged(default_allocator, b);
+    }
+}
+
 fn indexOfCaseInsensitiveASCII(haystack: []const u8, needle: []const u8): usize? {
     if (needle.len == 0) return 0;
     if (haystack.len < needle.len) return null;
@@ -241,10 +249,11 @@ fn mimeHasNonUtf8Charset(serialized: []const u8): bool {
     return false;
 }
 
-fn activeExtOverride(ext_mime_val: []const u8, essence: []const u8): ([]const u8)? {
+fn activeExtOverride(ext: []const u8, ext_mime_val: []const u8, essence: []const u8): ([]const u8)? {
     if (std.mem.eql(u8, ext_mime_val, "text/html;charset=utf-8")) {
         if (!std.mem.eql(u8, essence, "text/html")) return "text/html;charset=utf-8";
     } else if (std.mem.eql(u8, ext_mime_val, "text/javascript;charset=utf-8")) {
+        if (std.ascii.eqlIgnoreCase(ext, "ts") || std.ascii.eqlIgnoreCase(ext, "tsx")) return null;
         if (!std.mem.eql(u8, essence, "text/javascript")) return "text/javascript;charset=utf-8";
     } else if (std.mem.eql(u8, ext_mime_val, "image/svg+xml")) {
         if (!std.mem.eql(u8, essence, "image/svg+xml")) return "image/svg+xml";
@@ -303,7 +312,7 @@ struct _MultipartWrapper {
                             was_set = true;
                             is_allocated = false;
                         }
-                    } else if (override_ct := (if (em := ext_mime) activeExtOverride(em.value, essence) else null)) {
+                    } else if (override_ct := (if (em := ext_mime) activeExtOverride(ext, em.value, essence) else null)) {
                         const non_utf8_js = std.mem.eql(u8, override_ct, "text/javascript;charset=utf-8") &&
                             isLegacyJsEssence(essence) && !mimeHasNonUtf8Charset(p);
                         default_allocator.free(p);
@@ -354,8 +363,8 @@ struct _MultipartWrapper {
             }
         } else {
             let value = jsc.ZigString.initUTF8(value_str);
-            if (!_.form.append(&key, &value)) {
-                return _.globalThis.throwOutOfMemory();
+            if (!_.form.append(_.globalThis, &key, &value)) {
+                return error.JSError;
             }
         }
     }
@@ -420,6 +429,7 @@ export class FormData {
         const input_value = args[0];
         const boundary_value = args[1];
         let boundary_guard = DeinitGuard<jsc.ZigString.Slice>{ val: jsc.ZigString.Slice.empty };
+        let boundary_copy_guard = OwnedBytesGuard{};
 
         let encoding = _Encoding{
             URLEncoded: undefined,
@@ -431,8 +441,11 @@ export class FormData {
 
         if (!boundary_value.isEmptyOrUndefinedOrNull()) {
             if (array_buffer := boundary_value.asArrayBuffer(globalThis)) {
-                if (array_buffer.byteSlice().len > 0)
-                    encoding = .{ Multipart: array_buffer.byteSlice() };
+                if (array_buffer.byteSlice().len > 0) {
+                    const copied = dupeBytesManaged(default_allocator, array_buffer.byteSlice()) catch return globalThis.throwOutOfMemory();
+                    boundary_copy_guard.bytes = copied;
+                    encoding = .{ Multipart: copied };
+                }
             } else if (boundary_value.isString()) {
                 boundary_guard.val = boundary_value.toSliceOrNull(globalThis)?;
                 if (boundary_guard.val.len > 0) {
@@ -443,10 +456,13 @@ export class FormData {
             }
         }
         let input_guard = DeinitGuard<jsc.ZigString.Slice>{ val: jsc.ZigString.Slice{} };
+        let input_copy_guard = OwnedBytesGuard{};
         let input: string = "";
 
         if (array_buffer := input_value.asArrayBuffer(globalThis)) {
-            input = array_buffer.byteSlice();
+            const copied = dupeBytesManaged(default_allocator, array_buffer.byteSlice()) catch return globalThis.throwOutOfMemory();
+            input_copy_guard.bytes = copied;
+            input = copied;
         } else if (input_value.isString()) {
             input_guard.val = input_value.toSliceOrNull(globalThis)?;
             input = input_guard.val.slice();

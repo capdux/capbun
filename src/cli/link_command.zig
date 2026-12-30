@@ -277,5 +277,8 @@ _ = Output.prettyErrorln("<r><red>error:<r> failed to create junction to node_mo
             _ = Global.exit(0);
         } else {
             _ = try manager.updatePackageJSONAndInstallWithManager(ctx, original_cwd);
+            if (manager.any_failed_to_install) {
+                _ = Global.exit(1);
+            }
         }
 }
