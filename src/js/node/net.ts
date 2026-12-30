@@ -1676,7 +1676,7 @@ function attachClientTLS(self, connection, tls, upgradeDuplex) {
     }
     return;
   }
-  if (!upgradeDuplex && (connection.encrypted || connection.isServer || (handle && isNamedPipeSocket(handle)))) {
+  if (!upgradeDuplex && (connection.encrypted || connection.isServer || connection.writableLength > 0 || (handle && isNamedPipeSocket(handle)))) {
     upgradeDuplex = true;
   }
   const options = { data: { self, req: { oncomplete: afterConnect } }, tls, socket: self[khandlers], isServer: false };
@@ -2204,7 +2204,7 @@ Socket.prototype._getpeername = function () {
     return this._peername || {};
   } else if (!this._peername) {
     const family = this._handle.remoteFamily;
-    if (!family) return {};
+    if (!family) return this._parent?._getpeername() || {};
     this._peername = {
       family,
       address: this._handle.remoteAddress,
@@ -2219,7 +2219,7 @@ Socket.prototype._getsockname = function () {
     return this._sockname || {};
   } else if (!this._sockname) {
     const family = this._handle.localFamily;
-    if (!family) return {};
+    if (!family) return this._parent?._getsockname() || {};
     this._sockname = {
       family,
       address: this._handle.localAddress,
