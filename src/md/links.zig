@@ -722,8 +722,14 @@ pub fn processWikiLink(p: *Parser, content: []const u8, start: usize) Parser.Err
             if (((content[@as(usize, @intCast(pos))] == 10) or (content[@as(usize, @intCast(pos))] == 13))) {
                 return null;
             }
+            if (((pipe_pos == null) and ((pos - inner_start) > 100))) {
+                return null;
+            }
             if ((content[@as(usize, @intCast(pos))] == 91)) {
                 bracket_depth = (bracket_depth + 1);
+                if ((bracket_depth > 32)) {
+                    return null;
+                }
             } else {
                 if ((content[@as(usize, @intCast(pos))] == 93)) {
                     if ((bracket_depth > 0)) {
@@ -738,10 +744,6 @@ pub fn processWikiLink(p: *Parser, content: []const u8, start: usize) Parser.Err
                 } else {
                     if ((((content[@as(usize, @intCast(pos))] == 124) and (pipe_pos == null)) and (bracket_depth == 0))) {
                         pipe_pos = pos;
-                    } else {
-                        if (((pipe_pos == null) and ((pos - inner_start) > 100))) {
-                            return null;
-                        }
                     }
                 }
             }

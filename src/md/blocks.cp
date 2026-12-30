@@ -106,6 +106,9 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
 
     // Track effective pivot type — brother/child containers reset this to .blank
     let effective_pivot_type = pivot_line.type;
+    let hr_fail_dash: u32 = 0;
+    let hr_fail_under: u32 = 0;
+    let hr_fail_star: u32 = 0;
 
     // Determine line type
     while (true) {
@@ -247,9 +250,39 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
         if (line.indent < p.code_indent_offset && off < p.size &&
             (p.text[off] == '-' || p.text[off] == '_' || p.text[off] == '*'))
         {
-            if (p.isHrLine(off)) {
-                line.type = .hr;
-                break;
+            const hr_ch = p.text[off];
+            let hr_cached_fail = false;
+            if (hr_ch == '-' && off < hr_fail_dash) {
+                hr_cached_fail = true;
+            } else if (hr_ch == '_' && off < hr_fail_under) {
+                hr_cached_fail = true;
+            } else if (hr_ch == '*' && off < hr_fail_star) {
+                hr_cached_fail = true;
+            }
+            if (!hr_cached_fail) {
+                let hr_pos = off;
+                let hr_count: u32 = 0;
+                let hr_valid = true;
+                while (hr_pos < p.size && !helpers.isNewline(p.text[hr_pos])) {
+                    if (p.text[hr_pos] == hr_ch) {
+                        hr_count += 1;
+                    } else if (!helpers.isBlank(p.text[hr_pos])) {
+                        hr_valid = false;
+                        break;
+                    }
+                    hr_pos += 1;
+                }
+                if (hr_valid && hr_count >= 3) {
+                    line.type = .hr;
+                    break;
+                }
+                if (hr_ch == '-') {
+                    hr_fail_dash = hr_pos;
+                } else if (hr_ch == '_') {
+                    hr_fail_under = hr_pos;
+                } else {
+                    hr_fail_star = hr_pos;
+                }
             }
         }
 

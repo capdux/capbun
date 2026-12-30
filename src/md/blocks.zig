@@ -217,6 +217,12 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
         }
         var effective_pivot_type = pivot_line.type;
         _ = &effective_pivot_type;
+        var hr_fail_dash: u32 = 0;
+        _ = &hr_fail_dash;
+        var hr_fail_under: u32 = 0;
+        _ = &hr_fail_under;
+        var hr_fail_star: u32 = 0;
+        _ = &hr_fail_star;
         while (true) {
             if ((effective_pivot_type == .fencedcode)) {
                 line.beg = off;
@@ -321,9 +327,51 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                 }
             }
             if ((((line.indent < p.code_indent_offset) and (off < p.size)) and (((p.text[@as(usize, @intCast(off))] == 45) or (p.text[@as(usize, @intCast(off))] == 95)) or (p.text[@as(usize, @intCast(off))] == 42)))) {
-                if (p.isHrLine(off)) {
-                    line.type = .hr;
-                    break;
+                const hr_ch = p.text[@as(usize, @intCast(off))];
+                var hr_cached_fail = false;
+                _ = &hr_cached_fail;
+                if (((hr_ch == 45) and (off < hr_fail_dash))) {
+                    hr_cached_fail = true;
+                } else {
+                    if (((hr_ch == 95) and (off < hr_fail_under))) {
+                        hr_cached_fail = true;
+                    } else {
+                        if (((hr_ch == 42) and (off < hr_fail_star))) {
+                            hr_cached_fail = true;
+                        }
+                    }
+                }
+                if ((!hr_cached_fail)) {
+                    var hr_pos = off;
+                    _ = &hr_pos;
+                    var hr_count: u32 = 0;
+                    _ = &hr_count;
+                    var hr_valid = true;
+                    _ = &hr_valid;
+                    while (((hr_pos < p.size) and (!helpers.isNewline(p.text[@as(usize, @intCast(hr_pos))])))) {
+                        if ((p.text[@as(usize, @intCast(hr_pos))] == hr_ch)) {
+                            hr_count = (hr_count + 1);
+                        } else {
+                            if ((!helpers.isBlank(p.text[@as(usize, @intCast(hr_pos))]))) {
+                                hr_valid = false;
+                                break;
+                            }
+                        }
+                        hr_pos = (hr_pos + 1);
+                    }
+                    if ((hr_valid and (hr_count >= 3))) {
+                        line.type = .hr;
+                        break;
+                    }
+                    if ((hr_ch == 45)) {
+                        hr_fail_dash = hr_pos;
+                    } else {
+                        if ((hr_ch == 95)) {
+                            hr_fail_under = hr_pos;
+                        } else {
+                            hr_fail_star = hr_pos;
+                        }
+                    }
                 }
             }
             if (((n_parents < p.n_containers) and ((n_brothers + n_children) == 0))) {

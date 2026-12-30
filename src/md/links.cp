@@ -571,8 +571,14 @@ pub fn processWikiLink(p: *Parser, content: []const u8, start: usize): usize? ! 
         if (content[pos] == '\n' || content[pos] == '\r') {
             return null;
         }
+        if (pipe_pos == null && pos - inner_start > 100) {
+            return null;
+        }
         if (content[pos] == '[') {
             bracket_depth += 1;
+            if (bracket_depth > 32) {
+                return null;
+            }
         } else if (content[pos] == ']') {
             if (bracket_depth > 0) {
                 bracket_depth -= 1;
@@ -584,8 +590,6 @@ pub fn processWikiLink(p: *Parser, content: []const u8, start: usize): usize? ! 
             }
         } else if (content[pos] == '|' && pipe_pos == null && bracket_depth == 0) {
             pipe_pos = pos;
-        } else if (pipe_pos == null && pos - inner_start > 100) {
-            return null;
         }
         pos += 1;
     }
