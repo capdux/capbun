@@ -358,12 +358,13 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                 }
                 dest_end = pos;
             }
+            const ws_before_title = pos;
             while (((pos < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(pos))]) or (content[@as(usize, @intCast(pos))] == 10)) or (content[@as(usize, @intCast(pos))] == 13)))) {
                 pos = (pos + 1);
             }
             var title: []const u8 = "";
             _ = &title;
-            if (((pos < content.len) and (((content[@as(usize, @intCast(pos))] == 34) or (content[@as(usize, @intCast(pos))] == 39)) or (content[@as(usize, @intCast(pos))] == 40)))) {
+            if ((((pos > ws_before_title) and (pos < content.len)) and (((content[@as(usize, @intCast(pos))] == 34) or (content[@as(usize, @intCast(pos))] == 39)) or (content[@as(usize, @intCast(pos))] == 40)))) {
                 const close_char: u8 = (if ((content[@as(usize, @intCast(pos))] == 40)) 41 else content[@as(usize, @intCast(pos))]);
                 pos = (pos + 1);
                 const title_start = pos;
@@ -636,10 +637,11 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
                     }
                 }
                 if (tail_ok) {
+                    const ws_before_title = cur;
                     while (((cur < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(cur))]) or (content[@as(usize, @intCast(cur))] == 10)) or (content[@as(usize, @intCast(cur))] == 13)))) {
                         cur = (cur + 1);
                     }
-                    if (((cur < content.len) and (((content[@as(usize, @intCast(cur))] == 34) or (content[@as(usize, @intCast(cur))] == 39)) or (content[@as(usize, @intCast(cur))] == 40)))) {
+                    if ((((cur > ws_before_title) and (cur < content.len)) and (((content[@as(usize, @intCast(cur))] == 34) or (content[@as(usize, @intCast(cur))] == 39)) or (content[@as(usize, @intCast(cur))] == 40)))) {
                         const close_ch: u8 = (if ((content[@as(usize, @intCast(cur))] == 40)) 41 else content[@as(usize, @intCast(cur))]);
                         cur = (cur + 1);
                         const title_start = cur;
@@ -709,9 +711,11 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
                 }
             }
         }
-        const inner_label = content[(start + 1)..label_end];
-        if (((inner_label.len <= 999) and (p.lookupRefDef(inner_label) != null))) {
-            return .{ .is_link = true, .label_end = label_end, .link_end = (label_end + 1) };
+        if ((content[@as(usize, @intCast(pos))] != 91)) {
+            const inner_label = content[(start + 1)..label_end];
+            if (((inner_label.len <= 999) and (p.lookupRefDef(inner_label) != null))) {
+                return .{ .is_link = true, .label_end = label_end, .link_end = (label_end + 1) };
+            }
         }
         return .{ .is_link = false, .label_end = label_end, .link_end = (label_end + 1) };
 }

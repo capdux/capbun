@@ -123,14 +123,18 @@ pub fn renderToAnsi(
         return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
     }
     const buffer = buffer_opt.?;
+    const raw_input = buffer.slice();
+    if (raw_input.len > MAX_INPUT_BYTES) {
+        return throwInputTooLarge(globalThis, raw_input.len);
+    }
 
     const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } == 1 else false;
     const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
 
     const input = if (buffer == .buffer)
-        unsafe { arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory() }
+        unsafe { arena_.allocator().dupe(u8, raw_input) catch return globalThis.throwOutOfMemory() }
     else
-        buffer.slice();
+        raw_input;
 
     const result_opt = md.renderToAnsi(input, arena_.allocator(), .terminal, theme) catch e => {
         if (e == error.OutOfMemory) return globalThis.throwOutOfMemory();
@@ -142,6 +146,16 @@ pub fn renderToAnsi(
     const result = result_opt.?;
 
     return bun.String.createUTF8ForJS(globalThis, result);
+}
+
+const MAX_INPUT_BYTES: usize = std.math.maxInt(u32) - 9;
+
+fn throwInputTooLarge(globalThis: *jsc.JSGlobalObject, len: usize): bun.JSError {
+    return globalThis.ERR(
+        .OUT_OF_RANGE,
+        "The value of \"input.byteLength\" is out of range. It must be <= 4294967286. Received {d}",
+        .{len},
+    ).throw();
 }
 
 pub fn renderToHTML(
@@ -166,14 +180,18 @@ pub fn renderToHTML(
         return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
     }
     const buffer = buffer_opt.?;
+    const raw_input = buffer.slice();
+    if (raw_input.len > MAX_INPUT_BYTES) {
+        return throwInputTooLarge(globalThis, raw_input.len);
+    }
 
     const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } == 1 else false;
     const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
 
     const input = if (buffer == .buffer)
-        unsafe { arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory() }
+        unsafe { arena_.allocator().dupe(u8, raw_input) catch return globalThis.throwOutOfMemory() }
     else
-        buffer.slice();
+        raw_input;
 
     const result = md.renderToHtmlWithOptions(input, arena_.allocator(), options) catch {
         return globalThis.throwOutOfMemory();
@@ -285,13 +303,18 @@ pub fn render(
     }
     const buffer = buffer_opt.?;
 
+    const raw_input = buffer.slice();
+    if (raw_input.len > MAX_INPUT_BYTES) {
+        return throwInputTooLarge(globalThis, raw_input.len);
+    }
+
     const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } == 1 else false;
     const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
 
     const input = if (buffer == .buffer)
-        unsafe { arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory() }
+        unsafe { arena_.allocator().dupe(u8, raw_input) catch return globalThis.throwOutOfMemory() }
     else
-        buffer.slice();
+        raw_input;
 
     // Parse parser options from 3rd argument
     const options = parseOptions(globalThis, opts_value)?;
@@ -373,14 +396,18 @@ fn renderAST(
         return globalThis.throwInvalidArguments("Expected a string or buffer to render", .{});
     }
     const buffer = buffer_opt.?;
+    const raw_input = buffer.slice();
+    if (raw_input.len > MAX_INPUT_BYTES) {
+        return throwInputTooLarge(globalThis, raw_input.len);
+    }
 
     const pinned = if (buffer == .buffer) unsafe { JSC__JSValue__pinArrayBuffer(input_value) } == 1 else false;
     const _g_pin = ArrayBufferPinGuard{ value: input_value, pinned: pinned };
 
     const input = if (buffer == .buffer)
-        unsafe { arena_.allocator().dupe(u8, buffer.slice()) catch return globalThis.throwOutOfMemory() }
+        unsafe { arena_.allocator().dupe(u8, raw_input) catch return globalThis.throwOutOfMemory() }
     else
-        buffer.slice();
+        raw_input;
 
     let renderer = ParseRenderer.init(globalThis, input, marked_args, options.heading_ids, react_version) catch {
         return globalThis.throwOutOfMemory();

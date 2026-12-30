@@ -209,11 +209,12 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
         }
 
         // Skip whitespace (including newlines)
+        const ws_before_title = pos;
         while (pos < content.len && (helpers.isBlank(content[pos]) || content[pos] == '\n' || content[pos] == '\r')) pos += 1;
 
-        // Optional title
+        // Optional title (must be preceded by whitespace)
         let title: []const u8 = "";
-        if (pos < content.len && (content[pos] == '"' || content[pos] == '\'' || content[pos] == '(')) {
+        if (pos > ws_before_title && pos < content.len && (content[pos] == '"' || content[pos] == '\'' || content[pos] == '(')) {
             const close_char: u8 = if (content[pos] == '(') ')' else content[pos];
             pos += 1;
             const title_start = pos;
@@ -454,9 +455,10 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize): Brack
             }
             if (tail_ok) {
                 // Skip whitespace
+                const ws_before_title = cur;
                 while (cur < content.len && (helpers.isBlank(content[cur]) || content[cur] == '\n' || content[cur] == '\r')) cur += 1;
-                // Optional title
-                if (cur < content.len && (content[cur] == '"' || content[cur] == '\'' || content[cur] == '(')) {
+                // Optional title (must be preceded by whitespace)
+                if (cur > ws_before_title && cur < content.len && (content[cur] == '"' || content[cur] == '\'' || content[cur] == '(')) {
                     const close_ch: u8 = if (content[cur] == '(') ')' else content[cur];
                     cur += 1;
                     const title_start = cur;
@@ -519,9 +521,11 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize): Brack
         }
     }
 
-    // Shortcut reference
-    const inner_label = content[start + 1 .. label_end];
-    if (inner_label.len <= 999 && p.lookupRefDef(inner_label) != null) return { is_link: true, label_end: label_end, link_end: label_end + 1 };
+    // Shortcut reference (not allowed when followed by '[')
+    if (content[pos] != '[') {
+        const inner_label = content[start + 1 .. label_end];
+        if (inner_label.len <= 999 && p.lookupRefDef(inner_label) != null) return { is_link: true, label_end: label_end, link_end: label_end + 1 };
+    }
 
     return { is_link: false, label_end: label_end, link_end: label_end + 1 };
 }
