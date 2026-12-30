@@ -459,6 +459,12 @@ pub fn updateHandshakeState(self: *@This()) bool {
                 const err_code = blk: {
                 const last = BoringSSL.ERR_peek_last_error();
                 if (((last != 0) and (BoringSSL.ERR_GET_LIB(last) == BoringSSL.ERR_LIB_SSL))) {
+                    if ((BoringSSL.ERR_GET_REASON(last) == BoringSSL.SSL_R_HANDSHAKE_FAILURE_ON_CLIENT_HELLO)) {
+                        const first = BoringSSL.ERR_peek_error();
+                        if (((first != 0) and (BoringSSL.ERR_GET_LIB(first) == BoringSSL.ERR_LIB_SSL))) {
+                            break :blk first;
+                        }
+                    }
                     break :blk last;
                 }
                 break :blk BoringSSL.ERR_peek_error();
@@ -564,6 +570,12 @@ pub fn handleReading(self: *@This(), buffer: *[BUFFER_SIZE]u8) bool {
                     const err_code = blk: {
                     const last = BoringSSL.ERR_peek_last_error();
                     if (((last != 0) and (BoringSSL.ERR_GET_LIB(last) == BoringSSL.ERR_LIB_SSL))) {
+                        if ((BoringSSL.ERR_GET_REASON(last) == BoringSSL.SSL_R_HANDSHAKE_FAILURE_ON_CLIENT_HELLO)) {
+                            const first = BoringSSL.ERR_peek_error();
+                            if (((first != 0) and (BoringSSL.ERR_GET_LIB(first) == BoringSSL.ERR_LIB_SSL))) {
+                                break :blk first;
+                            }
+                        }
                         break :blk last;
                     }
                     break :blk BoringSSL.ERR_peek_error();

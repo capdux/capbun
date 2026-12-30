@@ -384,7 +384,13 @@ pub fn SSLWrapper(comptime T: type): type {
                 const ssl_err = BoringSSL.SSL_get_error(ssl, result);
                 const err_code = ({
                     const last = BoringSSL.ERR_peek_last_error();
-                    if (last != 0 && BoringSSL.ERR_GET_LIB(last) == BoringSSL.ERR_LIB_SSL) break last;
+                    if (last != 0 && BoringSSL.ERR_GET_LIB(last) == BoringSSL.ERR_LIB_SSL) {
+                        if (BoringSSL.ERR_GET_REASON(last) == BoringSSL.SSL_R_HANDSHAKE_FAILURE_ON_CLIENT_HELLO) {
+                            const first = BoringSSL.ERR_peek_error();
+                            if (first != 0 && BoringSSL.ERR_GET_LIB(first) == BoringSSL.ERR_LIB_SSL) break first;
+                        }
+                        break last;
+                    }
                     break BoringSSL.ERR_peek_error();
                 });
                 BoringSSL.ERR_clear_error();
@@ -478,7 +484,13 @@ pub fn SSLWrapper(comptime T: type): type {
                     const ssl_err = BoringSSL.SSL_get_error(ssl, just_read);
                     const err_code = ({
                         const last = BoringSSL.ERR_peek_last_error();
-                        if (last != 0 && BoringSSL.ERR_GET_LIB(last) == BoringSSL.ERR_LIB_SSL) break last;
+                        if (last != 0 && BoringSSL.ERR_GET_LIB(last) == BoringSSL.ERR_LIB_SSL) {
+                            if (BoringSSL.ERR_GET_REASON(last) == BoringSSL.SSL_R_HANDSHAKE_FAILURE_ON_CLIENT_HELLO) {
+                                const first = BoringSSL.ERR_peek_error();
+                                if (first != 0 && BoringSSL.ERR_GET_LIB(first) == BoringSSL.ERR_LIB_SSL) break first;
+                            }
+                            break last;
+                        }
                         break BoringSSL.ERR_peek_error();
                     });
                     BoringSSL.ERR_clear_error();

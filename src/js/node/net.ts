@@ -121,6 +121,7 @@ const kRealListen = Symbol("kRealListen");
 const kSetNoDelay = Symbol("kSetNoDelay");
 const kSetKeepAlive = Symbol("kSetKeepAlive");
 const kSetKeepAliveInitialDelay = Symbol("kSetKeepAliveInitialDelay");
+const kSkipTLS = Symbol("kSkipTLS");
 const kConnectOptions = Symbol("connect-options");
 const kAttach = Symbol("kAttach");
 const kCloseRawConnection = Symbol("kCloseRawConnection");
@@ -474,6 +475,8 @@ const SocketHandlers: SocketHandler = {
       if (verifyError) {
         self.authorizationError = verifyError.code || verifyError.message;
       }
+      self._hadError = true;
+      self._closeAfterHandlingError = true;
       self.destroy(verifyError);
       return;
     }
@@ -1042,6 +1045,8 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
       if (verifyError) {
         self.authorizationError = verifyError.code || verifyError.message;
       }
+      self._hadError = true;
+      self._closeAfterHandlingError = true;
       self.destroy(verifyError);
       return;
     }
@@ -1122,7 +1127,12 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
       callback(outError);
     }
 
-    if (!self.destroyed && self[kConnectReq] === prevConnectReq) process.nextTick(destroyNT, self, outError);
+    if (!self.destroyed && self[kConnectReq] === prevConnectReq) {
+      if (self.secureConnecting) {
+        self._closeAfterHandlingError = true;
+      }
+      process.nextTick(destroyNT, self, outError);
+    }
   },
   timeout(socket) {
     $debug("Bun.Socket timeout");
@@ -1174,20 +1184,21 @@ function kConnectPipe(self, req, address) {
   });
 }
 
-function kConnectDispatch(self, req, opts) {
+function kConnectDispatch(self, req, opts, handleOverride?) {
   // Node's TCPWrap returns errno for sync uv_*_connect failure and defers
   // oncomplete; doConnect instead fires connectError inside this call. Bracket
   // it so connectError hands the errno back here instead of re-entering.
+  const targetHandle = handleOverride ?? self._handle;
   req.dispatching = true;
   self[kConnectReq] = req;
-  const promise = doConnect(self._handle, opts);
+  const promise = doConnect(targetHandle, opts);
   req.dispatching = false;
   promise.catch(reason => {
     // eat this so there's no unhandledRejection
     // we already catch this in connectError and error
     if (self[kConnectReq] === req) {
       self[kConnectReq] = undefined;
-      req.oncomplete(reason?.errno || UV_ECANCELED, self._handle, req, true, true);
+      req.oncomplete(reason?.errno || UV_ECANCELED, targetHandle, req, true, true);
     }
   });
   const errno = req.errno;
@@ -1689,7 +1700,10 @@ Socket.prototype.connect = function connect(...args) {
     ) {
       throw $ERR_MISSING_ARGS(["options", "port", "path"]);
     }
-    const bunTLS = this[bunTlsSymbol];
+    if (this[kConnectOptions] !== undefined) {
+      this[kSkipTLS] = true;
+    }
+    const bunTLS = this[kSkipTLS] ? undefined : this[bunTlsSymbol];
     var tls: any | undefined = undefined;
     if (typeof bunTLS === "function") {
       tls = bunTLS.$call(this, port, host, true);
@@ -1786,7 +1800,7 @@ Socket.prototype.connect = function connect(...args) {
   $debug("pipe", pipe, path);
 
   if (!this._handle) {
-    this._handle = newDetachedSocket(typeof this[bunTlsSymbol] === "function");
+    this._handle = newDetachedSocket(typeof this[bunTlsSymbol] === "function" && !this[kSkipTLS]);
     initSocketHandle(this);
   }
 
@@ -1847,6 +1861,7 @@ Socket.prototype._destroy = function _destroy(err, callback) {
     // this[kBytesRead] = this._handle.bytesRead;
     this[kBytesWritten] = this._handle.bytesWritten;
 
+    let deferredUpgradedDestroy = false;
     if (this.resetAndClosing) {
       this.resetAndClosing = false;
       const err = this._handle.terminate ? this._handle.terminate() : this._handle.close();
@@ -1858,7 +1873,20 @@ Socket.prototype._destroy = function _destroy(err, callback) {
     } else if (this._closeAfterHandlingError) {
       // Enqueue closing the socket as a microtask, so that the socket can be
       // accessible when an `error` event is handled in the `next tick queue`.
-      queueMicrotask(() => closeSocketHandle(this, isException, true));
+      if (upgraded && !upgraded.destroyed) {
+        deferredUpgradedDestroy = true;
+        queueMicrotask(() => {
+          closeSocketHandle(this, isException, true);
+          if (!upgraded.destroyed) upgraded.destroy();
+        });
+      } else {
+        queueMicrotask(() => closeSocketHandle(this, isException, true));
+      }
+    } else if (upgraded && !upgraded.destroyed) {
+      this._handle.close();
+      upgraded.once("close", () => {
+        process.nextTick(emitCloseNT, this, isException);
+      });
     } else {
       closeSocketHandle(this, isException);
     }
@@ -1885,7 +1913,7 @@ Socket.prototype._destroy = function _destroy(err, callback) {
       writeCallback(err || new ErrnoException(UV_ECANCELED, "write"));
     }
     callback(err);
-    if (upgraded && !upgraded.destroyed) {
+    if (upgraded && !upgraded.destroyed && !deferredUpgradedDestroy) {
       if (!err && upgraded instanceof Socket && upgraded.encrypted && upgraded.writableLength > 0) {
         upgraded.once("finish", () => {
           if (!upgraded.destroyed) upgraded.destroy();
@@ -2596,7 +2624,7 @@ function internalConnect(self, options, address, port, addressType, localAddress
     connection = options.socket;
   }
   let tls = undefined;
-  const bunTLS = self[bunTlsSymbol];
+  const bunTLS = self[kSkipTLS] ? undefined : self[bunTlsSymbol];
   if (typeof bunTLS === "function") {
     tls = bunTLS.$call(self, port, self._host, true);
     self._requestCert = true; // Client always request Cert
@@ -2630,8 +2658,51 @@ function internalConnect(self, options, address, port, addressType, localAddress
   //TLS
 
   $debug("connect: attempting to connect to %s:%d (addressType: %d)", address, port, addressType);
+  const origHandle = self._handle;
   self.emit("connectionAttempt", address, port, addressType);
-  if (!self.connecting || self.destroyed || self._aborted || !self._handle) {
+  if (self.destroyed || self._aborted || !self._handle) {
+    return;
+  }
+  if (!self.connecting) {
+    if (self[kupgraded] && origHandle && self._handle !== origHandle && (addressType === 6 || addressType === 4)) {
+      const reparentReq: any = {
+        address,
+        port,
+        localAddress,
+        localPort,
+        addressType,
+        tls: undefined,
+        oncomplete(status) {
+          try {
+            origHandle.close?.();
+          } catch {}
+          if (status !== 0 && !self.destroyed) {
+            self.emit("connectionAttemptFailed", address, port, addressType);
+            self.destroy(new ExceptionWithHostPort(status, "connect", address, port));
+          }
+        },
+      };
+      const syncErr = kConnectDispatch(
+        self,
+        reparentReq,
+        {
+          hostname: address,
+          port,
+          ipv6Only: addressType === 6,
+          allowHalfOpen: true,
+          data: { self, req: reparentReq },
+          socket: self[khandlers],
+        },
+        origHandle,
+      );
+      if (syncErr) {
+        try {
+          origHandle.close?.();
+        } catch {}
+        self.emit("connectionAttemptFailed", address, port, addressType);
+        self.destroy(new ExceptionWithHostPort(syncErr, "connect", address, port));
+      }
+    }
     return;
   }
 
@@ -2737,7 +2808,7 @@ function internalConnectMultiple(context, canceled?) {
     connection = context.options.socket;
   }
   let tls = undefined;
-  const bunTLS = self[bunTlsSymbol];
+  const bunTLS = self[kSkipTLS] ? undefined : self[bunTlsSymbol];
   if (typeof bunTLS === "function") {
     tls = bunTLS.$call(self, port, self._host, true);
     self._requestCert = true; // Client always request Cert

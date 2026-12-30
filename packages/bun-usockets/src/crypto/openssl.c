@@ -914,6 +914,20 @@ int us_x509_verify_cert(X509_STORE_CTX *ctx, int purpose) {
       X509_STORE_CTX_set_error(ctx, verify_err);
     }
   }
+  if (chain && sk_X509_num(chain) >= 2 &&
+      (verify_err == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT ||
+       verify_err == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY)) {
+    for (int i = (int)sk_X509_num(chain) - 2; i >= 0; i--) {
+      X509 *child = sk_X509_value(chain, (size_t)i);
+      X509 *issuer = sk_X509_value(chain, (size_t)(i + 1));
+      EVP_PKEY *pkey = issuer ? X509_get0_pubkey(issuer) : NULL;
+      if (pkey && X509_verify(child, pkey) <= 0) {
+        verify_err = X509_V_ERR_CERT_SIGNATURE_FAILURE;
+        X509_STORE_CTX_set_error(ctx, verify_err);
+        break;
+      }
+    }
+  }
   if (!(vflags & (X509_V_FLAG_NO_CHECK_TIME | X509_V_FLAG_USE_CHECK_TIME)) &&
       chain &&
       (verify_err == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT ||

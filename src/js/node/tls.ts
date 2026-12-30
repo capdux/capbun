@@ -896,9 +896,8 @@ function TLSSocket(socket?, options?) {
             if (!success && verifyError?.code === "ECONNRESET") {
               const err = new Error("socket hang up");
               (err as any).code = "ECONNRESET";
-              self._emitTLSError(err);
               self._hadError = true;
-              self.destroy();
+              self.destroy(err);
               return;
             }
             if (!success && !(self.isServer && !self._rejectUnauthorized && verifyError)) {
