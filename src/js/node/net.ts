@@ -22,6 +22,7 @@
 // USE OR OTHER DEALINGS IN THE SOFTWARE.
 const Duplex = require("internal/streams/duplex");
 const { getDefaultHighWaterMark } = require("internal/streams/state");
+const { addAbortSignal } = require("internal/streams/add-abort-signal");
 const EventEmitter = require("node:events");
 const setImmediate = $newCppFunction("node/NodeTimers.cpp", "functionSetImmediate", 1);
 function noop() {}
@@ -1476,9 +1477,7 @@ function Socket(options?) {
     if (signal.aborted) {
       process.nextTick(destroyNT, this, $makeAbortError(undefined, { cause: signal.reason }));
     } else {
-      const onAborted = destroyWhenAborted.bind(this);
-      signal.addEventListener("abort", onAborted, { once: true });
-      this.once("close", () => signal.removeEventListener("abort", onAborted));
+      addAbortSignal(signal, this);
     }
   }
   if (opts.blockList) {

@@ -1690,9 +1690,7 @@ pub fn NewSocket(comptime ssl: bool): type {
             }
             if (_.buffered_data_for_node_net.len > 0) {
                 const target = _.poll_ref_owner ?? _;
-                if (target.user_reffed) {
-                    target.poll_ref.ref(globalObject.bunVM());
-                }
+                target.poll_ref.ref(globalObject.bunVM());
             }
             return if (@max(res.wrote, 0) == res.total) .true else .false;
         }
@@ -2205,7 +2203,9 @@ pub fn NewSocket(comptime ssl: bool): type {
             const target = _.poll_ref_owner ?? _;
             target.user_reffed = false;
             if (target.socket.isEstablished()) {
-                target.poll_ref.unref(globalObject.bunVM());
+                if (target.buffered_data_for_node_net.len == 0) {
+                    target.poll_ref.unref(globalObject.bunVM());
+                }
             } else {
                 target.ref_pollref_on_connect = false;
             }

@@ -2625,9 +2625,7 @@ return .zero;
             }
             if ((self.buffered_data_for_node_net.len > 0)) {
                 const target = ((self.poll_ref_owner) orelse (self));
-                if (target.user_reffed) {
-                    _ = target.poll_ref.ref(globalObject.bunVM());
-                }
+                _ = target.poll_ref.ref(globalObject.bunVM());
             }
             return (if ((@max(res.wrote, 0) == res.total)) .true else .false);
     }
@@ -3115,7 +3113,9 @@ pub fn jsUnref(self: *@This(), globalObject: *jsc.JSGlobalObject, _: *jsc.CallFr
             const target = ((self.poll_ref_owner) orelse (self));
             target.user_reffed = false;
             if (target.socket.isEstablished()) {
-                _ = target.poll_ref.unref(globalObject.bunVM());
+                if ((target.buffered_data_for_node_net.len == 0)) {
+                    _ = target.poll_ref.unref(globalObject.bunVM());
+                }
             } else {
                 target.ref_pollref_on_connect = false;
             }
