@@ -915,7 +915,7 @@ pub enum Libc: u8 {
     }
 
     // TODO:
-    const current: Libc = @intFromEnum(glibc);
+    const current: Libc = @enumFromInt(glibc);
 
     const jsFunctionLibcIsMatch = npm_jsc_mod.libcIsMatch;
 }

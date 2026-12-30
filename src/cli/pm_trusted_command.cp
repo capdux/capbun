@@ -190,8 +190,8 @@ pub struct UntrustedCommand {
         }
 
         Output.pretty(
-            "These dependencies had their lifecycle scripts blocked during install.\n\nIf you trust them and wish to run their scripts, use <d>`<r><blue>bun pm trust<r><d>`<r>.\n",
-            .{},
+            "These dependencies had their lifecycle scripts blocked during install.\n\nIf you trust them and wish to run their scripts, use <d>`<r><blue>{s}<r><d>`<r>.\n",
+            .{ if (pm.options.global) "bun pm -g trust" else "bun pm trust" },
         );
     }
 

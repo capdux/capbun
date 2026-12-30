@@ -78,6 +78,7 @@ const shared_params_suffix = [
     clap.parseParam("--minimum-release-age <NUM>           Only install packages published at least N seconds ago (security feature)") catch unreachable,
     clap.parseParam("--cpu <STR>...                        Override CPU architecture for optional dependencies (e.g., x64, arm64, * for all)") catch unreachable,
     clap.parseParam("--os <STR>...                         Override operating system for optional dependencies (e.g., linux, darwin, * for all)") catch unreachable,
+    clap.parseParam("--libc <STR>...                       Override libc for optional dependencies (e.g., glibc, musl, * for all)") catch unreachable,
     clap.parseParam("--env-file <STR>...                   Load environment variables from the specified file(s)") catch unreachable,
     clap.parseParam("--no-env-file                         Disable automatic loading of .env files") catch unreachable,
     clap.parseParam("-h, --help                            Print this help menu") catch unreachable,
@@ -118,7 +119,7 @@ pub const pm_params: []const ParamType = &(shared_params ++ [
     clap.parseParam("-a, --all") catch unreachable,
     clap.parseParam("--json                              Output in JSON format") catch unreachable,
     clap.parseParam("--filter <STR>...                   Filter workspaces") catch unreachable,
-    clap.parseParam("--dev                               List only devDependencies (bun pm licenses)") catch unreachable,
+    clap.parseParam("-D, --dev                           List only devDependencies (bun pm licenses)") catch unreachable,
     clap.parseParam("--long                              Show extended license metadata (bun pm licenses)") catch unreachable,
     clap.parseParam("--destination <STR>                    The directory the tarball will be saved in") catch unreachable,
     clap.parseParam("--filename <STR>                       The filename of the tarball") catch unreachable,
@@ -139,6 +140,7 @@ pub const pm_params: []const ParamType = &(shared_params ++ [
     clap.parseParam("--name-only                            Only list the files that differ (bun pm diff)") catch unreachable,
     clap.parseParam("--stat                                 Show a per-file change summary instead of hunks (bun pm diff)") catch unreachable,
     clap.parseParam("-U, --unified <STR>                    Lines of context around each change (bun pm diff, default 3)") catch unreachable,
+    clap.parseParam("--max-age <STR>                        Prune cache entries older than N days (bun pm cache prune)") catch unreachable,
     clap.parseParam("<POS> ...                         ") catch unreachable,
 ]);
 
@@ -393,6 +395,7 @@ diff_context: usize? = null,
 // CPU and OS overrides for optional dependencies
 cpu: Npm.Architecture = Npm.Architecture.current,
 os: Npm.OperatingSystem = Npm.OperatingSystem.current,
+libc: Npm.Libc = Npm.Libc.current,
 
 pub static fn printHelp(subcommand: Subcommand) {
 
@@ -1215,6 +1218,26 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
         cli.os = os_negatable.combine();
     }
 
+    const libc_values = args.options("--libc");
+    if (libc_values.len > 0) {
+        let libc_negatable = Npm.Libc.none.negatable();
+        for (libc_str of libc_values) {
+            libc_negatable.apply(libc_str);
+
+            if (strings.eqlComptime(libc_str, "*")) {
+                libc_negatable.had_wildcard = true;
+                libc_negatable.had_unrecognized_values = false;
+            } else if (libc_negatable.had_unrecognized_values &&
+                !strings.eqlComptime(libc_str, "any") &&
+                !strings.eqlComptime(libc_str, "none"))
+            {
+                Output.errGeneric("Invalid libc: '{s}'. Valid values are: *, any, glibc, musl. Use !name to negate.", .{libc_str});
+                Global.crash();
+            }
+        }
+        cli.libc = libc_negatable.combine();
+    }
+
     if (comptime subcommand == .add || subcommand == .install) {
         cli.development = args.flag("--development") || args.flag("--dev");
         cli.optional = args.flag("--optional");
@@ -1342,7 +1365,15 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
         cli.diff_args = args.options("--diff");
         cli.diff_name_only = args.flag("--name-only");
         cli.diff_raw = args.flag("--raw") || args.flag("--unformatted");
-        cli.no_project_ok = cli.positionals.len > 1 && (strings.eqlComptime(cli.positionals[1], "diff") || (cli.global && strings.eqlComptime(cli.positionals[1], "bin")));
+        cli.no_project_ok = cli.positionals.len > 1 && (
+            strings.eqlComptime(cli.positionals[1], "diff") ||
+            strings.eqlComptime(cli.positionals[1], "cache") ||
+            (cli.global && (
+                strings.eqlComptime(cli.positionals[1], "bin") ||
+                strings.eqlComptime(cli.positionals[1], "ls") ||
+                strings.eqlComptime(cli.positionals[1], "list")
+            ))
+        );
         cli.diff_unminify = args.flag("--unminify");
         cli.diff_minify = args.flag("--minify");
         cli.diff_ignore_space = args.flag("--ignore-space");

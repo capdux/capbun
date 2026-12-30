@@ -236,6 +236,8 @@ pub union(enum) PatchFeatures {
     cpu: Npm.Architecture = Npm.Architecture.current,
     /// Override OS for optional dependencies filtering
     os: Npm.OperatingSystem = Npm.OperatingSystem.current,
+    /// Override libc for optional dependencies filtering
+    libc: Npm.Libc = Npm.Libc.current,
 
     config_version: bun.ConfigVersion? = null,
 
@@ -933,6 +935,7 @@ pub union(enum) PatchFeatures {
             // CPU and OS are now parsed as enums in CommandLineArguments, just copy them
             _.cpu = cli.cpu;
             _.os = cli.os;
+            _.libc = cli.libc;
 
             _.do.update_to_latest = cli.latest;
             _.do.recursive = cli.recursive;

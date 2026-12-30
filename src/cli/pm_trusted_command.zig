@@ -252,7 +252,7 @@ pub fn exec(ctx: Command.Context, pm: *PackageManager, args: [][:0]u8) !void {
                 _ = scripts_list.printScripts(resolution, buf, .untrusted);
                 _ = Output.pretty("\n", .{});
             }
-            _ = Output.pretty("These dependencies had their lifecycle scripts blocked during install.\n\nIf you trust them and wish to run their scripts, use <d>`<r><blue>bun pm trust<r><d>`<r>.\n", .{});
+            _ = Output.pretty("These dependencies had their lifecycle scripts blocked during install.\n\nIf you trust them and wish to run their scripts, use <d>`<r><blue>{s}<r><d>`<r>.\n", .{ (if (pm.options.global) "bun pm -g trust" else "bun pm trust") });
     }
 
 pub fn printZeroUntrustedDependenciesFound() void {

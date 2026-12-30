@@ -207,7 +207,7 @@ pub fn negatable(self: Libc) Negatable(Libc) {
     
     pub const NameMap = bun.ComptimeStringMap(u8, .{ .{ "glibc", glibc }, .{ "musl", musl } });
     
-    pub const current: Libc = @intFromEnum(glibc);
+    pub const current: Libc = @enumFromInt(glibc);
     
     pub const jsFunctionLibcIsMatch = npm_jsc_mod.libcIsMatch;
 };

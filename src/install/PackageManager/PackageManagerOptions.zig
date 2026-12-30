@@ -272,6 +272,7 @@ minimum_release_age_ms: ?f64 = null,
 minimum_release_age_excludes: ?[]const []const u8 = null,
 cpu: Npm.Architecture = Npm.Architecture.current,
 os: Npm.OperatingSystem = Npm.OperatingSystem.current,
+libc: Npm.Libc = Npm.Libc.current,
 config_version: ?bun.ConfigVersion = null,
 
 pub fn shouldPrintCommandName(self: Options) bool {
@@ -981,6 +982,7 @@ self.ca = (&.{ ca_str });
             }
             self.cpu = cli.cpu;
             self.os = cli.os;
+            self.libc = cli.libc;
             self.do.update_to_latest = cli.latest;
             self.do.recursive = cli.recursive;
             if ((cli.positionals.len > 0)) {

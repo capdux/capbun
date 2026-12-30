@@ -462,8 +462,66 @@ const target_cpu = manager.options.cpu;
                         const target_os = manager.options.os;
                         if (PostinstallOptimizer.getNativeBinlinkReplacementPackageID(pkg_resolutions_lists[@as(usize, @intCast(package_id))].get(pkg_resolutions_buffer), pkg_metas, target_cpu, target_os)) |replacement_pkg_id| {
                             _ = &replacement_pkg_id;
-                            if ((tree_id != 0)) {
+                            var target_tree_id: Lockfile.Tree.Id = Lockfile.Tree.invalid_id;
+                            _ = &target_tree_id;
+                            const trees = lockfile.buffers.trees.items;
+                            const hoisted_deps = lockfile.buffers.hoisted_dependencies.items;
+                            const all_resolutions = lockfile.buffers.resolutions.items;
+                            {
+                                var t_idx: usize = 0;
+                                _ = &t_idx;
+                                const __end_5 = trees.len;
+                                while (t_idx < __end_5) : (t_idx += 1) {
+                                    const candidate = trees[@as(usize, @intCast(t_idx))];
+                                    if (((candidate.parent != tree_id) or (candidate.dependency_id != dep_id))) {
+                                        continue;
+                                    }
+                                    for (cp_iter_slice(candidate.dependencies.get(hoisted_deps))) |c_dep_id| {
+                                        _ = &c_dep_id;
+                                        if ((all_resolutions[@as(usize, @intCast(c_dep_id))] == replacement_pkg_id)) {
+                                            target_tree_id = @as(Lockfile.Tree.Id, @intCast(t_idx));
+                                            break;
+                                        }
+                                    }
+                                    break;
+                                }
+                            }
+                            if ((target_tree_id == Lockfile.Tree.invalid_id)) {
+                                var cur_tree_id: Lockfile.Tree.Id = @as(Lockfile.Tree.Id, @intCast(tree_id));
+                                _ = &cur_tree_id;
+                                while (((cur_tree_id != Lockfile.Tree.invalid_id) and (cur_tree_id < trees.len))) {
+                                    const candidate = trees[@as(usize, @intCast(cur_tree_id))];
+                                    var found = false;
+                                    _ = &found;
+                                    for (cp_iter_slice(candidate.dependencies.get(hoisted_deps))) |c_dep_id| {
+                                        _ = &c_dep_id;
+                                        if ((all_resolutions[@as(usize, @intCast(c_dep_id))] == replacement_pkg_id)) {
+                                            target_tree_id = cur_tree_id;
+                                            found = true;
+                                            break;
+                                        }
+                                    }
+                                    if (found) {
+                                        break;
+                                    }
+                                    cur_tree_id = candidate.parent;
+                                }
+                            }
+                            if ((target_tree_id == Lockfile.Tree.invalid_id)) {
                                 break :native_binlink_optimization;
+                            }
+                            if ((target_tree_id != tree_id)) {
+                                var tnm_depth_buf: Lockfile.Tree.DepthBuf = undefined;
+                                _ = &tnm_depth_buf;
+                                var tnm_rel_buf: bun.PathBuffer = undefined;
+                                _ = &tnm_rel_buf;
+                                _ = @memcpy(tnm_rel_buf[0.."node_modules".len], "node_modules");
+                                const tnm_rel_res = Lockfile.Tree.relativePathAndDepth(lockfile, target_tree_id, (&tnm_rel_buf), (&tnm_depth_buf), .node_modules);
+                                const tnm_rel_path = tnm_rel_res[0];
+                                var target_path = DefaultAbsPath.initTopLevelDir();
+                                _ = &target_path;
+                                _ = target_path.append(tnm_rel_path);
+                                target_node_modules_path_opt = target_path.move();
                             }
                             const replacement_name = pkg_names[@as(usize, @intCast(replacement_pkg_id))].slice(string_buf);
                             target_package_name = strings.StringOrTinyString.init(replacement_name);
@@ -606,8 +664,8 @@ pub fn installAvailablePackages(self: *PackageInstaller, log_level: Options.LogL
                 i = (i + 1);
                 }
                 if ((force or self.canInstallPackageForTree(self.lockfile.buffers.trees.items, @as(u32, @intCast(i))))) {
-                    var _guard_pi = ClearRetainingCapacityGuard(@TypeOf(tree.pending_installs)){ .ptr = (blk_u_8: {
-                    break :blk_u_8 (&(tree.*).pending_installs);
+                    var _guard_pi = ClearRetainingCapacityGuard(@TypeOf(tree.pending_installs)){ .ptr = (blk_u_11: {
+                    break :blk_u_11 (&(tree.*).pending_installs);
 
 }) };
                     _ = &_guard_pi;
@@ -717,8 +775,8 @@ pub fn fixCachedLockfilePackageSlices(self: *PackageInstaller) void {
                 const new_bs = bun.handleOom(Bitset.initEmpty(bun.default_allocator, self.lockfile.packages.len));
                 var old = self.successfully_installed;
                 _ = &old;
-                var _guard_old = DeinitWithAllocGuard(Bitset){ .ptr = (blk_u_12: {
-                break :blk_u_12 (&old);
+                var _guard_old = DeinitWithAllocGuard(Bitset){ .ptr = (blk_u_15: {
+                break :blk_u_15 (&old);
 
 }), .alloc = bun.default_allocator };
                 _ = &_guard_old;
@@ -745,8 +803,8 @@ pub fn installEnqueuedPackagesAfterExtraction(self: *PackageInstaller, task_id: 
                 _ = &removed;
                 var callbacks = (if (@typeInfo(@TypeOf(removed)) == .@"enum") @intFromEnum(removed) else removed.value);
                 _ = &callbacks;
-                var _guard_cb = DeinitWithAllocGuard(@TypeOf(callbacks)){ .ptr = (blk_u_13: {
-                break :blk_u_13 (&callbacks);
+                var _guard_cb = DeinitWithAllocGuard(@TypeOf(callbacks)){ .ptr = (blk_u_16: {
+                break :blk_u_16 (&callbacks);
 
 }), .alloc = self.manager.allocator };
                 _ = &_guard_cb;
@@ -803,8 +861,8 @@ pub fn getInstalledPackageScriptsCount(self: *PackageInstaller, alias: []const u
             var temp_lockfile: Lockfile = undefined;
             _ = &temp_lockfile;
             _ = temp_lockfile.initEmpty(self.lockfile.allocator);
-            var _guard_tlf = DeinitGuard(Lockfile){ .ptr = (blk_u_15: {
-            break :blk_u_15 (&temp_lockfile);
+            var _guard_tlf = DeinitGuard(Lockfile){ .ptr = (blk_u_18: {
+            break :blk_u_18 (&temp_lockfile);
 
 }) };
             _ = &_guard_tlf;
@@ -1021,8 +1079,8 @@ const directory = self.manager.globalLinkDir();
                     _ = @memcpy(remain[0..folder.len], folder);
                     remain = remain[folder.len..];
                     remain[cp_cast_int(usize, 0)] = 0;
-                    const len = (blk_u_16: {
-                    break :blk_u_16 (@intFromPtr(remain.ptr) - @intFromPtr(ptr));
+                    const len = (blk_u_19: {
+                    break :blk_u_19 (@intFromPtr(remain.ptr) - @intFromPtr(ptr));
 
 });
                     installer.cache_dir_subpath = self.folder_path_buf[0..len :0];
@@ -1152,7 +1210,7 @@ if (comptime Environment.allow_assert) {
                 const install_result: PackageInstall.Result = (switch (resolution.tag) {
 .symlink, .workspace => installer.installFromLink(skip_delete, destination_dir),
 else => result: {
-                if (((resolution.tag == .root) or ((resolution.tag == .folder) and (!self.lockfile.isWorkspaceTreeId(self.current_tree_id))))) {
+                if (((resolution.tag == .root) or (((resolution.tag == .folder) and (!self.lockfile.isWorkspaceTreeId(self.current_tree_id))) and (!self.lockfile.isFolderTreeId(self.current_tree_id))))) {
                     const dirname = ((std.fs.path.dirname(self.node_modules.path.items)) orelse (self.node_modules.path.items));
                     installer.cache_dir = (blk_catch_13: { break :blk_catch_13 ((self.root_node_modules_folder.openDir(dirname, .{ .iterate = true, .access_sub_paths = true })) catch |e| { _ = &e; break :result .fail(e, .opening_cache_dir, @errorReturnTrace()); }); });
                     const result = (if ((resolution.tag == .root)) installer.installFromLink(skip_delete, destination_dir) else installer.install(skip_delete, destination_dir, installer.getInstallMethod(resolution.tag), resolution.tag));
@@ -1191,8 +1249,8 @@ const is_duplicate = self.successfully_installed.isSet(package_id);
                 if (((resolution.tag != .root) and ((resolution.tag == .workspace) or is_trusted))) {
                     var folder_path = AutoAbsPath.@"from"(self.node_modules.path.items);
                     _ = &folder_path;
-                    var _guard_fp = DeinitGuard(AutoAbsPath){ .ptr = (blk_u_17: {
-                    break :blk_u_17 (&folder_path);
+                    var _guard_fp = DeinitGuard(AutoAbsPath){ .ptr = (blk_u_20: {
+                    break :blk_u_20 (&folder_path);
 
 }) };
                     _ = &_guard_fp;
@@ -1209,8 +1267,8 @@ const is_duplicate = self.successfully_installed.isSet(package_id);
                     }
                     if (self.enqueueLifecycleScripts(alias.slice(self.lockfile.buffers.string_bytes.items), log_level, (&folder_path), package_id, dep.behavior.optional, resolution)) {
                         if (is_trusted_through_update_request) {
-                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, (blk_u_18: {
-                            break :blk_u_18 bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items)));
+                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, (blk_u_21: {
+                            break :blk_u_21 bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items)));
 
 }))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                             if ((self.lockfile.trusted_dependencies == null)) {
@@ -1301,8 +1359,8 @@ if (comptime Environment.allow_assert) {
                 }
                 var destination_dir: LazyPackageDestinationDir = .{ .node_modules_path = .{ .node_modules = (&self.node_modules), .root_node_modules_dir = self.root_node_modules_folder } };
                 _ = &destination_dir;
-                var _guard_dd = CloseGuard(LazyPackageDestinationDir){ .ptr = (blk_u_19: {
-                break :blk_u_19 (&destination_dir);
+                var _guard_dd = CloseGuard(LazyPackageDestinationDir){ .ptr = (blk_u_22: {
+                break :blk_u_22 (&destination_dir);
 
 }) };
                 _ = &_guard_dd;
@@ -1330,8 +1388,8 @@ if (comptime Environment.allow_assert) {
                 if (((resolution.tag != .root) and is_trusted)) {
                     var folder_path = AutoAbsPath.@"from"(self.node_modules.path.items);
                     _ = &folder_path;
-                    var _guard_fp = DeinitGuard(AutoAbsPath){ .ptr = (blk_u_20: {
-                    break :blk_u_20 (&folder_path);
+                    var _guard_fp = DeinitGuard(AutoAbsPath){ .ptr = (blk_u_23: {
+                    break :blk_u_23 (&folder_path);
 
 }) };
                     _ = &_guard_fp;
@@ -1348,8 +1406,8 @@ if (comptime Environment.allow_assert) {
                     }
                     if (self.enqueueLifecycleScripts(alias.slice(self.lockfile.buffers.string_bytes.items), log_level, (&folder_path), package_id, dep.behavior.optional, resolution)) {
                         if (is_trusted_through_update_request) {
-                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, (blk_u_21: {
-                            break :blk_u_21 bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items)));
+                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, (blk_u_24: {
+                            break :blk_u_24 bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items)));
 
 }))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                         }

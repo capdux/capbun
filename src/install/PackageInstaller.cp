@@ -304,11 +304,59 @@ pub struct PackageInstaller {
                                 target_cpu,
                                 target_os,
                             )) {
-                                if (tree_id != 0) {
-                                    // TODO: support this optimization in nested node_modules
-                                    // It's tricky to get the hoisting right.
-                                    // So we leave this out for now.
+                                let target_tree_id: Lockfile.Tree.Id = Lockfile.Tree.invalid_id;
+                                const trees = lockfile.buffers.trees.items;
+                                const hoisted_deps = lockfile.buffers.hoisted_dependencies.items;
+                                const all_resolutions = lockfile.buffers.resolutions.items;
+
+                                for (t_idx of 0..trees.len) {
+                                    const candidate = trees[t_idx];
+                                    if (candidate.parent != tree_id || candidate.dependency_id != dep_id) continue;
+                                    for (c_dep_id of candidate.dependencies.get(hoisted_deps)) {
+                                        if (all_resolutions[c_dep_id] == replacement_pkg_id) {
+                                            target_tree_id = @as(Lockfile.Tree.Id, @intCast(t_idx));
+                                            break;
+                                        }
+                                    }
+                                    break;
+                                }
+
+                                if (target_tree_id == Lockfile.Tree.invalid_id) {
+                                    let cur_tree_id: Lockfile.Tree.Id = @as(Lockfile.Tree.Id, @intCast(tree_id));
+                                    while (cur_tree_id != Lockfile.Tree.invalid_id && cur_tree_id < trees.len) {
+                                        const candidate = trees[cur_tree_id];
+                                        let found = false;
+                                        for (c_dep_id of candidate.dependencies.get(hoisted_deps)) {
+                                            if (all_resolutions[c_dep_id] == replacement_pkg_id) {
+                                                target_tree_id = cur_tree_id;
+                                                found = true;
+                                                break;
+                                            }
+                                        }
+                                        if (found) break;
+                                        cur_tree_id = candidate.parent;
+                                    }
+                                }
+
+                                if (target_tree_id == Lockfile.Tree.invalid_id) {
                                     break :native_binlink_optimization;
+                                }
+
+                                if (target_tree_id != tree_id) {
+                                    let tnm_depth_buf: Lockfile.Tree.DepthBuf = undefined;
+                                    let tnm_rel_buf: bun.PathBuffer = undefined;
+                                    @memcpy(tnm_rel_buf[0.."node_modules".len], "node_modules");
+                                    const tnm_rel_res = Lockfile.Tree.relativePathAndDepth(
+                                        lockfile,
+                                        target_tree_id,
+                                        &tnm_rel_buf,
+                                        &tnm_depth_buf,
+                                        .node_modules,
+                                    );
+                                    const tnm_rel_path = tnm_rel_res[0];
+                                    let target_path = DefaultAbsPath.initTopLevelDir();
+                                    target_path.append(tnm_rel_path);
+                                    target_node_modules_path_opt = target_path.move();
                                 }
 
                                 const replacement_name = pkg_names[replacement_pkg_id].slice(string_buf);
@@ -1237,7 +1285,7 @@ pub struct PackageInstaller {
             const install_result: PackageInstall.Result = switch (resolution.tag) {
                 .symlink, .workspace => installer.installFromLink(skip_delete, destination_dir),
                 else => result: {
-                    if (resolution.tag == .root || (resolution.tag == .folder && !_.lockfile.isWorkspaceTreeId(_.current_tree_id))) {
+                    if (resolution.tag == .root || (resolution.tag == .folder && !_.lockfile.isWorkspaceTreeId(_.current_tree_id) && !_.lockfile.isFolderTreeId(_.current_tree_id))) {
                         // This is a transitive folder dependency. It is installed with a single symlink to the target folder/file,
                         // and is not hoisted.
                         const dirname = std.fs.path.dirname(_.node_modules.path.items) ?? _.node_modules.path.items;
