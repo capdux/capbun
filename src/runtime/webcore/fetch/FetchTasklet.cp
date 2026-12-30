@@ -622,6 +622,28 @@ export class FetchTasklet {
                             readable.@"error"(globalThis, js_err);
                         }
                     }
+                } else if (bs := _.byte_stream_ptr) {
+                    js_err = err.toJS(globalThis);
+                    js_err.ensureStillAlive();
+                    if (flushed_bytes) {
+                        bs.has_received_last_chunk = true;
+                        bs.clearPendingErr();
+                        if (was_waiting) {
+                            js_err.protect();
+                            bs.pending_err = .{ .JSValue = js_err };
+                        } else {
+                            bs.pending_err = .{ .AbortReason = .UserAbort };
+                        }
+                        _.clearStreamCancelHandler();
+                    } else {
+                        if (was_waiting) {
+                            js_err.protect();
+                            bs.onData(.{ .err = .{ .JSValue = js_err } }, default_allocator) catch e => { js_err.unprotect(); return e; };
+                        } else {
+                            bs.onData(.{ .err = .{ .AbortReason = .UserAbort } }, default_allocator) catch {};
+                        }
+                        _.clearStreamCancelHandler();
+                    }
                 }
             } else _.clearStreamCancelHandler();
             if (_.sink != null && js_err == .zero) {
