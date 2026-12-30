@@ -2229,7 +2229,12 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
 
     const reqIncomplete = req && !req.complete && !req[eofInProgress];
     const resIncomplete = !req?.upgrade && !message?.writableFinished;
-    if (req && !req.destroyed && !(req[eofInProgress] && !req[noBodySymbol]) && (reqIncomplete || resIncomplete) && !req[kHandle]?.upgraded) {
+    const skipAbortForPendingEOF =
+      req &&
+      req[eofInProgress] &&
+      !req[noBodySymbol] &&
+      (req._readableState?.flowing === true || Boolean(message?.destroyed));
+    if (req && !req.destroyed && !skipAbortForPendingEOF && (reqIncomplete || resIncomplete) && !req[kHandle]?.upgraded) {
       // At this point the socket is already destroyed; let's avoid UAF
       req[kHandle] = undefined;
       if (req.listenerCount("error") > 0) {
@@ -2492,7 +2497,9 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         }
       }
     } else {
-      handle?.resume?.();
+      if (this.readableLength < this.readableHighWaterMark) {
+        handle?.resume?.();
+      }
       const req = this._httpMessage?.req ?? this[kRequest];
       if (req && req.upgrade && req._readableState?.flowing === null) {
         req.resume();
@@ -3623,7 +3630,7 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
     }
     socket[kUpgraded] = true;
     socket[kEnableStreaming](true);
-    if (http_req[noBodySymbol] || http_req.complete) {
+    if ((http_req[noBodySymbol] || http_req.complete) && socket.readableLength < socket.readableHighWaterMark) {
       socket[kHandle]?.resume?.();
     }
     server.emit("upgrade", http_req, socket, !upgradeHasHttpBody && connectHead ? connectHead : kEmptyBuffer);

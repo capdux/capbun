@@ -3849,6 +3849,10 @@ class ServerHttp2Session extends Http2Session {
     },
     streamError(self: ServerHttp2Session, stream: ServerHttp2Stream, error: number) {
       if (!self || typeof stream !== "object") return;
+      if (self.destroyed && !stream.aborted && !stream._writableState?.ending && !stream[kPush]) {
+        stream[kAborted] = true;
+        stream.emit("aborted");
+      }
       self.#connections--;
       if (stream.id % 2 === 1) self.#peerInitiatedStreams--;
       process.nextTick(emitStreamErrorNT, self, stream, error, true, self.#connections === 0 && self.#closed);
@@ -4606,6 +4610,8 @@ class ClientHttp2Session extends Http2Session {
   // (node returns a pending stream with no id and submits it once a slot frees).
   #activeRequestCount: number = 0;
   #pendingRequests: Array<{ req: ClientHttp2Stream; headers: any; sensitiveNames: any; options: any }> | null = null;
+  #inRequest: boolean = false;
+  #deferredReads: Buffer[] | null = null;
 
   static #Handlers = {
     binaryType: "buffer",
@@ -4680,6 +4686,10 @@ class ClientHttp2Session extends Http2Session {
     },
     streamError(self: ClientHttp2Session, stream: ClientHttp2Stream, error: number) {
       if (!self || typeof stream !== "object") return;
+      if (self.destroyed && !stream.aborted && !stream._writableState?.ending && !stream[kPush]) {
+        stream[kAborted] = true;
+        stream.emit("aborted");
+      }
 
       self.#connections--;
       process.nextTick(emitStreamErrorNT, self, stream, error, true, self.#connections === 0 && self.#closed);
@@ -4947,10 +4957,28 @@ class ClientHttp2Session extends Http2Session {
   };
 
   #onRead(data: Buffer) {
+    if (this.#inRequest) {
+      if (this.#deferredReads === null) this.#deferredReads = [data];
+      else this.#deferredReads.push(data);
+      return;
+    }
     if (this[kPerfSessionState]) {
       countIncomingFrames(this[kPerfSessionState], data);
     }
     this.#parser?.read(data);
+  }
+  #flushDeferredReads() {
+    const reads = this.#deferredReads;
+    if (reads === null) return;
+    this.#deferredReads = null;
+    for (let i = 0; i < reads.length; i++) {
+      if (this.destroyed || !this.#parser) break;
+      const data = reads[i];
+      if (this[kPerfSessionState]) {
+        countIncomingFrames(this[kPerfSessionState], data);
+      }
+      this.#parser.read(data);
+    }
   }
 
   get originSet() {
@@ -5781,10 +5809,18 @@ class ClientHttp2Session extends Http2Session {
         return req;
       }
       const wireHeaders = rawHeadersList !== null ? rawHeadersList : headers;
-      if (typeof options === "undefined") {
-        this.#parser.request(stream_id, req, wireHeaders, sensitiveNames);
-      } else {
-        this.#parser.request(stream_id, req, wireHeaders, sensitiveNames, options);
+      this.#inRequest = true;
+      try {
+        if (typeof options === "undefined") {
+          this.#parser.request(stream_id, req, wireHeaders, sensitiveNames);
+        } else {
+          this.#parser.request(stream_id, req, wireHeaders, sensitiveNames, options);
+        }
+      } finally {
+        this.#inRequest = false;
+        if (this.#deferredReads !== null) {
+          process.nextTick(() => this.#flushDeferredReads());
+        }
       }
       if (this.destroyed || !this.#parser) {
         process.nextTick(() => {
