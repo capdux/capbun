@@ -2616,7 +2616,7 @@ class Http2Stream extends Duplex {
     if (this[kNeverAnnounced]) {
       err = null;
     } else if (err == null && rstCode !== NGHTTP2_NO_ERROR && rstCode !== NGHTTP2_CANCEL) {
-      err = $ERR_HTTP2_STREAM_ERROR(nameForErrorCode[rstCode] || rstCode);
+      if (this.listenerCount("error") > 0) err = $ERR_HTTP2_STREAM_ERROR(nameForErrorCode[rstCode] || rstCode);
     }
 
     emitHttp2StreamPerfEntry(this, session);
@@ -4437,6 +4437,7 @@ class ServerHttp2Session extends Http2Session {
 
     const socket = this[bunHTTP2Socket];
     if (!this.#connected) return;
+    const wasConnected = this.#connected;
     this.#closed = true;
     this.#connected = false;
     if (socket) {
@@ -4466,6 +4467,9 @@ class ServerHttp2Session extends Http2Session {
 
     if (error) {
       this.emit("error", error);
+    }
+    if (!wasConnected && socket) {
+      process.nextTick(emitConnectNT, this, socket);
     }
     // node emits the session 'close' event asynchronously (a listener attached right after
     // close()/destroy() returns must still observe it).
@@ -5209,14 +5213,16 @@ class ClientHttp2Session extends Http2Session {
       this.#authority = needsBrackets ? `[${authorityHost}]:${port}` : `${authorityHost}:${port}`;
     }
 
+    if (typeof listener === "function") {
+      this.once("connect", listener);
+    }
+
     function onConnect() {
       try {
         this.#onConnect(arguments);
       } catch (e) {
         this.destroy(e);
-        return;
       }
-      listener?.$call(this, this);
     }
 
     // h2 with ALPNProtocols
@@ -5319,6 +5325,7 @@ class ClientHttp2Session extends Http2Session {
       // Streams torn down by this destroy surface the same session error (node semantics).
       this[kSessionDestroyError] = error;
     }
+    const wasConnected = this.#connected;
     this.#closed = true;
     this.#connected = false;
     {
@@ -5372,6 +5379,9 @@ class ClientHttp2Session extends Http2Session {
 
     if (error) {
       this.emit("error", error);
+    }
+    if (!wasConnected && socket) {
+      process.nextTick(emitConnectNT, this, socket);
     }
     // node emits the session 'close' event asynchronously (a listener attached right after
     // close()/destroy() returns must still observe it).
