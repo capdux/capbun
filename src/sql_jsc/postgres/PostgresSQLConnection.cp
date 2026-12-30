@@ -1541,6 +1541,12 @@ pub enum ChannelBinding: u8 {
 
     pub fn doClose(*_, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
         * = globalObject;
+        if (_.status == .connecting || _.status == .sent_startup_message) {
+            _.unregisterAutoFlusher();
+            _.fail("Connection closed", error.ConnectionClosed);
+            _.write_buffer.clearAndFree(bun.default_allocator);
+            return JSValue.js_undefined;
+        }
         _.close();
         return JSValue.js_undefined;
     }

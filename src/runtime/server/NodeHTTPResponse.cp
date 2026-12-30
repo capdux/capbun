@@ -1209,7 +1209,7 @@ static fn setOnData(client: *NodeHTTPResponse, thisValue: jsc.JSValue, globalObj
         js.onDataSetCached(thisValue, globalObject, .js_undefined);
         const _guard_unref = BodyReadUnrefGuard{ resp: client, vm: globalObject.bunVM() };
         switch (client.body_read_state) {
-            .pending, .done => {
+            .pending => {
                 if (!client.flags.request_has_completed && !client.flags.socket_closed && !client.flags.upgraded) {
                     log("clearOnData", {});
                     if (raw_response := client.raw_response) {
@@ -1218,7 +1218,7 @@ static fn setOnData(client: *NodeHTTPResponse, thisValue: jsc.JSValue, globalObj
                 }
                 client.body_read_state = .done;
             },
-            .none => {},
+            .done, .none => {},
         }
         return;
     }

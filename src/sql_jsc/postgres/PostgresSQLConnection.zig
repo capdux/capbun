@@ -1727,6 +1727,12 @@ pub fn close(self: *PostgresSQLConnection) void {
 
 pub fn doClose(self: *PostgresSQLConnection, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!JSValue {
         _ = &globalObject;
+        if (((self.status == .connecting) or (self.status == .sent_startup_message))) {
+            _ = self.unregisterAutoFlusher();
+            _ = self.fail("Connection closed", error.ConnectionClosed);
+            _ = self.write_buffer.clearAndFree(bun.default_allocator);
+            return JSValue.js_undefined;
+        }
         _ = self.close();
         return JSValue.js_undefined;
 }

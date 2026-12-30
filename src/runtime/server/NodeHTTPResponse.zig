@@ -1628,7 +1628,7 @@ pub fn setOnData(client: *NodeHTTPResponse, thisValue: jsc.JSValue, globalObject
             var ___guard_unref_moved = false; _ = &___guard_unref_moved;
             defer if (!___guard_unref_moved) { ___guard_unref_moved = true; const __T = @TypeOf(_guard_unref); if (@typeInfo(__T) == .optional) { if (_guard_unref) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_unref.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_unref; _drop_val.__cp_deinit(); } };
             switch (client.body_read_state) {
-.pending, .done => {
+.pending => {
 if ((((!client.flags.request_has_completed) and (!client.flags.socket_closed)) and (!client.flags.upgraded))) {
                 _ = log("clearOnData", .{});
                 if (client.raw_response) |raw_response| {
@@ -1638,7 +1638,7 @@ if ((((!client.flags.request_has_completed) and (!client.flags.socket_closed)) a
             }
             client.body_read_state = .done;
 },
-.none => {
+.done, .none => {
 
 },
 }
