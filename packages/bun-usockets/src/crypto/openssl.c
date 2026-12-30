@@ -2542,6 +2542,10 @@ void us_internal_ssl_sni_resolve(struct us_socket_t *s, SSL_CTX *ctx, int failed
   }
 }
 
+void us_internal_ssl_mark_sni_selected(struct us_socket_t *s) {
+  if (s) s->ssl_sni_selected = 1;
+}
+
 static int sni_cb(SSL *ssl, int *al, void *arg) {
   (void)arg;
   if (!ssl) return SSL_TLSEXT_ERR_NOACK;

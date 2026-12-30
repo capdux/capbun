@@ -803,6 +803,10 @@ pub fn setKeyCert(*_: *This, globalObject: *JSGlobalObject, callframe: *jsc.Call
     if (BoringSSL.SSL_set_SSL_CTX(ssl_ptr, sc.ctx) == null) {
         return globalObject.throw("Failed to set key/cert", {});
     }
+    switch (_.socket.socket) {
+        .connected s => s.markSNISelected(),
+        else => {},
+    }
     if (_.protos != null || _.alpn_callback.has()) {
         BoringSSL.SSL_CTX_set_alpn_select_cb(sc.ctx, bun.api.socket.selectALPNCallback, null);
     }

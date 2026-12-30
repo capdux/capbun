@@ -272,6 +272,10 @@ pub fn resolveSNI(self: *us_socket_t, ssl_ctx: ?*anyopaque, failed: bool) void {
             _ = us_internal_ssl_sni_resolve(self, ssl_ctx, @intFromBool(failed));
     }
 
+pub fn markSNISelected(self: *us_socket_t) void {
+            _ = us_internal_ssl_mark_sni_selected(self);
+    }
+
 pub fn sniResolve(self: *us_socket_t, ssl_ctx: ?*anyopaque, failed: bool) void {
             _ = us_socket_sni_resolve(self, ssl_ctx, @intFromBool(failed));
     }
@@ -564,6 +568,8 @@ extern "c" fn us_socket_read_now(s: *us_socket_t) callconv(.c) void;
 extern "c" fn us_socket_set_no_defer_eof_on_pause(s: *us_socket_t, no_defer: i32) callconv(.c) void;
 
 extern "c" fn us_internal_ssl_sni_resolve(s: *us_socket_t, ssl_ctx: ?*anyopaque, failed: i32) callconv(.c) void;
+
+extern "c" fn us_internal_ssl_mark_sni_selected(s: *us_socket_t) callconv(.c) void;
 
 extern "c" fn us_socket_sni_resolve(s: *us_socket_t, ssl_ctx: ?*anyopaque, failed: i32) callconv(.c) void;
 

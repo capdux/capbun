@@ -81,6 +81,7 @@ pub struct WriteCheckResult {
     fn us_socket_read_now(s: *us_socket_t);
     fn us_socket_set_no_defer_eof_on_pause(s: *us_socket_t, no_defer: i32);
     fn us_internal_ssl_sni_resolve(s: *us_socket_t, ssl_ctx: *!?, failed: i32);
+    fn us_internal_ssl_mark_sni_selected(s: *us_socket_t);
     fn us_socket_sni_resolve(s: *us_socket_t, ssl_ctx: *!?, failed: i32);
     fn us_socket_close(s: *us_socket_t, code: SocketCloseCode, reason: *!?): (*us_socket_t)?;
     fn us_socket_close_now(s: *us_socket_t): (*us_socket_t)?;
@@ -305,6 +306,10 @@ export @opaque class us_socket_t {
 
     pub fn resolveSNI(*_, ssl_ctx: *!?, failed: bool) {
         us_internal_ssl_sni_resolve(_, ssl_ctx, @intFromBool(failed));
+    }
+
+    pub fn markSNISelected(*_) {
+        us_internal_ssl_mark_sni_selected(_);
     }
 
     pub fn sniResolve(*_, ssl_ctx: *!?, failed: bool) {
