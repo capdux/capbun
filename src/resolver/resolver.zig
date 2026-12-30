@@ -3188,6 +3188,8 @@ pub fn recordESMFailure(r: *ThisResolver, status: ESModule.Status, package_subpa
             const rel_pkg = (if (strings.startsWith(package_json_path, r.fs.top_level_dir)) strings.withoutLeadingPathSeparator(package_json_path[r.fs.top_level_dir.len..]) else package_json_path);
             var failure = EsmFailure{ .status = toEsmStatus(status), .resolution_path = resolution_path, .package_json_path = rel_pkg, .key = OwnedNote.fromSlice(package_subpath) };
             _ = &failure;
+            var __failure_moved = false; _ = &__failure_moved;
+            defer if (!__failure_moved) { __failure_moved = true; const __T = @TypeOf(failure); if (@typeInfo(__T) == .optional) { if (failure) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { failure.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = failure; _drop_val.__cp_deinit(); } };
             const conditions = (switch (kind) {
 .require, .require_resolve => r.opts.conditions.require,
 .at, .at_conditional => r.opts.conditions.style,
@@ -3195,6 +3197,8 @@ else => r.opts.conditions.@"import",
 });
             var note = explainEsmFailure(failure, conditions.keys());
             _ = &note;
+            var __note_moved = false; _ = &__note_moved;
+            defer if (!__note_moved) { __note_moved = true; const __T = @TypeOf(note); if (@typeInfo(__T) == .optional) { if (note) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { note.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = note; _drop_val.__cp_deinit(); } };
             r.last_esm_failure_note = (blk_catch_68: { break :blk_catch_68 ((r.allocator.dupe(u8, note.slice())) catch |__ce_68| { _ = &__ce_68; break :blk_catch_68 ""; }); });
     }
 
@@ -3546,6 +3550,19 @@ pub fn dirInfoCachedMaybeLog(r: *ThisResolver, raw_input_path: []const u8, compt
             _ = &_guard_entries_mutex;
             var ___guard_entries_mutex_moved = false; _ = &___guard_entries_mutex_moved;
             defer if (!___guard_entries_mutex_moved) { ___guard_entries_mutex_moved = true; const __T = @TypeOf(_guard_entries_mutex); if (@typeInfo(__T) == .optional) { if (_guard_entries_mutex) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_entries_mutex.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_entries_mutex; _drop_val.__cp_deinit(); } };
+            if (rfs.entries.get(path)) |top_entry| {
+                _ = &top_entry;
+                switch (top_entry.*) {
+.entries => {
+const top_entries = @atomicLoad(*Fs.FileSystem.DirEntry, (&top_entry.entries), .acquire);
+                bufs(.dir_entry_paths_to_resolve)[0].safe_path = top_entries.dir;
+                bufs(.dir_entry_paths_to_resolve)[0].fd = top_entries.fd;
+},
+.err => {
+
+},
+}
+            }
             while ((top.len > root_path.len)) : (top = Dirname.dirname(top)) {
                 _ = assert((top.ptr == root_path.ptr));
                 const result = try r.dir_cache.getOrPut(top);
@@ -3635,7 +3652,7 @@ _ = debuglog("Failed to load DirEntry {s}  {s} - {s}", .{ top, @errorName(e.orig
                 break :open_req res;
 } else @as(void, undefined)));
                 _ = bun.fs.debug("open({s})", .{ sentinel });
-                break :open_dir (blk_catch_79: { break :blk_catch_79 ((open_req) catch |e| { _ = &e; break :blk_catch_79 (switch ((if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(e)) == .int or @typeInfo(@TypeOf(e)) == .comptime_int)) @as(anyerror, @enumFromInt(e)) else @as(anyerror, e))) {
+                break :open_dir (blk_catch_79: { break :blk_catch_79 ((open_req) catch |e| { _ = &e; break :blk_catch_79 (switch ((if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(e)) == .int or @typeInfo(@TypeOf(e)) == .comptime_int)) @as(anyerror, @enumFromInt(e)) else if (comptime @typeInfo(anyerror) == .int) (if (comptime @typeInfo(@TypeOf(e)) == .@"enum") cp_cast_int(anyerror, @intFromEnum(e)) else if (comptime @typeInfo(@TypeOf(e)) == .pointer and @typeInfo(@TypeOf(e)).pointer.size != .slice) cp_cast_int(anyerror, @intFromPtr(e)) else cp_cast_int(anyerror, e)) else if (comptime @typeInfo(anyerror) == .float) cp_cast_float(anyerror, e) else @as(anyerror, e))) {
 error.ENOTDIR, error.IsDir, error.NotDir => {
 return null;
 },
@@ -3643,7 +3660,7 @@ else => {
 const cached_dir_entry_result = ((rfs.entries.getOrPut(queue_top.unsafe_path)) catch unreachable);
                 _ = r.dir_cache.markNotFound(queue_top.result);
                 _ = rfs.entries.markNotFound(cached_dir_entry_result);
-                switch ((if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(e)) == .int or @typeInfo(@TypeOf(e)) == .comptime_int)) @as(anyerror, @enumFromInt(e)) else @as(anyerror, e))) {
+                switch ((if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(e)) == .int or @typeInfo(@TypeOf(e)) == .comptime_int)) @as(anyerror, @enumFromInt(e)) else if (comptime @typeInfo(anyerror) == .int) (if (comptime @typeInfo(@TypeOf(e)) == .@"enum") cp_cast_int(anyerror, @intFromEnum(e)) else if (comptime @typeInfo(@TypeOf(e)) == .pointer and @typeInfo(@TypeOf(e)).pointer.size != .slice) cp_cast_int(anyerror, @intFromPtr(e)) else cp_cast_int(anyerror, e)) else if (comptime @typeInfo(anyerror) == .float) cp_cast_float(anyerror, e) else @as(anyerror, e))) {
 error.ENOENT, error.FileNotFound => {
 
 },

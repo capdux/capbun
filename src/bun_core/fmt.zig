@@ -2084,7 +2084,6 @@ pub fn format(self: @This(), writer: *std.Io.Writer) !void {
             const rem = (num - whole);
             if ((rem != 0)) {
                 const buf_len = (2 + precision);
-                _ = &buf_len;
                 var buf: [buf_len]u8 = undefined;
                 _ = &buf;
                 const fmt_str = (comptime std.fmt.comptimePrint("{{d:.{d}}}", .{ precision }));
@@ -2238,7 +2237,7 @@ pub fn format(self: @This(), writer: *std.Io.Writer) !void {
             const max = self.max;
             const msg = self.msg;
             if (((min != std.math.maxInt(i64)) and (max != std.math.maxInt(i64)))) {
-                _ = try writer.print(">= {d} and <= {d}.", .{ min, max });
+                _ = try writer.print(">= {d} && <= {d}.", .{ min, max });
             } else {
                 if ((min != std.math.maxInt(i64))) {
                     _ = try writer.print(">= {d}.", .{ min });
@@ -2258,7 +2257,7 @@ pub fn format(self: @This(), writer: *std.Io.Writer) !void {
                 }
             }
             if (comptime ((T == f64) or (T == f32))) {
-                _ = try writer.print(" Received {f}", .{ double(self.value) });
+                _ = try writer.print(" Received {f}", .{ nodeNumber(self.value) });
             } else {
                 if (comptime (T == string)) {
                     _ = try writer.print(" Received {s}", .{ self.value });

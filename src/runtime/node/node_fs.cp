@@ -7955,6 +7955,9 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
                                 treat_as_dir = false;
                                 continue :handle_entry;
                             }
+                            if (e == error.FileNotFound) {
+                                break :handle_entry;
+                            }
                             return e;
                         };
                         stack.appendAssumeCapacity({
@@ -7964,7 +7967,12 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
                         });
                         continue :process_stack;
                     } else {
-                        zigDeleteTreeMinStackSizeWithKindHint(top.iter.dir, entry.name, entry.kind)?;
+                        zigDeleteTreeMinStackSizeWithKindHint(top.iter.dir, entry.name, entry.kind) catch e => {
+                            if (e == error.FileNotFound) {
+                                break :handle_entry;
+                            }
+                            return e;
+                        };
                         break :handle_entry;
                     }
                 } else {
@@ -7972,6 +7980,9 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
                         if (e == error.IsDir) {
                             treat_as_dir = true;
                             continue :handle_entry;
+                        }
+                        if (e == error.FileNotFound) {
+                            break :handle_entry;
                         }
                         return e;
                     };

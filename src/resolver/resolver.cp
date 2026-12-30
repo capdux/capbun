@@ -3926,6 +3926,17 @@ pub struct Resolver {
         rfs.entries_mutex.lock();
         const _guard_entries_mutex = UnlockGuard<@TypeOf(rfs.entries_mutex)>{ ptr: &rfs.entries_mutex };
 
+        if (top_entry := rfs.entries.get(path)) {
+            switch (top_entry.*) {
+                .entries => {
+                    const top_entries = @atomicLoad(*Fs.FileSystem.DirEntry, &top_entry.entries, .acquire);
+                    bufs(.dir_entry_paths_to_resolve)[0].safe_path = top_entries.dir;
+                    bufs(.dir_entry_paths_to_resolve)[0].fd = top_entries.fd;
+                },
+                .err => {},
+            }
+        }
+
         while (top.len > root_path.len) : (top = Dirname.dirname(top)) {
             assert(top.ptr == root_path.ptr);
             const result = r.dir_cache.getOrPut(top)?;

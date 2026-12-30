@@ -2131,7 +2131,7 @@ fn NewOutOfRangeFormatter(comptime T: type): type {
             const msg = _.msg;
 
             if (min != std.math.maxInt(i64) && max != std.math.maxInt(i64)) {
-                writer.print(">= {d} and <= {d}.", [min, max])?;
+                writer.print(">= {d} && <= {d}.", [min, max])?;
             } else if (min != std.math.maxInt(i64)) {
                 writer.print(">= {d}.", [min])?;
             } else if (max != std.math.maxInt(i64)) {
@@ -2146,7 +2146,7 @@ fn NewOutOfRangeFormatter(comptime T: type): type {
             }
 
             if (comptime T == f64 || T == f32) {
-                writer.print(" Received {f}", [double(_.value)])?;
+                writer.print(" Received {f}", [nodeNumber(_.value)])?;
             } else if (comptime T == string) {
                 writer.print(" Received {s}", [_.value])?;
             } else if (comptime std.meta.hasFn(@TypeOf(_.value), "format")) {
