@@ -249,6 +249,16 @@ function detachSocket(self) {
   if (!self) self = this;
   self._handle = null;
 }
+function deepestPendingUpgradedWrite(sock) {
+  let pending = null;
+  let cur = sock;
+  while (cur instanceof Socket) {
+    if (cur.writableLength > 0) pending = cur;
+    cur = cur[kupgraded];
+  }
+  return pending;
+}
+
 function destroyNT(self, err) {
   self.destroy(err);
 }
@@ -1910,9 +1920,13 @@ Socket.prototype._destroy = function _destroy(err, callback) {
       }
     } else if (upgraded && !upgraded.destroyed) {
       this._handle.close();
-      upgraded.once("close", () => {
+      if (!err && upgraded instanceof Socket && upgraded.encrypted && deepestPendingUpgradedWrite(upgraded)) {
         process.nextTick(emitCloseNT, this, isException);
-      });
+      } else {
+        upgraded.once("close", () => {
+          process.nextTick(emitCloseNT, this, isException);
+        });
+      }
     } else {
       closeSocketHandle(this, isException);
     }
@@ -1940,8 +1954,11 @@ Socket.prototype._destroy = function _destroy(err, callback) {
     }
     callback(err);
     if (upgraded && !upgraded.destroyed && !deferredUpgradedDestroy) {
-      if (!err && upgraded instanceof Socket && upgraded.encrypted && upgraded.writableLength > 0) {
-        upgraded.once("finish", () => {
+      const pending = !err && upgraded instanceof Socket && upgraded.encrypted
+        ? deepestPendingUpgradedWrite(upgraded)
+        : null;
+      if (pending) {
+        pending.once("finish", () => {
           if (!upgraded.destroyed) upgraded.destroy();
         });
         if (!upgraded.writableEnded) upgraded.end();
