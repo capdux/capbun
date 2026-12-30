@@ -477,34 +477,79 @@ pub struct Printer {
     )! {
         @branchHint(.cold);
 
-        // We truncate longer than allowed paths. We should probably throw an error instead.
-        const path = input_lockfile_path[0..@min(input_lockfile_path.len, bun.MAX_PATH_BYTES)];
+        let cwd_buf: bun.PathBuffer = undefined;
+        let lockfile_path_buf: bun.PathBuffer = undefined;
 
-        let lockfile_path_buf1: bun.PathBuffer = undefined;
-        let lockfile_path_buf2: bun.PathBuffer = undefined;
+        const is_abs = std.fs.path.isAbsolute(input_lockfile_path);
+        const full_path: string = if (is_abs)
+            input_lockfile_path
+        else blk: {
+            const cwd = bun.getcwd(&cwd_buf)?;
+            let parts: [1]string = [input_lockfile_path];
+            break :blk Path.joinAbsString(cwd, &parts, .auto);
+        };
 
-        let lockfile_path: [:0]const u8 = @as([:0]const u8, "");
-
-        if (!std.fs.path.isAbsolute(path)) {
-            const cwd = bun.getcwd(&lockfile_path_buf1)?;
-            let parts: [1]string = [path];
-            const lockfile_path__ = Path.joinAbsStringBuf(cwd, &lockfile_path_buf2, &parts, .auto);
-            lockfile_path_buf2[lockfile_path__.len] = 0;
-            lockfile_path = lockfile_path_buf2[0..lockfile_path__.len :0];
-        } else if (path.len > 0) {
-            @memcpy(lockfile_path_buf1[0..path.len], path);
-            lockfile_path_buf1[path.len] = 0;
-            lockfile_path = lockfile_path_buf1[0..path.len :0];
+        if (full_path.len == 0 || full_path.len >= bun.MAX_PATH_BYTES) {
+            Output.prettyErrorln("<r><red>error<r>: lockfile not found: {f}", .{
+                bun.fmt.QuotedFormatter{ text: std.mem.sliceAsBytes(full_path) },
+            });
+            Global.crash();
         }
 
-        if (lockfile_path.len > 0 && lockfile_path[0] == std.fs.path.sep)
-            * = bun.sys.chdir("", std.fs.path.dirname(lockfile_path) ?? std.fs.path.sep_str);
+        @memcpy(lockfile_path_buf[0..full_path.len], full_path);
+        lockfile_path_buf[full_path.len] = 0;
+        const lockfile_path: [:0]const u8 = lockfile_path_buf[0..full_path.len :0];
+
+        let lockfile_format: LoadResult.LockfileFormat = .binary;
+        let file = File.open(lockfile_path, bun.O.RDONLY, 0).unwrap() catch open_err => file: {
+            if (open_err == error.ENOENT && strings.eqlComptime(std.fs.path.basename(lockfile_path), "bun.lockb")) {
+                const text_len = lockfile_path.len - 1;
+                lockfile_path_buf[text_len] = 0;
+                const text_path: [:0]const u8 = lockfile_path_buf[0..text_len :0];
+                if (text_file := File.open(text_path, bun.O.RDONLY, 0).unwrap() catch null) {
+                    lockfile_format = .text;
+                    break :file text_file;
+                }
+                lockfile_path_buf[text_len] = 'b';
+                lockfile_path_buf[lockfile_path.len] = 0;
+            }
+
+            if (open_err == error.ENOENT) {
+                Output.prettyErrorln("<r><red>error<r>: lockfile not found: {f}", .{
+                    bun.fmt.QuotedFormatter{ text: std.mem.sliceAsBytes(lockfile_path) },
+                });
+            } else {
+                Output.prettyErrorln("<r><red>error<r> opening lockfile:<r> {s}.", .{
+                    @errorName(open_err),
+                });
+            }
+            Global.crash();
+        };
+        defer file.close();
+
+        const buf = file.readToEnd(allocator).unwrap() catch e => {
+            Output.prettyErrorln("<r><red>error<r> reading lockfile:<r> {s}", .{
+                @errorName(e),
+            });
+            Global.crash();
+        };
 
         * = FileSystem.init(null)?;
 
         let lockfile = unsafe { allocator.create(Lockfile) }?;
 
-        const load_from_disk = lockfile.loadFromCwd(null, allocator, log, false);
+        const load_from_disk: LoadResult = if (lockfile_format == .text) text_res: {
+            const source = &logger.Source.initPathString("bun.lock", buf);
+            initializeStore();
+            const json = JSON.parsePackageJSONUTF8(source, log, allocator) catch e => {
+                break :text_res LoadResult{ @"err": { step: .parse_file, value: e, lockfile_path: "bun.lock", format: .text } };
+            };
+            TextLockfile.parseIntoBinaryLockfile(lockfile, allocator, json, source, log, null) catch e => {
+                if (e == error.OutOfMemory) bun.outOfMemory();
+                break :text_res LoadResult{ @"err": { step: .parse_file, value: e, lockfile_path: "bun.lock", format: .text } };
+            };
+            break :text_res LoadResult{ ok: { lockfile: lockfile, serializer_result: {}, loaded_from_binary_lockfile: false, format: .text } };
+        } else Lockfile.loadFromBytes(lockfile, null, buf, allocator, log);
         switch (load_from_disk) {
             .err => |cause| {
                 switch (cause.step) {
@@ -527,7 +572,7 @@ pub struct Printer {
                 Global.crash();
             },
             .not_found => {
-                Output.prettyErrorln("<r><red>lockfile not found:<r> {f}", .{
+                Output.prettyErrorln("<r><red>error<r>: lockfile not found: {f}", .{
                     bun.fmt.QuotedFormatter{ text: std.mem.sliceAsBytes(lockfile_path) },
                 });
                 Global.crash();
@@ -556,37 +601,10 @@ pub struct Printer {
         comptime Writer: type,
         writer: Writer,
     )! {
-        let fs = &FileSystem.instance;
-        let options = PackageManager.Options{
+        * = allocator;
+        const options = PackageManager.Options{
             max_concurrent_lifecycle_scripts: 1,
         };
-
-        const entries_option = fs.fs.readDirectory(fs.top_level_dir, null, 0, true)?;
-        if (entries_option.* == .err) {
-            return entries_option.err.canonical_error;
-        }
-
-        let env_loader: *DotEnv.Loader = brk: {
-            const map = unsafe { allocator.create(DotEnv.Map) }?;
-            map.* = DotEnv.Map.init(allocator);
-
-            const loader = unsafe { allocator.create(DotEnv.Loader) }?;
-            loader.* = DotEnv.Loader.init(map, allocator);
-            loader.quiet = true;
-            break :brk loader;
-        };
-
-        env_loader.loadProcess()?;
-        env_loader.load(bun.DotEnv.DirEntryKeys.fromDirEntry(entries_option.entries), [], .production, false)?;
-        let log = logger.Log.init(allocator);
-        options.load(
-            allocator,
-            &log,
-            env_loader,
-            null,
-            null,
-            .install,
-        )?;
 
         let printer = Printer{
             lockfile: lockfile,

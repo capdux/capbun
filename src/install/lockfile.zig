@@ -538,37 +538,69 @@ pub const Printer = struct {
 
 pub fn print(allocator: Allocator, log: *logger.Log, input_lockfile_path: []const u8, format: Format) !void {
             @branchHint(.cold);
-            const path = input_lockfile_path[0..@min(input_lockfile_path.len, bun.MAX_PATH_BYTES)];
-            var lockfile_path_buf1: bun.PathBuffer = undefined;
-            _ = &lockfile_path_buf1;
-            var lockfile_path_buf2: bun.PathBuffer = undefined;
-            _ = &lockfile_path_buf2;
-            var lockfile_path: [:0]const u8 = @as([:0]const u8, "");
-            _ = &lockfile_path;
-            if ((!std.fs.path.isAbsolute(path))) {
-                const cwd = try bun.getcwd((&lockfile_path_buf1));
-                var parts: [1][]const u8 = [1][]const u8{ path };
-                _ = &parts;
-                const lockfile_path__ = Path.joinAbsStringBuf(cwd, (&lockfile_path_buf2), (&parts), .auto);
-                lockfile_path_buf2[cp_cast_int(usize, lockfile_path__.len)] = 0;
-                lockfile_path = lockfile_path_buf2[0..lockfile_path__.len :0];
-            } else {
-                if ((path.len > 0)) {
-                    _ = @memcpy(lockfile_path_buf1[0..path.len], path);
-                    lockfile_path_buf1[cp_cast_int(usize, path.len)] = 0;
-                    lockfile_path = lockfile_path_buf1[0..path.len :0];
+            var cwd_buf: bun.PathBuffer = undefined;
+            _ = &cwd_buf;
+            var lockfile_path_buf: bun.PathBuffer = undefined;
+            _ = &lockfile_path_buf;
+            const is_abs = std.fs.path.isAbsolute(input_lockfile_path);
+            const full_path: []const u8 = (if (is_abs) input_lockfile_path else blk: {
+            const cwd = try bun.getcwd((&cwd_buf));
+            var parts: [1][]const u8 = [1][]const u8{ input_lockfile_path };
+            _ = &parts;
+            break :blk Path.joinAbsString(cwd, (&parts), .auto);
+});
+            if (((full_path.len == 0) or (full_path.len >= bun.MAX_PATH_BYTES))) {
+                _ = Output.prettyErrorln("<r><red>error<r>: lockfile not found: {f}", .{ bun.fmt.QuotedFormatter{ .text = std.mem.sliceAsBytes(full_path) } });
+                _ = Global.crash();
+            }
+            _ = @memcpy(lockfile_path_buf[0..full_path.len], full_path);
+            lockfile_path_buf[cp_cast_int(usize, full_path.len)] = 0;
+            const lockfile_path: [:0]const u8 = lockfile_path_buf[0..full_path.len :0];
+            var lockfile_format: LoadResult.LockfileFormat = .binary;
+            _ = &lockfile_format;
+            var file = (blk_catch_0: { break :blk_catch_0 ((File.open(lockfile_path, bun.O.RDONLY, 0).unwrap()) catch |open_err| { _ = &open_err; break :blk_catch_0 file: {
+            if (((open_err == error.ENOENT) and strings.eqlComptime(std.fs.path.basename(lockfile_path), "bun.lockb"))) {
+                const text_len = (lockfile_path.len - 1);
+                lockfile_path_buf[cp_cast_int(usize, text_len)] = 0;
+                const text_path: [:0]const u8 = lockfile_path_buf[0..text_len :0];
+                if (((File.open(text_path, bun.O.RDONLY, 0).unwrap()) catch null)) |text_file| {
+                    _ = &text_file;
+                    lockfile_format = .text;
+                    break :file text_file;
                 }
+                lockfile_path_buf[cp_cast_int(usize, text_len)] = 98;
+                lockfile_path_buf[cp_cast_int(usize, lockfile_path.len)] = 0;
             }
-            if (((lockfile_path.len > 0) and (lockfile_path[0] == std.fs.path.sep))) {
-                _ = bun.sys.chdir("", ((std.fs.path.dirname(lockfile_path)) orelse (std.fs.path.sep_str)));
+            if ((open_err == error.ENOENT)) {
+                _ = Output.prettyErrorln("<r><red>error<r>: lockfile not found: {f}", .{ bun.fmt.QuotedFormatter{ .text = std.mem.sliceAsBytes(lockfile_path) } });
+            } else {
+                _ = Output.prettyErrorln("<r><red>error<r> opening lockfile:<r> {s}.", .{ @errorName(open_err) });
             }
+            break :file Global.crash();
+
+}; }); });
+            _ = &file;
+            defer {
+            _ = file.close();
+            }
+            const buf = (blk_catch_2: { break :blk_catch_2 ((file.readToEnd(allocator).unwrap()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r> reading lockfile:<r> {s}", .{ @errorName(e) });
+            break :blk_catch_2 Global.crash(); }); });
             _ = try FileSystem.init(null);
             var lockfile = try (blk_u_2: {
             break :blk_u_2 allocator.create(Lockfile);
 
 });
             _ = &lockfile;
-            const load_from_disk = lockfile.loadFromCwd(null, allocator, log, false);
+            const load_from_disk: LoadResult = (if ((lockfile_format == .text)) text_res: {
+            const source = (&logger.Source.initPathString("bun.lock", buf));
+            _ = initializeStore();
+            const json = (blk_catch_3: { break :blk_catch_3 ((JSON.parsePackageJSONUTF8(source, log, allocator)) catch |e| { _ = &e; break :text_res LoadResult{ .@"err" = .{ .step = .parse_file, .value = e, .lockfile_path = "bun.lock", .format = .text } }; }); });
+            if (TextLockfile.parseIntoBinaryLockfile(lockfile, allocator, json, source, log, null)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                _ = bun.outOfMemory();
+            }
+            break :text_res LoadResult{ .@"err" = .{ .step = .parse_file, .value = e, .lockfile_path = "bun.lock", .format = .text } }; }
+            break :text_res LoadResult{ .ok = .{ .lockfile = lockfile, .serializer_result = .{}, .loaded_from_binary_lockfile = false, .format = .text } };
+} else Lockfile.loadFromBytes(lockfile, null, buf, allocator, log));
             switch (load_from_disk) {
 .err => |cause| {
 switch (cause.step) {
@@ -591,7 +623,7 @@ _ = Output.prettyErrorln("<r><red>error<r> while migrating lockfile:<r> {s}", .{
             _ = Global.crash();
 },
 .not_found => {
-_ = Output.prettyErrorln("<r><red>lockfile not found:<r> {f}", .{ bun.fmt.QuotedFormatter{ .text = std.mem.sliceAsBytes(lockfile_path) } });
+_ = Output.prettyErrorln("<r><red>error<r>: lockfile not found: {f}", .{ bun.fmt.QuotedFormatter{ .text = std.mem.sliceAsBytes(lockfile_path) } });
             _ = Global.crash();
 },
 .ok => {
@@ -612,34 +644,8 @@ _ = Output.prettyErrorln("<r><red>lockfile not found:<r> {f}", .{ bun.fmt.Quoted
     }
 
 pub fn printWithLockfile(allocator: Allocator, lockfile: *Lockfile, format: Format, comptime Writer: type, writer: Writer) !void {
-            var fs = (&FileSystem.instance);
-            _ = &fs;
-            var options = PackageManager.Options{ .max_concurrent_lifecycle_scripts = 1 };
-            _ = &options;
-            const entries_option = try fs.fs.readDirectory(fs.top_level_dir, null, 0, true);
-            if ((entries_option.* == .err)) {
-                return entries_option.err.canonical_error;
-            }
-            var env_loader: *DotEnv.Loader = brk: {
-            const map = try (blk_u_3: {
-            break :blk_u_3 allocator.create(DotEnv.Map);
-
-});
-            map.* = DotEnv.Map.init(allocator);
-            const loader = try (blk_u_4: {
-            break :blk_u_4 allocator.create(DotEnv.Loader);
-
-});
-            loader.* = DotEnv.Loader.init(map, allocator);
-            loader.quiet = true;
-            break :brk loader;
-};
-            _ = &env_loader;
-            _ = try env_loader.loadProcess();
-            _ = try env_loader.load(bun.DotEnv.DirEntryKeys.fromDirEntry(entries_option.entries), &.{}, .production, false);
-            var log = logger.Log.init(allocator);
-            _ = &log;
-            _ = try options.load(allocator, (&log), env_loader, null, null, .install);
+            _ = &allocator;
+            const options = PackageManager.Options{ .max_concurrent_lifecycle_scripts = 1 };
             var printer = Printer{ .lockfile = lockfile, .options = options };
             _ = &printer;
             switch (format) {
@@ -694,8 +700,8 @@ pub inline fn _countWithHash(self: *StringBuilder, slice: []const u8, hash: u64)
 pub fn allocatedSlice(self: *StringBuilder) []const u8 {
             if (self.ptr) |ptr| {
                 _ = &ptr;
-                return (blk_u_5: {
-                break :blk_u_5 ptr[0..self.cap];
+                return (blk_u_3: {
+                break :blk_u_3 ptr[0..self.cap];
 
 });
             }
@@ -719,12 +725,12 @@ pub fn allocate(self: *StringBuilder) !void {
             _ = try string_bytes.ensureUnusedCapacity(self.lockfile.allocator, self.cap);
             const prev_len = string_bytes.items.len;
             self.off = prev_len;
-            string_bytes.items = (blk_u_6: {
-            break :blk_u_6 string_bytes.items.ptr[0..(string_bytes.items.len + self.cap)];
+            string_bytes.items = (blk_u_4: {
+            break :blk_u_4 string_bytes.items.ptr[0..(string_bytes.items.len + self.cap)];
 
 });
-            self.ptr = (blk_u_7: {
-            break :blk_u_7 string_bytes.items.ptr[prev_len..(prev_len + self.cap)].ptr;
+            self.ptr = (blk_u_5: {
+            break :blk_u_5 string_bytes.items.ptr[prev_len..(prev_len + self.cap)].ptr;
 
 });
             self.len = 0;
@@ -742,12 +748,12 @@ pub fn appendWithoutPool(self: *StringBuilder, comptime Type: type, slice: []con
                 _ = assert((self.len <= self.cap));
                 _ = assert((self.ptr != null));
             }
-            _ = bun.copy(u8, (blk_u_8: {
-            break :blk_u_8 self.ptr.?[self.len..self.cap];
+            _ = bun.copy(u8, (blk_u_6: {
+            break :blk_u_6 self.ptr.?[self.len..self.cap];
 
 }), slice);
-            const final_slice = (blk_u_9: {
-            break :blk_u_9 self.ptr.?[self.len..self.cap][0..slice.len];
+            const final_slice = (blk_u_7: {
+            break :blk_u_7 self.ptr.?[self.len..self.cap][0..slice.len];
 
 });
             self.len = (self.len + slice.len);
@@ -772,17 +778,17 @@ pub fn appendWithHash(self: *StringBuilder, comptime Type: type, slice: []const 
                     const new_cap = (self.len + slice.len);
                     _ = bun.handleOom(self.lockfile.buffers.string_bytes.resize(self.lockfile.allocator, (self.off + new_cap)));
                     self.cap = new_cap;
-                    self.ptr = (blk_u_10: {
-                    break :blk_u_10 (self.lockfile.buffers.string_bytes.items.ptr + self.off);
+                    self.ptr = (blk_u_8: {
+                    break :blk_u_8 (self.lockfile.buffers.string_bytes.items.ptr + self.off);
 
 });
                 }
-                _ = bun.copy(u8, (blk_u_11: {
-                break :blk_u_11 self.ptr.?[self.len..self.cap];
+                _ = bun.copy(u8, (blk_u_9: {
+                break :blk_u_9 self.ptr.?[self.len..self.cap];
 
 }), slice);
-                const final_slice = (blk_u_12: {
-                break :blk_u_12 self.ptr.?[self.len..self.cap][0..slice.len];
+                const final_slice = (blk_u_10: {
+                break :blk_u_10 self.ptr.?[self.len..self.cap][0..slice.len];
 
 });
                 self.len = (self.len + slice.len);
@@ -904,12 +910,12 @@ pub fn loadFromDir(self: *Lockfile, dir: bun.FD, manager: ?*PackageManager, allo
         }
         var lockfile_format: LoadResult.LockfileFormat = .text;
         _ = &lockfile_format;
-        const file = (blk_catch_2: { break :blk_catch_2 ((File.openat(dir, "bun.lock", bun.O.RDONLY, 0).unwrap()) catch |text_open_err| { _ = &text_open_err; break :blk_catch_2 file: {
+        const file = (blk_catch_7: { break :blk_catch_7 ((File.openat(dir, "bun.lock", bun.O.RDONLY, 0).unwrap()) catch |text_open_err| { _ = &text_open_err; break :blk_catch_7 file: {
         if ((text_open_err != error.ENOENT)) {
             return .{ .err = .{ .step = .open_file, .value = text_open_err, .lockfile_path = "bun.lock", .format = .text } };
         }
         lockfile_format = .binary;
-        break :file (blk_catch_3: { break :blk_catch_3 ((File.openat(dir, "bun.lockb", bun.O.RDONLY, 0).unwrap()) catch |binary_open_err| { _ = &binary_open_err; if ((binary_open_err != error.ENOENT)) {
+        break :file (blk_catch_8: { break :blk_catch_8 ((File.openat(dir, "bun.lockb", bun.O.RDONLY, 0).unwrap()) catch |binary_open_err| { _ = &binary_open_err; if ((binary_open_err != error.ENOENT)) {
             return .{ .err = .{ .step = .open_file, .value = binary_open_err, .lockfile_path = "bun.lockb", .format = .binary } };
         }
         if (comptime attempt_loading_from_other_lockfile) {
@@ -924,11 +930,11 @@ pub fn loadFromDir(self: *Lockfile, dir: bun.FD, manager: ?*PackageManager, allo
         }
         return .not_found; }); });
 }; }); });
-        const buf = (blk_catch_4: { break :blk_catch_4 ((file.readToEnd(allocator).unwrap()) catch |e| { _ = &e; return .{ .err = .{ .step = .read_file, .value = e, .lockfile_path = (if ((lockfile_format == .text)) "bun.lock" else "bun.lockb"), .format = lockfile_format } }; }); });
+        const buf = (blk_catch_9: { break :blk_catch_9 ((file.readToEnd(allocator).unwrap()) catch |e| { _ = &e; return .{ .err = .{ .step = .read_file, .value = e, .lockfile_path = (if ((lockfile_format == .text)) "bun.lock" else "bun.lockb"), .format = lockfile_format } }; }); });
         if ((lockfile_format == .text)) {
             const source = (&logger.Source.initPathString("bun.lock", buf));
             _ = initializeStore();
-            const json = (blk_catch_5: { break :blk_catch_5 ((JSON.parsePackageJSONUTF8(source, log, allocator)) catch |e| { _ = &e; return .{ .@"err" = .{ .step = .parse_file, .value = e, .lockfile_path = "bun.lock", .format = lockfile_format } }; }); });
+            const json = (blk_catch_10: { break :blk_catch_10 ((JSON.parsePackageJSONUTF8(source, log, allocator)) catch |e| { _ = &e; return .{ .@"err" = .{ .step = .parse_file, .value = e, .lockfile_path = "bun.lock", .format = lockfile_format } }; }); });
             if (TextLockfile.parseIntoBinaryLockfile(self, allocator, json, source, log, manager)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
                 _ = bun.outOfMemory();
             } else {
@@ -952,7 +958,7 @@ if ((bun.env_var.BUN_DEBUG_TEST_TEXT_LOCKFILE.get() and (manager != null))) {
             const text_lockfile_bytes = bun.handleOom(writer_allocating.toOwnedSlice());
             const source = (&logger.Source.initPathString("bun.lock", text_lockfile_bytes));
             _ = initializeStore();
-            const json = (blk_catch_8: { break :blk_catch_8 ((JSON.parsePackageJSONUTF8(source, log, allocator)) catch |e| { _ = &e; break :blk_catch_8 Output.panic("failed to print valid json from binary lockfile: {s}", .{ @errorName(e) }); }); });
+            const json = (blk_catch_13: { break :blk_catch_13 ((JSON.parsePackageJSONUTF8(source, log, allocator)) catch |e| { _ = &e; break :blk_catch_13 Output.panic("failed to print valid json from binary lockfile: {s}", .{ @errorName(e) }); }); });
             if (TextLockfile.parseIntoBinaryLockfile(self, allocator, json, source, log, (manager.?))) |_| {} else |e| { _ = &e; _ = Output.panic("failed to parse text lockfile converted from binary lockfile: {s}", .{ @errorName(e) }); }
             bun.analytics.Features.text_lockfile = (bun.analytics.Features.text_lockfile + 1);
         }
@@ -975,9 +981,9 @@ pub fn loadFromBytes(client: *Lockfile, pm: ?*PackageManager, buf: []u8, allocat
         client.overrides = .{};
         client.catalogs = .{};
         client.patched_dependencies = .{};
-        const load_result = (blk_catch_10: { break :blk_catch_10 ((Lockfile.Serializer.load(client, (&stream), allocator, log, pm)) catch |e| { _ = &e; return LoadResult{ .@"err" = .{ .step = .parse_file, .value = e, .lockfile_path = "bun.lockb", .format = .binary } }; }); });
+        const load_result = (blk_catch_15: { break :blk_catch_15 ((Lockfile.Serializer.load(client, (&stream), allocator, log, pm)) catch |e| { _ = &e; return LoadResult{ .@"err" = .{ .step = .parse_file, .value = e, .lockfile_path = "bun.lockb", .format = .binary } }; }); });
         if (Environment.allow_assert) {
-            if (client.verifyData()) |_| {} else |__ce_11| { _ = &__ce_11; @panic("lockfile data is corrupt"); }
+            if (client.verifyData()) |_| {} else |__ce_16| { _ = &__ce_16; @panic("lockfile data is corrupt"); }
         }
         return LoadResult{ .ok = .{ .lockfile = client, .serializer_result = load_result, .loaded_from_binary_lockfile = true, .format = .binary } };
 }
@@ -1013,8 +1019,8 @@ pub fn maybeCloneFilteringRootPackages(old: *Lockfile, manager: *PackageManager,
         {
             var package_id: i32 = 0;
             _ = &package_id;
-            const __end_13 = end;
-            while (package_id < __end_13) : (package_id += 1) {
+            const __end_11 = end;
+            while (package_id < __end_11) : (package_id += 1) {
                 if (((package_id != 0) and (old_resolutions[@as(usize, @intCast(package_id))].tag != .workspace))) {
                     continue;
                 }
@@ -1078,8 +1084,8 @@ pub fn preprocessUpdateRequests(old: *Lockfile, manager: *PackageManager, update
                 }
             }
             _ = try string_builder.allocate();
-            var _guard_sb = ClampGuard(StringBuilder){ .ptr = (blk_u_15: {
-            break :blk_u_15 (&string_builder);
+            var _guard_sb = ClampGuard(StringBuilder){ .ptr = (blk_u_13: {
+            break :blk_u_13 (&string_builder);
 
 }) };
             _ = &_guard_sb;
@@ -1109,7 +1115,7 @@ pub fn preprocessUpdateRequests(old: *Lockfile, manager: *PackageManager, update
                                 if (((res.tag != .npm) or ((update.*).version.tag != .dist_tag))) {
                                     continue;
                                 }
-                                const buf = (blk_catch_12: { break :blk_catch_12 ((std.fmt.bufPrint((&temp_buf), "{s}{f}", .{ (if (exact_versions) "" else "^"), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.version.fmt(old.buffers.string_bytes.items) })) catch |__ce_12| { _ = &__ce_12; break; }); });
+                                const buf = (blk_catch_17: { break :blk_catch_17 ((std.fmt.bufPrint((&temp_buf), "{s}{f}", .{ (if (exact_versions) "" else "^"), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.version.fmt(old.buffers.string_bytes.items) })) catch |__ce_17| { _ = &__ce_17; break; }); });
                                 const external_version = string_builder.append(ExternalString, buf);
                                 const sliced = (if (@typeInfo(@TypeOf(external_version)) == .@"enum") @intFromEnum(external_version) else external_version.value).sliced(old.buffers.string_bytes.items);
                                 if (Dependency.parse(old.allocator, (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name), dep.name_hash, sliced.slice, (&sliced), null, manager)) |pv| {
@@ -1237,7 +1243,7 @@ pub fn workspacesOfUpdateRequest(client: *const Lockfile, pending: ?*const add_r
         }
         var ids = std.array_list.Managed(PackageID).init(client.allocator);
         _ = &ids;
-        if (ids.append(getWorkspacePackageID(client, workspace_name_hash))) |_| {} else |__ce_13| { _ = &__ce_13; _ = bun.outOfMemory(); }
+        if (ids.append(getWorkspacePackageID(client, workspace_name_hash))) |_| {} else |__ce_18| { _ = &__ce_18; _ = bun.outOfMemory(); }
         return ids;
 }
 
@@ -1311,8 +1317,8 @@ pub fn cleanWithLogger(self: *Lockfile, manager: *PackageManager, updates: []Pac
         if ((updates.len > 0)) {
             _ = try Lockfile.preprocessUpdateRequests(old, manager, updates, exact_versions);
         }
-        var new_lf: *Lockfile = try (blk_u_20: {
-        break :blk_u_20 old.allocator.create(Lockfile);
+        var new_lf: *Lockfile = try (blk_u_18: {
+        break :blk_u_18 old.allocator.create(Lockfile);
 
 });
         _ = &new_lf;
@@ -1345,8 +1351,8 @@ pub fn cleanWithLogger(self: *Lockfile, manager: *PackageManager, updates: []Pac
             return error.NoPackage;
         }
         const root = root_opt.?;
-        const package_id_mapping = try (blk_u_21: {
-        break :blk_u_21 old.allocator.alloc(PackageID, old.packages.len);
+        const package_id_mapping = try (blk_u_19: {
+        break :blk_u_19 old.allocator.alloc(PackageID, old.packages.len);
 
 });
         defer {
@@ -1497,7 +1503,7 @@ pub fn hoist(lockfile: *Lockfile, log: *logger.Log, comptime method: Tree.Builde
 }
 
 pub fn fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(client: *Lockfile, manager: *PackageManager, comptime update_os_cpu: bool) OOM!void {
-        if (manager.populateManifestCache(.all)) |_| {} else |__ce_14| { _ = &__ce_14; return; }
+        if (manager.populateManifestCache(.all)) |_| {} else |__ce_19| { _ = &__ce_19; return; }
         const pkgs = client.packages.slice();
         const pkg_names = pkgs.items(.name);
         const pkg_name_hashes = pkgs.items(.name_hash);
@@ -1531,8 +1537,8 @@ const manifest_opt = manager.manifests.byNameHash(manager, manager.scopeForPacka
                 _ = &bin_extern_strings_count;
                 bin_extern_strings_count = (bin_extern_strings_count + pkg.package.bin.count(manifest.string_buf, manifest.extern_strings_bin_entries, @TypeOf((&builder)), (&builder)));
                 _ = try builder.allocate();
-                var _guard_builder = ClampGuard(StringBuilder){ .ptr = (blk_u_25: {
-                break :blk_u_25 (&builder);
+                var _guard_builder = ClampGuard(StringBuilder){ .ptr = (blk_u_23: {
+                break :blk_u_23 (&builder);
 
 }) };
                 _ = &_guard_builder;
@@ -1582,8 +1588,8 @@ const manifest_opt = manager.manifests.byNameHash(manager, manager.scopeForPacka
                 _ = &bin_extern_strings_count;
                 bin_extern_strings_count = (bin_extern_strings_count + pkg.package.bin.count(manifest.string_buf, manifest.extern_strings_bin_entries, @TypeOf((&builder)), (&builder)));
                 _ = try builder.allocate();
-                var _guard_builder = ClampGuard(StringBuilder){ .ptr = (blk_u_26: {
-                break :blk_u_26 (&builder);
+                var _guard_builder = ClampGuard(StringBuilder){ .ptr = (blk_u_24: {
+                break :blk_u_24 (&builder);
 
 }) };
                 _ = &_guard_builder;
@@ -1672,9 +1678,9 @@ pub fn saveToDisk(client: *Lockfile, load_result: *const LoadResult, options: *c
         _ = bun.csprng((&base64_bytes));
         const tmpname = (if ((save_format == .text)) ((std.fmt.bufPrintZ((&tmpname_buf), ".lock-{x}.tmp", .{ (&base64_bytes) })) catch unreachable) else ((std.fmt.bufPrintZ((&tmpname_buf), ".lockb-{x}.tmp", .{ (&base64_bytes) })) catch unreachable));
         const file = (switch (File.openat(.cwd(), tmpname, (bun.O.CREAT | bun.O.WRONLY), 511)) {
-.err => |e| blk_sw_arm_28: {
+.err => |e| blk_sw_arm_26: {
 _ = Output.err(e, "failed to create temporary file to save lockfile", .{});
-        break :blk_sw_arm_28 Global.crash();
+        break :blk_sw_arm_26 Global.crash();
 },
 .result => |f| f,
 });
@@ -1960,8 +1966,8 @@ pub fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count: usize
                 return false;
             }
         }
-        const sort_buf = try (blk_u_33: {
-        break :blk_u_33 allocator.alloc(EqlSorter.PathToId, (l_len + r_len));
+        const sort_buf = try (blk_u_31: {
+        break :blk_u_31 allocator.alloc(EqlSorter.PathToId, (l_len + r_len));
 
 });
         var _sort_buf_guard = FreeGuard(EqlSorter.PathToId){ .allocator = l.allocator, .slice = sort_buf };
@@ -1982,8 +1988,8 @@ pub fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count: usize
             _ = &l_tree;
             const rel_path_res = Tree.relativePathAndDepth(l, l_tree.id, (&path_buf), (&depth_buf), .pkg_path);
             const rel_path = rel_path_res[0];
-            const tree_path = try (blk_u_35: {
-            break :blk_u_35 allocator.dupe(u8, rel_path);
+            const tree_path = try (blk_u_33: {
+            break :blk_u_33 allocator.dupe(u8, rel_path);
 
 });
             for (cp_iter_slice(l_tree.dependencies.get(l_hoisted_deps))) |l_dep_id| {
@@ -2005,8 +2011,8 @@ pub fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count: usize
             _ = &r_tree;
             const rel_path_res = Tree.relativePathAndDepth(r, r_tree.id, (&path_buf), (&depth_buf), .pkg_path);
             const rel_path = rel_path_res[0];
-            const tree_path = try (blk_u_38: {
-            break :blk_u_38 allocator.dupe(u8, rel_path);
+            const tree_path = try (blk_u_36: {
+            break :blk_u_36 allocator.dupe(u8, rel_path);
 
 });
             for (cp_iter_slice(r_tree.dependencies.get(r_hoisted_deps))) |r_dep_id| {
@@ -2095,8 +2101,8 @@ pub fn generateMetaHash(client: *Lockfile, print_name_version_string: bool, pack
         const names: []const String = client.packages.items(.name)[0..packages_len];
         const resolutions: []const Resolution = client.packages.items(.resolution)[0..packages_len];
         const bytes = client.buffers.string_bytes.items;
-        var alphabetized_names = try (blk_u_40: {
-        break :blk_u_40 client.allocator.alloc(PackageID, (packages_len -| 1));
+        var alphabetized_names = try (blk_u_38: {
+        break :blk_u_38 client.allocator.alloc(PackageID, (packages_len -| 1));
 
 });
         _ = &alphabetized_names;
