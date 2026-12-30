@@ -114,6 +114,10 @@ pub const renderToAnsi = ansi.renderToAnsi;
 pub const detectLightBackground = ansi.detectLightBackground;
 pub const detectKittyGraphics = ansi.detectKittyGraphics;
 
+pub fn setMaxBlockBytesForTesting(limit: usize) usize {
+        return parser.setMaxBlockBytesForTesting(limit);
+}
+
 pub fn renderToHtml(text: []const u8, allocator: std.mem.Allocator) parser.Parser.Error![]u8 {
         return renderToHtmlWithOptions(text, allocator, .{});
 }

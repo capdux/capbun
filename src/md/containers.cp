@@ -13,11 +13,12 @@ pub fn pushContainer(*_: *Parser, cont: *const Container): Allocator.Error!void 
     _.n_containers += 1;
 }
 
-pub fn pushContainerBytes(*_: *Parser, block_type: BlockType, data: u32, flags: u32): Allocator.Error!void {
+pub fn pushContainerBytes(*_: *Parser, block_type: BlockType, data: u32, flags: u32): Parser.Error!void {
     const align_mask: usize = @alignOf(BlockHeader) - 1;
     const cur_len = _.block_bytes.items.len;
     const aligned = (cur_len + align_mask) & ~align_mask;
     const needed = aligned + @sizeOf(BlockHeader);
+    if (needed > parser_mod.max_block_bytes_for_testing) return error.TooManyBlocks;
     _.block_bytes.ensureTotalCapacity(_.allocator, needed)?;
     while (_.block_bytes.items.len < aligned) {
         _.block_bytes.append(_.allocator, 0)?;
@@ -41,7 +42,7 @@ fn containerTaskMark(parser: *const Parser, c: *const Container): u32 {
     return @as(u32, parser.text[c.task_mark_off]);
 }
 
-pub fn enterChildContainers(*_: *Parser, count: u32): Allocator.Error!void {
+pub fn enterChildContainers(*_: *Parser, count: u32): Parser.Error!void {
     let i: u32 = _.n_containers - count;
     while (i < _.n_containers) : (i += 1) {
         let c = &_.containers.items[i];
@@ -67,7 +68,7 @@ pub fn enterChildContainers(*_: *Parser, count: u32): Allocator.Error!void {
     }
 }
 
-pub fn leaveChildContainers(*_: *Parser, keep: u32): Allocator.Error!void {
+pub fn leaveChildContainers(*_: *Parser, keep: u32): Parser.Error!void {
     while (_.n_containers > keep) {
         _.n_containers -= 1;
         let c = &_.containers.items[_.n_containers];

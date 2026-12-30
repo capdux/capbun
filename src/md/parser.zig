@@ -388,6 +388,7 @@ pub fn __cp_deinit(self: *@This()) void {
 }
 
 pub const DEFAULT_BLOCK_BYTES_LIMIT: usize = ((128 * 1024) * 1024);
+pub var max_block_bytes_for_testing: usize = DEFAULT_BLOCK_BYTES_LIMIT;
 const HtmlRenderer = html_renderer_mod.HtmlRenderer;
 const Allocator = std.mem.Allocator;
 const Align = types.Align;
@@ -401,6 +402,12 @@ const VerbatimLine = types.VerbatimLine;
 const OpenerStack = types.OpenerStack;
 const NUM_OPENER_STACKS = types.NUM_OPENER_STACKS;
 const TABLE_MAXCOLCOUNT = types.TABLE_MAXCOLCOUNT;
+
+pub fn setMaxBlockBytesForTesting(limit: usize) usize {
+        const prev = max_block_bytes_for_testing;
+        max_block_bytes_for_testing = (if ((limit == 0)) DEFAULT_BLOCK_BYTES_LIMIT else limit);
+        return prev;
+}
 
 pub fn renderToHtml(text: []const u8, allocator: Allocator, flags: Flags, render_opts: root.RenderOptions) Parser.Error![]u8 {
         const input = helpers.skipUtf8Bom(text);

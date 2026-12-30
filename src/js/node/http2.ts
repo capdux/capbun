@@ -2310,6 +2310,8 @@ class Http2Stream extends Duplex {
   #sentTrailers: any;
   [kAborted]: boolean = false;
   [kHeadRequest]: boolean = false;
+  #timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  #timeoutMsecs: number | undefined = undefined;
   [kPerfStartTime]: number;
   [kPerfBytesRead]: number = 0;
   [kPerfBytesWritten]: number = 0;
@@ -2434,10 +2436,34 @@ class Http2Stream extends Duplex {
     this.#sentTrailers = headers;
   }
 
-  setTimeout(timeout, callback) {
-    const session = this[bunHTTP2Session];
-    if (!session) return;
-    session.setTimeout(timeout, callback);
+  get timeout() {
+    return this.#timeoutMsecs;
+  }
+
+  setTimeout(msecs, callback) {
+    if (this.destroyed) return this;
+    if (typeof msecs === "number" && msecs > 0) {
+      this.#timeoutMsecs = msecs;
+      if (callback !== undefined) {
+        validateFunction(callback, "callback");
+        this.once("timeout", callback);
+      }
+      if (this.#timeoutTimer !== null) {
+        clearTimeout(this.#timeoutTimer);
+      }
+      this.#timeoutTimer = setTimeout(() => {
+        this.#timeoutTimer = null;
+        if (!this.destroyed) this.emit("timeout");
+      }, msecs);
+      this.#timeoutTimer.unref?.();
+    } else {
+      this.#timeoutMsecs = msecs;
+      if (this.#timeoutTimer !== null) {
+        clearTimeout(this.#timeoutTimer);
+        this.#timeoutTimer = null;
+      }
+    }
+    return this;
   }
 
   get closed() {
@@ -2502,10 +2528,8 @@ class Http2Stream extends Duplex {
   }
 
   get session() {
-    // node detaches the session reference once the session has been destroyed.
     const session = this[bunHTTP2Session];
-    if (session == null || session.destroyed) return undefined;
-    return session;
+    return session ?? undefined;
   }
 
   get pushAllowed() {
@@ -2568,6 +2592,11 @@ class Http2Stream extends Duplex {
     }
   }
   _destroy(err, callback) {
+    if (this.#timeoutTimer !== null) {
+      clearTimeout(this.#timeoutTimer);
+      this.#timeoutTimer = null;
+    }
+    this.removeAllListeners("timeout");
     const { ending } = this._writableState;
     const effectiveRstCode =
       this.rstCode || (err != null ? (err.code === "ABORT_ERR" ? NGHTTP2_CANCEL : NGHTTP2_INTERNAL_ERROR) : 0);
@@ -2586,6 +2615,7 @@ class Http2Stream extends Duplex {
       // at this state destroyed will be true but we need to close the writable side
       this._writableState.destroyed = false;
       this.end();
+      if (this[bunHTTP2StreamFinal]) markWritableDone(this);
       // we now restore the destroyed flag
       this._writableState.destroyed = true;
     }
@@ -3734,6 +3764,8 @@ class ServerHttp2Session extends Http2Session {
   [kServer]: Http2Server = null;
   /// close indicates that the session is shutting down (close() or destroy() was called)
   #closed: boolean = false;
+  #destroyed: boolean = false;
+  #timeoutTimer: ReturnType<typeof setTimeout> | null = null;
   /// closeCalled tracks whether close() specifically was called: `session.closed` only reports a
   /// graceful close() in node — destroy() leaves it false while `session.destroyed` flips to true.
   #closeCalled: boolean = false;
@@ -4084,10 +4116,6 @@ class ServerHttp2Session extends Http2Session {
     this.destroy(error);
   }
   #onTimeout() {
-    const parser = this.#parser;
-    if (parser) {
-      parser.forEachStream(emitTimeout);
-    }
     this.emit("timeout");
   }
   #onDrain() {
@@ -4241,10 +4269,10 @@ class ServerHttp2Session extends Http2Session {
     return socket.connecting || false;
   }
   get connected() {
-    return this[bunHTTP2Socket]?.connecting === false;
+    return !this.#destroyed && this[bunHTTP2Socket]?.connecting === false;
   }
   get destroyed() {
-    return this[bunHTTP2Socket] === null;
+    return this.#destroyed;
   }
   get encrypted() {
     return this.#encrypted;
@@ -4302,13 +4330,26 @@ class ServerHttp2Session extends Http2Session {
     if (typeof socket?.ref === "function") return socket.ref();
   }
   setTimeout(msecs, callback) {
-    // node registers the callback as a one-shot 'timeout' listener on the session itself; the
-    // socket-level timeout only drives the session's 'timeout' event (see #onTimeout).
-    if (callback !== undefined) {
-      validateFunction(callback, "callback");
-      this.once("timeout", callback);
+    if (this.destroyed) return this;
+    if (typeof msecs === "number" && msecs > 0) {
+      if (callback !== undefined) {
+        validateFunction(callback, "callback");
+        this.once("timeout", callback);
+      }
+      if (this.#timeoutTimer !== null) {
+        clearTimeout(this.#timeoutTimer);
+      }
+      this.#timeoutTimer = setTimeout(() => {
+        this.#timeoutTimer = null;
+        if (!this.destroyed) this.emit("timeout");
+      }, msecs);
+      this.#timeoutTimer.unref?.();
+    } else {
+      if (this.#timeoutTimer !== null) {
+        clearTimeout(this.#timeoutTimer);
+        this.#timeoutTimer = null;
+      }
     }
-    typeof this[bunHTTP2Socket]?.setTimeout === "function" && this[bunHTTP2Socket].setTimeout(msecs);
     return this;
   }
 
@@ -4438,17 +4479,19 @@ class ServerHttp2Session extends Http2Session {
     const socket = this[bunHTTP2Socket];
     if (!this.#connected) return;
     const wasConnected = this.#connected;
-    this.#closed = true;
-    this.#connected = false;
-    if (socket) {
-      if (!this[kGoawaySent] || code) {
-        // close() already announced a graceful shutdown - re-sending NO_ERROR would be redundant
-        // and double-fires the peer's 'goaway' event. An error code is new information, though:
-        // a destroy(err) after close() must still put the error GOAWAY on the wire.
-        this.goaway(code || constants.NGHTTP2_NO_ERROR, 0, Buffer.alloc(0));
-      }
-      socket.destroy();
+    if (this.#timeoutTimer !== null) {
+      clearTimeout(this.#timeoutTimer);
+      this.#timeoutTimer = null;
     }
+    if (socket && (!this[kGoawaySent] || code)) {
+      // close() already announced a graceful shutdown - re-sending NO_ERROR would be redundant
+      // and double-fires the peer's 'goaway' event. An error code is new information, though:
+      // a destroy(err) after close() must still put the error GOAWAY on the wire.
+      this.goaway(code || constants.NGHTTP2_NO_ERROR, 0, Buffer.alloc(0));
+    }
+    this.#closed = true;
+    this.#destroyed = true;
+    this.#connected = false;
     const parser = this.#parser;
     if (parser) {
       this.#lastState = parser.getCurrentState();
@@ -4457,6 +4500,9 @@ class ServerHttp2Session extends Http2Session {
       parser.emitErrorToAllStreams(this[kGoawayCode] || code || constants.NGHTTP2_NO_ERROR);
       parser.detach();
       this.#parser = null;
+    }
+    if (socket) {
+      socket.destroy();
     }
     emitHttp2SessionPerfEntry(
       this,
@@ -4516,6 +4562,8 @@ function streamRejectedByGoawaySession(stream: Http2Stream) {
 class ClientHttp2Session extends Http2Session {
   /// close indicates that the session is shutting down (close() or destroy() was called)
   #closed: boolean = false;
+  #destroyed: boolean = false;
+  #timeoutTimer: ReturnType<typeof setTimeout> | null = null;
   /// closeCalled tracks whether close() specifically was called: `session.closed` only reports a
   /// graceful close() in node — destroy() leaves it false while `session.destroyed` flips to true.
   #closeCalled: boolean = false;
@@ -4856,6 +4904,8 @@ class ClientHttp2Session extends Http2Session {
       // shutdown: no new streams permitted, existing streams may finish naturally.
       if (errorCode === constants.NGHTTP2_NO_ERROR) {
         self.close();
+      } else if (self.#closeCalled) {
+        self.destroy();
       } else {
         self.destroy(sessionErrorFromCode(errorCode), constants.NGHTTP2_NO_ERROR);
       }
@@ -4971,28 +5021,20 @@ class ClientHttp2Session extends Http2Session {
     // request() racing the teardown returns a stream that errors instead of throwing.
     this[kSocketTeardown] = true;
     this.destroy(err, NGHTTP2_NO_ERROR);
-    this[bunHTTP2Socket] = null;
   }
   #onError(error: Error) {
     this[kSocketTeardown] = true;
     if (this.#closed) {
       this.destroy();
-      this[bunHTTP2Socket] = null;
       return;
     }
     if (this.listenerCount("error") === 0 && (error as NodeJS.ErrnoException)?.code === "ECONNRESET") {
       this.destroy();
-      this[bunHTTP2Socket] = null;
       return;
     }
     this.destroy(error);
-    this[bunHTTP2Socket] = null;
   }
   #onTimeout() {
-    const parser = this.#parser;
-    if (parser) {
-      parser.forEachStream(emitTimeout);
-    }
     this.emit("timeout");
   }
   #onDrain() {
@@ -5009,10 +5051,10 @@ class ClientHttp2Session extends Http2Session {
     return socket.connecting || false;
   }
   get connected() {
-    return this[bunHTTP2Socket]?.connecting === false;
+    return !this.#destroyed && this[bunHTTP2Socket]?.connecting === false;
   }
   get destroyed() {
-    return this[bunHTTP2Socket] === null;
+    return this.#destroyed;
   }
   get encrypted() {
     return this.#encrypted;
@@ -5055,13 +5097,26 @@ class ClientHttp2Session extends Http2Session {
     this.#parser?.setNextStreamID(id);
   }
   setTimeout(msecs, callback) {
-    // node registers the callback as a one-shot 'timeout' listener on the session itself; the
-    // socket-level timeout only drives the session's 'timeout' event (see #onTimeout).
-    if (callback !== undefined) {
-      validateFunction(callback, "callback");
-      this.once("timeout", callback);
+    if (this.destroyed) return this;
+    if (typeof msecs === "number" && msecs > 0) {
+      if (callback !== undefined) {
+        validateFunction(callback, "callback");
+        this.once("timeout", callback);
+      }
+      if (this.#timeoutTimer !== null) {
+        clearTimeout(this.#timeoutTimer);
+      }
+      this.#timeoutTimer = setTimeout(() => {
+        this.#timeoutTimer = null;
+        if (!this.destroyed) this.emit("timeout");
+      }, msecs);
+      this.#timeoutTimer.unref?.();
+    } else {
+      if (this.#timeoutTimer !== null) {
+        clearTimeout(this.#timeoutTimer);
+        this.#timeoutTimer = null;
+      }
     }
-    typeof this[bunHTTP2Socket]?.setTimeout === "function" && this[bunHTTP2Socket].setTimeout(msecs);
     return this;
   }
   ping(payload, callback) {
@@ -5230,6 +5285,9 @@ class ClientHttp2Session extends Http2Session {
     if (typeof options?.maxOutstandingSettings === "number" && options.maxOutstandingSettings >= 1) {
       this.#maxOutstandingSettings = options.maxOutstandingSettings;
     }
+    if (options?.settings !== undefined) {
+      validateSettings(options.settings);
+    }
     if (typeof options?.createConnection === "function") {
       socket = options.createConnection(url, options);
       this[bunHTTP2Socket] = socket;
@@ -5264,9 +5322,6 @@ class ClientHttp2Session extends Http2Session {
     this.#encrypted = socket instanceof TLSSocket;
     const nativeSocket = socket._handle;
 
-    if (options?.settings !== undefined) {
-      validateSettings(options.settings);
-    }
     this.#parser = new H2FrameParser({
       native: nativeSocket,
       context: this,
@@ -5278,7 +5333,6 @@ class ClientHttp2Session extends Http2Session {
     socket.on("close", this.#onClose.bind(this));
     socket.on("end", this.#onClose.bind(this));
     socket.on("error", this.#onError.bind(this));
-    socket.on("timeout", this.#onTimeout.bind(this));
   }
 
   // Gracefully closes the Http2Session, allowing any existing streams to complete on their own and preventing new Http2Stream instances from being created. Once closed, http2session.destroy() might be called if there are no open Http2Stream instances.
@@ -5326,7 +5380,18 @@ class ClientHttp2Session extends Http2Session {
       this[kSessionDestroyError] = error;
     }
     const wasConnected = this.#connected;
+    if (this.#timeoutTimer !== null) {
+      clearTimeout(this.#timeoutTimer);
+      this.#timeoutTimer = null;
+    }
+    if (socket && (!this[kGoawaySent] || code)) {
+      // close() already announced a graceful shutdown - re-sending NO_ERROR would be redundant
+      // and double-fires the peer's 'goaway' event. An error code is new information, though:
+      // a destroy(err) after close() must still put the error GOAWAY on the wire.
+      this.goaway(code || constants.NGHTTP2_NO_ERROR, 0, Buffer.alloc(0));
+    }
     this.#closed = true;
+    this.#destroyed = true;
     this.#connected = false;
     {
       // Requests still queued behind the concurrency limit never reached the wire; cancel them with
@@ -5346,15 +5411,6 @@ class ClientHttp2Session extends Http2Session {
         }
       }
     }
-    if (socket) {
-      if (!this[kGoawaySent] || code) {
-        // close() already announced a graceful shutdown - re-sending NO_ERROR would be redundant
-        // and double-fires the peer's 'goaway' event. An error code is new information, though:
-        // a destroy(err) after close() must still put the error GOAWAY on the wire.
-        this.goaway(code || constants.NGHTTP2_NO_ERROR, 0, Buffer.alloc(0));
-      }
-      socket.destroy();
-    }
     const parser = this.#parser;
     if (parser) {
       this.#lastState = parser.getCurrentState();
@@ -5369,13 +5425,15 @@ class ClientHttp2Session extends Http2Session {
       parser.emitErrorToAllStreams(this[kGoawayCode] || (code !== undefined ? code : constants.NGHTTP2_CANCEL));
       parser.detach();
     }
+    if (socket) {
+      socket.destroy();
+    }
     emitHttp2SessionPerfEntry(
       this,
       socket,
       this.#remoteSettings?.maxConcurrentStreams ?? this.#localSettings?.maxConcurrentStreams ?? 100,
     );
     this.#parser = null;
-    this[bunHTTP2Socket] = null;
 
     if (error) {
       this.emit("error", error);
@@ -6291,7 +6349,7 @@ function onErrorSecureServerSession(err, socket) {
 }
 
 function emitFrameErrorEventNT(stream, frameType, errorCode) {
-  stream.emit("frameError", frameType, errorCode);
+  stream.emit("frameError", frameType, errorCode, stream.id);
 }
 class Http2SecureServer extends tls.Server {
   timeout = 0;

@@ -393,6 +393,12 @@ export const byteStreamInternals = {
   ) => void,
 };
 
+export const setMaxMarkdownBlockBytesForTesting: (limit: number) => number = $newZigFunction(
+  "runtime/api/MarkdownObject.zig",
+  "setMaxMarkdownBlockBytesForTesting",
+  1,
+);
+
 export const emitMemoryPressure: (level: "warning" | "critical") => void = $newCppFunction(
   "InternalForTesting.cpp",
   "jsFunction_emitMemoryPressure",

@@ -119,11 +119,21 @@ pub const AutolinkResult = struct {
     is_email: bool,
 };
 
+pub const LabelSpan = struct {
+    start: usize,
+    end: usize,
+};
+
 pub const WikiLinkBounds = struct {
     inner_start: usize,
     inner_end: usize,
     pipe_pos: ?usize,
     end_pos: usize,
+};
+
+pub const AltWorkItem = struct {
+    slice: []const u8,
+    emit_literal: bool,
 };
 
 const Parser = parser_mod.Parser;
@@ -572,12 +582,12 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                         return null;
                     }
                     if ((p.image_nesting_level > 0)) {
-                        _ = try p.processInlineContent(label, 0);
+                        _ = try processImageAlt(p, label);
                     } else {
                         if (is_image) {
                             _ = try p.renderer.enterSpan(.img, .{ .href = dest, .title = title });
                             p.image_nesting_level = (p.image_nesting_level + 1);
-                            _ = try p.processInlineContent(label, 0);
+                            _ = try processImageAlt(p, label);
                             p.image_nesting_level = (p.image_nesting_level - 1);
                             _ = try p.renderer.leaveSpan(.img);
                         } else {
@@ -888,53 +898,63 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
 }
 
 pub fn labelContainsLink(p: *Parser, label: []const u8) bool {
-        var pos: usize = 0;
-        _ = &pos;
-        while ((pos < label.len)) {
-            if (((label[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < label.len))) {
-                pos = (pos + 2);
-                continue;
-            }
-            if ((label[@as(usize, @intCast(pos))] == 96)) {
-                const count = inlines_mod.countBackticks(label, pos);
-                if (p.findCodeSpanEnd(label, (pos + count), count)) |end_pos| {
-                    _ = &end_pos;
-                    pos = (end_pos + count);
-                    continue;
-                } else {
-                    pos = (pos + count);
-                    continue;
-                }
-            }
-            if (((label[@as(usize, @intCast(pos))] == 60) and (!p.flags.no_html_spans))) {
-                if (p.findHtmlTag(label, pos)) |tag_end| {
-                    _ = &tag_end;
-                    pos = tag_end;
+        var stack = std.ArrayListUnmanaged(LabelSpan){  };
+        _ = &stack;
+        defer {
+        _ = stack.deinit(p.allocator);
+        }
+        if (stack.append(p.allocator, LabelSpan{ .start = 0, .end = label.len })) |_| {} else |__ce_2| { _ = &__ce_2; return false; }
+        while ((stack.items.len > 0)) {
+            const span = ((stack.pop()) orelse break);
+            const sub = label[span.start..span.end];
+            var pos: usize = 0;
+            _ = &pos;
+            while ((pos < sub.len)) {
+                if (((sub[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < sub.len))) {
+                    pos = (pos + 2);
                     continue;
                 }
-                if (p.findAutolink(label, pos)) |al| {
-                    _ = &al;
-                    pos = al.end_pos;
-                    continue;
-                }
-            }
-            if ((label[@as(usize, @intCast(pos))] == 91)) {
-                const is_inner_image = ((pos > 0) and (label[@as(usize, @intCast((pos - 1)))] == 33));
-                const inner = p.tryMatchBracketLink(label, pos);
-                if ((inner.is_link and (!is_inner_image))) {
-                    return true;
-                }
-                if ((is_inner_image and inner.is_link)) {
-                    if (((inner.label_end > (pos + 1)) and p.labelContainsLink(label[(pos + 1)..inner.label_end]))) {
-                        return true;
-                    }
-                    if ((inner.link_end > pos)) {
-                        pos = inner.link_end;
+                if ((sub[@as(usize, @intCast(pos))] == 96)) {
+                    const count = inlines_mod.countBackticks(sub, pos);
+                    if (p.findCodeSpanEnd(sub, (pos + count), count)) |end_pos| {
+                        _ = &end_pos;
+                        pos = (end_pos + count);
+                        continue;
+                    } else {
+                        pos = (pos + count);
                         continue;
                     }
                 }
+                if (((sub[@as(usize, @intCast(pos))] == 60) and (!p.flags.no_html_spans))) {
+                    if (p.findHtmlTag(sub, pos)) |tag_end| {
+                        _ = &tag_end;
+                        pos = tag_end;
+                        continue;
+                    }
+                    if (p.findAutolink(sub, pos)) |al| {
+                        _ = &al;
+                        pos = al.end_pos;
+                        continue;
+                    }
+                }
+                if ((sub[@as(usize, @intCast(pos))] == 91)) {
+                    const is_inner_image = ((pos > 0) and (sub[@as(usize, @intCast((pos - 1)))] == 33));
+                    const inner = p.tryMatchBracketLink(sub, pos);
+                    if ((inner.is_link and (!is_inner_image))) {
+                        return true;
+                    }
+                    if ((is_inner_image and inner.is_link)) {
+                        if ((inner.label_end > (pos + 1))) {
+                            if (stack.append(p.allocator, LabelSpan{ .start = ((span.start + pos) + 1), .end = (span.start + inner.label_end) })) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                        }
+                        if ((inner.link_end > pos)) {
+                            pos = inner.link_end;
+                            continue;
+                        }
+                    }
+                }
+                pos = (pos + 1);
             }
-            pos = (pos + 1);
         }
         return false;
 }
@@ -1007,14 +1027,83 @@ pub fn processWikiLink(p: *Parser, content: []const u8, start: usize) Parser.Err
         return wl.end_pos;
 }
 
+pub fn processImageAlt(p: *Parser, label: []const u8) Parser.Error!void {
+        var stack = std.ArrayListUnmanaged(AltWorkItem){  };
+        _ = &stack;
+        defer {
+        _ = stack.deinit(p.allocator);
+        }
+        _ = try stack.append(p.allocator, AltWorkItem{ .slice = label, .emit_literal = false });
+        while ((stack.items.len > 0)) {
+            const item = ((stack.pop()) orelse break);
+            if (item.emit_literal) {
+                if ((item.slice.len > 0)) {
+                    _ = try p.emitText(.normal, item.slice);
+                }
+                continue;
+            }
+            var cur = item.slice;
+            _ = &cur;
+            var fell_through = false;
+            _ = &fell_through;
+            while ((cur.len > 0)) {
+                const is_image = (((cur.len >= 2) and (cur[0] == 33)) and (cur[1] == 91));
+                const start: usize = (if (is_image) 1 else (if ((cur[0] == 91)) 0 else ({
+                fell_through = true;
+                break;
+})));
+                const res = p.tryMatchBracketLink(cur, start);
+                if (((!res.is_link) or (res.link_end != cur.len))) {
+                    if (((start == 1) and (cur.len > 2))) {
+                        _ = try p.emitText(.normal, cur[0..2]);
+                        cur = cur[2..];
+                        continue;
+                    }
+                    if (((start == 0) and (cur.len > 1))) {
+                        _ = try p.emitText(.normal, cur[0..1]);
+                        cur = cur[1..];
+                        continue;
+                    }
+                    fell_through = true;
+                    break;
+                }
+                const inner = cur[(start + 1)..res.label_end];
+                if ((((!is_image) and (bun.strings.indexOfChar(inner, 91) != null)) and p.labelContainsLink(inner))) {
+                    _ = try p.emitText(.normal, cur[0..1]);
+                    _ = try stack.append(p.allocator, AltWorkItem{ .slice = cur[res.label_end..cur.len], .emit_literal = true });
+                    cur = inner;
+                    continue;
+                }
+                const after_label = (res.label_end + 1);
+                if (((after_label >= cur.len) or (cur[@as(usize, @intCast(after_label))] != 40))) {
+                    const ref_label = (if ((((after_label < cur.len) and (cur[@as(usize, @intCast(after_label))] == 91)) and (res.link_end > (after_label + 2)))) cur[(after_label + 1)..(res.link_end - 1)] else inner);
+                    if (p.lookupRefDef(ref_label)) |ref_def| {
+                        _ = &ref_def;
+                        if ((!p.chargeRefDef((ref_def.dest.len + ref_def.title.len)))) {
+                            fell_through = true;
+                            break;
+                        }
+                    } else {
+                        fell_through = true;
+                        break;
+                    }
+                }
+                cur = inner;
+            }
+            if ((fell_through and (cur.len > 0))) {
+                _ = try p.processInlineContent(cur, 0);
+            }
+        }
+}
+
 pub fn renderRefLink(p: *Parser, label_content: []const u8, ref_def: RefDef, is_image: bool) Parser.Error!void {
         if ((p.image_nesting_level > 0)) {
-            _ = try p.processInlineContent(label_content, 0);
+            _ = try processImageAlt(p, label_content);
         } else {
             if (is_image) {
                 _ = try p.renderer.enterSpan(.img, .{ .href = ref_def.dest, .title = ref_def.title });
                 p.image_nesting_level = (p.image_nesting_level + 1);
-                _ = try p.processInlineContent(label_content, 0);
+                _ = try processImageAlt(p, label_content);
                 p.image_nesting_level = (p.image_nesting_level - 1);
                 _ = try p.renderer.leaveSpan(.img);
             } else {

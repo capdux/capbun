@@ -109,11 +109,14 @@ pub fn pushContainer(self: *Parser, cont: *const Container) Allocator.Error!void
         self.n_containers = (self.n_containers + 1);
 }
 
-pub fn pushContainerBytes(self: *Parser, block_type: BlockType, data: u32, flags: u32) Allocator.Error!void {
+pub fn pushContainerBytes(self: *Parser, block_type: BlockType, data: u32, flags: u32) Parser.Error!void {
         const align_mask: usize = (@alignOf(BlockHeader) - 1);
         const cur_len = self.block_bytes.items.len;
         const aligned = ((cur_len + align_mask) & (~align_mask));
         const needed = (aligned + @sizeOf(BlockHeader));
+        if ((needed > parser_mod.max_block_bytes_for_testing)) {
+            return error.TooManyBlocks;
+        }
         _ = try self.block_bytes.ensureTotalCapacity(self.allocator, needed);
         while ((self.block_bytes.items.len < aligned)) {
             _ = try self.block_bytes.append(self.allocator, 0);
@@ -134,7 +137,7 @@ pub fn containerTaskMark(parser: *const Parser, c: *const Container) u32 {
         return (if (comptime @typeInfo(@TypeOf(parser.text[@as(usize, @intCast(c.task_mark_off))])) == .@"enum") cp_cast_int(u32, @intFromEnum(parser.text[@as(usize, @intCast(c.task_mark_off))])) else if (comptime @typeInfo(@TypeOf(parser.text[@as(usize, @intCast(c.task_mark_off))])) == .pointer and @typeInfo(@TypeOf(parser.text[@as(usize, @intCast(c.task_mark_off))])).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(parser.text[@as(usize, @intCast(c.task_mark_off))])) else cp_cast_int(u32, parser.text[@as(usize, @intCast(c.task_mark_off))]));
 }
 
-pub fn enterChildContainers(self: *Parser, count: u32) Allocator.Error!void {
+pub fn enterChildContainers(self: *Parser, count: u32) Parser.Error!void {
         var i: u32 = (self.n_containers - count);
         _ = &i;
         while ((i < self.n_containers)) : (i = (i + 1)) {
@@ -161,7 +164,7 @@ pub fn enterChildContainers(self: *Parser, count: u32) Allocator.Error!void {
         }
 }
 
-pub fn leaveChildContainers(self: *Parser, keep: u32) Allocator.Error!void {
+pub fn leaveChildContainers(self: *Parser, keep: u32) Parser.Error!void {
         while ((self.n_containers > keep)) {
             self.n_containers = (self.n_containers - 1);
             var c = (&self.containers.items[@as(usize, @intCast(self.n_containers))]);

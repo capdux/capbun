@@ -28,7 +28,7 @@ pub fn processDoc(p: *Parser): void ! Parser.Error {
     p.leaveBlock(.doc, 0)?;
 }
 
-pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const Line, line: *Line): void ! std.mem.Allocator.Error {
+pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const Line, line: *Line): void ! Parser.Error {
     let off = off_start;
     let total_indent: u32 = 0;
     let n_parents: u32 = 0;
@@ -597,7 +597,7 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
     }
 }
 
-pub fn processLine(p: *Parser, pivot_line: *Line, line: *Line, line_buf: *[2]Line, line_idx: *u1): void ! std.mem.Allocator.Error {
+pub fn processLine(p: *Parser, pivot_line: *Line, line: *Line, line_buf: *[2]Line, line_idx: *u1): void ! Parser.Error {
     // Blank line ends current leaf block.
     // Note: blank lines inside fenced code blocks are typed .fencedcode by analyzeLine,
     // && blank lines inside HTML blocks type 1-5 are typed .html by analyzeLine.
@@ -719,7 +719,7 @@ pub fn processLine(p: *Parser, pivot_line: *Line, line: *Line, line_buf: *[2]Lin
     line_idx.* ^= 1;
 }
 
-pub fn startNewBlock(p: *Parser, line: *const Line): void ! std.mem.Allocator.Error {
+pub fn startNewBlock(p: *Parser, line: *const Line): void ! Parser.Error {
     const block_type: BlockType = switch (line.type) {
         .hr => .hr,
         .atxheader => .h,
@@ -734,7 +734,7 @@ pub fn startNewBlock(p: *Parser, line: *const Line): void ! std.mem.Allocator.Er
     const cur_len = p.block_bytes.items.len;
     const aligned = (cur_len + align_mask) & ~align_mask;
     const needed = aligned + @sizeOf(BlockHeader);
-    if (needed > parser_mod.DEFAULT_BLOCK_BYTES_LIMIT) return error.OutOfMemory;
+    if (needed > parser_mod.max_block_bytes_for_testing) return error.TooManyBlocks;
     p.block_bytes.ensureTotalCapacity(p.allocator, needed)?;
     // Zero-pad
     while (p.block_bytes.items.len < aligned) {
@@ -767,7 +767,7 @@ pub fn addLineToCurrentBlock(p: *Parser, line: *const Line): void ! std.mem.Allo
     }
 }
 
-pub fn endCurrentBlock(p: *Parser): void ! std.mem.Allocator.Error {
+pub fn endCurrentBlock(p: *Parser): void ! Parser.Error {
     if (cb_off := p.current_block) {
         let hdr = p.getBlockHeaderAt(cb_off);
 
@@ -809,6 +809,7 @@ pub fn endCurrentBlock(p: *Parser): void ! std.mem.Allocator.Error {
 
         // Write accumulated lines to block_bytes
         const line_bytes = std.mem.sliceAsBytes(p.current_block_lines.items);
+        if (p.block_bytes.items.len + line_bytes.len > parser_mod.max_block_bytes_for_testing) return error.TooManyBlocks;
         p.block_bytes.appendSlice(p.allocator, line_bytes)?;
         p.last_entry_is_li_opener = false;
         p.current_block = null;

@@ -138,6 +138,7 @@ pub fn renderToAnsi(
 
     const result_opt = md.renderToAnsi(input, arena_.allocator(), .terminal, theme) catch e => {
         if (e == error.OutOfMemory) return globalThis.throwOutOfMemory();
+        if (e == error.TooManyBlocks) return throwTooManyBlocks(globalThis);
         return globalThis.throwStackOverflow();
     };
     if (result_opt == null) {
@@ -156,6 +157,21 @@ fn throwInputTooLarge(globalThis: *jsc.JSGlobalObject, len: usize): bun.JSError 
         "The value of \"input.byteLength\" is out of range. It must be <= 4294967286. Received {d}",
         .{len},
     ).throw();
+}
+
+fn throwTooManyBlocks(globalThis: *jsc.JSGlobalObject): bun.JSError {
+    return globalThis.ERR(
+        .OUT_OF_RANGE,
+        "markdown input requires more block metadata than the parser can address (4 GiB)",
+        .{},
+    ).throw();
+}
+
+pub fn setMaxMarkdownBlockBytesForTesting(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    const arg = callframe.argument(0);
+    const limit: usize = if (arg.isNumber()) @intFromFloat(@max(0.0, arg.asNumber())) else 0;
+    const prev = md.setMaxBlockBytesForTesting(limit);
+    return jsc.JSValue.jsNumber(prev);
 }
 
 pub fn renderToHTML(
@@ -193,7 +209,9 @@ pub fn renderToHTML(
     else
         raw_input;
 
-    const result = md.renderToHtmlWithOptions(input, arena_.allocator(), options) catch {
+    const result = md.renderToHtmlWithOptions(input, arena_.allocator(), options) catch e => {
+        if (e == error.TooManyBlocks) return throwTooManyBlocks(globalThis);
+        if (e == error.StackOverflow) return globalThis.throwStackOverflow();
         return globalThis.throwOutOfMemory();
     };
 
@@ -331,6 +349,7 @@ pub fn render(
     // Run parser with the JS callback renderer
     md.renderWithRenderer(input, arena_.allocator(), options, js_renderer.renderer()) catch e => {
         if (e == error.StackOverflow) return globalThis.throwStackOverflow();
+        if (e == error.TooManyBlocks) return throwTooManyBlocks(globalThis);
         if (e == error.OutOfMemory) return error.OutOfMemory;
         if (e == error.JSTerminated) return error.JSTerminated;
         return error.JSError;
@@ -419,6 +438,7 @@ fn renderAST(
 
     md.renderWithRenderer(input, arena_.allocator(), options, renderer.renderer()) catch e => {
         if (e == error.StackOverflow) return globalThis.throwStackOverflow();
+        if (e == error.TooManyBlocks) return throwTooManyBlocks(globalThis);
         if (e == error.OutOfMemory) return error.OutOfMemory;
         if (e == error.JSTerminated) return error.JSTerminated;
         return error.JSError;

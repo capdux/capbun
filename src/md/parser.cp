@@ -45,6 +45,13 @@ pub struct MdList<T> {
     }
 }
 pub const DEFAULT_BLOCK_BYTES_LIMIT: usize = 128 * 1024 * 1024;
+pub let max_block_bytes_for_testing: usize = DEFAULT_BLOCK_BYTES_LIMIT;
+
+pub fn setMaxBlockBytesForTesting(limit: usize): usize {
+    const prev = max_block_bytes_for_testing;
+    max_block_bytes_for_testing = if (limit == 0) DEFAULT_BLOCK_BYTES_LIMIT else limit;
+    return prev;
+}
 
 @c pub struct ParserBlockHeader {
     block_type: BlockType,

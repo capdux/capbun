@@ -1227,6 +1227,9 @@ pub fn renderToAnsi(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
         const result_opt = (blk_catch_10: { break :blk_catch_10 ((md.renderToAnsi(input, arena_.allocator(), .terminal, theme)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             return globalThis.throwOutOfMemory();
         }
+        if ((e == error.TooManyBlocks)) {
+            return throwTooManyBlocks(globalThis);
+        }
         return globalThis.throwStackOverflow(); }); });
         if ((result_opt == null)) {
             return globalThis.throwOutOfMemory();
@@ -1237,6 +1240,18 @@ pub fn renderToAnsi(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
 
 pub fn throwInputTooLarge(globalThis: *jsc.JSGlobalObject, len: usize) bun.JSError {
         return globalThis.ERR(.OUT_OF_RANGE, "The value of \"input.byteLength\" is out of range. It must be <= 4294967286. Received {d}", .{ len }).throw();
+}
+
+pub fn throwTooManyBlocks(globalThis: *jsc.JSGlobalObject) bun.JSError {
+        return globalThis.ERR(.OUT_OF_RANGE, "markdown input requires more block metadata than the parser can address (4 GiB)", .{}).throw();
+}
+
+pub fn setMaxMarkdownBlockBytesForTesting(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+    _ = globalThis;
+        const arg = callframe.argument(0);
+        const limit: usize = (if (arg.isNumber()) @intFromFloat(@max(0.0, arg.asNumber())) else 0);
+        const prev = md.setMaxBlockBytesForTesting(limit);
+        return jsc.JSValue.jsNumber(prev);
 }
 
 pub fn renderToHTML(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
@@ -1274,7 +1289,13 @@ pub fn renderToHTML(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
         break :blk_u_20 (blk_catch_11: { break :blk_catch_11 ((arena_.allocator().dupe(u8, raw_input)) catch |__ce_11| { _ = &__ce_11; return globalThis.throwOutOfMemory(); }); });
 
 }) else raw_input);
-        const result = (blk_catch_12: { break :blk_catch_12 ((md.renderToHtmlWithOptions(input, arena_.allocator(), options)) catch |__ce_12| { _ = &__ce_12; return globalThis.throwOutOfMemory(); }); });
+        const result = (blk_catch_12: { break :blk_catch_12 ((md.renderToHtmlWithOptions(input, arena_.allocator(), options)) catch |e| { _ = &e; if ((e == error.TooManyBlocks)) {
+            return throwTooManyBlocks(globalThis);
+        }
+        if ((e == error.StackOverflow)) {
+            return globalThis.throwStackOverflow();
+        }
+        return globalThis.throwOutOfMemory(); }); });
         return bun.String.createUTF8ForJS(globalThis, result);
 }
 
@@ -1425,6 +1446,9 @@ pub fn render(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JS
         if (md.renderWithRenderer(input, arena_.allocator(), options, js_renderer.renderer())) |_| {} else |e| { _ = &e; if ((e == error.StackOverflow)) {
             return globalThis.throwStackOverflow();
         }
+        if ((e == error.TooManyBlocks)) {
+            return throwTooManyBlocks(globalThis);
+        }
         if ((e == error.OutOfMemory)) {
             return error.OutOfMemory;
         }
@@ -1503,6 +1527,9 @@ pub fn renderAST(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, mar
         _ = try renderer.extractComponents((if (components_value.isObject()) components_value else .js_undefined));
         if (md.renderWithRenderer(input, arena_.allocator(), options, renderer.renderer())) |_| {} else |e| { _ = &e; if ((e == error.StackOverflow)) {
             return globalThis.throwStackOverflow();
+        }
+        if ((e == error.TooManyBlocks)) {
+            return throwTooManyBlocks(globalThis);
         }
         if ((e == error.OutOfMemory)) {
             return error.OutOfMemory;

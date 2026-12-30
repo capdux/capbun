@@ -1055,14 +1055,17 @@ struct Stream {
                     const writer = client.toWriter();
 
                     if (frame.len == 0) {
-                        // flush a zero payload frame
-                        let dataHeader: FrameHeader = {
-                            @"type": @intFromEnum(FrameType.HTTP_FRAME_DATA),
-                            flags: if (frame.end_stream && !_.waitForTrailers) @intFromEnum(DataFrameFlags.END_STREAM) else 0,
-                            streamIdentifier: @intCast(_.id),
-                            length: 0,
-                        };
-                        break :brk dataHeader.write(@TypeOf(writer), writer);
+                        if (frame.end_stream && !_.waitForTrailers) {
+                            // flush a zero payload frame
+                            let dataHeader: FrameHeader = {
+                                @"type": @intFromEnum(FrameType.HTTP_FRAME_DATA),
+                                flags: @intFromEnum(DataFrameFlags.END_STREAM),
+                                streamIdentifier: @intCast(_.id),
+                                length: 0,
+                            };
+                            break :brk dataHeader.write(@TypeOf(writer), writer);
+                        }
+                        break :brk true;
                     } else {
                         const frame_slice = frame.slice();
                         const max_size = @min(@min(frame_slice.len, _.remoteWindowSize -| _.remoteUsedWindowSize, client.remoteWindowSize -| client.remoteUsedWindowSize), MAX_PAYLOAD_SIZE_WITHOUT_FRAME);
@@ -1410,6 +1413,7 @@ pub struct H2FrameParser {
     hpack: (*lshpack.HPACK)? = null,
 
     has_nonnative_backpressure: bool = false,
+    writing: bool = false,
     ref_count: RefCount,
 
     auto_flusher: AutoFlusher = {},
@@ -1979,20 +1983,37 @@ pub struct H2FrameParser {
             .tcp_writeonly socket => _._genericFlush(TCPSocketPtr, socket),
             .tcp socket => _._genericFlush(TCPSocketPtr, socket),
             else => {
+                if (_.writing) {
+                    return 0;
+                }
                 // consider that backpressure is gone and flush data queue
                 _.has_nonnative_backpressure = false;
-                const bytes = _.writeBuffer.slice();
-                if (bytes.len > 0) {
-                    const _wb_guard = WriteBufferResetGuard{ parser: _ };
-                    const output_value = _.handlers.binary_type.toJS(bytes, _.handlers.globalObject) catch .zero; // TODO: properly propagate exception upwards
+                let total_written: usize = 0;
+                while (!_.has_nonnative_backpressure && _.writeBuffer.len > 0) {
+                    const bytes = _.writeBuffer.slice();
+                    const saved_len = bytes.len;
+                    let tmp = bun.handleOom(_.allocator.dupe(u8, bytes));
+                    defer _.allocator.free(tmp);
+                    _.writeBufferOffset = 0;
+                    _.writeBuffer.len = 0;
+                    if (_.writeBuffer.cap > MAX_BUFFER_SIZE) {
+                        _.writeBuffer.len = MAX_BUFFER_SIZE;
+                        _.writeBuffer.shrinkAndFree(_.allocator, MAX_BUFFER_SIZE);
+                        _.writeBuffer.clearRetainingCapacity();
+                    }
+                    _.writing = true;
+                    defer _.writing = false;
+                    const output_value = _.handlers.binary_type.toJS(tmp, _.handlers.globalObject) catch .zero; // TODO: properly propagate exception upwards
                     const result = _.call(.onWrite, output_value);
-                    if (result.isBoolean() && !result.toBoolean()) {
+                    const blocked = (result.isBoolean() && !result.toBoolean()) || (result.isNumber() && result.to(i32) <= 0);
+                    total_written += saved_len;
+                    if (blocked) {
                         _.has_nonnative_backpressure = true;
-                        return bytes.len;
+                        return total_written;
                     }
                 }
 
-                return _.flushStreamQueue();
+                return total_written + _.flushStreamQueue();
             },
         };
         // if no backpressure flush data queue
@@ -2011,7 +2032,7 @@ pub struct H2FrameParser {
             .tcp_writeonly socket => _._genericWrite(TCPSocketPtr, socket, bytes),
             .tcp socket => _._genericWrite(TCPSocketPtr, socket, bytes),
             else => {
-                if (_.has_nonnative_backpressure) {
+                if (_.has_nonnative_backpressure || _.writing) {
                     // we should not invoke JS when we have backpressure is cheaper to keep it queued here
                     * = bun.handleOom(_.writeBuffer.write(_.allocator, bytes));
                     _.globalThis.vm().reportExtraMemory(bytes.len);
@@ -2019,8 +2040,10 @@ pub struct H2FrameParser {
                     return false;
                 }
                 // fallback to onWrite non-native callback
+                _.writing = true;
                 const output_value = _.handlers.binary_type.toJS(bytes, _.handlers.globalObject) catch .zero; // TODO: properly propagate exception upwards
                 const result = _.call(.onWrite, output_value);
+                _.writing = false;
                 const code = if (result.isNumber()) result.to(i32) else -1;
                 switch (code) {
                     -1 => {
@@ -2035,6 +2058,9 @@ pub struct H2FrameParser {
                     },
                     else => {
                         // sended!
+                        if (!_.has_nonnative_backpressure && _.writeBuffer.len > 0) {
+                            * = _.flush();
+                        }
                         return true;
                     },
                 }
@@ -2056,11 +2082,16 @@ pub struct H2FrameParser {
             corked.unregisterAutoFlush();
             log("uncork {*}", .{corked});
 
-            const bytes = CORK_BUFFER[0..CORK_OFFSET];
+            const bytes_len = CORK_OFFSET;
             CORK_OFFSET = 0;
             CORKED_H2 = null;
 
-            if (bytes.len > 0) { * = corked._write(bytes); }
+            if (bytes_len > 0) {
+                let copy_buf: [16386]u8 = undefined;
+                const copy_slice = copy_buf[0..bytes_len];
+                @memcpy(copy_slice, CORK_BUFFER[0..bytes_len]);
+                * = corked._write(copy_slice);
+            }
         }
     }
 
@@ -3868,17 +3899,16 @@ pub struct H2FrameParser {
         };
         const can_close = close && !stream.waitForTrailers;
         if (payload.len == 0) {
-            // empty payload we still need to send a frame
-            let dataHeader: FrameHeader = {
-                @"type": @intFromEnum(FrameType.HTTP_FRAME_DATA),
-                flags: if (can_close) @intFromEnum(DataFrameFlags.END_STREAM) else 0,
-                streamIdentifier: @intCast(stream_id),
-                length: 0,
-            };
             if (_.hasBackpressure() || _.outboundQueueSize > 0) {
                 send_guard.enqueued = true;
                 stream.queueFrame(_, "", callback, close);
-            } else {
+            } else if (can_close) {
+                let dataHeader: FrameHeader = {
+                    @"type": @intFromEnum(FrameType.HTTP_FRAME_DATA),
+                    flags: @intFromEnum(DataFrameFlags.END_STREAM),
+                    streamIdentifier: @intCast(stream_id),
+                    length: 0,
+                };
                 * = dataHeader.write(@TypeOf(writer), writer);
             }
         } else {
@@ -4771,8 +4801,9 @@ pub struct H2FrameParser {
                 if (end_stream_js.isBoolean()) {
                     if (end_stream_js.asBoolean()) {
                         end_stream = true;
-                        // will end the stream after trailers
-                        if (!waitForTrailers || _.isServer) { flags |= @intFromEnum(HeadersFrameFlags.END_STREAM); }
+                        waitForTrailers = false;
+                        stream.waitForTrailers = false;
+                        flags |= @intFromEnum(HeadersFrameFlags.END_STREAM);
                     }
                 } else {
                     return globalObject.throwInvalidArgumentTypeValue("options.endStream", "boolean", end_stream_js);
@@ -5012,6 +5043,7 @@ pub struct H2FrameParser {
                 _.dispatch(.onWantTrailers, stream.getIdentifier());
                 return jsc.JSValue.jsNumber(stream_id);
             }
+            stream.waitForTrailers = false;
         } else {
             stream.waitForTrailers = waitForTrailers;
         }

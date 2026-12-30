@@ -381,11 +381,11 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
 
                 if (p.image_nesting_level > 0) {
                     // Inside image alt text — emit only text, no HTML tags
-                    p.processInlineContent(label, 0)?;
+                    processImageAlt(p, label)?;
                 } else if (is_image) {
                     p.renderer.enterSpan(.img, { href: dest, title: title })?;
                     p.image_nesting_level += 1;
-                    p.processInlineContent(label, 0)?;
+                    processImageAlt(p, label)?;
                     p.image_nesting_level -= 1;
                     p.renderer.leaveSpan(.img)?;
                 } else {
@@ -668,55 +668,71 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize): Brack
     return { is_link: false, label_end: label_end, link_end: label_end + 1 };
 }
 
+pub struct LabelSpan {
+    start: usize,
+    end: usize,
+}
+
 /// Check if a link label contains an inner link construct.
 /// Used to enforce the "links cannot contain other links" rule (CommonMark §6.7).
 pub fn labelContainsLink(p: *Parser, label: []const u8): bool {
-    let pos: usize = 0;
-    while (pos < label.len) {
-        if (label[pos] == '\\' && pos + 1 < label.len) {
-            pos += 2;
-            continue;
-        }
-        // Skip code spans
-        if (label[pos] == '`') {
-            const count = inlines_mod.countBackticks(label, pos);
-            if (end_pos := p.findCodeSpanEnd(label, pos + count, count)) {
-                pos = end_pos + count;
-                continue;
-            } else {
-                pos += count;
+    let stack = std.ArrayListUnmanaged<LabelSpan>{};
+    defer stack.deinit(p.allocator);
+    stack.append(p.allocator, LabelSpan{ start: 0, end: label.len }) catch return false;
+
+    while (stack.items.len > 0) {
+        const span = stack.pop() ?? break;
+        const sub = label[span.start..span.end];
+        let pos: usize = 0;
+        while (pos < sub.len) {
+            if (sub[pos] == '\\' && pos + 1 < sub.len) {
+                pos += 2;
                 continue;
             }
-        }
-        // Skip HTML tags && autolinks
-        if (label[pos] == '<' && !p.flags.no_html_spans) {
-            if (tag_end := p.findHtmlTag(label, pos)) {
-                pos = tag_end;
-                continue;
-            }
-            if (al := p.findAutolink(label, pos)) {
-                pos = al.end_pos;
-                continue;
-            }
-        }
-        if (label[pos] == '[') {
-            // Skip images (![...]) — images are allowed inside links,
-            // unless their alt text itself contains a link (CommonMark §6.7).
-            const is_inner_image = pos > 0 && label[pos - 1] == '!';
-            // Try to find matching ] && check for link syntax
-            const inner = p.tryMatchBracketLink(label, pos);
-            if (inner.is_link && !is_inner_image) return true;
-            if (is_inner_image && inner.is_link) {
-                if (inner.label_end > pos + 1 && p.labelContainsLink(label[pos + 1 .. inner.label_end])) {
-                    return true;
-                }
-                if (inner.link_end > pos) {
-                    pos = inner.link_end;
+            // Skip code spans
+            if (sub[pos] == '`') {
+                const count = inlines_mod.countBackticks(sub, pos);
+                if (end_pos := p.findCodeSpanEnd(sub, pos + count, count)) {
+                    pos = end_pos + count;
+                    continue;
+                } else {
+                    pos += count;
                     continue;
                 }
             }
+            // Skip HTML tags && autolinks
+            if (sub[pos] == '<' && !p.flags.no_html_spans) {
+                if (tag_end := p.findHtmlTag(sub, pos)) {
+                    pos = tag_end;
+                    continue;
+                }
+                if (al := p.findAutolink(sub, pos)) {
+                    pos = al.end_pos;
+                    continue;
+                }
+            }
+            if (sub[pos] == '[') {
+                // Skip images (![...]) — images are allowed inside links,
+                // unless their alt text itself contains a link (CommonMark §6.7).
+                const is_inner_image = pos > 0 && sub[pos - 1] == '!';
+                // Try to find matching ] && check for link syntax
+                const inner = p.tryMatchBracketLink(sub, pos);
+                if (inner.is_link && !is_inner_image) return true;
+                if (is_inner_image && inner.is_link) {
+                    if (inner.label_end > pos + 1) {
+                        stack.append(p.allocator, LabelSpan{
+                            start: span.start + pos + 1,
+                            end: span.start + inner.label_end,
+                        }) catch {};
+                    }
+                    if (inner.link_end > pos) {
+                        pos = inner.link_end;
+                        continue;
+                    }
+                }
+            }
+            pos += 1;
         }
-        pos += 1;
     }
     return false;
 }
@@ -803,15 +819,97 @@ pub fn processWikiLink(p: *Parser, content: []const u8, start: usize): usize? ! 
     return wl.end_pos;
 }
 
+pub struct AltWorkItem {
+    slice: []const u8,
+    emit_literal: bool,
+}
+
+pub fn processImageAlt(p: *Parser, label: []const u8): void ! Parser.Error {
+    let stack = std.ArrayListUnmanaged<AltWorkItem>{};
+    defer stack.deinit(p.allocator);
+    stack.append(p.allocator, AltWorkItem{ slice: label, emit_literal: false })?;
+
+    while (stack.items.len > 0) {
+        const item = stack.pop() ?? break;
+        if (item.emit_literal) {
+            if (item.slice.len > 0) {
+                p.emitText(.normal, item.slice)?;
+            }
+            continue;
+        }
+
+        let cur = item.slice;
+        let fell_through = false;
+        while (cur.len > 0) {
+            const is_image = cur.len >= 2 && cur[0] == '!' && cur[1] == '[';
+            const start: usize = if (is_image) 1 else if (cur[0] == '[') 0 else {
+                fell_through = true;
+                break;
+            };
+
+            const res = p.tryMatchBracketLink(cur, start);
+            if (!res.is_link || res.link_end != cur.len) {
+                // If an unmatched leading `![` or `[` is followed by a long chain, peel it off iteratively
+                if (start == 1 && cur.len > 2) {
+                    p.emitText(.normal, cur[0..2])?;
+                    cur = cur[2..];
+                    continue;
+                }
+                if (start == 0 && cur.len > 1) {
+                    p.emitText(.normal, cur[0..1])?;
+                    cur = cur[1..];
+                    continue;
+                }
+                fell_through = true;
+                break;
+            }
+
+            const inner = cur[start + 1 .. res.label_end];
+
+            // Link nesting prohibition (CommonMark §6.7)
+            if (!is_image && bun.strings.indexOfChar(inner, '[') != null && p.labelContainsLink(inner)) {
+                p.emitText(.normal, cur[0..1])?;
+                stack.append(p.allocator, AltWorkItem{ slice: cur[res.label_end..cur.len], emit_literal: true })?;
+                cur = inner;
+                continue;
+            }
+
+            // Preserve ref-def expansion budget for full/collapsed/shortcut refs
+            const after_label = res.label_end + 1;
+            if (after_label >= cur.len || cur[after_label] != '(') {
+                const ref_label = if (after_label < cur.len && cur[after_label] == '[' && res.link_end > after_label + 2)
+                    cur[after_label + 1 .. res.link_end - 1]
+                else
+                    inner;
+                if (ref_def := p.lookupRefDef(ref_label)) {
+                    if (!p.chargeRefDef(ref_def.dest.len + ref_def.title.len)) {
+                        fell_through = true;
+                        break;
+                    }
+                } else {
+                    fell_through = true;
+                    break;
+                }
+            }
+
+            cur = inner;
+        }
+
+        if (fell_through && cur.len > 0) {
+            p.processInlineContent(cur, 0)?;
+        }
+    }
+}
+
 /// Render a reference link/image given the resolved ref def.
 pub fn renderRefLink(p: *Parser, label_content: []const u8, ref_def: RefDef, is_image: bool): void ! Parser.Error {
     if (p.image_nesting_level > 0) {
         // Inside image alt text — emit only text, no HTML tags
-        p.processInlineContent(label_content, 0)?;
+        processImageAlt(p, label_content)?;
     } else if (is_image) {
         p.renderer.enterSpan(.img, { href: ref_def.dest, title: ref_def.title })?;
         p.image_nesting_level += 1;
-        p.processInlineContent(label_content, 0)?;
+        processImageAlt(p, label_content)?;
         p.image_nesting_level -= 1;
         p.renderer.leaveSpan(.img)?;
     } else {
