@@ -607,13 +607,13 @@ static bool writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, We
     auto* data = res->getHttpResponseData();
     bool hasDeferredConnection = false;
     bool hasDeferredKeepAlive = false;
+    bool shouldWriteMarkAfter = false;
     String deferredConnectionName;
     String deferredConnectionValue;
     String deferredKeepAliveName;
     String deferredKeepAliveValue;
 
-    for (const auto& header : internalHeaders.commonHeaders()) {
-
+    auto emitCommon = [&](const auto& header) -> bool {
         StringView name = WebCore::httpHeaderNameString(header.key);
         String rawNameStr;
         if (rawNamesObj && globalObject && throwScope) {
@@ -627,7 +627,6 @@ static bool writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, We
         }
         const auto& value = header.value;
 
-        bool shouldWriteMarkAfter = false;
         if (header.key == WebCore::HTTPHeaderName::ContentLength) {
             if (!(data->state & uWS::HttpResponseData<isSSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER)) {
                 data->state |= uWS::HttpResponseData<isSSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER;
@@ -657,28 +656,68 @@ static bool writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, We
             hasDeferredConnection = true;
             deferredConnectionName = rawNameStr.isNull() ? name.toString() : rawNameStr;
             deferredConnectionValue = value;
-            continue;
+            return false;
         }
         if (deferAutoKeepAlive && header.key == WebCore::HTTPHeaderName::KeepAlive) {
             hasDeferredKeepAlive = true;
             deferredKeepAliveName = rawNameStr.isNull() ? name.toString() : rawNameStr;
             deferredKeepAliveValue = value;
-            continue;
+            return false;
         }
         writeResponseHeader<isSSL>(res, rawNameStr.isNull() ? name : StringView(rawNameStr), value);
-        if (shouldWriteMarkAfter) {
-            res->writeMark();
+        return false;
+    };
+
+    if (rawNamesObj && globalObject && throwScope) {
+        auto& vm = globalObject->vm();
+        JSC::PropertyNameArrayBuilder keys(vm, JSC::PropertyNameMode::Strings, JSC::PrivateSymbolMode::Exclude);
+        rawNamesObj->methodTable()->getOwnPropertyNames(rawNamesObj, globalObject, keys, JSC::DontEnumPropertiesMode::Exclude);
+        RETURN_IF_EXCEPTION(*throwScope, true);
+        WTF::HashSet<WTF::String> emitted;
+        for (const auto& key : keys) {
+            String lower = key.string().convertToASCIILowercase();
+            if (lower == "set-cookie"_s || emitted.contains(lower))
+                continue;
+            bool found = false;
+            for (const auto& header : internalHeaders.commonHeaders()) {
+                if (equalIgnoringASCIICase(WebCore::httpHeaderNameString(header.key), lower)) {
+                    if (emitCommon(header)) return true;
+                    emitted.add(lower);
+                    found = true;
+                    break;
+                }
+            }
+            if (found) continue;
+            for (const auto& header : internalHeaders.uncommonHeaders()) {
+                if (equalIgnoringASCIICase(header.key, lower)) {
+                    writeResponseHeader<isSSL>(res, header.key, header.value);
+                    emitted.add(lower);
+                    break;
+                }
+            }
+        }
+        for (const auto& header : internalHeaders.commonHeaders()) {
+            String lower = WebCore::httpHeaderNameString(header.key).toStringWithoutCopying().convertToASCIILowercase();
+            if (!emitted.contains(lower)) {
+                if (emitCommon(header)) return true;
+            }
+        }
+        for (const auto& header : internalHeaders.uncommonHeaders()) {
+            String lower = header.key.convertToASCIILowercase();
+            if (!emitted.contains(lower)) {
+                writeResponseHeader<isSSL>(res, header.key, header.value);
+            }
+        }
+    } else {
+        for (const auto& header : internalHeaders.commonHeaders()) {
+            if (emitCommon(header)) return true;
+        }
+        for (const auto& header : internalHeaders.uncommonHeaders()) {
+            writeResponseHeader<isSSL>(res, header.key, header.value);
         }
     }
 
-    for (auto& header : internalHeaders.uncommonHeaders()) {
-        const auto& name = header.key;
-        const auto& value = header.value;
-
-        writeResponseHeader<isSSL>(res, name, value);
-    }
-
-    if (hasDeferredConnection || hasDeferredKeepAlive) {
+    if (shouldWriteMarkAfter || hasDeferredConnection || hasDeferredKeepAlive) {
         res->writeMark();
         if (hasDeferredConnection)
             writeResponseHeader<isSSL>(res, deferredConnectionName, deferredConnectionValue);

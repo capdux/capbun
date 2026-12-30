@@ -6724,12 +6724,12 @@ restart:
             if (builtinNames.bunNativePtrPrivateName() == prop)
                 return true;
 
+            if (objectToUse == object && (entry.attributes() & PropertyAttribute::DontEnum))
+                return true;
+
             if (!visitedProperties.add(prop)) {
                 return true;
             }
-
-            if (objectToUse == object && (entry.attributes() & PropertyAttribute::DontEnum))
-                return true;
 
             materializedProperties.append({ Identifier::fromUid(vm, prop), prop, entry.offset(), entry.attributes() });
             return true;
