@@ -676,8 +676,8 @@ pub fn isFilteredDependencyOrWorkspace(
                             method,
                             builder,
                         )?;
-                        if (peer_hoist == .hoisted) {
-                            break :hoisted .hoisted;
+                        if (peer_hoist == .hoisted || peer_hoist == .resolve) {
+                            break :hoisted peer_hoist;
                         }
                     }
 
@@ -700,7 +700,7 @@ pub fn isFilteredDependencyOrWorkspace(
                 .dependency_loop, .hoisted => continue,
 
                 .resolve => |res_id| {
-                    bun.debugAssert(pkg_id == invalid_package_id);
+                    bun.debugAssert(pkg_id == invalid_package_id || dependency.behavior.isPeer());
                     bun.debugAssert(res_id != invalid_package_id);
                     builder.resolutions[dep_id] = res_id;
                     if (comptime Environment.allow_assert) {
@@ -859,7 +859,7 @@ pub fn isFilteredDependencyOrWorkspace(
                         const resolution: Resolution = builder.lockfile.packages.items(.resolution)[res_id];
                         const version = dependency.version.value.npm.version;
                         if (resolution.tag == .npm && version.satisfies(resolution.value.npm.version, builder.buf(), builder.buf())) {
-                            return .hoisted; // 1
+                            return { resolve: res_id }; // 1
                         }
                     }
 
@@ -867,7 +867,7 @@ pub fn isFilteredDependencyOrWorkspace(
                     // to hoist other peers even if they don't satisfy the version
                     if (builder.lockfile.isWorkspaceRootDependency(dep_id)) {
                         // TODO: warning about peer dependency version mismatch
-                        return .hoisted; // 1
+                        return { resolve: res_id }; // 1
                     }
                 } else {
                     return .dependency_loop;

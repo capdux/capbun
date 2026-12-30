@@ -1411,6 +1411,118 @@ pub fn cleanWithLogger(self: *Lockfile, manager: *PackageManager, updates: []Pac
             _ = try new_lf.workspace_paths.reIndex(z_allocator);
         }
         _ = try cloner.flush();
+        if ((new_lf.packages.len > 0)) {
+            var reached = try reachable.packages(old.allocator, new_lf, new_lf.buffers.resolutions.items, reachable.Options.all(0));
+            _ = &reached;
+            defer {
+            _ = reached.deinit();
+            }
+            if ((reached.count() < new_lf.packages.len)) {
+                const mid_lf = new_lf;
+                var mid_preinstall_state = bun.handleOom(preinstall_state.clone(old.allocator));
+                _ = &mid_preinstall_state;
+                var _mid_preinstall_guard = DeinitWithAllocGuard(@TypeOf(mid_preinstall_state)){ .allocator = old.allocator, .ptr = (&mid_preinstall_state) };
+                _ = &_mid_preinstall_guard;
+                var ___mid_preinstall_guard_moved = false; _ = &___mid_preinstall_guard_moved;
+                defer if (!___mid_preinstall_guard_moved) { ___mid_preinstall_guard_moved = true; const __T = @TypeOf(_mid_preinstall_guard); if (@typeInfo(__T) == .optional) { if (_mid_preinstall_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _mid_preinstall_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _mid_preinstall_guard; _drop_val.__cp_deinit(); } };
+                _ = @memset(preinstall_state.items, .unknown);
+                var pruned_lf: *Lockfile = try (blk_u_21: {
+                break :blk_u_21 old.allocator.create(Lockfile);
+
+});
+                _ = &pruned_lf;
+                errdefer {
+                {
+                    _ = old.allocator.destroy(pruned_lf);
+                }
+                }
+                _ = Lockfile.initEmpty(pruned_lf, old.allocator);
+                errdefer {
+                _ = Lockfile.deinit(pruned_lf);
+                }
+                _ = try pruned_lf.string_pool.ensureTotalCapacity(mid_lf.string_pool.capacity());
+                _ = try pruned_lf.package_index.ensureTotalCapacity(mid_lf.package_index.capacity());
+                _ = try pruned_lf.packages.ensureTotalCapacity(old.allocator, reached.count());
+                _ = try pruned_lf.buffers.preallocate(mid_lf.buffers, old.allocator);
+                _ = try pruned_lf.patched_dependencies.ensureTotalCapacity(old.allocator, old.patched_dependencies.entries.len);
+                {
+                    var builder = pruned_lf.stringBuilder();
+                    _ = &builder;
+                    _ = mid_lf.overrides.count(mid_lf, (&builder));
+                    _ = mid_lf.catalogs.count(mid_lf, (&builder));
+                    _ = try builder.allocate();
+                    pruned_lf.overrides = try mid_lf.overrides.clone(manager, mid_lf, pruned_lf, (&builder));
+                    pruned_lf.catalogs = try mid_lf.catalogs.clone(manager, mid_lf, pruned_lf, (&builder));
+                }
+                const mid_root_opt = mid_lf.rootPackage();
+                if ((mid_root_opt == null)) {
+                    return error.NoPackage;
+                }
+                const mid_root = mid_root_opt.?;
+                const mid_mapping = try (blk_u_22: {
+                break :blk_u_22 old.allocator.alloc(PackageID, mid_lf.packages.len);
+
+});
+                defer {
+                {
+                    _ = old.allocator.free(mid_mapping);
+                }
+                }
+                _ = @memset(mid_mapping, invalid_package_id);
+                var mid_cloner = Cloner{ .old = mid_lf, .lockfile = pruned_lf, .mapping = mid_mapping, .clone_queue = PendingResolutions.init(old.allocator), .log = log, .old_preinstall_state = mid_preinstall_state, .manager = manager };
+                _ = &mid_cloner;
+                defer {
+                _ = mid_cloner.clone_queue.deinit();
+                }
+                _ = try mid_root.clone(manager, mid_lf, pruned_lf, mid_mapping, (&mid_cloner));
+                if (((mid_lf.workspace_paths.count() > 0) or (mid_lf.workspace_versions.count() > 0))) {
+                    _ = try pruned_lf.workspace_paths.ensureTotalCapacity(z_allocator, mid_lf.workspace_paths.count());
+                    _ = try pruned_lf.workspace_versions.ensureTotalCapacity(z_allocator, mid_lf.workspace_versions.count());
+                    var wp_builder = pruned_lf.stringBuilder();
+                    _ = &wp_builder;
+                    const mid_wp_vals = mid_lf.workspace_paths.values();
+                    var mwp_i: usize = 0;
+                    _ = &mwp_i;
+                    while ((mwp_i < mid_wp_vals.len)) : (mwp_i = (mwp_i + 1)) {
+                        _ = wp_builder.count(mid_lf.str((&mid_wp_vals[@as(usize, @intCast(mwp_i))])));
+                    }
+                    const mid_versions: []const Semver.Version = mid_lf.workspace_versions.values();
+                    for (cp_iter_slice(mid_versions)) |version| {
+                        _ = &version;
+                        _ = version.count(mid_lf.buffers.string_bytes.items, @TypeOf((&wp_builder)), (&wp_builder));
+                    }
+                    _ = try wp_builder.allocate();
+                    pruned_lf.workspace_paths.entries.len = mid_lf.workspace_paths.entries.len;
+                    var new_wp_vals = pruned_lf.workspace_paths.values();
+                    _ = &new_wp_vals;
+                    var mwp_j: usize = 0;
+                    _ = &mwp_j;
+                    while ((mwp_j < mid_wp_vals.len)) : (mwp_j = (mwp_j + 1)) {
+                        new_wp_vals[cp_cast_int(usize, mwp_j)] = wp_builder.append(String, mid_lf.str((&mid_wp_vals[@as(usize, @intCast(mwp_j))])));
+                    }
+                    _ = @memcpy(pruned_lf.workspace_paths.keys(), mid_lf.workspace_paths.keys());
+                    _ = try pruned_lf.workspace_versions.ensureTotalCapacity(z_allocator, mid_lf.workspace_versions.count());
+                    pruned_lf.workspace_versions.entries.len = mid_lf.workspace_versions.entries.len;
+                    var new_wv_vals = pruned_lf.workspace_versions.values();
+                    _ = &new_wv_vals;
+                    var mwv_i: usize = 0;
+                    _ = &mwv_i;
+                    while ((mwv_i < mid_versions.len)) : (mwv_i = (mwv_i + 1)) {
+                        new_wv_vals[cp_cast_int(usize, mwv_i)] = mid_versions[@as(usize, @intCast(mwv_i))].append(mid_lf.buffers.string_bytes.items, @TypeOf((&wp_builder)), (&wp_builder));
+                    }
+                    _ = @memcpy(pruned_lf.workspace_versions.keys(), mid_lf.workspace_versions.keys());
+                    _ = wp_builder.clamp();
+                    _ = try pruned_lf.workspace_versions.reIndex(z_allocator);
+                    _ = try pruned_lf.workspace_paths.reIndex(z_allocator);
+                }
+                _ = try mid_cloner.flush();
+                _ = Lockfile.deinit(mid_lf);
+                {
+                    _ = old.allocator.destroy(mid_lf);
+                }
+                new_lf = pruned_lf;
+            }
+        }
         new_lf.trusted_dependencies = old_trusted_dependencies;
         new_lf.scripts = old_scripts;
         new_lf.meta_hash = old.meta_hash;
@@ -1537,8 +1649,8 @@ const manifest_opt = manager.manifests.byNameHash(manager, manager.scopeForPacka
                 _ = &bin_extern_strings_count;
                 bin_extern_strings_count = (bin_extern_strings_count + pkg.package.bin.count(manifest.string_buf, manifest.extern_strings_bin_entries, @TypeOf((&builder)), (&builder)));
                 _ = try builder.allocate();
-                var _guard_builder = ClampGuard(StringBuilder){ .ptr = (blk_u_23: {
-                break :blk_u_23 (&builder);
+                var _guard_builder = ClampGuard(StringBuilder){ .ptr = (blk_u_26: {
+                break :blk_u_26 (&builder);
 
 }) };
                 _ = &_guard_builder;
@@ -1591,8 +1703,8 @@ const manifest_opt = manager.manifests.byNameHash(manager, manager.scopeForPacka
                 _ = &bin_extern_strings_count;
                 bin_extern_strings_count = (bin_extern_strings_count + pkg.package.bin.count(manifest.string_buf, manifest.extern_strings_bin_entries, @TypeOf((&builder)), (&builder)));
                 _ = try builder.allocate();
-                var _guard_builder = ClampGuard(StringBuilder){ .ptr = (blk_u_24: {
-                break :blk_u_24 (&builder);
+                var _guard_builder = ClampGuard(StringBuilder){ .ptr = (blk_u_27: {
+                break :blk_u_27 (&builder);
 
 }) };
                 _ = &_guard_builder;
@@ -1681,9 +1793,9 @@ pub fn saveToDisk(client: *Lockfile, load_result: *const LoadResult, options: *c
         _ = bun.csprng((&base64_bytes));
         const tmpname = (if ((save_format == .text)) ((std.fmt.bufPrintZ((&tmpname_buf), ".lock-{x}.tmp", .{ (&base64_bytes) })) catch unreachable) else ((std.fmt.bufPrintZ((&tmpname_buf), ".lockb-{x}.tmp", .{ (&base64_bytes) })) catch unreachable));
         const file = (switch (File.openat(.cwd(), tmpname, (bun.O.CREAT | bun.O.WRONLY), 511)) {
-.err => |e| blk_sw_arm_26: {
+.err => |e| blk_sw_arm_29: {
 _ = Output.err(e, "failed to create temporary file to save lockfile", .{});
-        break :blk_sw_arm_26 Global.crash();
+        break :blk_sw_arm_29 Global.crash();
 },
 .result => |f| f,
 });
@@ -1969,8 +2081,8 @@ pub fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count: usize
                 return false;
             }
         }
-        const sort_buf = try (blk_u_31: {
-        break :blk_u_31 allocator.alloc(EqlSorter.PathToId, (l_len + r_len));
+        const sort_buf = try (blk_u_34: {
+        break :blk_u_34 allocator.alloc(EqlSorter.PathToId, (l_len + r_len));
 
 });
         var _sort_buf_guard = FreeGuard(EqlSorter.PathToId){ .allocator = l.allocator, .slice = sort_buf };
@@ -1991,8 +2103,8 @@ pub fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count: usize
             _ = &l_tree;
             const rel_path_res = Tree.relativePathAndDepth(l, l_tree.id, (&path_buf), (&depth_buf), .pkg_path);
             const rel_path = rel_path_res[0];
-            const tree_path = try (blk_u_33: {
-            break :blk_u_33 allocator.dupe(u8, rel_path);
+            const tree_path = try (blk_u_36: {
+            break :blk_u_36 allocator.dupe(u8, rel_path);
 
 });
             for (cp_iter_slice(l_tree.dependencies.get(l_hoisted_deps))) |l_dep_id| {
@@ -2014,8 +2126,8 @@ pub fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count: usize
             _ = &r_tree;
             const rel_path_res = Tree.relativePathAndDepth(r, r_tree.id, (&path_buf), (&depth_buf), .pkg_path);
             const rel_path = rel_path_res[0];
-            const tree_path = try (blk_u_36: {
-            break :blk_u_36 allocator.dupe(u8, rel_path);
+            const tree_path = try (blk_u_39: {
+            break :blk_u_39 allocator.dupe(u8, rel_path);
 
 });
             for (cp_iter_slice(r_tree.dependencies.get(r_hoisted_deps))) |r_dep_id| {
@@ -2104,8 +2216,8 @@ pub fn generateMetaHash(client: *Lockfile, print_name_version_string: bool, pack
         const names: []const String = client.packages.items(.name)[0..packages_len];
         const resolutions: []const Resolution = client.packages.items(.resolution)[0..packages_len];
         const bytes = client.buffers.string_bytes.items;
-        var alphabetized_names = try (blk_u_38: {
-        break :blk_u_38 client.allocator.alloc(PackageID, (packages_len -| 1));
+        var alphabetized_names = try (blk_u_41: {
+        break :blk_u_41 client.allocator.alloc(PackageID, (packages_len -| 1));
 
 });
         _ = &alphabetized_names;

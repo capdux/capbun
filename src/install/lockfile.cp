@@ -1538,6 +1538,109 @@ pub fn cleanWithLogger(
     // This is where we update it in the lockfile from "latest" to "^17.0.2"
     cloner.flush()?;
 
+    // Prune packages that became unreachable after hoisting (e.g. moved peer-only packages).
+    // Done before transferring old_trusted_dependencies / old_scripts / patched_dependencies
+    // so deinit(mid_lf) cannot double-free them.
+    if (new_lf.packages.len > 0) {
+        let reached = reachable.packages(
+            old.allocator,
+            new_lf,
+            new_lf.buffers.resolutions.items,
+            reachable.Options.all(0),
+        )?;
+        defer reached.deinit();
+
+        if (reached.count() < new_lf.packages.len) {
+            const mid_lf = new_lf;
+            let mid_preinstall_state = bun.handleOom(preinstall_state.clone(old.allocator));
+            const _mid_preinstall_guard = DeinitWithAllocGuard<@TypeOf(mid_preinstall_state)>{ allocator: old.allocator, ptr: &mid_preinstall_state };
+            @memset(preinstall_state.items, .unknown);
+
+            let pruned_lf: *Lockfile = unsafe { old.allocator.create(Lockfile) }?;
+            errdefer unsafe { old.allocator.destroy(pruned_lf); }
+            initEmpty(pruned_lf, old.allocator);
+            errdefer deinit(pruned_lf);
+
+            pruned_lf.string_pool.ensureTotalCapacity(mid_lf.string_pool.capacity())?;
+            pruned_lf.package_index.ensureTotalCapacity(mid_lf.package_index.capacity())?;
+            pruned_lf.packages.ensureTotalCapacity(old.allocator, reached.count())?;
+            pruned_lf.buffers.preallocate(mid_lf.buffers, old.allocator)?;
+            pruned_lf.patched_dependencies.ensureTotalCapacity(old.allocator, old.patched_dependencies.entries.len)?;
+
+            {
+                let builder = pruned_lf.stringBuilder();
+                mid_lf.overrides.count(mid_lf, &builder);
+                mid_lf.catalogs.count(mid_lf, &builder);
+                builder.allocate()?;
+                pruned_lf.overrides = mid_lf.overrides.clone(manager, mid_lf, pruned_lf, &builder)?;
+                pruned_lf.catalogs = mid_lf.catalogs.clone(manager, mid_lf, pruned_lf, &builder)?;
+            }
+
+            const mid_root_opt = mid_lf.rootPackage();
+            if (mid_root_opt == null) {
+                return error.NoPackage;
+            }
+            const mid_root = mid_root_opt.?;
+            const mid_mapping = unsafe { old.allocator.alloc(PackageID, mid_lf.packages.len) }?;
+            defer unsafe { old.allocator.free(mid_mapping); }
+            @memset(mid_mapping, invalid_package_id);
+
+            let mid_cloner = Cloner{
+                old: mid_lf,
+                lockfile: pruned_lf,
+                mapping: mid_mapping,
+                clone_queue: PendingResolutions.init(old.allocator),
+                log: log,
+                old_preinstall_state: mid_preinstall_state,
+                manager: manager,
+            };
+            defer mid_cloner.clone_queue.deinit();
+
+            * = mid_root.clone(manager, mid_lf, pruned_lf, mid_mapping, &mid_cloner)?;
+
+            if (mid_lf.workspace_paths.count() > 0 || mid_lf.workspace_versions.count() > 0) {
+                pruned_lf.workspace_paths.ensureTotalCapacity(z_allocator, mid_lf.workspace_paths.count())?;
+                pruned_lf.workspace_versions.ensureTotalCapacity(z_allocator, mid_lf.workspace_versions.count())?;
+                let wp_builder = pruned_lf.stringBuilder();
+                const mid_wp_vals = mid_lf.workspace_paths.values();
+                let mwp_i: usize = 0;
+                while (mwp_i < mid_wp_vals.len) : (mwp_i += 1) {
+                    wp_builder.count(mid_lf.str(&mid_wp_vals[mwp_i]));
+                }
+                const mid_versions: []const Semver.Version = mid_lf.workspace_versions.values();
+                for (version of mid_versions) {
+                    version.count(mid_lf.buffers.string_bytes.items, @TypeOf(&wp_builder), &wp_builder);
+                }
+                wp_builder.allocate()?;
+                pruned_lf.workspace_paths.entries.len = mid_lf.workspace_paths.entries.len;
+                let new_wp_vals = pruned_lf.workspace_paths.values();
+                let mwp_j: usize = 0;
+                while (mwp_j < mid_wp_vals.len) : (mwp_j += 1) {
+                    new_wp_vals[mwp_j] = wp_builder.append(String, mid_lf.str(&mid_wp_vals[mwp_j]));
+                }
+                @memcpy(pruned_lf.workspace_paths.keys(), mid_lf.workspace_paths.keys());
+
+                pruned_lf.workspace_versions.ensureTotalCapacity(z_allocator, mid_lf.workspace_versions.count())?;
+                pruned_lf.workspace_versions.entries.len = mid_lf.workspace_versions.entries.len;
+                let new_wv_vals = pruned_lf.workspace_versions.values();
+                let mwv_i: usize = 0;
+                while (mwv_i < mid_versions.len) : (mwv_i += 1) {
+                    new_wv_vals[mwv_i] = mid_versions[mwv_i].append(mid_lf.buffers.string_bytes.items, @TypeOf(&wp_builder), &wp_builder);
+                }
+                @memcpy(pruned_lf.workspace_versions.keys(), mid_lf.workspace_versions.keys());
+                wp_builder.clamp();
+                pruned_lf.workspace_versions.reIndex(z_allocator)?;
+                pruned_lf.workspace_paths.reIndex(z_allocator)?;
+            }
+
+            mid_cloner.flush()?;
+
+            deinit(mid_lf);
+            unsafe { old.allocator.destroy(mid_lf); }
+            new_lf = pruned_lf;
+        }
+    }
+
     new_lf.trusted_dependencies = old_trusted_dependencies;
     new_lf.scripts = old_scripts;
     new_lf.meta_hash = old.meta_hash;

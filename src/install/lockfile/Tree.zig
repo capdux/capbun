@@ -303,8 +303,8 @@ pub fn processSubtree(self: Tree, dependency_id: DependencyID, parent_hoist_root
             if ((pkg_resolutions[@as(usize, @intCast(pkg_id))].tag == .folder)) {
                 if (dependency.behavior.isPeer()) {
                     const peer_hoist = try next.hoistDependency(true, hoist_root_id, pkg_id, (&dependency), dependency_lists, trees, method, builder);
-                    if ((peer_hoist == .hoisted)) {
-                        break :hoisted .hoisted;
+                    if (((peer_hoist == .hoisted) or (peer_hoist == .resolve))) {
+                        break :hoisted peer_hoist;
                     }
                 }
                 break :hoisted .{ .placement = .{ .id = next.id } };
@@ -316,7 +316,7 @@ pub fn processSubtree(self: Tree, dependency_id: DependencyID, parent_hoist_root
 _ = continue;
 },
 .resolve => |res_id| {
-_ = bun.debugAssert((pkg_id == invalid_package_id));
+_ = bun.debugAssert(((pkg_id == invalid_package_id) or dependency.behavior.isPeer()));
             _ = bun.debugAssert((res_id != invalid_package_id));
             builder.resolutions[cp_cast_int(usize, dep_id)] = res_id;
             if (comptime Environment.allow_assert) {
@@ -445,11 +445,11 @@ pub fn hoistDependency(self: Tree, comptime as_defined: bool, hoist_root_id: Id,
                             const resolution: Resolution = builder.lockfile.packages.items(.resolution)[@as(usize, @intCast(res_id))];
                             const version = (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.version;
                             if (((resolution.tag == .npm) and version.satisfies((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version, builder.buf(), builder.buf()))) {
-                                return .hoisted;
+                                return .{ .resolve = res_id };
                             }
                         }
                         if (builder.lockfile.isWorkspaceRootDependency(dep_id)) {
-                            return .hoisted;
+                            return .{ .resolve = res_id };
                         }
                     } else {
                         return .dependency_loop;
