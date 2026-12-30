@@ -3247,6 +3247,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (_.flags.request_body_paused || !_.flags.is_waiting_for_request_body) return;
             if (resp := _.liveResp()) {
                 _.flags.request_body_paused = true;
+                if (comptime !http3) {
+                    resp.downcastSocket().setNoDeferEofOnPause(false);
+                }
                 resp.pause();
             }
         }
@@ -3255,6 +3258,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             _.flags.request_body_paused = false;
             if (resp := _.liveResp()) {
                 resp.@"resume"();
+                if (comptime !http3) {
+                    resp.downcastSocket().setNoDeferEofOnPause(true);
+                }
             }
         }
         fn detachRequestBodyProducer(*_) {

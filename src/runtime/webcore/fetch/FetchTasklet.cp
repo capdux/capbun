@@ -255,8 +255,10 @@ pub union(enum) FetchHTTPRequestBody {
                 stream.deinit();
             },
             .Sendfile => {
-                if (@max(_.Sendfile.offset, _.Sendfile.remain) > 0)
+                if (_.Sendfile.fd.isValid()) {
                     _.Sendfile.fd.close();
+                    _.Sendfile.fd = .invalid;
+                }
                 _.Sendfile.offset = 0;
                 _.Sendfile.remain = 0;
             },

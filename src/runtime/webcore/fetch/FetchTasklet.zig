@@ -562,8 +562,9 @@ _ = self.AnyBlob.detach();
 _ = stream.deinit();
 },
 .Sendfile => {
-if ((@max(self.Sendfile.offset, self.Sendfile.remain) > 0)) {
+if (self.Sendfile.fd.isValid()) {
                 _ = self.Sendfile.fd.close();
+                self.Sendfile.fd = .invalid;
             }
             self.Sendfile.offset = 0;
             self.Sendfile.remain = 0;

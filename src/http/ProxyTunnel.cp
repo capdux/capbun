@@ -86,7 +86,22 @@ export @root @value struct ProxyTunnel {
 
                 let hostname: [:0]const u8 = "";
                 let hostname_guard = FreeGuard<[:0]const u8>{};
-                const sni_check_host = if (pct := std.mem.indexOfScalar(u8, _hostname, '%')) _hostname[0..pct] else _hostname;
+                const sni_check_host = blk: {
+                    if (pct := std.mem.indexOfScalar(u8, _hostname, '%')) {
+                        const zone = _hostname[pct + 1 ..];
+                        if (zone.len > 0) {
+                            let valid_zone = true;
+                            for (ch of zone) {
+                                if (!std.ascii.isAlphanumeric(ch) && ch != '-' && ch != '.') {
+                                    valid_zone = false;
+                                    break;
+                                }
+                            }
+                            if (valid_zone) break :blk _hostname[0..pct];
+                        }
+                    }
+                    break :blk _hostname;
+                };
                 if (!bun.strings.isIPAddress(sni_check_host)) {
                     if (_hostname.len < bun.http.temp_hostname.len) {
                         bun.copy(u8, bun.http.temp_hostname[0.._hostname.len], _hostname);

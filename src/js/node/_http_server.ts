@@ -2190,8 +2190,10 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     if (callback) {
       this[kPendingCallback] = null;
       (callback as Function)();
+    } else if (!this.destroyed && this._writableState?.needDrain) {
+      this._writableState.needDrain = false;
+      this.emit("drain");
     }
-    this.emit("drain");
   }
   #onData(chunk, last) {
     this._unrefTimer();
@@ -2571,9 +2573,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         }
       }
     } else {
-      if (this.readableLength < this.readableHighWaterMark) {
-        handle?.resume?.();
-      }
+      handle?.resume?.();
       const req = this._httpMessage?.req ?? this[kRequest];
       if (req && req.upgrade && req._readableState?.flowing === null) {
         req.resume();
@@ -3592,7 +3592,8 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
   const prevMsgFinished = Boolean(
     prevMsg &&
       (prevMsg._closed ||
-        (prevHandle?.flags & NodeHTTPResponseFlags.closed_or_completed) ||
+        (prevHandle?.flags & NodeHTTPResponseFlags.socket_closed) ||
+        ((prevHandle?.flags & NodeHTTPResponseFlags.request_has_completed) && !(prevHandle?.bufferedAmount > 0)) ||
         (prevMsg.finished && !prevMsg[kPendingEndFinish] && !(prevHandle?.bufferedAmount > 0))),
   );
   const isQueued = Boolean((prevMsg && !prevMsgFinished) || socket[kPipelineQueue]?.length > 0);

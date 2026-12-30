@@ -4105,6 +4105,9 @@ pub fn pauseRequestBodySocket(self: *@This()) void {
             if (self.liveResp()) |resp| {
                 _ = &resp;
                 self.flags.request_body_paused = true;
+                if (comptime (!http3)) {
+                    _ = resp.downcastSocket().setNoDeferEofOnPause(false);
+                }
                 _ = resp.pause();
             }
     }
@@ -4117,6 +4120,9 @@ pub fn resumeRequestBodySocket(self: *@This()) void {
             if (self.liveResp()) |resp| {
                 _ = &resp;
                 _ = resp.@"resume"();
+                if (comptime (!http3)) {
+                    _ = resp.downcastSocket().setNoDeferEofOnPause(true);
+                }
             }
     }
 

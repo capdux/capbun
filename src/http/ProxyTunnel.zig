@@ -83,6 +83,8 @@ inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
 inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
 fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
+fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
+fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -197,15 +199,35 @@ pub fn onOpen(client: *HTTPClient) void {
                 _ = &hostname_guard;
                 var __hostname_guard_moved = false; _ = &__hostname_guard_moved;
                 defer if (!__hostname_guard_moved) { __hostname_guard_moved = true; const __T = @TypeOf(hostname_guard); if (@typeInfo(__T) == .optional) { if (hostname_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { hostname_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = hostname_guard; _drop_val.__cp_deinit(); } };
-                const sni_check_host = (if (std.mem.indexOfScalar(u8, _hostname, 37)) |pct| _hostname[0..pct] else _hostname);
+                const sni_check_host = blk: {
+                if (std.mem.indexOfScalar(u8, _hostname, 37)) |pct| {
+                    _ = &pct;
+                    const zone = _hostname[(pct + 1)..];
+                    if ((zone.len > 0)) {
+                        var valid_zone = true;
+                        _ = &valid_zone;
+                        for (cp_iter_slice(zone)) |ch| {
+                            _ = &ch;
+                            if ((((!std.ascii.isAlphanumeric(ch)) and (ch != 45)) and (ch != 46))) {
+                                valid_zone = false;
+                                break;
+                            }
+                        }
+                        if (valid_zone) {
+                            break :blk _hostname[0..pct];
+                        }
+                    }
+                }
+                break :blk _hostname;
+};
                 if ((!bun.strings.isIPAddress(sni_check_host))) {
                     if ((_hostname.len < bun.http.temp_hostname.len)) {
                         _ = bun.copy(u8, bun.http.temp_hostname[0.._hostname.len], _hostname);
                         bun.http.temp_hostname[cp_cast_int(usize, _hostname.len)] = 0;
                         hostname = bun.http.temp_hostname[0.._hostname.len :0];
                     } else {
-                        hostname = bun.handleOom((blk_u_1: {
-                        break :blk_u_1 bun.default_allocator.dupeZ(u8, _hostname);
+                        hostname = bun.handleOom((blk_u_2: {
+                        break :blk_u_2 bun.default_allocator.dupeZ(u8, _hostname);
 
 }));
                         hostname_guard.val = hostname;
@@ -255,8 +277,8 @@ pub fn onData(client: *HTTPClient, decoded_data: []const u8) void {
         if (proxy_opt) |proxy| {
             _ = &proxy;
             _ = proxy.ref();
-            var _proxy_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_2: {
-            break :blk_u_2 @as(*ProxyTunnel, @ptrCast(@alignCast(proxy)));
+            var _proxy_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_3: {
+            break :blk_u_3 @as(*ProxyTunnel, @ptrCast(@alignCast(proxy)));
 
 }) };
             _ = &_proxy_guard;
@@ -318,8 +340,8 @@ pub fn onHandshake(client: *HTTPClient, handshake_success: bool, ssl_error: bun.
         if (proxy_opt) |proxy| {
             _ = &proxy;
             _ = proxy.ref();
-            var _proxy_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_3: {
-            break :blk_u_3 @as(*ProxyTunnel, @ptrCast(@alignCast(proxy)));
+            var _proxy_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_4: {
+            break :blk_u_4 @as(*ProxyTunnel, @ptrCast(@alignCast(proxy)));
 
 }) };
             _ = &_proxy_guard;
@@ -622,15 +644,15 @@ pub fn shutdown(self: *ProxyTunnel) void {
 pub fn onWritable(self: *ProxyTunnel, comptime is_ssl: bool, socket: anytype) void {
         _ = &is_ssl;
         _ = self.ref();
-        var _deref_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_4: {
-        break :blk_u_4 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
+        var _deref_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_5: {
+        break :blk_u_5 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
 
 }) };
         _ = &_deref_guard;
         var ___deref_guard_moved = false; _ = &___deref_guard_moved;
         defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
-        var _flush_guard = TunnelFlushGuard{ .ptr = (blk_u_5: {
-        break :blk_u_5 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
+        var _flush_guard = TunnelFlushGuard{ .ptr = (blk_u_6: {
+        break :blk_u_6 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
 
 }) };
         _ = &_flush_guard;
@@ -654,8 +676,8 @@ pub fn onWritable(self: *ProxyTunnel, comptime is_ssl: bool, socket: anytype) vo
 
 pub fn resumeTraffic(self: *ProxyTunnel) void {
         _ = self.ref();
-        var _deref_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_6: {
-        break :blk_u_6 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
+        var _deref_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_7: {
+        break :blk_u_7 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
 
 }) };
         _ = &_deref_guard;
@@ -669,8 +691,8 @@ pub fn resumeTraffic(self: *ProxyTunnel) void {
 
 pub fn receive(self: *ProxyTunnel, buf: []const u8) void {
         _ = self.ref();
-        var _deref_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_7: {
-        break :blk_u_7 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
+        var _deref_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_8: {
+        break :blk_u_8 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
 
 }) };
         _ = &_deref_guard;
@@ -749,12 +771,12 @@ pub fn jsTunnelLiveCount(_: *bun.jsc.JSGlobalObject, _: *bun.jsc.CallFrame) bun.
 }
 
 pub fn jsNoProxyMatches(globalThis: *bun.jsc.JSGlobalObject, callframe: *bun.jsc.CallFrame) bun.JSError!bun.jsc.JSValue {
-        const _tmp_v8 = callframe.argumentsAsArray(3);
-        const list_arg = cp_unpack_elem(_tmp_v8, 0);
+        const _tmp_v9 = callframe.argumentsAsArray(3);
+        const list_arg = cp_unpack_elem(_tmp_v9, 0);
         _ = &list_arg;
-        const hostname_arg = cp_unpack_elem(_tmp_v8, 1);
+        const hostname_arg = cp_unpack_elem(_tmp_v9, 1);
         _ = &hostname_arg;
-        const port_arg = cp_unpack_elem(_tmp_v8, 2);
+        const port_arg = cp_unpack_elem(_tmp_v9, 2);
         _ = &port_arg;
         const list_str = try list_arg.toBunString(globalThis);
         defer {
@@ -792,10 +814,10 @@ pub fn jsNoProxyMatches(globalThis: *bun.jsc.JSGlobalObject, callframe: *bun.jsc
 }
 
 pub fn jsProxyFor(globalThis: *bun.jsc.JSGlobalObject, callframe: *bun.jsc.CallFrame) bun.JSError!bun.jsc.JSValue {
-        const _tmp_v9 = callframe.argumentsAsArray(2);
-        const env_arg = cp_unpack_elem(_tmp_v9, 0);
+        const _tmp_v10 = callframe.argumentsAsArray(2);
+        const env_arg = cp_unpack_elem(_tmp_v10, 0);
         _ = &env_arg;
-        const url_arg = cp_unpack_elem(_tmp_v9, 1);
+        const url_arg = cp_unpack_elem(_tmp_v10, 1);
         _ = &url_arg;
         const url_str = try url_arg.toBunString(globalThis);
         defer {

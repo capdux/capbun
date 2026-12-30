@@ -2380,7 +2380,7 @@ const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_39: { br
                 break :prepare_body;
 };
             }
-            const res = jsc.Node.fs.NodeFS.readFile(globalThis.bunVM().nodeFS(), .{ .encoding = .buffer, .path = .{ .fd = opened_fd }, .offset = body.AnyBlob.Blob.offset, .max_size = body.AnyBlob.Blob.size }, .sync);
+            const res = jsc.Node.fs.NodeFS.readFile(globalThis.bunVM().nodeFS(), .{ .encoding = .buffer, .path = .{ .fd = opened_fd }, .offset = body.AnyBlob.Blob.offset, .max_size = body.AnyBlob.Blob.size, .limit_size_for_javascript = true }, .sync);
             _ = opened_fd.close();
             break :prepare_body (switch (res) {
 .@"err" => |e| {

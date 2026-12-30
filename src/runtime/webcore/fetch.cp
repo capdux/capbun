@@ -1893,6 +1893,7 @@ fn fetchImpl(
                     .path = .{ .fd = opened_fd },
                     .offset = body.AnyBlob.Blob.offset,
                     .max_size = body.AnyBlob.Blob.size,
+                    .limit_size_for_javascript = true,
                 },
                 .sync,
             );

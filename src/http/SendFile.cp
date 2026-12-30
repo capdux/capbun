@@ -36,7 +36,7 @@ export @root @value struct SendFile {
         if (_.remain == 0) {
             return .done;
         }
-        return { err: error.RequestBodyLengthMismatch };
+        return { err: error.ERR_HTTP_CONTENT_LENGTH_MISMATCH };
     }
 
     /// `pread` + `send`, for a connection `sendfile(2)` can't write to (e.g. TLS/proxy).

@@ -121,7 +121,7 @@ pub fn atEndOfFile(self: SendFile) Status {
         if ((self.remain == 0)) {
             return .done;
         }
-        return .{ .err = error.RequestBodyLengthMismatch };
+        return .{ .err = error.ERR_HTTP_CONTENT_LENGTH_MISMATCH };
 }
 
 pub fn writeCopy(self: *SendFile, send_ctx: anytype, send_fn: anytype) Status {
@@ -187,7 +187,7 @@ pub fn write(self: *SendFile, socket: anytype) Status {
             }
         } else {
             if (bun.Environment.isFreeBSD) {
-                var sbytes = (if (comptime @typeInfo(std.c.off_t) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(std.c.off_t, @enumFromInt(0)) else @as(std.c.off_t, 0));
+                var sbytes = (if (comptime @typeInfo(std.c.off_t) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(std.c.off_t, @enumFromInt(0)) else if (comptime @typeInfo(std.c.off_t) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(std.c.off_t, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(std.c.off_t, @intFromPtr(0)) else cp_cast_int(std.c.off_t, 0)) else if (comptime @typeInfo(std.c.off_t) == .float) cp_cast_float(std.c.off_t, 0) else @as(std.c.off_t, 0));
                 _ = &sbytes;
                 const signed_offset: i64 = @bitCast((if (comptime @typeInfo(@TypeOf(self.offset)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.offset)) else if (comptime @typeInfo(@TypeOf(self.offset)) == .pointer and @typeInfo(@TypeOf(self.offset)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(self.offset)) else cp_cast_int(u64, self.offset)));
                 const errcode = bun.sys.getErrno(std.c.sendfile(self.fd.cast(), socket.fd().cast(), signed_offset, adjusted_count, null, (&sbytes), 0));
@@ -206,7 +206,7 @@ pub fn write(self: *SendFile, socket: anytype) Status {
                 }
             } else {
                 if (bun.Environment.isPosix) {
-                    var sbytes = (if (comptime @typeInfo(std.c.off_t) == .@"enum" and (@typeInfo(@TypeOf(adjusted_count)) == .int or @typeInfo(@TypeOf(adjusted_count)) == .comptime_int)) @as(std.c.off_t, @enumFromInt(adjusted_count)) else @as(std.c.off_t, adjusted_count));
+                    var sbytes = (if (comptime @typeInfo(std.c.off_t) == .@"enum" and (@typeInfo(@TypeOf(adjusted_count)) == .int or @typeInfo(@TypeOf(adjusted_count)) == .comptime_int)) @as(std.c.off_t, @enumFromInt(adjusted_count)) else if (comptime @typeInfo(std.c.off_t) == .int) (if (comptime @typeInfo(@TypeOf(adjusted_count)) == .@"enum") cp_cast_int(std.c.off_t, @intFromEnum(adjusted_count)) else if (comptime @typeInfo(@TypeOf(adjusted_count)) == .pointer and @typeInfo(@TypeOf(adjusted_count)).pointer.size != .slice) cp_cast_int(std.c.off_t, @intFromPtr(adjusted_count)) else cp_cast_int(std.c.off_t, adjusted_count)) else if (comptime @typeInfo(std.c.off_t) == .float) cp_cast_float(std.c.off_t, adjusted_count) else @as(std.c.off_t, adjusted_count));
                     _ = &sbytes;
                     const signed_offset: i64 = @bitCast((if (comptime @typeInfo(@TypeOf(self.offset)) == .@"enum") cp_cast_int(u64, @intFromEnum(self.offset)) else if (comptime @typeInfo(@TypeOf(self.offset)) == .pointer and @typeInfo(@TypeOf(self.offset)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(self.offset)) else cp_cast_int(u64, self.offset)));
                     const errcode = bun.sys.getErrno(std.c.sendfile(self.fd.cast(), socket.fd().cast(), signed_offset, (&sbytes), null, 0));
