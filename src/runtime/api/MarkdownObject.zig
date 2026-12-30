@@ -701,7 +701,7 @@ pub const JsCallbacks = struct {
 };
 
 pub const JsStackEntry = struct {
-    buffer: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
+    start_offset: usize = 0,
     block_type: md.BlockType = .doc,
     data: u32 = 0,
     flags: u32 = 0,
@@ -714,13 +714,14 @@ pub const JsCallbackRenderer = struct {
     @"#allocator": std.mem.Allocator,
     @"#src_text": []const u8,
     @"#stack": std.array_list.Managed(StackEntry),
+    @"#buffer": std.array_list.Managed(u8),
     @"#callbacks": Callbacks = .{},
     @"#heading_tracker": md.helpers.HeadingIdTracker = md.helpers.HeadingIdTracker.init(false),
     @"#stack_check": bun.StackCheck,
     @"#list_depth": u32 = 0,
 
 pub fn init(globalObject: *jsc.JSGlobalObject, src_text: []const u8, heading_ids: bool) !JsCallbackRenderer {
-            var r = JsCallbackRenderer{ .@"#globalObject" = globalObject, .@"#allocator" = bun.default_allocator, .@"#src_text" = src_text, .@"#stack" = std.array_list.Managed(StackEntry).init(bun.default_allocator), .@"#heading_tracker" = md.helpers.HeadingIdTracker.init(heading_ids), .@"#stack_check" = bun.StackCheck.init() };
+            var r = JsCallbackRenderer{ .@"#globalObject" = globalObject, .@"#allocator" = bun.default_allocator, .@"#src_text" = src_text, .@"#stack" = std.array_list.Managed(StackEntry).init(bun.default_allocator), .@"#buffer" = std.array_list.Managed(u8).init(bun.default_allocator), .@"#heading_tracker" = md.helpers.HeadingIdTracker.init(heading_ids), .@"#stack_check" = bun.StackCheck.init() };
             _ = &r;
             _ = try r.@"#stack".append(.{});
             return r;
@@ -743,7 +744,6 @@ pub fn extractCallbacks(self: *JsCallbackRenderer, opts: JSValue) bun.JSError!vo
 pub fn deinit(self: *JsCallbackRenderer) void {
             for (self.@"#stack".items) |*entry| {
                 _ = &entry;
-                _ = (entry.*).buffer.deinit();
                 {
                     if (((entry.*).detail.href.len > 0)) {
                         _ = self.@"#allocator".free((entry.*).detail.href);
@@ -754,6 +754,7 @@ pub fn deinit(self: *JsCallbackRenderer) void {
                 }
             }
             _ = self.@"#stack".deinit();
+            _ = self.@"#buffer".deinit();
             _ = self.@"#heading_tracker".deinit(self.@"#allocator");
     }
 
@@ -766,8 +767,7 @@ pub fn appendToTop(self: *JsCallbackRenderer, data: []const u8) !void {
             if ((self.@"#stack".items.len == 0)) {
                 return;
             }
-            const top = (&self.@"#stack".items[@as(usize, @intCast((self.@"#stack".items.len - 1)))]);
-            _ = try top.buffer.appendSlice(data);
+            _ = try self.@"#buffer".appendSlice(data);
     }
 
 pub fn popAndCallback(self: *JsCallbackRenderer, callback: JSValue, meta_val: ?JSValue) bun.JSError!void {
@@ -778,7 +778,6 @@ pub fn popAndCallback(self: *JsCallbackRenderer, callback: JSValue, meta_val: ?J
             _ = &entry;
             defer {
             {
-                _ = entry.buffer.deinit();
                 {
                     if ((entry.detail.href.len > 0)) {
                         _ = self.@"#allocator".free(entry.detail.href);
@@ -789,15 +788,16 @@ pub fn popAndCallback(self: *JsCallbackRenderer, callback: JSValue, meta_val: ?J
                 }
             }
             }
-            const children = entry.buffer.items;
             if ((callback == .zero)) {
-                _ = try self.appendToTop(children);
                 return;
             }
             if ((!self.@"#stack_check".isSafeToRecurse())) {
                 return self.@"#globalObject".throwStackOverflow();
             }
+            const start = entry.start_offset;
+            const children = self.@"#buffer".items[start..];
             const children_js = try bun.String.createUTF8ForJS(self.@"#globalObject", children);
+            _ = self.@"#buffer".shrinkRetainingCapacity(start);
             var result: JSValue = .zero;
             _ = &result;
             if (meta_val) |m| {
@@ -824,7 +824,7 @@ pub fn getResult(self: *JsCallbackRenderer) []const u8 {
             if ((self.@"#stack".items.len == 0)) {
                 return "";
             }
-            return self.@"#stack".items[0].buffer.items;
+            return self.@"#buffer".items;
     }
 
 pub fn enterBlockImpl(ptr: *anyopaque, block_type: md.BlockType, data: u32, flags: u32) bun.JSError!void {
@@ -851,7 +851,7 @@ pub fn enterBlockImpl(ptr: *anyopaque, block_type: md.BlockType, data: u32, flag
                 child_index = parent.child_index;
                 parent.child_index = (parent.child_index + 1);
             }
-            _ = try r.@"#stack".append(.{ .block_type = block_type, .data = data, .flags = flags, .child_index = child_index });
+            _ = try r.@"#stack".append(.{ .start_offset = r.@"#buffer".items.len, .block_type = block_type, .data = data, .flags = flags, .child_index = child_index });
     }
 
 pub fn leaveBlockImpl(ptr: *anyopaque, block_type: md.BlockType, unused_data: u32) bun.JSError!void {
@@ -905,7 +905,7 @@ pub fn enterSpanImpl(ptr: *anyopaque, unused_span: md.SpanType, detail: md.SpanD
 
 });
             }
-            if (r.@"#stack".append(.{ .detail = owned_detail })) |_| {} else |__ce_8| { _ = &__ce_8; {
+            if (r.@"#stack".append(.{ .start_offset = r.@"#buffer".items.len, .detail = owned_detail })) |_| {} else |__ce_8| { _ = &__ce_8; {
                 if ((owned_detail.href.len > 0)) {
                     _ = r.@"#allocator".free(owned_detail.href);
                 }

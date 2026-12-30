@@ -931,7 +931,7 @@ struct JsCallbacks {
 }
 
 struct JsStackEntry {
-    buffer: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
+    start_offset: usize = 0,
     block_type: md.BlockType = .doc,
     data: u32 = 0,
     flags: u32 = 0,
@@ -949,6 +949,7 @@ struct JsCallbackRenderer {
     #allocator: std.mem.Allocator,
     #src_text: []const u8,
     #stack: std.array_list.Managed(StackEntry),
+    #buffer: std.array_list.Managed(u8),
     #callbacks: Callbacks = {},
     #heading_tracker: md.helpers.HeadingIdTracker = md.helpers.HeadingIdTracker.init(false),
     #stack_check: bun.StackCheck,
@@ -960,6 +961,7 @@ struct JsCallbackRenderer {
             #allocator: bun.default_allocator,
             #src_text: src_text,
             #stack: std.array_list.Managed(StackEntry).init(bun.default_allocator),
+            #buffer: std.array_list.Managed(u8).init(bun.default_allocator),
             #heading_tracker: md.helpers.HeadingIdTracker.init(heading_ids),
             #stack_check: bun.StackCheck.init(),
         };
@@ -980,13 +982,13 @@ struct JsCallbackRenderer {
 
     fn deinit(*_) {
         for (*entry of _.#stack.items) {
-            entry.buffer.deinit();
             unsafe {
                 if (entry.detail.href.len > 0) _.#allocator.free(entry.detail.href);
                 if (entry.detail.title.len > 0) _.#allocator.free(entry.detail.title);
             }
         }
         _.#stack.deinit();
+        _.#buffer.deinit();
         _.#heading_tracker.deinit(_.#allocator);
     }
 
@@ -1009,26 +1011,21 @@ struct JsCallbackRenderer {
 
     fn appendToTop(*_, data: []const u8)! {
         if (_.#stack.items.len == 0) return;
-        const top = &_.#stack.items[_.#stack.items.len - 1];
-        top.buffer.appendSlice(data)?;
+        _.#buffer.appendSlice(data)?;
     }
 
     fn popAndCallback(*_, callback: JSValue, meta_val: JSValue?): bun.JSError!void {
         if (_.#stack.items.len <= 1) return; // don't pop root
         let entry = _.#stack.pop().?;
         defer {
-            entry.buffer.deinit();
             unsafe {
                 if (entry.detail.href.len > 0) _.#allocator.free(entry.detail.href);
                 if (entry.detail.title.len > 0) _.#allocator.free(entry.detail.title);
             }
         }
 
-        const children = entry.buffer.items;
-
         if (callback == .zero) {
-            // No callback registered - pass children through to parent
-            _.appendToTop(children)?;
+            // No callback registered - children stay at the parent's tail in #buffer (O(1), zero-copy).
             return;
         }
 
@@ -1036,8 +1033,12 @@ struct JsCallbackRenderer {
             return _.#globalObject.throwStackOverflow();
         }
 
-        // Convert children to JS string
+        const start = entry.start_offset;
+        const children = _.#buffer.items[start..];
+
+        // Convert children to JS string before rewinding #buffer.
         const children_js = (bun.String.createUTF8ForJS(_.#globalObject, children))?;
+        _.#buffer.shrinkRetainingCapacity(start);
 
         // Call the JS callback
         let result: JSValue = .zero;
@@ -1057,7 +1058,7 @@ struct JsCallbackRenderer {
 
     fn getResult(*_): []const u8 {
         if (_.#stack.items.len == 0) return "";
-        return _.#stack.items[0].buffer.items;
+        return _.#buffer.items;
     }
 
     // ========================================
@@ -1085,6 +1086,7 @@ struct JsCallbackRenderer {
         }
 
         (r.#stack.append({
+            start_offset: r.#buffer.items.len,
             block_type: block_type,
             data: data,
             flags: flags,
@@ -1130,7 +1132,7 @@ struct JsCallbackRenderer {
                 return r.#globalObject.throwOutOfMemory();
             } };
         }
-        r.#stack.append({ detail: owned_detail }) catch {
+        r.#stack.append({ start_offset: r.#buffer.items.len, detail: owned_detail }) catch {
             unsafe {
                 if (owned_detail.href.len > 0) r.#allocator.free(owned_detail.href);
                 if (owned_detail.title.len > 0) r.#allocator.free(owned_detail.title);
