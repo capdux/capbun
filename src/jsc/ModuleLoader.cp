@@ -888,6 +888,13 @@ pub fn transpileSourceCode(
                 };
             }
 
+            if (virtual_source == null) {
+                if (jsc_vm.isWatcherEnabled() && !bun.Watcher.requires_file_descriptors && std.fs.path.isAbsolute(path.text) && !strings.contains(path.text, "node_modules")) {
+                    const hash = bun.Watcher.getHash(path.text);
+                    * = jsc_vm.bun_watcher.addFile(.invalid, path.text, hash, loader, .invalid, null, true);
+                }
+            }
+
             return ResolvedSource{
                 allocator: null,
                 specifier: input_specifier,

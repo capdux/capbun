@@ -858,6 +858,12 @@ const sqlite_module_source_code_string = brk: {
 if (flags.disableTranspiling()) {
             return ResolvedSource{ .allocator = null, .source_code = bun.String.empty, .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .tag = .esm };
         }
+        if ((virtual_source == null)) {
+            if ((((jsc_vm.isWatcherEnabled() and (!bun.Watcher.requires_file_descriptors)) and std.fs.path.isAbsolute(path.text)) and (!strings.contains(path.text, "node_modules")))) {
+                const hash = bun.Watcher.getHash(path.text);
+                _ = jsc_vm.bun_watcher.addFile(.invalid, path.text, hash, loader, .invalid, null, true);
+            }
+        }
         return ResolvedSource{ .allocator = null, .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .jsvalue_for_export = JSValue.createEmptyObject(((globalObject) orelse (jsc_vm.global)), 0), .tag = .exports_object };
 },
 .html => {
