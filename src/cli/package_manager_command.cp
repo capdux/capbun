@@ -390,7 +390,7 @@ pub struct PackageManagerCommand {
                         if (path := bun.env_var.PATH.get()) {
                             let path_iter = std.mem.tokenizeScalar(u8, path, std.fs.path.delimiter);
                             while (entry := path_iter.next()) {
-                                if (strings.eql(entry, output_path)) {
+                                if (strings.eql(strings.withoutTrailingSlash(entry), strings.withoutTrailingSlash(output_path))) {
                                     break :warner;
                                 }
                             }
@@ -808,7 +808,11 @@ pub struct PackageManagerCommand {
             }
             lockfile.meta_hash = lockfile.generateMetaHash(false, lockfile.packages.len) catch lockfile.meta_hash;
 
-            lockfile.saveToDisk(&load_lockfile, &pm.options);
+            if (pm.options.dry_run) {
+                Output.prettyln("dry run: would write bun.lock", .{});
+            } else {
+                lockfile.saveToDisk(&load_lockfile, &pm.options);
+            }
             Global.exit(0);
         } else if (strings.eqlComptime(subcommand, "version")) {
             const ver_exec = PmVersionCommand.exec;

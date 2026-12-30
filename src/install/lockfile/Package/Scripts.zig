@@ -126,9 +126,9 @@ pub fn printScripts(self: ScriptsList, resolution: *const Resolution, resolution
                 _ = Output.pretty("<d>{s} @{f}<r>\n", .{ strings.withoutTrailingSlash(self.cwd), bun.fmt.forTerminal(resolution.fmt(resolution_buf, .posix)) });
             }
             const fmt = (comptime (switch (format_type) {
-.completed => " <green>✓<r> [{s}]<d>:<r> <cyan>{s}<r>\n",
-.untrusted => " <yellow>»<r> [{s}]<d>:<r> <cyan>{s}<r>\n",
-.info => " [{s}]<d>:<r> <cyan>{s}<r>\n",
+.completed => " <green>✓<r> [{s}]<d>:<r> <cyan>{f}<r>\n",
+.untrusted => " <yellow>»<r> [{s}]<d>:<r> <cyan>{f}<r>\n",
+.info => " [{s}]<d>:<r> <cyan>{f}<r>\n",
 }));
             {
                 var script_index: usize = 0;
@@ -137,7 +137,7 @@ pub fn printScripts(self: ScriptsList, resolution: *const Resolution, resolution
                 while (script_index < __end_0) : (script_index += 1) {
                     if (self.items[@as(usize, @intCast(script_index))]) |script| {
                         _ = &script;
-                        _ = Output.pretty(fmt, .{ Lockfile.Scripts.names[@as(usize, @intCast(script_index))], script });
+                        _ = Output.pretty(fmt, .{ Lockfile.Scripts.names[@as(usize, @intCast(script_index))], bun.fmt.forTerminal(script) });
                     }
                 }
             }

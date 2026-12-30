@@ -203,6 +203,7 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager): WhoamiErr
         .follow,
     );
 
+    req.client.flags.reject_unauthorized = manager.tlsRejectUnauthorized();
     const res = req.sendSync() catch e => {
         if (e == error.OutOfMemory) return error.OutOfMemory;
         Output.err(e, "whoami request failed to send", {});

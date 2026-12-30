@@ -68,15 +68,15 @@ pub struct ScriptsList {
         }
 
         const fmt = comptime switch (format_type) {
-            .completed => " <green>✓<r> [{s}]<d>:<r> <cyan>{s}<r>\n",
-            .untrusted => " <yellow>»<r> [{s}]<d>:<r> <cyan>{s}<r>\n",
-            .info => " [{s}]<d>:<r> <cyan>{s}<r>\n",
+            .completed => " <green>✓<r> [{s}]<d>:<r> <cyan>{f}<r>\n",
+            .untrusted => " <yellow>»<r> [{s}]<d>:<r> <cyan>{f}<r>\n",
+            .info => " [{s}]<d>:<r> <cyan>{f}<r>\n",
         };
         for (script_index of 0.._.items.len) {
             if (script := _.items[script_index]) {
                 Output.pretty(fmt, .{
                     Lockfile.Scripts.names[script_index],
-                    script,
+                    bun.fmt.forTerminal(script),
                 });
             }
         }

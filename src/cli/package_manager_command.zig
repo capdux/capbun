@@ -428,7 +428,7 @@ pub fn exec(ctx: Command.Context) !void {
                                             var path_iter = std.mem.tokenizeScalar(u8, path, std.fs.path.delimiter);
                                             _ = &path_iter;
                                             while (path_iter.next()) |entry| {
-                                                if (strings.eql(entry, output_path)) {
+                                                if (strings.eql(strings.withoutTrailingSlash(entry), strings.withoutTrailingSlash(output_path))) {
                                                     break :warner;
                                                 }
                                             }
@@ -846,7 +846,11 @@ pub fn exec(ctx: Command.Context) !void {
                                                                         }
                                                                     }
                                                                     lockfile.meta_hash = (blk_catch_23: { break :blk_catch_23 ((lockfile.generateMetaHash(false, lockfile.packages.len)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 lockfile.meta_hash; }); });
-                                                                    _ = lockfile.saveToDisk((&load_lockfile), (&pm.options));
+                                                                    if (pm.options.dry_run) {
+                                                                        _ = Output.prettyln("dry run: would write bun.lock", .{});
+                                                                    } else {
+                                                                        _ = lockfile.saveToDisk((&load_lockfile), (&pm.options));
+                                                                    }
                                                                     _ = Global.exit(0);
                                                                 } else {
                                                                     if (strings.eqlComptime(subcommand, "version")) {
