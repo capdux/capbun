@@ -131,14 +131,15 @@ void us_socket_group_close_all_ex(struct us_socket_group_t *group, int also_list
      * (e.g. Listener.deinit) free the embedding storage immediately after, so
      * any survivor's s->group becomes a dangling pointer. The graceful walk
      * already flushed close_notify; force-drain the rest synchronously now. */
-    struct us_socket_t *curr = group->head_sockets;
-    while (curr) {
-        struct us_socket_t *next = curr->next;
+    group->iterator = group->head_sockets;
+    while (group->iterator) {
+        struct us_socket_t *curr = group->iterator;
+        group->iterator = curr->next;
         if (!curr->ssl_close_pending) {
             us_internal_socket_close_raw(curr, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, 0);
         }
-        curr = next;
     }
+    group->iterator = 0;
 
     /* Sockets parked in the loop-wide low-prio queue aren't in head_sockets
      * (the queue reuses prev/next), so they'd survive the walk above and later

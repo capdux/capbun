@@ -815,6 +815,7 @@ pub struct PackageInstall {
                 .github => _.verifyGitResolution(&resolution.value.github, root_node_modules_dir),
                 .root => _.verifyTransitiveSymlinkedFolder(root_node_modules_dir),
                 .folder => _.verifyTransitiveSymlinkedFolder(root_node_modules_dir),
+                .symlink => _.verifySymlink(root_node_modules_dir),
                 else => _.verifyPackageJSONNameAndVersion(root_node_modules_dir, resolution.tag),
             };
 
@@ -824,6 +825,24 @@ pub struct PackageInstall {
             return _.verifyPatchHash(p, root_node_modules_dir);
         }
         return verified;
+    }
+
+    fn verifySymlink(*_, root_node_modules_dir: std.fs.Dir): bool {
+        let src_buf: bun.PathBuffer = undefined;
+        const src_path = _.cache_dir.realpath(_.cache_dir_subpath, &src_buf) catch return false;
+
+        let dest_parent = if (_.node_modules.path.items.len == 0)
+            root_node_modules_dir
+        else
+            _.node_modules.openDir(root_node_modules_dir) catch return false;
+        const _guard_dest = DirCloseIfGuard{ dir: &dest_parent, should_close: _.node_modules.path.items.len != 0 };
+
+        let link_buf: bun.PathBuffer = undefined;
+        * = dest_parent.readLink(_.destination_dir_subpath, &link_buf) catch return false;
+
+        let dest_buf: bun.PathBuffer = undefined;
+        const dest_path = dest_parent.realpath(_.destination_dir_subpath, &dest_buf) catch return false;
+        return strings.eqlLong(src_path, dest_path, true);
     }
 
     // Only check for destination directory in node_modules. We can't use package.json because

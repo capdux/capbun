@@ -1333,7 +1333,8 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
             };
 
             // First: see if we already loaded the tarball package in-memory
-            if (pkg_id := mgr.lockfile.getPackageID(name_hash, null, &res)) {
+            const tarball_lookup_hash = if (name.isEmpty()) dependency.name_hash else name_hash;
+            if (pkg_id := mgr.lockfile.getPackageID(tarball_lookup_hash, null, &res)) {
                 successFn(mgr, id, pkg_id);
                 return;
             }

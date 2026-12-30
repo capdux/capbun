@@ -1016,7 +1016,8 @@ const res: Resolution = (switch ((if (@typeInfo(@TypeOf(version)) == .@"enum") @
 .local => |path| Resolution{ .tag = .local_tarball, .value = .{ .local_tarball = path } },
 .remote => |url| Resolution{ .tag = .remote_tarball, .value = .{ .remote_tarball = url } },
 });
-        if (mgr.lockfile.getPackageID(name_hash, null, (&res))) |pkg_id| {
+        const tarball_lookup_hash = (if (name.isEmpty()) dependency.name_hash else name_hash);
+        if (mgr.lockfile.getPackageID(tarball_lookup_hash, null, (&res))) |pkg_id| {
             _ = &pkg_id;
             _ = successFn(mgr, id, pkg_id);
             return;
