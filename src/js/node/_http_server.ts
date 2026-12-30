@@ -3607,6 +3607,7 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
   } else {
     if (http_req[noBodySymbol]) {
       if (isQueued && socket._httpMessage?.req?.[eofInProgress]) {
+        http_req[eofInProgress] = true;
         setImmediate(emitEOFIncomingMessage, http_req);
       } else {
         emitEOFIncomingMessage(http_req);
