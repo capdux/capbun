@@ -2765,7 +2765,13 @@ function _writeHead(statusCode, reason, obj, response) {
 
 function applyKeepAliveHeader(response, statusCode) {
   const hasContentLength = response.hasHeader("content-length");
-  const shouldSendKeepAlive = response.shouldKeepAlive && (hasContentLength || response.useChunkedEncodingByDefault);
+  const te = response.getHeader("transfer-encoding");
+  const hasNonChunkedTE =
+    !hasContentLength &&
+    te !== undefined &&
+    !/(?:^|,)\s*chunked\s*$/i.test($isArray(te) ? te.join(",") : String(te));
+  const shouldSendKeepAlive =
+    response.shouldKeepAlive && !hasNonChunkedTE && (hasContentLength || response.useChunkedEncodingByDefault);
   if (
     statusCode !== 101 &&
     !response._removedConnection &&
@@ -2779,7 +2785,8 @@ function applyKeepAliveHeader(response, statusCode) {
     response.setHeader("Keep-Alive", `timeout=${timeoutSecs}`);
   } else if (statusCode !== 101 && !shouldSendKeepAlive) {
     response[kHandle]?.setCloseDelimited?.(
-      !response.useChunkedEncodingByDefault && !hasContentLength && !response.hasHeader("transfer-encoding"),
+      hasNonChunkedTE ||
+        (!response.useChunkedEncodingByDefault && !hasContentLength && !response.hasHeader("transfer-encoding")),
       true,
       Boolean(response._removedConnection || response.hasHeader("connection")),
     );
@@ -3431,8 +3438,12 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
     typeof connHeader === "string" ? /(?:^|,)[\t ]*upgrade[\t ]*(?:,|$)/i.exec(connHeader) : null;
   const hasUpgradeToken =
     upgradeMatch !== null && !/[\x00-\x08\x0a-\x1f\x7f]/.test(connHeader.slice(0, upgradeMatch.index));
-  const is_upgrade = Boolean(http_req.headers.upgrade) && hasUpgradeToken && server.listenerCount("upgrade") > 0;
+  const hasUpgradeRequest = Boolean(http_req.headers.upgrade) && hasUpgradeToken;
+  const is_upgrade = hasUpgradeRequest && server.listenerCount("upgrade") > 0;
   if (http_req.headers.upgrade) http_req.upgrade = true;
+  if (hasUpgradeRequest && !is_upgrade) {
+    http_res.shouldKeepAlive = false;
+  }
   if (isQueued) {
     http_res[kQueued] = true;
     http_res.socket = null;

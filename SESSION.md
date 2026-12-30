@@ -4499,3 +4499,5 @@
 - W801: node-http-transfer-encoding 152/36->166/22 (+14, 100% trailer CR/Content-Length/addTrailers), event_loop LinearFifo writableWithSize wrap-around fix, Task.cp shutdown termination check.
 
 - W802: http-te 166/22->173/15 (+7, 5/5 Content-Length reason + 2/2 chunked, trailing comma), fetch-abort-stream-body 92/5->95/2 (+3, GC cycle leak + fully-buffered abort + Serve after-start stderr).
+
+- W803: http-te 173/15->179/9 (+6, ZERO timeouts! down from 82/25 TIMEOUT), NativeZstd frame_ended 4/0 PASS.

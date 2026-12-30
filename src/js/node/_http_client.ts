@@ -890,6 +890,8 @@ function ClientRequest(input, options, cb) {
               err = new ConnResetException(
                 "Client network socket disconnected before secure TLS connection was established",
               );
+            } else if (err.code === "ConnectionClosed" || err.code === "ECONNRESET") {
+              err = new ConnResetException("socket hang up");
             } else if (err.code === "InvalidContentLength") {
               err = $HPE_UNEXPECTED_CONTENT_LENGTH("Parse Error");
             } else if (err.code === "InvalidHTTPResponse") {

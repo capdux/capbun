@@ -266,7 +266,16 @@ pub fn doWork(self: *Context) void {
             {
                 switch (self.mode) {
 .ZSTD_COMPRESS => {
-if ((((!self.started) and (self.pledged_src_size != std.math.maxInt(u64))) and (self.flush == c.ZSTD_e_end))) {
+if (((self.frame_ended and (self.flush == c.ZSTD_e_end)) and (self.input.pos >= self.input.size))) {
+                    self.remaining = 0;
+                    self.incomplete_frame = false;
+                    return;
+                }
+                if (self.frame_ended) {
+                    self.frame_ended = false;
+                    self.started = false;
+                }
+                if ((((!self.started) and (self.pledged_src_size != std.math.maxInt(u64))) and (self.flush == c.ZSTD_e_end))) {
                     var empty_in: c.ZSTD_inBuffer = .{ .src = null, .size = 0, .pos = 0 };
                     _ = &empty_in;
                     const init_res = c.ZSTD_compressStream2(@ptrCast(self.state), (&self.output), (&empty_in), @intCast(c.ZSTD_e_continue));
@@ -277,7 +286,11 @@ if ((((!self.started) and (self.pledged_src_size != std.math.maxInt(u64))) and (
                 }
                 self.started = true;
                 self.remaining = c.ZSTD_compressStream2(@ptrCast(self.state), (&self.output), (&self.input), @intCast(self.flush));
-                self.incomplete_frame = ((c.ZSTD_isError(self.remaining) == 0) and (self.remaining != 0));
+                const is_err = (c.ZSTD_isError(self.remaining) != 0);
+                self.incomplete_frame = ((!is_err) and (self.remaining != 0));
+                if ((((!is_err) and (self.remaining == 0)) and (self.flush == c.ZSTD_e_end))) {
+                    self.frame_ended = true;
+                }
 },
 .ZSTD_DECOMPRESS => {
 if (self.ignore_trailing) {

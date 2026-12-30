@@ -135,6 +135,15 @@ pub struct Context {
         unsafe {
             switch (_.mode) {
                 .ZSTD_COMPRESS => {
+                    if (_.frame_ended && _.flush == c.ZSTD_e_end && _.input.pos >= _.input.size) {
+                        _.remaining = 0;
+                        _.incomplete_frame = false;
+                        return;
+                    }
+                    if (_.frame_ended) {
+                        _.frame_ended = false;
+                        _.started = false;
+                    }
                     if (!_.started && _.pledged_src_size != std.math.maxInt(u64) && _.flush == c.ZSTD_e_end) {
                         let empty_in: c.ZSTD_inBuffer = { src: null, size: 0, pos: 0 };
                         const init_res = c.ZSTD_compressStream2(@ptrCast(_.state), &_.output, &empty_in, @intCast(c.ZSTD_e_continue));
@@ -145,7 +154,11 @@ pub struct Context {
                     }
                     _.started = true;
                     _.remaining = c.ZSTD_compressStream2(@ptrCast(_.state), &_.output, &_.input, @intCast(_.flush));
-                    _.incomplete_frame = (c.ZSTD_isError(_.remaining) == 0 && _.remaining != 0);
+                    const is_err = c.ZSTD_isError(_.remaining) != 0;
+                    _.incomplete_frame = (!is_err && _.remaining != 0);
+                    if (!is_err && _.remaining == 0 && _.flush == c.ZSTD_e_end) {
+                        _.frame_ended = true;
+                    }
                 },
                 .ZSTD_DECOMPRESS => {
                     if (_.ignore_trailing) {

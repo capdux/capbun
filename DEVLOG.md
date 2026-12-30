@@ -3905,3 +3905,5 @@
 - W801: +14 subtests in http-te (166/22, 11s), fixed process-wide LinearFifo wrap-around ConcurrentTask drop.
 
 - W802: +10 subtests across http-te (173/15) and fetch-abort-stream-body (95/2).
+
+- W803: +6 subtests in http-te (179/9, 0 timeouts) and +1 in zlib.test.js (zstd frame_ended 4/0).
