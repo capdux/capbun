@@ -27,6 +27,10 @@ fn link(ctx: Command.Context)! {
     const cli = CommandLineArguments.parse(ctx.allocator, .link)?;
     const res = PackageManager.init(ctx, cli, .link) catch e => brk: {
         if (e == error.MissingPackageJSON) {
+            if (cli.dry_run) {
+                Output.prettyErrorln("<r><red>error:<r> could not find a package.json", .{});
+                Global.exit(1);
+            }
             attemptToCreatePackageJSON()?;
             break :brk PackageManager.init(ctx, cli, .link)?;
         }
@@ -74,6 +78,11 @@ fn link(ctx: Command.Context)! {
                 }
                 Global.crash();
             }
+        }
+
+        if (manager.options.dry_run) {
+            Output.prettyln("dry run: would link \"{s}\"", .{ name });
+            Global.exit(0);
         }
 
         // Step 2. Setup the global directory

@@ -1073,7 +1073,7 @@ const uses_any_import_statements = brk: {
                 }
                 _ = std.sort.pdq(u8, runtime_imports[0..i], @as(void, undefined), runtimeImportIsLessThan);
                 if ((i > 0)) {
-                    if ((exports_kind == .cjs)) {
+                    if (((!p.options.bundle) and (exports_kind == .cjs))) {
                         var import_record_indices = bun.handleOom(p.allocator.alloc(u32, 1));
                         _ = &import_record_indices;
                         const import_record_id = p.addImportRecord(.require, logger.Loc.Empty, RuntimeImports.Name);

@@ -34,12 +34,18 @@ const platform_specific_backend_label = if (Environment.isMac)
 else
     "Possible values: \"hardlink\" (default), \"symlink\", \"copyfile\"";
 
-const shared_params_no_prod = [
+const shared_params_prefix = [
     clap.parseParam("-c, --config <STR>?                   Specify path to config file (bunfig.toml)") catch unreachable,
     clap.parseParam("-y, --yarn                            Write a yarn.lock file (yarn v1)") catch unreachable,
     clap.parseParam("-P, --prod") catch unreachable,
+];
+
+const default_save_params = [
     clap.parseParam("--no-save                             Don't update package.json or save a lockfile") catch unreachable,
     clap.parseParam("--save                                Save to package.json (true by default)") catch unreachable,
+];
+
+const shared_params_suffix = [
     clap.parseParam("--ca <STR>...                         Provide a Certificate Authority signing certificate") catch unreachable,
     clap.parseParam("--cafile <STR>                        The same as `--ca`, but is a file path to the certificate") catch unreachable,
     clap.parseParam("--use-system-ca                       Use the system's trusted certificate authorities") catch unreachable,
@@ -76,6 +82,8 @@ const shared_params_no_prod = [
     clap.parseParam("--no-env-file                         Disable automatic loading of .env files") catch unreachable,
     clap.parseParam("-h, --help                            Print this help menu") catch unreachable,
 ];
+
+const shared_params_no_prod = shared_params_prefix ++ default_save_params ++ shared_params_suffix;
 
 const shared_params = shared_params_no_prod ++ [
     clap.parseParam("-p, --production                      Don't install devDependencies") catch unreachable,
@@ -153,11 +161,20 @@ pub const remove_params: []const ParamType = &(shared_params ++ [
     clap.parseParam("<POS> ...                         \"name\" of package(s) to remove from package.json") catch unreachable,
 ]);
 
-pub const link_params: []const ParamType = &(shared_params ++ [
+const link_save_params = [
+    clap.parseParam("--no-save                             Don't update package.json or save a lockfile (the default)") catch unreachable,
+    clap.parseParam("--save                                Update package.json and save a lockfile (false by default)") catch unreachable,
+];
+
+const link_shared_params = shared_params_prefix ++ link_save_params ++ shared_params_suffix ++ [
+    clap.parseParam("-p, --production                      Don't install devDependencies") catch unreachable,
+];
+
+pub const link_params: []const ParamType = &(link_shared_params ++ [
     clap.parseParam("<POS> ...                         \"name\" install package as a link") catch unreachable,
 ]);
 
-pub const unlink_params: []const ParamType = &(shared_params ++ [
+pub const unlink_params: []const ParamType = &(link_shared_params ++ [
     clap.parseParam("<POS> ...                         \"name\" uninstall package as a link") catch unreachable,
 ]);
 
@@ -917,7 +934,7 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
     cli.frozen_lockfile = args.flag("--frozen-lockfile") || (cli.positionals.len > 0 && strings.eqlComptime(cli.positionals[0], "ci"));
     cli.no_progress = args.flag("--no-progress");
     cli.dry_run = args.flag("--dry-run");
-    cli.global = args.flag("--global");
+    cli.global = (comptime subcommand != .link && subcommand != .unlink) && args.flag("--global");
     cli.force = args.flag("--force");
     cli.no_verify = args.flag("--no-verify");
     cli.no_cache = args.flag("--no-cache");

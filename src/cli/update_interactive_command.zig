@@ -742,7 +742,6 @@ _ = Output.errGeneric("failed to migrate lockfile: {s}", .{ @errorName((if (@typ
                     if (has_package_updates) {
                         _ = try updatePackageJsonFilesFromUpdates(manager, package_updates.items);
                     }
-                    manager.to_update = true;
                     var install_ctx = ctx;
                     _ = &install_ctx;
                     install_ctx.start_time = std.time.nanoTimestamp();

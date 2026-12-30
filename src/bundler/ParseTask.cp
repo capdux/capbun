@@ -1451,7 +1451,7 @@ fn runWithSourceCode(
     // targeting Bun there is no need to lower them.
     opts.features.lower_using = !target.isBun();
     opts.features.hot_module_reloading = output_format == .internal_bake_dev && !source.index.isRuntime();
-    opts.features.auto_polyfill_require = output_format == .esm && !opts.features.hot_module_reloading;
+    opts.features.auto_polyfill_require = (output_format == .esm || output_format == .iife) && !opts.features.hot_module_reloading;
     opts.features.react_fast_refresh = transpiler.options.react_fast_refresh &&
         loader.isJSX() &&
         !source.path.isNodeModule();

@@ -23,6 +23,10 @@ fn unlink(ctx: Command.Context)! {
     const cli = PackageManager.CommandLineArguments.parse(ctx.allocator, .unlink)?;
     const res = PackageManager.init(ctx, cli, .unlink) catch e => brk: {
         if (e == error.MissingPackageJSON) {
+            if (cli.dry_run) {
+                Output.prettyErrorln("<r><red>error:<r> could not find a package.json", .{});
+                Global.exit(1);
+            }
             attemptToCreatePackageJSON()?;
             break :brk PackageManager.init(ctx, cli, .unlink)?;
         }
@@ -72,15 +76,20 @@ fn unlink(ctx: Command.Context)! {
             }
         }
 
+        if (manager.options.dry_run) {
+            Output.prettyln("dry run: would unlink \"{s}\"", .{ name });
+            Global.exit(0);
+        }
+
         switch (Syscall.lstat(Path.joinAbsStringZ(manager.globalLinkDirPath(), &.{ name }, .auto))) {
             .result => |stat| {
                 if (!bun.S.ISLNK(@intCast(stat.mode))) {
-                    Output.prettyErrorln("<r><green>success:<r> package \"{s}\" is not globally linked, so there's nothing to do.", .{ name });
+                    Output.prettyln("<r><green>success:<r> package \"{s}\" is not globally linked, so there's nothing to do.", .{ name });
                     Global.exit(0);
                 }
             },
             .err => {
-                Output.prettyErrorln("<r><green>success:<r> package \"{s}\" is not globally linked, so there's nothing to do.", .{ name });
+                Output.prettyln("<r><green>success:<r> package \"{s}\" is not globally linked, so there's nothing to do.", .{ name });
                 Global.exit(0);
             },
         }
@@ -146,7 +155,10 @@ fn unlink(ctx: Command.Context)! {
         Output.prettyln("<r><green>success:<r> unlinked package \"{s}\"", .{ name });
         Global.exit(0);
     } else {
-        Output.prettyln("<r><red>error:<r> bun unlink {{packageName}} not implemented yet", .{});
+        if (manager.options.log_level != .silent) {
+            Output.prettyErrorln("<r><red>error:<r> bun unlink doesn't take a package name yet", .{});
+            Output.prettyErrorln("<r><cyan>note:<r> Run bun unlink in the linked package's own folder", .{});
+        }
         Global.crash();
     }
 }

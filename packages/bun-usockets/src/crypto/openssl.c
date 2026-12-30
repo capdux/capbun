@@ -2651,9 +2651,9 @@ static int sni_cb(SSL *ssl, int *al, void *arg) {
   const char *hostname = SSL_get_servername(ssl, TLSEXT_NAMETYPE_host_name);
   if (hostname && hostname[0]) {
     struct sni_node_t *node = NULL;
+    struct us_sni_tree_t *sni = NULL;
     if (us_ssl_sni_ex_idx >= 0) {
-      struct us_sni_tree_t *sni =
-          (struct us_sni_tree_t *)SSL_get_ex_data(ssl, us_ssl_sni_ex_idx);
+      sni = (struct us_sni_tree_t *)SSL_get_ex_data(ssl, us_ssl_sni_ex_idx);
       if (sni) {
         node = (struct sni_node_t *)sni_find(sni->tree, hostname);
       }
@@ -2663,6 +2663,9 @@ static int sni_cb(SSL *ssl, int *al, void *arg) {
       return SSL_TLSEXT_ERR_ALERT_FATAL;
     }
     if (node) {
+      if (sni && sni->on_server_name) {
+        SSL_CTX_set_select_certificate_cb(node->ctx, select_cert_cb);
+      }
       apply_sni_ctx(ssl, node->ctx);
     }
   }

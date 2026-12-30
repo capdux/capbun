@@ -1167,7 +1167,7 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
         const child_cwd = strings.withoutSuffixComptime(original_package_json_path, (std.fs.path.sep_str ++ "package.json"));
         var found = false;
         _ = &found;
-        if (subcommand.shouldChdirToRoot()) {
+        if ((subcommand.shouldChdirToRoot() or ((subcommand == .link) and (cli.positionals.len > 1)))) {
             if ((((!created_package_json) and (!no_project)) and (!cli.global))) {
                 ws_while: while (std.fs.path.dirname(this_cwd)) |parent| : (this_cwd = parent) {
                     const parent_without_trailing_slash = strings.withoutTrailingSlash(parent);

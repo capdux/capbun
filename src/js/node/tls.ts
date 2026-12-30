@@ -921,8 +921,8 @@ function TLSSocket(socket?, options?) {
             const origServername = self.servername;
             self.servername = s.getServername() || false;
             self.alpnProtocol = s.alpnProtocol;
-            if (!verifyError && !self.isServer && self._rejectUnauthorized && typeof origServername === "string" && StringPrototypeIndexOf.$call(origServername, "\0") !== -1) {
-              verifyError = self[kcheckServerIdentity]?.(origServername, self.getPeerCertificate(true));
+            if (!verifyError && !self.isServer && (self._rejectUnauthorized || self._requestCert) && typeof origServername === "string" && origServername.length > 0 && typeof self[kcheckServerIdentity] === "function") {
+              verifyError = self[kcheckServerIdentity](origServername, self.getPeerCertificate(true));
             }
             if (self.isServer ? self._requestCert : self._requestCert || self._rejectUnauthorized) {
               if (verifyError) {
@@ -1474,6 +1474,7 @@ function Server(options, secureConnectionListener): void {
           ...options,
           ecdhCurve: options.ecdhCurve ?? tlsExports.DEFAULT_ECDH_CURVE,
         });
+        this._sharedCreds = this._secureContext;
       }
     }
   };

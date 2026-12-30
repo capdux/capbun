@@ -675,8 +675,6 @@ pub struct UpdateInteractiveCommand {
                     updatePackageJsonFilesFromUpdates(manager, package_updates.items)?;
                 }
 
-                manager.to_update = true;
-
                 // Reset the timer to show actual install time instead of total command time
                 let install_ctx = ctx;
                 install_ctx.start_time = std.time.nanoTimestamp();

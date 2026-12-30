@@ -1379,7 +1379,7 @@ pub struct Parser {
             );
 
             if (i > 0) {
-                if (exports_kind == .cjs) {
+                if (!p.options.bundle && exports_kind == .cjs) {
                     let import_record_indices = bun.handleOom(p.allocator.alloc(u32, 1));
                     const import_record_id = p.addImportRecord(.require, logger.Loc.Empty, RuntimeImports.Name);
                     p.import_records.items[import_record_id].path.namespace = "runtime";

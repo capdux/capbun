@@ -541,11 +541,15 @@ function SocketEmitEndNT(self, _err?) {
       }
     } else {
       const parentWrap = self._parentWrap;
+      self.push(null);
+      if (self.readableLength === 0) {
+        self.read(0);
+      }
       if (!_err && parentWrap.writableEnded && !parentWrap._readableState?.ended && !parentWrap.destroyed) {
         parentWrap.push(null);
         parentWrap.read(0);
       }
-      if (!self.destroyed && (_err || !self.allowHalfOpen || parentWrap.destroyed || parentWrap.writableEnded)) {
+      if (!self.destroyed && (_err || parentWrap.destroyed || (parentWrap.writableEnded && !self.writableLength))) {
         self.destroy(_err);
       }
     }
@@ -997,7 +1001,7 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
         if (self[kStandaloneWrap] || self._readableState?.endEmitted) {
           onConnectEnd.$call(self);
         }
-      } else if (self.writableEnded && !self._hadError && !self.secureConnecting && !self[kwriteCallback]) {
+      } else if (!err && self.writableEnded && !self._hadError && !self.secureConnecting && !self[kwriteCallback]) {
         const onEnd = () => {
           if (!self.destroyed) self.destroy();
         };
@@ -1700,7 +1704,7 @@ Socket.prototype.connect = function connect(...args) {
     ) {
       throw $ERR_MISSING_ARGS(["options", "port", "path"]);
     }
-    if (this[kConnectOptions] !== undefined && !this.connecting) {
+    if (this[kConnectOptions] !== undefined && !wasConnecting) {
       this[kSkipTLS] = true;
     }
     const bunTLS = this[kSkipTLS] ? undefined : this[bunTlsSymbol];

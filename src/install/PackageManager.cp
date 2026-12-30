@@ -862,7 +862,7 @@ fn isSharedDirectory(dir: []const u8): bool {
 
         // Check if this is a workspace; if so, use root package
         let found = false;
-        if (subcommand.shouldChdirToRoot()) {
+        if (subcommand.shouldChdirToRoot() || (subcommand == .link && cli.positionals.len > 1)) {
             if (!created_package_json && !no_project && !cli.global) {
                 ws_while: while (parent := std.fs.path.dirname(this_cwd)) : (this_cwd = parent) {
                     const parent_without_trailing_slash = strings.withoutTrailingSlash(parent);

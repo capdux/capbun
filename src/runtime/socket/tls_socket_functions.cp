@@ -824,9 +824,11 @@ pub fn setKeyCert(*_: *This, globalObject: *JSGlobalObject, callframe: *jsc.Call
         * = BoringSSL.SSL_set1_verify_cert_store(ssl_ptr, store);
     }
     * = BoringSSL.SSL_set_session_id_context(ssl_ptr, &sc.digest, sc.digest.len);
-    switch (_.socket.socket) {
-        .connected s => s.markSNISelected(),
-        else => {},
+    if (BoringSSL.SSL_version(ssl_ptr) < 0x0304) {
+        switch (_.socket.socket) {
+            .connected s => s.markSNISelected(),
+            else => {},
+        }
     }
     return JSValue.js_undefined;
 }

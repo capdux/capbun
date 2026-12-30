@@ -138,6 +138,10 @@ pub fn link(ctx: Command.Context) !void {
         const cli = try CommandLineArguments.parse(ctx.allocator, .link);
         const res = (blk_catch_0: { break :blk_catch_0 ((PackageManager.init(ctx, cli, .link)) catch |e| { _ = &e; break :blk_catch_0 brk: {
         if ((e == error.MissingPackageJSON)) {
+            if (cli.dry_run) {
+                _ = Output.prettyErrorln("<r><red>error:<r> could not find a package.json", .{});
+                _ = Global.exit(1);
+            }
             _ = try attemptToCreatePackageJSON();
             break :brk try PackageManager.init(ctx, cli, .link);
         }
@@ -182,6 +186,10 @@ pub fn link(ctx: Command.Context) !void {
                         _ = Global.crash();
                     }
                 }
+            }
+            if (manager.options.dry_run) {
+                _ = Output.prettyln("dry run: would link \"{s}\"", .{ name });
+                _ = Global.exit(0);
             }
             var node_modules: std.fs.Dir = brk: {
             _ = Bin.Linker.ensureUmask();

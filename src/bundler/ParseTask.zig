@@ -1180,7 +1180,7 @@ pub fn runWithSourceCode(task: *ParseTask, worker: *ThreadPool.Worker, step: *Re
         opts.features.bundler_feature_flags = transpiler.options.bundler_feature_flags;
         opts.features.lower_using = (!target.isBun());
         opts.features.hot_module_reloading = ((output_format == .internal_bake_dev) and (!source.index.isRuntime()));
-        opts.features.auto_polyfill_require = ((output_format == .esm) and (!opts.features.hot_module_reloading));
+        opts.features.auto_polyfill_require = (((output_format == .esm) or (output_format == .iife)) and (!opts.features.hot_module_reloading));
         opts.features.react_fast_refresh = ((transpiler.options.react_fast_refresh and loader.isJSX()) and (!source.path.isNodeModule()));
         opts.features.server_components = (if (transpiler.options.server_components) (switch (target) {
 .browser => .client_side,
