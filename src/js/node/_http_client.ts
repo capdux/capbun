@@ -1470,7 +1470,21 @@ function ClientRequest(input, options, cb) {
     var body = this[kBodyChunks] && this[kBodyChunks].length > 1 ? new Blob(this[kBodyChunks]) : this[kBodyChunks]?.[0];
 
     try {
-      startFetch(body);
+      if (!fetching && !body && (this.method === "GET" || this.method === "HEAD")) {
+        process.nextTick(() => {
+          if (!fetching && !this.destroyed) {
+            try {
+              startFetch(body);
+            } catch (err) {
+              if (!!$debug) globalReportError(err);
+              publishRequestError(this, err);
+              this.emit("error", err);
+            }
+          }
+        });
+      } else {
+        startFetch(body);
+      }
       onEnd = () => {
         handleResponse?.();
       };

@@ -294,6 +294,8 @@ void AbortSignal::releaseTimeoutIfUnobserved()
 {
     if (wrapper())
         return;
+    if (refCount() > 2)
+        return;
     if (!m_timeout || aborted() || hasAbortEventListener())
         return;
     if (!m_native_callbacks.isEmpty() || !m_algorithms.isEmpty() || hasPendingActivity())
