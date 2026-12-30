@@ -108,6 +108,131 @@ pub struct PackageManagerCommand {
         }
     }
 
+    static fn trimTrailingSeparators(path: []const u8): []const u8 {
+        let end = path.len;
+        while (end > 1) {
+            const ch = path[end - 1];
+            if (ch == '/' || (Environment.isWindows && ch == '\\')) {
+                end -= 1;
+            } else {
+                break;
+            }
+        }
+        return path[0..end];
+    }
+
+    static fn isSameOrParentDir(parent_raw: []const u8, child_raw: []const u8): bool {
+        if (parent_raw.len == 0 || child_raw.len == 0) return false;
+        let parent_buf: bun.PathBuffer = undefined;
+        let child_buf: bun.PathBuffer = undefined;
+        const parent = PackageManagerCommand.trimTrailingSeparators(std.posix.realpath(parent_raw, &parent_buf) catch parent_raw);
+        const child = PackageManagerCommand.trimTrailingSeparators(std.posix.realpath(child_raw, &child_buf) catch child_raw);
+
+        if (strings.eql(parent, child)) return true;
+        if (parent.len == 1 && parent[0] == '/' && child.len > 0 && child[0] == '/') return true;
+        if (child.len > parent.len && std.mem.startsWith(u8, child, parent)) {
+            const next = child[parent.len];
+            if (next == '/' || (Environment.isWindows && next == '\\')) return true;
+        }
+        return false;
+    }
+
+    static fn protectedIn(dir: []const u8, bun_install: ([]const u8)?, cwd: []const u8): ([]const u8)? {
+        const home = if (Environment.isWindows)
+            bun.env_var.USERPROFILE.get() ?? bun.env_var.HOME.get()
+        else
+            bun.env_var.HOME.get();
+        if (home_dir := home) {
+            if (PackageManagerCommand.isSameOrParentDir(dir, home_dir)) return "the home directory";
+        }
+
+        if (exe := bun.selfExePath() catch null) {
+            if (exe_dir := std.fs.path.dirname(exe)) {
+                if (PackageManagerCommand.isSameOrParentDir(dir, exe_dir)) return "the bun executable";
+            }
+        }
+
+        if (bi := bun_install) {
+            if (bi.len > 0 && PackageManagerCommand.isSameOrParentDir(dir, bi)) return "$BUN_INSTALL";
+        }
+
+        const project_dir = Fs.FileSystem.instance.top_level_dir;
+        if (project_dir.len > 0 && PackageManagerCommand.isSameOrParentDir(dir, project_dir)) return "the project directory";
+
+        if (cwd.len > 0 && PackageManagerCommand.isSameOrParentDir(dir, cwd)) return "the current directory";
+
+        return null;
+    }
+
+    static fn printUnexpectedCacheArg(word: []const u8) {
+        Output.errGeneric("unexpected argument \"{s}\"", .{ word });
+        Output.errorWriter().writeAll("usage: bun pm cache [rm | prune | pack <file> | unpack <file>]\n") catch {};
+        Output.flush();
+        Global.exit(1);
+    }
+
+    static fn rejectUnsupportedFlag(flag: []const u8, commands: []const u8) {
+        Output.errGeneric("{s} is only supported by {s}", .{ flag, commands });
+        Global.exit(1);
+    }
+
+    static fn hasArg(args: []const string, short_flag: []const u8, long_flag: []const u8): bool {
+        for (arg of args) {
+            if (strings.eql(arg, "--")) break;
+            if (short_flag.len > 0 && strings.eql(arg, short_flag)) return true;
+            if (strings.eql(arg, long_flag)) return true;
+            if (std.mem.startsWith(u8, arg, long_flag) && arg.len > long_flag.len && arg[long_flag.len] == '=') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static fn validateSubcommandFlags(
+        subcommand: []const u8,
+        args: []const string,
+        cli_args: PackageManager.CommandLineArguments,
+    ) {
+        if (cli_args.json_output &&
+            !strings.eqlComptime(subcommand, "diff") &&
+            !strings.eqlComptime(subcommand, "licenses") &&
+            !strings.eqlComptime(subcommand, "pkg") &&
+            !strings.eqlComptime(subcommand, "view"))
+        {
+            PackageManagerCommand.rejectUnsupportedFlag("--json", "`bun pm diff`, `bun pm licenses`, `bun pm pkg`, `bun pm view`");
+        }
+        if (hasArg(args, "-a", "--all") &&
+            !strings.eqlComptime(subcommand, "ls") &&
+            !strings.eqlComptime(subcommand, "trust"))
+        {
+            PackageManagerCommand.rejectUnsupportedFlag("--all", "`bun pm ls`, `bun pm trust`");
+        }
+        if (cli_args.depth != null &&
+            !strings.eqlComptime(subcommand, "ls") &&
+            !strings.eqlComptime(subcommand, "why"))
+        {
+            PackageManagerCommand.rejectUnsupportedFlag("--depth", "`bun pm ls`, `bun pm why`");
+        }
+        if (cli_args.top_only && !strings.eqlComptime(subcommand, "why")) {
+            PackageManagerCommand.rejectUnsupportedFlag("--top", "`bun pm why`");
+        }
+        if (cli_args.message != null && !strings.eqlComptime(subcommand, "version")) {
+            PackageManagerCommand.rejectUnsupportedFlag("--message", "`bun pm version`");
+        }
+        if ((cli_args.licenses_dev || hasArg(args, "-D", "--dev")) && !strings.eqlComptime(subcommand, "licenses")) {
+            PackageManagerCommand.rejectUnsupportedFlag("--dev", "`bun pm licenses`");
+        }
+        if (cli_args.diff_stat && !strings.eqlComptime(subcommand, "diff")) {
+            PackageManagerCommand.rejectUnsupportedFlag("--stat", "`bun pm diff`");
+        }
+        if (hasArg(args, "", "--max-age") && !strings.eqlComptime(subcommand, "cache")) {
+            PackageManagerCommand.rejectUnsupportedFlag("--max-age", "`bun pm cache`");
+        }
+        if (cli_args.pack_filename.len > 0 && !strings.eqlComptime(subcommand, "pack")) {
+            PackageManagerCommand.rejectUnsupportedFlag("--filename", "`bun pm pack`");
+        }
+    }
+
     pub static fn handleLoadLockfileErrorsFor(load_lockfile: Lockfile.LoadResult, pm: *PackageManager, nothing_to: []const u8) {
         const not_silent = pm.options.log_level != .silent;
         if (load_lockfile == .not_found) {
@@ -220,6 +345,8 @@ pub struct PackageManagerCommand {
             subcommand = "ls";
         }
 
+        PackageManagerCommand.validateSubcommandFlags(subcommand, args, cli_args);
+
         if (pm.options.global) {
             pm.setupGlobalDir(ctx)?;
         }
@@ -302,60 +429,134 @@ pub struct PackageManagerCommand {
             * = pm.lockfile.hasMetaHashChanged(true, pm.lockfile.packages.len)?;
             Global.exit(0);
         } else if (strings.eqlComptime(subcommand, "cache")) {
+            if (pm.options.positionals.len > 1) {
+                const cache_sub = pm.options.positionals[1];
+                if (strings.eqlComptime(cache_sub, "rm")) {
+                    if (pm.options.positionals.len > 2) {
+                        PackageManagerCommand.printUnexpectedCacheArg(pm.options.positionals[2]);
+                    }
+
+                    const dry_run = pm.options.dry_run;
+                    const cache_info = PackageManager.fetchCacheDirectoryPath(pm.env, &pm.options);
+                    let dir_buf: bun.PathBuffer = undefined;
+                    let cache_dir_opt: std.fs.Dir? = std.fs.openDirAbsolute(cache_info.path, .{ .iterate = true }) catch e => brk: {
+                        if (e == error.FileNotFound) {
+                            break :brk null;
+                        } else {
+                            Output.prettyErrorln("{s} getting cache directory", .{ @errorName(e) });
+                            Global.crash();
+                        }
+                    };
+
+                    const outpath = if (cache_dir := cache_dir_opt)
+                        bun.getFdPath(.fromStdDir(cache_dir), &dir_buf) catch PackageManagerCommand.trimTrailingSeparators(cache_info.path)
+                    else
+                        PackageManagerCommand.trimTrailingSeparators(cache_info.path);
+
+                    let had_err = false;
+                    const bun_install = bun.env_var.BUN_INSTALL.get();
+                    if (what := PackageManagerCommand.protectedIn(outpath, bun_install, cwd)) {
+                        if (cache_dir_opt != null) cache_dir_opt.?.close();
+                        Output.errGeneric("refusing to clear \"{s}\": is or contains {s}", .{ outpath, what });
+                        Output.note("cache directory comes from $BUN_INSTALL_CACHE_DIR, --cache-dir, ~/.bunfig.toml or $BUN_INSTALL. point it at a directory used only for the bun install cache", .{});
+                        had_err = true;
+                    } else {
+                        let has_links = false;
+                        if (cache_dir := cache_dir_opt) {
+                            let cache_dir_guard = CloseGuard<std.fs.Dir>{ val: cache_dir };
+                            let links_dir = cache_dir_guard.val.openDir("links", .{}) catch null;
+                            if (links_dir != null) {
+                                has_links = true;
+                                links_dir.?.close();
+                            }
+
+                            if (dry_run) {
+                                Output.prettyln("dry run: would delete 'bun install' cache at {s}", .{ outpath });
+                                if (has_links) {
+                                    Output.note("global store would be removed too, run 'bun install' in each project that uses it", .{});
+                                }
+                            } else {
+                                let iter = cache_dir_guard.val.iterate();
+                                while (entry := iter.next() catch null) {
+                                    if (entry.kind == .sym_link) {
+                                        cache_dir_guard.val.deleteFile(entry.name) catch e => {
+                                            Output.err(e, "Could not delete {s}", .{ entry.name });
+                                            had_err = true;
+                                        };
+                                    } else {
+                                        cache_dir_guard.val.deleteTree(entry.name) catch e => {
+                                            Output.err(e, "Could not delete {s}", .{ entry.name });
+                                            had_err = true;
+                                        };
+                                    }
+                                }
+                                Output.prettyln("Cleared 'bun install' cache", .{});
+                                if (has_links) {
+                                    Output.note("global store was removed too, run 'bun install' in each project that uses it", .{});
+                                }
+                            }
+                        } else {
+                            if (dry_run) {
+                                Output.prettyln("dry run: would delete 'bun install' cache at {s}", .{ outpath });
+                            } else {
+                                Output.prettyln("Cleared 'bun install' cache", .{});
+                            }
+                        }
+                    }
+
+                    bunx: {
+                        const tmp = bun.fs.FileSystem.RealFS.platformTempDir();
+                        let tmp_dir_opt = std.fs.openDirAbsolute(tmp, .{ .iterate = true }) catch e => {
+                            Output.err(e, "Could not open {s}", .{ tmp });
+                            had_err = true;
+                            null
+                        };
+                        if (tmp_dir_opt == null) break :bunx;
+                        let tmp_dir_guard = CloseGuard<std.fs.Dir>{ val: tmp_dir_opt.? };
+                        let iter = tmp_dir_guard.val.iterate();
+
+                        // This is to match 'bunx_command.BunxCommand.exec's logic
+                        const prefix = std.fmt.allocPrint(ctx.allocator, "bunx-{d}-", .{
+                            if (bun.Environment.isPosix) bun.c.getuid() else bun.windows.userUniqueId(),
+                        })?;
+                        const _prefix_guard = FreeGuard<u8>{ allocator: ctx.allocator, slice: prefix };
+
+                        let deleted: usize = 0;
+                        while (entry := iter.next() catch null) {
+                            if (std.mem.startsWith(u8, entry.name, prefix)) {
+                                if (dry_run) {
+                                    Output.prettyln("dry run: would delete {s}/{s}", .{ tmp, entry.name });
+                                    deleted += 1;
+                                } else {
+                                    tmp_dir_guard.val.deleteTree(entry.name) catch e => {
+                                        Output.err(e, "Could not delete {s}", .{ entry.name });
+                                        had_err = true;
+                                        continue;
+                                    };
+                                    deleted += 1;
+                                }
+                            }
+                        }
+
+                        if (dry_run) {
+                            Output.prettyln("Would clear {d} cached 'bunx' packages", .{ deleted });
+                        } else {
+                            Output.prettyln("Cleared {d} cached 'bunx' packages", .{ deleted });
+                        }
+                    }
+
+                    Global.exit(if (had_err) 1 else 0);
+                } else {
+                    PackageManagerCommand.printUnexpectedCacheArg(cache_sub);
+                }
+            }
+
             let dir: bun.PathBuffer = undefined;
             let fd = pm.getCacheDirectory();
             const outpath = bun.getFdPath(.fromStdDir(fd), &dir) catch e => {
                 Output.prettyErrorln("{s} getting cache directory", .{ @errorName(e) });
                 Global.crash();
             };
-
-            if (pm.options.positionals.len > 1 && strings.eqlComptime(pm.options.positionals[1], "rm")) {
-                fd.close();
-
-                let had_err = false;
-
-                std.fs.deleteTreeAbsolute(outpath) catch e => {
-                    Output.err(e, "Could not delete {s}", .{ outpath });
-                    had_err = true;
-                };
-                Output.prettyln("Cleared 'bun install' cache", .{});
-
-                bunx: {
-                    const tmp = bun.fs.FileSystem.RealFS.platformTempDir();
-                    let tmp_dir_opt = std.fs.openDirAbsolute(tmp, .{ .iterate = true }) catch e => {
-                        Output.err(e, "Could not open {s}", .{ tmp });
-                        had_err = true;
-                        null
-                    };
-                    if (tmp_dir_opt == null) break :bunx;
-                    let tmp_dir_guard = CloseGuard<std.fs.Dir>{ val: tmp_dir_opt.? };
-                    let iter = tmp_dir_guard.val.iterate();
-
-                    // This is to match 'bunx_command.BunxCommand.exec's logic
-                    const prefix = std.fmt.allocPrint(ctx.allocator, "bunx-{d}-", .{
-                        if (bun.Environment.isPosix) bun.c.getuid() else bun.windows.userUniqueId(),
-                    })?;
-                    const _prefix_guard = FreeGuard<u8>{ allocator: ctx.allocator, slice: prefix };
-
-                    let deleted: usize = 0;
-                    while (entry := iter.next() catch null) {
-                        if (std.mem.startsWith(u8, entry.name, prefix)) {
-                            tmp_dir_guard.val.deleteTree(entry.name) catch e => {
-                                Output.err(e, "Could not delete {s}", .{ entry.name });
-                                had_err = true;
-                                continue;
-                            };
-
-                            deleted += 1;
-                        }
-                    }
-
-                    Output.prettyln("Cleared {d} cached 'bunx' packages", .{ deleted });
-                }
-
-                Global.exit(if (had_err) 1 else 0);
-            }
-
             Output.writer().writeAll(outpath) catch {};
             Global.exit(0);
         } else if (strings.eqlComptime(subcommand, "default-trusted")) {
