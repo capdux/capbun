@@ -817,7 +817,7 @@ class PooledPostgresConnection {
       this.#onClose.bind(this),
       this,
       this.connectionInfo,
-      () => this.state === PooledConnectionState.closed || this.adapter.closed,
+      () => this.state === PooledConnectionState.closed || Boolean(this.onFinish),
     );
     if (this.onFinish && this.connection && this.state === PooledConnectionState.pending) {
       this.connection.close();
