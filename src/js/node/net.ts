@@ -615,6 +615,21 @@ function SocketEmitEndNT(self, _err?) {
           });
         }
       });
+    } else if (
+      !_err &&
+      !self._hadError &&
+      !self.secureConnecting &&
+      !self[kwriteCallback] &&
+      self[kTLSEofSink] &&
+      self._parentWrap &&
+      !self._parentWrap.readableEnded &&
+      self._parentWrap.readableLength > 0
+    ) {
+      self._parentWrap.once("end", () => {
+        if (!self.destroyed && !self.allowHalfOpen && !self.writableFinished) {
+          self.destroy();
+        }
+      });
     } else {
       self.destroy(self._hadError ? undefined : _err);
     }
@@ -1550,7 +1565,7 @@ Socket.prototype[kAttach] = function (port, socket) {
 
 function onUpgradedClose(self, connection) {
   if (self[kupgraded] !== connection) return;
-  if (!self._hadError && !self.isServer && self.secureConnecting && !self.writableEnded && !self.destroyed && !connection.connecting && connection._handle != null) {
+  if (!self._hadError && !self.isServer && self.secureConnecting && !self.writableEnded && !self.destroyed && !connection.connecting && (connection._handle != null || connection.writableEnded)) {
     const options = self[kConnectOptions];
     self._hadError = true;
     const error = new ConnResetException(
