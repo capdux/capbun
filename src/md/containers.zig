@@ -124,6 +124,7 @@ pub fn pushContainerBytes(self: *Parser, block_type: BlockType, data: u32, flags
         {
             hdr.* = BlockHeader{ .block_type = block_type, .flags = flags, .data = data, .n_lines = 0 };
         }
+        self.last_entry_is_li_opener = ((block_type == .li) and ((flags & types.BLOCK_CONTAINER_OPENER) != 0));
 }
 
 pub fn containerTaskMark(parser: *const Parser, c: *const Container) u32 {

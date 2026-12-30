@@ -33,6 +33,7 @@ pub fn pushContainerBytes(*_: *Parser, block_type: BlockType, data: u32, flags: 
             n_lines: 0,
         };
     }
+    _.last_entry_is_li_opener = (block_type == .li && (flags & types.BLOCK_CONTAINER_OPENER) != 0);
 }
 
 fn containerTaskMark(parser: *const Parser, c: *const Container): u32 {

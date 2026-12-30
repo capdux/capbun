@@ -188,16 +188,9 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                 if (n_parents > 0 && p.containers.items[n_parents - 1].ch != '>' &&
                     !p.containers.items[n_parents - 1].is_task &&
                     n_brothers + n_children == 0 && p.current_block == null &&
-                    p.block_bytes.items.len > @sizeOf(BlockHeader))
+                    p.last_entry_is_li_opener)
                 {
-                    const align_mask_: usize = @alignOf(BlockHeader) - 1;
-                    const top_off = (p.block_bytes.items.len - @sizeOf(BlockHeader) + align_mask_) & ~align_mask_;
-                    if (top_off + @sizeOf(BlockHeader) <= p.block_bytes.items.len) {
-                        const top_hdr: *const BlockHeader = unsafe { @ptrCast(@alignCast(p.block_bytes.items.ptr + (p.block_bytes.items.len - @sizeOf(BlockHeader)))) };
-                        if (top_hdr.block_type == .li) {
-                            p.last_list_item_starts_with_two_blank_lines = true;
-                        }
-                    }
+                    p.last_list_item_starts_with_two_blank_lines = true;
                 }
             }
             break;
@@ -208,15 +201,10 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                 if (n_parents > 0 && n_parents == p.n_containers &&
                     p.containers.items[n_parents - 1].ch != '>' &&
                     n_brothers + n_children == 0 && p.current_block == null &&
-                    p.block_bytes.items.len > @sizeOf(BlockHeader))
+                    p.last_entry_is_li_opener)
                 {
-                    const top_hdr: *const BlockHeader = unsafe { @ptrCast(@alignCast(p.block_bytes.items.ptr + (p.block_bytes.items.len - @sizeOf(BlockHeader)))) };
-                    if (top_hdr.block_type == .li) {
-                        n_parents -= 1;
-                        line.indent = total_indent;
-                        if (n_parents > 0)
-                            line.indent -= @min(line.indent, p.containers.items[n_parents - 1].contents_indent);
-                    }
+                    n_parents -= 1;
+                    line.indent += p.containers.items[n_parents].contents_indent;
                 }
                 p.last_list_item_starts_with_two_blank_lines = false;
             }
@@ -763,6 +751,7 @@ pub fn startNewBlock(p: *Parser, line: *const Line): void ! std.mem.Allocator.Er
     };
 
     p.current_block = aligned;
+    p.last_entry_is_li_opener = false;
     p.current_block_lines.clearRetainingCapacity();
 }
 
@@ -821,6 +810,7 @@ pub fn endCurrentBlock(p: *Parser): void ! std.mem.Allocator.Error {
         // Write accumulated lines to block_bytes
         const line_bytes = std.mem.sliceAsBytes(p.current_block_lines.items);
         p.block_bytes.appendSlice(p.allocator, line_bytes)?;
+        p.last_entry_is_li_opener = false;
         p.current_block = null;
     }
 }

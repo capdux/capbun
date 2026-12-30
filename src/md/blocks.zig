@@ -277,35 +277,16 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                     if ((p.html_block_type >= 6)) {
                         p.html_block_type = 0;
                     }
-                    if (((((((n_parents > 0) and (p.containers.items[@as(usize, @intCast((n_parents - 1)))].ch != 62)) and (!p.containers.items[@as(usize, @intCast((n_parents - 1)))].is_task)) and ((n_brothers + n_children) == 0)) and (p.current_block == null)) and (p.block_bytes.items.len > @sizeOf(BlockHeader)))) {
-                        const align_mask_: usize = (@alignOf(BlockHeader) - 1);
-                        const top_off = (((p.block_bytes.items.len - @sizeOf(BlockHeader)) + align_mask_) & (~align_mask_));
-                        if (((top_off + @sizeOf(BlockHeader)) <= p.block_bytes.items.len)) {
-                            const top_hdr: *const BlockHeader = (blk_u_0: {
-                            break :blk_u_0 @ptrCast(@alignCast((p.block_bytes.items.ptr + (p.block_bytes.items.len - @sizeOf(BlockHeader)))));
-
-});
-                            if ((top_hdr.block_type == .li)) {
-                                p.last_list_item_starts_with_two_blank_lines = true;
-                            }
-                        }
+                    if (((((((n_parents > 0) and (p.containers.items[@as(usize, @intCast((n_parents - 1)))].ch != 62)) and (!p.containers.items[@as(usize, @intCast((n_parents - 1)))].is_task)) and ((n_brothers + n_children) == 0)) and (p.current_block == null)) and p.last_entry_is_li_opener)) {
+                        p.last_list_item_starts_with_two_blank_lines = true;
                     }
                 }
                 break;
             } else {
                 if (p.last_list_item_starts_with_two_blank_lines) {
-                    if (((((((n_parents > 0) and (n_parents == p.n_containers)) and (p.containers.items[@as(usize, @intCast((n_parents - 1)))].ch != 62)) and ((n_brothers + n_children) == 0)) and (p.current_block == null)) and (p.block_bytes.items.len > @sizeOf(BlockHeader)))) {
-                        const top_hdr: *const BlockHeader = (blk_u_1: {
-                        break :blk_u_1 @ptrCast(@alignCast((p.block_bytes.items.ptr + (p.block_bytes.items.len - @sizeOf(BlockHeader)))));
-
-});
-                        if ((top_hdr.block_type == .li)) {
-                            n_parents = (n_parents - 1);
-                            line.indent = total_indent;
-                            if ((n_parents > 0)) {
-                                line.indent = (line.indent - @min(line.indent, p.containers.items[@as(usize, @intCast((n_parents - 1)))].contents_indent));
-                            }
-                        }
+                    if (((((((n_parents > 0) and (n_parents == p.n_containers)) and (p.containers.items[@as(usize, @intCast((n_parents - 1)))].ch != 62)) and ((n_brothers + n_children) == 0)) and (p.current_block == null)) and p.last_entry_is_li_opener)) {
+                        n_parents = (n_parents - 1);
+                        line.indent = (line.indent + p.containers.items[@as(usize, @intCast(n_parents))].contents_indent);
                     }
                     p.last_list_item_starts_with_two_blank_lines = false;
                 }
@@ -767,6 +748,7 @@ else => .p,
         _ = &hdr;
         hdr.* = .{ .block_type = block_type, .flags = 0, .data = line.data, .n_lines = 0 };
         p.current_block = aligned;
+        p.last_entry_is_li_opener = false;
         _ = p.current_block_lines.clearRetainingCapacity();
 }
 
@@ -812,6 +794,7 @@ pub fn endCurrentBlock(p: *Parser) std.mem.Allocator.Error!void {
             }
             const line_bytes = std.mem.sliceAsBytes(p.current_block_lines.items);
             _ = try p.block_bytes.appendSlice(p.allocator, line_bytes);
+            p.last_entry_is_li_opener = false;
             p.current_block = null;
         }
 }
@@ -844,12 +827,12 @@ pub fn consumeRefDefsFromCurrentBlock(p: *Parser) void {
                 break;
             }
             if ((!p.ref_def_map.contains(norm_label))) {
-                const dest_dupe = (blk_u_3: {
-                break :blk_u_3 (blk_catch_2: { break :blk_catch_2 ((p.allocator.dupe(u8, result.dest)) catch |__ce_2| { _ = &__ce_2; return; }); });
+                const dest_dupe = (blk_u_1: {
+                break :blk_u_1 (blk_catch_2: { break :blk_catch_2 ((p.allocator.dupe(u8, result.dest)) catch |__ce_2| { _ = &__ce_2; return; }); });
 
 });
-                const title_dupe = (blk_u_4: {
-                break :blk_u_4 (blk_catch_3: { break :blk_catch_3 ((p.allocator.dupe(u8, result.title)) catch |__ce_3| { _ = &__ce_3; _ = p.allocator.free(dest_dupe);
+                const title_dupe = (blk_u_2: {
+                break :blk_u_2 (blk_catch_3: { break :blk_catch_3 ((p.allocator.dupe(u8, result.title)) catch |__ce_3| { _ = &__ce_3; _ = p.allocator.free(dest_dupe);
                 return; }); });
 
 });
@@ -905,8 +888,8 @@ pub fn consumeRefDefsFromCurrentBlock(p: *Parser) void {
 }
 
 pub fn getBlockHeaderAt(p: *Parser, off: usize) *BlockHeader {
-        return (blk_u_6: {
-        break :blk_u_6 @ptrCast(@alignCast((p.block_bytes.items.ptr + off)));
+        return (blk_u_4: {
+        break :blk_u_4 @ptrCast(@alignCast((p.block_bytes.items.ptr + off)));
 
 });
 }
