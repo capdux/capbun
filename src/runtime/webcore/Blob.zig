@@ -1573,6 +1573,9 @@ pub fn resolveSize(self: *Blob) void {
                         _ = Blob.resolveFileStat(store);
                     }
                     if (((store.data.file.seekable != null) and (store.data.file.max_size != Blob.max_size))) {
+                        if (((self.offset == 0) and (self.size == Blob.max_size))) {
+                            return;
+                        }
                         const store_size = store.data.file.max_size;
                         const offset = self.offset;
                         self.offset = @min(store_size, offset);
@@ -3965,10 +3968,12 @@ pub fn writeFileWithSourceDestination(ctx: *JSGlobalObject, source_blob: *Blob, 
             return promise_value;
         } else {
             if (((destination_type == .file) and (source_type == .file))) {
+                const copy_offset = source_blob.offset;
+                const copy_size = @min(source_blob.size, destination_blob.size);
                 if (comptime Environment.isWindows) {
-                    return copy_file_mod.CopyFileWindows.init(destination_store, source_store, ctx.bunVM().eventLoop(), ((options.mkdirp_if_not_exists) orelse (true)), destination_blob.size, options.mode);
+                    return copy_file_mod.CopyFileWindows.init(destination_store, source_store, ctx.bunVM().eventLoop(), ((options.mkdirp_if_not_exists) orelse (true)), copy_size, options.mode);
                 }
-                var file_copier = copy_file_mod.CopyFile.create(bun.default_allocator, destination_store, source_store, destination_blob.offset, destination_blob.size, ctx, ((options.mkdirp_if_not_exists) orelse (true)), options.mode);
+                var file_copier = copy_file_mod.CopyFile.create(bun.default_allocator, destination_store, source_store, copy_offset, copy_size, ctx, ((options.mkdirp_if_not_exists) orelse (true)), options.mode);
                 _ = &file_copier;
                 _ = file_copier.schedule();
                 return file_copier.promise.value();

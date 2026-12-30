@@ -664,13 +664,15 @@ pub fn writeFileWithSourceDestination(ctx: *JSGlobalObject, source_blob: *Blob, 
         task.schedule();
         return promise_value;
     } else if (destination_type == .file && source_type == .file) {
+        const copy_offset = source_blob.offset;
+        const copy_size = @min(source_blob.size, destination_blob.size);
         if (comptime Environment.isWindows) {
             return copy_file_mod.CopyFileWindows.init(
                 destination_store,
                 source_store,
                 ctx.bunVM().eventLoop(),
                 options.mkdirp_if_not_exists ?? true,
-                destination_blob.size,
+                copy_size,
                 options.mode,
             );
         }
@@ -678,8 +680,8 @@ pub fn writeFileWithSourceDestination(ctx: *JSGlobalObject, source_blob: *Blob, 
             bun.default_allocator,
             destination_store,
             source_store,
-            destination_blob.offset,
-            destination_blob.size,
+            copy_offset,
+            copy_size,
             ctx,
             options.mkdirp_if_not_exists ?? true,
             options.mode,
@@ -2670,6 +2672,9 @@ pub struct BlobExternalSharedDescriptor {
                 }
 
                 if (store.data.file.seekable != null && store.data.file.max_size != Blob.max_size) {
+                    if (_.offset == 0 && _.size == Blob.max_size) {
+                        return;
+                    }
                     const store_size = store.data.file.max_size;
                     const offset = _.offset;
 

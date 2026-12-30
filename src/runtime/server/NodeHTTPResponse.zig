@@ -1131,6 +1131,10 @@ pub fn onBufferRequestBodyWhilePaused(client: *NodeHTTPResponse, chunk: []const 
                 client.flags.is_data_buffered_during_pause = false;
                 client.flags.is_data_buffered_during_pause_last = false;
                 _ = client.onDataOrAborted(chunk, true, .none, thisValue);
+                if (client.raw_response) |raw_response| {
+                    _ = &raw_response;
+                    _ = raw_response.clearOnData();
+                }
                 return;
             }
         }

@@ -775,7 +775,9 @@ static fn onBufferRequestBodyWhilePaused(client: *NodeHTTPResponse, chunk: []con
         const thisValue = client.getThisValue();
         if (thisValue != .zero && js.onDataGetCached(thisValue) != null) {
             client.flags.is_data_buffered_during_pause = false; client.flags.is_data_buffered_during_pause_last = false;
-            client.onDataOrAborted(chunk, true, .none, thisValue); return;
+            client.onDataOrAborted(chunk, true, .none, thisValue);
+            if (raw_response := client.raw_response) raw_response.clearOnData();
+            return;
         }
     }
     bun.handleOom(client.buffered_request_body_data_during_pause.appendSlice(bun.default_allocator, chunk));
