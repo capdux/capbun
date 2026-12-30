@@ -28,6 +28,7 @@
 #include "Worker.h"
 
 #include "BunBuiltinNames.h"
+#include "DLHandleMap.h"
 #include "ErrorCode.h"
 #include "ErrorEvent.h"
 #include "Event.h"
@@ -582,6 +583,7 @@ bool Worker::dispatchExit(int32_t exitCode)
 extern "C" void WebWorker__teardownJSCVM(Zig::GlobalObject* globalObject)
 {
     auto& vm = JSC::getVM(globalObject);
+    const auto identifier = vm.identifier();
     vm.setHasTerminationRequest();
     vm.setExecutionForbidden();
 
@@ -599,6 +601,7 @@ extern "C" void WebWorker__teardownJSCVM(Zig::GlobalObject* globalObject)
 
     vm.derefSuppressingSaferCPPChecking(); // NOLINT
     vm.derefSuppressingSaferCPPChecking(); // NOLINT
+    Bun::DLHandleMap::singleton().vmDestroyed(identifier);
 }
 
 extern "C" void WebWorker__dispatchExit(Worker* worker, int32_t exitCode)

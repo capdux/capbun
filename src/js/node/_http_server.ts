@@ -666,7 +666,13 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
             break;
         }
         const outName = (rawNames instanceof Map ? rawNames.get(lower) : rawNames?.[lower]) ?? name;
-        out += `${outName}: ${value}\r\n`;
+        if (Array.isArray(value)) {
+          for (const item of value) {
+            out += `${outName}: ${item}\r\n`;
+          }
+        } else {
+          out += `${outName}: ${value}\r\n`;
+        }
       }
     }
     const noBodyStatus = statusCode === 204 || statusCode === 304 || (statusCode >= 100 && statusCode <= 199);
@@ -678,12 +684,15 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
         out += `Content-Length: ${contentLength}\r\n`;
       }
     }
-    if (!hasDate) {
+    if (!hasDate && socket._httpMessage?.sendDate !== false) {
       out += `Date: ${new Date().toUTCString()}\r\n`;
     }
     if (!hasConnection) {
       if (shouldKeepAlive) {
-        out += `Connection: keep-alive\r\nKeep-Alive: timeout=${Math.floor((keepAliveTimeout || 5000) / 1000)}\r\n`;
+        out += "Connection: keep-alive\r\n";
+        if (keepAliveTimeout > 0) {
+          out += `Keep-Alive: timeout=${Math.floor(keepAliveTimeout / 1000)}\r\n`;
+        }
       } else {
         out += "Connection: close\r\n";
       }
@@ -2033,6 +2042,9 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
 
   get parser() {
     return (this[kParser] ??= { incoming: this[kRequest] ?? null });
+  }
+  set parser(value) {
+    this[kParser] = value;
   }
   constructor(server: Server, handle, encrypted) {
     super();
@@ -3395,8 +3407,9 @@ ServerResponse.prototype.detachSocket = function (socket) {
         socket[kActiveResponseHandle]?.resumeReads?.();
         socket[kHandle]?.resume?.();
       }
-      if (socket.server?.keepAliveTimeout > 0) {
-        socket.setTimeout(socket.server.keepAliveTimeout);
+      const keepAliveTimeout = this._keepAliveTimeout || socket.server?.keepAliveTimeout;
+      if (typeof keepAliveTimeout === "number" && keepAliveTimeout > 0) {
+        socket.setTimeout(keepAliveTimeout);
         socket[kKeepAliveTimerArmed] = true;
       }
     }
