@@ -4486,3 +4486,8 @@
 - `node-http-transfer-encoding.test.ts`: `147/41 → 149/39` (both `res.uncork()` 5s timeouts eliminated).
 - `spawn.ipc.test.ts`: `TIMEOUT (21/5) → FAIL (58/30/24)`.
 - Queued `NativeBrotli.cp` `Context.reset()` fix (preserves `_.error_`, drops dict — fixes all 3 real bugs in `brotli.test.ts`).
+
+## W798 (2026-12-30) — PASS: 2,741 (`TIMEOUT: 68 → 67`, `CRASH: 0`)
+- `node-tls-upgrade.test.ts`: `TIMEOUT (28/6) → FAIL (29/5, 16s)` (`kcheckServerIdentity` passed as 3rd arg to `kUpgradeClientTLS`, fixed `#42419` + `_parent` + unblocked `STARTTLS`).
+- `brotli.test.ts`: `reset()` `0/3 → 5/0` (`stats.db`: `226/290`).
+- `bun-uws`: added `explicitChunked` / `shouldChunkResponse` (`response Transfer-Encoding: chunked` body framing now exact `3\r\nhel\r\n2\r\nlo\r\n0\r\n\r\n`; only `Date` header remains).

@@ -3895,3 +3895,5 @@
 - W796: `ExtRunner.markNegMatches` sliced `_.glob[sn.a..sn.b]` for `.lit` and followed `sn.next` for `.jump`, whereas `ExtCompiler` stores both in `sn.a`. Fixing that achieved 570/570 `Glob.match` tests passing in ~1s.
 
 - W797: `OutgoingMessage.prototype._headerNames` setter wrote onto `headers[key]` instead of `this[rawHeaderNamesSymbol]`, hiding unprintable header names from `materializeDeferredHeaders`. `NativeBrotli.cp:Context.reset()` wrongly cleared `_.error_` and re-attached dictionaries.
+
+- W798: `kcheckServerIdentity` was local to `tls.ts` and threw `ReferenceError` inside `net.ts:kUpgradeClientTLS`; passing it as a parameter flipped 3 tests in `node-tls-upgrade` (`29/5`). Adding `explicitChunked` to `bun-uws` fixed chunked framing on HTTP/1.0 and explicit `Content-Length` responses.

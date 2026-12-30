@@ -933,7 +933,7 @@ function TLSSocket(socket?, options?) {
         ? options.rejectUnauthorized !== false
         : rejectUnauthorizedDefault;
       this[kStandaloneWrap] = true;
-      this[kUpgradeClientTLS](socket, options.servername);
+      this[kUpgradeClientTLS](socket, options.servername, this[kcheckServerIdentity]);
     }
   }
 }

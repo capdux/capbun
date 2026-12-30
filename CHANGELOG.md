@@ -5212,3 +5212,5 @@
 - W796: `glob/matcher.cp` fix `markNegMatches` `.lit`/`.jump` field layout (`sn.a`), `_http_server.ts` corked `writableLength` guard & empty-chunk `flushHeaders?.()`.
 
 - W797: `_http_outgoing.ts` fix `_headerNames` setter to write `this[rawHeaderNamesSymbol]` (`node-http-header-text-and-parse-errors` 4/0 FULL PASS), `NativeBrotli.cp` fix `Context.reset()` to preserve error state & drop dictionaries.
+
+- W798: `packages/bun-uws/src/HttpResponseData.h` + `HttpResponse.h` (`explicitChunked` / `shouldChunkResponse`), `src/jsc/bindings/NodeHTTP.cpp` (parse `Transfer-Encoding: chunked` + reset), `src/js/node/tls.ts:936` + `src/js/node/net.ts:2018` (`kcheckServerIdentity` arg).

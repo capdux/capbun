@@ -147,6 +147,7 @@ struct HttpResponseData : AsyncSocketData<SSL>, HttpParser {
     uint8_t idleTimeout = 10; // default HTTP_TIMEOUT 10 seconds
     bool fromAncientRequest = false;
     bool closeDelimited = false;
+    bool explicitChunked = false;
     bool isConnectRequest = false;
     bool isUpgradeRequest = false;
     bool hasSocketDataCallback = false;

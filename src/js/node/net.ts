@@ -2015,12 +2015,12 @@ Socket.prototype[kUpgradeServerTLS] = function (connection, tls, socketHandlers)
   }
 };
 
-Socket.prototype[kUpgradeClientTLS] = function (connection, servername) {
+Socket.prototype[kUpgradeClientTLS] = function (connection, servername, checkServerIdentity) {
   Socket.prototype.connect.$call(this, {
     socket: connection,
     servername,
     rejectUnauthorized: this._rejectUnauthorized,
-    checkServerIdentity: this[kcheckServerIdentity],
+    checkServerIdentity,
   });
 };
 

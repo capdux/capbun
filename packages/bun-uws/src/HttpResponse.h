@@ -200,7 +200,7 @@ public:
         }
 
         /* if write was called and there was previously no Content-Length header set */
-        if (httpResponseData->state & HttpResponseData<SSL>::HTTP_WRITE_CALLED && !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest && !httpResponseData->closeDelimited) {
+        if (httpResponseData->state & HttpResponseData<SSL>::HTTP_WRITE_CALLED && shouldChunkResponse(httpResponseData)) {
 
             /* We do not have tryWrite-like functionalities, so ignore optional in this path */
 
@@ -600,11 +600,20 @@ public:
         }
     }
 
+    static bool shouldChunkResponse(const HttpResponseData<SSL> *data) {
+        return data->explicitChunked ||
+            (!(data->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) &&
+             !data->fromAncientRequest &&
+             !data->closeDelimited);
+    }
+
     /* End the response with an optional data chunk. Always starts a timeout. */
     void end(std::string_view data = {}, bool closeConnection = false, std::string_view trailers = {}) {
         auto *httpResponseData = this->getHttpResponseData();
-        if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_TRANSFER_ENCODING_HEADER) &&
-            !(httpResponseData->state & (HttpResponseData<SSL>::HTTP_WRITE_CALLED | HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER)) &&
+        if (((httpResponseData->explicitChunked) ||
+             ((httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_TRANSFER_ENCODING_HEADER) &&
+              !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER))) &&
+            !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WRITE_CALLED) &&
             !httpResponseData->noBodyStatus) {
             flushHeaders(false);
         }
@@ -645,7 +654,7 @@ public:
 
         HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
 
-        if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest && !httpResponseData->closeDelimited) {
+        if (shouldChunkResponse(httpResponseData)) {
             if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WRITE_CALLED)) {
                 /* Write mark on first call to write */
                 writeMark();
@@ -723,7 +732,7 @@ public:
 
         HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
 
-        if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest && !httpResponseData->closeDelimited) {
+        if (shouldChunkResponse(httpResponseData)) {
             if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WRITE_CALLED)) {
                 /* Write mark on first call to write */
                 writeMark();
@@ -769,7 +778,7 @@ public:
             total_written += written;
         }
 
-        if (!(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest && !httpResponseData->closeDelimited) {
+        if (shouldChunkResponse(httpResponseData)) {
             // Write End of Chunked Encoding after data has been written
             Super::write("\r\n", 2);
         }
@@ -792,7 +801,7 @@ public:
      * Returns the number of body bytes accepted. */
     size_t tryWriteBody(std::string_view data, bool isFirst) {
         HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
-        bool chunked = !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest && !httpResponseData->closeDelimited;
+        bool chunked = shouldChunkResponse(httpResponseData);
 
         if (isFirst) {
             writeStatus(HTTP_200_OK);
@@ -838,7 +847,7 @@ public:
      * tryWriteBody() tail is still held externally. */
     void spillBodyTail(std::string_view data) {
         HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
-        bool chunked = !(httpResponseData->state & HttpResponseData<SSL>::HTTP_WROTE_CONTENT_LENGTH_HEADER) && !httpResponseData->fromAncientRequest && !httpResponseData->closeDelimited;
+        bool chunked = shouldChunkResponse(httpResponseData);
 
         if (!data.empty()) {
             size_t offset = 0;

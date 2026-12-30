@@ -637,6 +637,12 @@ static bool writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, We
         // Prevent automatic Transfer-Encoding: chunked insertion when user provides one
         if (header.key == WebCore::HTTPHeaderName::TransferEncoding) {
             data->state |= uWS::HttpResponseData<isSSL>::HTTP_WROTE_TRANSFER_ENCODING_HEADER;
+            auto trimmed = value.trim(isASCIIWhitespace<char16_t>);
+            auto comma = trimmed.reverseFind(',');
+            auto last = (comma != notFound ? trimmed.substring(comma + 1) : trimmed).trim(isASCIIWhitespace<char16_t>);
+            if (equalIgnoringASCIICase(last, "chunked"_s)) {
+                data->explicitChunked = true;
+            }
         }
         if (header.key == WebCore::HTTPHeaderName::Connection && hasConnectionCloseToken(value)) {
             data->state |= uWS::HttpResponseData<isSSL>::HTTP_CONNECTION_CLOSE;
@@ -790,6 +796,7 @@ static void NodeHTTPResponse__resetForPipelineImpl(
     }
     httpResponseData->fromAncientRequest = fromAncientRequest;
     httpResponseData->closeDelimited = false;
+    httpResponseData->explicitChunked = false;
     httpResponseData->noBodyStatus = false;
     httpResponseData->wroteConnectionHeader = false;
 }
