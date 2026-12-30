@@ -61,6 +61,7 @@ pub type MissingServerHandler = MissingServerHandlerFn?;
 
 @c {
     fn uws_create_app(ssl: i32, opts: BunSocketContextOptions): *uws_app_t?;
+    fn uws_create_app_with_ssl_ctx(ssl: i32, ctx: *bun.BoringSSL.c.SSL_CTX, opts: BunSocketContextOptions): *uws_app_t?;
     fn uws_app_destroy(ssl: i32, app: *uws_app_s);
     fn uws_app_close(ssl: i32, app: *uws_app_s);
     fn uws_app_close_idle(ssl: i32, app: *uws_app_s, close_when_idle: bool): u32;
@@ -198,6 +199,14 @@ pub fn NewApp(comptime ssl: bool): type {
 
         static fn create(opts: BunSocketContextOptions): (*@This())? {
             const app = uws_create_app(ssl_flag, opts);
+            if (app == null) return null;
+            const Self = @This();
+            const Ptr = @FieldType(struct { p: (*Self)? }, "p");
+            return bun.cast(Ptr, app);
+        }
+
+        static fn createWithSSLCtx(ctx: *bun.BoringSSL.c.SSL_CTX, opts: BunSocketContextOptions): (*@This())? {
+            const app = uws_create_app_with_ssl_ctx(ssl_flag, ctx, opts);
             if (app == null) return null;
             const Self = @This();
             const Ptr = @FieldType(struct { p: (*Self)? }, "p");

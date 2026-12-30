@@ -39,6 +39,7 @@ pub struct Entry {
     /// same digest, or by the periodic compact.
     ctx: (*BoringSSL.SSL_CTX)?,
     owner: *SSLContextCache,
+    server_refs: u32 = 0,
 }
 
 @root struct SSLContextCache {
@@ -124,7 +125,38 @@ pub struct Entry {
         h.update(&base_d);
         let d: Digest = undefined;
         h.final(&d);
-        return _.getOrCreateDigest(opts, d, e);
+        const ctx_opt = _.getOrCreateDigest(opts, d, e);
+        if (ctx := ctx_opt) {
+            _.mutex.lock();
+            const raw = BoringSSL.SSL_CTX_get_ex_data(ctx, c.us_ssl_ctx_cache_ex_idx());
+            if (raw != null) {
+                const entry: *Entry = unsafe { @ptrCast(@alignCast(raw)) };
+                if (entry.ctx == ctx) {
+                    entry.server_refs += 1;
+                }
+            }
+            _.mutex.unlock();
+        }
+        return ctx_opt;
+    }
+
+    pub fn releaseServer(*_, ctx: *BoringSSL.SSL_CTX) {
+        _.mutex.lock();
+        const raw = BoringSSL.SSL_CTX_get_ex_data(ctx, c.us_ssl_ctx_cache_ex_idx());
+        if (raw != null) {
+            const entry: *Entry = unsafe { @ptrCast(@alignCast(raw)) };
+            if (entry.ctx == ctx) {
+                if (entry.server_refs > 0) {
+                    entry.server_refs -= 1;
+                }
+                if (entry.server_refs == 0) {
+                    entry.ctx = null;
+                    * = BoringSSL.SSL_CTX_set_ex_data(ctx, c.us_ssl_ctx_cache_ex_idx(), null);
+                }
+            }
+        }
+        _.mutex.unlock();
+        BoringSSL.SSL_CTX_free(ctx);
     }
 
     /// Returns +1 ref; caller must `SSL_CTX_free`. The map itself holds no ref.
@@ -194,7 +226,7 @@ pub struct Entry {
             return ctx;
         }
 
-        const entry = bun.new(Entry, { ctx: ctx, owner: _ });
+        const entry = bun.new(Entry, { ctx: ctx, owner: _, server_refs: 0 });
         gop.value_ptr.* = entry;
         if (BoringSSL.SSL_CTX_set_ex_data(ctx, c.us_ssl_ctx_cache_ex_idx(), entry) != 1) {
             * = _.map.swapRemove(d);

@@ -220,7 +220,7 @@ pub fn __cp_deinit(self: *ListenerAllocErrGuard) void {
                 _ = self.this_ptr.strong_alpn_callback.deinit();
                 if (self.this_ptr.secure_ctx) |c| {
                     _ = &c;
-                    _ = BoringSSL.SSL_CTX_free(c);
+                    _ = jsc.VirtualMachine.get().rareData().sslCtxCache().releaseServer(c);
                 }
                 if (self.this_ptr.protos) |p| {
                     _ = &p;
@@ -395,7 +395,7 @@ pub fn addServerName(self: *Listener, global: *jsc.JSGlobalObject, hostname: JSV
         _ = syncSniVerifyState(self.secure_ctx, final_sni_ctx);
         _ = BoringSSL.SSL_CTX_set_alpn_select_cb(final_sni_ctx, api.socket.selectALPNCallback, null);
         const ok = ls.addServerName(server_name, final_sni_ctx, null);
-        _ = BoringSSL.SSL_CTX_free(final_sni_ctx);
+        _ = self.handlers.vm.rareData().sslCtxCache().releaseServer(final_sni_ctx);
         if ((!ok)) {
             return global.throwValue(global.ERR(.BORINGSSL, "Failed to register SNI for '{s}'", .{ server_name }).toJS());
         }
@@ -438,7 +438,7 @@ _ = (if (Environment.isWindows) namedPipe.closePipeAndDeinit() else @as(void, un
         if (self.secure_ctx) |ctx| {
             _ = &ctx;
             self.secure_ctx = null;
-            _ = BoringSSL.SSL_CTX_free(ctx);
+            _ = self.handlers.vm.rareData().sslCtxCache().releaseServer(ctx);
         }
         _ = self.poll_ref.unrefOnNextTick(self.handlers.vm);
         if ((self.handlers.active_connections == 0)) {
@@ -503,7 +503,7 @@ pub fn release(self: *Listener) void {
         _ = self.group.deinit();
         if (self.secure_ctx) |ctx| {
             _ = &ctx;
-            _ = BoringSSL.SSL_CTX_free(ctx);
+            _ = self.handlers.vm.rareData().sslCtxCache().releaseServer(ctx);
         }
         _ = self.connection.deinit();
         if (self.protos) |protos| {

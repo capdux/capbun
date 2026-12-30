@@ -45,6 +45,7 @@ pub fn __cp_deinit(self: *MutexGuard) void {
 pub const Entry = struct {
     ctx: ?*BoringSSL.SSL_CTX,
     owner: *SSLContextCache,
+    server_refs: u32 = 0,
 };
 
 pub const SSLContextCache = @This();
@@ -112,7 +113,45 @@ pub fn getOrCreateForServer(self: *SSLContextCache, config: *const SSLConfig, e:
         var d: Digest = undefined;
         _ = &d;
         _ = h.final((&d));
-        return self.getOrCreateDigest(opts, d, e);
+        const ctx_opt = self.getOrCreateDigest(opts, d, e);
+        if (ctx_opt) |ctx| {
+            _ = &ctx;
+            _ = self.mutex.lock();
+            const raw = BoringSSL.SSL_CTX_get_ex_data(ctx, c.us_ssl_ctx_cache_ex_idx());
+            if ((raw != null)) {
+                const entry: *Entry = (blk_u_0: {
+                break :blk_u_0 @ptrCast(@alignCast((raw.?)));
+
+});
+                if ((entry.ctx == ctx)) {
+                    entry.server_refs = (entry.server_refs + 1);
+                }
+            }
+            _ = self.mutex.unlock();
+        }
+        return ctx_opt;
+}
+
+pub fn releaseServer(self: *SSLContextCache, ctx: *BoringSSL.SSL_CTX) void {
+        _ = self.mutex.lock();
+        const raw = BoringSSL.SSL_CTX_get_ex_data(ctx, c.us_ssl_ctx_cache_ex_idx());
+        if ((raw != null)) {
+            const entry: *Entry = (blk_u_1: {
+            break :blk_u_1 @ptrCast(@alignCast((raw.?)));
+
+});
+            if ((entry.ctx == ctx)) {
+                if ((entry.server_refs > 0)) {
+                    entry.server_refs = (entry.server_refs - 1);
+                }
+                if ((entry.server_refs == 0)) {
+                    entry.ctx = null;
+                    _ = BoringSSL.SSL_CTX_set_ex_data(ctx, c.us_ssl_ctx_cache_ex_idx(), null);
+                }
+            }
+        }
+        _ = self.mutex.unlock();
+        _ = BoringSSL.SSL_CTX_free(ctx);
 }
 
 pub fn getOrCreate(self: *SSLContextCache, config: *const SSLConfig, e: *uws.create_bun_socket_error_t) ?*BoringSSL.SSL_CTX {
@@ -162,7 +201,7 @@ pub fn getOrCreateDigest(self: *SSLContextCache, opts: uws.SocketContext.BunSock
             entry.ctx = ctx;
             return ctx;
         }
-        const entry = bun.new(Entry, .{ .ctx = ctx, .owner = self });
+        const entry = bun.new(Entry, .{ .ctx = ctx, .owner = self, .server_refs = 0 });
         gop.value_ptr.* = entry;
         if ((BoringSSL.SSL_CTX_set_ex_data(ctx, c.us_ssl_ctx_cache_ex_idx(), entry) != 1)) {
             _ = self.map.swapRemove(d);
@@ -241,8 +280,8 @@ pub export fn bun_ssl_ctx_cache_on_free(parent: ?*anyopaque, ptr: ?*anyopaque, a
             return;
         }
         const p = ptr.?;
-        const entry: *Entry = (blk_u_2: {
-        break :blk_u_2 @ptrCast(@alignCast(p));
+        const entry: *Entry = (blk_u_4: {
+        break :blk_u_4 @ptrCast(@alignCast(p));
 
 });
         var _guard = MutexGuard.lock((&entry.owner.mutex));

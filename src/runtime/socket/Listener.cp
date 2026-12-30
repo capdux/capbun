@@ -102,7 +102,7 @@ struct ListenerAllocErrGuard {
     ~init() {
         if (_.armed) {
             _.this_ptr.strong_alpn_callback.deinit();
-            if (c := _.this_ptr.secure_ctx) BoringSSL.SSL_CTX_free(c);
+            if (c := _.this_ptr.secure_ctx) jsc.VirtualMachine.get().rareData().sslCtxCache().releaseServer(c);
             if (p := _.this_ptr.protos) bun.freeSensitive(bun.default_allocator, p);
             bun.asan.unregisterRootRegion(&_.this_ptr.group, @sizeOf(uws.SocketGroup));
             _.this_ptr.group.deinit();
@@ -210,7 +210,7 @@ struct NamedPipeCtxErrGuard {
         syncSniVerifyState(_.secure_ctx, final_sni_ctx);
         BoringSSL.SSL_CTX_set_alpn_select_cb(final_sni_ctx, api.socket.selectALPNCallback, null);
         const ok = ls.addServerName(server_name, final_sni_ctx, null);
-        BoringSSL.SSL_CTX_free(final_sni_ctx);
+        _.handlers.vm.rareData().sslCtxCache().releaseServer(final_sni_ctx);
         if (!ok) {
             return global.throwValue(global.ERR(.BORINGSSL, "Failed to register SNI for '{s}'", .{server_name}).toJS());
         }
@@ -241,7 +241,7 @@ struct NamedPipeCtxErrGuard {
             .namedPipe namedPipe => if (Environment.isWindows) namedPipe.closePipeAndDeinit() else @as(void, undefined),
             .none => {},
         }
-        if (ctx := _.secure_ctx) { _.secure_ctx = null; BoringSSL.SSL_CTX_free(ctx); }
+        if (ctx := _.secure_ctx) { _.secure_ctx = null; _.handlers.vm.rareData().sslCtxCache().releaseServer(ctx); }
         _.poll_ref.unrefOnNextTick(_.handlers.vm);
         if (_.handlers.active_connections == 0) {
             _.strong_self.clearWithoutDeallocation();
@@ -287,7 +287,7 @@ struct NamedPipeCtxErrGuard {
         }
         bun.asan.unregisterRootRegion(&_.group, @sizeOf(uws.SocketGroup));
         _.group.deinit();
-        if (ctx := _.secure_ctx) BoringSSL.SSL_CTX_free(ctx);
+        if (ctx := _.secure_ctx) _.handlers.vm.rareData().sslCtxCache().releaseServer(ctx);
         _.connection.deinit();
         if (protos := _.protos) {
             _.protos = null;

@@ -335,10 +335,28 @@ private:
         }
         httpContext = HttpContext<SSL>::create(Loop::get(), options.request_cert, options.reject_unauthorized);
     }
+
+    TemplatedApp(struct ssl_ctx_st *existingSslCtx, SocketContextOptions options) {
+        if constexpr (SSL) {
+            sslCtx = existingSslCtx;
+            if (!sslCtx) { httpContext = nullptr; return; }
+            us_internal_ssl_ctx_up_ref(sslCtx);
+        }
+        httpContext = HttpContext<SSL>::create(Loop::get(), options.request_cert, options.reject_unauthorized);
+    }
 public:
 
     static TemplatedApp<SSL>* create(SocketContextOptions options = {}) {
         auto *app = new TemplatedApp<SSL>(options);
+        if (app->constructorFailed()) {
+            delete app;
+            return nullptr;
+        }
+        return app;
+    }
+
+    static TemplatedApp<SSL>* createWithSSLCtx(struct ssl_ctx_st *existingSslCtx, SocketContextOptions options = {}) {
+        auto *app = new TemplatedApp<SSL>(existingSslCtx, options);
         if (app->constructorFailed()) {
             delete app;
             return nullptr;

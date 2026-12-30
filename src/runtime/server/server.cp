@@ -834,6 +834,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
         pub const App = uws.NewApp(ssl_enabled);
         app: (*App)? = null,
+        ssl_ctx: if (ssl_enabled) (*BoringSSL.SSL_CTX)? else void = if (ssl_enabled) null else {},
         listener: (*uws.ListenSocket)? = null,
         h3_app: if (has_h3) (*uws.H3.App)? else void = if (has_h3) null else {},
         h3_listener: if (has_h3) (*uws.H3.ListenSocket)? else void = if (has_h3) null else {},
@@ -1002,18 +1003,36 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         }
 
         pub fn setFlags(*_, require_host_header: bool, use_strict_method_validation: bool, lenient_headers: bool, lenient_transfer_encoding: bool, http_allow_half_open: bool) {
+            if (comptime ssl_enabled) {
+                if (ctx := _.ssl_ctx) {
+                    _.ssl_ctx = null;
+                    _.vm.rareData().sslCtxCache().releaseServer(ctx);
+                }
+            }
             if (app := _.app) {
                 app.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding, http_allow_half_open);
             }
         }
 
         pub fn setMaxHTTPHeaderSize(*_, max_header_size: u64) {
+            if (comptime ssl_enabled) {
+                if (ctx := _.ssl_ctx) {
+                    _.ssl_ctx = null;
+                    _.vm.rareData().sslCtxCache().releaseServer(ctx);
+                }
+            }
             if (app := _.app) {
                 app.setMaxHTTPHeaderSize(max_header_size);
             }
         }
 
         pub fn setMaxHeadersCount(*_, max_headers_count: u64) {
+            if (comptime ssl_enabled) {
+                if (ctx := _.ssl_ctx) {
+                    _.ssl_ctx = null;
+                    _.vm.rareData().sslCtxCache().releaseServer(ctx);
+                }
+            }
             if (app := _.app) {
                 app.setMaxHeadersCount(max_headers_count);
             }
@@ -2337,6 +2356,13 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                     }
                 }
 
+                if (comptime ssl_enabled) {
+                    if (ctx := _.ssl_ctx) {
+                        _.ssl_ctx = null;
+                        _.vm.rareData().sslCtxCache().releaseServer(ctx);
+                    }
+                }
+
                 if (!abrupt) {
                     listener.close();
                     if (!_.config.is_node_http) {
@@ -2464,6 +2490,12 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             }
             if (comptime has_h3) if (_.h3_alt_svc.len > 0)
                 bun.default_allocator.free(_.h3_alt_svc);
+            if (comptime ssl_enabled) {
+                if (ctx := _.ssl_ctx) {
+                    _.ssl_ctx = null;
+                    _.vm.rareData().sslCtxCache().releaseServer(ctx);
+                }
+            }
             if (app := _.app) {
                 _.app = null;
                 app.destroy();
@@ -3953,8 +3985,9 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 bun.BoringSSL.load();
                 const ssl_config = _.config.ssl_config ?? @panic("Assertion failure: ssl_config");
                 const ssl_options = ssl_config.asUSockets();
-
-                const ssl_app = App.create(ssl_options) ?? {
+                let ssl_err: uws.create_bun_socket_error_t = .none;
+                const ssl_ctx_opt = _.vm.rareData().sslCtxCache().getOrCreateForServer(&ssl_config, &ssl_err);
+                if (ssl_ctx_opt == null) {
                     if (!globalThis.hasException()) {
                         if (!throwSSLErrorIfNecessary(globalThis)) {
                             switch (globalThis.throw("Failed to create HTTP server", .{})) { else => {} }
@@ -3964,8 +3997,25 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                     _.app = null;
                     _.deinit();
                     return .zero;
-                };
+                }
+                const ssl_ctx = ssl_ctx_opt.?;
 
+                const ssl_app_opt = App.createWithSSLCtx(ssl_ctx, ssl_options);
+                if (ssl_app_opt == null) {
+                    _.vm.rareData().sslCtxCache().releaseServer(ssl_ctx);
+                    if (!globalThis.hasException()) {
+                        if (!throwSSLErrorIfNecessary(globalThis)) {
+                            switch (globalThis.throw("Failed to create HTTP server", .{})) { else => {} }
+                        }
+                    }
+
+                    _.app = null;
+                    _.deinit();
+                    return .zero;
+                }
+                const ssl_app = ssl_app_opt.?;
+
+                _.ssl_ctx = ssl_ctx;
                 _.app = ssl_app;
                 ssl_app.filter(ThisServer.onConnectionFilter, _);
 

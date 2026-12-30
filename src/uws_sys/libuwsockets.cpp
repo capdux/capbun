@@ -41,6 +41,19 @@ extern "C"
     return (uws_app_t *)uWS::App::create(socket_context_options);
   }
 
+  uws_app_t *uws_create_app_with_ssl_ctx(int ssl, struct ssl_ctx_st *ssl_ctx, struct us_bun_socket_context_options_t options)
+  {
+    uWS::SocketContextOptions socket_context_options;
+    memcpy(&socket_context_options, &options,
+           sizeof(uWS::SocketContextOptions));
+    if (ssl)
+    {
+      return (uws_app_t *)uWS::SSLApp::createWithSSLCtx(ssl_ctx, socket_context_options);
+    }
+
+    return (uws_app_t *)uWS::App::create(socket_context_options);
+  }
+
   void uws_app_clear_routes(int ssl, uws_app_t *app)
   {
     if (ssl)
