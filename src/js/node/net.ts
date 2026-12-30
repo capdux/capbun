@@ -1700,7 +1700,7 @@ Socket.prototype.connect = function connect(...args) {
     ) {
       throw $ERR_MISSING_ARGS(["options", "port", "path"]);
     }
-    if (this[kConnectOptions] !== undefined) {
+    if (this[kConnectOptions] !== undefined && !this.connecting) {
       this[kSkipTLS] = true;
     }
     const bunTLS = this[kSkipTLS] ? undefined : this[bunTlsSymbol];
