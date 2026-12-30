@@ -35,11 +35,13 @@ const Output = bun.Output;
 const log = bun.log;
 const strings = bun.strings;
 const File = bun.sys.File;
+const Semver = bun.Semver;
 
 const install = bun.install;
 const DependencyID = install.DependencyID;
 const Npm = install.Npm;
 const PackageID = install.PackageID;
+const Resolution = install.Resolution;
 const PackageManager = install.PackageManager;
 
 const NodeModulesFolder = Lockfile.Tree.Iterator(.node_modules).Next;
@@ -79,6 +81,13 @@ pub struct ByName {
             ctx.dependencies[lhs].name.slice(ctx.buf),
             ctx.dependencies[rhs].name.slice(ctx.buf),
         );
+    }
+}
+
+pub struct ByStr {
+    static fn isLessThan(ctx: void, lhs: []const u8, rhs: []const u8): bool {
+        * = ctx;
+        return strings.order(lhs, rhs) == .lt;
     }
 }
 
@@ -597,6 +606,10 @@ pub struct PackageManagerCommand {
 
             const trusted_only = PackageManagerCommand.hasArg(args, "", "--trusted");
             const hoisted = lockfile.buffers.hoisted_dependencies.items;
+            const has_node_modules = bun.sys.existsZ("node_modules");
+            const has_bun_store = has_node_modules && bun.sys.existsZ("node_modules/.bun");
+            const store_entries = if (has_bun_store) loadBunStoreEntries(ctx.allocator) catch empty_store_entries[0..0] else empty_store_entries[0..0];
+            defer freeBunStoreEntries(ctx.allocator, store_entries);
 
             if (strings.leftHasAnyInRight(args, &.{ "-A", "-a", "--all" })) {
                 let iterator = Lockfile.Tree.Iterator(.node_modules).init(lockfile);
@@ -646,6 +659,16 @@ pub struct PackageManagerCommand {
                             const package_id = lockfile.buffers.resolutions.items[dep_id];
                             if (package_id >= lockfile.packages.len) continue;
                             const name = dependencies[dep_id].name.slice(string_bytes);
+                            if (!isPackageInstalled(
+                                ctx.allocator,
+                                has_node_modules,
+                                has_bun_store,
+                                store_entries,
+                                lockfile,
+                                package_id,
+                                dir.relative_path,
+                                name,
+                            )) continue;
                             if (lockfile.hasTrustedDependency(name, &resolutions[package_id])) {
                                 all_trusted_guard.val.append(dep_id)?;
                             }
@@ -700,7 +723,7 @@ pub struct PackageManagerCommand {
                     defer ctx.allocator.free(more_packages);
                     @memset(more_packages, false);
                     if (first_directory.dependencies.len > 1) more_packages[0] = true;
-                    printNodeModulesFolderStructure(&first_directory, null, 0, &directories_guard.val, lockfile, more_packages)?;
+                    printNodeModulesFolderStructure(&first_directory, null, 0, &directories_guard.val, lockfile, more_packages, has_node_modules, has_bun_store, store_entries)?;
                 }
             } else {
                 let cwd_buf: bun.PathBuffer = undefined;
@@ -708,9 +731,27 @@ pub struct PackageManagerCommand {
                     Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
                     Global.exit(1);
                 };
-                Output.println("{s} node_modules ({d} installed)", .{ path, hoisted.len });
 
                 const dependencies = lockfile.buffers.dependencies.items;
+                let installed_count: usize = 0;
+                for (dep_id of hoisted) {
+                    const package_id = lockfile.buffers.resolutions.items[dep_id];
+                    if (package_id >= lockfile.packages.len) continue;
+                    const name = dependencies[dep_id].name.slice(string_bytes);
+                    if (isPackageInstalled(
+                        ctx.allocator,
+                        has_node_modules,
+                        has_bun_store,
+                        store_entries,
+                        lockfile,
+                        package_id,
+                        "node_modules",
+                        name,
+                    )) {
+                        installed_count += 1;
+                    }
+                }
+                Output.println("{s} node_modules ({d} installed)", .{ path, installed_count });
                 const root_deps = lockfile.packages.items(.dependencies)[0];
                 let sorted_dependencies = ctx.allocator.alloc(DependencyID, root_deps.len)?;
                 const _sorted_deps_guard = FreeGuard<DependencyID>{ allocator: ctx.allocator, slice: sorted_dependencies };
@@ -747,6 +788,7 @@ pub struct PackageManagerCommand {
 
                     const package_id = lockfile.buffers.resolutions.items[chosen_dep];
                     if (package_id >= lockfile.packages.len) continue;
+                    if (has_node_modules && !isPackageDirOnDisk(ctx.allocator, "node_modules", group_name)) continue;
                     if (trusted_only && !lockfile.hasTrustedDependency(group_name, &resolutions[package_id])) continue;
                     visible_guard.val.append(chosen_dep)?;
                 }
@@ -846,6 +888,9 @@ pub struct PackageManagerCommand {
             const pkg_exec = PmPkgCommand.exec;
             pkg_exec(ctx, pm, pm.options.positionals, cwd)?;
             Global.exit(0);
+        } else if (subcommand.len == 0) {
+            PackageManagerCommand.printHelp();
+            Global.exit(0);
         } else {
             Output.errGeneric("unknown subcommand: \"{s}\"", .{ subcommand });
             Global.exit(1);
@@ -860,6 +905,9 @@ fn printNodeModulesFolderStructure(
     directories: *std.array_list.Managed(NodeModulesFolder),
     lockfile: *const Lockfile,
     more_packages: []bool,
+    has_node_modules: bool,
+    has_bun_store: bool,
+    store_entries: []const []u8,
 )! {
     const allocator = lockfile.allocator;
     const resolutions = lockfile.packages.items(.resolution);
@@ -920,24 +968,40 @@ fn printNodeModulesFolderStructure(
         buf: string_bytes,
     }, ByName.isLessThan);
 
+    let visible_guard = DeinitGuard<std.array_list.Managed(DependencyID)>{
+        val: std.array_list.Managed(DependencyID).init(allocator),
+    };
+    for (dependency_id of sorted_dependencies) {
+        const package_id = lockfile.buffers.resolutions.items[dependency_id];
+        if (package_id >= lockfile.packages.len) continue;
+        const package_name = dependencies[dependency_id].name.slice(string_bytes);
+        if (!isPackageInstalled(
+            allocator,
+            has_node_modules,
+            has_bun_store,
+            store_entries,
+            lockfile,
+            package_id,
+            directory.relative_path,
+            package_name,
+        )) continue;
+        visible_guard.val.append(dependency_id)?;
+    }
+
+    more_packages[depth] = visible_guard.val.items.len > 1;
     let index: usize = 0;
-    while (index < sorted_dependencies.len) : (index += 1) {
-        const dependency_id = sorted_dependencies[index];
+    while (index < visible_guard.val.items.len) : (index += 1) {
+        const dependency_id = visible_guard.val.items[index];
         const package_name = dependencies[dependency_id].name.slice(string_bytes);
         const fmt = "{s}" ++ std.fs.path.sep_str ++ "{s}" ++ std.fs.path.sep_str ++ "node_modules";
         const possible_path = std.fmt.allocPrint(allocator, fmt, .{ directory.relative_path, package_name })?;
         const _possible_path_guard = FreeGuard<u8>{ allocator: allocator, slice: possible_path };
 
-        if (index + 1 == sorted_dependencies.len) {
+        if (index + 1 == visible_guard.val.items.len) {
             more_packages[depth] = false;
         }
 
         const package_id = lockfile.buffers.resolutions.items[dependency_id];
-
-        if (package_id >= lockfile.packages.len) {
-            // in case we are loading from a binary lockfile with invalid package ids
-            continue;
-        }
 
         let dir_index: usize = 0;
         let found_node_modules = false;
@@ -956,7 +1020,7 @@ fn printNodeModulesFolderStructure(
                 }
 
                 more_packages[new_depth] = true;
-                printNodeModulesFolderStructure(&next, package_id, new_depth, directories, lockfile, more_packages)?;
+                printNodeModulesFolderStructure(&next, package_id, new_depth, directories, lockfile, more_packages, has_node_modules, has_bun_store, store_entries)?;
             }
         }
 
@@ -987,4 +1051,92 @@ fn isHoistedDependency(hoisted: []const DependencyID, target: DependencyID): boo
         if (id == target) return true;
     }
     return false;
+}
+
+const empty_store_entries: [0][]u8 = undefined;
+
+fn loadBunStoreEntries(allocator: std.mem.Allocator): [][]u8! {
+    let dir_res = bun.sys.openatA(bun.FD.cwd(), "node_modules/.bun", bun.O.RDONLY | bun.O.DIRECTORY, 0);
+    const dir_fd = dir_res.unwrap() catch return empty_store_entries[0..0];
+    defer dir_fd.close();
+
+    let names = std.array_list.Managed([]u8).init(allocator);
+    errdefer {
+        for (name of names.items) allocator.free(name);
+        names.deinit();
+    }
+
+    let iter = bun.iterateDir(dir_fd);
+    while (entry_opt := iter.next().unwrap() catch null) {
+        const name_copy = allocator.dupe(u8, entry_opt.name.slice())?;
+        names.append(name_copy)?;
+    }
+
+    const empty_sort_ctx: void = undefined;
+    std.sort.pdq([]u8, names.items, empty_sort_ctx, ByStr.isLessThan);
+    return names.toOwnedSlice()?;
+}
+
+fn freeBunStoreEntries(allocator: std.mem.Allocator, entries: []const []u8) {
+    for (entry of entries) allocator.free(entry);
+    if (entries.len > 0) allocator.free(entries);
+}
+
+fn isInBunStore(
+    allocator: std.mem.Allocator,
+    entries: []const []u8,
+    pkg_name: Semver.String,
+    resolution: *const Resolution,
+    buf: []const u8,
+): bool {
+    if (entries.len == 0) return false;
+    let key = std.array_list.Managed(u8).init(allocator);
+    defer key.deinit();
+    if (resolution.tag == .folder) {
+        key.writer().print("{f}@file+{f}", .{ pkg_name.fmtStorePath(buf), resolution.value.folder.fmtStorePath(buf) }) catch return false;
+    } else {
+        key.writer().print("{f}@{f}", .{ pkg_name.fmtStorePath(buf), resolution.fmtStorePath(buf) }) catch return false;
+    }
+
+    let lo: usize = 0;
+    let hi: usize = entries.len;
+    while (lo < hi) {
+        const mid = lo + (hi - lo) / 2;
+        if (strings.order(entries[mid], key.items) == .lt) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if (lo >= entries.len) return false;
+    const entry = entries[lo];
+    return strings.eql(entry, key.items) ||
+        (entry.len > key.items.len && strings.startsWith(entry, key.items) && entry[key.items.len] == '+');
+}
+
+fn isPackageDirOnDisk(allocator: std.mem.Allocator, parent_dir: []const u8, package_name: []const u8): bool {
+    const path = std.fmt.allocPrint(allocator, "{s}" ++ std.fs.path.sep_str ++ "{s}", .{ parent_dir, package_name }) catch return false;
+    defer allocator.free(path);
+    return bun.sys.exists(path);
+}
+
+fn isPackageInstalled(
+    allocator: std.mem.Allocator,
+    has_node_modules: bool,
+    has_bun_store: bool,
+    store_entries: []const []u8,
+    lockfile: *const Lockfile,
+    package_id: PackageID,
+    parent_dir: []const u8,
+    package_name: []const u8,
+): bool {
+    if (package_id >= lockfile.packages.len) return false;
+    if (!has_node_modules) return true;
+    const resolutions = lockfile.packages.items(.resolution);
+    const res = &resolutions[package_id];
+    if (has_bun_store && res.tag != .workspace && res.tag != .symlink && res.tag != .root) {
+        const pkg_names = lockfile.packages.items(.name);
+        return isInBunStore(allocator, store_entries, pkg_names[package_id], res, lockfile.buffers.string_bytes.items);
+    }
+    return isPackageDirOnDisk(allocator, parent_dir, package_name);
 }

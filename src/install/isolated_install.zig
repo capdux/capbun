@@ -1092,6 +1092,11 @@ pub fn buildStore(manager: *const PackageManager, lockfile: *const Lockfile, ins
                         if ((dep.name_hash != peer_dep.name_hash)) {
                             continue;
                         }
+                        if ((resolutions[@as(usize, @intCast(peer_dep_id))] != invalid_package_id)) {
+                            if ((!bun.strings.eqlLong(pkg_names[@as(usize, @intCast(ids.pkg_id))].slice(string_buf), pkg_names[@as(usize, @intCast(resolutions[@as(usize, @intCast(peer_dep_id))]))].slice(string_buf), true))) {
+                                continue;
+                            }
+                        }
                         const res = pkg_resolutions[@as(usize, @intCast(ids.pkg_id))];
                         if (((peer_dep.version.tag != .npm) or (res.tag != .npm))) {
                             break :resolved_pkg_id .{ ids.pkg_id, false };

@@ -439,15 +439,20 @@ pub fn hoistDependency(self: Tree, comptime as_defined: bool, hoist_root_id: Id,
                     }
                 }
                 if (dependency.behavior.isPeer()) {
-                    if ((dependency.version.tag == .npm)) {
-                        const resolution: Resolution = builder.lockfile.packages.items(.resolution)[@as(usize, @intCast(res_id))];
-                        const version = (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.version;
-                        if (((resolution.tag == .npm) and version.satisfies((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version, builder.buf(), builder.buf()))) {
+                    const pkg_names = builder.lockfile.packages.items(.name);
+                    if (bun.strings.eqlLong(pkg_names[@as(usize, @intCast(res_id))].slice(builder.buf()), pkg_names[@as(usize, @intCast(package_id))].slice(builder.buf()), true)) {
+                        if ((dependency.version.tag == .npm)) {
+                            const resolution: Resolution = builder.lockfile.packages.items(.resolution)[@as(usize, @intCast(res_id))];
+                            const version = (if (@typeInfo(@TypeOf(dependency.version)) == .@"enum") @intFromEnum(dependency.version) else dependency.version.value).npm.version;
+                            if (((resolution.tag == .npm) and version.satisfies((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version, builder.buf(), builder.buf()))) {
+                                return .hoisted;
+                            }
+                        }
+                        if (builder.lockfile.isWorkspaceRootDependency(dep_id)) {
                             return .hoisted;
                         }
-                    }
-                    if (builder.lockfile.isWorkspaceRootDependency(dep_id)) {
-                        return .hoisted;
+                    } else {
+                        return .dependency_loop;
                     }
                 }
                 if ((as_defined and (!dep.behavior.isPeer()))) {

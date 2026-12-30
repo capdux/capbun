@@ -853,19 +853,24 @@ pub fn isFilteredDependencyOrWorkspace(
             // or hoist if peer version allows it
 
             if (dependency.behavior.isPeer()) {
-                if (dependency.version.tag == .npm) {
-                    const resolution: Resolution = builder.lockfile.packages.items(.resolution)[res_id];
-                    const version = dependency.version.value.npm.version;
-                    if (resolution.tag == .npm && version.satisfies(resolution.value.npm.version, builder.buf(), builder.buf())) {
+                const pkg_names = builder.lockfile.packages.items(.name);
+                if (bun.strings.eqlLong(pkg_names[res_id].slice(builder.buf()), pkg_names[package_id].slice(builder.buf()), true)) {
+                    if (dependency.version.tag == .npm) {
+                        const resolution: Resolution = builder.lockfile.packages.items(.resolution)[res_id];
+                        const version = dependency.version.value.npm.version;
+                        if (resolution.tag == .npm && version.satisfies(resolution.value.npm.version, builder.buf(), builder.buf())) {
+                            return .hoisted; // 1
+                        }
+                    }
+
+                    // Root dependencies are manually chosen by the user. Allow them
+                    // to hoist other peers even if they don't satisfy the version
+                    if (builder.lockfile.isWorkspaceRootDependency(dep_id)) {
+                        // TODO: warning about peer dependency version mismatch
                         return .hoisted; // 1
                     }
-                }
-
-                // Root dependencies are manually chosen by the user. Allow them
-                // to hoist other peers even if they don't satisfy the version
-                if (builder.lockfile.isWorkspaceRootDependency(dep_id)) {
-                    // TODO: warning about peer dependency version mismatch
-                    return .hoisted; // 1
+                } else {
+                    return .dependency_loop;
                 }
             }
 

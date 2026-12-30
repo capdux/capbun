@@ -498,6 +498,11 @@ pub fn buildStore(
                             if (dep.name_hash != peer_dep.name_hash) {
                                 continue;
                             }
+                            if (resolutions[peer_dep_id] != invalid_package_id) {
+                                if (!bun.strings.eqlLong(pkg_names[ids.pkg_id].slice(string_buf), pkg_names[resolutions[peer_dep_id]].slice(string_buf), true)) {
+                                    continue;
+                                }
+                            }
 
                             const res = pkg_resolutions[ids.pkg_id];
 
