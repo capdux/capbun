@@ -2896,7 +2896,7 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                         _ = &file_map_result;
                         var path_primary = file_map_result.path_pair.primary;
                         _ = &path_primary;
-                        const key_loader = self.keyLoaderForPath((&path_primary), (import_record.*).loader, (&transpiler.options.loaders));
+                        const key_loader = (if (((((import_record.*).loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null))) null else self.keyLoaderForPath((&path_primary), (import_record.*).loader, (&transpiler.options.loaders)));
                         const import_record_loader = (((import_record.*).loader) orelse (((Fs.Path.init(path_primary.text).loader((&transpiler.options.loaders))) orelse (.file))));
                         (import_record.*).loader = import_record_loader;
                         const is_html_entrypoint = (((import_record_loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null));
@@ -3096,9 +3096,9 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                 }
                 break :brk resolved_loader;
 };
-                const key_loader = self.keyLoaderForPath(path, (import_record.*).loader, (&transpiler.options.loaders));
-                (import_record.*).loader = import_record_loader;
                 const is_html_entrypoint = (((import_record_loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null));
+                const key_loader = (if (is_html_entrypoint) null else self.keyLoaderForPath(path, (import_record.*).loader, (&transpiler.options.loaders)));
+                (import_record.*).loader = import_record_loader;
                 if (self.pathToSourceIndexMap(target).getKeyed(path, key_loader)) |id| {
                     _ = &id;
                     if (((self.transpiler.options.dev_server != null) and (loader != .html))) {

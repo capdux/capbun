@@ -3676,7 +3676,10 @@ pub struct BundleV2 {
                 if (_file_map_result := file_map.resolve(source.path.text, import_record.path.text)) {
                     let file_map_result = _file_map_result;
                     let path_primary = file_map_result.path_pair.primary;
-                    const key_loader = keyLoaderForPath(&path_primary, import_record.loader, &transpiler.options.loaders);
+                    const key_loader = if (import_record.loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null)
+                        null
+                    else
+                        keyLoaderForPath(&path_primary, import_record.loader, &transpiler.options.loaders);
                     const import_record_loader = import_record.loader ?? Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders) ?? .file;
                     import_record.loader = import_record_loader;
 
@@ -3996,10 +3999,9 @@ pub struct BundleV2 {
                 }
                 break :brk resolved_loader;
             };
-            const key_loader = keyLoaderForPath(path, import_record.loader, &transpiler.options.loaders);
-            import_record.loader = import_record_loader;
-
             const is_html_entrypoint = import_record_loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null;
+            const key_loader = if (is_html_entrypoint) null else keyLoaderForPath(path, import_record.loader, &transpiler.options.loaders);
+            import_record.loader = import_record_loader;
 
             if (id := _.pathToSourceIndexMap(target).getKeyed(path, key_loader)) {
                 if (_.transpiler.options.dev_server != null && loader != .html) {
