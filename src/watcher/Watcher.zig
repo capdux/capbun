@@ -516,6 +516,9 @@ pub fn appendDirectoryAssumeCapacity(self: *Watcher, stored_fd: bun.FD, file_pat
         if (stored_fd.isValid()) {
             break :brk stored_fd;
         }
+        if (comptime (!requires_file_descriptors)) {
+            break :brk bun.invalid_fd;
+        }
         break :brk (switch (bun.sys.openA(file_path, bun.O.CLOEXEC, 0)) {
 .err => |e| {
 return .{ .err = e };
@@ -742,13 +745,13 @@ pub fn remove(self: *Watcher, hash: HashType) void {
 pub fn removeAtIndex(self: *Watcher, index: WatchItemIndex, hash: HashType, parents: []HashType, comptime kind: WatchItem.Kind) void {
         _ = bun.assert((index != no_watch_item));
         self.evict_list[cp_cast_int(usize, self.evict_list_i)] = index;
-        self.evict_list_i = (self.evict_list_i + (if (comptime @typeInfo(WatchItemIndex) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(WatchItemIndex, @enumFromInt(1)) else @as(WatchItemIndex, 1)));
+        self.evict_list_i = (self.evict_list_i + (if (comptime @typeInfo(WatchItemIndex) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(WatchItemIndex, @enumFromInt(1)) else if (comptime @typeInfo(WatchItemIndex) == .int) (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(WatchItemIndex, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(WatchItemIndex, @intFromPtr(1)) else cp_cast_int(WatchItemIndex, 1)) else if (comptime @typeInfo(WatchItemIndex) == .float) cp_cast_float(WatchItemIndex, 1) else @as(WatchItemIndex, 1)));
         if (comptime (kind == .directory)) {
             for (cp_iter_slice(parents)) |parent| {
                 _ = &parent;
                 if ((parent == hash)) {
                     self.evict_list[cp_cast_int(usize, self.evict_list_i)] = @as(WatchItemIndex, @truncate(parent));
-                    self.evict_list_i = (self.evict_list_i + (if (comptime @typeInfo(WatchItemIndex) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(WatchItemIndex, @enumFromInt(1)) else @as(WatchItemIndex, 1)));
+                    self.evict_list_i = (self.evict_list_i + (if (comptime @typeInfo(WatchItemIndex) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(WatchItemIndex, @enumFromInt(1)) else if (comptime @typeInfo(WatchItemIndex) == .int) (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(WatchItemIndex, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(WatchItemIndex, @intFromPtr(1)) else cp_cast_int(WatchItemIndex, 1)) else if (comptime @typeInfo(WatchItemIndex) == .float) cp_cast_float(WatchItemIndex, 1) else @as(WatchItemIndex, 1)));
                 }
             }
         }
