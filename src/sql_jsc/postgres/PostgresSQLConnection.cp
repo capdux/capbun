@@ -2425,10 +2425,7 @@ pub enum ChannelBinding: u8 {
                 if (request_opt == null) return error.ExpectedRequest;
                 const request = request_opt.?;
                 if (statement := request.statement) {
-                    if (statement.status == .parsing && statement.signature.fields.len == 0) {
-                        statement.status = .prepared;
-                        _.flags.waiting_to_prepare = false;
-                    }
+                    statement.stored = true;
                 }
             },
             .ParameterDescription => {
@@ -2844,15 +2841,24 @@ pub enum ChannelBinding: u8 {
                 if (!request.flags.simple) {
                     if (stmt := request.statement) {
                         if (stmt.status == PostgresSQLStatement.Status.parsing) {
-                            if (_.statements.remove(bun.hash(stmt.signature.name))) {
-                                stmt.deref();
+                            if (stmt.stored && stmt.signature.prepared_statement_name.len > 0) {
+                                let close_msg = ProtocolClose{ p: { prepared_statement: stmt.signature.prepared_statement_name } };
+                                close_msg.writeInternal(Writer, _.writer()) catch {};
+                                stmt.stored = false;
                             }
-                            if (request.flags.cancel_requested) {
+                            if (err_resp.isQueryCanceled()) {
                                 stmt.status = PostgresSQLStatement.Status.pending;
                             } else {
-                                stmt.status = PostgresSQLStatement.Status.failed;
-                                stmt.error_response = { protocol: err_resp };
-                                _err_resp_guard.active = false;
+                                if (_.statements.remove(bun.hash(stmt.signature.name))) {
+                                    stmt.deref();
+                                }
+                                if (request.flags.cancel_requested) {
+                                    stmt.status = PostgresSQLStatement.Status.pending;
+                                } else {
+                                    stmt.status = PostgresSQLStatement.Status.failed;
+                                    stmt.error_response = { protocol: err_resp };
+                                    _err_resp_guard.active = false;
+                                }
                             }
                         }
                     }

@@ -2685,10 +2685,7 @@ _ = try reader.eatMessage(protocol.ParseComplete);
         const request = request_opt.?;
         if (request.statement) |statement| {
             _ = &statement;
-            if (((statement.status == .parsing) and (statement.signature.fields.len == 0))) {
-                statement.status = .prepared;
-                self.flags.waiting_to_prepare = false;
-            }
+            statement.stored = true;
         }
 },
 .ParameterDescription => {
@@ -3129,15 +3126,25 @@ var err_resp = protocol.ErrorResponse{  };
             if (request.statement) |stmt| {
                 _ = &stmt;
                 if ((stmt.status == PostgresSQLStatement.Status.parsing)) {
-                    if (self.statements.remove(bun.hash((if (@typeInfo(@TypeOf(stmt.signature)) == .@"enum" or @typeInfo(@TypeOf(stmt.signature)) == .@"union") @tagName(stmt.signature) else if (@typeInfo(@TypeOf(stmt.signature)) == .pointer and @typeInfo(@TypeOf(stmt.signature)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(stmt.signature)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(stmt.signature)).pointer.child) == .@"union")) @tagName(stmt.signature.*) else stmt.signature.name)))) {
-                        _ = stmt.deref();
+                    if ((stmt.stored and (stmt.signature.prepared_statement_name.len > 0))) {
+                        var close_msg = ProtocolClose{ .p = .{ .prepared_statement = stmt.signature.prepared_statement_name } };
+                        _ = &close_msg;
+                        if (close_msg.writeInternal(Writer, self.writer())) |_| {} else |__ce_47| { _ = &__ce_47;  }
+                        stmt.stored = false;
                     }
-                    if (request.flags.cancel_requested) {
+                    if (err_resp.isQueryCanceled()) {
                         stmt.status = PostgresSQLStatement.Status.pending;
                     } else {
-                        stmt.status = PostgresSQLStatement.Status.failed;
-                        stmt.error_response = .{ .protocol = err_resp };
-                        _err_resp_guard.active = false;
+                        if (self.statements.remove(bun.hash((if (@typeInfo(@TypeOf(stmt.signature)) == .@"enum" or @typeInfo(@TypeOf(stmt.signature)) == .@"union") @tagName(stmt.signature) else if (@typeInfo(@TypeOf(stmt.signature)) == .pointer and @typeInfo(@TypeOf(stmt.signature)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(stmt.signature)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(stmt.signature)).pointer.child) == .@"union")) @tagName(stmt.signature.*) else stmt.signature.name)))) {
+                            _ = stmt.deref();
+                        }
+                        if (request.flags.cancel_requested) {
+                            stmt.status = PostgresSQLStatement.Status.pending;
+                        } else {
+                            stmt.status = PostgresSQLStatement.Status.failed;
+                            stmt.error_response = .{ .protocol = err_resp };
+                            _err_resp_guard.active = false;
+                        }
                     }
                 }
             }
@@ -3224,8 +3231,8 @@ var resp = protocol.NotificationResponse{  };
             if (js.onnotifyGetCached(self.js_value)) |on_notify| {
                 _ = &on_notify;
                 if (((!on_notify.isEmptyOrUndefinedOrNull()) and on_notify.isCallable())) {
-                    const js_channel = (blk_catch_47: { break :blk_catch_47 ((bun.String.createUTF8ForJS(self.globalObject, resp.channel.slice())) catch |__ce_47| { _ = &__ce_47; return error.JSError; }); });
-                    const js_payload = (blk_catch_48: { break :blk_catch_48 ((bun.String.createUTF8ForJS(self.globalObject, resp.payload.slice())) catch |__ce_48| { _ = &__ce_48; return error.JSError; }); });
+                    const js_channel = (blk_catch_48: { break :blk_catch_48 ((bun.String.createUTF8ForJS(self.globalObject, resp.channel.slice())) catch |__ce_48| { _ = &__ce_48; return error.JSError; }); });
+                    const js_payload = (blk_catch_49: { break :blk_catch_49 ((bun.String.createUTF8ForJS(self.globalObject, resp.payload.slice())) catch |__ce_49| { _ = &__ce_49; return error.JSError; }); });
                     _ = self.js_value.ensureStillAlive();
                     _ = self.globalObject.queueMicrotask(on_notify, (&.{ js_channel, js_payload }));
                 }
@@ -3500,7 +3507,7 @@ pub fn start(conn: *PostgresSQLConnection) void {
             _ = conn.ref();
             conn.cancel_in_flight = true;
             const result = (if ((conn.path.len > 0)) uws.SocketTCP.connectUnixGroup((&conn.cancel_group), .dynamic, null, conn.path, cancel_ptr, false) else uws.SocketTCP.connectGroup((&conn.cancel_group), .dynamic, null, conn.hostname, conn.port, cancel_ptr, false));
-            const sock = (blk_catch_49: { break :blk_catch_49 ((result) catch |__ce_49| { _ = &__ce_49; _ = cancel_ptr.finish();
+            const sock = (blk_catch_50: { break :blk_catch_50 ((result) catch |__ce_50| { _ = &__ce_50; _ = cancel_ptr.finish();
             return; }); });
             if ((sock.socket == .connected)) {
                 cancel_ptr.socket = sock.socket.connected;
@@ -3740,7 +3747,7 @@ pub fn finish(self: *PostgresCancelConnection) void {
                         head.flags.cancel_requested = false;
                         _ = conn.finishRequest(head);
                         head.flags.awaiting_ready_for_query = true;
-                        const js_err = (blk_catch_51: { break :blk_catch_51 ((createPostgresError(conn.globalObject, "Query cancelled", .{ .code = "ERR_POSTGRES_QUERY_CANCELLED", .hint = "The server has received the query and may still run it. Its result is discarded." })) catch |e| { _ = &e; break :blk_catch_51 conn.globalObject.takeError(e); }); });
+                        const js_err = (blk_catch_52: { break :blk_catch_52 ((createPostgresError(conn.globalObject, "Query cancelled", .{ .code = "ERR_POSTGRES_QUERY_CANCELLED", .hint = "The server has received the query and may still run it. Its result is discarded." })) catch |e| { _ = &e; break :blk_catch_52 conn.globalObject.takeError(e); }); });
                         _ = head.onJSError(js_err, conn.globalObject);
                     }
                 }

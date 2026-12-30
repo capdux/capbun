@@ -178,6 +178,7 @@ signature: Signature,
 status: Status = Status.pending,
 error_response: ?Error = null,
 needs_duplicate_check: bool = true,
+stored: bool = false,
 fields_flags: DataCell.Flags = .{},
 
 pub fn parameterTypes(self: *const PostgresSQLStatement) []const int4 {
@@ -358,10 +359,10 @@ pub fn structure(self: *PostgresSQLStatement, owner: JSValue, globalObject: *jsc
                 _ = &id;
                 switch (field.name_or_index) {
 .name => |name| {
-(if (@typeInfo(@TypeOf(id)) == .@"enum") @intFromEnum(id) else id.value) = .{ .name = String.createAtomIfPossible(name.slice()) };
+id.value = .{ .name = String.createAtomIfPossible(name.slice()) };
 },
 .index => |index| {
-(if (@typeInfo(@TypeOf(id)) == .@"enum") @intFromEnum(id) else id.value) = .{ .index = index };
+id.value = .{ .index = index };
 },
 .duplicate => {
 _ = unreachable;

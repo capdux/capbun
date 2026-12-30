@@ -90,6 +90,7 @@ pub struct Columns {
     status: Status = Status.pending,
     error_response: Error? = null,
     needs_duplicate_check: bool = true,
+    stored: bool = false,
     fields_flags: DataCell.Flags = .{},
 
     pub const ref = RefCount.ref;
