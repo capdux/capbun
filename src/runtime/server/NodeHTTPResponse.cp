@@ -332,6 +332,9 @@ static fn markRequestAsDone(client: *NodeHTTPResponse) {
     client.flags.is_request_pending = false;
     client.clearOnDataCallback(client.getThisValue(), jsc.VirtualMachine.get().global);
     client.upgrade_context.deinit();
+    if (!client.flags.socket_closed && !client.flags.upgraded && client.raw_response != null) {
+        resumeSocket(client);
+    }
     client.raw_response = null;
     if (!client.flags.is_data_buffered_during_pause_last && client.buffered_request_body_data_during_pause.len == 0) client.buffered_request_body_data_during_pause.clearAndFree(bun.default_allocator);
     const server = client.server;

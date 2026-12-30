@@ -1237,9 +1237,6 @@ pub struct Connection {
             let s = Stream.init(send_init, recv_init);
             s.state = .Closed;
             _.streams.put(hdr.stream_id, s) catch {};
-            if (_.hasExisted(sink, hdr.stream_id)) {
-                return false;
-            }
             on_idle = false;
         }
         if (on_idle && _.hasExisted(sink, hdr.stream_id)) {

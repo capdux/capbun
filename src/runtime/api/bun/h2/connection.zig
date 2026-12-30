@@ -1226,9 +1226,6 @@ pub fn handleRstStream(self: *Connection, sink: anytype, hdr: FrameHeader, paylo
                 _ = &s;
                 s.state = .Closed;
                 if (self.streams.put(hdr.stream_id, s)) |_| {} else |__ce_14| { _ = &__ce_14;  }
-                if (self.hasExisted(sink, hdr.stream_id)) {
-                    return false;
-                }
                 on_idle = false;
             }
             if ((on_idle and self.hasExisted(sink, hdr.stream_id))) {

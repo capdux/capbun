@@ -3402,6 +3402,10 @@ ServerResponse.prototype.detachSocket = function (socket) {
       }
       socket[kHeadersStartTime] = 0;
       socket[kRequestStartTime] = 0;
+      if (socket[kPausedByReadStop]) {
+        socket[kPausedByReadStop] = false;
+        socket.resume();
+      }
       if (socket[kPipelineBackpressurePaused] && (socket[kActiveResponseHandle]?.bufferedAmount ?? 0) === 0) {
         socket[kPipelineBackpressurePaused] = false;
         socket[kActiveResponseHandle]?.resumeReads?.();

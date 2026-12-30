@@ -278,6 +278,7 @@ function onDataIncomingMessage(
   }
 
   if (isLast) {
+    this.complete = true;
     if (chunk && !this._dumped) {
       this[eofInProgress] = true;
       setImmediate(emitEOFIncomingMessage, this);
