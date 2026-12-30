@@ -84,8 +84,6 @@ fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).
 fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
 fn cp_array_pop(__arr_ptr: anytype) ?CpArrayElemType(@TypeOf(__arr_ptr)) { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __s = __target_ptr.*; if (__s.len == 0) return null; const __last = __s[__s.len - 1]; __target_ptr.* = __s[0 .. __s.len - 1]; return __last; }
 fn cp_container_clear(__cp_ptr: anytype) void { const __S0 = @TypeOf(__cp_ptr.*); if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one and @typeInfo(@typeInfo(__S0).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__S0).pointer.child, "clear"))) { __cp_ptr.*.clear(); } else { const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __cp_ptr.* else __cp_ptr; __target_ptr.* = __target_ptr.*[0..0]; } }
-fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
-fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
 
 pub const builtin = @import("builtin");
@@ -287,7 +285,7 @@ pub fn openat(handle: SyscallHandle, path: [:0]const u8) !Maybe(SyscallHandle) {
     }
 
 pub fn close(handle: SyscallHandle) ?Syscall.Error {
-            return handle.value.closeAllowingBadFileDescriptor(@returnAddress());
+            return handle.value.closeAllowingStandardIo(@returnAddress());
     }
 
 pub fn getcwd(path_buf: *bun.PathBuffer) Maybe([]const u8) {
@@ -1106,19 +1104,17 @@ var add_dir: bool = false;
                 continue;
 },
 .sym_link => {
-if ((self.walker.follow_symlinks or self.walker.follow_matched_symlinks)) {
-                    const link_active = (if (self.walker.follow_symlinks) active else self.walker.afterGlobstars(active));
-                    if (self.walker.evalImpl(link_active, entry_name)) {
-                        const _subdir_parts_arr: [2][]const u8 = [2][]const u8{ dir.dir_path[0..dir.dir_path.len], entry_name };
-                        const subdir_parts: []const []const u8 = (&_subdir_parts_arr);
-                        const entry_start: u32 = @intCast((if ((dir.dir_path.len == 0)) 0 else (dir.dir_path.len + 1)));
-                        const subdir_entry_name = try self.walker.join(subdir_parts);
-                        _ = try self.walker.workbuf.append(WorkItem.newSymlink(subdir_entry_name, link_active, entry_start, dir.ancestors));
-                        continue;
-                    }
-                    if (self.walker.follow_symlinks) {
-                        continue;
-                    }
+const link_active = (if (self.walker.follow_symlinks) active else (if (self.walker.follow_matched_symlinks) self.walker.afterGlobstars(active) else self.walker.literalMatches(active, entry_name)));
+                if (((link_active.count() != 0) and self.walker.evalImpl(link_active, entry_name))) {
+                    const _subdir_parts_arr: [2][]const u8 = [2][]const u8{ dir.dir_path[0..dir.dir_path.len], entry_name };
+                    const subdir_parts: []const []const u8 = (&_subdir_parts_arr);
+                    const entry_start: u32 = @intCast((if ((dir.dir_path.len == 0)) 0 else (dir.dir_path.len + 1)));
+                    const subdir_entry_name = try self.walker.join(subdir_parts);
+                    _ = try self.walker.workbuf.append(WorkItem.newSymlink(subdir_entry_name, link_active, entry_start, dir.ancestors));
+                    continue;
+                }
+                if (self.walker.follow_symlinks) {
+                    continue;
                 }
                 if (self.walker.only_files) {
                     continue;
@@ -1174,16 +1170,14 @@ var add_dir: bool = false;
                 }
 },
 .sym_link => {
-if ((self.walker.follow_symlinks or self.walker.follow_matched_symlinks)) {
-                    const link_active = (if (self.walker.follow_symlinks) active else self.walker.afterGlobstars(active));
-                    if (self.walker.evalImpl(link_active, entry_name)) {
-                        const _subdir_parts_arr: [2][]const u8 = [2][]const u8{ dir.dir_path[0..dir.dir_path.len], entry_name };
-                        const subdir_parts: []const []const u8 = (&_subdir_parts_arr);
-                        const entry_start: u32 = @intCast((if ((dir.dir_path.len == 0)) 0 else (dir.dir_path.len + 1)));
-                        const subdir_entry_name = try self.walker.join(subdir_parts);
-                        _ = try self.walker.workbuf.append(WorkItem.newSymlink(subdir_entry_name, link_active, entry_start, dir.ancestors));
-                        continue;
-                    }
+const link_active = (if (self.walker.follow_symlinks) active else (if (self.walker.follow_matched_symlinks) self.walker.afterGlobstars(active) else self.walker.literalMatches(active, entry_name)));
+                if (((link_active.count() != 0) and self.walker.evalImpl(link_active, entry_name))) {
+                    const _subdir_parts_arr: [2][]const u8 = [2][]const u8{ dir.dir_path[0..dir.dir_path.len], entry_name };
+                    const subdir_parts: []const []const u8 = (&_subdir_parts_arr);
+                    const entry_start: u32 = @intCast((if ((dir.dir_path.len == 0)) 0 else (dir.dir_path.len + 1)));
+                    const subdir_entry_name = try self.walker.join(subdir_parts);
+                    _ = try self.walker.workbuf.append(WorkItem.newSymlink(subdir_entry_name, link_active, entry_start, dir.ancestors));
+                    continue;
                 }
                 if (((!self.walker.follow_symlinks) and (!self.walker.only_files))) {
                     if (self.walker.evalFile(active, entry_name)) {
@@ -1432,12 +1426,10 @@ else => component_idx,
     }
 
 pub fn matchPatternDir(self: *@This(), pattern: *Component, next_pattern: ?*Component, entry_name: []const u8, component_idx: u32, is_last: bool, add: *bool) ?u32 {
-            if ((((!self.dot) and @This().startsWithDot(entry_name)) and (!@This().startsWithDot(pattern.patternSlice(self.pattern))))) {
-                return null;
-            }
             if (is_ignored(entry_name)) {
                 return null;
             }
+            const hidden = ((!self.dot) and @This().startsWithDot(entry_name));
             if ((pattern.syntax_hint == .Double)) {
                 if (((!is_last) and self.matchPatternImpl(next_pattern.?, entry_name))) {
                     if (((component_idx + 1) == (self.patternComponents.items.len - 1))) {
@@ -1446,10 +1438,16 @@ pub fn matchPatternDir(self: *@This(), pattern: *Component, next_pattern: ?*Comp
                     }
                     return 2;
                 }
+                if (hidden) {
+                    return null;
+                }
                 if (is_last) {
                     add.* = true;
                 }
                 return 0;
+            }
+            if ((hidden and (!@This().startsWithDot(pattern.patternSlice(self.pattern))))) {
+                return null;
             }
             const matches = self.matchPatternImpl(pattern, entry_name);
             if (matches) {
@@ -1572,11 +1570,38 @@ pub fn evalFile(self: *@This(), active: ComponentSet, entry_name: []const u8) bo
             return false;
     }
 
+pub fn literalMatches(self: *@This(), active: ComponentSet, entry_name: []const u8) ComponentSet {
+            const comps = self.patternComponents.items;
+            var rest = self.makeSet();
+            _ = &rest;
+            var it = active.iterator(.{});
+            _ = &it;
+            while (it.next()) |i| {
+                var j: usize = i;
+                _ = &j;
+                while ((j < comps.len)) : (j = (j + 1)) {
+                    if ((comps[@as(usize, @intCast(j))].syntax_hint == .Double)) {
+                        continue;
+                    }
+                    if (((comps[@as(usize, @intCast(j))].syntax_hint == .Literal) and self.matchPatternImpl((&comps[@as(usize, @intCast(j))]), entry_name))) {
+                        _ = rest.set(j);
+                    }
+                    break;
+                }
+            }
+            return rest;
+    }
+
 pub fn evalImpl(self: *@This(), active: ComponentSet, entry_name: []const u8) bool {
+            const comps = self.patternComponents.items;
+            const len = comps.len;
             var it = active.iterator(.{});
             _ = &it;
             while (it.next()) |idx| {
-                if (self.matchPatternImpl((&self.patternComponents.items[@as(usize, @intCast(idx))]), entry_name)) {
+                if (self.matchPatternImpl((&comps[@as(usize, @intCast(idx))]), entry_name)) {
+                    return true;
+                }
+                if ((((comps[@as(usize, @intCast(idx))].syntax_hint == .Double) and ((idx + 1) < len)) and self.matchPatternImpl((&comps[@as(usize, @intCast((idx + 1)))]), entry_name))) {
                     return true;
                 }
             }
@@ -1708,16 +1733,8 @@ else => {
 }
             break :out out_of_check_wildcard_filepath: {
             if (((((component.len > 1) and (pattern[@as(usize, @intCast(component.start))] == 42)) and (pattern[@as(usize, @intCast((component.start + 1)))] == 46)) and ((component.start + 2) < pattern.len))) {
-                for (cp_iter_slice(pattern[(component.start + 2)..])) |c| {
-                    _ = &c;
-                    switch (c) {
-'[', '{', '?', '*', '\\' => {
-break :out_of_check_wildcard_filepath;
-},
-else => {
-
-},
-}
+                if (@This().checkSpecialSyntax(pattern[(component.start + 2)..(component.start + component.len)])) {
+                    break :out_of_check_wildcard_filepath;
                 }
                 component.syntax_hint = .WildcardFilepath;
                 break :out;

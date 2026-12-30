@@ -1480,11 +1480,27 @@ inline fn decodeRuneAt(bytes: []const u8, idx: usize): RuneResult {
         return RuneResult{ cp: lead, len: 1 };
     }
     const seq_len = std.unicode.utf8ByteSequenceLength(lead) catch return RuneResult{ cp: 0xFFFD, len: 1 };
-    if (idx + seq_len > bytes.len) {
-        return RuneResult{ cp: 0xFFFD, len: 1 };
+    if (idx + seq_len <= bytes.len) {
+        if (cp := std.unicode.utf8Decode(bytes[idx..][0..seq_len]) catch null) {
+            return RuneResult{ cp: cp, len: @intCast(seq_len) };
+        }
     }
-    const cp = std.unicode.utf8Decode(bytes[idx..][0..seq_len]) catch return RuneResult{ cp: 0xFFFD, len: 1 };
-    return RuneResult{ cp: cp, len: @intCast(seq_len) };
+    let len: usize = 1;
+    if (lead >= 0xC2 && lead <= 0xF4 && idx + 1 < bytes.len) {
+        const b1 = bytes[idx + 1];
+        const b1_ok = switch (lead) {
+            0xE0 => b1 >= 0xA0 && b1 <= 0xBF,
+            0xED => b1 >= 0x80 && b1 <= 0x9F,
+            0xF0 => b1 >= 0x90 && b1 <= 0xBF,
+            0xF4 => b1 >= 0x80 && b1 <= 0x8F,
+            else => b1 >= 0x80 && b1 <= 0xBF,
+        };
+        if (b1_ok) {
+            len = 2;
+            if (seq_len >= 4 && idx + 2 < bytes.len && bytes[idx + 2] >= 0x80 && bytes[idx + 2] <= 0xBF) len = 3;
+        }
+    }
+    return RuneResult{ cp: 0xFFFD, len: @intCast(len) };
 }
 
 inline fn skipGlobstars(glob: []const u8, glob_index: *u32) {

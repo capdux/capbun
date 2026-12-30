@@ -69,6 +69,10 @@ pub struct ScanOpts {
 
         const cwd_str: []const u8 = cwd_str: {
             let cwd_utf8 = cwd_string.toUTF8WithoutRef(allocator);
+            if (std.mem.indexOfScalar(u8, cwd_utf8.slice(), 0) != null) {
+                let _utf8_guard = DeinitGuard<@TypeOf(cwd_utf8)>{ ptr: unsafe { &cwd_utf8 } };
+                return globalThis.ERR(.INVALID_ARG_VALUE, "The argument 'cwd' must be a string without null bytes. Received {f}", [ bun.fmt.quote(cwd_utf8.slice()) ]).throw();
+            }
 
             // If its absolute return as is
             if (ResolvePath.Platform.auto.isAbsolute(cwd_utf8.slice())) {
@@ -293,6 +297,9 @@ fn decrPendingActivityFlag(has_pending_activity: *std.atomic.Value(usize)) {
         alloc: Allocator,
         arena_alloc: *Arena,
     ): bun.JSError!(*GlobWalker)? {
+        if (std.mem.indexOfScalar(u8, _.pattern, 0) != null) {
+            return globalThis.ERR(.INVALID_ARG_VALUE, "The argument 'pattern' must be a string without null bytes. Received {f}", [ bun.fmt.quote(_.pattern) ]).throw();
+        }
         const matchOptsOpt = (ScanOpts.fromJS(globalThis, arguments, fnName, arena_alloc))?;
         if (matchOptsOpt == null) return null;
         const matchOpts = matchOptsOpt.?;

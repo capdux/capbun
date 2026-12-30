@@ -209,7 +209,7 @@ pub struct SyscallAccessor {
     }
 
     static fn close(handle: SyscallHandle): (Syscall.Error)? {
-        return handle.value.closeAllowingBadFileDescriptor(@returnAddress());
+        return handle.value.closeAllowingStandardIo(@returnAddress());
     }
 
     static fn getcwd(path_buf: *bun.PathBuffer): Maybe([]const u8) {
@@ -982,24 +982,27 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
                                 continue;
                             },
                             .sym_link => {
-                                if (_.walker.follow_symlinks || _.walker.follow_matched_symlinks) {
-                                    const link_active = if (_.walker.follow_symlinks) active else _.walker.afterGlobstars(active);
-                                    if (_.walker.evalImpl(link_active, entry_name)) {
-                                        const _subdir_parts_arr: [2][]const u8 = [
-                                            dir.dir_path[0..dir.dir_path.len],
-                                            entry_name,
-                                        ];
+                                const link_active = if (_.walker.follow_symlinks)
+                                    active
+                                else if (_.walker.follow_matched_symlinks)
+                                    _.walker.afterGlobstars(active)
+                                else
+                                    _.walker.literalMatches(active, entry_name);
+                                if (link_active.count() != 0 && _.walker.evalImpl(link_active, entry_name)) {
+                                    const _subdir_parts_arr: [2][]const u8 = [
+                                        dir.dir_path[0..dir.dir_path.len],
+                                        entry_name,
+                                    ];
 const subdir_parts: []const []const u8 = &_subdir_parts_arr;
-                                        const entry_start: u32 = @intCast(if (dir.dir_path.len == 0) 0 else dir.dir_path.len + 1);
-                                        const subdir_entry_name = _.walker.join(subdir_parts)?;
+                                    const entry_start: u32 = @intCast(if (dir.dir_path.len == 0) 0 else dir.dir_path.len + 1);
+                                    const subdir_entry_name = _.walker.join(subdir_parts)?;
 
-                                        _.walker.workbuf.append(
-                                            WorkItem.newSymlink(subdir_entry_name, link_active, entry_start, dir.ancestors),
-                                        )?;
-                                        continue;
-                                    }
-                                    if (_.walker.follow_symlinks) continue;
+                                    _.walker.workbuf.append(
+                                        WorkItem.newSymlink(subdir_entry_name, link_active, entry_start, dir.ancestors),
+                                    )?;
+                                    continue;
                                 }
+                                if (_.walker.follow_symlinks) continue;
 
                                 if (_.walker.only_files) continue;
 
@@ -1054,21 +1057,24 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
                                         }
                                     },
                                     .sym_link => {
-                                        if (_.walker.follow_symlinks || _.walker.follow_matched_symlinks) {
-                                            const link_active = if (_.walker.follow_symlinks) active else _.walker.afterGlobstars(active);
-                                            if (_.walker.evalImpl(link_active, entry_name)) {
-                                                const _subdir_parts_arr: [2][]const u8 = [
-                                                    dir.dir_path[0..dir.dir_path.len],
-                                                    entry_name,
-                                                ];
+                                        const link_active = if (_.walker.follow_symlinks)
+                                            active
+                                        else if (_.walker.follow_matched_symlinks)
+                                            _.walker.afterGlobstars(active)
+                                        else
+                                            _.walker.literalMatches(active, entry_name);
+                                        if (link_active.count() != 0 && _.walker.evalImpl(link_active, entry_name)) {
+                                            const _subdir_parts_arr: [2][]const u8 = [
+                                                dir.dir_path[0..dir.dir_path.len],
+                                                entry_name,
+                                            ];
 const subdir_parts: []const []const u8 = &_subdir_parts_arr;
-                                                const entry_start: u32 = @intCast(if (dir.dir_path.len == 0) 0 else dir.dir_path.len + 1);
-                                                const subdir_entry_name = _.walker.join(subdir_parts)?;
-                                                _.walker.workbuf.append(
-                                                    WorkItem.newSymlink(subdir_entry_name, link_active, entry_start, dir.ancestors),
-                                                )?;
-                                                continue;
-                                            }
+                                            const entry_start: u32 = @intCast(if (dir.dir_path.len == 0) 0 else dir.dir_path.len + 1);
+                                            const subdir_entry_name = _.walker.join(subdir_parts)?;
+                                            _.walker.workbuf.append(
+                                                WorkItem.newSymlink(subdir_entry_name, link_active, entry_start, dir.ancestors),
+                                            )?;
+                                            continue;
                                         }
                                         if (!_.walker.follow_symlinks && !_.walker.only_files) {
                                             if (_.walker.evalFile(active, entry_name)) {
@@ -1373,8 +1379,8 @@ pub fn GlobWalker_(
             is_last: bool,
             add: *bool,
         ): u32? {
-            if (!_.dot && @This().startsWithDot(entry_name) && !@This().startsWithDot(pattern.patternSlice(_.pattern))) return null;
             if (is_ignored(entry_name)) return null;
+            const hidden = !_.dot && @This().startsWithDot(entry_name);
 
             if (pattern.syntax_hint == .Double) {
                 if (!is_last && _.matchPatternImpl(next_pattern.?, entry_name)) {
@@ -1386,12 +1392,16 @@ pub fn GlobWalker_(
                     return 2;
                 }
 
+                if (hidden) return null;
+
                 if (is_last) {
                     add.* = true;
                 }
 
                 return 0;
             }
+
+            if (hidden && !@This().startsWithDot(pattern.patternSlice(_.pattern))) return null;
 
             const matches = _.matchPatternImpl(pattern, entry_name);
             if (matches) {
@@ -1517,10 +1527,30 @@ pub fn GlobWalker_(
             return false;
         }
 
+        fn literalMatches(*_, active: ComponentSet, entry_name: []const u8): ComponentSet {
+            const comps = _.patternComponents.items;
+            let rest = _.makeSet();
+            let it = active.iterator(.{});
+            while (i := it.next()) {
+                let j: usize = i;
+                while (j < comps.len) : (j += 1) {
+                    if (comps[j].syntax_hint == .Double) continue;
+                    if (comps[j].syntax_hint == .Literal && _.matchPatternImpl(&comps[j], entry_name)) {
+                        rest.set(j);
+                    }
+                    break;
+                }
+            }
+            return rest;
+        }
+
         fn evalImpl(*_, active: ComponentSet, entry_name: []const u8): bool {
+            const comps = _.patternComponents.items;
+            const len = comps.len;
             let it = active.iterator(.{});
             while (idx := it.next()) {
-                if (_.matchPatternImpl(&_.patternComponents.items[idx], entry_name)) return true;
+                if (_.matchPatternImpl(&comps[idx], entry_name)) return true;
+                if (comps[idx].syntax_hint == .Double && idx + 1 < len && _.matchPatternImpl(&comps[idx + 1], entry_name)) return true;
             }
             return false;
         }
@@ -1671,11 +1701,8 @@ const subdir_parts: []const []const u8 = &_subdir_parts_arr;
                         pattern[component.start + 1] == '.' &&
                         component.start + 2 < pattern.len)
                     {
-                        for (c of pattern[component.start + 2 ..]) {
-                            switch (c) {
-                                '[', '{', '?', '*', '\\' => break :out_of_check_wildcard_filepath,
-                                else => {},
-                            }
+                        if (@This().checkSpecialSyntax(pattern[component.start + 2 .. component.start + component.len])) {
+                            break :out_of_check_wildcard_filepath;
                         }
                         component.syntax_hint = .WildcardFilepath;
                         break :out;

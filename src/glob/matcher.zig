@@ -1898,11 +1898,31 @@ pub inline fn decodeRuneAt(bytes: []const u8, idx: usize) RuneResult {
             return RuneResult{ .cp = lead, .len = 1 };
         }
         const seq_len = (blk_catch_41: { break :blk_catch_41 ((std.unicode.utf8ByteSequenceLength(lead)) catch |__ce_41| { _ = &__ce_41; return RuneResult{ .cp = 65533, .len = 1 }; }); });
-        if (((idx + seq_len) > bytes.len)) {
-            return RuneResult{ .cp = 65533, .len = 1 };
+        if (((idx + seq_len) <= bytes.len)) {
+            if (((std.unicode.utf8Decode(bytes[idx..][0..seq_len])) catch null)) |cp| {
+                _ = &cp;
+                return RuneResult{ .cp = cp, .len = @intCast(seq_len) };
+            }
         }
-        const cp = (blk_catch_42: { break :blk_catch_42 ((std.unicode.utf8Decode(bytes[idx..][0..seq_len])) catch |__ce_42| { _ = &__ce_42; return RuneResult{ .cp = 65533, .len = 1 }; }); });
-        return RuneResult{ .cp = cp, .len = @intCast(seq_len) };
+        var len: usize = 1;
+        _ = &len;
+        if ((((lead >= 194) and (lead <= 244)) and ((idx + 1) < bytes.len))) {
+            const b1 = bytes[@as(usize, @intCast((idx + 1)))];
+            const b1_ok = (switch (lead) {
+224 => ((b1 >= 160) and (b1 <= 191)),
+237 => ((b1 >= 128) and (b1 <= 159)),
+240 => ((b1 >= 144) and (b1 <= 191)),
+244 => ((b1 >= 128) and (b1 <= 143)),
+else => ((b1 >= 128) and (b1 <= 191)),
+});
+            if (b1_ok) {
+                len = 2;
+                if (((((seq_len >= 4) and ((idx + 2) < bytes.len)) and (bytes[@as(usize, @intCast((idx + 2)))] >= 128)) and (bytes[@as(usize, @intCast((idx + 2)))] <= 191))) {
+                    len = 3;
+                }
+            }
+        }
+        return RuneResult{ .cp = 65533, .len = @intCast(len) };
 }
 
 pub inline fn skipGlobstars(glob: []const u8, glob_index: *u32) void {

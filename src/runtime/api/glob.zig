@@ -183,12 +183,22 @@ pub fn parseCWD(globalThis: *JSGlobalObject, allocator: std.mem.Allocator, cwdVa
             const cwd_str: []const u8 = cwd_str: {
             var cwd_utf8 = cwd_string.toUTF8WithoutRef(allocator);
             _ = &cwd_utf8;
+            if ((std.mem.indexOfScalar(u8, cwd_utf8.slice(), 0) != null)) {
+                var _utf8_guard = DeinitGuard(@TypeOf(cwd_utf8)){ .ptr = (blk_u_1: {
+                break :blk_u_1 (&cwd_utf8);
+
+}) };
+                _ = &_utf8_guard;
+                var ___utf8_guard_moved = false; _ = &___utf8_guard_moved;
+                defer if (!___utf8_guard_moved) { ___utf8_guard_moved = true; const __T = @TypeOf(_utf8_guard); if (@typeInfo(__T) == .optional) { if (_utf8_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _utf8_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _utf8_guard; _drop_val.__cp_deinit(); } };
+                return globalThis.ERR(.INVALID_ARG_VALUE, "The argument 'cwd' must be a string without null bytes. Received {f}", .{ bun.fmt.quote(cwd_utf8.slice()) }).throw();
+            }
             if (ResolvePath.Platform.auto.isAbsolute(cwd_utf8.slice())) {
                 const cloned = try cwd_utf8.cloneIfBorrowed(allocator);
                 break :cwd_str cloned.slice();
             }
-            var _utf8_guard = DeinitGuard(@TypeOf(cwd_utf8)){ .ptr = (blk_u_1: {
-            break :blk_u_1 (&cwd_utf8);
+            var _utf8_guard = DeinitGuard(@TypeOf(cwd_utf8)){ .ptr = (blk_u_2: {
+            break :blk_u_2 (&cwd_utf8);
 
 }) };
             _ = &_utf8_guard;
@@ -202,8 +212,8 @@ pub fn parseCWD(globalThis: *JSGlobalObject, allocator: std.mem.Allocator, cwdVa
             if ((!absolute)) {
                 const parts: []const []const u8 = (&.{ cwd_utf8.slice() });
                 const joined = ResolvePath.joinStringBuf((&path_buf2), parts, .auto);
-                break :cwd_str (blk_u_2: {
-                break :blk_u_2 try allocator.dupe(u8, joined);
+                break :cwd_str (blk_u_3: {
+                break :blk_u_3 try allocator.dupe(u8, joined);
 
 });
             }
@@ -217,8 +227,8 @@ const errJs = try e.toJS(globalThis);
 },
 });
             const joined = ResolvePath.joinStringBuf((&path_buf2), (&.{ cwd, cwd_utf8.slice() }), .auto);
-            break :cwd_str (blk_u_3: {
-            break :blk_u_3 try allocator.dupe(u8, joined);
+            break :cwd_str (blk_u_4: {
+            break :blk_u_4 try allocator.dupe(u8, joined);
 
 });
 };
@@ -328,8 +338,8 @@ pub fn globWalkResultToJS(globWalk: *GlobWalker, globalThis: *JSGlobalObject) bu
     }
 
 pub fn create(globalThis: *jsc.JSGlobalObject, alloc: Allocator, globWalker: *GlobWalker, has_pending_activity: *std.atomic.Value(usize)) !*AsyncGlobWalkTask {
-            const walkTask = (blk_u_4: {
-            break :blk_u_4 try alloc.create(WalkTask);
+            const walkTask = (blk_u_5: {
+            break :blk_u_5 try alloc.create(WalkTask);
 
 });
             walkTask.* = WalkTask{ .walker = globWalker, .alloc = alloc, .global = globalThis, .has_pending_activity = has_pending_activity };
@@ -385,6 +395,9 @@ pattern: []const u8,
 has_pending_activity: std.atomic.Value(usize) = std.atomic.Value(usize).init(0),
 
 pub fn makeGlobWalker(self: *Glob, globalThis: *JSGlobalObject, arguments: *ArgumentsSlice, comptime fnName: []const u8, alloc: Allocator, arena_alloc: *Arena) bun.JSError!?*GlobWalker {
+        if ((std.mem.indexOfScalar(u8, self.pattern, 0) != null)) {
+            return globalThis.ERR(.INVALID_ARG_VALUE, "The argument 'pattern' must be a string without null bytes. Received {f}", .{ bun.fmt.quote(self.pattern) }).throw();
+        }
         const matchOptsOpt = try ScanOpts.fromJS(globalThis, arguments, fnName, arena_alloc);
         if ((matchOptsOpt == null)) {
             return null;
@@ -396,8 +409,8 @@ pub fn makeGlobWalker(self: *Glob, globalThis: *JSGlobalObject, arguments: *Argu
         const follow_symlinks = matchOpts.follow_symlinks;
         const error_on_broken_symlinks = matchOpts.error_on_broken_symlinks;
         const only_files = matchOpts.only_files;
-        var globWalker = (blk_u_5: {
-        break :blk_u_5 try alloc.create(GlobWalker);
+        var globWalker = (blk_u_6: {
+        break :blk_u_6 try alloc.create(GlobWalker);
 
 });
         _ = &globWalker;
@@ -434,8 +447,8 @@ pub fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
         const arguments_ = callframe.arguments_old(1);
         var arguments = jsc.CallFrame.ArgumentsSlice.init(globalThis.bunVM(), arguments_.slice());
         _ = &arguments;
-        var _args_guard = DeinitGuard(ArgumentsSlice){ .ptr = (blk_u_6: {
-        break :blk_u_6 (&arguments);
+        var _args_guard = DeinitGuard(ArgumentsSlice){ .ptr = (blk_u_7: {
+        break :blk_u_7 (&arguments);
 
 }) };
         _ = &_args_guard;
@@ -470,8 +483,8 @@ pub fn __scan(client: *Glob, globalThis: *JSGlobalObject, callframe: *jsc.CallFr
         const arguments_ = callframe.arguments_old(1);
         var arguments = jsc.CallFrame.ArgumentsSlice.init(globalThis.bunVM(), arguments_.slice());
         _ = &arguments;
-        var _args_guard = DeinitGuard(ArgumentsSlice){ .ptr = (blk_u_7: {
-        break :blk_u_7 (&arguments);
+        var _args_guard = DeinitGuard(ArgumentsSlice){ .ptr = (blk_u_8: {
+        break :blk_u_8 (&arguments);
 
 }) };
         _ = &_args_guard;
@@ -479,11 +492,11 @@ pub fn __scan(client: *Glob, globalThis: *JSGlobalObject, callframe: *jsc.CallFr
         defer if (!___args_guard_moved) { ___args_guard_moved = true; const __T = @TypeOf(_args_guard); if (@typeInfo(__T) == .optional) { if (_args_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _args_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _args_guard; _drop_val.__cp_deinit(); } };
         var arena_alloc = std.heap.ArenaAllocator.init(alloc);
         _ = &arena_alloc;
-        const globWalkerOpt = (blk_catch_2: { break :blk_catch_2 ((client.makeGlobWalker(globalThis, (blk_u_8: {
-        break :blk_u_8 (&arguments);
+        const globWalkerOpt = (blk_catch_2: { break :blk_catch_2 ((client.makeGlobWalker(globalThis, (blk_u_9: {
+        break :blk_u_9 (&arguments);
 
-}), "scan", alloc, (blk_u_9: {
-        break :blk_u_9 (&arena_alloc);
+}), "scan", alloc, (blk_u_10: {
+        break :blk_u_10 (&arena_alloc);
 
 }))) catch |e| { _ = &e; _ = arena_alloc.deinit();
         return e; }); });
@@ -509,8 +522,8 @@ pub fn __scanSync(client: *Glob, globalThis: *JSGlobalObject, callframe: *jsc.Ca
         const arguments_ = callframe.arguments_old(1);
         var arguments = jsc.CallFrame.ArgumentsSlice.init(globalThis.bunVM(), arguments_.slice());
         _ = &arguments;
-        var _args_guard = DeinitGuard(ArgumentsSlice){ .ptr = (blk_u_10: {
-        break :blk_u_10 (&arguments);
+        var _args_guard = DeinitGuard(ArgumentsSlice){ .ptr = (blk_u_11: {
+        break :blk_u_11 (&arguments);
 
 }) };
         _ = &_args_guard;
@@ -518,11 +531,11 @@ pub fn __scanSync(client: *Glob, globalThis: *JSGlobalObject, callframe: *jsc.Ca
         defer if (!___args_guard_moved) { ___args_guard_moved = true; const __T = @TypeOf(_args_guard); if (@typeInfo(__T) == .optional) { if (_args_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _args_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _args_guard; _drop_val.__cp_deinit(); } };
         var arena_alloc = std.heap.ArenaAllocator.init(alloc);
         _ = &arena_alloc;
-        const globWalkerOpt = (blk_catch_4: { break :blk_catch_4 ((client.makeGlobWalker(globalThis, (blk_u_11: {
-        break :blk_u_11 (&arguments);
+        const globWalkerOpt = (blk_catch_4: { break :blk_catch_4 ((client.makeGlobWalker(globalThis, (blk_u_12: {
+        break :blk_u_12 (&arguments);
 
-}), "scanSync", alloc, (blk_u_12: {
-        break :blk_u_12 (&arena_alloc);
+}), "scanSync", alloc, (blk_u_13: {
+        break :blk_u_13 (&arena_alloc);
 
 }))) catch |e| { _ = &e; _ = arena_alloc.deinit();
         return e; }); });
@@ -552,8 +565,8 @@ pub fn match(client: *Glob, globalThis: *JSGlobalObject, callframe: *jsc.CallFra
         const alloc = bun.default_allocator;
         var arena_alloc = Arena.init(alloc);
         _ = &arena_alloc;
-        var _arena_guard = DeinitGuard(Arena){ .ptr = (blk_u_13: {
-        break :blk_u_13 (&arena_alloc);
+        var _arena_guard = DeinitGuard(Arena){ .ptr = (blk_u_14: {
+        break :blk_u_14 (&arena_alloc);
 
 }) };
         _ = &_arena_guard;
@@ -562,8 +575,8 @@ pub fn match(client: *Glob, globalThis: *JSGlobalObject, callframe: *jsc.CallFra
         const arguments_ = callframe.arguments_old(1);
         var arguments = jsc.CallFrame.ArgumentsSlice.init(globalThis.bunVM(), arguments_.slice());
         _ = &arguments;
-        var _args_guard = DeinitGuard(ArgumentsSlice){ .ptr = (blk_u_14: {
-        break :blk_u_14 (&arguments);
+        var _args_guard = DeinitGuard(ArgumentsSlice){ .ptr = (blk_u_15: {
+        break :blk_u_15 (&arguments);
 
 }) };
         _ = &_args_guard;
@@ -579,8 +592,8 @@ pub fn match(client: *Glob, globalThis: *JSGlobalObject, callframe: *jsc.CallFra
         }
         var str = try str_arg.toSlice(globalThis, arena_alloc.allocator());
         _ = &str;
-        var _str_guard = DeinitGuard(@TypeOf(str)){ .ptr = (blk_u_15: {
-        break :blk_u_15 (&str);
+        var _str_guard = DeinitGuard(@TypeOf(str)){ .ptr = (blk_u_16: {
+        break :blk_u_16 (&str);
 
 }) };
         _ = &_str_guard;
