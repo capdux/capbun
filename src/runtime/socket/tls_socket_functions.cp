@@ -13,6 +13,10 @@ const This = jsc.API.TLSSocket;
 const ByteList = std.array_list.Managed(u8);
 type OpaquePtr = *!;
 
+@c {
+    fn us_ssl_get_certificate(ssl: *BoringSSL.SSL): (*BoringSSL.X509)?;
+}
+
 pub struct DeinitGuard<T> { ptr: (*T!)? = null, ~init() { if (p := _.ptr) { unsafe { p.deinit(); } _.ptr = null; } } }
 pub struct FreeSliceGuard<T> { slice: ([]const T)? = null, alloc: std.mem.Allocator = default_allocator, ~init() { if (s := _.slice) { bun.freeSensitive(_.alloc, s); _.slice = null; } } }
 pub struct FreeObjGuard<T> { ptr: (*T!)? = null, ~init() { if (p := _.ptr) { unsafe { p.free(); } _.ptr = null; } } }
@@ -109,7 +113,7 @@ pub fn getX509Certificate(*_: *This, globalObject: *jsc.JSGlobalObject, callfram
     const ssl_ptr_opt = _.socket.ssl();
     if (ssl_ptr_opt == null) return JSValue.js_undefined;
     const ssl_ptr = ssl_ptr_opt.?;
-    const cert = BoringSSL.SSL_get_certificate(ssl_ptr);
+    const cert = us_ssl_get_certificate(ssl_ptr);
     if (x509 := cert) {
         return X509.toJSObject(x509.ref(), globalObject);
     }
@@ -273,7 +277,7 @@ pub fn getCertificate(*_: *This, globalObject: *jsc.JSGlobalObject, callframe: *
     const ssl_ptr_opt = _.socket.ssl();
     if (ssl_ptr_opt == null) return JSValue.js_undefined;
     const ssl_ptr = ssl_ptr_opt.?;
-    const cert = BoringSSL.SSL_get_certificate(ssl_ptr);
+    const cert = us_ssl_get_certificate(ssl_ptr);
 
     if (x509 := cert) {
         return X509.toJS(x509, globalObject);
@@ -797,18 +801,32 @@ pub fn setKeyCert(*_: *This, globalObject: *JSGlobalObject, callframe: *jsc.Call
     if (!_.isServer()) {
         return JSValue.js_undefined;
     }
-    if (BoringSSL.SSL_CTX_get0_certificate(sc.ctx) == null) {
+    const x509 = BoringSSL.SSL_CTX_get0_certificate(sc.ctx) ?? {
+        return globalObject.throw("SetKeyCert", {});
+    };
+    const pkey = BoringSSL.SSL_CTX_get0_privatekey(sc.ctx);
+    if (pkey == null) {
         return globalObject.throw("SetKeyCert", {});
     }
-    if (BoringSSL.SSL_set_SSL_CTX(ssl_ptr, sc.ctx) == null) {
+    let chain: (*BoringSSL.struct_stack_st_X509)? = null;
+    if (BoringSSL.SSL_CTX_get0_chain_certs(sc.ctx, &chain) != 1) {
+        return globalObject.throw("SetKeyCert", {});
+    }
+    if (BoringSSL.SSL_use_certificate(ssl_ptr, x509) != 1 || BoringSSL.SSL_use_PrivateKey(ssl_ptr, pkey) != 1) {
         return globalObject.throw("Failed to set key/cert", {});
     }
+    if (chain != null) {
+        * = BoringSSL.SSL_set1_chain(ssl_ptr, chain);
+    } else {
+        * = BoringSSL.SSL_clear_chain_certs(ssl_ptr);
+    }
+    if (store := BoringSSL.SSL_CTX_get_cert_store(sc.ctx)) {
+        * = BoringSSL.SSL_set1_verify_cert_store(ssl_ptr, store);
+    }
+    * = BoringSSL.SSL_set_session_id_context(ssl_ptr, &sc.digest, sc.digest.len);
     switch (_.socket.socket) {
         .connected s => s.markSNISelected(),
         else => {},
-    }
-    if (_.protos != null || _.alpn_callback.has()) {
-        BoringSSL.SSL_CTX_set_alpn_select_cb(sc.ctx, bun.api.socket.selectALPNCallback, null);
     }
     return JSValue.js_undefined;
 }

@@ -128,6 +128,32 @@ static int us_ssl_sni_ex_idx = -1;
 static int us_ssl_socket_ex_idx = -1;
 static int us_ssl_session_sink_idx = -1;
 static int us_ssl_spill_ex_idx = -1;
+static int us_cred_x509_ex_idx = -1;
+static int us_ssl_selected_cert_ex_idx = -1;
+
+static void us_cred_x509_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad,
+                              int index, long argl, void *argp) {
+  (void)parent; (void)ad; (void)index; (void)argl; (void)argp;
+  if (ptr) X509_free((X509 *)ptr);
+}
+
+static void us_ssl_info_cb(const SSL *ssl, int type, int val) {
+  (void)val;
+  if (type != SSL_CB_HANDSHAKE_DONE) return;
+  if (us_ssl_selected_cert_ex_idx < 0 || us_cred_x509_ex_idx < 0) return;
+  const SSL_CREDENTIAL *cred = SSL_get0_selected_credential(ssl);
+  if (!cred) return;
+  X509 *leaf = (X509 *)SSL_CREDENTIAL_get_ex_data(cred, us_cred_x509_ex_idx);
+  if (!leaf) return;
+  X509 *prev = (X509 *)SSL_get_ex_data(ssl, us_ssl_selected_cert_ex_idx);
+  if (prev == leaf) return;
+  X509_up_ref(leaf);
+  if (SSL_set_ex_data((SSL *)ssl, us_ssl_selected_cert_ex_idx, leaf) == 1) {
+    if (prev) X509_free(prev);
+  } else {
+    X509_free(leaf);
+  }
+}
 #ifdef _WIN32
 static INIT_ONCE us_ex_idx_once = INIT_ONCE_STATIC_INIT;
 #else
@@ -228,6 +254,8 @@ static void us_ex_idx_init(void) {
   us_ssl_socket_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, NULL);
   us_ssl_session_sink_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_ssl_session_sink_free);
   us_ssl_spill_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_ssl_spill_free);
+  us_cred_x509_ex_idx = SSL_CREDENTIAL_get_ex_new_index(0, NULL, NULL, NULL, us_cred_x509_free);
+  us_ssl_selected_cert_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_cred_x509_free);
 }
 
 #ifdef _WIN32
@@ -1134,6 +1162,15 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
                 SSL_CREDENTIAL_set1_private_key(cred, matched_key) != 1 ||
                 SSL_CTX_add1_credential(ssl_context, cred) != 1) {
               ok = 0;
+            } else {
+              us_ex_idx_ensure();
+              if (us_cred_x509_ex_idx >= 0) {
+                X509_up_ref(certs[i].leaf);
+                if (SSL_CREDENTIAL_set_ex_data(cred, us_cred_x509_ex_idx, certs[i].leaf) != 1) {
+                  X509_free(certs[i].leaf);
+                }
+              }
+              SSL_CTX_set_info_callback(ssl_context, us_ssl_info_cb);
             }
           }
         }
@@ -2544,6 +2581,21 @@ void us_internal_ssl_sni_resolve(struct us_socket_t *s, SSL_CTX *ctx, int failed
 
 void us_internal_ssl_mark_sni_selected(struct us_socket_t *s) {
   if (s) s->ssl_sni_selected = 1;
+}
+
+X509 *us_ssl_get_certificate(SSL *ssl) {
+  if (!ssl) return NULL;
+  X509 *cert = SSL_get_certificate(ssl);
+  if (cert) return cert;
+  us_ex_idx_ensure();
+  if (us_ssl_selected_cert_ex_idx >= 0) {
+    X509 *persisted = (X509 *)SSL_get_ex_data(ssl, us_ssl_selected_cert_ex_idx);
+    if (persisted) return persisted;
+  }
+  if (us_cred_x509_ex_idx < 0) return NULL;
+  const SSL_CREDENTIAL *cred = SSL_get0_selected_credential(ssl);
+  if (!cred) return NULL;
+  return (X509 *)SSL_CREDENTIAL_get_ex_data(cred, us_cred_x509_ex_idx);
 }
 
 static int sni_cb(SSL *ssl, int *al, void *arg) {

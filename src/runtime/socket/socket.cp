@@ -115,7 +115,27 @@ pub fn selectSNICallback(ssl: (*BoringSSL.SSL)?, _: [*c]c_int, _: *!?): c_int {
     if (this_ptr.protos != null || this_ptr.alpn_callback.has()) {
         BoringSSL.SSL_CTX_set_alpn_select_cb(new_ctx, selectALPNCallback, null);
     }
-    * = BoringSSL.SSL_set_SSL_CTX(ssl_ptr, new_ctx);
+    if (BoringSSL.SSL_get_SSL_CTX(ssl_ptr) == new_ctx) {
+        if (x509 := BoringSSL.SSL_CTX_get0_certificate(new_ctx)) {
+            const pkey = BoringSSL.SSL_CTX_get0_privatekey(new_ctx);
+            if (pkey != null) {
+                * = BoringSSL.SSL_use_certificate(ssl_ptr, x509);
+                * = BoringSSL.SSL_use_PrivateKey(ssl_ptr, pkey);
+                let chain: (*BoringSSL.struct_stack_st_X509)? = null;
+                if (BoringSSL.SSL_CTX_get0_chain_certs(new_ctx, &chain) == 1 && chain != null) {
+                    * = BoringSSL.SSL_set1_chain(ssl_ptr, chain);
+                } else {
+                    * = BoringSSL.SSL_clear_chain_certs(ssl_ptr);
+                }
+                * = BoringSSL.SSL_set0_verify_cert_store(ssl_ptr, null);
+                if (sc := selected_sc) {
+                    * = BoringSSL.SSL_set_session_id_context(ssl_ptr, &sc.digest, sc.digest.len);
+                }
+            }
+        }
+    } else {
+        * = BoringSSL.SSL_set_SSL_CTX(ssl_ptr, new_ctx);
+    }
     if (sc := selected_sc) {
         if (c := sc.ciphers) {
             * = BoringSSL.SSL_set_cipher_list(ssl_ptr, c.ptr);

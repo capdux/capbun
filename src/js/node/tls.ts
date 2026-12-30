@@ -470,7 +470,12 @@ function newNativeSecureContext(options, interned = false) {
     nulIdx !== -1 ||
     nulIdxLower !== -1 ||
     (options &&
-      (!options.key || !options.cert || !options.ca || options.ALPNProtocols != null || typeof options.ciphers === "string"))
+      (!options.key ||
+        !options.cert ||
+        !options.ca ||
+        options.pfx !== undefined ||
+        options.ALPNProtocols != null ||
+        typeof options.ciphers === "string"))
   ) {
     options = {
       ...options,
@@ -481,6 +486,30 @@ function newNativeSecureContext(options, interned = false) {
       ...(nulIdx !== -1 ? { serverName: StringPrototypeSlice.$call(serverName, 0, nulIdx) } : undefined),
       ...(nulIdxLower !== -1 ? { servername: StringPrototypeSlice.$call(servername, 0, nulIdxLower) } : undefined),
     };
+    if (options.pfx !== undefined) {
+      const parsePFX = $newCppFunction("NodeTLS.cpp", "parsePFX", 2);
+      const pfxList = Array.isArray(options.pfx) ? options.pfx : [options.pfx];
+      const certs: any[] = options.cert ? (Array.isArray(options.cert) ? [...options.cert] : [options.cert]) : [];
+      const keys: any[] = options.key ? (Array.isArray(options.key) ? [...options.key] : [options.key]) : [];
+      const cas: any[] = options.ca ? (Array.isArray(options.ca) ? [...options.ca] : [options.ca]) : [];
+      for (let i = 0; i < pfxList.length; i++) {
+        const entry = pfxList[i];
+        if (!entry) continue;
+        const isObj = typeof entry === "object" && "buf" in entry;
+        const buf = isObj ? entry.buf : entry;
+        const pass = isObj && typeof entry.passphrase === "string" ? entry.passphrase : options.passphrase;
+        const parsed = parsePFX(buf, pass);
+        if (parsed.cert) {
+          certs.push(parsed.ca?.length ? parsed.cert + "\n" + parsed.ca.join("\n") : parsed.cert);
+        }
+        if (parsed.key) keys.push(parsed.key);
+        if (parsed.ca?.length) cas.push(...parsed.ca);
+      }
+      if (certs.length) options.cert = certs;
+      if (keys.length) options.key = keys;
+      if (cas.length) options.ca = cas;
+      delete options.pfx;
+    }
     if (typeof options.ciphers === "string") {
       const filtered = options.ciphers.split(":").filter(tlsCipherFilter).join(":");
       options.ciphers = filtered || undefined;
