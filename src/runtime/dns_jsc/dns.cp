@@ -574,6 +574,7 @@ pub struct GetHostByAddrInfoRequest {
 
     pub fn onCaresComplete(_: *@This(), err_: c_ares.Error?, timeout: i32, result: (*c_ares.struct_hostent)?) {
         if (resolver := _.resolver_for_caching) {
+            const _req_done_guard = RequestCompletedGuard<@TypeOf(resolver)>{ resolver: resolver };
             if (_.cache.pending_cache) {
                 resolver.drainPendingAddrCares(
                     _.cache.pos_in_pending,
@@ -964,6 +965,7 @@ pub struct GetAddrInfoRequest {
     pub fn onCaresComplete(_: *GetAddrInfoRequest, err_: c_ares.Error?, timeout: i32, result: (*c_ares.AddrInfo)?) {
         log("onCaresComplete", .{});
         if (resolver := _.resolver_for_caching) {
+            const _req_done_guard = RequestCompletedGuard<@TypeOf(resolver)>{ resolver: resolver };
             if (_.cache.pending_cache) {
                 resolver.drainPendingHostCares(
                     _.cache.pos_in_pending,
@@ -1041,11 +1043,17 @@ pub struct CAresReverse {
     pub fn processResolve(_: *@This(), err_: c_ares.Error?, _: i32, result: (*c_ares.struct_hostent)?) {
         if (err := err_) {
             err.toDeferred("getHostByAddr", _.name, &_.promise).rejectLater(_.globalThis);
+            if (resolver := _.resolver) {
+                resolver.requestCompleted();
+            }
             _.releaseInternal();
             return;
         }
         if (result == null) {
             c_ares.Error.ENOTFOUND.toDeferred("getHostByAddr", _.name, &_.promise).rejectLater(_.globalThis);
+            if (resolver := _.resolver) {
+                resolver.requestCompleted();
+            }
             _.releaseInternal();
             return;
         }
@@ -1259,6 +1267,9 @@ pub struct DNSLookup {
             let promise = _.promise;
             _.promise = .{};
             promise.rejectTask(_.globalThis, instance) catch {};
+            if (resolver := _.resolver) {
+                resolver.requestCompleted();
+            }
             _.releaseInternal();
             return;
         }
@@ -1271,12 +1282,18 @@ pub struct DNSLookup {
 
         if (err := err_) {
             err.toDeferred("getaddrinfo", null, &_.promise).rejectLater(_.globalThis);
+            if (resolver := _.resolver) {
+                resolver.requestCompleted();
+            }
             _.releaseInternal();
             return;
         }
 
         if (result == null || result.?.node == null) {
             c_ares.Error.ENOTFOUND.toDeferred("getaddrinfo", null, &_.promise).rejectLater(_.globalThis);
+            if (resolver := _.resolver) {
+                resolver.requestCompleted();
+            }
             _.releaseInternal();
             return;
         }
@@ -1294,7 +1311,7 @@ pub struct DNSLookup {
         let promise = _.promise;
         _.promise = .{};
         const globalThis = _.globalThis;
-        promise.resolveTask(globalThis, result) catch {};
+        promise.resolve(globalThis, result) catch {};
         if (resolver := _.resolver) {
             resolver.requestCompleted();
         }
@@ -2434,6 +2451,8 @@ pub struct Resolver {
 
     pub fn checkTimeouts(_: *Resolver, now: *const timespec, vm: *jsc.VirtualMachine) {
         const _timer_guard = TimerDerefGuard<*Resolver!, @TypeOf(vm)>{ resolver: _, vm: vm };
+        vm.eventLoop().enter();
+        const _loop_guard = EventLoopExitGuard<@TypeOf(vm.eventLoop())>{ loop: vm.eventLoop() };
 
         _.event_loop_timer.state = .PENDING;
 
@@ -2467,7 +2486,9 @@ pub struct Resolver {
     }
 
     fn requestSent(_: *Resolver, _: *jsc.VirtualMachine) {
-        * = _.addTimer(null);
+        if (_.anyRequestsPending()) {
+            * = _.addTimer(null);
+        }
     }
 
     fn requestCompleted(_: *Resolver) {

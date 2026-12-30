@@ -658,6 +658,10 @@ pub fn init(cache: Resolver.LookupCacheHit(@This()), resolver: ?*Resolver, name:
 pub fn onCaresComplete(self: *GetHostByAddrInfoRequest, err_: ?c_ares.Error, timeout: i32, result: ?*c_ares.struct_hostent) void {
             if (self.resolver_for_caching) |resolver| {
                 _ = &resolver;
+                var _req_done_guard = RequestCompletedGuard(@TypeOf(resolver)){ .resolver = resolver };
+                _ = &_req_done_guard;
+                var ___req_done_guard_moved = false; _ = &___req_done_guard_moved;
+                defer if (!___req_done_guard_moved) { ___req_done_guard_moved = true; const __T = @TypeOf(_req_done_guard); if (@typeInfo(__T) == .optional) { if (_req_done_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _req_done_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _req_done_guard; _drop_val.__cp_deinit(); } };
                 if (self.cache.pending_cache) {
                     _ = resolver.drainPendingAddrCares(self.cache.pos_in_pending, err_, timeout, result);
                     return;
@@ -1020,6 +1024,10 @@ pub fn onCaresComplete(self: *GetAddrInfoRequest, err_: ?c_ares.Error, timeout: 
             _ = log("onCaresComplete", .{});
             if (self.resolver_for_caching) |resolver| {
                 _ = &resolver;
+                var _req_done_guard = RequestCompletedGuard(@TypeOf(resolver)){ .resolver = resolver };
+                _ = &_req_done_guard;
+                var ___req_done_guard_moved = false; _ = &___req_done_guard_moved;
+                defer if (!___req_done_guard_moved) { ___req_done_guard_moved = true; const __T = @TypeOf(_req_done_guard); if (@typeInfo(__T) == .optional) { if (_req_done_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _req_done_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _req_done_guard; _drop_val.__cp_deinit(); } };
                 if (self.cache.pending_cache) {
                     _ = resolver.drainPendingHostCares(self.cache.pos_in_pending, err_, timeout, result);
                     return;
@@ -1103,11 +1111,19 @@ pub fn processResolve(self: *CAresReverse, err_: ?c_ares.Error, _: i32, result: 
             if (err_) |err| {
                 _ = &err;
                 _ = err.toDeferred("getHostByAddr", self.name, (&self.promise)).rejectLater(self.globalThis);
+                if (self.resolver) |resolver| {
+                    _ = &resolver;
+                    _ = resolver.requestCompleted();
+                }
                 _ = self.releaseInternal();
                 return;
             }
             if ((result == null)) {
                 _ = c_ares.Error.ENOTFOUND.toDeferred("getHostByAddr", self.name, (&self.promise)).rejectLater(self.globalThis);
+                if (self.resolver) |resolver| {
+                    _ = &resolver;
+                    _ = resolver.requestCompleted();
+                }
                 _ = self.releaseInternal();
                 return;
             }
@@ -1197,6 +1213,10 @@ pub fn processGetAddrInfoNative(self: *DNSLookup, status: i32, result: ?*std.c.a
                 _ = &promise;
                 self.promise = .{};
                 if (promise.rejectTask(self.globalThis, instance)) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                if (self.resolver) |resolver| {
+                    _ = &resolver;
+                    _ = resolver.requestCompleted();
+                }
                 _ = self.releaseInternal();
                 return;
             }
@@ -1212,11 +1232,19 @@ pub fn processGetAddrInfo(self: *DNSLookup, err_: ?c_ares.Error, _: i32, result:
             if (err_) |err| {
                 _ = &err;
                 _ = err.toDeferred("getaddrinfo", null, (&self.promise)).rejectLater(self.globalThis);
+                if (self.resolver) |resolver| {
+                    _ = &resolver;
+                    _ = resolver.requestCompleted();
+                }
                 _ = self.releaseInternal();
                 return;
             }
             if (((result == null) or (result.?.node == null))) {
                 _ = c_ares.Error.ENOTFOUND.toDeferred("getaddrinfo", null, (&self.promise)).rejectLater(self.globalThis);
+                if (self.resolver) |resolver| {
+                    _ = &resolver;
+                    _ = resolver.requestCompleted();
+                }
                 _ = self.releaseInternal();
                 return;
             }
@@ -1235,7 +1263,7 @@ pub fn onCompleteWithArray(self: *DNSLookup, result: jsc.JSValue) void {
             _ = &promise;
             self.promise = .{};
             const globalThis = self.globalThis;
-            if (promise.resolveTask(globalThis, result)) |_| {} else |__ce_12| { _ = &__ce_12;  }
+            if (promise.resolve(globalThis, result)) |_| {} else |__ce_12| { _ = &__ce_12;  }
             if (self.resolver) |resolver| {
                 _ = &resolver;
                 _ = resolver.requestCompleted();
@@ -2275,6 +2303,11 @@ pub fn checkTimeouts(self: *Resolver, now: *const timespec, vm: *jsc.VirtualMach
             _ = &_timer_guard;
             var ___timer_guard_moved = false; _ = &___timer_guard_moved;
             defer if (!___timer_guard_moved) { ___timer_guard_moved = true; const __T = @TypeOf(_timer_guard); if (@typeInfo(__T) == .optional) { if (_timer_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _timer_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _timer_guard; _drop_val.__cp_deinit(); } };
+            _ = vm.eventLoop().enter();
+            var _loop_guard = EventLoopExitGuard(@TypeOf(vm.eventLoop())){ .loop = vm.eventLoop() };
+            _ = &_loop_guard;
+            var ___loop_guard_moved = false; _ = &___loop_guard_moved;
+            defer if (!___loop_guard_moved) { ___loop_guard_moved = true; const __T = @TypeOf(_loop_guard); if (@typeInfo(__T) == .optional) { if (_loop_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _loop_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _loop_guard; _drop_val.__cp_deinit(); } };
             self.event_loop_timer.state = .PENDING;
             const maybe_channel: ?*c_ares.Channel = blk: {
             break :blk (blk_catch_16: { break :blk_catch_16 ((self.getChannelOrError(vm.global)) catch |__ce_16| { _ = &__ce_16; break :blk null; }); });
@@ -2307,7 +2340,9 @@ pub fn anyRequestsPending(self: *Resolver) bool {
     }
 
 pub fn requestSent(self: *Resolver, _: *jsc.VirtualMachine) void {
-            _ = self.addTimer(null);
+            if (self.anyRequestsPending()) {
+                _ = self.addTimer(null);
+            }
     }
 
 pub fn requestCompleted(self: *Resolver) void {
