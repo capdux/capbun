@@ -595,7 +595,7 @@ static void writeResponseHeader(uWS::HttpResponse<isSSL>* res, const WTF::String
 }
 
 template<bool isSSL>
-static bool writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, WebCore::FetchHeaders& headers, JSC::JSObject* rawNamesObj, uWS::HttpResponse<isSSL>* res, JSC::ThrowScope* throwScope = nullptr)
+static bool writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, WebCore::FetchHeaders& headers, JSC::JSObject* rawNamesObj, uWS::HttpResponse<isSSL>* res, JSC::ThrowScope* throwScope = nullptr, bool deferAutoKeepAlive = false)
 {
     auto& internalHeaders = headers.internalHeaders();
 
@@ -605,6 +605,12 @@ static bool writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, We
     }
 
     auto* data = res->getHttpResponseData();
+    bool hasDeferredConnection = false;
+    bool hasDeferredKeepAlive = false;
+    String deferredConnectionName;
+    String deferredConnectionValue;
+    String deferredKeepAliveName;
+    String deferredKeepAliveValue;
 
     for (const auto& header : internalHeaders.commonHeaders()) {
 
@@ -647,6 +653,18 @@ static bool writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, We
         if (header.key == WebCore::HTTPHeaderName::Connection && hasConnectionCloseToken(value)) {
             data->state |= uWS::HttpResponseData<isSSL>::HTTP_CONNECTION_CLOSE;
         }
+        if (deferAutoKeepAlive && header.key == WebCore::HTTPHeaderName::Connection) {
+            hasDeferredConnection = true;
+            deferredConnectionName = rawNameStr.isNull() ? name.toString() : rawNameStr;
+            deferredConnectionValue = value;
+            continue;
+        }
+        if (deferAutoKeepAlive && header.key == WebCore::HTTPHeaderName::KeepAlive) {
+            hasDeferredKeepAlive = true;
+            deferredKeepAliveName = rawNameStr.isNull() ? name.toString() : rawNameStr;
+            deferredKeepAliveValue = value;
+            continue;
+        }
         writeResponseHeader<isSSL>(res, rawNameStr.isNull() ? name : StringView(rawNameStr), value);
         if (shouldWriteMarkAfter) {
             res->writeMark();
@@ -658,6 +676,14 @@ static bool writeFetchHeadersToUWSResponse(JSC::JSGlobalObject* globalObject, We
         const auto& value = header.value;
 
         writeResponseHeader<isSSL>(res, name, value);
+    }
+
+    if (hasDeferredConnection || hasDeferredKeepAlive) {
+        res->writeMark();
+        if (hasDeferredConnection)
+            writeResponseHeader<isSSL>(res, deferredConnectionName, deferredConnectionValue);
+        if (hasDeferredKeepAlive)
+            writeResponseHeader<isSSL>(res, deferredKeepAliveName, deferredKeepAliveValue);
     }
     return false;
 }
@@ -690,13 +716,20 @@ static bool NodeHTTPServer__writeHead(
             RELEASE_AND_RETURN(scope, false);
         }
 
-        if (auto* arr = dynamicDowncast<JSC::JSArray>(headersObject); arr && arr->length() == 2) {
+        if (auto* arr = dynamicDowncast<JSC::JSArray>(headersObject); arr && (arr->length() == 2 || arr->length() == 3)) {
             JSValue first = arr->getIndex(globalObject, 0);
             RETURN_IF_EXCEPTION(scope, true);
             JSValue second = arr->getIndex(globalObject, 1);
             RETURN_IF_EXCEPTION(scope, true);
+            bool deferAutoKeepAlive = false;
+            if (arr->length() == 3) {
+                JSValue third = arr->getIndex(globalObject, 2);
+                RETURN_IF_EXCEPTION(scope, true);
+                deferAutoKeepAlive = third.toBoolean(globalObject);
+                RETURN_IF_EXCEPTION(scope, true);
+            }
             if (auto* fetchHeaders = dynamicDowncast<WebCore::JSFetchHeaders>(first)) {
-                if (writeFetchHeadersToUWSResponse<isSSL>(globalObject, fetchHeaders->wrapped(), second.isObject() ? second.getObject() : nullptr, response, &scope))
+                if (writeFetchHeadersToUWSResponse<isSSL>(globalObject, fetchHeaders->wrapped(), second.isObject() ? second.getObject() : nullptr, response, &scope, deferAutoKeepAlive))
                     RELEASE_AND_RETURN(scope, true);
                 RELEASE_AND_RETURN(scope, false);
             }

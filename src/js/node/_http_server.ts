@@ -2807,6 +2807,7 @@ function applyKeepAliveHeader(response, statusCode) {
     response._keepAliveTimeout
   ) {
     const timeoutSecs = Math.floor(response._keepAliveTimeout / 1000);
+    response._autoKeepAlive = true;
     response.setHeader("Connection", "keep-alive");
     response.setHeader("Keep-Alive", `timeout=${timeoutSecs}`);
   } else if (statusCode !== 101 && !shouldSendKeepAlive) {
@@ -3117,7 +3118,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
     handle.cork(() => {
       materializeDeferredHeaders(this);
       applyKeepAliveHeader(this, this.statusCode);
-      handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
+      handle.writeHead(this.statusCode, this.statusMessage, this._autoKeepAlive ? [this[headersSymbol], this[rawHeaderNamesSymbol], true] : this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
 
       // If handle.writeHead throws, we don't want headersSent to be set to true.
       // So we set it here.
@@ -3284,7 +3285,7 @@ ServerResponse.prototype.write = function (chunk, encoding, callback) {
     if (this[headerStateSymbol] !== NodeHTTPHeaderState.sent) {
       handle.cork(() => {
         applyKeepAliveHeader(this, this.statusCode);
-        handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
+        handle.writeHead(this.statusCode, this.statusMessage, this._autoKeepAlive ? [this[headersSymbol], this[rawHeaderNamesSymbol], true] : this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
         this[headerStateSymbol] = NodeHTTPHeaderState.sent;
         handle.flushHeaders?.();
       });
@@ -3300,7 +3301,7 @@ ServerResponse.prototype.write = function (chunk, encoding, callback) {
     handle.cork(() => {
       materializeDeferredHeaders(this);
       applyKeepAliveHeader(this, this.statusCode);
-      handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
+      handle.writeHead(this.statusCode, this.statusMessage, this._autoKeepAlive ? [this[headersSymbol], this[rawHeaderNamesSymbol], true] : this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
 
       // If handle.writeHead throws, we don't want headersSent to be set to true.
       // So we set it here.
@@ -3828,7 +3829,7 @@ ServerResponse.prototype._send = function (data, encoding, callback, _byteLength
     if (this[headerStateSymbol] !== NodeHTTPHeaderState.sent) {
       handle.cork(() => {
         applyKeepAliveHeader(this, this.statusCode);
-        handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
+        handle.writeHead(this.statusCode, this.statusMessage, this._autoKeepAlive ? [this[headersSymbol], this[rawHeaderNamesSymbol], true] : this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
         this[headerStateSymbol] = NodeHTTPHeaderState.sent;
         handle.flushHeaders?.();
       });
@@ -3843,7 +3844,7 @@ ServerResponse.prototype._send = function (data, encoding, callback, _byteLength
     handle.cork(() => {
       materializeDeferredHeaders(this);
       applyKeepAliveHeader(this, this.statusCode);
-      handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
+      handle.writeHead(this.statusCode, this.statusMessage, this._autoKeepAlive ? [this[headersSymbol], this[rawHeaderNamesSymbol], true] : this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
       this[headerStateSymbol] = NodeHTTPHeaderState.sent;
       result = handle.write(data, encoding, allowWritesToContinue.bind(this), strictContentLength(this));
     });
@@ -3921,7 +3922,7 @@ ServerResponse.prototype.flushHeaders = function () {
       applyKeepAliveHeader(this, this.statusCode);
       this[headerStateSymbol] = NodeHTTPHeaderState.sent;
 
-      handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
+      handle.writeHead(this.statusCode, this.statusMessage, this._autoKeepAlive ? [this[headersSymbol], this[rawHeaderNamesSymbol], true] : this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
     }
     handle.flushHeaders();
     this[kHeadersAutoFlush] = true;
