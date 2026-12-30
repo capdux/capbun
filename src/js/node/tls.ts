@@ -470,7 +470,7 @@ function newNativeSecureContext(options, interned = false) {
     nulIdx !== -1 ||
     nulIdxLower !== -1 ||
     (options &&
-      (!options.key || !options.cert || !options.ca || options.ALPNProtocols || typeof options.ciphers === "string"))
+      (!options.key || !options.cert || !options.ca || options.ALPNProtocols != null || typeof options.ciphers === "string"))
   ) {
     options = {
       ...options,
@@ -485,8 +485,10 @@ function newNativeSecureContext(options, interned = false) {
       const filtered = options.ciphers.split(":").filter(tlsCipherFilter).join(":");
       options.ciphers = filtered || undefined;
     }
-    if (options.ALPNProtocols) {
-      convertALPNProtocols(options.ALPNProtocols, options);
+    if (options.ALPNProtocols != null) {
+      const rawALPN = options.ALPNProtocols;
+      options.ALPNProtocols = undefined;
+      convertALPNProtocols(rawALPN, options);
     }
   }
   return interned ? NativeSecureContext.intern(options) : new NativeSecureContext(options);
@@ -540,9 +542,9 @@ var InternalSecureContext = class SecureContext {
       if (options.passphrase != null && typeof options.passphrase !== "string")
         throw new TypeError("passphrase argument must be an string");
       if (options.servername != null && typeof options.servername !== "string")
-        throw new TypeError("servername argument must be an string");
+        throw $ERR_INVALID_ARG_TYPE("options.servername", "string", options.servername);
       if (options.secureOptions != null && typeof options.secureOptions !== "number")
-        throw new TypeError("secureOptions argument must be an number");
+        throw $ERR_INVALID_ARG_TYPE("options.secureOptions", "number", options.secureOptions);
       if (!$isUndefinedOrNull(options.privateKeyIdentifier)) {
         if ($isUndefinedOrNull(options.privateKeyEngine))
           throw $ERR_INVALID_ARG_VALUE("options.privateKeyEngine", options.privateKeyEngine);
@@ -696,6 +698,9 @@ function TLSSocket(socket?, options?) {
     }
     if (ALPNProtocols) {
       convertALPNProtocols(ALPNProtocols, this);
+      if (!this.ALPNProtocols && typeof ALPNProtocols !== "string" && !isArrayBuffer(ALPNProtocols)) {
+        throw new TypeError("Must give a Buffer as first argument");
+      }
     }
 
     if (isNetSocketOrDuplex) {

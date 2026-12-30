@@ -1155,6 +1155,10 @@ pub fn setKeyCert(self: *This, globalObject: *JSGlobalObject, callframe: *jsc.Ca
         }
         if ((!self.isServer())) {
             _ = BoringSSL.SSL_set_session_id_context(ssl_ptr, null, 0);
+        } else {
+            if (((self.protos != null) or self.alpn_callback.has())) {
+                _ = BoringSSL.SSL_CTX_set_alpn_select_cb(sc.ctx, bun.api.socket.selectALPNCallback, null);
+            }
         }
         return JSValue.js_undefined;
 }

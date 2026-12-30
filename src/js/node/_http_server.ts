@@ -94,6 +94,7 @@ const kPipelineQueuedBytes = Symbol("kPipelineQueuedBytes");
 const kPipelineBackpressurePaused = Symbol("kPipelineBackpressurePaused");
 const kParser = Symbol("kParser");
 const kHeadersStartTime = Symbol("kHeadersStartTime");
+const kWritableLength = Symbol("kWritableLength");
 const kRequestStartTime = Symbol("kRequestStartTime");
 const kKeepAliveTimerArmed = Symbol("keepAliveTimeoutSet");
 const kClosingServers = Symbol("kClosingServers");
@@ -2808,8 +2809,8 @@ function applyKeepAliveHeader(response, statusCode) {
   ) {
     const timeoutSecs = Math.floor(response._keepAliveTimeout / 1000);
     response._autoKeepAlive = true;
-    response.setHeader("Connection", "keep-alive");
-    response.setHeader("Keep-Alive", `timeout=${timeoutSecs}`);
+    OutgoingMessagePrototype.setHeader.$call(response, "Connection", "keep-alive");
+    OutgoingMessagePrototype.setHeader.$call(response, "Keep-Alive", `timeout=${timeoutSecs}`);
   } else if (statusCode !== 101 && !shouldSendKeepAlive) {
     response[kHandle]?.setCloseDelimited?.(
       hasNonChunkedTE ||
@@ -3124,6 +3125,18 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
       // So we set it here.
       this[headerStateSymbol] = NodeHTTPHeaderState.sent;
 
+      if (
+        headerState === NodeHTTPHeaderState.assigned &&
+        this._hasBody &&
+        this.req?.method !== "HEAD" &&
+        this.useChunkedEncodingByDefault &&
+        !this.hasHeader("content-length") &&
+        !this.hasHeader("transfer-encoding") &&
+        !this._removedTE
+      ) {
+        handle.flushHeaders?.();
+      }
+
       // https://github.com/nodejs/node/blob/2eff28fb7a93d3f672f80b582f664a7c701569fb/lib/_http_outgoing.js#L987
       this._contentLength = handle.end(chunk, encoding, undefined, strictContentLength(this), this._trailer || undefined);
     });
@@ -3313,6 +3326,10 @@ ServerResponse.prototype.write = function (chunk, encoding, callback) {
     });
   } else {
     result = handle.write(chunk, encoding, onDrain, strictContentLength(this));
+  }
+  if (this._hasBody && chunk && result >= 0) {
+    const writeBytes = typeof chunk === "string" ? Buffer.byteLength(chunk, encoding) : (chunk.byteLength ?? 0);
+    this[kWritableLength] = (this[kWritableLength] || 0) + writeBytes;
   }
   this.socket?._unrefTimer?.();
 
@@ -3806,7 +3823,7 @@ Object.defineProperty(ServerResponse.prototype, "writableFinished", {
 
 Object.defineProperty(ServerResponse.prototype, "writableLength", {
   get() {
-    return this.writableFinished ? 0 : (this[kHandle]?.bufferedAmount ?? 0);
+    return this.writableFinished ? 0 : Math.max(this[kHandle]?.bufferedAmount ?? 0, this[kWritableLength] ?? 0);
   },
 });
 

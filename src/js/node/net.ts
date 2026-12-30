@@ -580,7 +580,7 @@ const ServerHandlers: SocketHandler<NetSocket> = {
       return;
     }
     let settled = false;
-    cb.$call(server, servername, (err, context) => {
+    cb.$call(socket?.data ?? server, servername, (err, context) => {
       if (settled) return;
       settled = true;
       if (err) {

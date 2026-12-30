@@ -284,6 +284,22 @@ const OutgoingMessagePrototype = {
     return out;
   },
 
+  _renderHeaders() {
+    if (this._header) {
+      throw $ERR_HTTP_HEADERS_SENT("render");
+    }
+
+    const headersMap = this.getHeaders();
+    const keys = ObjectKeys(headersMap);
+    const rawNames = this[rawHeaderNamesSymbol];
+    const headers = Object.create(null);
+    for (let i = 0; i < keys.length; ++i) {
+      const key = keys[i];
+      headers[rawNames?.[key] ?? key] = headersMap[key];
+    }
+    return headers;
+  },
+
   removeHeader(name) {
     validateString(name, "name");
     throwHeadersSentIfNecessary(this, "remove");
@@ -565,12 +581,13 @@ ObjectDefineProperty(OutgoingMessage.prototype, "_headerNames", {
       const headers = this.getHeaders();
       if (headers !== null) {
         const out = Object.create(null);
+        const rawNames = this[rawHeaderNamesSymbol];
         const keys = ObjectKeys(headers);
         // Retain for(;;) loop for performance reasons
         // Refs: https://github.com/nodejs/node/pull/30958
         for (let i = 0; i < keys.length; ++i) {
           const key = keys[i];
-          out[key] = key;
+          out[key] = rawNames?.[key] ?? key;
         }
         return out;
       }
@@ -612,6 +629,9 @@ ObjectDefineProperty(OutgoingMessage.prototype, "_headers", {
   ),
   set: deprecate(
     function (val) {
+      this[kDeferredHeaders] = undefined;
+      this[headersSymbol] = undefined;
+      this[rawHeaderNamesSymbol] = undefined;
       if (val == null) {
         this[kOutHeaders] = null;
       } else if (typeof val === "object") {
@@ -621,7 +641,9 @@ ObjectDefineProperty(OutgoingMessage.prototype, "_headers", {
         // Refs: https://github.com/nodejs/node/pull/30958
         for (let i = 0; i < keys.length; ++i) {
           const name = keys[i];
-          headers[name.toLowerCase()] = [name, val[name]];
+          const value = val[name];
+          headers[name.toLowerCase()] = [name, value];
+          this.setHeader(name, value);
         }
       }
     },

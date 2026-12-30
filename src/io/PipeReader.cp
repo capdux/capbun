@@ -144,6 +144,7 @@ pub struct TurnBudget {
         _.reads = 0;
         _.spent_ns = 0;
         _.owed = null;
+        _.chases_writer = false;
     }
 
     fn isSpent(): bool {
@@ -759,7 +760,7 @@ struct PosixBufferedReader {
                 let stack_buffer_head = stack_buffer;
                 while (stack_buffer_head.len > 16 * 1024 && !_.isDone() && _.handle != .closed) {
                     if (comptime file_type == .socket) {
-                        if (!received_hup && _.budget.isSpent()) {
+                        if (!received_hup && _.budget.reads > 0 && _.budget.isSpent()) {
                             if (stack_buffer[0 .. stack_buffer.len - stack_buffer_head.len].len > 0) {
                                 if (!_.vtable.onReadChunk(stack_buffer[0 .. stack_buffer.len - stack_buffer_head.len], .progress)) {
                                     _.stopAtBackstop();

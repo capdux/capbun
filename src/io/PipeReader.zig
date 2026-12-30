@@ -247,6 +247,7 @@ pub fn renew(self: *TurnBudget) void {
             self.reads = 0;
             self.spent_ns = 0;
             self.owed = null;
+            self.chases_writer = false;
     }
 
 pub fn isSpent(self: TurnBudget) bool {
@@ -878,7 +879,7 @@ pub fn readWithFn(self: *PosixBufferedReader, fd: bun.FD, size_hint: isize, rece
                     _ = &stack_buffer_head;
                     while ((((stack_buffer_head.len > (16 * 1024)) and (!self.isDone())) and (self.handle != .closed))) {
                         if (comptime (file_type == .socket)) {
-                            if (((!received_hup) and self.budget.isSpent())) {
+                            if ((((!received_hup) and (self.budget.reads > 0)) and self.budget.isSpent())) {
                                 if ((stack_buffer[0..(stack_buffer.len - stack_buffer_head.len)].len > 0)) {
                                     if ((!self.vtable.onReadChunk(stack_buffer[0..(stack_buffer.len - stack_buffer_head.len)], .progress))) {
                                         _ = self.stopAtBackstop();
