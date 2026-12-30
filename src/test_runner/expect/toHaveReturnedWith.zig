@@ -336,3 +336,180 @@ pub fn toHaveLastResolvedWith(client: *Expect, globalThis: *JSGlobalObject, call
         const sig = (comptime getSignature("toHaveLastResolvedWith", "<green>expected<r>", false));
         return client.throw(globalThis, sig, "\n\nExpected mock function to have last resolved with: <green>{f}<r>\n", .{ expected.toFmt((&formatter.val)) });
 }
+
+pub fn toHaveResolved(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame) bun.JSError!JSValue {
+        _ = jsc.markBinding(@src());
+        const thisValue = callframe.this();
+        const arguments = callframe.arguments();
+        defer {
+        _ = client.postMatch(globalThis);
+        }
+        const value: JSValue = try client.getValue(globalThis, thisValue, "toHaveResolved", "<green>expected<r>");
+        _ = client.incrementExpectCallCounter();
+        const returns = try bun.cpp.JSMockFunction__getReturns(globalThis, value);
+        if ((!returns.jsType().isArray())) {
+            var formatter = DeinitGuard(jsc.ConsoleObject.Formatter){ .val = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true } };
+            _ = &formatter;
+            var __formatter_moved = false; _ = &__formatter_moved;
+            defer if (!__formatter_moved) { __formatter_moved = true; const __T = @TypeOf(formatter); if (@typeInfo(__T) == .optional) { if (formatter) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { formatter.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = formatter; _drop_val.__cp_deinit(); } };
+            return globalThis.throw("Expected value must be a mock function: {f}", .{ value.toFmt((&formatter.val)) });
+        }
+        if (((arguments.len > 0) and (!arguments[0].isUndefined()))) {
+            return globalThis.throwInvalidArguments("toHaveResolved() must not have an argument", .{});
+        }
+        const mock_obj = ((try value.get(globalThis, "mock")) orelse (.js_undefined));
+        const settled = (if (mock_obj.isObject()) ((try mock_obj.get(globalThis, "settledResults")) orelse (.js_undefined)) else .js_undefined);
+        const calls_count: u32 = (if (settled.jsType().isArray()) @truncate(try settled.getLength(globalThis)) else 0);
+        var fulfilled_count: u32 = 0;
+        _ = &fulfilled_count;
+        var i: u32 = 0;
+        _ = &i;
+        while ((i < calls_count)) : (i = (i + 1)) {
+            const result = settled.getDirectIndex(globalThis, i);
+            if (result.isObject()) {
+                const result_type = ((try result.get(globalThis, "type")) orelse (.js_undefined));
+                if (result_type.isString()) {
+                    var type_str = try result_type.toBunString(globalThis);
+                    _ = &type_str;
+                    defer {
+                    _ = type_str.deref();
+                    }
+                    if (type_str.eqlComptime("fulfilled")) {
+                        fulfilled_count = (fulfilled_count + 1);
+                    }
+                }
+            }
+        }
+        const pass = (fulfilled_count >= 1);
+        if ((pass != client.flags.not)) {
+            return JSValue.js_undefined;
+        }
+        const msg: [:0]const u8 = (("\n\nExpected number of fulfilled resolves: {s}<green>1<r>\n" ++ "Received number of fulfilled resolves: <red>{d}<r>\n") ++ "Received number of settled calls:      <red>{d}<r>\n");
+        if (client.flags.not) {
+            const not_sig = (comptime getSignature("toHaveResolved", "<green>expected<r>", true));
+            return client.throw(globalThis, not_sig, msg, .{ "< ", fulfilled_count, calls_count });
+        }
+        const sig = (comptime getSignature("toHaveResolved", "<green>expected<r>", false));
+        return client.throw(globalThis, sig, msg, .{ ">= ", fulfilled_count, calls_count });
+}
+
+pub fn toHaveResolvedTimes(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame) bun.JSError!JSValue {
+        _ = jsc.markBinding(@src());
+        const thisValue = callframe.this();
+        const arguments = callframe.arguments();
+        defer {
+        _ = client.postMatch(globalThis);
+        }
+        const value: JSValue = try client.getValue(globalThis, thisValue, "toHaveResolvedTimes", "<green>expected<r>");
+        _ = client.incrementExpectCallCounter();
+        const returns = try bun.cpp.JSMockFunction__getReturns(globalThis, value);
+        if ((!returns.jsType().isArray())) {
+            var formatter = DeinitGuard(jsc.ConsoleObject.Formatter){ .val = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true } };
+            _ = &formatter;
+            var __formatter_moved = false; _ = &__formatter_moved;
+            defer if (!__formatter_moved) { __formatter_moved = true; const __T = @TypeOf(formatter); if (@typeInfo(__T) == .optional) { if (formatter) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { formatter.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = formatter; _drop_val.__cp_deinit(); } };
+            return globalThis.throw("Expected value must be a mock function: {f}", .{ value.toFmt((&formatter.val)) });
+        }
+        if (((arguments.len < 1) or (!arguments[0].isUInt32AsAnyInt()))) {
+            return globalThis.throwInvalidArguments("toHaveResolvedTimes() requires 1 non-negative integer argument", .{});
+        }
+        const expected_count = try arguments[0].coerce(i32, globalThis);
+        const mock_obj = ((try value.get(globalThis, "mock")) orelse (.js_undefined));
+        const settled = (if (mock_obj.isObject()) ((try mock_obj.get(globalThis, "settledResults")) orelse (.js_undefined)) else .js_undefined);
+        const calls_count: u32 = (if (settled.jsType().isArray()) @truncate(try settled.getLength(globalThis)) else 0);
+        var fulfilled_count: i32 = 0;
+        _ = &fulfilled_count;
+        var i: u32 = 0;
+        _ = &i;
+        while ((i < calls_count)) : (i = (i + 1)) {
+            const result = settled.getDirectIndex(globalThis, i);
+            if (result.isObject()) {
+                const result_type = ((try result.get(globalThis, "type")) orelse (.js_undefined));
+                if (result_type.isString()) {
+                    var type_str = try result_type.toBunString(globalThis);
+                    _ = &type_str;
+                    defer {
+                    _ = type_str.deref();
+                    }
+                    if (type_str.eqlComptime("fulfilled")) {
+                        fulfilled_count = (fulfilled_count + 1);
+                    }
+                }
+            }
+        }
+        const pass = (fulfilled_count == expected_count);
+        if ((pass != client.flags.not)) {
+            return JSValue.js_undefined;
+        }
+        const msg: [:0]const u8 = (("\n\nExpected number of fulfilled resolves: {s}<green>{d}<r>\n" ++ "Received number of fulfilled resolves: <red>{d}<r>\n") ++ "Received number of settled calls:      <red>{d}<r>\n");
+        if (client.flags.not) {
+            const not_sig = (comptime getSignature("toHaveResolvedTimes", "<green>expected<r>", true));
+            return client.throw(globalThis, not_sig, msg, .{ "!= ", expected_count, fulfilled_count, calls_count });
+        }
+        const sig = (comptime getSignature("toHaveResolvedTimes", "<green>expected<r>", false));
+        return client.throw(globalThis, sig, msg, .{ "== ", expected_count, fulfilled_count, calls_count });
+}
+
+pub fn toHaveNthResolvedWith(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame) bun.JSError!JSValue {
+        _ = jsc.markBinding(@src());
+        const thisValue = callframe.this();
+        defer {
+        _ = client.postMatch(globalThis);
+        }
+        const value: JSValue = try client.getValue(globalThis, thisValue, "toHaveNthResolvedWith", "<green>n<r>, <green>expected<r>");
+        const args_pair = callframe.argumentsAsArray(2);
+        const nth_arg = args_pair[0];
+        const expected = args_pair[1];
+        if ((!nth_arg.isAnyInt())) {
+            return globalThis.throwInvalidArguments("toHaveNthResolvedWith() first argument must be an integer", .{});
+        }
+        const n = nth_arg.toInt32();
+        if ((n <= 0)) {
+            return globalThis.throwInvalidArguments("toHaveNthResolvedWith() n must be greater than 0", .{});
+        }
+        _ = client.incrementExpectCallCounter();
+        const returns = try bun.cpp.JSMockFunction__getReturns(globalThis, value);
+        if ((!returns.jsType().isArray())) {
+            var formatter = DeinitGuard(jsc.ConsoleObject.Formatter){ .val = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true } };
+            _ = &formatter;
+            var __formatter_moved = false; _ = &__formatter_moved;
+            defer if (!__formatter_moved) { __formatter_moved = true; const __T = @TypeOf(formatter); if (@typeInfo(__T) == .optional) { if (formatter) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { formatter.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = formatter; _drop_val.__cp_deinit(); } };
+            return globalThis.throw("Expected value must be a mock function: {f}", .{ value.toFmt((&formatter.val)) });
+        }
+        const mock_obj = ((try value.get(globalThis, "mock")) orelse (.js_undefined));
+        const settled = (if (mock_obj.isObject()) ((try mock_obj.get(globalThis, "settledResults")) orelse (.js_undefined)) else .js_undefined);
+        const calls_count: u32 = (if (settled.jsType().isArray()) @truncate(try settled.getLength(globalThis)) else 0);
+        const index: u32 = @intCast((n - 1));
+        var pass = false;
+        _ = &pass;
+        if ((index < calls_count)) {
+            const result = settled.getDirectIndex(globalThis, index);
+            if (result.isObject()) {
+                const result_type = ((try result.get(globalThis, "type")) orelse (.js_undefined));
+                if (result_type.isString()) {
+                    var type_str = try result_type.toBunString(globalThis);
+                    _ = &type_str;
+                    defer {
+                    _ = type_str.deref();
+                    }
+                    if (type_str.eqlComptime("fulfilled")) {
+                        const result_value = ((try result.get(globalThis, "value")) orelse (.js_undefined));
+                        pass = try result_value.jestDeepEquals(expected, globalThis);
+                    }
+                }
+            }
+        }
+        if ((pass != client.flags.not)) {
+            return JSValue.js_undefined;
+        }
+        var formatter = DeinitGuard(jsc.ConsoleObject.Formatter){ .val = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true } };
+        _ = &formatter;
+        var __formatter_moved = false; _ = &__formatter_moved;
+        defer if (!__formatter_moved) { __formatter_moved = true; const __T = @TypeOf(formatter); if (@typeInfo(__T) == .optional) { if (formatter) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { formatter.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = formatter; _drop_val.__cp_deinit(); } };
+        if (client.flags.not) {
+            const not_sig = (comptime getSignature("toHaveNthResolvedWith", "<green>n<r>, <green>expected<r>", true));
+            return client.throw(globalThis, not_sig, "\n\nExpected mock function not to have resolved on call {d}: <green>{f}<r>\n", .{ n, expected.toFmt((&formatter.val)) });
+        }
+        const sig = (comptime getSignature("toHaveNthResolvedWith", "<green>n<r>, <green>expected<r>", false));
+        return client.throw(globalThis, sig, "\n\nExpected mock function to have resolved on call {d}: <green>{f}<r>\n", .{ n, expected.toFmt((&formatter.val)) });
+}

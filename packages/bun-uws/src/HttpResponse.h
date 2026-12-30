@@ -86,6 +86,10 @@ public:
         Super::write(buf, length);
     }
 
+    void suppressDateHeader() {
+        getHttpResponseData()->state |= HttpResponseData<SSL>::HTTP_WROTE_DATE_HEADER;
+    }
+
     /* Called only once per request */
     void writeMark() {
         if (getHttpResponseData()->state & HttpResponseData<SSL>::HTTP_WROTE_DATE_HEADER) {

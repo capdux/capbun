@@ -5214,3 +5214,5 @@
 - W797: `_http_outgoing.ts` fix `_headerNames` setter to write `this[rawHeaderNamesSymbol]` (`node-http-header-text-and-parse-errors` 4/0 FULL PASS), `NativeBrotli.cp` fix `Context.reset()` to preserve error state & drop dictionaries.
 
 - W798: `packages/bun-uws/src/HttpResponseData.h` + `HttpResponse.h` (`explicitChunked` / `shouldChunkResponse`), `src/jsc/bindings/NodeHTTP.cpp` (parse `Transfer-Encoding: chunked` + reset), `src/js/node/tls.ts:936` + `src/js/node/net.ts:2018` (`kcheckServerIdentity` arg).
+
+- W799: expect matchers (toHaveResolved/Times/NthResolvedWith, toHaveBeenCalledBefore/After), HttpContext pendingForceClose, ProxyTunnel handshake_done, NodeHTTPResponse setHasRawSocketWrite/doPause/onDrainCorked, _http_server activeBunServerOwners, sendDate=false, net.ts pre-handshake drain, c-bindings NODE_CHANNEL_FD, FileReader onPull resume, CodeCoverage all_braces.

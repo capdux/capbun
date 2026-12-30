@@ -300,6 +300,14 @@ extern "C" void on_before_reload_process_linux()
     // If this fails, it's ultimately okay, we're just trying our best to avoid leaking file descriptors.
     bun_close_range(3, ~0U, CLOSE_RANGE_CLOEXEC);
 
+    if (const char* ipc_fd_str = getenv("NODE_CHANNEL_FD")) {
+        char* end = nullptr;
+        long ipc_fd = strtol(ipc_fd_str, &end, 10);
+        if (end != ipc_fd_str && *end == '\0' && ipc_fd >= 3 && ipc_fd <= INT_MAX) {
+            unset_cloexec(static_cast<int>(ipc_fd));
+        }
+    }
+
     // reset all signals to default
     sigset_t signal_set;
     sigemptyset(&signal_set);

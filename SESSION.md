@@ -4491,3 +4491,5 @@
 - `node-tls-upgrade.test.ts`: `TIMEOUT (28/6) → FAIL (29/5, 16s)` (`kcheckServerIdentity` passed as 3rd arg to `kUpgradeClientTLS`, fixed `#42419` + `_parent` + unblocked `STARTTLS`).
 - `brotli.test.ts`: `reset()` `0/3 → 5/0` (`stats.db`: `226/290`).
 - `bun-uws`: added `explicitChunked` / `shouldChunkResponse` (`response Transfer-Encoding: chunked` body framing now exact `3\r\nhel\r\n2\r\nlo\r\n0\r\n\r\n`; only `Date` header remains).
+
+- W799: expect-assertions FROZEN->FULL PASS (2/0, PASS 2,742), abort-events 117/27->133/11 (+16), close-drain 51/18->61/8 (+10), http-te 149/39->152/36 (+3), node-tls-upgrade 29/5->31/3 (+2), renegotiation 64/4->65/3 (+1), process-stdin 96/28->100/24 (+4), watch TIMEOUT->11/15/1 (TIMEOUT 67, IPC 20s->44ms).

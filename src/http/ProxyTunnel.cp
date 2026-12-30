@@ -253,6 +253,7 @@ export @root @value struct ProxyTunnel {
                 }
 
                 if (client.flags.is_waiting_cert_verification) {
+                    proxy.handshake_done = true;
                     return;
                 }
 

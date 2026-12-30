@@ -373,6 +373,7 @@ if ((!client.checkServerIdentity(false, socket, handshake_error, ssl_ptr, false)
 }
                 }
                 if (client.flags.is_waiting_cert_verification) {
+                    proxy.handshake_done = true;
                     return;
                 }
                 if ((!is_initial_handshake)) {

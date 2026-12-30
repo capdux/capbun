@@ -164,7 +164,7 @@ export function getStdinStream(
   function disown(wasHeldByAnotherReader = !reader && native.locked) {
     $debug("unref();");
 
-    if (reader || wasHeldByAnotherReader) source?.setFlowing?.(false);
+    if (reader || wasHeldByAnotherReader || !native.locked) source?.setFlowing?.(false);
     if (wasHeldByAnotherReader) source?.updateRef?.(false);
     if (reader) {
       reader.releaseLock();

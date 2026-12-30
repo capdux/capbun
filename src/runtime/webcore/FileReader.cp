@@ -548,10 +548,9 @@ pub union(enum) Lazy {
 
         if (!_.reader.hasPendingRead()) {
             if (!_.flowing) {
-                log("onPull({d}) = pending (not flowing)", .{buffer.len});
-                _.pending_value.set(_.parent().globalThis, array);
-                _.pending_view = buffer;
-                return .{ .pending = &_.pending };
+                log("onPull({d}) = resuming (was not flowing)", .{buffer.len});
+                _.flowing = true;
+                _.reader.unpause();
             }
 
             _.read_inside_on_pull = .{ .js = buffer };

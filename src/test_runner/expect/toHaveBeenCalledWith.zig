@@ -262,3 +262,122 @@ return client.throw(globalThis, signature, Output.prettyFmt((("\n\n" ++ fmt) ++ 
 },
 }
 }
+
+pub fn getFirstInvocationOrder(globalThis: *JSGlobalObject, value: JSValue) bun.JSError!?f64 {
+        const mock_obj = ((try value.get(globalThis, "mock")) orelse (.js_undefined));
+        if ((!mock_obj.isObject())) {
+            return null;
+        }
+        const order = ((try mock_obj.get(globalThis, "invocationCallOrder")) orelse (.js_undefined));
+        if ((!order.jsType().isArray())) {
+            return null;
+        }
+        const len: u32 = @truncate(try order.getLength(globalThis));
+        if ((len == 0)) {
+            return null;
+        }
+        const first = order.getDirectIndex(globalThis, 0);
+        return try first.toNumber(globalThis);
+}
+
+pub fn toHaveBeenCalledBefore(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame) bun.JSError!JSValue {
+        _ = jsc.markBinding(@src());
+        const thisValue = callframe.this();
+        const args_pair = callframe.argumentsAsArray(2);
+        const other = args_pair[0];
+        const fail_if_no_first = args_pair[1];
+        defer {
+        _ = client.postMatch(globalThis);
+        }
+        const value: JSValue = try client.getValue(globalThis, thisValue, "toHaveBeenCalledBefore", "<green>expected<r>");
+        _ = client.incrementExpectCallCounter();
+        const calls = try bun.cpp.JSMockFunction__getCalls(globalThis, value);
+        if ((!calls.jsType().isArray())) {
+            var formatter = DeinitGuard(jsc.ConsoleObject.Formatter){ .val = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true } };
+            _ = &formatter;
+            var __formatter_moved = false; _ = &__formatter_moved;
+            defer if (!__formatter_moved) { __formatter_moved = true; const __T = @TypeOf(formatter); if (@typeInfo(__T) == .optional) { if (formatter) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { formatter.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = formatter; _drop_val.__cp_deinit(); } };
+            return client.throw(globalThis, (comptime getSignature("toHaveBeenCalledBefore", "<green>expected<r>", false)), "\n\nMatcher error: <red>received<r> value must be a mock function\nReceived: {f}", .{ value.toFmt((&formatter.val)) });
+        }
+        const other_calls = try bun.cpp.JSMockFunction__getCalls(globalThis, other);
+        if ((!other_calls.jsType().isArray())) {
+            var formatter = DeinitGuard(jsc.ConsoleObject.Formatter){ .val = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true } };
+            _ = &formatter;
+            var __formatter_moved = false; _ = &__formatter_moved;
+            defer if (!__formatter_moved) { __formatter_moved = true; const __T = @TypeOf(formatter); if (@typeInfo(__T) == .optional) { if (formatter) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { formatter.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = formatter; _drop_val.__cp_deinit(); } };
+            return client.throw(globalThis, (comptime getSignature("toHaveBeenCalledBefore", "<green>expected<r>", false)), "\n\nMatcher error: <green>expected<r> value must be a mock function\nExpected: {f}", .{ other.toFmt((&formatter.val)) });
+        }
+        const received_order = try getFirstInvocationOrder(globalThis, value);
+        const expected_order = try getFirstInvocationOrder(globalThis, other);
+        var pass = false;
+        _ = &pass;
+        if (received_order) |r| {
+            _ = &r;
+            if (expected_order) |e| {
+                _ = &e;
+                pass = (r < e);
+            }
+        } else {
+            pass = ((!fail_if_no_first.isUndefined()) and (!fail_if_no_first.toBoolean()));
+        }
+        if ((pass != client.flags.not)) {
+            return JSValue.js_undefined;
+        }
+        if (client.flags.not) {
+            const not_sig = (comptime getSignature("toHaveBeenCalledBefore", "<green>expected<r>", true));
+            return client.throw(globalThis, not_sig, "\n\nExpected first call of mock function not to have been before the other mock function\n", .{});
+        }
+        const sig = (comptime getSignature("toHaveBeenCalledBefore", "<green>expected<r>", false));
+        return client.throw(globalThis, sig, "\n\nExpected first call of mock function to have been before the other mock function\n", .{});
+}
+
+pub fn toHaveBeenCalledAfter(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame) bun.JSError!JSValue {
+        _ = jsc.markBinding(@src());
+        const thisValue = callframe.this();
+        const args_pair = callframe.argumentsAsArray(2);
+        const other = args_pair[0];
+        const fail_if_no_first = args_pair[1];
+        defer {
+        _ = client.postMatch(globalThis);
+        }
+        const value: JSValue = try client.getValue(globalThis, thisValue, "toHaveBeenCalledAfter", "<green>expected<r>");
+        _ = client.incrementExpectCallCounter();
+        const calls = try bun.cpp.JSMockFunction__getCalls(globalThis, value);
+        if ((!calls.jsType().isArray())) {
+            var formatter = DeinitGuard(jsc.ConsoleObject.Formatter){ .val = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true } };
+            _ = &formatter;
+            var __formatter_moved = false; _ = &__formatter_moved;
+            defer if (!__formatter_moved) { __formatter_moved = true; const __T = @TypeOf(formatter); if (@typeInfo(__T) == .optional) { if (formatter) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { formatter.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = formatter; _drop_val.__cp_deinit(); } };
+            return client.throw(globalThis, (comptime getSignature("toHaveBeenCalledAfter", "<green>expected<r>", false)), "\n\nMatcher error: <red>received<r> value must be a mock function\nReceived: {f}", .{ value.toFmt((&formatter.val)) });
+        }
+        const other_calls = try bun.cpp.JSMockFunction__getCalls(globalThis, other);
+        if ((!other_calls.jsType().isArray())) {
+            var formatter = DeinitGuard(jsc.ConsoleObject.Formatter){ .val = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true } };
+            _ = &formatter;
+            var __formatter_moved = false; _ = &__formatter_moved;
+            defer if (!__formatter_moved) { __formatter_moved = true; const __T = @TypeOf(formatter); if (@typeInfo(__T) == .optional) { if (formatter) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { formatter.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = formatter; _drop_val.__cp_deinit(); } };
+            return client.throw(globalThis, (comptime getSignature("toHaveBeenCalledAfter", "<green>expected<r>", false)), "\n\nMatcher error: <green>expected<r> value must be a mock function\nExpected: {f}", .{ other.toFmt((&formatter.val)) });
+        }
+        const received_order = try getFirstInvocationOrder(globalThis, value);
+        const expected_order = try getFirstInvocationOrder(globalThis, other);
+        var pass = false;
+        _ = &pass;
+        if (received_order) |r| {
+            _ = &r;
+            if (expected_order) |e| {
+                _ = &e;
+                pass = (e < r);
+            }
+        } else {
+            pass = ((!fail_if_no_first.isUndefined()) and (!fail_if_no_first.toBoolean()));
+        }
+        if ((pass != client.flags.not)) {
+            return JSValue.js_undefined;
+        }
+        if (client.flags.not) {
+            const not_sig = (comptime getSignature("toHaveBeenCalledAfter", "<green>expected<r>", true));
+            return client.throw(globalThis, not_sig, "\n\nExpected first call of mock function not to have been after the other mock function\n", .{});
+        }
+        const sig = (comptime getSignature("toHaveBeenCalledAfter", "<green>expected<r>", false));
+        return client.throw(globalThis, sig, "\n\nExpected first call of mock function to have been after the other mock function\n", .{});
+}

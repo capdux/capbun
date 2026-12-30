@@ -450,10 +450,9 @@ pub fn onPull(self: *FileReader, buffer: []u8, array: jsc.JSValue) streams.Resul
         }
         if ((!self.reader.hasPendingRead())) {
             if ((!self.flowing)) {
-                _ = log("onPull({d}) = pending (not flowing)", .{ buffer.len });
-                _ = self.pending_value.set(self.parent().globalThis, array);
-                self.pending_view = buffer;
-                return .{ .pending = (&self.pending) };
+                _ = log("onPull({d}) = resuming (was not flowing)", .{ buffer.len });
+                self.flowing = true;
+                _ = self.reader.unpause();
             }
             self.read_inside_on_pull = .{ .js = buffer };
             _ = self.reader.read();

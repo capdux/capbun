@@ -3193,7 +3193,7 @@ pub fn stopListening(self: *@This(), abrupt: bool) void {
             if (self.listener) |listener| {
                 _ = &listener;
                 self.listener = null;
-                if ((self.h3Released() and (abrupt or (((self.pending_requests == 0) and (self.active_connection_count == 0)) and (!self.hasActiveWebSockets()))))) {
+                if ((self.h3Released() and ((abrupt or self.config.is_node_http) or (((self.pending_requests == 0) and (self.active_connection_count == 0)) and (!self.hasActiveWebSockets()))))) {
                     _ = self.unref();
                 }
                 if ((!ssl_enabled)) {

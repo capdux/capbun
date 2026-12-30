@@ -1687,30 +1687,48 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
 
     const bunServer = this[serverSymbol];
     const closeGeneration = (this[kCloseGeneration] = (this[kCloseGeneration] || 0) + 1);
-    getBunServerAllClosedPromise(bunServer).$then(() => {
-      this[kClosingServers]?.delete(bunServer);
-      if (this.listening || this[serverSymbol] || this[kCloseGeneration] !== closeGeneration) {
-        return;
-      }
-      const connections = this[kConnections];
-      if (connections && connections.size > 0) {
-        let pending = 0;
-        const onSocketClose = () => {
-          if (--pending === 0) {
-            emitCloseNTServer.$call(this, closeGeneration);
-          }
-        };
-        for (const socket of connections) {
-          if (Boolean(socket?.[kIsNodeHTTPServerSocket]) && socket[kBunServer] === bunServer && !socket.destroyed) {
-            pending++;
-            const waiters = (socket[kOnInternalClose] ??= []);
-            waiters.push(onSocketClose);
-          }
+    const previousOwner = activeBunServerOwners.get(bunServer)?.deref();
+    const shouldAttachCloseHandler = !activeBunServerOwners.has(bunServer);
+    activeBunServerOwners.set(bunServer, new WeakRef(this));
+    if (previousOwner && previousOwner !== this) {
+      const prevConnections = previousOwner[kConnections];
+      if (!prevConnections || prevConnections.size === 0) {
+        const prevInterval = previousOwner[kConnectionsCheckingInterval];
+        if (prevInterval) {
+          clearInterval(prevInterval);
         }
-        if (pending > 0) return;
       }
-      emitCloseNTServer.$call(this, closeGeneration);
-    });
+    }
+    if (shouldAttachCloseHandler) {
+      getBunServerAllClosedPromise(bunServer).$then(() => {
+        const owner = activeBunServerOwners.get(bunServer)?.deref();
+        activeBunServerOwners.delete(bunServer);
+        if (!owner) return;
+        owner[kClosingServers]?.delete(bunServer);
+        const ownerCloseGen = owner[kCloseGeneration];
+        if (owner.listening || owner[serverSymbol]) {
+          return;
+        }
+        const connections = owner[kConnections];
+        if (connections && connections.size > 0) {
+          let pending = 0;
+          const onSocketClose = () => {
+            if (--pending === 0) {
+              emitCloseNTServer.$call(owner, ownerCloseGen);
+            }
+          };
+          for (const socket of connections) {
+            if (Boolean(socket?.[kIsNodeHTTPServerSocket]) && socket[kBunServer] === bunServer && !socket.destroyed) {
+              pending++;
+              const waiters = (socket[kOnInternalClose] ??= []);
+              waiters.push(onSocketClose);
+            }
+          }
+          if (pending > 0) return;
+        }
+        emitCloseNTServer.$call(owner, ownerCloseGen);
+      });
+    }
     isHTTPS = this[serverSymbol].protocol === "https";
     // always set strict method validation to true for node.js compatibility unless insecureHTTPParser/insecure is set
     const isInsecureTE = Boolean(this.insecureHTTPParser || this.httpValidation === "insecure");
@@ -1751,8 +1769,20 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
   }
 };
 
+const activeBunServerOwners = new WeakMap<object, WeakRef<Server>>();
+
 function checkConnections(this: Server) {
   const connections = this[kConnections];
+  const server = this[serverSymbol];
+  if (!server || server.listening === false || activeBunServerOwners.get(server)?.deref() !== this) {
+    if (!connections || connections.size === 0) {
+      const interval = this[kConnectionsCheckingInterval];
+      if (interval) {
+        clearInterval(interval);
+      }
+      return;
+    }
+  }
   if (!connections || connections.size === 0) return;
 
   const headersTimeout = this.headersTimeout;
@@ -3029,7 +3059,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
     handle.cork(() => {
       materializeDeferredHeaders(this);
       applyKeepAliveHeader(this, this.statusCode);
-      handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol]);
+      handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
 
       // If handle.writeHead throws, we don't want headersSent to be set to true.
       // So we set it here.
@@ -3196,7 +3226,7 @@ ServerResponse.prototype.write = function (chunk, encoding, callback) {
     if (this[headerStateSymbol] !== NodeHTTPHeaderState.sent) {
       handle.cork(() => {
         applyKeepAliveHeader(this, this.statusCode);
-        handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol]);
+        handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
         this[headerStateSymbol] = NodeHTTPHeaderState.sent;
         handle.flushHeaders?.();
       });
@@ -3212,7 +3242,7 @@ ServerResponse.prototype.write = function (chunk, encoding, callback) {
     handle.cork(() => {
       materializeDeferredHeaders(this);
       applyKeepAliveHeader(this, this.statusCode);
-      handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol]);
+      handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
 
       // If handle.writeHead throws, we don't want headersSent to be set to true.
       // So we set it here.
@@ -3735,7 +3765,7 @@ ServerResponse.prototype._send = function (data, encoding, callback, _byteLength
     if (this[headerStateSymbol] !== NodeHTTPHeaderState.sent) {
       handle.cork(() => {
         applyKeepAliveHeader(this, this.statusCode);
-        handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol]);
+        handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
         this[headerStateSymbol] = NodeHTTPHeaderState.sent;
         handle.flushHeaders?.();
       });
@@ -3750,7 +3780,7 @@ ServerResponse.prototype._send = function (data, encoding, callback, _byteLength
     handle.cork(() => {
       materializeDeferredHeaders(this);
       applyKeepAliveHeader(this, this.statusCode);
-      handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol]);
+      handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
       this[headerStateSymbol] = NodeHTTPHeaderState.sent;
       result = handle.write(data, encoding, allowWritesToContinue.bind(this), strictContentLength(this));
     });
@@ -3825,7 +3855,7 @@ ServerResponse.prototype.flushHeaders = function () {
       applyKeepAliveHeader(this, this.statusCode);
       this[headerStateSymbol] = NodeHTTPHeaderState.sent;
 
-      handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol]);
+      handle.writeHead(this.statusCode, this.statusMessage, this[rawHeaderNamesSymbol] ? [this[headersSymbol], this[rawHeaderNamesSymbol]] : this[headersSymbol], this.sendDate !== false);
     }
     handle.flushHeaders();
     this[kHeadersAutoFlush] = true;

@@ -668,7 +668,8 @@ static bool NodeHTTPServer__writeHead(
     const char* statusMessage,
     size_t statusMessageLength,
     JSValue headersObjectValue,
-    uWS::HttpResponse<isSSL>* response)
+    uWS::HttpResponse<isSSL>* response,
+    bool sendDate = true)
 {
     auto& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
@@ -678,6 +679,9 @@ static bool NodeHTTPServer__writeHead(
         response->uWS::template AsyncSocket<isSSL>::cork();
     }
     response->writeStatus(std::string_view(statusMessage, statusMessageLength));
+    if (!sendDate) {
+        response->suppressDateHeader();
+    }
 
     if (headersObject) {
         if (auto* fetchHeaders = dynamicDowncast<WebCore::JSFetchHeaders>(headersObject)) {
@@ -751,9 +755,10 @@ extern "C" bool NodeHTTPServer__writeHead_http(
     const char* statusMessage,
     size_t statusMessageLength,
     JSValue headersObjectValue,
-    uWS::HttpResponse<false>* response)
+    uWS::HttpResponse<false>* response,
+    bool sendDate)
 {
-    return NodeHTTPServer__writeHead<false>(globalObject, statusMessage, statusMessageLength, headersObjectValue, response);
+    return NodeHTTPServer__writeHead<false>(globalObject, statusMessage, statusMessageLength, headersObjectValue, response, sendDate);
 }
 
 extern "C" bool NodeHTTPServer__writeHead_https(
@@ -761,9 +766,10 @@ extern "C" bool NodeHTTPServer__writeHead_https(
     const char* statusMessage,
     size_t statusMessageLength,
     JSValue headersObjectValue,
-    uWS::HttpResponse<true>* response)
+    uWS::HttpResponse<true>* response,
+    bool sendDate)
 {
-    return NodeHTTPServer__writeHead<true>(globalObject, statusMessage, statusMessageLength, headersObjectValue, response);
+    return NodeHTTPServer__writeHead<true>(globalObject, statusMessage, statusMessageLength, headersObjectValue, response, sendDate);
 }
 
 extern "C" void NodeHTTPResponse__writeInformational_http(

@@ -886,7 +886,9 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     }
     if (self[kupgraded]) {
       self.connecting = false;
-      SocketHandlers2.drain!(socket);
+      if (self._pendingData != null) {
+        SocketHandlers2.drain!(socket);
+      }
     }
   },
   data(socket, buffer) {
@@ -2002,10 +2004,20 @@ Socket.prototype[kUpgradeServerTLS] = function (connection, tls, socketHandlers)
   if (this.connecting) {
     connection.once("connect", onUpgradedConnect.bind(null, this, connection));
   }
+  const origDrain = socketHandlers.drain;
+  const handlers = origDrain
+    ? {
+        ...socketHandlers,
+        drain(s) {
+          SocketHandlers2.drain!(s);
+          origDrain(s);
+        },
+      }
+    : { ...socketHandlers, drain: SocketHandlers2.drain };
   const options = {
     isServer: true,
     tls,
-    socket: socketHandlers,
+    socket: handlers,
     data: { self: this },
   };
   try {

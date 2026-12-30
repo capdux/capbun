@@ -860,6 +860,8 @@ pub struct Expect {
     pub const toHaveBeenCalledOnce = toHaveBeenCalledOnceMod.toHaveBeenCalledOnce;
     pub const toHaveBeenCalledTimes = toHaveBeenCalledTimesMod.toHaveBeenCalledTimes;
     pub const toHaveBeenCalledWith = toHaveBeenCalledWithMod.toHaveBeenCalledWith;
+    pub const toHaveBeenCalledAfter = toHaveBeenCalledWithMod.toHaveBeenCalledAfter;
+    pub const toHaveBeenCalledBefore = toHaveBeenCalledWithMod.toHaveBeenCalledBefore;
     pub const toHaveBeenCalledExactlyOnceWith = toHaveBeenCalledWithMod.toHaveBeenCalledExactlyOnceWith;
     pub const toHaveBeenLastCalledWith = toHaveBeenLastCalledWithMod.toHaveBeenLastCalledWith;
     pub const toHaveBeenNthCalledWith = toHaveBeenNthCalledWithMod.toHaveBeenNthCalledWith;
@@ -867,10 +869,13 @@ pub struct Expect {
     pub const toHaveLastResolvedWith = toHaveReturnedWithMod.toHaveLastResolvedWith;
     pub const toHaveLength = toHaveLengthMod.toHaveLength;
     pub const toHaveNthReturnedWith = toHaveNthReturnedWithMod.toHaveNthReturnedWith;
+    pub const toHaveNthResolvedWith = toHaveReturnedWithMod.toHaveNthResolvedWith;
     pub const toHaveProperty = toHavePropertyMod.toHaveProperty;
     pub const toHaveReturned = toHaveReturnedMod.toHaveReturned;
     pub const toHaveReturnedTimes = toHaveReturnedTimesMod.toHaveReturnedTimes;
     pub const toHaveReturnedWith = toHaveReturnedWithMod.toHaveReturnedWith;
+    pub const toHaveResolved = toHaveReturnedWithMod.toHaveResolved;
+    pub const toHaveResolvedTimes = toHaveReturnedWithMod.toHaveResolvedTimes;
     pub const toHaveResolvedWith = toHaveReturnedWithMod.toHaveResolvedWith;
     pub const toInclude = toIncludeMod.toInclude;
     pub const toIncludeRepeated = toIncludeRepeatedMod.toIncludeRepeated;

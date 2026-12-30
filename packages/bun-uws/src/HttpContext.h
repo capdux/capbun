@@ -316,6 +316,9 @@ private:
              * that has not drained stays open, and the parser holds this request's
              * framing, so later bytes must not reach it. Before the timeout reset,
              * so that socket still times out. */
+            if (httpResponseData->pendingForceClose) [[unlikely]] {
+                return nullptr;
+            }
             if (httpResponseData->isDrainingBeforeClose() || us_socket_is_shut_down((us_socket_t *) s)) [[unlikely]] {
                 if (!httpResponseData->socketData) {
                     httpResponseData->sawConnectionClose = true;
@@ -399,7 +402,7 @@ private:
             }
 
             /* First of all we need to check if this socket was deleted due to upgrade or closed */
-            if (httpContextData->upgradedWebSocket || isClosedOrUpgraded((us_socket_t *) s) || httpResponseData->pendingForceClose) {
+            if (httpContextData->upgradedWebSocket || isClosedOrUpgraded((us_socket_t *) s) || (httpResponseData->pendingForceClose && !httpResponseData->inStream)) {
                 /* We differ between closed and upgraded below */
                 return nullptr;
             }
@@ -489,7 +492,7 @@ private:
             if (fin && httpResponseData->isUpgradeRequest && httpResponseData->hasSocketDataCallback && httpResponseData->socketData && httpContextData->onSocketData) {
                 httpResponseData->isConnectRequest = true;
             }
-            if (httpResponseData->pendingForceClose) {
+            if (httpResponseData->pendingForceClose && (fin || !httpResponseData->inStream)) {
                 return nullptr;
             }
             return user;

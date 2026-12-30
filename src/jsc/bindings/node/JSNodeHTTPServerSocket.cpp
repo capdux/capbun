@@ -20,6 +20,7 @@ extern "C" void Bun__NodeHTTPResponse_markDisplaced(void* zigResponse);
 extern "C" void Bun__NodeHTTPResponse_markUpgradedDisplaced(void* zigResponse);
 extern "C" bool Bun__NodeHTTPResponse_activatePipeline(void* zigResponse, bool isConnectionClose, bool fromAncientRequest);
 extern "C" bool Bun__NodeHTTPResponse_isClosedOrCompleted(void* zigResponse);
+extern "C" void Bun__NodeHTTPResponse_setHasRawSocketWrite(void* zigResponse, bool pending);
 extern "C" void us_socket_free_stream_buffer(us_socket_stream_buffer_t* streamBuffer);
 extern "C" uint64_t uws_res_get_remote_address_info(void* res, const char** dest, int* port, bool* is_ipv6);
 extern "C" uint64_t uws_res_get_local_address_info(void* res, const char** dest, int* port, bool* is_ipv6);
@@ -321,6 +322,9 @@ void JSNodeHTTPServerSocket::onDrain()
             // need to drain more
             return;
         }
+    }
+    if (auto* resp = this->currentResponseObject.get(); resp != nullptr && resp->m_ctx != nullptr) {
+        Bun__NodeHTTPResponse_setHasRawSocketWrite(resp->m_ctx, false);
     }
     WebCore::ScriptExecutionContext* scriptExecutionContext = globalObject->scriptExecutionContext();
 

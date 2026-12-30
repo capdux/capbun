@@ -133,6 +133,8 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketResume, (JSC::JSGlobalObj
     return JSValue::encode(JSC::jsUndefined());
 }
 
+extern "C" void Bun__NodeHTTPResponse_setHasRawSocketWrite(void* zigResponse, bool pending);
+
 JSC_DEFINE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketWrite, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
 {
     auto* thisObject = dynamicDowncast<JSNodeHTTPServerSocket>(callFrame->thisValue());
@@ -143,7 +145,11 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketWrite, (JSC::JSGlobalObje
         return JSValue::encode(JSC::jsNumber(0));
     }
 
-    return us_socket_buffered_js_write(thisObject->socket, thisObject->is_ssl, thisObject->ended, &thisObject->streamBuffer, globalObject, JSValue::encode(callFrame->argument(0)), JSValue::encode(callFrame->argument(1)));
+    EncodedJSValue result = us_socket_buffered_js_write(thisObject->socket, thisObject->is_ssl, thisObject->ended, &thisObject->streamBuffer, globalObject, JSValue::encode(callFrame->argument(0)), JSValue::encode(callFrame->argument(1)));
+    if (auto* resp = thisObject->currentResponseObject.get(); resp != nullptr && resp->m_ctx != nullptr) {
+        Bun__NodeHTTPResponse_setHasRawSocketWrite(resp->m_ctx, thisObject->streamBuffer.bufferedSize() > 0);
+    }
+    return result;
 }
 
 JSC_DEFINE_HOST_FUNCTION(jsFunctionNodeHTTPServerSocketEnd, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))

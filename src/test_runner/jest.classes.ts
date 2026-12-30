@@ -374,9 +374,29 @@ export default [
         fn: "toHaveReturnedWith",
         length: 1,
       },
+      toHaveBeenCalledAfter: {
+        fn: "toHaveBeenCalledAfter",
+        length: 1,
+      },
+      toHaveBeenCalledBefore: {
+        fn: "toHaveBeenCalledBefore",
+        length: 1,
+      },
+      toHaveResolved: {
+        fn: "toHaveResolved",
+        length: 0,
+      },
+      toHaveResolvedTimes: {
+        fn: "toHaveResolvedTimes",
+        length: 1,
+      },
       toHaveResolvedWith: {
         fn: "toHaveResolvedWith",
         length: 1,
+      },
+      toHaveNthResolvedWith: {
+        fn: "toHaveNthResolvedWith",
+        length: 2,
       },
       toHaveLastReturnedWith: {
         fn: "toHaveLastReturnedWith",

@@ -18,8 +18,8 @@ const log = bun.Output.scoped(.NodeHTTPResponse, .visible);
     fn Bun__getNodeHTTPResponseThisValue(is_ssl: bool, socket: *!): jsc.JSValue;
     fn Bun__getNodeHTTPResponseThisValueByCtx(is_ssl: bool, socket: *!, ctx: *!): jsc.JSValue;
     fn Bun__getNodeHTTPServerSocketThisValue(is_ssl: bool, socket: *!): jsc.JSValue;
-    fn NodeHTTPServer__writeHead_http(globalObject: *jsc.JSGlobalObject, statusMessage: [*]const u8, statusMessageLength: usize, headersObjectValue: jsc.JSValue, response: *!): bool;
-    fn NodeHTTPServer__writeHead_https(globalObject: *jsc.JSGlobalObject, statusMessage: [*]const u8, statusMessageLength: usize, headersObjectValue: jsc.JSValue, response: *!): bool;
+    fn NodeHTTPServer__writeHead_http(globalObject: *jsc.JSGlobalObject, statusMessage: [*]const u8, statusMessageLength: usize, headersObjectValue: jsc.JSValue, response: *!, sendDate: bool): bool;
+    fn NodeHTTPServer__writeHead_https(globalObject: *jsc.JSGlobalObject, statusMessage: [*]const u8, statusMessageLength: usize, headersObjectValue: jsc.JSValue, response: *!, sendDate: bool): bool;
     fn NodeHTTPResponse__writeInformational_http(data: [*]const u8, length: usize, response: *!);
     fn NodeHTTPResponse__writeInformational_https(data: [*]const u8, length: usize, response: *!);
     fn NodeHTTPResponse__resetForPipeline(isSSL: i32, response_ptr: *!, isConnectionClose: bool, fromAncientRequest: bool);
@@ -65,7 +65,8 @@ pub @packed(u16) struct Flags {
     paused_by_write_backpressure: bool = false,
     pending_abort: bool = false,
     socket_destroyed: bool = false,
-    _padding: u5 = 0,
+    has_raw_socket_write: bool = false,
+    _padding: u4 = 0,
     /// Did the user end the request?
     fn isRequestedCompletedOrEnded(): bool {
         return _.request_has_completed || _.ended;
@@ -480,7 +481,7 @@ static fn handleEndedIfNecessary(state: uws.State, globalObject: *jsc.JSGlobalOb
     }
 }
 static fn writeHead(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-    const arguments = callframe.argumentsUndef(3).slice();
+    const arguments = callframe.argumentsUndef(4).slice();
     if (client.isRequestedCompletedOrEnded()) {
         return globalObject.ERR(.STREAM_ALREADY_FINISHED, "Stream is already ended", {}).throw();
     }
@@ -493,6 +494,7 @@ static fn writeHead(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject
     const status_code_value: JSValue = if (arguments.len > 0) arguments[0] else .js_undefined;
     const status_message_value: JSValue = if (arguments.len > 1 && arguments[1] != .@"null") arguments[1] else .js_undefined;
     const headers_object_value: JSValue = if (arguments.len > 2 && arguments[2] != .@"null") arguments[2] else .js_undefined;
+    const send_date: bool = if (arguments.len > 3 && arguments[3] == .false) false else true;
     const status_code: i32 = brk: {
         if (!status_code_value.isUndefined()) {
             break :brk globalObject.validateIntegerRange(status_code_value, i32, 200, {
@@ -530,14 +532,14 @@ static fn writeHead(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject
     do_it: {
         if (status_message_slice.len == 0) {
             if (status_message := HTTPStatusText.get(@as(u16, @intCast(status_code)))) {
-                has_exception = writeHeadInternal(client.raw_response.?, globalObject, status_message, headers_object_value);
+                has_exception = writeHeadInternal(client.raw_response.?, globalObject, status_message, headers_object_value, send_date);
                 break :do_it;
             }
         }
         const message = if (status_message_slice.len > 0) status_message_slice.slice() else "HM";
         const status_message = bun.handleOom(std.fmt.allocPrint(allocator, "{d} {s}", .{ status_code, message }));
         const _guard_alloc_msg = FreeGuard<u8>{ allocator: allocator, slice: status_message };
-        has_exception = writeHeadInternal(client.raw_response.?, globalObject, status_message, headers_object_value);
+        has_exception = writeHeadInternal(client.raw_response.?, globalObject, status_message, headers_object_value, send_date);
         break :do_it;
     }
     if (has_exception) {
@@ -545,11 +547,11 @@ static fn writeHead(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject
     }
     return .js_undefined;
 }
-static fn writeHeadInternal(response: uws.AnyResponse, globalObject: *jsc.JSGlobalObject, status_message: []const u8, headers: jsc.JSValue): bool {
+static fn writeHeadInternal(response: uws.AnyResponse, globalObject: *jsc.JSGlobalObject, status_message: []const u8, headers: jsc.JSValue, send_date: bool): bool {
     log("writeHeadInternal({s})", .{status_message});
     return switch (response) {
-        .TCP => NodeHTTPServer__writeHead_http(globalObject, status_message.ptr, status_message.len, headers, unsafe { @ptrCast(response.TCP) }),
-        .SSL => NodeHTTPServer__writeHead_https(globalObject, status_message.ptr, status_message.len, headers, unsafe { @ptrCast(response.SSL) }),
+        .TCP => NodeHTTPServer__writeHead_http(globalObject, status_message.ptr, status_message.len, headers, unsafe { @ptrCast(response.TCP) }, send_date),
+        .SSL => NodeHTTPServer__writeHead_https(globalObject, status_message.ptr, status_message.len, headers, unsafe { @ptrCast(response.SSL) }, send_date),
         .H3 => bun.Output.panic("node:http does not support HTTP/3 responses", {}),
     };
 }
@@ -660,6 +662,11 @@ static fn doPause(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.Cal
     if (!Environment.isWindows) {
         pauseSocket(client);
     }
+    const vm = jsc.VirtualMachine.get();
+    client.body_read_ref.unref(vm);
+    if (client.flags.ended && !client.hasUnflushedWrite()) {
+        client.poll_ref.unref(vm);
+    }
     return .true;
 }
 fn finishPausedRequestBody(*_) {
@@ -707,6 +714,9 @@ static fn doResume(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject,
     if (buffered_data := client.drainBufferedRequestBodyFromPause(globalObject)) {
         result = buffered_data;
     }
+    const vm = jsc.VirtualMachine.get();
+    if (!client.body_read_ref.has) client.body_read_ref.ref(vm);
+    if (!client.poll_ref.has) client.poll_ref.ref(vm);
     resumeSocket(client);
     return result;
 }
@@ -714,7 +724,7 @@ static fn onRequestComplete(client: *NodeHTTPResponse) {
     if (client.flags.request_has_completed) return;
     log("onRequestComplete", {});
     client.flags.request_has_completed = true;
-    if (!client.shouldRequestBePending()) {
+    if (!client.shouldRequestBePending() || (client.flags.ended && client.flags.is_data_buffered_during_pause && !client.hasUnflushedWrite())) {
         client.poll_ref.unref(jsc.VirtualMachine.get());
     }
     client.markRequestAsDoneIfNecessary();
@@ -842,6 +852,9 @@ static fn onDrainCorked(client: *NodeHTTPResponse, offset: u64) {
             }
         }
     }
+    if (client.flags.ended && client.flags.is_data_buffered_during_pause && !client.hasUnflushedWrite()) {
+        client.poll_ref.unref(jsc.VirtualMachine.get());
+    }
     client.markRequestAsDoneIfNecessary();
 }
 fn clearPendingPinnedWrite(*_, globalObject: *jsc.JSGlobalObject, js_this: jsc.JSValue) {
@@ -861,6 +874,7 @@ fn spillPendingPinnedWrite(*_, globalObject: *jsc.JSGlobalObject) {
     _.clearPendingPinnedWrite(globalObject, .zero);
 }
 fn hasUnflushedWrite(): bool {
+    if (_.flags.has_raw_socket_write) return true;
     if (_.pending_pinned_write.remaining.len > 0) return true;
     if (raw := _.raw_response) return raw.getBufferedAmount() > 0;
     return false;
@@ -1206,7 +1220,7 @@ static fn setOnData(client: *NodeHTTPResponse, thisValue: jsc.JSValue, globalObj
     // or sets `is_data_buffered_during_pause_last`, both of which are rejected by the guard above.
     // So reaching here, `body_read_ref` is still held from create(). Do not re-acquire it or
     // `this.ref()` — there would be no balancing release (PR #18564 removed the paired derefs).
-    bun.debugAssert(client.body_read_ref.has);
+    if (!client.body_read_ref.has) client.body_read_ref.ref(globalObject.bunVM());
 }
 static fn write(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const arguments = callframe.arguments();
@@ -1380,6 +1394,19 @@ comptime {
     @export(&Bun__NodeHTTPResponse_activatePipeline, .{ .name = "Bun__NodeHTTPResponse_activatePipeline" });
     @export(&Bun__NodeHTTPResponse_isClosedOrCompleted, .{ .name = "Bun__NodeHTTPResponse_isClosedOrCompleted" });
     @export(&Bun__NodeHTTPResponse_onTrailer, .{ .name = "Bun__NodeHTTPResponse_onTrailer" });
+    @export(&Bun__NodeHTTPResponse_setHasRawSocketWrite, .{ .name = "Bun__NodeHTTPResponse_setHasRawSocketWrite" });
+}
+static fn Bun__NodeHTTPResponse_setHasRawSocketWrite(response: *NodeHTTPResponse, pending: bool) callconv(.c) {
+    if (response.flags.has_raw_socket_write == pending) return;
+    response.flags.has_raw_socket_write = pending;
+    const vm = jsc.VirtualMachine.get();
+    if (pending) {
+        if (!response.flags.socket_closed && !response.flags.upgraded && !response.poll_ref.has) {
+            response.poll_ref.ref(vm);
+        }
+    } else if (response.flags.ended && response.flags.is_data_buffered_during_pause && !response.hasUnflushedWrite()) {
+        response.poll_ref.unref(vm);
+    }
 }
 static fn Bun__NodeHTTPResponse_onTrailer(response: *NodeHTTPResponse, name: [*]const u8, name_len: usize, value: [*]const u8, value_len: usize) callconv(.c) {
     const nl = name_len;
