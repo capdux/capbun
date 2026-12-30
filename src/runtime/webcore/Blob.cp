@@ -3533,8 +3533,12 @@ pub struct BlobExternalSharedDescriptor {
                 }
                 if (store.data.file.seekable != null && store.data.file.max_size != Blob.max_size) {
                     const store_size = store.data.file.max_size;
-                    const available = store_size - @min(store_size, _.offset);
-                    return JSValue.jsNumber(Blob.windowSize(_.size, available));
+                    const clamped_offset = @min(store_size, _.offset);
+                    const available = store_size - clamped_offset;
+                    const resolved_size = Blob.windowSize(_.size, available);
+                    _.offset = clamped_offset;
+                    _.size = resolved_size;
+                    return JSValue.jsNumber(resolved_size);
                 }
                 if ((store.data.file.seekable ?? false) && store.data.file.max_size == Blob.max_size) {
                     return JSValue.jsNumber(0);
