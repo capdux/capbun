@@ -1658,6 +1658,11 @@ static void ssl_flush_write_bio(struct us_socket_t *s) {
 
 static unsigned long ssl_peek_protocol_error(void) {
   unsigned long last = ERR_peek_last_error();
+  if (last != 0 && ERR_GET_LIB(last) == ERR_LIB_SSL &&
+      ERR_GET_REASON(last) == SSL_R_HANDSHAKE_FAILURE_ON_CLIENT_HELLO) {
+    unsigned long first = ERR_peek_error();
+    if (first != 0 && ERR_GET_LIB(first) == ERR_LIB_SSL) return first;
+  }
   if (last != 0 && ERR_GET_LIB(last) == ERR_LIB_SSL) return last;
   return ERR_peek_error();
 }
@@ -1878,7 +1883,8 @@ static void ssl_update_handshake(struct us_socket_t *s) {
     if (result <= 0) {
       unsigned long ssl_err = ssl_peek_protocol_error();
       if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
-          ERR_GET_REASON(ssl_err) != SSL_R_CERTIFICATE_VERIFY_FAILED) {
+          ERR_GET_REASON(ssl_err) != SSL_R_CERTIFICATE_VERIFY_FAILED &&
+          ERR_GET_REASON(ssl_err) != SSL_R_SSL_HANDSHAKE_FAILURE) {
         ERR_clear_error();
         s->ssl_fatal_error = 1;
         ssl_dispatch_protocol_error(s, ssl_err);
@@ -2180,6 +2186,12 @@ restart:
 
         if (err == SSL_ERROR_SSL || err == SSL_ERROR_SYSCALL) {
           if (corking && s->ssl_has_spill) ssl_discard_spill(s);
+          if (s->ssl_handshake_state != HANDSHAKE_COMPLETED && SSL_is_init_finished(s_ssl(s))) {
+            s->ssl_handshake_corked = 0;
+            ssl_trigger_handshake(s, 1);
+            if (ssl_gone(s)) return NULL;
+            loop_ssl_data->ssl_socket = s;
+          }
           unsigned long ssl_err = ssl_peek_protocol_error();
           ERR_clear_error();
           int has_peer_cert = 0;
@@ -2211,6 +2223,12 @@ restart:
             s->ssl_fatal_error = 1;
             ssl_dispatch_protocol_error(s, ssl_err);
             if (ssl_gone(s)) return NULL;
+          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
+                     (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN) &&
+                     (ssl_err == 0 || ERR_GET_REASON(ssl_err) == SSL_R_SSL_HANDSHAKE_FAILURE)) {
+            s->ssl_fatal_error = 1;
+            ssl_trigger_handshake_econnreset(s);
+            if (ssl_gone(s)) return NULL;
           } else if (ssl_err != 0 && ERR_GET_LIB(ssl_err) == ERR_LIB_SSL &&
                      ERR_GET_REASON(ssl_err) != SSL_R_CERTIFICATE_VERIFY_FAILED) {
             if (read) {
@@ -2220,11 +2238,6 @@ restart:
             }
             s->ssl_fatal_error = 1;
             ssl_dispatch_protocol_error(s, ssl_err);
-            if (ssl_gone(s)) return NULL;
-          } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
-                     (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN)) {
-            s->ssl_fatal_error = 1;
-            ssl_trigger_handshake_econnreset(s);
             if (ssl_gone(s)) return NULL;
           } else if (s->ssl_handshake_state != HANDSHAKE_COMPLETED &&
                      has_peer_cert &&

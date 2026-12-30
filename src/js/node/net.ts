@@ -542,7 +542,7 @@ function SocketEmitEndNT(self, _err?) {
         parentWrap.push(null);
         parentWrap.read(0);
       }
-      if (!self.destroyed) {
+      if (!self.destroyed && (_err || !self.allowHalfOpen || parentWrap.destroyed || parentWrap.writableEnded)) {
         self.destroy(_err);
       }
     }
@@ -1886,7 +1886,14 @@ Socket.prototype._destroy = function _destroy(err, callback) {
     }
     callback(err);
     if (upgraded && !upgraded.destroyed) {
-      upgraded.destroy();
+      if (!err && upgraded instanceof Socket && upgraded.encrypted && upgraded.writableLength > 0) {
+        upgraded.once("finish", () => {
+          if (!upgraded.destroyed) upgraded.destroy();
+        });
+        if (!upgraded.writableEnded) upgraded.end();
+      } else {
+        upgraded.destroy();
+      }
     }
   } else {
     const adoptedFd = this[kAdoptedFd];

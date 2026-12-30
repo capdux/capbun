@@ -127,9 +127,6 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         if (_.vm.isShuttingDown()) {
             return;
         }
-        if (data != null && _.transport_eof && _.isShutdown()) {
-            return;
-        }
         if (duplex := _.handlers.getOrigin(_.handlers.ctx)) {
             if (g := _.global) {
                 const global_obj: *jsc.JSGlobalObject = g;

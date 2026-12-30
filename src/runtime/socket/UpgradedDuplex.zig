@@ -177,9 +177,6 @@ pub fn callWriteOrEnd(self: *UpgradedDuplex, data: ?[]const u8, msg_more: bool) 
         if (self.vm.isShuttingDown()) {
             return;
         }
-        if ((((data != null) and self.transport_eof) and self.isShutdown())) {
-            return;
-        }
         if (self.handlers.getOrigin(self.handlers.ctx)) |duplex| {
             _ = &duplex;
             if (self.global) |g| {
