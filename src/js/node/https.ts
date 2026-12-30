@@ -3,7 +3,14 @@ const http = require("node:http");
 const { isIP } = require("internal/net/isIP");
 const { isURLInstance, urlToHttpOptions } = require("internal/url");
 const { once } = require("internal/shared");
-const { isTlsSymbol, filterEnvForProxies, kProxyConfig, checkShouldUseProxy, kWaitForProxyTunnel, kBuiltInHttpsCreateConnection } = require("internal/http");
+const {
+  isTlsSymbol,
+  filterEnvForProxies,
+  kProxyConfig,
+  checkShouldUseProxy,
+  kWaitForProxyTunnel,
+  kBuiltInHttpsCreateConnection,
+} = require("internal/http");
 const { validateHeaderValue } = require("node:_http_common");
 const { convertALPNProtocols, checkServerIdentity: defaultCheckServerIdentity } = require("node:tls");
 
@@ -179,7 +186,10 @@ Agent.prototype.getName = function getName(options = {}) {
   let name = http.Agent.prototype.getName.$call(this, options);
 
   name += ":";
-  if (options.ca) name += normalizeTlsOption(options.ca);
+  if (options.ca) {
+    const ca = normalizeTlsOption(options.ca);
+    name += ca.length > 0 ? ca : "\x00empty";
+  }
 
   name += ":";
   if (options.cert) name += normalizeTlsOption(options.cert);
@@ -423,9 +433,7 @@ function establishTunnel(agent, socket, options, tunnelConfig, afterSocket) {
   function onProxyTimeout() {
     $debug("onProxyTimeout", proxyTunnelTimeout);
     cleanup();
-    const err = createProxyTunnelError(
-      `Connection to establish proxy tunnel timed out after ${proxyTunnelTimeout}ms`,
-    );
+    const err = createProxyTunnelError(`Connection to establish proxy tunnel timed out after ${proxyTunnelTimeout}ms`);
     err.proxyTunnelTimeout = proxyTunnelTimeout;
     afterSocket(err, socket);
   }

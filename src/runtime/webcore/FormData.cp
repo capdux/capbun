@@ -148,6 +148,117 @@ pub struct _Field {
     pub const External = _FieldExternal;
 }
 
+fn multipartFilenameExtension(filename: []const u8): []const u8 {
+    const q = std.mem.indexOfScalar(u8, filename, '?') ?? filename.len;
+    const path = filename[0..q];
+
+    let segs: [32][]const u8 = undefined;
+    let depth: usize = 0;
+    let i: usize = 0;
+    while (i < path.len) {
+        while (i < path.len && (path[i] == '/' || path[i] == '\\')) : (i += 1) {}
+        if (i >= path.len) break;
+        const start = i;
+        while (i < path.len && path[i] != '/' && path[i] != '\\') : (i += 1) {}
+        const seg = path[start..i];
+        if (std.mem.eql(u8, seg, ".")) continue;
+        if (std.mem.eql(u8, seg, "..")) {
+            if (depth > 0) depth -= 1;
+            continue;
+        }
+        if (depth < segs.len) {
+            segs[depth] = seg;
+            depth += 1;
+        } else {
+            segs[segs.len - 1] = seg;
+        }
+    }
+    if (depth == 0) return "";
+    let base = segs[depth - 1];
+
+    if (colon := std.mem.indexOfScalar(u8, base, ':')) {
+        const before = base[0..colon];
+        const last_colon = std.mem.lastIndexOfScalar(u8, base, ':') ?? colon;
+        const after = base[(last_colon + 1)..base.len];
+        if (std.mem.indexOfScalar(u8, after, '.') != null) {
+            base = after;
+        } else {
+            base = before;
+        }
+    }
+
+    while (base.len > 0 && (base[base.len - 1] == '.' || base[base.len - 1] == ' ' || base[base.len - 1] == '\t')) {
+        base = base[0..(base.len - 1)];
+    }
+    if (dot := std.mem.lastIndexOfScalar(u8, base, '.')) {
+        return base[(dot + 1)..base.len];
+    }
+    return "";
+}
+
+fn isLegacyJsEssence(essence: []const u8): bool {
+    return std.mem.eql(u8, essence, "application/javascript") ||
+        std.mem.eql(u8, essence, "application/x-javascript") ||
+        std.mem.eql(u8, essence, "application/ecmascript") ||
+        std.mem.eql(u8, essence, "application/x-ecmascript") ||
+        std.mem.eql(u8, essence, "text/x-javascript") ||
+        std.mem.eql(u8, essence, "text/ecmascript") ||
+        std.mem.eql(u8, essence, "text/x-ecmascript");
+}
+
+fn rawMimeHasMalformedParam(raw_trimmed: []const u8): bool {
+    const semi = std.mem.indexOfScalar(u8, raw_trimmed, ';') ?? return false;
+    let rest = raw_trimmed[(semi + 1)..raw_trimmed.len];
+    while (rest.len > 0) {
+        const next_semi = std.mem.indexOfScalar(u8, rest, ';') ?? rest.len;
+        const part = std.mem.trim(u8, rest[0..next_semi], " \t\r\n");
+        if (part.len > 0) {
+            const eq = std.mem.indexOfScalar(u8, part, '=') ?? return true;
+            if (eq == 0) return true;
+        }
+        if (next_semi >= rest.len) break;
+        rest = rest[(next_semi + 1)..rest.len];
+    }
+    return false;
+}
+
+fn mimeHasNonUtf8Charset(serialized: []const u8): bool {
+    const semi = std.mem.indexOfScalar(u8, serialized, ';') ?? return false;
+    let rest = serialized[(semi + 1)..serialized.len];
+    while (rest.len > 0) {
+        const next_semi = std.mem.indexOfScalar(u8, rest, ';') ?? rest.len;
+        const part = rest[0..next_semi];
+        if (std.mem.startsWith(u8, part, "charset=")) {
+            let val = part[8..part.len];
+            if (val.len >= 2 && val[0] == '"' && val[val.len - 1] == '"') {
+                val = val[1..(val.len - 1)];
+            }
+            return !std.ascii.eqlIgnoreCase(val, "utf-8");
+        }
+        if (next_semi >= rest.len) break;
+        rest = rest[(next_semi + 1)..rest.len];
+    }
+    return false;
+}
+
+fn activeExtOverride(ext_mime_val: []const u8, essence: []const u8): ([]const u8)? {
+    if (std.mem.eql(u8, ext_mime_val, "text/html;charset=utf-8")) {
+        if (!std.mem.eql(u8, essence, "text/html")) return "text/html;charset=utf-8";
+    } else if (std.mem.eql(u8, ext_mime_val, "text/javascript;charset=utf-8")) {
+        if (!std.mem.eql(u8, essence, "text/javascript")) return "text/javascript;charset=utf-8";
+    } else if (std.mem.eql(u8, ext_mime_val, "image/svg+xml")) {
+        if (!std.mem.eql(u8, essence, "image/svg+xml")) return "image/svg+xml";
+    } else if (std.mem.eql(u8, ext_mime_val, "application/xhtml+xml")) {
+        if (!std.mem.eql(u8, essence, "application/xhtml+xml")) return "application/xhtml+xml";
+    } else if (std.mem.eql(u8, ext_mime_val, "application/xml")) {
+        const is_xml = std.mem.eql(u8, essence, "application/xml") ||
+            std.mem.eql(u8, essence, "text/xml") ||
+            (std.mem.startsWith(u8, essence, "application/") && std.mem.endsWith(u8, essence, "+xml"));
+        if (!is_xml) return "application/xml";
+    }
+    return null;
+}
+
 struct _MultipartWrapper {
     globalThis: *JSGlobalObject,
     form: *jsc.DOMFormData,
@@ -165,51 +276,59 @@ struct _MultipartWrapper {
             blob_guard.val.is_jsdom_file = true;
             let filename = jsc.ZigString.initUTF8(filename_str);
             const raw_ct = field.content_type.slice(buf);
+            const raw_trimmed = std.mem.trim(u8, raw_ct, " \t\r\n");
+            const ext = multipartFilenameExtension(filename_str);
+            const ext_mime = if (ext.len > 0) http.MimeType.byExtensionNoDefault(ext) else null;
             let was_set = false;
             let is_allocated = false;
             let content_type: []const u8 = "";
 
-            if (raw_ct.len > 0) {
-                const parsed = (http.MimeType.serializeMimeType(default_allocator, raw_ct) catch null);
+            if (raw_trimmed.len > 0) {
+                const parsed = (http.MimeType.serializeMimeType(default_allocator, raw_trimmed) catch null);
                 if (p := parsed) {
                     const essence_end = std.mem.indexOfScalar(u8, p, ';') ?? p.len;
                     const essence = p[0..essence_end];
-                    if (std.mem.eql(u8, essence, "application/javascript") ||
-                        std.mem.eql(u8, essence, "application/x-javascript") ||
-                        std.mem.eql(u8, essence, "application/ecmascript") ||
-                        std.mem.eql(u8, essence, "application/x-ecmascript") ||
-                        std.mem.eql(u8, essence, "text/x-javascript") ||
-                        std.mem.eql(u8, essence, "text/ecmascript") ||
-                        std.mem.eql(u8, essence, "text/x-ecmascript"))
-                    {
+                    if (std.mem.eql(u8, essence, "application/octet-stream")) {
+                        default_allocator.free(p);
+                        if (m := ext_mime) {
+                            content_type = m.value;
+                            was_set = false;
+                            is_allocated = false;
+                        } else if (m := http.MimeType.sniff(value_str)) {
+                            content_type = m.value;
+                            was_set = false;
+                            is_allocated = false;
+                        } else {
+                            content_type = "application/octet-stream";
+                            was_set = true;
+                            is_allocated = false;
+                        }
+                    } else if (override_ct := (if (em := ext_mime) activeExtOverride(em.value, essence) else null)) {
+                        const non_utf8_js = std.mem.eql(u8, override_ct, "text/javascript;charset=utf-8") &&
+                            isLegacyJsEssence(essence) && !mimeHasNonUtf8Charset(p);
+                        default_allocator.free(p);
+                        content_type = override_ct;
+                        was_set = non_utf8_js;
+                        is_allocated = false;
+                    } else if (isLegacyJsEssence(essence)) {
                         default_allocator.free(p);
                         content_type = "text/javascript;charset=utf-8";
                         was_set = true;
                         is_allocated = false;
-                    } else if (std.mem.eql(u8, essence, "application/octet-stream")) {
-                        default_allocator.free(p);
-                        // Fall through to extension/body sniffing; fallback to application/octet-stream
-                        content_type = "application/octet-stream";
-                        if (filename_str.len > 0) {
-                            const extension = std.fs.path.extension(filename_str);
-                            if (extension.len > 0) {
-                                if (mime := http.MimeType.byExtensionNoDefault(extension[1..extension.len])) {
-                                    content_type = mime.value;
-                                }
-                            }
-                        }
-                        if (std.mem.eql(u8, content_type, "application/octet-stream")) {
-                            if (mime := http.MimeType.sniff(value_str)) {
-                                content_type = mime.value;
-                            }
-                        }
-                        was_set = false;
-                        is_allocated = false;
-                    } else {
+                    } else if (rawMimeHasMalformedParam(raw_trimmed)) {
                         for (*ch of p) {
                             ch = std.ascii.toLower(ch);
                         }
                         content_type = p;
+                        was_set = false;
+                        is_allocated = true;
+                    } else {
+                        default_allocator.free(p);
+                        let duped = dupeBytesManaged(default_allocator, raw_trimmed) catch @panic("failed to allocate memory for blob content type");
+                        for (*ch of duped) {
+                            ch = std.ascii.toLower(ch);
+                        }
+                        content_type = duped;
                         was_set = true;
                         is_allocated = true;
                     }
@@ -217,18 +336,10 @@ struct _MultipartWrapper {
             }
 
             if (content_type.len == 0) {
-                if (filename_str.len > 0) {
-                    const extension = std.fs.path.extension(filename_str);
-                    if (extension.len > 0) {
-                        if (mime := http.MimeType.byExtensionNoDefault(extension[1..extension.len])) {
-                            content_type = mime.value;
-                        }
-                    }
-                }
-                if (content_type.len == 0) {
-                    if (mime := http.MimeType.sniff(value_str)) {
-                        content_type = mime.value;
-                    }
+                if (m := ext_mime) {
+                    content_type = m.value;
+                } else if (m := http.MimeType.sniff(value_str)) {
+                    content_type = m.value;
                 }
             }
 

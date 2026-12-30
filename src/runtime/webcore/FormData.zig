@@ -229,70 +229,88 @@ pub fn onEntry(self: *_MultipartWrapper, name: Semver.String, field: _Field, buf
                 var filename = jsc.ZigString.initUTF8(filename_str);
                 _ = &filename;
                 const raw_ct = field.content_type.slice(buf);
+                const raw_trimmed = std.mem.trim(u8, raw_ct, " \t\r\n");
+                const ext = multipartFilenameExtension(filename_str);
+                const ext_mime = (if ((ext.len > 0)) http.MimeType.byExtensionNoDefault(ext) else null);
                 var was_set = false;
                 _ = &was_set;
                 var is_allocated = false;
                 _ = &is_allocated;
                 var content_type: []const u8 = "";
                 _ = &content_type;
-                if ((raw_ct.len > 0)) {
-                    const parsed = ((http.MimeType.serializeMimeType(default_allocator, raw_ct)) catch null);
+                if ((raw_trimmed.len > 0)) {
+                    const parsed = ((http.MimeType.serializeMimeType(default_allocator, raw_trimmed)) catch null);
                     if (parsed) |p| {
                         _ = &p;
                         const essence_end = ((std.mem.indexOfScalar(u8, p, 59)) orelse (p.len));
                         const essence = p[0..essence_end];
-                        if (((((((std.mem.eql(u8, essence, "application/javascript") or std.mem.eql(u8, essence, "application/x-javascript")) or std.mem.eql(u8, essence, "application/ecmascript")) or std.mem.eql(u8, essence, "application/x-ecmascript")) or std.mem.eql(u8, essence, "text/x-javascript")) or std.mem.eql(u8, essence, "text/ecmascript")) or std.mem.eql(u8, essence, "text/x-ecmascript"))) {
+                        if (std.mem.eql(u8, essence, "application/octet-stream")) {
                             _ = default_allocator.free(p);
-                            content_type = "text/javascript;charset=utf-8";
-                            was_set = true;
-                            is_allocated = false;
-                        } else {
-                            if (std.mem.eql(u8, essence, "application/octet-stream")) {
-                                _ = default_allocator.free(p);
-                                content_type = "application/octet-stream";
-                                if ((filename_str.len > 0)) {
-                                    const extension = std.fs.path.extension(filename_str);
-                                    if ((extension.len > 0)) {
-                                        if (http.MimeType.byExtensionNoDefault(extension[1..extension.len])) |mime| {
-                                            _ = &mime;
-                                            content_type = (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
-                                        }
-                                    }
-                                }
-                                if (std.mem.eql(u8, content_type, "application/octet-stream")) {
-                                    if (http.MimeType.sniff(value_str)) |mime| {
-                                        _ = &mime;
-                                        content_type = (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
-                                    }
-                                }
+                            if (ext_mime) |m| {
+                                _ = &m;
+                                content_type = (if (@typeInfo(@TypeOf(m)) == .@"enum") @intFromEnum(m) else m.value);
                                 was_set = false;
                                 is_allocated = false;
                             } else {
-                                for (cp_mut_slice(&p)) |*ch| {
-                                    _ = &ch;
-                                    (ch.*) = std.ascii.toLower((ch.*));
+                                if (http.MimeType.sniff(value_str)) |m| {
+                                    _ = &m;
+                                    content_type = (if (@typeInfo(@TypeOf(m)) == .@"enum") @intFromEnum(m) else m.value);
+                                    was_set = false;
+                                    is_allocated = false;
+                                } else {
+                                    content_type = "application/octet-stream";
+                                    was_set = true;
+                                    is_allocated = false;
                                 }
-                                content_type = p;
-                                was_set = true;
-                                is_allocated = true;
+                            }
+                        } else {
+                            if ((if (ext_mime) |em| activeExtOverride((if (@typeInfo(@TypeOf(em)) == .@"enum") @intFromEnum(em) else em.value), essence) else null)) |override_ct| {
+                                _ = &override_ct;
+                                const non_utf8_js = ((std.mem.eql(u8, override_ct, "text/javascript;charset=utf-8") and isLegacyJsEssence(essence)) and (!mimeHasNonUtf8Charset(p)));
+                                _ = default_allocator.free(p);
+                                content_type = override_ct;
+                                was_set = non_utf8_js;
+                                is_allocated = false;
+                            } else {
+                                if (isLegacyJsEssence(essence)) {
+                                    _ = default_allocator.free(p);
+                                    content_type = "text/javascript;charset=utf-8";
+                                    was_set = true;
+                                    is_allocated = false;
+                                } else {
+                                    if (rawMimeHasMalformedParam(raw_trimmed)) {
+                                        for (cp_mut_slice(&p)) |*ch| {
+                                            _ = &ch;
+                                            (ch.*) = std.ascii.toLower((ch.*));
+                                        }
+                                        content_type = p;
+                                        was_set = false;
+                                        is_allocated = true;
+                                    } else {
+                                        _ = default_allocator.free(p);
+                                        var duped = (blk_catch_2: { break :blk_catch_2 ((dupeBytesManaged(default_allocator, raw_trimmed)) catch |__ce_2| { _ = &__ce_2; @panic("failed to allocate memory for blob content type"); }); });
+                                        _ = &duped;
+                                        for (cp_mut_slice(&duped)) |*ch| {
+                                            _ = &ch;
+                                            (ch.*) = std.ascii.toLower((ch.*));
+                                        }
+                                        content_type = duped;
+                                        was_set = true;
+                                        is_allocated = true;
+                                    }
+                                }
                             }
                         }
                     }
                 }
                 if ((content_type.len == 0)) {
-                    if ((filename_str.len > 0)) {
-                        const extension = std.fs.path.extension(filename_str);
-                        if ((extension.len > 0)) {
-                            if (http.MimeType.byExtensionNoDefault(extension[1..extension.len])) |mime| {
-                                _ = &mime;
-                                content_type = (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
-                            }
-                        }
-                    }
-                    if ((content_type.len == 0)) {
-                        if (http.MimeType.sniff(value_str)) |mime| {
-                            _ = &mime;
-                            content_type = (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
+                    if (ext_mime) |m| {
+                        _ = &m;
+                        content_type = (if (@typeInfo(@TypeOf(m)) == .@"enum") @intFromEnum(m) else m.value);
+                    } else {
+                        if (http.MimeType.sniff(value_str)) |m| {
+                            _ = &m;
+                            content_type = (if (@typeInfo(@TypeOf(m)) == .@"enum") @intFromEnum(m) else m.value);
                         }
                     }
                 }
@@ -365,8 +383,8 @@ return toJSFromMultipartData(globalThis, input, boundary);
 pub fn fromMultipartData(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSValue {
             _ = jsc.markBinding(@src());
             const args_ = callframe.arguments_old(2);
-            const args = (blk_u_1: {
-            break :blk_u_1 args_.ptr[0..2];
+            const args = (blk_u_2: {
+            break :blk_u_2 args_.ptr[0..2];
 
 });
             const input_value = args[0];
@@ -419,7 +437,7 @@ pub fn fromMultipartData(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame)
                     }
                 }
             }
-            return (blk_catch_2: { break :blk_catch_2 ((FormData.toJS(globalThis, input, encoding)) catch |e| { _ = &e; if ((e == error.JSError)) {
+            return (blk_catch_3: { break :blk_catch_3 ((FormData.toJS(globalThis, input, encoding)) catch |e| { _ = &e; if ((e == error.JSError)) {
                 return error.JSError;
             }
             if ((e == error.JSTerminated)) {
@@ -454,7 +472,7 @@ pub fn forEachMultipartEntry(input: []const u8, boundary: []const u8, comptime C
             var buf: [76]u8 = undefined;
             _ = &buf;
             {
-                const final_boundary = (blk_catch_4: { break :blk_catch_4 ((std.fmt.bufPrint((&buf), "--{s}--", .{ boundary })) catch |e| { _ = &e; if ((e == error.NoSpaceLeft)) {
+                const final_boundary = (blk_catch_5: { break :blk_catch_5 ((std.fmt.bufPrint((&buf), "--{s}--", .{ boundary })) catch |e| { _ = &e; if ((e == error.NoSpaceLeft)) {
                     return error.@"boundary is too long";
                 }
                 return e; }); });
@@ -605,8 +623,8 @@ pub fn dupeBytesManaged(allocator: Allocator, bytes: []const u8) ![]u8 {
 }
 
 pub fn freeBytesManaged(allocator: Allocator, bytes: []const u8) void {
-        var owned = std.array_list.Managed(u8).fromOwnedSlice(allocator, (blk_u_3: {
-        break :blk_u_3 @constCast(bytes);
+        var owned = std.array_list.Managed(u8).fromOwnedSlice(allocator, (blk_u_4: {
+        break :blk_u_4 @constCast(bytes);
 
 }));
         _ = &owned;
@@ -626,6 +644,149 @@ pub fn indexOfCaseInsensitiveASCII(haystack: []const u8, needle: []const u8) ?us
         while ((i <= limit)) : (i = (i + 1)) {
             if (strings.eqlCaseInsensitiveASCIIICheckLength(haystack[i..(i + needle.len)], needle)) {
                 return i;
+            }
+        }
+        return null;
+}
+
+pub fn multipartFilenameExtension(filename: []const u8) []const u8 {
+        const q = ((std.mem.indexOfScalar(u8, filename, 63)) orelse (filename.len));
+        const path = filename[0..q];
+        var segs: [32][]const u8 = undefined;
+        _ = &segs;
+        var depth: usize = 0;
+        _ = &depth;
+        var i: usize = 0;
+        _ = &i;
+        while ((i < path.len)) {
+            while (((i < path.len) and ((path[@as(usize, @intCast(i))] == 47) or (path[@as(usize, @intCast(i))] == 92)))) : (i = (i + 1)) {
+            }
+            if ((i >= path.len)) {
+                break;
+            }
+            const start = i;
+            while ((((i < path.len) and (path[@as(usize, @intCast(i))] != 47)) and (path[@as(usize, @intCast(i))] != 92))) : (i = (i + 1)) {
+            }
+            const seg = path[start..i];
+            if (std.mem.eql(u8, seg, ".")) {
+                continue;
+            }
+            if (std.mem.eql(u8, seg, "..")) {
+                if ((depth > 0)) {
+                    depth = (depth - 1);
+                }
+                continue;
+            }
+            if ((depth < segs.len)) {
+                segs[cp_cast_int(usize, depth)] = seg;
+                depth = (depth + 1);
+            } else {
+                segs[cp_cast_int(usize, (segs.len - 1))] = seg;
+            }
+        }
+        if ((depth == 0)) {
+            return "";
+        }
+        var base = segs[@as(usize, @intCast((depth - 1)))];
+        _ = &base;
+        if (std.mem.indexOfScalar(u8, base, 58)) |colon| {
+            _ = &colon;
+            const before = base[0..colon];
+            const last_colon = ((std.mem.lastIndexOfScalar(u8, base, 58)) orelse (colon));
+            const after = base[(last_colon + 1)..base.len];
+            if ((std.mem.indexOfScalar(u8, after, 46) != null)) {
+                base = after;
+            } else {
+                base = before;
+            }
+        }
+        while (((base.len > 0) and (((base[@as(usize, @intCast((base.len - 1)))] == 46) or (base[@as(usize, @intCast((base.len - 1)))] == 32)) or (base[@as(usize, @intCast((base.len - 1)))] == 9)))) {
+            base = base[0..(base.len - 1)];
+        }
+        if (std.mem.lastIndexOfScalar(u8, base, 46)) |dot| {
+            _ = &dot;
+            return base[(dot + 1)..base.len];
+        }
+        return "";
+}
+
+pub fn isLegacyJsEssence(essence: []const u8) bool {
+        return ((((((std.mem.eql(u8, essence, "application/javascript") or std.mem.eql(u8, essence, "application/x-javascript")) or std.mem.eql(u8, essence, "application/ecmascript")) or std.mem.eql(u8, essence, "application/x-ecmascript")) or std.mem.eql(u8, essence, "text/x-javascript")) or std.mem.eql(u8, essence, "text/ecmascript")) or std.mem.eql(u8, essence, "text/x-ecmascript"));
+}
+
+pub fn rawMimeHasMalformedParam(raw_trimmed: []const u8) bool {
+        const semi = ((std.mem.indexOfScalar(u8, raw_trimmed, 59)) orelse { return false; });
+        var rest = raw_trimmed[(semi + 1)..raw_trimmed.len];
+        _ = &rest;
+        while ((rest.len > 0)) {
+            const next_semi = ((std.mem.indexOfScalar(u8, rest, 59)) orelse (rest.len));
+            const part = std.mem.trim(u8, rest[0..next_semi], " \t\r\n");
+            if ((part.len > 0)) {
+                const eq = ((std.mem.indexOfScalar(u8, part, 61)) orelse { return true; });
+                if ((eq == 0)) {
+                    return true;
+                }
+            }
+            if ((next_semi >= rest.len)) {
+                break;
+            }
+            rest = rest[(next_semi + 1)..rest.len];
+        }
+        return false;
+}
+
+pub fn mimeHasNonUtf8Charset(serialized: []const u8) bool {
+        const semi = ((std.mem.indexOfScalar(u8, serialized, 59)) orelse { return false; });
+        var rest = serialized[(semi + 1)..serialized.len];
+        _ = &rest;
+        while ((rest.len > 0)) {
+            const next_semi = ((std.mem.indexOfScalar(u8, rest, 59)) orelse (rest.len));
+            const part = rest[0..next_semi];
+            if (std.mem.startsWith(u8, part, "charset=")) {
+                var val = part[8..part.len];
+                _ = &val;
+                if ((((val.len >= 2) and (val[0] == 34)) and (val[@as(usize, @intCast((val.len - 1)))] == 34))) {
+                    val = val[1..(val.len - 1)];
+                }
+                return (!std.ascii.eqlIgnoreCase(val, "utf-8"));
+            }
+            if ((next_semi >= rest.len)) {
+                break;
+            }
+            rest = rest[(next_semi + 1)..rest.len];
+        }
+        return false;
+}
+
+pub fn activeExtOverride(ext_mime_val: []const u8, essence: []const u8) ?[]const u8 {
+        if (std.mem.eql(u8, ext_mime_val, "text/html;charset=utf-8")) {
+            if ((!std.mem.eql(u8, essence, "text/html"))) {
+                return "text/html;charset=utf-8";
+            }
+        } else {
+            if (std.mem.eql(u8, ext_mime_val, "text/javascript;charset=utf-8")) {
+                if ((!std.mem.eql(u8, essence, "text/javascript"))) {
+                    return "text/javascript;charset=utf-8";
+                }
+            } else {
+                if (std.mem.eql(u8, ext_mime_val, "image/svg+xml")) {
+                    if ((!std.mem.eql(u8, essence, "image/svg+xml"))) {
+                        return "image/svg+xml";
+                    }
+                } else {
+                    if (std.mem.eql(u8, ext_mime_val, "application/xhtml+xml")) {
+                        if ((!std.mem.eql(u8, essence, "application/xhtml+xml"))) {
+                            return "application/xhtml+xml";
+                        }
+                    } else {
+                        if (std.mem.eql(u8, ext_mime_val, "application/xml")) {
+                            const is_xml = ((std.mem.eql(u8, essence, "application/xml") or std.mem.eql(u8, essence, "text/xml")) or (std.mem.startsWith(u8, essence, "application/") and std.mem.endsWith(u8, essence, "+xml")));
+                            if ((!is_xml)) {
+                                return "application/xml";
+                            }
+                        }
+                    }
+                }
             }
         }
         return null;
