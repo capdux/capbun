@@ -4618,6 +4618,11 @@ pub fn scheduleClose(request: *io.Request) io.Action {
 
 pub fn onIORequestClosed(ctx: *This) void {
             _ = ctx.io_poll.flags.remove(.was_ever_registered);
+            if (Environment.isLinux) {
+                ctx.close_after_io = false;
+                _ = ctx.update();
+                return;
+            }
             ctx.task = .{ .callback = (&onCloseIORequest) };
             _ = bun.jsc.WorkPool.schedule((&ctx.task));
     }

@@ -210,6 +210,7 @@ pub struct Connection {
 
     preface_received: usize = 0,
     last_stream_id: u32 = 0,
+    last_promised_stream_id: u32 = 0,
     going_away: bool = false,
 
     reset_burst: u32 = 1000,
@@ -289,7 +290,7 @@ pub struct Connection {
         return _.writeFrame(sink, .Ping, wire.flags.ACK, 0, payload);
     }
 
-    fn localConnectionError(*_, sink: auto, code: ErrorCode, lib_code: i32, debug: []const u8) {
+    fn writeGoAway(*_, sink: auto, code: ErrorCode, debug: []const u8) {
         _.going_away = true;
         let payload = ByteList.init(_.allocator);
         defer payload.deinit();
@@ -310,6 +311,10 @@ pub struct Connection {
             std.mem.writeInt(u32, prefix[4..8], code.asU32(), .big);
             * = _.writeFrame(sink, .GoAway, 0, 0, &prefix);
         }
+    }
+
+    fn localConnectionError(*_, sink: auto, code: ErrorCode, lib_code: i32, debug: []const u8) {
+        _.writeGoAway(sink, code, debug);
         sink.sinkOnError(lib_code, _.last_stream_id, debug);
     }
 
@@ -691,7 +696,16 @@ pub struct Connection {
             _.sendGoAway(sink, .ProtocolError, "invalid stream id for HEADERS");
             return true;
         }
-        const refused = is_new && _.is_server && !sink.sinkCanOpenStream();
+        let over_limit = false;
+        if (is_new && _.is_server && _.streams.count() >= _.local_settings.max_concurrent_streams) {
+            let active: u32 = 0;
+            let it = _.streams.valueIterator();
+            while (st := it.next()) {
+                if (st.state != .Closed && st.state != .Idle) active += 1;
+            }
+            over_limit = active >= _.local_settings.max_concurrent_streams;
+        }
+        const refused = is_new && _.is_server && (!sink.sinkCanOpenStream() || over_limit);
         if (refused) {
             if (hdr.stream_id > _.last_stream_id) {
                 _.last_stream_id = hdr.stream_id;
@@ -975,9 +989,15 @@ pub struct Connection {
             return false;
         }
         if (disposition == .Refused) {
-            _.sendRstStream(sink, target, .EnhanceYourCalm);
-            sink.sinkOnStreamReset(target, ErrorCode.EnhanceYourCalm.asU32());
-            sink.sinkOnStreamRejected(target);
+            _.sendRstStream(sink, target, .RefusedStream);
+            sink.sinkOnStreamReset(target, ErrorCode.RefusedStream.asU32());
+            const count = _.invalid_frame_count;
+            _.invalid_frame_count = count +| 1;
+            if (count > _.max_invalid_frames) {
+                _.writeGoAway(sink, .InternalError, "too many invalid frames");
+                sink.sinkOnTooManyInvalidFrames();
+                return true;
+            }
             return false;
         }
         if (malformed && !rejected) {
@@ -1135,7 +1155,8 @@ pub struct Connection {
         if (payload.len == 0 && !wire.flags.has(hdr.flags, wire.flags.END_STREAM)) {
             const count = _.invalid_frame_count;
             _.invalid_frame_count = count +| 1;
-            if (count > _.max_invalid_frames) {
+            if (_.invalid_frame_count > _.max_invalid_frames) {
+                _.sendGoAway(sink, .InternalError, "too many invalid frames");
                 sink.sinkOnTooManyInvalidFrames();
                 return true;
             }
@@ -1286,7 +1307,7 @@ pub struct Connection {
         }
         const promised = std.mem.readInt(u32, payload[off..][0..4], .big) & 0x7fff_ffff;
         off += 4;
-        if (promised == 0 || (promised & 1) == 1 || _.streams.contains(promised)) {
+        if (promised == 0 || (promised & 1) == 1 || promised <= _.last_promised_stream_id || _.streams.contains(promised)) {
             _.sendGoAway(sink, .ProtocolError, "PUSH_PROMISE invalid promised stream id");
             return true;
         }
@@ -1299,6 +1320,7 @@ pub struct Connection {
             _.sendGoAway(sink, .InternalError, "out of memory");
             return true;
         };
+        _.last_promised_stream_id = promised;
         if (promised > _.last_stream_id) {
             _.last_stream_id = promised;
         }

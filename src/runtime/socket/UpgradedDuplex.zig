@@ -169,9 +169,10 @@ pub fn onClose(self: *UpgradedDuplex) void {
         _ = &_release_guard;
         var ___release_guard_moved = false; _ = &___release_guard_moved;
         defer if (!___release_guard_moved) { ___release_guard_moved = true; const __T = @TypeOf(_release_guard); if (@typeInfo(__T) == .optional) { if (_release_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _release_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _release_guard; _drop_val.__cp_deinit(); } };
-        if ((!self.transport_eof)) {
-            _ = self.callWriteOrEnd(null, false);
+        if ((self.transport_eof and (self.wrapper == null))) {
+            _ = self.handlers.onEnd(self.handlers.ctx);
         }
+        _ = self.callWriteOrEnd(null, false);
         _ = self.handlers.onClose(self.handlers.ctx);
 }
 
@@ -239,6 +240,30 @@ pub fn callWriteOrEnd(self: *UpgradedDuplex, data: ?[]const u8, msg_more: bool) 
 pub fn internalWrite(self: *UpgradedDuplex, encoded_data: []const u8) void {
         _ = self.resetTimeout();
         _ = self.callWriteOrEnd(encoded_data, true);
+}
+
+pub fn callPauseOrResume(self: *UpgradedDuplex, pause: bool) void {
+        if ((self.vm.isShuttingDown() or self.closed)) {
+            return;
+        }
+        if (self.handlers.getOrigin(self.handlers.ctx)) |duplex| {
+            _ = &duplex;
+            if (self.global) |g| {
+                _ = &g;
+                const global_obj: *jsc.JSGlobalObject = g;
+                const fn_opt = (blk_catch_7: { break :blk_catch_7 (((if (pause) duplex.getFunction(global_obj, "pause") else duplex.getFunction(global_obj, "resume"))) catch |__ce_7| { _ = &__ce_7; return; }); });
+                if ((fn_opt == null)) {
+                    return;
+                }
+                const func = fn_opt.?;
+                var empty_args: [0]jsc.JSValue = undefined;
+                _ = &empty_args;
+                if (func.call(global_obj, duplex, empty_args[0..0])) |_| {} else |e| { _ = &e; if (((e == error.JSTerminated) or global_obj.vm().hasTerminationRequest())) {
+                    return;
+                }
+                _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
+            }
+        }
 }
 
 pub fn flush(self: *UpgradedDuplex) void {
@@ -452,7 +477,7 @@ pub fn encodeAndWrite(self: *UpgradedDuplex, data: []const u8) i32 {
         _ = log("encodeAndWrite (len: {})", .{ data.len });
         if (self.wrapper) |*wrapper| {
             _ = &wrapper;
-            return @as(i32, @intCast((blk_catch_7: { break :blk_catch_7 (((wrapper.*).writeData(data)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 0; }); })));
+            return @as(i32, @intCast((blk_catch_9: { break :blk_catch_9 (((wrapper.*).writeData(data)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 0; }); })));
         }
         return 0;
 }
@@ -480,7 +505,7 @@ pub fn shutdownUnderlying(self: *UpgradedDuplex) void {
             if (self.global) |g| {
                 _ = &g;
                 const global_obj: *jsc.JSGlobalObject = g;
-                const destroyed_opt = (blk_catch_8: { break :blk_catch_8 ((duplex.get(global_obj, "destroyed")) catch |e| { _ = &e; break :blk_catch_8 blk: {
+                const destroyed_opt = (blk_catch_10: { break :blk_catch_10 ((duplex.get(global_obj, "destroyed")) catch |e| { _ = &e; break :blk_catch_10 blk: {
                 _ = global_obj.takeException(e);
                 break :blk null;
 }; }); });
@@ -490,20 +515,20 @@ pub fn shutdownUnderlying(self: *UpgradedDuplex) void {
                         return;
                     }
                 }
-                const writable_len_opt = (blk_catch_9: { break :blk_catch_9 ((duplex.get(global_obj, "writableLength")) catch |e| { _ = &e; break :blk_catch_9 blk: {
+                const writable_len_opt = (blk_catch_11: { break :blk_catch_11 ((duplex.get(global_obj, "writableLength")) catch |e| { _ = &e; break :blk_catch_11 blk: {
                 _ = global_obj.takeException(e);
                 break :blk null;
 }; }); });
                 const has_buffered = (if (writable_len_opt) |wl| (wl.isNumber() and (wl.asNumber() > 0)) else false);
                 if ((!has_buffered)) {
-                    const handle_opt = (blk_catch_10: { break :blk_catch_10 ((duplex.get(global_obj, "_handle")) catch |e| { _ = &e; break :blk_catch_10 blk: {
+                    const handle_opt = (blk_catch_12: { break :blk_catch_12 ((duplex.get(global_obj, "_handle")) catch |e| { _ = &e; break :blk_catch_12 blk: {
                     _ = global_obj.takeException(e);
                     break :blk null;
 }; }); });
                     if (handle_opt) |handle| {
                         _ = &handle;
                         if (handle.isObject()) {
-                            const shutdown_opt = (blk_catch_11: { break :blk_catch_11 ((handle.getFunction(global_obj, "shutdown")) catch |e| { _ = &e; break :blk_catch_11 blk: {
+                            const shutdown_opt = (blk_catch_13: { break :blk_catch_13 ((handle.getFunction(global_obj, "shutdown")) catch |e| { _ = &e; break :blk_catch_13 blk: {
                             _ = global_obj.takeException(e);
                             break :blk null;
 }; }); });
@@ -522,9 +547,7 @@ pub fn shutdownUnderlying(self: *UpgradedDuplex) void {
                 }
             }
         }
-        if ((!self.transport_eof)) {
-            _ = self.callWriteOrEnd(null, false);
-        }
+        _ = self.callWriteOrEnd(null, false);
 }
 
 pub fn shutdown(self: *UpgradedDuplex) void {

@@ -1496,6 +1496,11 @@ pub fn FileCloser(comptime This: type): type {
 
         static fn onIORequestClosed(ctx: *This) {
             ctx.io_poll.flags.remove(.was_ever_registered);
+            if (Environment.isLinux) {
+                ctx.close_after_io = false;
+                ctx.update();
+                return;
+            }
             ctx.task = .{ .callback = &onCloseIORequest };
             bun.jsc.WorkPool.schedule(&ctx.task);
         }

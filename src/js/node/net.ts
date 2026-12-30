@@ -209,6 +209,7 @@ function deliverOnread(self: any) {
       nread = toCopy;
     }
 
+    self.bytesRead += nread;
     let ret: any;
     let threw = true;
     try {
@@ -499,7 +500,7 @@ const SocketHandlers: SocketHandler = {
 
     self.alpnProtocol = socket.alpnProtocol;
     const { checkServerIdentity, checkServerIdentityThis } = self[bunTLSConnectOptions];
-    if (!verifyError && typeof checkServerIdentity === "function") {
+    if (!verifyError && !self[kStandaloneWrap] && typeof checkServerIdentity === "function") {
       const hostname = self.servername || self._host || "localhost";
       const cert = self.getPeerCertificate(true);
       if (cert) {
@@ -1159,7 +1160,7 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
 
     self.alpnProtocol = socket.alpnProtocol;
     const { checkServerIdentity, checkServerIdentityThis } = self[bunTLSConnectOptions];
-    if (!verifyError && typeof checkServerIdentity === "function") {
+    if (!verifyError && !self[kStandaloneWrap] && typeof checkServerIdentity === "function") {
       const hostname = self.servername || self._host || "localhost";
       const cert = self.getPeerCertificate(true);
       if (cert) {
@@ -1466,7 +1467,6 @@ function Socket(options?) {
         const { self } = socket.data;
         if (!self) return;
         self._unrefTimer();
-        self.bytesRead += buffer.length;
         const state: OnreadState | undefined = self[kOnreadState];
         if (!state) return SocketHandlers2.data!(socket, buffer);
         if (buffer.length > 0) {
@@ -2810,7 +2810,8 @@ function internalConnect(self, options, address, port, addressType, localAddress
     self._secureEstablished = false;
     self._securePending = true;
     self[kConnectOptions] = options;
-    self.prependListener("end", onConnectEnd);
+    self.removeListener("end", onConnectEnd);
+    if (!self[kStandaloneWrap]) self.prependListener("end", onConnectEnd);
   }
   //TLS
 
@@ -2995,7 +2996,8 @@ function internalConnectMultiple(context, canceled?) {
     self._secureEstablished = false;
     self._securePending = true;
     self[kConnectOptions] = context.options;
-    self.prependListener("end", onConnectEnd);
+    self.removeListener("end", onConnectEnd);
+    if (!self[kStandaloneWrap]) self.prependListener("end", onConnectEnd);
   }
   //TLS
 

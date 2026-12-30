@@ -119,7 +119,10 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         _.closed = true;
         const _release_guard = ReleaseGuard<UpgradedDuplex>{ ptr: _ };
 
-        if (!_.transport_eof) _.callWriteOrEnd(null, false);
+        if (_.transport_eof && _.wrapper == null) {
+            _.handlers.onEnd(_.handlers.ctx);
+        }
+        _.callWriteOrEnd(null, false);
         _.handlers.onClose(_.handlers.ctx);
     }
 
@@ -176,6 +179,23 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
     fn internalWrite(_: *UpgradedDuplex, encoded_data: string) {
         _.resetTimeout();
         _.callWriteOrEnd(encoded_data, true);
+    }
+
+    pub fn callPauseOrResume(_: *UpgradedDuplex, pause: bool) {
+        if (_.vm.isShuttingDown() || _.closed) return;
+        if (duplex := _.handlers.getOrigin(_.handlers.ctx)) {
+            if (g := _.global) {
+                const global_obj: *jsc.JSGlobalObject = g;
+                const fn_opt = (if (pause) duplex.getFunction(global_obj, "pause") else duplex.getFunction(global_obj, "resume")) catch return;
+                if (fn_opt == null) return;
+                const func = fn_opt.?;
+                let empty_args: [0]jsc.JSValue = undefined;
+                * = func.call(global_obj, duplex, empty_args[0..0]) catch e => {
+                    if (e == error.JSTerminated || global_obj.vm().hasTerminationRequest()) return;
+                    _.handlers.onError(_.handlers.ctx, global_obj.takeError(e));
+                };
+            }
+        }
     }
 
     pub fn flush(_: *UpgradedDuplex) {
@@ -491,7 +511,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
                 }
             }
         }
-        if (!_.transport_eof) _.callWriteOrEnd(null, false);
+        _.callWriteOrEnd(null, false);
     }
 
     pub fn shutdown(_: *UpgradedDuplex) {

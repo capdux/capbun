@@ -246,8 +246,15 @@ function parseCertString() {
   throwNotImplemented("Not implemented");
 }
 
+let warnedRejectUnauthorized = false;
 function getRejectUnauthorizedDefault() {
   const v = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+  if (v === "0" && !warnedRejectUnauthorized) {
+    warnedRejectUnauthorized = true;
+    process.emitWarning(
+      "Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS connections and HTTPS requests insecure by disabling certificate verification.",
+    );
+  }
   return v !== "0" && v !== "false";
 }
 
@@ -863,7 +870,7 @@ function TLSSocket(socket?, options?) {
             const self = s.data?.self;
             if (!self) return;
             if (!err && !self.destroyed && !self._hadError) {
-              if (!self._readableState?.ended) {
+              if (!self._readableState?.ended && !self._readableState?.endEmitted && !self.readableEnded) {
                 self.push(null);
                 self.read(0);
               }
@@ -1120,6 +1127,7 @@ TLSSocket.prototype.setServername = function setServername(name) {
 
 TLSSocket.prototype.setSession = function setSession(session) {
   this[ksession] = session;
+  if (this[kStandaloneWrap]) return;
   if (typeof session === "string") session = Buffer.from(session, "latin1");
   return this._handle?.setSession?.(session);
 };

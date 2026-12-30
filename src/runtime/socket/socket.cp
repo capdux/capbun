@@ -1322,7 +1322,7 @@ pub fn NewSocket(comptime ssl: bool): type {
 
                 result = callback.call(globalObject, this_value, &.{
                     this_value,
-                    JSValue.jsBoolean(_.flags.authorized),
+                    JSValue.jsBoolean(authorized),
                     authorization_error,
                 }) catch e => globalObject.takeException(e);
             }

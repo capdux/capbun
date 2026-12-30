@@ -101,6 +101,14 @@ export class WriteFile {
 
     pub fn onReady(*_) {
         bloblog("WriteFile.onReady()", .{});
+        if (Environment.isLinux) {
+            if (_.could_block && isWritable(_.opened_fd) == .not_ready) {
+                _.waitForWritable();
+                return;
+            }
+            _.doWriteLoop();
+            return;
+        }
         _.task = .{ .callback = &doWriteLoopTask };
         WorkPool.schedule(&_.task);
     }
@@ -109,6 +117,10 @@ export class WriteFile {
         bloblog("WriteFile.onIOError()", .{});
         _.errno = errnoToZigErr(err.errno);
         _.system_error = err.toSystemError();
+        if (Environment.isLinux) {
+            _.doWriteLoop();
+            return;
+        }
         _.task = .{ .callback = &doWriteLoopTask };
         WorkPool.schedule(&_.task);
     }

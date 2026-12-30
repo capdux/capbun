@@ -131,6 +131,7 @@ export default [
       },
     },
     finalize: true,
+    estimatedSize: true,
     construct: true,
     constructNeedsThis: true,
     klass: {},

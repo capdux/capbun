@@ -3576,6 +3576,10 @@ pub fn getBufferSize(self: *H2FrameParser, _: *jsc.JSGlobalObject, _: *jsc.CallF
             return jsc.JSValue.jsNumber((self.writeBuffer.len + self.queuedDataSize));
     }
 
+pub fn estimatedSize(self: *H2FrameParser) usize {
+            return (((@sizeOf(H2FrameParser) + self.readBuffer.list.capacity) + self.writeBuffer.cap) + self.rewrite_tail.capacity);
+    }
+
 pub fn sendData(self: *H2FrameParser, stream: *Stream, payload: []const u8, close: bool, callback: jsc.JSValue) void {
             _ = log("HTTP_FRAME_DATA {s} sendData({}, {}, {})", .{ (if (self.isServer) "server" else "client"), stream.id, payload.len, close });
             const writer = self.toWriter();
@@ -4345,6 +4349,9 @@ pub fn request(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callfram
             }
             const encoded_data = encoded_headers_guard.val.items;
             const encoded_size = encoded_data.len;
+            if ((self.hpack == null)) {
+                return jsc.JSValue.jsNumber(-1);
+            }
             var stream: *Stream = undefined;
             _ = &stream;
             if (self.handleReceivedStreamID(stream_id)) |_sv_4294| {
@@ -5083,6 +5090,7 @@ pub fn sinkOnError(self: *H2FrameParser, code: i32, _last: u32, debug: []const u
 pub fn sinkOnTooManyInvalidFrames(self: *H2FrameParser) void {
             const code_js = jsc.ZigString.init("ERR_HTTP2_TOO_MANY_INVALID_FRAMES").toJS(self.globalThis);
             _ = self.dispatchWith2Extra(.onError, code_js, JSValue.jsNumber(self.lastStreamID), JSValue.js_undefined);
+            _ = self.dispatchWithExtra(.onEnd, JSValue.jsNumber(self.lastStreamID), JSValue.js_undefined);
     }
 
 pub fn settingsFromH2(self: H2FrameParser, s: *const h2.Settings) FullSettingsPayload {

@@ -3849,6 +3849,10 @@ pub struct H2FrameParser {
         return jsc.JSValue.jsNumber(_.writeBuffer.len + _.queuedDataSize);
     }
 
+    fn estimatedSize(*_): usize {
+        return @sizeOf(H2FrameParser) + _.readBuffer.list.capacity + _.writeBuffer.cap + _.rewrite_tail.capacity;
+    }
+
     fn sendData(*_, stream: *Stream, payload: []const u8, close: bool, callback: jsc.JSValue) {
         log("HTTP_FRAME_DATA {s} sendData({}, {}, {})", .{ if (_.isServer) "server" else "client", stream.id, payload.len, close });
 
@@ -4708,6 +4712,10 @@ pub struct H2FrameParser {
         const encoded_data = encoded_headers_guard.val.items;
         const encoded_size = encoded_data.len;
 
+        if (_.hpack == null) {
+            return jsc.JSValue.jsNumber(-1);
+        }
+
         let stream: *Stream = undefined;
         if (_sv_4294 := _.handleReceivedStreamID(stream_id)) {
             stream = _sv_4294;
@@ -5444,6 +5452,7 @@ pub struct H2FrameParser {
     fn sinkOnTooManyInvalidFrames(*_) {
         const code_js = jsc.ZigString.init("ERR_HTTP2_TOO_MANY_INVALID_FRAMES").toJS(_.globalThis);
         _.dispatchWith2Extra(.onError, code_js, JSValue.jsNumber(_.lastStreamID), JSValue.js_undefined);
+        _.dispatchWithExtra(.onEnd, JSValue.jsNumber(_.lastStreamID), JSValue.js_undefined);
     }
 
     fn settingsFromH2(s: *const h2.Settings): FullSettingsPayload {

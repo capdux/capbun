@@ -2244,7 +2244,7 @@ pub fn onHandshake(self: *@This(), s: Socket, success: i32, ssl_error: uws.us_bu
                 }
             } else {
                 const authorization_error: JSValue = (if ((is_altname_err or (((ssl_error.error_no == 0) and hostname_mismatch) and (!self.flags.defers_server_identity)))) ((self.storedVerifyErrorToJS(globalObject)) orelse (JSValue.jsNull())) else (if ((ssl_error.error_no != 0)) try ssl_error.toJS(globalObject) else JSValue.jsNull()));
-                result = (blk_catch_13: { break :blk_catch_13 ((callback.call(globalObject, this_value, (&.{ this_value, JSValue.jsBoolean(self.flags.authorized), authorization_error }))) catch |e| { _ = &e; break :blk_catch_13 globalObject.takeException(e); }); });
+                result = (blk_catch_13: { break :blk_catch_13 ((callback.call(globalObject, this_value, (&.{ this_value, JSValue.jsBoolean(authorized), authorization_error }))) catch |e| { _ = &e; break :blk_catch_13 globalObject.takeException(e); }); });
             }
             if (result.toError()) |err_value| {
                 _ = &err_value;

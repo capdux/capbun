@@ -244,6 +244,14 @@ pub fn onWritable(request: *io.Request) callconv(.c) void {
 
 pub fn onReady(self: *WriteFile) void {
             _ = bloblog("WriteFile.onReady()", .{});
+            if (Environment.isLinux) {
+                if ((self.could_block and (isWritable(self.opened_fd) == .not_ready))) {
+                    _ = self.waitForWritable();
+                    return;
+                }
+                _ = self.doWriteLoop();
+                return;
+            }
             self.task = .{ .callback = (&doWriteLoopTask) };
             _ = WorkPool.schedule((&self.task));
     }
@@ -252,6 +260,10 @@ pub fn onIOError(self: *WriteFile, err: sys.Error) void {
             _ = bloblog("WriteFile.onIOError()", .{});
             self.errno = errnoToZigErr(err.errno);
             self.system_error = err.toSystemError();
+            if (Environment.isLinux) {
+                _ = self.doWriteLoop();
+                return;
+            }
             self.task = .{ .callback = (&doWriteLoopTask) };
             _ = WorkPool.schedule((&self.task));
     }

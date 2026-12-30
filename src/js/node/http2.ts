@@ -2629,7 +2629,7 @@ class Http2Stream extends Duplex {
     if (
       session &&
       typeof this.#id === "number" &&
-      !this[kNeverAnnounced] &&
+      (!this[kNeverAnnounced] || this[kPush]) &&
       // A cleanly closed stream the native side already freed has nothing to send:
       // the deferred rstStream would be a guaranteed no-op host call per request.
       (this[bunHTTP2StreamStatus] & StreamState.ResetScheduled) === 0 &&
@@ -2890,7 +2890,6 @@ function doSendFileFD(options, fd, headers, err, stat) {
       tryClose(fd);
       if (onError) onError(err);
       else {
-        this.respond(headers, options);
         this.destroy(err);
       }
       return;
@@ -2913,7 +2912,7 @@ function doSendFileFD(options, fd, headers, err, stat) {
   if (statOptions.offset <= 0) {
     statOptions.offset = 0;
   }
-  if (statOptions.length <= 0) {
+  if (statOptions.length < 0) {
     if (stat.isFile()) {
       statOptions.length = stat.size;
     } else {
@@ -2946,19 +2945,23 @@ function doSendFileFD(options, fd, headers, err, stat) {
     }
     headers[HTTP2_HEADER_CONTENT_LENGTH] = statOptions.length;
   }
-  try {
+  if (stat.isFile() && statOptions.length === 0 && Number.isInteger(statOptions.offset) && statOptions.offset >= 0 && statOptions.offset <= stat.size) {
     this.respond(headers, options);
-    fs.createReadStream(null, {
+    this.end();
+    return;
+  }
+  try {
+    const readStream = fs.createReadStream(null, {
       fd: fd,
       autoClose: false,
       start: statOptions.offset ? statOptions.offset : undefined,
       end: typeof statOptions.length === "number" ? statOptions.length + (statOptions.offset || 0) - 1 : undefined,
       emitClose: false,
-    }).pipe(this);
+    });
+    this.respond(headers, options);
+    readStream.pipe(this);
   } catch (err) {
-    if (typeof onError === "function") {
-      onError(err);
-    } else {
+    if (!this.destroyed) {
       this.destroy(err);
     }
   }
@@ -3042,14 +3045,16 @@ class ServerHttp2Stream extends Http2Stream {
     const sensitiveNames = buildSensitiveNames(headers, sensitives);
     // A PUSH_PROMISE carries a request; default the method/path/scheme/authority like node does.
     const parentRequestHeaders = this[kRequestHeaders] || this[bunHTTP2Headers];
-    if (headers[HTTP2_HEADER_METHOD] === undefined) headers[HTTP2_HEADER_METHOD] = "GET";
-    if (headers[HTTP2_HEADER_PATH] === undefined) headers[HTTP2_HEADER_PATH] = "/";
+    const defaults: Record<string, any> = {};
+    if (headers[HTTP2_HEADER_METHOD] === undefined) defaults[HTTP2_HEADER_METHOD] = "GET";
+    if (headers[HTTP2_HEADER_PATH] === undefined) defaults[HTTP2_HEADER_PATH] = "/";
     if (headers[HTTP2_HEADER_SCHEME] === undefined) {
-      headers[HTTP2_HEADER_SCHEME] = parentRequestHeaders?.[HTTP2_HEADER_SCHEME] || this.scheme;
+      defaults[HTTP2_HEADER_SCHEME] = parentRequestHeaders?.[HTTP2_HEADER_SCHEME] || this.scheme;
     }
     if (headers[HTTP2_HEADER_AUTHORITY] === undefined && parentRequestHeaders) {
-      headers[HTTP2_HEADER_AUTHORITY] = parentRequestHeaders[HTTP2_HEADER_AUTHORITY];
+      defaults[HTTP2_HEADER_AUTHORITY] = parentRequestHeaders[HTTP2_HEADER_AUTHORITY];
     }
+    headers = { ...defaults, ...headers };
     const pushId = parser.getNextStream();
     if (pushId === -1) {
       process.nextTick(callback, $ERR_HTTP2_OUT_OF_STREAMS());
@@ -3059,12 +3064,6 @@ class ServerHttp2Stream extends Http2Stream {
     const pushedStream = parser.getStreamContext(pushId);
     if (pushedStream && pushedStream[bunHTTP2Headers] == null) {
       pushedStream[bunHTTP2Headers] = headers;
-    }
-    if (onServerStreamCreatedChannel.hasSubscribers) {
-      onServerStreamCreatedChannel.publish({ stream: pushedStream, headers });
-    }
-    if (onServerStreamStartChannel.hasSubscribers) {
-      onServerStreamStartChannel.publish({ stream: pushedStream, headers });
     }
     try {
       parser.pushPromise(this.id, pushId, headers, sensitiveNames);
@@ -3086,6 +3085,12 @@ class ServerHttp2Stream extends Http2Stream {
     }
     if (pushedStream) {
       pushedStream[kNeverAnnounced] = false;
+    }
+    if (onServerStreamCreatedChannel.hasSubscribers) {
+      onServerStreamCreatedChannel.publish({ stream: pushedStream, headers });
+    }
+    if (onServerStreamStartChannel.hasSubscribers) {
+      onServerStreamStartChannel.publish({ stream: pushedStream, headers });
     }
     if (pushedStream && !pushedStream.destroyed && !pushedStream._readableState?.ended) {
       pushedStream.push(null);
@@ -3115,8 +3120,11 @@ class ServerHttp2Stream extends Http2Stream {
     if (headers[HTTP2_HEADER_STATUS] === undefined) {
       headers[HTTP2_HEADER_STATUS] = 200;
     }
-    const statusCode = headers[HTTP2_HEADER_STATUS];
+    const statusCode = (headers[HTTP2_HEADER_STATUS] |= 0);
+    if (statusCode === HTTP_STATUS_SWITCHING_PROTOCOLS) throw $ERR_HTTP2_STATUS_101();
+    if (statusCode < 100 || statusCode > 599) throw $ERR_HTTP2_STATUS_INVALID(statusCode);
     options = { ...options };
+    delete options.endStream;
 
     // Payload/DATA frames are not permitted in these cases
     if (
@@ -3174,7 +3182,9 @@ class ServerHttp2Stream extends Http2Stream {
     if (headers[HTTP2_HEADER_STATUS] === undefined) {
       headers[HTTP2_HEADER_STATUS] = 200;
     }
-    const statusCode = headers[HTTP2_HEADER_STATUS];
+    const statusCode = (headers[HTTP2_HEADER_STATUS] |= 0);
+    if (statusCode === HTTP_STATUS_SWITCHING_PROTOCOLS) throw $ERR_HTTP2_STATUS_101();
+    if (statusCode < 100 || statusCode > 599) throw $ERR_HTTP2_STATUS_INVALID(statusCode);
 
     // Payload/DATA frames are not permitted in these cases
     if (
@@ -3186,6 +3196,7 @@ class ServerHttp2Stream extends Http2Stream {
       throw $ERR_HTTP2_PAYLOAD_FORBIDDEN(statusCode);
     }
     options = { ...options };
+    delete options.endStream;
     if (options.offset !== undefined && typeof options.offset !== "number") {
       throw $ERR_INVALID_ARG_VALUE("options.offset", options.offset);
     }
@@ -3243,7 +3254,7 @@ class ServerHttp2Stream extends Http2Stream {
       headers[HTTP2_HEADER_STATUS] = 200;
       hasStatus = false;
     }
-    const statusCode = headers[HTTP2_HEADER_STATUS];
+    const statusCode = (headers[HTTP2_HEADER_STATUS] |= 0);
     if (hasStatus) {
       if (statusCode === HTTP_STATUS_SWITCHING_PROTOCOLS) throw $ERR_HTTP2_STATUS_101();
       if (statusCode < 100 || statusCode >= 200) {
@@ -3273,6 +3284,11 @@ class ServerHttp2Stream extends Http2Stream {
   respond(headers: any, options?: any) {
     if (this.destroyed || this.session === undefined) {
       throw $ERR_HTTP2_INVALID_STREAM();
+    }
+    if (options !== undefined) {
+      validateObject(options, "options");
+      if (options.endStream !== undefined) validateBoolean(options.endStream, "options.endStream");
+      if (options.waitForTrailers !== undefined) validateBoolean(options.waitForTrailers, "options.waitForTrailers");
     }
 
     const session = this[bunHTTP2Session];
@@ -3371,7 +3387,8 @@ class ServerHttp2Stream extends Http2Stream {
     if (statusCode < 100 || statusCode > 599) {
       throw $ERR_HTTP2_STATUS_INVALID(statusCode);
     }
-    let endStream = !!options?.endStream;
+    let endStream = Boolean(options?.endStream);
+    let waitForTrailers = Boolean(options?.waitForTrailers);
     if (
       endStream ||
       statusCode === HTTP_STATUS_NO_CONTENT ||
@@ -3379,17 +3396,8 @@ class ServerHttp2Stream extends Http2Stream {
       statusCode === HTTP_STATUS_NOT_MODIFIED ||
       this.headRequest === true
     ) {
-      // When endStream is true the HEADERS frame itself carries END_STREAM
-      // and the stream moves to HALF_CLOSED_LOCAL inside native request().
-      // If waitForTrailers is ALSO true the native layer dispatches
-      // onWantTrailers immediately after, whose JS handler calls
-      // noTrailers → sendData("", true) and emits a spurious DATA frame on
-      // the already-half-closed stream (RFC 9113 §5.1 violation). Strip
-      // waitForTrailers here so the native never fires that path; the JS
-      // guard further down (`options?.waitForTrailers && !endStream`) only
-      // covers the `_final` side and runs AFTER the native call.
-      options = { ...options, endStream: true, waitForTrailers: false };
       endStream = true;
+      waitForTrailers = false;
     }
     const sendDate = options?.sendDate;
     if (rawHeadersList === null && (sendDate == null || sendDate)) {
@@ -3400,21 +3408,10 @@ class ServerHttp2Stream extends Http2Stream {
     }
 
     const wireHeaders = rawHeadersList !== null ? rawHeadersList : headers;
-    if (typeof options === "undefined") {
-      session[bunHTTP2Native]?.request(this.id, undefined, wireHeaders, sensitiveNames);
-    } else {
-      session[bunHTTP2Native]?.request(this.id, undefined, wireHeaders, sensitiveNames, options);
-      // Only track waitForTrailers when the HEADERS frame above did NOT end
-      // the stream. Status codes 204/205/304 and HEAD requests force
-      // endStream=true earlier in this method, which means the native
-      // request() already wrote END_STREAM on the HEADERS frame — driving
-      // the wantTrailers path from `_final` on such a stream would call
-      // `noTrailers`/`emit("wantTrailers")` on an already-half-closed
-      // stream and corrupt state. Use optional chaining: `options` may be
-      // `null` here (typeof null === "object" enters this else branch).
-      if (options?.waitForTrailers && !endStream) {
-        this[bunHTTP2WaitForTrailers] = true;
-      }
+    const nativeOptions = options === undefined ? undefined : { endStream, waitForTrailers };
+    session[bunHTTP2Native]?.request(this.id, undefined, wireHeaders, sensitiveNames, nativeOptions);
+    if (waitForTrailers && !endStream) {
+      this[bunHTTP2WaitForTrailers] = true;
     }
     this.headersSent = true;
     if (onServerStreamFinishChannel.hasSubscribers) {
@@ -3909,9 +3906,6 @@ class ServerHttp2Session extends Http2Session {
       if (stream[kRequestHeaders] === undefined) {
         stream[kRequestHeaders] = headers;
       }
-      if (stream[bunHTTP2Headers] == null) {
-        stream[bunHTTP2Headers] = headers;
-      }
       if (headers[HTTP2_HEADER_METHOD] === HTTP2_METHOD_HEAD) {
         stream[kHeadRequest] = true;
       }
@@ -4395,9 +4389,9 @@ class ServerHttp2Session extends Http2Session {
       return;
     }
     this.#pendingSettingsAck = true;
-    this.#parser?.settings(settings);
     this.#pendingSettingsContexts.push($getInternalField($asyncContext, 0));
     this.#pendingSettingsCallbacks.push(typeof callback === "function" ? [callback, Date.now()] : undefined);
+    this.#parser?.settings(settings);
   }
 
   // Gracefully closes the Http2Session, allowing any existing streams to complete on their own and preventing new Http2Stream instances from being created. Once closed, http2session.destroy() might be called if there are no open Http2Stream instances.
@@ -4451,7 +4445,7 @@ class ServerHttp2Session extends Http2Session {
         // a destroy(err) after close() must still put the error GOAWAY on the wire.
         this.goaway(code || constants.NGHTTP2_NO_ERROR, 0, Buffer.alloc(0));
       }
-      socket.end();
+      socket.destroy();
     }
     const parser = this.#parser;
     if (parser) {
@@ -4500,7 +4494,7 @@ function streamSocketClosed(stream: Http2Stream) {
 // A stream whose session was close()d before the socket finished connecting never reached the
 // peer; node destroys it with ERR_HTTP2_GOAWAY_SESSION (no $ERR intrinsic exists for this code).
 function rejectStreamAboveGoawayLastId(lastStreamId: number, stream: Http2Stream) {
-  if (typeof stream?.id === "number" && stream.id > lastStreamId) {
+  if (typeof stream?.id === "number" && !stream[kPush] && stream.id > lastStreamId) {
     streamRejectedByGoawaySession(stream);
   }
 }
@@ -4580,7 +4574,7 @@ class ClientHttp2Session extends Http2Session {
       flags: number,
     ) {
       if (!self) return;
-      if (self.#reservedStreamsCount >= self.#maxReservedRemoteStreams) {
+      if (self.#reservedStreamsCount >= self.#maxReservedRemoteStreams || self.listenerCount("stream") === 0) {
         // Too many reserved (pushed) streams: refuse this one (node cancels it instead of
         // surfacing it).
         self.#parser?.rstStream(pushId, constants.NGHTTP2_CANCEL);
@@ -4920,7 +4914,7 @@ class ClientHttp2Session extends Http2Session {
     if (socket instanceof TLSSocket) {
       // client must check alpnProtocol
       if (socket.alpnProtocol !== "h2") {
-        socket.end();
+        socket.destroy();
         const error = $ERR_HTTP2_ERROR("h2 is not supported");
         this.emit("error", error);
       }
@@ -4932,9 +4926,9 @@ class ClientHttp2Session extends Http2Session {
     if (nativeSocket) {
       this.#parser.setNativeSocket(nativeSocket);
     }
-    process.nextTick(emitConnectNT, this, socket);
-    this.#parser.flush();
     if (this.#closed) {
+      process.nextTick(emitConnectNT, this, socket);
+      this.#parser.flush();
       // close() was called while the socket was still connecting: requests made in the meantime
       // never reached the peer, so node rejects them with ERR_HTTP2_GOAWAY_SESSION once the
       // connect completes and then lets the session finish closing.
@@ -4948,7 +4942,13 @@ class ClientHttp2Session extends Http2Session {
       }
       this.destroy();
     } else {
-      this.#flushPendingRequests();
+      this.#parser.flush();
+      process.nextTick(() => {
+        emitConnectNT(this, socket);
+        if (!this.destroyed && !this.#closed) {
+          this.#flushPendingRequests();
+        }
+      });
     }
   }
 
@@ -4970,21 +4970,18 @@ class ClientHttp2Session extends Http2Session {
   }
   #onError(error: Error) {
     this[kSocketTeardown] = true;
-    this[bunHTTP2Socket] = null;
     if (this.#closed) {
       this.destroy();
+      this[bunHTTP2Socket] = null;
       return;
     }
     if (this.listenerCount("error") === 0 && (error as NodeJS.ErrnoException)?.code === "ECONNRESET") {
-      // A transport teardown on a session nobody observes (an idle pooled
-      // connection dropped by the peer): shut down quietly - the destroy
-      // still errors any remaining streams. Anything else (handshake
-      // failure, ECONNREFUSED, ...) keeps Node's EventEmitter contract and
-      // surfaces when unobserved.
       this.destroy();
+      this[bunHTTP2Socket] = null;
       return;
     }
     this.destroy(error);
+    this[bunHTTP2Socket] = null;
   }
   #onTimeout() {
     const parser = this.#parser;
@@ -5137,9 +5134,9 @@ class ClientHttp2Session extends Http2Session {
       return;
     }
     this.#pendingSettingsAck = true;
-    this.#parser?.settings(settings);
     this.#pendingSettingsContexts.push($getInternalField($asyncContext, 0));
     this.#pendingSettingsCallbacks.push(typeof callback === "function" ? [callback, Date.now()] : undefined);
+    this.#parser?.settings(settings);
   }
 
   constructor(url: string | URL, options?: Http2ConnectOptions, listener?: Function) {
@@ -5214,10 +5211,11 @@ class ClientHttp2Session extends Http2Session {
     function onConnect() {
       try {
         this.#onConnect(arguments);
-        listener?.$call(this, this);
       } catch (e) {
         this.destroy(e);
+        return;
       }
+      listener?.$call(this, this);
     }
 
     // h2 with ALPNProtocols
@@ -5331,7 +5329,9 @@ class ClientHttp2Session extends Http2Session {
         for (let i = 0; i < pendingRequests.length; i++) {
           const req = pendingRequests[i].req;
           if (!req.destroyed) {
-            req.rstCode = code !== undefined ? code : constants.NGHTTP2_CANCEL;
+            if (req.rstCode === undefined) {
+              req.rstCode = code !== undefined ? code : constants.NGHTTP2_INTERNAL_ERROR;
+            }
             req.destroy(cancelError);
           }
         }
@@ -5344,7 +5344,7 @@ class ClientHttp2Session extends Http2Session {
         // a destroy(err) after close() must still put the error GOAWAY on the wire.
         this.goaway(code || constants.NGHTTP2_NO_ERROR, 0, Buffer.alloc(0));
       }
-      socket.end();
+      socket.destroy();
     }
     const parser = this.#parser;
     if (parser) {
@@ -5673,6 +5673,14 @@ class ClientHttp2Session extends Http2Session {
         return req;
       }
 
+      if (rawHeadersList === null) {
+        const materialized = Object.create(null);
+        for (const k in headers) {
+          const v = headers[k];
+          materialized[k] = $isArray(v) ? v.map(x => String(x)) : String(v);
+        }
+        headers = materialized;
+      }
       connectionsCounted = true;
       let stream_id: number = this.#parser.getNextStream();
       if (stream_id < 0) {
@@ -5683,14 +5691,28 @@ class ClientHttp2Session extends Http2Session {
       const req = new ClientHttp2Stream(stream_id, this, headers);
       req.authority = authority;
       req[kHeadRequest] = method === HTTP2_METHOD_HEAD;
-      if (onClientStreamCreatedChannel.hasSubscribers) {
-        onClientStreamCreatedChannel.publish({ stream: req, headers });
+      if (this.destroyed || !this.#parser) {
+        req[kNeverAnnounced] = true;
+        process.nextTick(() => {
+          if (!req.destroyed) req.destroy(this[kSessionDestroyError] ?? createPendingStreamCancelError());
+        });
+        return req;
       }
       const wireHeaders = rawHeadersList !== null ? rawHeadersList : headers;
       if (typeof options === "undefined") {
         this.#parser.request(stream_id, req, wireHeaders, sensitiveNames);
       } else {
         this.#parser.request(stream_id, req, wireHeaders, sensitiveNames, options);
+      }
+      if (this.destroyed || !this.#parser) {
+        req[kNeverAnnounced] = true;
+        process.nextTick(() => {
+          if (!req.destroyed) req.destroy(this[kSessionDestroyError] ?? createPendingStreamCancelError());
+        });
+        return req;
+      }
+      if (onClientStreamCreatedChannel.hasSubscribers) {
+        onClientStreamCreatedChannel.publish({ stream: req, headers });
       }
       if (onClientStreamStartChannel.hasSubscribers) {
         onClientStreamStartChannel.publish({ stream: req, headers });

@@ -130,8 +130,9 @@ _ = Bun__NodeHTTPServerSocket__setReadsPaused(socket, socket.isTLS(), pause);
 .connecting => {
 return false;
 },
-.upgradedDuplex => {
-return false;
+.upgradedDuplex => |duplex| {
+_ = duplex.callPauseOrResume(pause);
+            return true;
 },
 .pipe => |p| {
 if (bun.Environment.isWindows) {

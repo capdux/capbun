@@ -51,7 +51,10 @@ export enum InternalSocket {
                 return true;
             },
             .connecting => return false,
-            .upgradedDuplex => return false,
+            .upgradedDuplex(duplex) => {
+                duplex.callPauseOrResume(pause);
+                return true;
+            },
             .pipe(p) => {
                 if (bun.Environment.isWindows) {
                     if (pause) return p.pauseStream() else return p.resumeStream();

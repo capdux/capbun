@@ -138,6 +138,7 @@ pub const Connection = struct {
     evict_buf: std.array_list.Managed(u32),
     preface_received: usize = 0,
     last_stream_id: u32 = 0,
+    last_promised_stream_id: u32 = 0,
     going_away: bool = false,
     reset_burst: u32 = 1000,
     reset_rate: u32 = 33,
@@ -199,7 +200,7 @@ pub fn sendPingAck(self: *Connection, sink: anytype, payload: []const u8) WriteR
             return self.writeFrame(sink, .Ping, wire.flags.ACK, 0, payload);
     }
 
-pub fn localConnectionError(self: *Connection, sink: anytype, code: ErrorCode, lib_code: i32, debug: []const u8) void {
+pub fn writeGoAway(self: *Connection, sink: anytype, code: ErrorCode, debug: []const u8) void {
             self.going_away = true;
             var payload = ByteList.init(self.allocator);
             _ = &payload;
@@ -224,6 +225,10 @@ pub fn localConnectionError(self: *Connection, sink: anytype, code: ErrorCode, l
                 _ = std.mem.writeInt(u32, prefix[4..8], code.asU32(), .big);
                 _ = self.writeFrame(sink, .GoAway, 0, 0, (&prefix));
             }
+    }
+
+pub fn localConnectionError(self: *Connection, sink: anytype, code: ErrorCode, lib_code: i32, debug: []const u8) void {
+            _ = self.writeGoAway(sink, code, debug);
             _ = sink.sinkOnError(lib_code, self.last_stream_id, debug);
     }
 
@@ -624,7 +629,21 @@ pub fn handleHeaders(self: *Connection, sink: anytype, hdr: FrameHeader, payload
                 _ = self.sendGoAway(sink, .ProtocolError, "invalid stream id for HEADERS");
                 return true;
             }
-            const refused = ((is_new and self.is_server) and (!sink.sinkCanOpenStream()));
+            var over_limit = false;
+            _ = &over_limit;
+            if (((is_new and self.is_server) and (self.streams.count() >= self.local_settings.max_concurrent_streams))) {
+                var active: u32 = 0;
+                _ = &active;
+                var it = self.streams.valueIterator();
+                _ = &it;
+                while (it.next()) |st| {
+                    if (((st.state != .Closed) and (st.state != .Idle))) {
+                        active = (active + 1);
+                    }
+                }
+                over_limit = (active >= self.local_settings.max_concurrent_streams);
+            }
+            const refused = ((is_new and self.is_server) and ((!sink.sinkCanOpenStream()) or over_limit));
             if (refused) {
                 if ((hdr.stream_id > self.last_stream_id)) {
                     self.last_stream_id = hdr.stream_id;
@@ -945,9 +964,15 @@ pub fn finishHeaderBlock(self: *Connection, sink: anytype) bool {
                 return false;
             }
             if ((disposition == .Refused)) {
-                _ = self.sendRstStream(sink, target, .EnhanceYourCalm);
-                _ = sink.sinkOnStreamReset(target, ErrorCode.EnhanceYourCalm.asU32());
-                _ = sink.sinkOnStreamRejected(target);
+                _ = self.sendRstStream(sink, target, .RefusedStream);
+                _ = sink.sinkOnStreamReset(target, ErrorCode.RefusedStream.asU32());
+                const count = self.invalid_frame_count;
+                self.invalid_frame_count = (count +| 1);
+                if ((count > self.max_invalid_frames)) {
+                    _ = self.writeGoAway(sink, .InternalError, "too many invalid frames");
+                    _ = sink.sinkOnTooManyInvalidFrames();
+                    return true;
+                }
                 return false;
             }
             if ((malformed and (!rejected))) {
@@ -1106,7 +1131,8 @@ pub fn handleData(self: *Connection, sink: anytype, hdr: FrameHeader, payload: [
             if (((payload.len == 0) and (!wire.flags.has(hdr.flags, wire.flags.END_STREAM)))) {
                 const count = self.invalid_frame_count;
                 self.invalid_frame_count = (count +| 1);
-                if ((count > self.max_invalid_frames)) {
+                if ((self.invalid_frame_count > self.max_invalid_frames)) {
+                    _ = self.sendGoAway(sink, .InternalError, "too many invalid frames");
                     _ = sink.sinkOnTooManyInvalidFrames();
                     return true;
                 }
@@ -1277,7 +1303,7 @@ pub fn handlePushPromise(self: *Connection, sink: anytype, hdr: FrameHeader, pay
             }
             const promised = (std.mem.readInt(u32, payload[off..][0..4], .big) & 2147483647);
             off = (off + 4);
-            if ((((promised == 0) or ((promised & 1) == 1)) or self.streams.contains(promised))) {
+            if (((((promised == 0) or ((promised & 1) == 1)) or (promised <= self.last_promised_stream_id)) or self.streams.contains(promised))) {
                 _ = self.sendGoAway(sink, .ProtocolError, "PUSH_PROMISE invalid promised stream id");
                 return true;
             }
@@ -1288,6 +1314,7 @@ pub fn handlePushPromise(self: *Connection, sink: anytype, hdr: FrameHeader, pay
             entry.state = .ReservedRemote;
             if (self.streams.put(promised, entry)) |_| {} else |__ce_15| { _ = &__ce_15; _ = self.sendGoAway(sink, .InternalError, "out of memory");
             return true; }
+            self.last_promised_stream_id = promised;
             if ((promised > self.last_stream_id)) {
                 self.last_stream_id = promised;
             }
