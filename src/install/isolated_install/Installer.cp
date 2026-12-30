@@ -1998,18 +1998,17 @@ pub struct Installer {
                 dest.val.undo(1);
                 if (comptime !Environment.isWindows) {
                     if (pkg_res.tag == .workspace) {
-                        let ws_path_abs = DeinitGuard<AbsPathAuto>{ val: .initTopLevelDir() };
-                        ws_path_abs.val.append(pkg_res.value.workspace.slice(string_buf));
-                        let ws_real_buf: bun.PathBuffer = undefined;
-                        if (ws_real := std.posix.realpath(ws_path_abs.val.slice(), &ws_real_buf) catch null) {
-                            const ws_lex = strings.withoutTrailingSlash(ws_path_abs.val.slice());
-                            if (!strings.eqlLong(ws_real, ws_lex, true)) {
-                                let real_dest_dir = DeinitGuard<AbsPathAuto>{ val: AbsPathAuto.from(ws_real) };
+                        let nm_path_abs = DeinitGuard<AbsPathAuto>{ val: .initTopLevelDir() };
+                        nm_path_abs.val.append(pkg_res.value.workspace.slice(string_buf));
+                        nm_path_abs.val.append("node_modules");
+                        let nm_real_buf: bun.PathBuffer = undefined;
+                        if (nm_real := std.posix.realpath(nm_path_abs.val.slice(), &nm_real_buf) catch null) {
+                            const nm_lex = strings.withoutTrailingSlash(nm_path_abs.val.slice());
+                            if (!strings.eqlLong(nm_real, nm_lex, true)) {
+                                let real_dest_dir = DeinitGuard<AbsPathAuto>{ val: AbsPathAuto.from(nm_real) };
                                 const dest_parent = dest.val.slice();
-                                if (dest_parent.len > ws_lex.len && strings.startsWith(dest_parent, ws_lex)) {
-                                    real_dest_dir.val.append(strings.withoutLeadingSlash(dest_parent[ws_lex.len..]));
-                                } else {
-                                    real_dest_dir.val.append("node_modules");
+                                if (dest_parent.len > nm_lex.len && strings.startsWith(dest_parent, nm_lex)) {
+                                    real_dest_dir.val.append(strings.withoutLeadingSlash(dest_parent[nm_lex.len..]));
                                 }
                                 break :target real_dest_dir.val.relative(&dep_store_path.val);
                             }

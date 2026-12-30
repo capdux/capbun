@@ -833,7 +833,31 @@ pub fn createSymlink(self: *BinLinker, abs_target: [:0]const u8, abs_dest: [:0]c
             }
             }
             const abs_dest_dir = path.dirname(abs_dest, .auto);
-            const rel_target = path.relativeBufZ(self.rel_buf, abs_dest_dir, abs_target);
+            var real_dest_dir_buf: bun.PathBuffer = undefined;
+            _ = &real_dest_dir_buf;
+            var real_dest_dir: []const u8 = abs_dest_dir;
+            _ = &real_dest_dir;
+            if (comptime (!Environment.isWindows)) {
+                if (((std.posix.realpath(abs_dest_dir, (&real_dest_dir_buf))) catch null)) |real| {
+                    _ = &real;
+                    real_dest_dir = real;
+                } else {
+                    const abs_dest_parent = path.dirname(abs_dest_dir, .auto);
+                    var real_parent_buf: bun.PathBuffer = undefined;
+                    _ = &real_parent_buf;
+                    if (((std.posix.realpath(abs_dest_parent, (&real_parent_buf))) catch null)) |real_parent| {
+                        _ = &real_parent;
+                        if ((!strings.eqlLong(real_parent, abs_dest_parent, true))) {
+                            const base = std.fs.path.basename(abs_dest_dir);
+                            if (((std.fmt.bufPrint((&real_dest_dir_buf), "{s}{c}{s}", .{ real_parent, std.fs.path.sep, base })) catch null)) |joined| {
+                                _ = &joined;
+                                real_dest_dir = joined;
+                            }
+                        }
+                    }
+                }
+            }
+            const rel_target = path.relativeBufZ(self.rel_buf, real_dest_dir, abs_target);
             _ = bun.assertWithLocation(strings.hasPrefixComptime(rel_target, ".."), @src());
             var symlink_err: bun.sys.Error = undefined;
             _ = &symlink_err;
@@ -842,7 +866,7 @@ pub fn createSymlink(self: *BinLinker, abs_target: [:0]const u8, abs_dest: [:0]c
 if (((syserr.getErrno() == .NOENT) and (!global))) {
                 const node_modules_path_save = self.node_modules_path.save();
                 _ = self.node_modules_path.append(".bin");
-                if (bun.makePath(std.fs.cwd(), self.node_modules_path.slice())) |_| {} else |__ce_21| { _ = &__ce_21;  }
+                if (bun.makePath(std.fs.cwd(), self.node_modules_path.slice())) |_| {} else |__ce_24| { _ = &__ce_24;  }
                 _ = node_modules_path_save.restore();
                 switch (bun.sys.symlinkRunningExecutable(rel_target, abs_dest)) {
 .err => |real_error| {
@@ -897,7 +921,7 @@ const rl_errno = readlink_err.getErrno();
                 return;
             }
             if ((rl_errno == .INVAL)) {
-                if (std.fs.deleteTreeAbsolute(abs_dest)) |_| {} else |__ce_22| { _ = &__ce_22;  }
+                if (std.fs.deleteTreeAbsolute(abs_dest)) |_| {} else |__ce_25| { _ = &__ce_25;  }
             }
 },
 }
@@ -910,7 +934,7 @@ pub fn isBinDirWritable(abs_dest_dir: []const u8) bool {
             }
             var dir_buf: bun.PathBuffer = undefined;
             _ = &dir_buf;
-            const abs_dest_dir_z = (blk_catch_24: { break :blk_catch_24 ((std.fmt.bufPrintZ((&dir_buf), "{s}", .{ abs_dest_dir })) catch |__ce_24| { _ = &__ce_24; return false; }); });
+            const abs_dest_dir_z = (blk_catch_27: { break :blk_catch_27 ((std.fmt.bufPrintZ((&dir_buf), "{s}", .{ abs_dest_dir })) catch |__ce_27| { _ = &__ce_27; return false; }); });
             return bun.sys.access(abs_dest_dir_z, std.posix.W_OK).isOk();
     }
 
@@ -1205,7 +1229,7 @@ const target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self.str
                 return;
             }
             const abs_target_dir = abs_target_dir_opt.?;
-            var target_dir = (blk_catch_25: { break :blk_catch_25 ((bun.openDirAbsolute(abs_target_dir)) catch |open_err| { _ = &open_err; if ((open_err == error.ENOENT)) {
+            var target_dir = (blk_catch_28: { break :blk_catch_28 ((bun.openDirAbsolute(abs_target_dir)) catch |open_err| { _ = &open_err; if ((open_err == error.ENOENT)) {
                 return;
             }
             self.err = open_err;
@@ -1337,7 +1361,7 @@ const target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self.str
                 return;
             }
             const abs_target_dir = path.joinAbsStringZ(package_dir, (&.{ target }), .auto);
-            var target_dir = (blk_catch_27: { break :blk_catch_27 ((bun.openDirAbsolute(abs_target_dir)) catch |e| { _ = &e; self.err = e;
+            var target_dir = (blk_catch_30: { break :blk_catch_30 ((bun.openDirAbsolute(abs_target_dir)) catch |e| { _ = &e; self.err = e;
             return; }); });
             _ = &target_dir;
             var _dir_guard = CloseGuardPtr(@TypeOf(target_dir)){ .ptr = (blk_u_12: {
@@ -1527,7 +1551,7 @@ const ExternalString = Semver.ExternalString;
 const String = Semver.String;
 
 pub fn seeNamesIn(bin_path: []const u8, seen: *SeenMap) bool {
-        var dir = (blk_catch_29: { break :blk_catch_29 ((std.fs.cwd().openDir(bin_path, .{ .iterate = true })) catch |__ce_29| { _ = &__ce_29; return false; }); });
+        var dir = (blk_catch_32: { break :blk_catch_32 ((std.fs.cwd().openDir(bin_path, .{ .iterate = true })) catch |__ce_32| { _ = &__ce_32; return false; }); });
         _ = &dir;
         defer {
         _ = dir.close();

@@ -1059,13 +1059,18 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
         _ = &root_package_json_name_at_time_of_init;
         var no_project = false;
         _ = &no_project;
+        const need_write = (((switch (subcommand) {
+.install => (cli.positionals.len > 1),
+.add, .remove, .update => true,
+.pm => ((cli.positionals.len > 1) and strings.eqlComptime(cli.positionals[1], "trust")),
+else => false,
+}) and (!cli.dry_run)) and (!cli.no_save));
         const root_package_json_file = root_package_json_file: {
         var this_cwd: []const u8 = original_cwd;
         _ = &this_cwd;
         var created_package_json = false;
         _ = &created_package_json;
         const child_json = child: {
-        const need_write = ((((subcommand != .install) or (cli.positionals.len > 1)) and (!cli.dry_run)) and (!cli.no_save));
         while (true) {
             var package_json_path_buf: bun.PathBuffer = undefined;
             _ = &package_json_path_buf;
@@ -1179,7 +1184,7 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
                     _ = @memcpy(parent_path_buf[0..parent_without_trailing_slash.len], parent_without_trailing_slash);
                     _ = @memcpy(parent_path_buf[parent_without_trailing_slash.len..(parent_without_trailing_slash.len + "/package.json".len)], "/package.json");
                     parent_path_buf[cp_cast_int(usize, (parent_without_trailing_slash.len + "/package.json".len))] = 0;
-                    var json_file = (blk_catch_12: { break :blk_catch_12 ((std.fs.cwd().openFileZ(parent_path_buf[0..(parent_without_trailing_slash.len + "/package.json".len) :0].ptr, .{ .mode = .read_write })) catch |e| { _ = &e; if (((e != error.FileNotFound) and __cp_trampoline_isSharedDirectory.isSharedDirectory(parent_without_trailing_slash))) {
+                    var json_file = (blk_catch_12: { break :blk_catch_12 ((std.fs.cwd().openFileZ(parent_path_buf[0..(parent_without_trailing_slash.len + "/package.json".len) :0].ptr, .{ .mode = (if (need_write) .read_write else .read_only) })) catch |e| { _ = &e; if (((e != error.FileNotFound) and __cp_trampoline_isSharedDirectory.isSharedDirectory(parent_without_trailing_slash))) {
                         _ = Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{ parent_without_trailing_slash });
                     }
                     continue; }); });

@@ -890,7 +890,25 @@ pub struct BinLinker {
         }
 
         const abs_dest_dir = path.dirname(abs_dest, .auto);
-        const rel_target = path.relativeBufZ(_.rel_buf, abs_dest_dir, abs_target);
+        let real_dest_dir_buf: bun.PathBuffer = undefined;
+        let real_dest_dir: []const u8 = abs_dest_dir;
+        if (comptime !Environment.isWindows) {
+            if (real := std.posix.realpath(abs_dest_dir, &real_dest_dir_buf) catch null) {
+                real_dest_dir = real;
+            } else {
+                const abs_dest_parent = path.dirname(abs_dest_dir, .auto);
+                let real_parent_buf: bun.PathBuffer = undefined;
+                if (real_parent := std.posix.realpath(abs_dest_parent, &real_parent_buf) catch null) {
+                    if (!strings.eqlLong(real_parent, abs_dest_parent, true)) {
+                        const base = std.fs.path.basename(abs_dest_dir);
+                        if (joined := std.fmt.bufPrint(&real_dest_dir_buf, "{s}{c}{s}", .{ real_parent, std.fs.path.sep, base }) catch null) {
+                            real_dest_dir = joined;
+                        }
+                    }
+                }
+            }
+        }
+        const rel_target = path.relativeBufZ(_.rel_buf, real_dest_dir, abs_target);
 
         bun.assertWithLocation(strings.hasPrefixComptime(rel_target, ".."), @src());
 

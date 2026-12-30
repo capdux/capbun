@@ -1935,26 +1935,25 @@ pub fn linkSingleDependency(self: *Installer, entry_id: Store.Entry.Id, pkg_id: 
             _ = dest.val.undo(1);
             if (comptime (!Environment.isWindows)) {
                 if ((pkg_res.tag == .workspace)) {
-                    var ws_path_abs = DeinitGuard(AbsPathAuto){ .val = .initTopLevelDir() };
-                    _ = &ws_path_abs;
-                    var __ws_path_abs_moved = false; _ = &__ws_path_abs_moved;
-                    defer if (!__ws_path_abs_moved) { __ws_path_abs_moved = true; const __T = @TypeOf(ws_path_abs); if (@typeInfo(__T) == .optional) { if (ws_path_abs) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { ws_path_abs.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = ws_path_abs; _drop_val.__cp_deinit(); } };
-                    _ = ws_path_abs.val.append((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).workspace.slice(string_buf));
-                    var ws_real_buf: bun.PathBuffer = undefined;
-                    _ = &ws_real_buf;
-                    if (((std.posix.realpath(ws_path_abs.val.slice(), (&ws_real_buf))) catch null)) |ws_real| {
-                        _ = &ws_real;
-                        const ws_lex = strings.withoutTrailingSlash(ws_path_abs.val.slice());
-                        if ((!strings.eqlLong(ws_real, ws_lex, true))) {
-                            var real_dest_dir = DeinitGuard(AbsPathAuto){ .val = AbsPathAuto.from(ws_real) };
+                    var nm_path_abs = DeinitGuard(AbsPathAuto){ .val = .initTopLevelDir() };
+                    _ = &nm_path_abs;
+                    var __nm_path_abs_moved = false; _ = &__nm_path_abs_moved;
+                    defer if (!__nm_path_abs_moved) { __nm_path_abs_moved = true; const __T = @TypeOf(nm_path_abs); if (@typeInfo(__T) == .optional) { if (nm_path_abs) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { nm_path_abs.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = nm_path_abs; _drop_val.__cp_deinit(); } };
+                    _ = nm_path_abs.val.append((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).workspace.slice(string_buf));
+                    _ = nm_path_abs.val.append("node_modules");
+                    var nm_real_buf: bun.PathBuffer = undefined;
+                    _ = &nm_real_buf;
+                    if (((std.posix.realpath(nm_path_abs.val.slice(), (&nm_real_buf))) catch null)) |nm_real| {
+                        _ = &nm_real;
+                        const nm_lex = strings.withoutTrailingSlash(nm_path_abs.val.slice());
+                        if ((!strings.eqlLong(nm_real, nm_lex, true))) {
+                            var real_dest_dir = DeinitGuard(AbsPathAuto){ .val = AbsPathAuto.from(nm_real) };
                             _ = &real_dest_dir;
                             var __real_dest_dir_moved = false; _ = &__real_dest_dir_moved;
                             defer if (!__real_dest_dir_moved) { __real_dest_dir_moved = true; const __T = @TypeOf(real_dest_dir); if (@typeInfo(__T) == .optional) { if (real_dest_dir) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { real_dest_dir.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = real_dest_dir; _drop_val.__cp_deinit(); } };
                             const dest_parent = dest.val.slice();
-                            if (((dest_parent.len > ws_lex.len) and strings.startsWith(dest_parent, ws_lex))) {
-                                _ = real_dest_dir.val.append(strings.withoutLeadingSlash(dest_parent[ws_lex.len..]));
-                            } else {
-                                _ = real_dest_dir.val.append("node_modules");
+                            if (((dest_parent.len > nm_lex.len) and strings.startsWith(dest_parent, nm_lex))) {
+                                _ = real_dest_dir.val.append(strings.withoutLeadingSlash(dest_parent[nm_lex.len..]));
                             }
                             break :target real_dest_dir.val.relative((&dep_store_path.val));
                         }

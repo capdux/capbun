@@ -744,6 +744,12 @@ fn isSharedDirectory(dir: []const u8): bool {
     //
     // We will walk up from the cwd, trying to find the nearest package.json file.
     let no_project = false;
+    const need_write = switch (subcommand) {
+        .install => cli.positionals.len > 1,
+        .add, .remove, .update => true,
+        .pm => cli.positionals.len > 1 && strings.eqlComptime(cli.positionals[1], "trust"),
+        else => false,
+    } && !cli.dry_run && !cli.no_save;
     const root_package_json_file = root_package_json_file: {
         let this_cwd: string = original_cwd;
         let created_package_json = false;
@@ -755,7 +761,6 @@ fn isSharedDirectory(dir: []const u8): bool {
             //
             // probably wont matter as if package.json isn't writable, it's likely that
             // the underlying directory and node_modules isn't either.
-            const need_write = (subcommand != .install || cli.positionals.len > 1) && !cli.dry_run && !cli.no_save;
 
             while (true) {
                 let package_json_path_buf: bun.PathBuffer = undefined;
@@ -874,7 +879,7 @@ fn isSharedDirectory(dir: []const u8): bool {
 
                     let json_file = std.fs.cwd().openFileZ(
                         parent_path_buf[0 .. parent_without_trailing_slash.len + "/package.json".len :0].ptr,
-                        { mode: .read_write },
+                        { mode: if (need_write) .read_write else .read_only },
                     ) catch e => {
                         if (e != error.FileNotFound && isSharedDirectory(parent_without_trailing_slash)) {
                             Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{parent_without_trailing_slash});

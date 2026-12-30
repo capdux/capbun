@@ -313,10 +313,24 @@ pub struct TrustCommand {
                     defer folder_save.restore();
                     node_modules_path.append(alias);
 
+                    let real_path_buf: bun.PathBuffer = undefined;
+                    let resolved_path = bun.AbsPath(.{ .sep = .auto }).initTopLevelDir();
+                    const _resolved_path_guard = DeinitGuard<@TypeOf(resolved_path)>{ ptr: &resolved_path };
+                    let scripts_folder_path: *bun.AbsPath(.{ .sep = .auto }) = &node_modules_path;
+                    if (comptime !Environment.isWindows) {
+                        if (real := std.posix.realpath(node_modules_path.slice(), &real_path_buf) catch null) {
+                            if (!strings.eqlLong(real, node_modules_path.slice(), true)) {
+                                resolved_path.clear();
+                                resolved_path.append(real);
+                                scripts_folder_path = &resolved_path;
+                            }
+                        }
+                    }
+
                     const maybe_scripts_list = package_scripts.getList(
                         pm.log,
                         pm.lockfile,
-                        &node_modules_path,
+                        scripts_folder_path,
                         alias,
                         resolution,
                     ) catch e => {
