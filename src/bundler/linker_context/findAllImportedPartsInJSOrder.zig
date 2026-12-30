@@ -187,7 +187,12 @@ pub fn visit(self: *FindImportedPartsVisitor, source_index: Index.Int, comptime 
                 }
                 _ = bun.handleOom(self.files.append(source_index));
                 if ((!can_be_split)) {
-                    if (self.parts_prefix.append(.{ .source_index = Index.init(source_index), .part_index_begin = 0, .part_index_end = @as(u32, @truncate(parts.len)) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                    if ((((source_index == (if (@typeInfo(@TypeOf(Index.runtime)) == .@"enum") @intFromEnum(Index.runtime) else Index.runtime.value)) and (parts.len > 1)) and parts[@as(usize, @intCast(js_ast.namespace_export_part_index))].is_live)) {
+                        if (self.parts_prefix.append(.{ .source_index = Index.init(source_index), .part_index_begin = 1, .part_index_end = @as(u32, @truncate(parts.len)) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                        if (self.parts_prefix.append(.{ .source_index = Index.init(source_index), .part_index_begin = 0, .part_index_end = 1 })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                    } else {
+                        if (self.parts_prefix.append(.{ .source_index = Index.init(source_index), .part_index_begin = 0, .part_index_end = @as(u32, @truncate(parts.len)) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                    }
                 }
             }
     }

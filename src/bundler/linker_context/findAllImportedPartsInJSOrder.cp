@@ -229,13 +229,30 @@ struct FindImportedPartsVisitor {
 
             // CommonJS files are all-or-nothing so all parts must be contiguous
             if (!can_be_split) {
-                _.parts_prefix.append(
-                    .{
-                        source_index: Index.init(source_index),
-                        part_index_begin: 0,
-                        part_index_end: @as(u32, @truncate(parts.len)),
-                    },
-                ) catch e => bun.handleOom(e);
+                if (source_index == Index.runtime.value && parts.len > 1 && parts[js_ast.namespace_export_part_index].is_live) {
+                    _.parts_prefix.append(
+                        .{
+                            source_index: Index.init(source_index),
+                            part_index_begin: 1,
+                            part_index_end: @as(u32, @truncate(parts.len)),
+                        },
+                    ) catch e => bun.handleOom(e);
+                    _.parts_prefix.append(
+                        .{
+                            source_index: Index.init(source_index),
+                            part_index_begin: 0,
+                            part_index_end: 1,
+                        },
+                    ) catch e => bun.handleOom(e);
+                } else {
+                    _.parts_prefix.append(
+                        .{
+                            source_index: Index.init(source_index),
+                            part_index_begin: 0,
+                            part_index_end: @as(u32, @truncate(parts.len)),
+                        },
+                    ) catch e => bun.handleOom(e);
+                }
             }
         }
     }
