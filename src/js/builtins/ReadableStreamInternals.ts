@@ -275,6 +275,7 @@ export function readableStreamPipeToWritableStream(
 
   if (signal !== undefined) {
     const algorithm = reason => {
+      pipeState.pendingReadPromiseCapability.resolve.$call(undefined, false);
       $pipeToShutdownWithAction(
         pipeState,
         () => {

@@ -1351,6 +1351,140 @@ function ClientRequest(input, options, cb) {
               agentSocketSawSession = true;
             });
           }
+          if (ownCreateConnection && typeof resolvedSocket?.write === "function") {
+            this.socket = resolvedSocket;
+            const port = Number(this[kPort]) || (protocol === "https:" ? 443 : 80);
+            const rawHeaders = this.getHeaders();
+            let headStr = `${method} ${path} HTTP/1.1\r\n`;
+            if (!this.hasHeader("host")) {
+              const hostHeader = `${isIPv6(host) ? `[${host}]` : host}${this[kUseDefaultPort] ? "" : `:${port}`}`;
+              headStr += `Host: ${hostHeader}\r\n`;
+            }
+            for (const k in rawHeaders) {
+              const v = rawHeaders[k];
+              if (v === undefined) continue;
+              if (Array.isArray(v)) {
+                for (let i = 0; i < v.length; i++) headStr += `${k}: ${v[i]}\r\n`;
+              } else {
+                headStr += `${k}: ${v}\r\n`;
+              }
+            }
+            headStr += "\r\n";
+
+            let buf = Buffer.alloc(0);
+            let gotResponse = false;
+            let errored = false;
+            const onError = (err: Error) => {
+              if (errored) return;
+              errored = true;
+              resolvedSocket.removeListener("data", onData);
+              resolvedSocket.removeListener("close", onClose);
+              if (!this.destroyed) {
+                this.destroyed = true;
+                publishRequestError(this, err);
+                this.emit("error", err);
+                maybeEmitClose();
+              }
+            };
+            const onClose = () => {
+              if (!gotResponse && !errored && !resolvedSocket._hadError) {
+                onError(new ConnResetException("socket hang up"));
+              }
+            };
+            const onData = (chunk: Buffer) => {
+              buf = buf.length === 0 ? chunk : Buffer.concat([buf, chunk]);
+              while (true) {
+                const idx = buf.indexOf("\r\n\r\n");
+                if (idx === -1) return;
+                const headerPart = buf.subarray(0, idx).toString("latin1");
+                const head = buf.subarray(idx + 4);
+                const lines = headerPart.split("\r\n");
+                const statusMatch = /^HTTP\/(\d+\.\d+)\s+(\d+)(?:\s+(.*))?$/.exec(lines[0] || "");
+                const httpVersion = statusMatch ? statusMatch[1] : "1.1";
+                const statusCode = statusMatch ? Number(statusMatch[2]) : 200;
+                const statusMessage = statusMatch?.[3] || "";
+                const headersObj = Object.create(null);
+                const rawHeadersArr: string[] = [];
+                for (let i = 1; i < lines.length; i++) {
+                  const colon = lines[i].indexOf(":");
+                  if (colon > 0) {
+                    const name = lines[i].slice(0, colon).trim();
+                    const val = lines[i].slice(colon + 1).trim();
+                    rawHeadersArr.push(name, val);
+                    const lower = name.toLowerCase();
+                    if (lower === "set-cookie") {
+                      const prev = headersObj[lower];
+                      if (prev !== undefined) prev.push(val);
+                      else headersObj[lower] = [val];
+                    } else {
+                      const prev = headersObj[lower];
+                      headersObj[lower] = prev !== undefined ? prev + ", " + val : val;
+                    }
+                  }
+                }
+                if (statusCode >= 100 && statusCode < 200 && statusCode !== 101) {
+                  const verParts = httpVersion.split(".");
+                  this.emit("information", {
+                    httpVersion,
+                    httpVersionMajor: Number(verParts[0]),
+                    httpVersionMinor: Number(verParts[1]),
+                    statusCode,
+                    statusMessage,
+                    headers: headersObj,
+                    rawHeaders: rawHeadersArr,
+                  });
+                  buf = head;
+                  if (buf.length === 0) return;
+                  continue;
+                }
+                gotResponse = true;
+                resolvedSocket.removeListener("data", onData);
+                resolvedSocket.removeListener("error", onError);
+                resolvedSocket.removeListener("close", onClose);
+                const res = new IncomingMessage(resolvedSocket, {
+                  [reqSymbol]: this,
+                });
+                res.httpVersion = httpVersion;
+                res.statusCode = statusCode;
+                res.statusMessage = statusMessage;
+                Object.defineProperty(res, "headers", {
+                  value: headersObj,
+                  writable: true,
+                  configurable: true,
+                  enumerable: true,
+                });
+                Object.defineProperty(res, "rawHeaders", {
+                  value: rawHeadersArr,
+                  writable: true,
+                  configurable: true,
+                  enumerable: true,
+                });
+                this.res = res;
+                this[kClearTimeout]();
+                if (head.length > 0) res.push(head);
+                resolvedSocket.on("data", c => res.push(c));
+                resolvedSocket.once("end", () => res.push(null));
+                resolvedSocket.once("error", err => res.emit("error", err));
+                if (this.aborted || !this.emit("response", res)) {
+                  res._dump();
+                }
+                maybeEmitClose();
+                return;
+              }
+            };
+            resolvedSocket.on("error", onError);
+            resolvedSocket.once("close", onClose);
+            resolvedSocket.on("data", onData);
+            resolvedSocket.write(headStr);
+            if (this[kBodyChunks]?.length > 0) {
+              for (let i = 0; i < this[kBodyChunks].length; i++) {
+                resolvedSocket.write(this[kBodyChunks][i]);
+              }
+              this[kBodyChunks] = undefined;
+            }
+            flushDeferredSocketEvents();
+            return;
+          }
           go(url, undefined, false, false, !!agentSocket?.encrypted);
           flushDeferredSocketEvents();
         });

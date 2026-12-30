@@ -294,6 +294,12 @@ void AbortSignal::signalAbort(JSC::JSValue reason)
             Vector<std::pair<Ref<AbortSignal>, EventListenerVector>> remaining;
             for (size_t j = i; j < dependentSignalsToAbort.size(); ++j) {
                 auto& dep = dependentSignalsToAbort[j];
+                auto* depCtx = dep->scriptExecutionContext();
+                auto depReason = depCtx && depCtx->jsGlobalObject() ? dep->jsReason(*depCtx->jsGlobalObject()) : dep->m_reason.getValue();
+                for (auto callback : std::exchange(dep->m_native_callbacks, {})) {
+                    const auto [ctxCb, func] = callback;
+                    func(ctxCb, JSC::JSValue::encode(depReason));
+                }
                 EventListenerVector snap = dep->eventListeners(eventNames().abortEvent);
                 remaining.append({ WTF::move(dep), WTF::move(snap) });
             }
