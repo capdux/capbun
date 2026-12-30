@@ -270,6 +270,12 @@ pub fn processAllBlocks(self: *Parser) Parser.Error!void {
                 continue;
             }
             const is_in_tight_list = ((self.n_containers > 0) and (!self.containers.items[@as(usize, @intCast((self.n_containers - 1)))].is_loose));
+            self.html_cache_content_ptr = 0;
+            self.html_cache_content_end = 0;
+            self.html_cache_no_comment_after = std.math.maxInt(usize);
+            self.html_cache_no_decl_after = std.math.maxInt(usize);
+            self.html_cache_no_cdata_after = std.math.maxInt(usize);
+            self.html_cache_no_pi_after = std.math.maxInt(usize);
             if (((!is_in_tight_list) or (block_type != .p))) {
                 _ = try self.enterBlock(block_type, data, flags);
             }

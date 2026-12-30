@@ -226,14 +226,14 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
         while (true) {
             if ((effective_pivot_type == .fencedcode)) {
                 line.beg = off;
-                if ((line.indent < p.code_indent_offset)) {
-                    if (p.isClosingCodeFence(off, pivot_line.data)) {
-                        line.type = .blank;
-                        p.last_line_has_list_loosening_effect = false;
-                        break;
-                    }
-                }
                 if ((n_parents == p.n_containers)) {
+                    if ((line.indent < p.code_indent_offset)) {
+                        if (p.isClosingCodeFence(off, pivot_line.data)) {
+                            line.type = .blank;
+                            p.last_line_has_list_loosening_effect = false;
+                            break;
+                        }
+                    }
                     if ((line.indent > p.fence_indent)) {
                         line.indent = (line.indent - p.fence_indent);
                     } else {
@@ -417,7 +417,14 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                 if (cont_result.is_container) {
                     container = cont_result.container;
                     if (((effective_pivot_type == .text) and (n_parents == p.n_containers))) {
-                        if ((((cont_result.off >= p.size) or helpers.isNewline(p.ch(cont_result.off))) and (container.ch != 62))) {
+                        var after_mark = cont_result.off;
+                        _ = &after_mark;
+                        if ((container.ch != 62)) {
+                            while (((after_mark < p.size) and helpers.isBlank(p.ch(after_mark)))) {
+                                after_mark = (after_mark + 1);
+                            }
+                        }
+                        if ((((after_mark >= p.size) or helpers.isNewline(p.ch(after_mark))) and (container.ch != 62))) {
                         } else {
                             if ((((container.ch == 46) or (container.ch == 41)) and (container.start != 1))) {
                             } else {
@@ -429,15 +436,21 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                                 off = r.off;
                                 line.beg = off;
                                 line.data = container.ch;
-                                if (((off >= p.size) or helpers.isNewline(p.text[@as(usize, @intCast(off))]))) {
-                                    container.contents_indent = (container.contents_indent + 1);
-                                } else {
-                                    if ((line.indent <= p.code_indent_offset)) {
-                                        container.contents_indent = (container.contents_indent + line.indent);
-                                        line.indent = 0;
-                                    } else {
-                                        container.contents_indent = (container.contents_indent + 1);
+                                if ((container.ch == 62)) {
+                                    if ((line.indent > 0)) {
                                         line.indent = (line.indent - 1);
+                                    }
+                                } else {
+                                    if (((off >= p.size) or helpers.isNewline(p.text[@as(usize, @intCast(off))]))) {
+                                        container.contents_indent = (container.contents_indent + 1);
+                                    } else {
+                                        if ((line.indent <= p.code_indent_offset)) {
+                                            container.contents_indent = (container.contents_indent + line.indent);
+                                            line.indent = 0;
+                                        } else {
+                                            container.contents_indent = (container.contents_indent + 1);
+                                            line.indent = (line.indent - 1);
+                                        }
                                     }
                                 }
                                 if (((n_brothers + n_children) == 0)) {
@@ -461,15 +474,21 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                         off = r.off;
                         line.beg = off;
                         line.data = container.ch;
-                        if (((off >= p.size) or helpers.isNewline(p.text[@as(usize, @intCast(off))]))) {
-                            container.contents_indent = (container.contents_indent + 1);
-                        } else {
-                            if ((line.indent <= p.code_indent_offset)) {
-                                container.contents_indent = (container.contents_indent + line.indent);
-                                line.indent = 0;
-                            } else {
-                                container.contents_indent = (container.contents_indent + 1);
+                        if ((container.ch == 62)) {
+                            if ((line.indent > 0)) {
                                 line.indent = (line.indent - 1);
+                            }
+                        } else {
+                            if (((off >= p.size) or helpers.isNewline(p.text[@as(usize, @intCast(off))]))) {
+                                container.contents_indent = (container.contents_indent + 1);
+                            } else {
+                                if ((line.indent <= p.code_indent_offset)) {
+                                    container.contents_indent = (container.contents_indent + line.indent);
+                                    line.indent = 0;
+                                } else {
+                                    container.contents_indent = (container.contents_indent + 1);
+                                    line.indent = (line.indent - 1);
+                                }
                             }
                         }
                         if (((n_brothers + n_children) == 0)) {

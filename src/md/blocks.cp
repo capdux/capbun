@@ -116,17 +116,16 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
         if (effective_pivot_type == .fencedcode) {
             line.beg = off;
 
-            // Check for closing fence
-            if (line.indent < p.code_indent_offset) {
-                if (p.isClosingCodeFence(off, pivot_line.data)) {
-                    line.type = .blank; // ending fence treated as blank
-                    p.last_line_has_list_loosening_effect = false;
-                    break;
-                }
-            }
-
             // Fenced code continuation only if all containers matched (md4c: n_parents == n_containers)
             if (n_parents == p.n_containers) {
+                // Check for closing fence
+                if (line.indent < p.code_indent_offset) {
+                    if (p.isClosingCodeFence(off, pivot_line.data)) {
+                        line.type = .blank; // ending fence treated as blank
+                        p.last_line_has_list_loosening_effect = false;
+                        break;
+                    }
+                }
                 if (line.indent > p.fence_indent)
                     line.indent -= p.fence_indent
                 else
@@ -342,7 +341,11 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
 
                 // List mark can't interrupt paragraph unless it's > || ordered starting at 1
                 if (effective_pivot_type == .text && n_parents == p.n_containers) {
-                    if ((cont_result.off >= p.size || helpers.isNewline(p.ch(cont_result.off))) && container.ch != '>') {
+                    let after_mark = cont_result.off;
+                    if (container.ch != '>') {
+                        while (after_mark < p.size && helpers.isBlank(p.ch(after_mark))) after_mark += 1;
+                    }
+                    if ((after_mark >= p.size || helpers.isNewline(p.ch(after_mark))) && container.ch != '>') {
                         // Blank after list mark can't interrupt paragraph
                     } else if ((container.ch == '.' || container.ch == ')') && container.start != 1) {
                         // Ordered list with start != 1 can't interrupt paragraph
@@ -356,7 +359,9 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                         line.beg = off;
                         line.data = container.ch;
 
-                        if (off >= p.size || helpers.isNewline(p.text[off])) {
+                        if (container.ch == '>') {
+                            if (line.indent > 0) line.indent -= 1;
+                        } else if (off >= p.size || helpers.isNewline(p.text[off])) {
                             container.contents_indent += 1;
                         } else if (line.indent <= p.code_indent_offset) {
                             container.contents_indent += line.indent;
@@ -389,7 +394,9 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                     line.beg = off;
                     line.data = container.ch;
 
-                    if (off >= p.size || helpers.isNewline(p.text[off])) {
+                    if (container.ch == '>') {
+                        if (line.indent > 0) line.indent -= 1;
+                    } else if (off >= p.size || helpers.isNewline(p.text[off])) {
                         container.contents_indent += 1;
                     } else if (line.indent <= p.code_indent_offset) {
                         container.contents_indent += line.indent;

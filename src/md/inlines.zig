@@ -525,6 +525,14 @@ pub fn isRightFlanking(content: []const u8, run_start: usize, run_end: usize) bo
 }
 
 pub fn canOpenEmphasis(emph_char: u8, content: []const u8, run_start: usize, run_end: usize) bool {
+        return canOpenEmphasisIn(emph_char, content, run_start, run_end, false);
+}
+
+pub fn canCloseEmphasis(emph_char: u8, content: []const u8, run_start: usize, run_end: usize) bool {
+        return canCloseEmphasisIn(emph_char, content, run_start, run_end, false);
+}
+
+pub fn canOpenEmphasisIn(emph_char: u8, content: []const u8, run_start: usize, run_end: usize, in_link: bool) bool {
         const lf = isLeftFlanking(content, run_start, run_end);
         if ((!lf)) {
             return false;
@@ -533,10 +541,11 @@ pub fn canOpenEmphasis(emph_char: u8, content: []const u8, run_start: usize, run
             return true;
         }
         const rf = isRightFlanking(content, run_start, run_end);
-        return ((!rf) or ((run_start > 0) and helpers.isUnicodePunctuation(helpers.decodeUtf8Backward(content, run_start).codepoint)));
+        const prev_is_punct = (if ((run_start > 0)) helpers.isUnicodePunctuation(helpers.decodeUtf8Backward(content, run_start).codepoint) else in_link);
+        return ((!rf) or prev_is_punct);
 }
 
-pub fn canCloseEmphasis(emph_char: u8, content: []const u8, run_start: usize, run_end: usize) bool {
+pub fn canCloseEmphasisIn(emph_char: u8, content: []const u8, run_start: usize, run_end: usize, in_link: bool) bool {
         const rf = isRightFlanking(content, run_start, run_end);
         if ((!rf)) {
             return false;
@@ -545,7 +554,8 @@ pub fn canCloseEmphasis(emph_char: u8, content: []const u8, run_start: usize, ru
             return true;
         }
         const lf = isLeftFlanking(content, run_start, run_end);
-        return ((!lf) or ((run_end < content.len) and helpers.isUnicodePunctuation(helpers.decodeUtf8(content, run_end).codepoint)));
+        const next_is_punct = (if ((run_end < content.len)) helpers.isUnicodePunctuation(helpers.decodeUtf8(content, run_end).codepoint) else in_link);
+        return ((!lf) or next_is_punct);
 }
 
 pub fn collectEmphasisDelimiters(p: *Parser, content: []const u8) void {
@@ -604,7 +614,8 @@ pub fn collectEmphasisDelimiters(p: *Parser, content: []const u8) void {
                     i = (i + 1);
                 }
                 const count = (i - run_start);
-                if (p.emph_delims.append(p.allocator, .{ .pos = run_start, .count = count, .emph_char = c, .can_open = canOpenEmphasis(c, content, run_start, i), .can_close = canCloseEmphasis(c, content, run_start, i), .remaining = count })) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                const in_link = (p.link_nesting_level > 0);
+                if (p.emph_delims.append(p.allocator, .{ .pos = run_start, .count = count, .emph_char = c, .can_open = canOpenEmphasisIn(c, content, run_start, i, in_link), .can_close = canCloseEmphasisIn(c, content, run_start, i, in_link), .remaining = count })) |_| {} else |__ce_3| { _ = &__ce_3;  }
                 continue;
             }
             if (((c == 126) and p.flags.strikethrough)) {
@@ -784,7 +795,7 @@ pub fn findHtmlTag(p: *Parser, content: []const u8, start: usize) ?usize {
             while (((pos < content.len) and (helpers.isAlphaNum(content[@as(usize, @intCast(pos))]) or (content[@as(usize, @intCast(pos))] == 45)))) {
                 pos = (pos + 1);
             }
-            while (((pos < content.len) and helpers.isWhitespace(content[@as(usize, @intCast(pos))]))) {
+            while (((pos < content.len) and (helpers.isBlank(content[@as(usize, @intCast(pos))]) or helpers.isNewline(content[@as(usize, @intCast(pos))])))) {
                 pos = (pos + 1);
             }
             if (((pos < content.len) and (content[@as(usize, @intCast(pos))] == 62))) {
@@ -873,7 +884,7 @@ pub fn findHtmlTag(p: *Parser, content: []const u8, start: usize) ?usize {
             while ((pos < content.len)) {
                 var had_ws = false;
                 _ = &had_ws;
-                while (((pos < content.len) and helpers.isWhitespace(content[@as(usize, @intCast(pos))]))) {
+                while (((pos < content.len) and (helpers.isBlank(content[@as(usize, @intCast(pos))]) or helpers.isNewline(content[@as(usize, @intCast(pos))])))) {
                     had_ws = true;
                     pos = (pos + 1);
                 }
@@ -896,12 +907,12 @@ pub fn findHtmlTag(p: *Parser, content: []const u8, start: usize) ?usize {
                     pos = (pos + 1);
                 }
                 const before_eq_ws = pos;
-                while (((pos < content.len) and helpers.isWhitespace(content[@as(usize, @intCast(pos))]))) {
+                while (((pos < content.len) and (helpers.isBlank(content[@as(usize, @intCast(pos))]) or helpers.isNewline(content[@as(usize, @intCast(pos))])))) {
                     pos = (pos + 1);
                 }
                 if (((pos < content.len) and (content[@as(usize, @intCast(pos))] == 61))) {
                     pos = (pos + 1);
-                    while (((pos < content.len) and helpers.isWhitespace(content[@as(usize, @intCast(pos))]))) {
+                    while (((pos < content.len) and (helpers.isBlank(content[@as(usize, @intCast(pos))]) or helpers.isNewline(content[@as(usize, @intCast(pos))])))) {
                         pos = (pos + 1);
                     }
                     if ((pos >= content.len)) {
@@ -927,8 +938,12 @@ pub fn findHtmlTag(p: *Parser, content: []const u8, start: usize) ?usize {
                             }
                             pos = (pos + 1);
                         } else {
-                            while (((((((((pos < content.len) and (!helpers.isWhitespace(content[@as(usize, @intCast(pos))]))) and (content[@as(usize, @intCast(pos))] != 34)) and (content[@as(usize, @intCast(pos))] != 39)) and (content[@as(usize, @intCast(pos))] != 61)) and (content[@as(usize, @intCast(pos))] != 60)) and (content[@as(usize, @intCast(pos))] != 62)) and (content[@as(usize, @intCast(pos))] != 96))) {
+                            const val_start = pos;
+                            while ((((((((((pos < content.len) and (!helpers.isBlank(content[@as(usize, @intCast(pos))]))) and (!helpers.isNewline(content[@as(usize, @intCast(pos))]))) and (content[@as(usize, @intCast(pos))] != 34)) and (content[@as(usize, @intCast(pos))] != 39)) and (content[@as(usize, @intCast(pos))] != 61)) and (content[@as(usize, @intCast(pos))] != 60)) and (content[@as(usize, @intCast(pos))] != 62)) and (content[@as(usize, @intCast(pos))] != 96))) {
                                 pos = (pos + 1);
+                            }
+                            if ((pos == val_start)) {
+                                return null;
                             }
                         }
                     }

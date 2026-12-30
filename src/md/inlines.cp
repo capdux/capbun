@@ -445,21 +445,29 @@ pub fn isRightFlanking(content: []const u8, run_start: usize, run_end: usize): b
 }
 
 pub fn canOpenEmphasis(emph_char: u8, content: []const u8, run_start: usize, run_end: usize): bool {
-    const lf = isLeftFlanking(content, run_start, run_end);
-    if (!lf) return false;
-    if (emph_char == '*' || emph_char == '~') return true;
-    // _ requires: left-flanking AND (not right-flanking OR preceded by punctuation)
-    const rf = isRightFlanking(content, run_start, run_end);
-    return !rf || (run_start > 0 && helpers.isUnicodePunctuation(helpers.decodeUtf8Backward(content, run_start).codepoint));
+    return canOpenEmphasisIn(emph_char, content, run_start, run_end, false);
 }
 
 pub fn canCloseEmphasis(emph_char: u8, content: []const u8, run_start: usize, run_end: usize): bool {
+    return canCloseEmphasisIn(emph_char, content, run_start, run_end, false);
+}
+
+fn canOpenEmphasisIn(emph_char: u8, content: []const u8, run_start: usize, run_end: usize, in_link: bool): bool {
+    const lf = isLeftFlanking(content, run_start, run_end);
+    if (!lf) return false;
+    if (emph_char == '*' || emph_char == '~') return true;
+    const rf = isRightFlanking(content, run_start, run_end);
+    const prev_is_punct = if (run_start > 0) helpers.isUnicodePunctuation(helpers.decodeUtf8Backward(content, run_start).codepoint) else in_link;
+    return !rf || prev_is_punct;
+}
+
+fn canCloseEmphasisIn(emph_char: u8, content: []const u8, run_start: usize, run_end: usize, in_link: bool): bool {
     const rf = isRightFlanking(content, run_start, run_end);
     if (!rf) return false;
     if (emph_char == '*' || emph_char == '~') return true;
-    // _ requires: right-flanking AND (not left-flanking OR followed by punctuation)
     const lf = isLeftFlanking(content, run_start, run_end);
-    return !lf || (run_end < content.len && helpers.isUnicodePunctuation(helpers.decodeUtf8(content, run_end).codepoint));
+    const next_is_punct = if (run_end < content.len) helpers.isUnicodePunctuation(helpers.decodeUtf8(content, run_end).codepoint) else in_link;
+    return !lf || next_is_punct;
 }
 
 /// Collect emphasis delimiter runs from content, skipping code spans && HTML tags.
@@ -521,12 +529,13 @@ pub fn collectEmphasisDelimiters(p: *Parser, content: []const u8) {
             const run_start = i;
             while (i < content.len && content[i] == c) i += 1;
             const count = i - run_start;
+            const in_link = p.link_nesting_level > 0;
             p.emph_delims.append(p.allocator, {
                 pos: run_start,
                 count: count,
                 emph_char: c,
-                can_open: canOpenEmphasis(c, content, run_start, i),
-                can_close: canCloseEmphasis(c, content, run_start, i),
+                can_open: canOpenEmphasisIn(c, content, run_start, i, in_link),
+                can_close: canCloseEmphasisIn(c, content, run_start, i, in_link),
                 remaining: count,
             }) catch {};
             continue;
@@ -707,8 +716,8 @@ pub fn findHtmlTag(p: *Parser, content: []const u8, start: usize): usize? {
             return null;
         while (pos < content.len && (helpers.isAlphaNum(content[pos]) || content[pos] == '-'))
             pos += 1;
-        // Skip whitespace (including newlines)
-        while (pos < content.len && helpers.isWhitespace(content[pos]))
+        // Skip whitespace (including newlines, excluding VT/FF)
+        while (pos < content.len && (helpers.isBlank(content[pos]) || helpers.isNewline(content[pos])))
             pos += 1;
         if (pos < content.len && content[pos] == '>')
             return pos + 1;
@@ -795,9 +804,9 @@ pub fn findHtmlTag(p: *Parser, content: []const u8, start: usize): usize? {
 
         // Attributes (whitespace includes newlines for multi-line tags)
         while (pos < content.len) {
-            // Skip whitespace (spaces, tabs, newlines)
+            // Skip whitespace (spaces, tabs, newlines, excluding VT/FF)
             let had_ws = false;
-            while (pos < content.len && helpers.isWhitespace(content[pos])) {
+            while (pos < content.len && (helpers.isBlank(content[pos]) || helpers.isNewline(content[pos]))) {
                 had_ws = true;
                 pos += 1;
             }
@@ -819,11 +828,11 @@ pub fn findHtmlTag(p: *Parser, content: []const u8, start: usize): usize? {
             // Attribute value (optional)
             // Skip whitespace (save position in case = not found)
             const before_eq_ws = pos;
-            while (pos < content.len && helpers.isWhitespace(content[pos]))
+            while (pos < content.len && (helpers.isBlank(content[pos]) || helpers.isNewline(content[pos])))
                 pos += 1;
             if (pos < content.len && content[pos] == '=') {
                 pos += 1;
-                while (pos < content.len && helpers.isWhitespace(content[pos]))
+                while (pos < content.len && (helpers.isBlank(content[pos]) || helpers.isNewline(content[pos])))
                     pos += 1;
                 if (pos >= content.len) return null;
 
@@ -839,11 +848,13 @@ pub fn findHtmlTag(p: *Parser, content: []const u8, start: usize): usize? {
                     pos += 1;
                 } else {
                     // Unquoted value: no whitespace, quotes, =, <, >, || backtick
-                    while (pos < content.len && !helpers.isWhitespace(content[pos]) &&
+                    const val_start = pos;
+                    while (pos < content.len && !helpers.isBlank(content[pos]) && !helpers.isNewline(content[pos]) &&
                         content[pos] != '"' && content[pos] != '\'' &&
                         content[pos] != '=' && content[pos] != '<' &&
                         content[pos] != '>' && content[pos] != '`')
                         pos += 1;
+                    if (pos == val_start) return null;
                 }
             } else {
                 // No '=' found, restore position so whitespace is

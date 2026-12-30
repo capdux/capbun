@@ -227,7 +227,7 @@ pub fn isHtmlBlockEndCondition(p: &Parser, off: u32, block_type: u8): bool {
 }
 
 pub fn matchHtmlTag(p: &Parser, off: u32, tag: []const u8): bool {
-    if (off + 1 + tag.len >= p.size) return false;
+    if (off + 1 + tag.len > p.size) return false;
     const start = off + 1;
     // Allow optional / for closing tags
     let pos = start;
@@ -237,7 +237,7 @@ pub fn matchHtmlTag(p: &Parser, off: u32, tag: []const u8): bool {
     pos += @as(u32, @intCast(tag.len));
     if (pos >= p.size) return true;
     const after = p.text[pos];
-    return after == '>' || after == '/' || helpers.isBlank(after) || helpers.isNewline(after);
+    return after == '>' || (after == '/' && pos + 1 < p.size && p.text[pos + 1] == '>') || helpers.isBlank(after) || helpers.isNewline(after);
 }
 
 pub fn isBlockLevelHtmlTag(p: &Parser, off: u32): bool {
@@ -332,12 +332,14 @@ pub fn isCompleteHtmlTag(p: &Parser, off: u32): bool {
                 pos += 1;
             } else {
                 // Unquoted value
+                const val_start = pos;
                 while (pos < p.size && !helpers.isBlank(p.text[pos]) &&
                     !helpers.isNewline(p.text[pos]) &&
                     p.text[pos] != '"' && p.text[pos] != '\'' &&
                     p.text[pos] != '=' && p.text[pos] != '<' &&
                     p.text[pos] != '>' && p.text[pos] != '`')
                     pos += 1;
+                if (pos == val_start) return false;
             }
         }
     }

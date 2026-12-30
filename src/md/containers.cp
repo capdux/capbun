@@ -171,6 +171,12 @@ pub fn processAllBlocks(*_: *Parser): Parser.Error!void {
             !_.containers.items[_.n_containers - 1].is_loose;
 
         // Process leaf blocks — skip <p> enter/leave in tight lists
+        _.html_cache_content_ptr = 0;
+        _.html_cache_content_end = 0;
+        _.html_cache_no_comment_after = std.math.maxInt(usize);
+        _.html_cache_no_decl_after = std.math.maxInt(usize);
+        _.html_cache_no_cdata_after = std.math.maxInt(usize);
+        _.html_cache_no_pi_after = std.math.maxInt(usize);
         if (!is_in_tight_list || block_type != .p)
             _.enterBlock(block_type, data, flags)?;
         switch (block_type) {

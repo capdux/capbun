@@ -359,7 +359,7 @@ return false;
 }
 
 pub fn matchHtmlTag(p: *const Parser, off: u32, tag: []const u8) bool {
-        if ((((off + 1) + tag.len) >= p.size)) {
+        if ((((off + 1) + tag.len) > p.size)) {
             return false;
         }
         const start = (off + 1);
@@ -379,7 +379,7 @@ pub fn matchHtmlTag(p: *const Parser, off: u32, tag: []const u8) bool {
             return true;
         }
         const after = p.text[@as(usize, @intCast(pos))];
-        return ((((after == 62) or (after == 47)) or helpers.isBlank(after)) or helpers.isNewline(after));
+        return ((((after == 62) or (((after == 47) and ((pos + 1) < p.size)) and (p.text[@as(usize, @intCast((pos + 1)))] == 62))) or helpers.isBlank(after)) or helpers.isNewline(after));
 }
 
 pub fn isBlockLevelHtmlTag(p: *const Parser, off: u32) bool {
@@ -484,8 +484,12 @@ pub fn isCompleteHtmlTag(p: *const Parser, off: u32) bool {
                         }
                         pos = (pos + 1);
                     } else {
+                        const val_start = pos;
                         while ((((((((((pos < p.size) and (!helpers.isBlank(p.text[@as(usize, @intCast(pos))]))) and (!helpers.isNewline(p.text[@as(usize, @intCast(pos))]))) and (p.text[@as(usize, @intCast(pos))] != 34)) and (p.text[@as(usize, @intCast(pos))] != 39)) and (p.text[@as(usize, @intCast(pos))] != 61)) and (p.text[@as(usize, @intCast(pos))] != 60)) and (p.text[@as(usize, @intCast(pos))] != 62)) and (p.text[@as(usize, @intCast(pos))] != 96))) {
                             pos = (pos + 1);
+                        }
+                        if ((pos == val_start)) {
+                            return false;
                         }
                     }
                 }
