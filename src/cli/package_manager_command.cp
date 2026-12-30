@@ -595,6 +595,9 @@ pub struct PackageManagerCommand {
             Output.flush();
             Output.disableBuffering();
 
+            const trusted_only = PackageManagerCommand.hasArg(args, "", "--trusted");
+            const hoisted = lockfile.buffers.hoisted_dependencies.items;
+
             if (strings.leftHasAnyInRight(args, &.{ "-A", "-a", "--all" })) {
                 let iterator = Lockfile.Tree.Iterator(.node_modules).init(lockfile);
                 let max_depth: usize = 0;
@@ -626,19 +629,86 @@ pub struct PackageManagerCommand {
                     return;
                 }
 
-                const first_directory = directories_guard.val.orderedRemove(0);
-                let more_packages = ctx.allocator.alloc(bool, max_depth)?;
-                defer ctx.allocator.free(more_packages);
-                @memset(more_packages, false);
-                if (first_directory.dependencies.len > 1) more_packages[0] = true;
-                printNodeModulesFolderStructure(&first_directory, null, 0, &directories_guard.val, lockfile, more_packages)?;
+                if (trusted_only) {
+                    let cwd_buf: bun.PathBuffer = undefined;
+                    const path = bun.getcwd(&cwd_buf) catch {
+                        Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
+                        Global.exit(1);
+                    };
+                    Output.println("{s} node_modules", .{ path });
+
+                    const dependencies = lockfile.buffers.dependencies.items;
+                    let all_trusted_guard = DeinitGuard<std.array_list.Managed(DependencyID)>{
+                        val: std.array_list.Managed(DependencyID).init(ctx.allocator),
+                    };
+                    for (dir of directories_guard.val.items) {
+                        for (dep_id of dir.dependencies) {
+                            const package_id = lockfile.buffers.resolutions.items[dep_id];
+                            if (package_id >= lockfile.packages.len) continue;
+                            const name = dependencies[dep_id].name.slice(string_bytes);
+                            if (lockfile.hasTrustedDependency(name, &resolutions[package_id])) {
+                                all_trusted_guard.val.append(dep_id)?;
+                            }
+                        }
+                    }
+
+                    std.sort.pdq(DependencyID, all_trusted_guard.val.items, ByName{
+                        dependencies: dependencies,
+                        buf: string_bytes,
+                    }, ByName.isLessThan);
+
+                    let visible_guard = DeinitGuard<std.array_list.Managed(DependencyID)>{
+                        val: std.array_list.Managed(DependencyID).init(ctx.allocator),
+                    };
+                    let i: usize = 0;
+                    while (i < all_trusted_guard.val.items.len) {
+                        const first_dep = all_trusted_guard.val.items[i];
+                        const group_name = dependencies[first_dep].name.slice(string_bytes);
+                        let chosen_dep = first_dep;
+                        let chosen_is_hoisted = isHoistedDependency(hoisted, first_dep);
+
+                        let j = i + 1;
+                        while (j < all_trusted_guard.val.items.len) : (j += 1) {
+                            const cand_dep = all_trusted_guard.val.items[j];
+                            const cand_name = dependencies[cand_dep].name.slice(string_bytes);
+                            if (!strings.eqlLong(group_name, cand_name, true)) break;
+                            if (!chosen_is_hoisted && isHoistedDependency(hoisted, cand_dep)) {
+                                chosen_dep = cand_dep;
+                                chosen_is_hoisted = true;
+                            }
+                        }
+                        i = j;
+                        visible_guard.val.append(chosen_dep)?;
+                    }
+
+                    let index: usize = 0;
+                    while (index < visible_guard.val.items.len) : (index += 1) {
+                        const dependency_id = visible_guard.val.items[index];
+                        const package_id = lockfile.buffers.resolutions.items[dependency_id];
+                        const name = dependencies[dependency_id].name.slice(string_bytes);
+                        const resolution = bun.fmt.forTerminal(resolutions[package_id].fmt(string_bytes, .auto));
+
+                        if (index < visible_guard.val.items.len - 1) {
+                            Output.prettyln("<d>├──<r> {s}<r><d>@{f}<r>\n", .{ name, resolution });
+                        } else {
+                            Output.prettyln("<d>└──<r> {s}<r><d>@{f}<r>\n", .{ name, resolution });
+                        }
+                    }
+                } else {
+                    const first_directory = directories_guard.val.orderedRemove(0);
+                    let more_packages = ctx.allocator.alloc(bool, max_depth)?;
+                    defer ctx.allocator.free(more_packages);
+                    @memset(more_packages, false);
+                    if (first_directory.dependencies.len > 1) more_packages[0] = true;
+                    printNodeModulesFolderStructure(&first_directory, null, 0, &directories_guard.val, lockfile, more_packages)?;
+                }
             } else {
                 let cwd_buf: bun.PathBuffer = undefined;
                 const path = bun.getcwd(&cwd_buf) catch {
                     Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
                     Global.exit(1);
                 };
-                Output.println("{s} node_modules ({d} installed)", .{ path, lockfile.buffers.hoisted_dependencies.items.len });
+                Output.println("{s} node_modules ({d} installed)", .{ path, hoisted.len });
 
                 const dependencies = lockfile.buffers.dependencies.items;
                 const root_deps = lockfile.packages.items(.dependencies)[0];
@@ -653,15 +723,42 @@ pub struct PackageManagerCommand {
                     buf: string_bytes,
                 }, ByName.isLessThan);
 
-                let index: usize = 0;
-                while (index < sorted_dependencies.len) : (index += 1) {
-                    const dependency_id = sorted_dependencies[index];
-                    const package_id = lockfile.buffers.resolutions.items[dependency_id];
+                let visible_guard = DeinitGuard<std.array_list.Managed(DependencyID)>{
+                    val: std.array_list.Managed(DependencyID).init(ctx.allocator),
+                };
+                let i: usize = 0;
+                while (i < sorted_dependencies.len) {
+                    const first_dep = sorted_dependencies[i];
+                    const group_name = dependencies[first_dep].name.slice(string_bytes);
+                    let chosen_dep = first_dep;
+                    let chosen_is_hoisted = isHoistedDependency(hoisted, first_dep);
+
+                    let j = i + 1;
+                    while (j < sorted_dependencies.len) : (j += 1) {
+                        const cand_dep = sorted_dependencies[j];
+                        const cand_name = dependencies[cand_dep].name.slice(string_bytes);
+                        if (!strings.eqlLong(group_name, cand_name, true)) break;
+                        if (!chosen_is_hoisted && isHoistedDependency(hoisted, cand_dep)) {
+                            chosen_dep = cand_dep;
+                            chosen_is_hoisted = true;
+                        }
+                    }
+                    i = j;
+
+                    const package_id = lockfile.buffers.resolutions.items[chosen_dep];
                     if (package_id >= lockfile.packages.len) continue;
+                    if (trusted_only && !lockfile.hasTrustedDependency(group_name, &resolutions[package_id])) continue;
+                    visible_guard.val.append(chosen_dep)?;
+                }
+
+                let index: usize = 0;
+                while (index < visible_guard.val.items.len) : (index += 1) {
+                    const dependency_id = visible_guard.val.items[index];
+                    const package_id = lockfile.buffers.resolutions.items[dependency_id];
                     const name = dependencies[dependency_id].name.slice(string_bytes);
                     const resolution = bun.fmt.forTerminal(resolutions[package_id].fmt(string_bytes, .auto));
 
-                    if (index < sorted_dependencies.len - 1) {
+                    if (index < visible_guard.val.items.len - 1) {
                         Output.prettyln("<d>├──<r> {s}<r><d>@{f}<r>\n", .{ name, resolution });
                     } else {
                         Output.prettyln("<d>└──<r> {s}<r><d>@{f}<r>\n", .{ name, resolution });
@@ -879,4 +976,11 @@ fn printNodeModulesFolderStructure(
         const package_version = bun.fmt.forTerminal(resolutions[package_id].fmt(string_bytes, .auto));
         Output.prettyln("{s}<d>@{f}<r>", .{ package_name, package_version });
     }
+}
+
+fn isHoistedDependency(hoisted: []const DependencyID, target: DependencyID): bool {
+    for (id of hoisted) {
+        if (id == target) return true;
+    }
+    return false;
 }

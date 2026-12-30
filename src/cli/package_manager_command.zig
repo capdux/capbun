@@ -634,6 +634,8 @@ pub fn exec(ctx: Command.Context) !void {
                                                                 const string_bytes = lockfile.buffers.string_bytes.items;
                                                                 _ = Output.flush();
                                                                 _ = Output.disableBuffering();
+                                                                const trusted_only = PackageManagerCommand.hasArg(args, "", "--trusted");
+                                                                const hoisted = lockfile.buffers.hoisted_dependencies.items;
                                                                 if (strings.leftHasAnyInRight(args, (&.{ "-A", "-a", "--all" }))) {
                                                                     var iterator = Lockfile.Tree.Iterator(.node_modules).init(lockfile);
                                                                     _ = &iterator;
@@ -665,23 +667,93 @@ pub fn exec(ctx: Command.Context) !void {
                                                                     if ((directories_guard.val.items.len == 0)) {
                                                                         return;
                                                                     }
-                                                                    const first_directory = directories_guard.val.orderedRemove(0);
-                                                                    var more_packages = try ctx.allocator.alloc(bool, max_depth);
-                                                                    _ = &more_packages;
-                                                                    defer {
-                                                                    _ = ctx.allocator.free(more_packages);
+                                                                    if (trusted_only) {
+                                                                        var cwd_buf: bun.PathBuffer = undefined;
+                                                                        _ = &cwd_buf;
+                                                                        const path = (blk_catch_21: { break :blk_catch_21 ((bun.getcwd((&cwd_buf))) catch |__ce_21| { _ = &__ce_21; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
+                                                                        break :blk_catch_21 Global.exit(1); }); });
+                                                                        _ = Output.println("{s} node_modules", .{ path });
+                                                                        const dependencies = lockfile.buffers.dependencies.items;
+                                                                        var all_trusted_guard = DeinitGuard(std.array_list.Managed(DependencyID)){ .val = std.array_list.Managed(DependencyID).init(ctx.allocator) };
+                                                                        _ = &all_trusted_guard;
+                                                                        var __all_trusted_guard_moved = false; _ = &__all_trusted_guard_moved;
+                                                                        defer if (!__all_trusted_guard_moved) { __all_trusted_guard_moved = true; const __T = @TypeOf(all_trusted_guard); if (@typeInfo(__T) == .optional) { if (all_trusted_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { all_trusted_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = all_trusted_guard; _drop_val.__cp_deinit(); } };
+                                                                        for (directories_guard.val.items) |dir| {
+                                                                            _ = &dir;
+                                                                            for (cp_iter_slice(dir.dependencies)) |dep_id| {
+                                                                                _ = &dep_id;
+                                                                                const package_id = lockfile.buffers.resolutions.items[@as(usize, @intCast(dep_id))];
+                                                                                if ((package_id >= lockfile.packages.len)) {
+                                                                                    continue;
+                                                                                }
+                                                                                const name = (if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dep_id))])) == .@"enum" or @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dep_id))])) == .@"union") @tagName(dependencies[@as(usize, @intCast(dep_id))]) else if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dep_id))])) == .pointer and @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dep_id))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dep_id))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dep_id))])).pointer.child) == .@"union")) @tagName(dependencies[@as(usize, @intCast(dep_id))].*) else dependencies[@as(usize, @intCast(dep_id))].name).slice(string_bytes);
+                                                                                if (lockfile.hasTrustedDependency(name, (&resolutions[@as(usize, @intCast(package_id))]))) {
+                                                                                    _ = try all_trusted_guard.val.append(dep_id);
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        _ = std.sort.pdq(DependencyID, all_trusted_guard.val.items, ByName{ .dependencies = dependencies, .buf = string_bytes }, ByName.isLessThan);
+                                                                        var visible_guard = DeinitGuard(std.array_list.Managed(DependencyID)){ .val = std.array_list.Managed(DependencyID).init(ctx.allocator) };
+                                                                        _ = &visible_guard;
+                                                                        var __visible_guard_moved = false; _ = &__visible_guard_moved;
+                                                                        defer if (!__visible_guard_moved) { __visible_guard_moved = true; const __T = @TypeOf(visible_guard); if (@typeInfo(__T) == .optional) { if (visible_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { visible_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = visible_guard; _drop_val.__cp_deinit(); } };
+                                                                        var i: usize = 0;
+                                                                        _ = &i;
+                                                                        while ((i < all_trusted_guard.val.items.len)) {
+                                                                            const first_dep = all_trusted_guard.val.items[@as(usize, @intCast(i))];
+                                                                            const group_name = (if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])) == .@"enum" or @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])) == .@"union") @tagName(dependencies[@as(usize, @intCast(first_dep))]) else if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])) == .pointer and @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])).pointer.child) == .@"union")) @tagName(dependencies[@as(usize, @intCast(first_dep))].*) else dependencies[@as(usize, @intCast(first_dep))].name).slice(string_bytes);
+                                                                            var chosen_dep = first_dep;
+                                                                            _ = &chosen_dep;
+                                                                            var chosen_is_hoisted = isHoistedDependency(hoisted, first_dep);
+                                                                            _ = &chosen_is_hoisted;
+                                                                            var j = (i + 1);
+                                                                            _ = &j;
+                                                                            while ((j < all_trusted_guard.val.items.len)) : (j = (j + 1)) {
+                                                                                const cand_dep = all_trusted_guard.val.items[@as(usize, @intCast(j))];
+                                                                                const cand_name = (if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(cand_dep))])) == .@"enum" or @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(cand_dep))])) == .@"union") @tagName(dependencies[@as(usize, @intCast(cand_dep))]) else if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(cand_dep))])) == .pointer and @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(cand_dep))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(cand_dep))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(cand_dep))])).pointer.child) == .@"union")) @tagName(dependencies[@as(usize, @intCast(cand_dep))].*) else dependencies[@as(usize, @intCast(cand_dep))].name).slice(string_bytes);
+                                                                                if ((!strings.eqlLong(group_name, cand_name, true))) {
+                                                                                    break;
+                                                                                }
+                                                                                if (((!chosen_is_hoisted) and isHoistedDependency(hoisted, cand_dep))) {
+                                                                                    chosen_dep = cand_dep;
+                                                                                    chosen_is_hoisted = true;
+                                                                                }
+                                                                            }
+                                                                            i = j;
+                                                                            _ = try visible_guard.val.append(chosen_dep);
+                                                                        }
+                                                                        var index: usize = 0;
+                                                                        _ = &index;
+                                                                        while ((index < visible_guard.val.items.len)) : (index = (index + 1)) {
+                                                                            const dependency_id = visible_guard.val.items[@as(usize, @intCast(index))];
+                                                                            const package_id = lockfile.buffers.resolutions.items[@as(usize, @intCast(dependency_id))];
+                                                                            const name = (if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])) == .@"enum" or @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])) == .@"union") @tagName(dependencies[@as(usize, @intCast(dependency_id))]) else if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])) == .pointer and @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])).pointer.child) == .@"union")) @tagName(dependencies[@as(usize, @intCast(dependency_id))].*) else dependencies[@as(usize, @intCast(dependency_id))].name).slice(string_bytes);
+                                                                            const resolution = bun.fmt.forTerminal(resolutions[@as(usize, @intCast(package_id))].fmt(string_bytes, .auto));
+                                                                            if ((index < (visible_guard.val.items.len - 1))) {
+                                                                                _ = Output.prettyln("<d>├──<r> {s}<r><d>@{f}<r>\n", .{ name, resolution });
+                                                                            } else {
+                                                                                _ = Output.prettyln("<d>└──<r> {s}<r><d>@{f}<r>\n", .{ name, resolution });
+                                                                            }
+                                                                        }
+                                                                    } else {
+                                                                        const first_directory = directories_guard.val.orderedRemove(0);
+                                                                        var more_packages = try ctx.allocator.alloc(bool, max_depth);
+                                                                        _ = &more_packages;
+                                                                        defer {
+                                                                        _ = ctx.allocator.free(more_packages);
+                                                                        }
+                                                                        _ = @memset(more_packages, false);
+                                                                        if ((first_directory.dependencies.len > 1)) {
+                                                                            more_packages[cp_cast_int(usize, 0)] = true;
+                                                                        }
+                                                                        _ = try printNodeModulesFolderStructure((&first_directory), null, 0, (&directories_guard.val), lockfile, more_packages);
                                                                     }
-                                                                    _ = @memset(more_packages, false);
-                                                                    if ((first_directory.dependencies.len > 1)) {
-                                                                        more_packages[cp_cast_int(usize, 0)] = true;
-                                                                    }
-                                                                    _ = try printNodeModulesFolderStructure((&first_directory), null, 0, (&directories_guard.val), lockfile, more_packages);
                                                                 } else {
                                                                     var cwd_buf: bun.PathBuffer = undefined;
                                                                     _ = &cwd_buf;
-                                                                    const path = (blk_catch_21: { break :blk_catch_21 ((bun.getcwd((&cwd_buf))) catch |__ce_21| { _ = &__ce_21; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
-                                                                    break :blk_catch_21 Global.exit(1); }); });
-                                                                    _ = Output.println("{s} node_modules ({d} installed)", .{ path, lockfile.buffers.hoisted_dependencies.items.len });
+                                                                    const path = (blk_catch_22: { break :blk_catch_22 ((bun.getcwd((&cwd_buf))) catch |__ce_22| { _ = &__ce_22; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
+                                                                    break :blk_catch_22 Global.exit(1); }); });
+                                                                    _ = Output.println("{s} node_modules ({d} installed)", .{ path, hoisted.len });
                                                                     const dependencies = lockfile.buffers.dependencies.items;
                                                                     const root_deps = lockfile.packages.items(.dependencies)[0];
                                                                     var sorted_dependencies = try ctx.allocator.alloc(DependencyID, root_deps.len);
@@ -696,17 +768,50 @@ pub fn exec(ctx: Command.Context) !void {
                                                                         sorted_dependencies[cp_cast_int(usize, dep_i)] = @as(DependencyID, @truncate((root_deps.off + dep_i)));
                                                                     }
                                                                     _ = std.sort.pdq(DependencyID, sorted_dependencies, ByName{ .dependencies = dependencies, .buf = string_bytes }, ByName.isLessThan);
-                                                                    var index: usize = 0;
-                                                                    _ = &index;
-                                                                    while ((index < sorted_dependencies.len)) : (index = (index + 1)) {
-                                                                        const dependency_id = sorted_dependencies[@as(usize, @intCast(index))];
-                                                                        const package_id = lockfile.buffers.resolutions.items[@as(usize, @intCast(dependency_id))];
+                                                                    var visible_guard = DeinitGuard(std.array_list.Managed(DependencyID)){ .val = std.array_list.Managed(DependencyID).init(ctx.allocator) };
+                                                                    _ = &visible_guard;
+                                                                    var __visible_guard_moved = false; _ = &__visible_guard_moved;
+                                                                    defer if (!__visible_guard_moved) { __visible_guard_moved = true; const __T = @TypeOf(visible_guard); if (@typeInfo(__T) == .optional) { if (visible_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { visible_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = visible_guard; _drop_val.__cp_deinit(); } };
+                                                                    var i: usize = 0;
+                                                                    _ = &i;
+                                                                    while ((i < sorted_dependencies.len)) {
+                                                                        const first_dep = sorted_dependencies[@as(usize, @intCast(i))];
+                                                                        const group_name = (if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])) == .@"enum" or @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])) == .@"union") @tagName(dependencies[@as(usize, @intCast(first_dep))]) else if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])) == .pointer and @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])).pointer.child) == .@"union")) @tagName(dependencies[@as(usize, @intCast(first_dep))].*) else dependencies[@as(usize, @intCast(first_dep))].name).slice(string_bytes);
+                                                                        var chosen_dep = first_dep;
+                                                                        _ = &chosen_dep;
+                                                                        var chosen_is_hoisted = isHoistedDependency(hoisted, first_dep);
+                                                                        _ = &chosen_is_hoisted;
+                                                                        var j = (i + 1);
+                                                                        _ = &j;
+                                                                        while ((j < sorted_dependencies.len)) : (j = (j + 1)) {
+                                                                            const cand_dep = sorted_dependencies[@as(usize, @intCast(j))];
+                                                                            const cand_name = (if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(cand_dep))])) == .@"enum" or @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(cand_dep))])) == .@"union") @tagName(dependencies[@as(usize, @intCast(cand_dep))]) else if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(cand_dep))])) == .pointer and @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(cand_dep))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(cand_dep))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(cand_dep))])).pointer.child) == .@"union")) @tagName(dependencies[@as(usize, @intCast(cand_dep))].*) else dependencies[@as(usize, @intCast(cand_dep))].name).slice(string_bytes);
+                                                                            if ((!strings.eqlLong(group_name, cand_name, true))) {
+                                                                                break;
+                                                                            }
+                                                                            if (((!chosen_is_hoisted) and isHoistedDependency(hoisted, cand_dep))) {
+                                                                                chosen_dep = cand_dep;
+                                                                                chosen_is_hoisted = true;
+                                                                            }
+                                                                        }
+                                                                        i = j;
+                                                                        const package_id = lockfile.buffers.resolutions.items[@as(usize, @intCast(chosen_dep))];
                                                                         if ((package_id >= lockfile.packages.len)) {
                                                                             continue;
                                                                         }
+                                                                        if ((trusted_only and (!lockfile.hasTrustedDependency(group_name, (&resolutions[@as(usize, @intCast(package_id))]))))) {
+                                                                            continue;
+                                                                        }
+                                                                        _ = try visible_guard.val.append(chosen_dep);
+                                                                    }
+                                                                    var index: usize = 0;
+                                                                    _ = &index;
+                                                                    while ((index < visible_guard.val.items.len)) : (index = (index + 1)) {
+                                                                        const dependency_id = visible_guard.val.items[@as(usize, @intCast(index))];
+                                                                        const package_id = lockfile.buffers.resolutions.items[@as(usize, @intCast(dependency_id))];
                                                                         const name = (if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])) == .@"enum" or @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])) == .@"union") @tagName(dependencies[@as(usize, @intCast(dependency_id))]) else if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])) == .pointer and @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(dependency_id))])).pointer.child) == .@"union")) @tagName(dependencies[@as(usize, @intCast(dependency_id))].*) else dependencies[@as(usize, @intCast(dependency_id))].name).slice(string_bytes);
                                                                         const resolution = bun.fmt.forTerminal(resolutions[@as(usize, @intCast(package_id))].fmt(string_bytes, .auto));
-                                                                        if ((index < (sorted_dependencies.len - 1))) {
+                                                                        if ((index < (visible_guard.val.items.len - 1))) {
                                                                             _ = Output.prettyln("<d>├──<r> {s}<r><d>@{f}<r>\n", .{ name, resolution });
                                                                         } else {
                                                                             _ = Output.prettyln("<d>└──<r> {s}<r><d>@{f}<r>\n", .{ name, resolution });
@@ -740,7 +845,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                                             _ = root_scripts.appendToLockfile(lockfile);
                                                                         }
                                                                     }
-                                                                    lockfile.meta_hash = (blk_catch_22: { break :blk_catch_22 ((lockfile.generateMetaHash(false, lockfile.packages.len)) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 lockfile.meta_hash; }); });
+                                                                    lockfile.meta_hash = (blk_catch_23: { break :blk_catch_23 ((lockfile.generateMetaHash(false, lockfile.packages.len)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 lockfile.meta_hash; }); });
                                                                     _ = lockfile.saveToDisk((&load_lockfile), (&pm.options));
                                                                     _ = Global.exit(0);
                                                                 } else {
@@ -864,8 +969,8 @@ pub fn printNodeModulesFolderStructure(directory: *const NodeModulesFolder, dire
             } else {
                 var cwd_buf: bun.PathBuffer = undefined;
                 _ = &cwd_buf;
-                const path = (blk_catch_23: { break :blk_catch_23 ((bun.getcwd((&cwd_buf))) catch |__ce_23| { _ = &__ce_23; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
-                break :blk_catch_23 Global.exit(1); }); });
+                const path = (blk_catch_24: { break :blk_catch_24 ((bun.getcwd((&cwd_buf))) catch |__ce_24| { _ = &__ce_24; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
+                break :blk_catch_24 Global.exit(1); }); });
                 _ = Output.println("{s} node_modules", .{ path });
             }
         }
@@ -935,4 +1040,14 @@ pub fn printNodeModulesFolderStructure(directory: *const NodeModulesFolder, dire
             const package_version = bun.fmt.forTerminal(resolutions[@as(usize, @intCast(package_id))].fmt(string_bytes, .auto));
             _ = Output.prettyln("{s}<d>@{f}<r>", .{ package_name, package_version });
         }
+}
+
+pub fn isHoistedDependency(hoisted: []const DependencyID, target: DependencyID) bool {
+        for (cp_iter_slice(hoisted)) |id| {
+            _ = &id;
+            if ((id == target)) {
+                return true;
+            }
+        }
+        return false;
 }
