@@ -369,19 +369,87 @@ fn advanceTimersByTimeAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
     const effective_advance = if (arg_number == 0) 1 else arg_number;
     const target = current.addMsFloat(effective_advance);
 
+    runAsyncLoop(ft, vm, globalObject, target)?;
+    if (ft.isActive()) {
+        if (now_after := current_time.getTimespecNow()) {
+            if (target.greater(&now_after)) {
+                current_time.set(globalObject, .{ .offset = &target });
+            }
+        } else {
+            current_time.set(globalObject, .{ .offset = &target });
+        }
+    }
+    return jsc.JSPromise.resolvedPromiseValue(globalObject, receiverOrUndefined(callframe));
+}
+fn runAsyncLoop(ft: *FakeTimers, vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, until: bun.timespec?)! {
     while (true) {
         vm.eventLoop().drainMicrotasks() catch e => return e;
+        if (!ft.isActive()) break;
         const peek = ft.timers.peek() ?? break;
-        if (peek.next.greater(&target)) break;
+        if (u := until) {
+            if (peek.next.greater(&u)) break;
+        }
         bun.assert(ft.timers.deleteMin() == peek);
         ft.fire(globalObject, peek);
     }
-    if (now_after := current_time.getTimespecNow()) {
-        if (target.greater(&now_after)) {
-            current_time.set(globalObject, .{ .offset = &target });
+}
+fn runOnlyPendingTimersAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    let vm = globalObject.bunVM();
+    let ft = &vm.timer.fake_timers;
+    errorUnlessFakeTimers(globalObject) catch e => {
+        if (e == error.JSTerminated) return e;
+        if (exc := globalObject.tryTakeException()) {
+            return jsc.JSPromise.rejectedPromise(globalObject, exc).toJS();
         }
-    } else {
-        current_time.set(globalObject, .{ .offset = &target });
+        return e;
+    };
+    if (target := ft.timers.findMax()) {
+        runAsyncLoop(ft, vm, globalObject, target.next)?;
+    }
+    return jsc.JSPromise.resolvedPromiseValue(globalObject, receiverOrUndefined(callframe));
+}
+fn runAllTimersAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    let vm = globalObject.bunVM();
+    let ft = &vm.timer.fake_timers;
+    errorUnlessFakeTimers(globalObject) catch e => {
+        if (e == error.JSTerminated) return e;
+        if (exc := globalObject.tryTakeException()) {
+            return jsc.JSPromise.rejectedPromise(globalObject, exc).toJS();
+        }
+        return e;
+    };
+    runAsyncLoop(ft, vm, globalObject, null)?;
+    return jsc.JSPromise.resolvedPromiseValue(globalObject, receiverOrUndefined(callframe));
+}
+fn advanceTimersToNextTimerAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    let vm = globalObject.bunVM();
+    let ft = &vm.timer.fake_timers;
+    errorUnlessFakeTimers(globalObject) catch e => {
+        if (e == error.JSTerminated) return e;
+        if (exc := globalObject.tryTakeException()) {
+            return jsc.JSPromise.rejectedPromise(globalObject, exc).toJS();
+        }
+        return e;
+    };
+    let steps: u32 = 1;
+    const args = callframe.argumentsAsArray(1);
+    if (args[0] != .js_undefined) {
+        if (!args[0].isNumber()) {
+            const msg = bun.ZigString.static("advanceTimersToNextTimerAsync() expects a number of steps");
+            const code = bun.ZigString.static("ERR_INVALID_ARG_TYPE");
+            return jsc.JSPromise.rejectedPromise(globalObject, jsc.JSValue.createTypeError(msg, code, globalObject)).toJS();
+        }
+        const n = args[0].asNumber();
+        if (n >= 0 && n <= std.math.maxInt(u32)) {
+            steps = @intFromFloat(n);
+        }
+    }
+    let i: u32 = 0;
+    while (i < steps) : (i += 1) {
+        vm.eventLoop().drainMicrotasks() catch e => return e;
+        if (!ft.isActive()) break;
+        const peek = ft.timers.peek() ?? break;
+        runAsyncLoop(ft, vm, globalObject, peek.next)?;
     }
     return jsc.JSPromise.resolvedPromiseValue(globalObject, receiverOrUndefined(callframe));
 }
@@ -440,14 +508,17 @@ pub struct FakeTimerEntry {
     arity: u32,
     func: *const fn (*jsc.JSGlobalObject, *jsc.CallFrame) bun.JSError!jsc.JSValue,
 }
-const fake_timers_fns: [10]FakeTimerEntry = [
+const fake_timers_fns: [13]FakeTimerEntry = [
     FakeTimerEntry{ name: "useFakeTimers", arity: 0, func: useFakeTimers },
     FakeTimerEntry{ name: "useRealTimers", arity: 0, func: useRealTimers },
     FakeTimerEntry{ name: "advanceTimersToNextTimer", arity: 0, func: advanceTimersToNextTimer },
+    FakeTimerEntry{ name: "advanceTimersToNextTimerAsync", arity: 1, func: advanceTimersToNextTimerAsync },
     FakeTimerEntry{ name: "advanceTimersByTime", arity: 1, func: advanceTimersByTime },
     FakeTimerEntry{ name: "advanceTimersByTimeAsync", arity: 1, func: advanceTimersByTimeAsync },
     FakeTimerEntry{ name: "runOnlyPendingTimers", arity: 0, func: runOnlyPendingTimers },
+    FakeTimerEntry{ name: "runOnlyPendingTimersAsync", arity: 0, func: runOnlyPendingTimersAsync },
     FakeTimerEntry{ name: "runAllTimers", arity: 0, func: runAllTimers },
+    FakeTimerEntry{ name: "runAllTimersAsync", arity: 0, func: runAllTimersAsync },
     FakeTimerEntry{ name: "getTimerCount", arity: 0, func: getTimerCount },
     FakeTimerEntry{ name: "clearAllTimers", arity: 0, func: clearAllTimers },
     FakeTimerEntry{ name: "isFakeTimers", arity: 0, func: isFakeTimers },
