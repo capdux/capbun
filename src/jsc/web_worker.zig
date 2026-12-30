@@ -561,7 +561,12 @@ pub fn startVM(self: *WebWorker) !void {
             _ = temp_proxy_storage.deinit();
             _ = self.shutdown();
         }
-        var worker_vm = try jsc.VirtualMachine.initWorker(self, .{ .allocator = allocator, .args = transform_options, .env_loader = loader, .store_fd = self.store_fd, .graph = self.standalone_module_graph });
+        var worker_vm = (blk_catch_9: { break :blk_catch_9 ((jsc.VirtualMachine.initWorker(self, .{ .allocator = allocator, .args = transform_options, .env_loader = loader, .store_fd = self.store_fd, .graph = self.standalone_module_graph })) catch |e| { _ = &e; if ((e == error.SystemResources)) {
+            _ = temp_proxy_storage.deinit();
+            _ = _guard_proxy.disarm();
+            _ = self.shutdown();
+        }
+        return e; }); });
         _ = &worker_vm;
         _ = _guard_proxy.disarm();
         worker_vm.allocator = allocator;
@@ -601,7 +606,7 @@ pub fn startVM(self: *WebWorker) !void {
         if ((self.execArgv == null)) {
             b.options.env.disable_default_env_files = true;
         }
-        if (b.configureDefines()) |_| {} else |__ce_9| { _ = &__ce_9; worker_vm.exit_handler.exit_code = 1;
+        if (b.configureDefines()) |_| {} else |__ce_10| { _ = &__ce_10; worker_vm.exit_handler.exit_code = 1;
         {
             _ = self.vm_lock.lock();
             var _guard_vm_lock = UnlockGuard(bun.Mutex){ .ptr = (&self.vm_lock) };
@@ -665,11 +670,11 @@ pub fn spin(self: *WebWorker) void {
             _ = self.flushLogs(vm);
             _ = self.shutdown();
         }
-        var promise = (blk_catch_10: { break :blk_catch_10 ((vm.loadEntryPointForWebWorker(path)) catch |__ce_10| { _ = &__ce_10; if ((!self.exit_called)) {
+        var promise = (blk_catch_11: { break :blk_catch_11 ((vm.loadEntryPointForWebWorker(path)) catch |__ce_11| { _ = &__ce_11; if ((!self.exit_called)) {
             vm.exit_handler.exit_code = 1;
         }
         _ = self.flushLogs(vm);
-        break :blk_catch_10 self.shutdown(); }); });
+        break :blk_catch_11 self.shutdown(); }); });
         _ = &promise;
         if ((promise.status() == .rejected)) {
             const handled = vm.uncaughtException(vm.global, promise.result(vm.jsc_vm), true);
@@ -830,14 +835,14 @@ pub fn flushLogs(self: *WebWorker, vm: *jsc.VirtualMachine) void {
             return;
         }
         const err_pair = blk: {
-        const err_obj = (blk_catch_11: { break :blk_catch_11 ((vm.log.toJS(vm.global, bun.default_allocator, "Error in worker")) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const err_obj = (blk_catch_12: { break :blk_catch_12 ((vm.log.toJS(vm.global, bun.default_allocator, "Error in worker")) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         if ((e == error.JSTerminated)) {
             return;
         }
         @panic("unhandled exception"); }); });
-        const str_val = (blk_catch_12: { break :blk_catch_12 ((err_obj.toBunString(vm.global)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const str_val = (blk_catch_13: { break :blk_catch_13 ((err_obj.toBunString(vm.global)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         if ((e == error.JSTerminated)) {
@@ -876,7 +881,7 @@ pub fn onUnhandledRejection(vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobal
             }
         }
         error_instance = (globalObject.tryTakeException()).?; }
-        if (writer.flush()) |_| {} else |__ce_15| { _ = &__ce_15; _ = bun.outOfMemory(); }
+        if (writer.flush()) |_| {} else |__ce_16| { _ = &__ce_16; _ = bun.outOfMemory(); }
         _ = jsc.markBinding(@src());
         _ = WebWorker__dispatchError(globalObject, worker.cpp_worker, bun.String.cloneUTF8(array.written()), error_instance);
         _ = worker.setRequestedTerminate();
@@ -915,8 +920,8 @@ pub fn resolveEntryPointSpecifier(parent: *jsc.VirtualMachine, str: []const u8, 
                 return null;
             }
         }
-        var resolved_entry_point: bun.resolver.Result = (blk_catch_16: { break :blk_catch_16 ((parent.transpiler.resolveEntryPoint(str)) catch |__ce_16| { _ = &__ce_16; const out = (blk_catch_18: { break :blk_catch_18 ((blk: {
-        const out = (blk_catch_17: { break :blk_catch_17 ((logger.toJS(parent.global, bun.default_allocator, "Error resolving Worker entry point")) catch |e| { _ = &e; break :blk e; }); });
+        var resolved_entry_point: bun.resolver.Result = (blk_catch_17: { break :blk_catch_17 ((parent.transpiler.resolveEntryPoint(str)) catch |__ce_17| { _ = &__ce_17; const out = (blk_catch_19: { break :blk_catch_19 ((blk: {
+        const out = (blk_catch_18: { break :blk_catch_18 ((logger.toJS(parent.global, bun.default_allocator, "Error resolving Worker entry point")) catch |e| { _ = &e; break :blk e; }); });
         break :blk out.toBunString(parent.global);
 }) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
@@ -1005,7 +1010,7 @@ pub fn WebWorker__isEntryModule(vm: *jsc.VirtualMachine, specifier: JSValue) cal
                 return false;
             }
             if (specifier.isString()) {
-                var specifier_str = (blk_catch_19: { break :blk_catch_19 ((specifier.toBunString(vm.global)) catch |__ce_19| { _ = &__ce_19; return false; }); });
+                var specifier_str = (blk_catch_20: { break :blk_catch_20 ((specifier.toBunString(vm.global)) catch |__ce_20| { _ = &__ce_20; return false; }); });
                 _ = &specifier_str;
                 defer {
                 _ = specifier_str.deref();

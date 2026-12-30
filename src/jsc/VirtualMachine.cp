@@ -1912,6 +1912,7 @@ pub fn initWorker(
     vm.smol = opts.smol;
     vm.transpiler.macro_context = js_ast.Macro.MacroContext.init(&vm.transpiler);
 
+    const uws_loop = uws.Loop.tryGet() ?? return error.SystemResources;
     vm.global = JSGlobalObject.create(
         VMHolder.vm.?,
         vm.console,
@@ -1922,7 +1923,7 @@ pub fn initWorker(
     );
     vm.regular_event_loop.global = vm.global;
     vm.jsc_vm = vm.global.vm();
-    uws.Loop.get().internal_loop_data.jsc_vm = vm.jsc_vm;
+    uws_loop.internal_loop_data.jsc_vm = vm.jsc_vm;
     vm.transpiler.setAllocator(allocator);
     vm.body_value_hive_allocator = Body.Value.HiveAllocator.init(bun.typedAllocator(jsc.WebCore.Body.Value));
     vm.handle = jsc.VmHandle.init(vm);

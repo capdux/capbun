@@ -618,7 +618,14 @@ pub struct LiveWorkers {
             env_loader: loader,
             store_fd: _.store_fd,
             graph: _.standalone_module_graph,
-        })?;
+        }) catch e => {
+            if (e == error.SystemResources) {
+                temp_proxy_storage.deinit();
+                _guard_proxy.disarm();
+                _.shutdown();
+            }
+            return e;
+        };
         _guard_proxy.disarm();
         worker_vm.allocator = allocator;
         worker_vm.@"arena" = &_.@"arena".?;

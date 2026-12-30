@@ -83,8 +83,8 @@ private:
     }
 
     static Loop *create(void *hint) {
-        Loop *loop = ((Loop *) us_create_loop(hint, wakeupCb, preCb, postCb, sizeof(LoopData)))->init();
-        return loop;
+        us_loop_t *raw = us_create_loop(hint, wakeupCb, preCb, postCb, sizeof(LoopData));
+        return raw ? ((Loop *) raw)->init() : nullptr;
     }
 
     /* What to do with loops created with existingNativeLoop? */
