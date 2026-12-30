@@ -295,7 +295,16 @@ fn advanceTimersToNextTimer(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
     let ft = &timers.fake_timers;
     errorUnlessFakeTimers(globalObject)?;
 
+    ft.capture_errors = true;
+    ft.first_error.clearWithoutDeallocation();
+    defer {
+        ft.capture_errors = false;
+        ft.first_error.clearWithoutDeallocation();
+    }
     * = ft.executeNext(globalObject);
+    if (err_val := ft.first_error.get()) {
+        return globalObject.throwValue(err_val);
+    }
 
     return receiverOrUndefined(callframe);
 }
@@ -325,6 +334,12 @@ fn advanceTimersByTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFr
     const effective_advance = if (arg_number == 0) 1 else arg_number;
     const target = current.addMsFloat(effective_advance);
 
+    ft.capture_errors = true;
+    ft.first_error.clearWithoutDeallocation();
+    defer {
+        ft.capture_errors = false;
+        ft.first_error.clearWithoutDeallocation();
+    }
     ft.executeUntil(globalObject, target);
     if (now_after := current_time.getTimespecNow()) {
         if (target.greater(&now_after)) {
@@ -332,6 +347,9 @@ fn advanceTimersByTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFr
         }
     } else {
         current_time.set(globalObject, .{ .offset = &target });
+    }
+    if (err_val := ft.first_error.get()) {
+        return globalObject.throwValue(err_val);
     }
 
     return receiverOrUndefined(callframe);
@@ -371,7 +389,7 @@ fn advanceTimersByTimeAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
     const effective_advance = if (arg_number == 0) 1 else arg_number;
     const target = current.addMsFloat(effective_advance);
 
-    const first_err = runAsyncLoop(ft, vm, globalObject, target)?;
+    const first_err = runAsyncLoop(ft, vm, globalObject, target, false)?;
     if (ft.isActive()) {
         if (now_after := current_time.getTimespecNow()) {
             if (target.greater(&now_after)) {
@@ -386,7 +404,7 @@ fn advanceTimersByTimeAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
     }
     return jsc.JSPromise.resolvedPromiseValue(globalObject, receiverOrUndefined(callframe));
 }
-fn runAsyncLoop(ft: *FakeTimers, vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, until: bun.timespec?): bun.JSError!jsc.JSValue {
+fn runAsyncLoop(ft: *FakeTimers, vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, until: bun.timespec?, stop_on_error: bool): bun.JSError!jsc.JSValue {
     ft.capture_errors = true;
     ft.first_error.clearWithoutDeallocation();
     defer {
@@ -396,6 +414,7 @@ fn runAsyncLoop(ft: *FakeTimers, vm: *jsc.VirtualMachine, globalObject: *jsc.JSG
     while (true) {
         vm.eventLoop().drainMicrotasks() catch e => return e;
         if (!ft.isActive()) break;
+        if (stop_on_error && ft.first_error.get() != null) break;
         const peek = ft.timers.peek() ?? break;
         if (u := until) {
             if (peek.next.greater(&u)) break;
@@ -417,7 +436,7 @@ fn runOnlyPendingTimersAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.
     };
     let first_err: jsc.JSValue = .zero;
     if (target := ft.timers.findMax()) {
-        first_err = runAsyncLoop(ft, vm, globalObject, target.next)?;
+        first_err = runAsyncLoop(ft, vm, globalObject, target.next, false)?;
     }
     if (first_err != .zero) {
         return jsc.JSPromise.rejectedPromise(globalObject, first_err).toJS();
@@ -434,7 +453,7 @@ fn runAllTimersAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFram
         }
         return e;
     };
-    const first_err = runAsyncLoop(ft, vm, globalObject, null)?;
+    const first_err = runAsyncLoop(ft, vm, globalObject, null, true)?;
     if (first_err != .zero) {
         return jsc.JSPromise.rejectedPromise(globalObject, first_err).toJS();
     }
@@ -469,7 +488,7 @@ fn advanceTimersToNextTimerAsync(globalObject: *jsc.JSGlobalObject, callframe: *
         vm.eventLoop().drainMicrotasks() catch e => return e;
         if (!ft.isActive()) break;
         const peek = ft.timers.peek() ?? break;
-        first_err = runAsyncLoop(ft, vm, globalObject, peek.next)?;
+        first_err = runAsyncLoop(ft, vm, globalObject, peek.next, steps == 1)?;
         if (first_err != .zero) break;
     }
     if (first_err != .zero) {
@@ -483,7 +502,16 @@ fn runOnlyPendingTimers(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallF
     let ft = &timers.fake_timers;
     errorUnlessFakeTimers(globalObject)?;
 
+    ft.capture_errors = true;
+    ft.first_error.clearWithoutDeallocation();
+    defer {
+        ft.capture_errors = false;
+        ft.first_error.clearWithoutDeallocation();
+    }
     * = ft.executeOnlyPendingTimers(globalObject);
+    if (err_val := ft.first_error.get()) {
+        return globalObject.throwValue(err_val);
+    }
 
     return receiverOrUndefined(callframe);
 }
@@ -493,7 +521,20 @@ fn runAllTimers(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): b
     let ft = &timers.fake_timers;
     errorUnlessFakeTimers(globalObject)?;
 
-    * = ft.executeAllTimers(globalObject);
+    ft.capture_errors = true;
+    ft.first_error.clearWithoutDeallocation();
+    defer {
+        ft.capture_errors = false;
+        ft.first_error.clearWithoutDeallocation();
+    }
+    while (ft.executeNext(globalObject)) {
+        if (err_val := ft.first_error.get()) {
+            return globalObject.throwValue(err_val);
+        }
+    }
+    if (err_val := ft.first_error.get()) {
+        return globalObject.throwValue(err_val);
+    }
 
     return receiverOrUndefined(callframe);
 }
