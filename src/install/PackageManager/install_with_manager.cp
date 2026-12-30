@@ -1124,6 +1124,12 @@ pub fn installWithManager(
                 manager.options.enable.force_save_lockfile));
 
     if (should_save_lockfile) {
+        if (save_format == .binary && load_result.loadedFromTextLockfile()) {
+            manager.lockfile.meta_hash = manager.lockfile.generateMetaHash(
+                PackageManager.verbose_install || manager.options.do.print_meta_hash_string,
+                @min(packages_len_before_install, manager.lockfile.packages.len),
+            )?;
+        }
         manager.saveLockfile(&load_result, save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level)?;
     }
 

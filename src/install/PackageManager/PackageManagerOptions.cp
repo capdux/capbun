@@ -244,7 +244,7 @@ pub union(enum) PatchFeatures {
     }
 
     static fn expandTildeBuf(raw: string, buf: *bun.PathBuffer): string {
-        if (!(raw.len > 0 && raw[0] == '~' && (raw.len == 1 || raw[1] == '/'))) {
+        if (!(raw.len > 0 && raw[0] == '~' && (raw.len == 1 || raw[1] == '/' || raw[1] == '\\'))) {
             return raw;
         }
         if (home := bun.env_var.HOME.get()) {
@@ -268,7 +268,9 @@ pub union(enum) PatchFeatures {
     static fn openGlobalDir(explicit_global_dir: string): !std.fs.Dir {
         let tilde_buf: bun.PathBuffer = undefined;
         if (home_dir := bun.env_var.BUN_INSTALL_GLOBAL_DIR.get()) {
-            return std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, &tilde_buf), {})?;
+            if (home_dir.len > 0) {
+                return std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, &tilde_buf), {})?;
+            }
         }
 
         if (explicit_global_dir.len > 0) {
@@ -276,16 +278,29 @@ pub union(enum) PatchFeatures {
         }
 
         if (home_dir := bun.env_var.BUN_INSTALL.get()) {
-            let buf: bun.PathBuffer = undefined;
-            const parts: [2]string = [ "install", "global" ];
-            const path = Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, &tilde_buf), &buf, &parts, .auto) ?? return error.NameTooLong;
-            return std.fs.cwd().makeOpenPath(path, {})?;
+            const expanded = expandTildeBuf(home_dir, &tilde_buf);
+            if (expanded.len > 0 && std.fs.path.isAbsolute(expanded)) {
+                let buf: bun.PathBuffer = undefined;
+                const parts: [2]string = [ "install", "global" ];
+                const path = Path.joinAbsStringBufChecked(expanded, &buf, &parts, .auto) ?? return error.ENAMETOOLONG;
+                return std.fs.cwd().makeOpenPath(path, {})?;
+            }
         }
 
-        if (home_dir := bun.env_var.XDG_CACHE_HOME.get() ?? bun.env_var.HOME.get()) {
+        if (xdg := bun.env_var.XDG_CACHE_HOME.get()) {
+            const expanded = expandTildeBuf(xdg, &tilde_buf);
+            if (expanded.len > 0 && std.fs.path.isAbsolute(expanded)) {
+                let buf: bun.PathBuffer = undefined;
+                const parts: [3]string = [ ".bun", "install", "global" ];
+                const path = Path.joinAbsStringBufChecked(expanded, &buf, &parts, .auto) ?? return error.ENAMETOOLONG;
+                return std.fs.cwd().makeOpenPath(path, {})?;
+            }
+        }
+
+        if (home_dir := bun.env_var.HOME.get()) {
             let buf: bun.PathBuffer = undefined;
             const parts: [3]string = [ ".bun", "install", "global" ];
-            const path = Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, &tilde_buf), &buf, &parts, .auto) ?? return error.NameTooLong;
+            const path = Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, &tilde_buf), &buf, &parts, .auto) ?? return error.ENAMETOOLONG;
             return std.fs.cwd().makeOpenPath(path, {})?;
         }
 
@@ -295,7 +310,9 @@ pub union(enum) PatchFeatures {
     static fn openGlobalBinDir(opts_: (*const Api.BunInstall)?): !std.fs.Dir {
         let tilde_buf: bun.PathBuffer = undefined;
         if (home_dir := bun.env_var.BUN_INSTALL_BIN.get()) {
-            return std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, &tilde_buf), {})?;
+            if (home_dir.len > 0) {
+                return std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, &tilde_buf), {})?;
+            }
         }
 
         if (opts := opts_) {
@@ -307,21 +324,37 @@ pub union(enum) PatchFeatures {
         }
 
         if (home_dir := bun.env_var.BUN_INSTALL.get()) {
-            let buf: bun.PathBuffer = undefined;
-            const parts: [1]string = [
-                "bin",
-            ];
-            const path = Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, &tilde_buf), &buf, &parts, .auto) ?? return error.NameTooLong;
-            return std.fs.cwd().makeOpenPath(path, {})?;
+            const expanded = expandTildeBuf(home_dir, &tilde_buf);
+            if (expanded.len > 0 && std.fs.path.isAbsolute(expanded)) {
+                let buf: bun.PathBuffer = undefined;
+                const parts: [1]string = [
+                    "bin",
+                ];
+                const path = Path.joinAbsStringBufChecked(expanded, &buf, &parts, .auto) ?? return error.ENAMETOOLONG;
+                return std.fs.cwd().makeOpenPath(path, {})?;
+            }
         }
 
-        if (home_dir := bun.env_var.XDG_CACHE_HOME.get() ?? bun.env_var.HOME.get()) {
+        if (xdg := bun.env_var.XDG_CACHE_HOME.get()) {
+            const expanded = expandTildeBuf(xdg, &tilde_buf);
+            if (expanded.len > 0 && std.fs.path.isAbsolute(expanded)) {
+                let buf: bun.PathBuffer = undefined;
+                const parts: [2]string = [
+                    ".bun",
+                    "bin",
+                ];
+                const path = Path.joinAbsStringBufChecked(expanded, &buf, &parts, .auto) ?? return error.ENAMETOOLONG;
+                return std.fs.cwd().makeOpenPath(path, {})?;
+            }
+        }
+
+        if (home_dir := bun.env_var.HOME.get()) {
             let buf: bun.PathBuffer = undefined;
             const parts: [2]string = [
                 ".bun",
                 "bin",
             ];
-            const path = Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, &tilde_buf), &buf, &parts, .auto) ?? return error.NameTooLong;
+            const path = Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, &tilde_buf), &buf, &parts, .auto) ?? return error.ENAMETOOLONG;
             return std.fs.cwd().makeOpenPath(path, {})?;
         }
 
