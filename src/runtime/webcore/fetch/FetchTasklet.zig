@@ -905,7 +905,8 @@ pub fn onBodyReceived(self: *FetchTasklet) !void {
                 _ = &flushed_bytes;
                 var was_waiting = ((self.abort_had_waiting_consumer) orelse (true));
                 _ = &was_waiting;
-                if ((self.scheduled_response_buffer.list.items.len > 0)) {
+                const skip_flush_for_transferred = (if (self.getReadableStream(globalThis)) |readable| ((readable.isTransferred() and (readable.ptr == .Bytes)) and (readable.ptr.Bytes.pending.state == .pending)) else false);
+                if (((self.scheduled_response_buffer.list.items.len > 0) and (!skip_flush_for_transferred))) {
                     const bs_opt_err: ?*jsc.WebCore.ByteStream = (if (self.getReadableStream(globalThis)) |readable| (if ((readable.ptr == .Bytes)) readable.ptr.Bytes else null) else self.byte_stream_ptr);
                     if (bs_opt_err) |bs| {
                         _ = &bs;

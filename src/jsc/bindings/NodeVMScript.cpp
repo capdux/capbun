@@ -15,6 +15,7 @@
 #include "../vm/SigintWatcher.h"
 
 #include <bit>
+#include <wtf/Condition.h>
 
 namespace Bun {
 using namespace NodeVM;
@@ -333,26 +334,101 @@ static bool checkForTermination(JSC::VM& vm, JSC::JSGlobalObject* globalObject, 
     return false;
 }
 
+namespace {
+class VmDeadlineTimer {
+public:
+    ~VmDeadlineTimer()
+    {
+        RefPtr<WTF::Thread> thread;
+        {
+            WTF::Locker locker(m_lock);
+            m_stopping = true;
+            m_vm = nullptr;
+            m_deadline = WTF::MonotonicTime::infinity();
+            m_condition.notifyOne();
+            thread = WTF::move(m_thread);
+        }
+        if (thread) {
+            thread->waitForCompletion();
+        }
+    }
+
+    void arm(JSC::VM& vm, WTF::MonotonicTime deadline)
+    {
+        WTF::Locker locker(m_lock);
+        if (!m_thread) {
+            m_thread = WTF::Thread::create("VmDeadlineTimer"_s, [this] {
+                run();
+            });
+        }
+        m_vm = &vm;
+        m_deadline = deadline;
+        m_condition.notifyOne();
+    }
+
+    void disarm()
+    {
+        WTF::Locker locker(m_lock);
+        m_vm = nullptr;
+        m_deadline = WTF::MonotonicTime::infinity();
+        m_condition.notifyOne();
+    }
+
+private:
+    void run()
+    {
+        WTF::Locker locker(m_lock);
+        while (!m_stopping) {
+            if (!m_deadline.isFinite() || !m_vm) {
+                m_condition.wait(m_lock);
+                continue;
+            }
+            const auto now = WTF::MonotonicTime::now();
+            if (now >= m_deadline) {
+                m_vm->notifyNeedTermination();
+                m_vm = nullptr;
+                m_deadline = WTF::MonotonicTime::infinity();
+                continue;
+            }
+            m_condition.waitUntil(m_lock, m_deadline);
+        }
+    }
+
+    WTF::Lock m_lock;
+    WTF::Condition m_condition;
+    RefPtr<WTF::Thread> m_thread;
+    JSC::VM* m_vm { nullptr };
+    WTF::MonotonicTime m_deadline { WTF::MonotonicTime::infinity() };
+    bool m_stopping { false };
+};
+} // namespace
+
 static thread_local WTF::MonotonicTime g_outerVmDeadline = WTF::MonotonicTime::infinity();
+static thread_local VmDeadlineTimer g_vmDeadlineTimer;
 
 void setupWatchdog(VM& vm, double timeout, double* oldTimeout, double* newTimeout)
 {
     JSC::JSLockHolder locker(vm);
-    JSC::Watchdog& dog = vm.ensureWatchdog();
-    if (!dog.isActive())
-        dog.enteredVM();
+    vm.ensureTerminationException();
 
-    Seconds oldLimit = dog.getTimeLimit();
+    const auto now = WTF::MonotonicTime::now();
+    const Seconds oldLimit = g_outerVmDeadline.isFinite()
+        ? std::max(0_s, g_outerVmDeadline - now)
+        : WTF::Seconds::infinity();
 
     if (oldTimeout) {
         *oldTimeout = oldLimit.milliseconds();
     }
 
-    const auto now = WTF::MonotonicTime::now();
     const auto candidate = now + WTF::Seconds::fromMilliseconds(timeout);
-    if (oldLimit.isInfinity() || !g_outerVmDeadline.isFinite() || candidate < g_outerVmDeadline) {
-        dog.setTimeLimit(WTF::Seconds::fromMilliseconds(timeout));
+    if (!g_outerVmDeadline.isFinite() || candidate < g_outerVmDeadline) {
         g_outerVmDeadline = candidate;
+        if (candidate <= now) {
+            g_vmDeadlineTimer.disarm();
+            vm.notifyNeedTermination();
+        } else {
+            g_vmDeadlineTimer.arm(vm, candidate);
+        }
     } else {
         const auto remaining = g_outerVmDeadline - now;
         timeout = remaining > 0_s ? remaining.milliseconds() : 0.0;
@@ -363,11 +439,28 @@ void setupWatchdog(VM& vm, double timeout, double* oldTimeout, double* newTimeou
     }
 }
 
+void restoreWatchdog(VM& vm, double oldTimeout)
+{
+    if (!std::isfinite(oldTimeout)) {
+        g_outerVmDeadline = WTF::MonotonicTime::infinity();
+        g_vmDeadlineTimer.disarm();
+        return;
+    }
+
+    const auto deadline = WTF::MonotonicTime::now() + WTF::Seconds::fromMilliseconds(oldTimeout);
+    g_outerVmDeadline = deadline;
+    if (oldTimeout <= 0.0) {
+        g_vmDeadlineTimer.disarm();
+        vm.notifyNeedTermination();
+    } else {
+        g_vmDeadlineTimer.arm(vm, deadline);
+    }
+}
+
 namespace {
 struct WatchdogScope {
     JSC::VM& vm;
     bool active { false };
-    bool enteredByUs { false };
     double oldLimit { 0 };
     WTF::MonotonicTime oldDeadline { WTF::MonotonicTime::infinity() };
     std::optional<double> newLimit;
@@ -377,8 +470,6 @@ struct WatchdogScope {
     {
         if (timeout) {
             JSC::JSLockHolder locker(vm);
-            JSC::Watchdog& dog = vm.ensureWatchdog();
-            enteredByUs = !dog.isActive();
             oldDeadline = g_outerVmDeadline;
             double newLimitVal = 0;
             setupWatchdog(vm, *timeout, &oldLimit, &newLimitVal);
@@ -392,16 +483,15 @@ struct WatchdogScope {
         if (active) {
             active = false;
             g_outerVmDeadline = oldDeadline;
-            if (auto* dog = vm.watchdog()) {
-                if (!oldDeadline.isFinite()) {
-                    dog->setTimeLimit(JSC::Watchdog::noTimeLimit);
+            if (!oldDeadline.isFinite()) {
+                g_vmDeadlineTimer.disarm();
+            } else {
+                const auto remaining = oldDeadline - WTF::MonotonicTime::now();
+                if (remaining <= 0_s) {
+                    g_vmDeadlineTimer.disarm();
+                    vm.notifyNeedTermination();
                 } else {
-                    const auto remaining = oldDeadline - WTF::MonotonicTime::now();
-                    if (remaining <= 0_s) {
-                        vm.notifyNeedTermination();
-                    } else {
-                        dog->setTimeLimit(remaining);
-                    }
+                    g_vmDeadlineTimer.arm(vm, oldDeadline);
                 }
             }
         }

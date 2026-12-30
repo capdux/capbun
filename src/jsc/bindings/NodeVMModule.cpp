@@ -48,6 +48,7 @@ JSArray* NodeVMModuleRequest::toJS(JSGlobalObject* globalObject) const
 }
 
 void setupWatchdog(VM& vm, double timeout, double* oldTimeout, double* newTimeout);
+void restoreWatchdog(VM& vm, double oldTimeout);
 
 JSValue NodeVMModule::evaluate(JSGlobalObject* globalObject, uint32_t timeout, bool breakOnSigint)
 {
@@ -123,10 +124,7 @@ JSValue NodeVMModule::evaluate(JSGlobalObject* globalObject, uint32_t timeout, b
     }
 
     if (timeout != 0) {
-        if (auto* dog = vm.watchdog()) {
-            const auto restored = WTF::Seconds::fromMilliseconds(*oldLimit);
-            dog->setTimeLimit(restored);
-        }
+        restoreWatchdog(vm, *oldLimit);
     }
 
     if (vm.hasTerminationRequest() || vm.hasPendingTerminationException()) {

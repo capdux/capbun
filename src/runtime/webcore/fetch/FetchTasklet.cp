@@ -538,7 +538,11 @@ export class FetchTasklet {
             _guard_buf.active = false;
             let flushed_bytes = false;
             let was_waiting = _.abort_had_waiting_consumer ?? true;
-            if (_.scheduled_response_buffer.list.items.len > 0) {
+            const skip_flush_for_transferred = if (readable := _.getReadableStream(globalThis))
+                readable.isTransferred() && readable.ptr == .Bytes && readable.ptr.Bytes.pending.state == .pending
+            else
+                false;
+            if (_.scheduled_response_buffer.list.items.len > 0 && !skip_flush_for_transferred) {
                 const bs_opt_err: (*jsc.WebCore.ByteStream)? = if (readable := _.getReadableStream(globalThis))
                     (if (readable.ptr == .Bytes) readable.ptr.Bytes else null)
                 else
