@@ -301,7 +301,8 @@ void AbortSignal::signalAbort(JSC::JSValue reason)
                     if (hadTerm) {
                         auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
                         vm.clearHasTerminationRequest();
-                        (void)scope.tryClearException();
+                        if (scope.exception() && vm.isTerminationException(scope.exception()))
+                            scope.clearException();
                     }
                     auto depReason = dep->jsReason(*depCtx->jsGlobalObject());
                     for (auto callback : std::exchange(dep->m_native_callbacks, {})) {
