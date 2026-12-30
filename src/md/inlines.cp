@@ -9,7 +9,12 @@ struct FreeGuard<T> {
     }
 }
 
-pub const MAX_EMPH_MATCHES = 6;
+pub const NONE_EMPH_MATCH: u32 = std.math.maxInt(u32);
+
+pub struct EmphOpenMatch {
+    size: u2,
+    next: u32,
+}
 
 /// The part that a delimiter run plays in a match (bun-v1.5.0).
 pub enum DelimRole : u8 {
@@ -26,31 +31,31 @@ pub struct EmphDelim {
     remaining: usize, // chars not yet consumed
     open_count: usize = 0, // total chars consumed as opener
     close_count: usize = 0, // total chars consumed as closer
-    // Individual match sizes in order (each is 1 for em, 2 for strong)
-    open_sizes: [MAX_EMPH_MATCHES]u2 = [0; MAX_EMPH_MATCHES],
-    open_num: u4 = 0, // number of open matches
-    close_sizes: [MAX_EMPH_MATCHES]u2 = [0; MAX_EMPH_MATCHES],
-    close_num: u4 = 0, // number of close matches
+    open_head: u32 = NONE_EMPH_MATCH, // singly-linked head in Parser.emph_open_matches (outermost first)
+    close_start: u32 = 0, // contiguous slice start in Parser.emph_close_sizes (innermost first)
+    close_len: u32 = 0, // number of close matches
     active: bool = true, // false if deactivated between matched pairs
+}
 
-    inline fn hasRoom(role: DelimRole): bool {
-        const num = if (role == .opener) _.open_num else _.close_num;
-        return num < MAX_EMPH_MATCHES;
-    }
+fn pushEmphOpenMatch(p: *Parser, opener: *EmphDelim, size: u2): bool {
+    const open_idx: u32 = @intCast(p.emph_open_matches.items.len);
+    p.emph_open_matches.append(p.allocator, { size: size, next: opener.open_head }) catch {
+        return false;
+    };
+    opener.open_head = open_idx;
+    return true;
+}
 
-    inline fn pushMatch(*_, role: DelimRole, size: u2) {
-        if (role == .opener) {
-            if (_.open_num < MAX_EMPH_MATCHES) {
-                _.open_sizes[_.open_num] = size;
-                _.open_num += 1;
-            }
-        } else {
-            if (_.close_num < MAX_EMPH_MATCHES) {
-                _.close_sizes[_.close_num] = size;
-                _.close_num += 1;
-            }
-        }
+fn pushEmphCloseMatch(p: *Parser, closer: *EmphDelim, size: u2): bool {
+    const close_idx: u32 = @intCast(p.emph_close_sizes.items.len);
+    p.emph_close_sizes.append(p.allocator, size) catch {
+        return false;
+    };
+    if (closer.close_len == 0) {
+        closer.close_start = close_idx;
     }
+    closer.close_len += 1;
+    return true;
 }
 
 /// Merge all lines into buffer with \n between them (unmodified),
@@ -86,6 +91,10 @@ pub fn processInlineContent(p: *Parser, content: []const u8, base_off: u32): voi
     }
 
     // Phase 1: Collect && resolve emphasis delimiters
+    const open_base = p.emph_open_matches.items.len;
+    const close_base = p.emph_close_sizes.items.len;
+    defer p.emph_open_matches.shrinkRetainingCapacity(open_base);
+    defer p.emph_close_sizes.shrinkRetainingCapacity(close_base);
     p.collectEmphasisDelimiters(content);
     p.resolveEmphasisDelimiters();
 
@@ -185,7 +194,7 @@ pub fn processInlineContent(p: *Parser, content: []const u8, base_off: u32): voi
                 if (d.emph_char == '~') {
                     if (d.close_count > 0) p.leaveSpan(.del)?;
                 } else {
-                    p.emitEmphCloseTags(d.close_sizes[0..d.close_num])?;
+                    p.emitEmphCloseTags(p.emph_close_sizes.items[d.close_start .. d.close_start + d.close_len])?;
                 }
 
                 // Emit remaining delimiter chars as text
@@ -198,7 +207,7 @@ pub fn processInlineContent(p: *Parser, content: []const u8, base_off: u32): voi
                 if (d.emph_char == '~') {
                     if (d.open_count > 0) p.enterSpan(.del)?;
                 } else {
-                    p.emitEmphOpenTags(d.open_sizes[0..d.open_num])?;
+                    emitEmphOpenList(p, d.open_head)?;
                 }
 
                 delim_cursor += 1;
@@ -350,6 +359,19 @@ pub fn leaveSpan(p: *Parser, span_type: SpanType): void ! bun.JSError {
 
 pub fn emitText(p: *Parser, text_type: TextType, content: []const u8): void ! bun.JSError {
     p.renderer.text(text_type, content)?;
+}
+
+pub fn emitEmphOpenList(p: *Parser, open_head: u32): void ! bun.JSError {
+    let idx = open_head;
+    while (idx != NONE_EMPH_MATCH) {
+        const m = p.emph_open_matches.items[idx];
+        if (m.size == 2) {
+            p.enterSpan(.strong)?;
+        } else {
+            p.enterSpan(.em)?;
+        }
+        idx = m.next;
+    }
 }
 
 /// Emit emphasis opening tags (outermost to innermost).
@@ -620,11 +642,13 @@ pub fn resolveEmphasisDelimiters(p: *Parser) {
                         opener.remaining
                     else if (opener.remaining >= 2 && delims[closer_idx].remaining >= 2) 2 else 1;
                     opener.remaining -= use;
-                    opener.open_count += use;
-                    if (opener.hasRoom(.opener)) opener.pushMatch(.opener, @intCast(use));
+                    if (opener.emph_char == '~' || pushEmphOpenMatch(p, opener, @intCast(use))) {
+                        opener.open_count += use;
+                    }
                     delims[closer_idx].remaining -= use;
-                    delims[closer_idx].close_count += use;
-                    if (delims[closer_idx].hasRoom(.closer)) delims[closer_idx].pushMatch(.closer, @intCast(use));
+                    if (delims[closer_idx].emph_char == '~' || pushEmphCloseMatch(p, &delims[closer_idx], @intCast(use))) {
+                        delims[closer_idx].close_count += use;
+                    }
                     let k = oi + 1;
                     while (k < closer_idx) : (k += 1) delims[k].active = false;
                     found_match = true;
@@ -676,14 +700,12 @@ pub fn resolveEmphasisDelimiters(p: *Parser) {
                             else if (opener.remaining >= 2 && delims[closer_idx].remaining >= 2) 2 else 1;
 
                             opener.remaining -= use;
-                            opener.open_count += use;
-                            if (opener.hasRoom(.opener)) {
-                                opener.pushMatch(.opener, @intCast(use));
+                            if (ch == '~' || pushEmphOpenMatch(p, opener, @intCast(use))) {
+                                opener.open_count += use;
                             }
                             delims[closer_idx].remaining -= use;
-                            delims[closer_idx].close_count += use;
-                            if (delims[closer_idx].hasRoom(.closer)) {
-                                delims[closer_idx].pushMatch(.closer, @intCast(use));
+                            if (ch == '~' || pushEmphCloseMatch(p, &delims[closer_idx], @intCast(use))) {
+                                delims[closer_idx].close_count += use;
                             }
 
                             // Drop all delimiters strictly between opener and closer in O(1),

@@ -10,6 +10,91 @@ pub enum AutolinkKind : u8 {
     email,
 }
 
+/// If `content[open_paren..]` starts a valid inline link tail `(dest "title")`,
+/// return the index immediately after the closing `)`. Otherwise return `null`.
+fn findInlineLinkTailEnd(p: *Parser, content: []const u8, open_paren: usize, track_neg_cache: bool): usize? {
+    let cur = open_paren + 1;
+    while (cur < content.len && (helpers.isBlank(content[cur]) || content[cur] == '\n' || content[cur] == '\r')) cur += 1;
+    if (track_neg_cache && cur >= p.link_cache_no_rparen_after) return null;
+
+    if (cur < content.len && content[cur] == '<') {
+        const dest_start = cur + 1;
+        cur += 1;
+        if (track_neg_cache && cur >= p.link_cache_no_rangle_after) return null;
+        while (cur < content.len && content[cur] != '>') {
+            if (content[cur] == '\n' || content[cur] == '\r' || content[cur] == '<') return null;
+            if (content[cur] == '\\' && cur + 1 < content.len && helpers.isAsciiPunctuation(content[cur + 1])) {
+                cur += 2;
+            } else {
+                cur += 1;
+            }
+        }
+        if (cur >= content.len) {
+            if (track_neg_cache && dest_start < p.link_cache_no_rangle_after) p.link_cache_no_rangle_after = dest_start;
+            return null;
+        }
+        cur += 1;
+    } else {
+        const bare_start = cur;
+        let paren_depth: u32 = 0;
+        while (cur < content.len && !helpers.isWhitespace(content[cur])) {
+            if (content[cur] < 0x20 || content[cur] == 0x7F) return null;
+            if (content[cur] == '(') {
+                paren_depth += 1;
+                if (paren_depth > 32) return null;
+            } else if (content[cur] == ')') {
+                if (paren_depth == 0) break;
+                paren_depth -= 1;
+            }
+            if (content[cur] == '\\' && cur + 1 < content.len && helpers.isAsciiPunctuation(content[cur + 1])) {
+                cur += 2;
+            } else {
+                cur += 1;
+            }
+        }
+        if (cur >= content.len) {
+            if (track_neg_cache && bare_start < p.link_cache_no_rparen_after) p.link_cache_no_rparen_after = bare_start;
+            return null;
+        }
+        if (paren_depth != 0) return null;
+    }
+
+    const ws_before_title = cur;
+    while (cur < content.len && (helpers.isBlank(content[cur]) || content[cur] == '\n' || content[cur] == '\r')) cur += 1;
+    if (cur > ws_before_title && cur < content.len && (content[cur] == '"' || content[cur] == '\'' || content[cur] == '(')) {
+        const close_ch: u8 = if (content[cur] == '(') ')' else content[cur];
+        cur += 1;
+        const title_start = cur;
+        if (track_neg_cache && ((close_ch == ')' && title_start >= p.link_cache_no_rparen_after) ||
+            (close_ch == '"' && title_start >= p.link_cache_no_dquote_after) ||
+            (close_ch == '\'' && title_start >= p.link_cache_no_squote_after)))
+        {
+            return null;
+        }
+        while (cur < content.len && content[cur] != close_ch) {
+            if (content[cur] == '\\' && cur + 1 < content.len) {
+                cur += 2;
+            } else {
+                if (close_ch == ')' && content[cur] == '(') return null;
+                cur += 1;
+            }
+        }
+        if (cur >= content.len) {
+            if (track_neg_cache) {
+                if (close_ch == ')' && title_start < p.link_cache_no_rparen_after) p.link_cache_no_rparen_after = title_start;
+                if (close_ch == '"' && title_start < p.link_cache_no_dquote_after) p.link_cache_no_dquote_after = title_start;
+                if (close_ch == '\'' && title_start < p.link_cache_no_squote_after) p.link_cache_no_squote_after = title_start;
+            }
+            return null;
+        }
+        cur += 1;
+    }
+
+    while (cur < content.len && (helpers.isBlank(content[cur]) || content[cur] == '\n' || content[cur] == '\r')) cur += 1;
+    if (cur < content.len && content[cur] == ')') return cur + 1;
+    return null;
+}
+
 fn ensureLinkCache(p: *Parser, content: []const u8): bool {
     if (content.len < 64) return false;
     const content_ptr = unsafe { @intFromPtr(content.ptr) };
@@ -68,6 +153,12 @@ fn ensureLinkCache(p: *Parser, content: []const u8): bool {
                     if (p.link_cache_open_stack.items.len > 0) {
                         const open_idx = p.link_cache_open_stack.pop() ?? unreachable;
                         p.link_cache_bracket_matches.items[open_idx] = @intCast(sp);
+                        if (sp + 1 < content.len && content[sp + 1] == '(') {
+                            if (tail_end := findInlineLinkTailEnd(p, content, sp + 1, true)) {
+                                sp = tail_end;
+                                continue;
+                            }
+                        }
                     }
                 }
                 sp += 1;
@@ -132,7 +223,15 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                 bracket_depth += 1;
                 has_inner_bracket = true;
             }
-            if (content[pos] == ']') bracket_depth -= 1;
+            if (content[pos] == ']') {
+                bracket_depth -= 1;
+                if (bracket_depth > 0 && pos + 1 < content.len && content[pos + 1] == '(') {
+                    if (tail_end := findInlineLinkTailEnd(p, content, pos + 1, false)) {
+                        pos = tail_end;
+                        continue;
+                    }
+                }
+            }
             if (bracket_depth > 0) pos += 1;
         }
 
@@ -406,7 +505,15 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize): Brack
                 }
             }
             if (content[pos] == '[') depth += 1;
-            if (content[pos] == ']') depth -= 1;
+            if (content[pos] == ']') {
+                depth -= 1;
+                if (depth > 0 && pos + 1 < content.len && content[pos + 1] == '(') {
+                    if (tail_end := findInlineLinkTailEnd(p, content, pos + 1, false)) {
+                        pos = tail_end;
+                        continue;
+                    }
+                }
+            }
             if (depth > 0) pos += 1;
         }
         if (depth != 0) return { is_link: false, label_end: 0, link_end: 0 };
@@ -593,15 +700,20 @@ pub fn labelContainsLink(p: *Parser, label: []const u8): bool {
             }
         }
         if (label[pos] == '[') {
-            // Skip images (![...]) — images are allowed inside links
+            // Skip images (![...]) — images are allowed inside links,
+            // unless their alt text itself contains a link (CommonMark §6.7).
             const is_inner_image = pos > 0 && label[pos - 1] == '!';
             // Try to find matching ] && check for link syntax
             const inner = p.tryMatchBracketLink(label, pos);
             if (inner.is_link && !is_inner_image) return true;
-            if (inner.link_end > pos) {
-                // Skip past entire construct (including (url) || [ref] for images)
-                pos = inner.link_end;
-                continue;
+            if (is_inner_image && inner.is_link) {
+                if (inner.label_end > pos + 1 && p.labelContainsLink(label[pos + 1 .. inner.label_end])) {
+                    return true;
+                }
+                if (inner.link_end > pos) {
+                    pos = inner.link_end;
+                    continue;
+                }
             }
         }
         pos += 1;

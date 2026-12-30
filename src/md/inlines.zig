@@ -84,6 +84,11 @@ pub fn __cp_deinit(self: *@This()) void {
     };
 }
 
+pub const EmphOpenMatch = struct {
+    size: u2,
+    next: u32,
+};
+
 pub const EmphDelim = struct {
     pos: usize,
     count: usize,
@@ -93,33 +98,13 @@ pub const EmphDelim = struct {
     remaining: usize,
     open_count: usize = 0,
     close_count: usize = 0,
-    open_sizes: [MAX_EMPH_MATCHES]u2 = @as([MAX_EMPH_MATCHES]u2, @splat(@as(u2, 0))),
-    open_num: u4 = 0,
-    close_sizes: [MAX_EMPH_MATCHES]u2 = @as([MAX_EMPH_MATCHES]u2, @splat(@as(u2, 0))),
-    close_num: u4 = 0,
+    open_head: u32 = NONE_EMPH_MATCH,
+    close_start: u32 = 0,
+    close_len: u32 = 0,
     active: bool = true,
-
-pub inline fn hasRoom(self: EmphDelim, role: DelimRole) bool {
-            const num = (if ((role == .opener)) self.open_num else self.close_num);
-            return (num < MAX_EMPH_MATCHES);
-    }
-
-pub inline fn pushMatch(self: *EmphDelim, role: DelimRole, size: u2) void {
-            if ((role == .opener)) {
-                if ((self.open_num < MAX_EMPH_MATCHES)) {
-                    self.open_sizes[cp_cast_int(usize, self.open_num)] = size;
-                    self.open_num = (self.open_num + 1);
-                }
-            } else {
-                if ((self.close_num < MAX_EMPH_MATCHES)) {
-                    self.close_sizes[cp_cast_int(usize, self.close_num)] = size;
-                    self.close_num = (self.close_num + 1);
-                }
-            }
-    }
 };
 
-pub const MAX_EMPH_MATCHES = 6;
+pub const NONE_EMPH_MATCH: u32 = std.math.maxInt(u32);
 const findPermissiveAutolink = autolinks_mod.findPermissiveAutolink;
 const isEmphBoundaryResolved = autolinks_mod.isEmphBoundaryResolved;
 const Parser = parser_mod.Parser;
@@ -127,6 +112,23 @@ const Attribute = types.Attribute;
 const SpanType = types.SpanType;
 const TextType = types.TextType;
 const VerbatimLine = types.VerbatimLine;
+
+pub fn pushEmphOpenMatch(p: *Parser, opener: *EmphDelim, size: u2) bool {
+        const open_idx: u32 = @intCast(p.emph_open_matches.items.len);
+        if (p.emph_open_matches.append(p.allocator, .{ .size = size, .next = opener.open_head })) |_| {} else |__ce_0| { _ = &__ce_0; return false; }
+        opener.open_head = open_idx;
+        return true;
+}
+
+pub fn pushEmphCloseMatch(p: *Parser, closer: *EmphDelim, size: u2) bool {
+        const close_idx: u32 = @intCast(p.emph_close_sizes.items.len);
+        if (p.emph_close_sizes.append(p.allocator, size)) |_| {} else |__ce_1| { _ = &__ce_1; return false; }
+        if ((closer.close_len == 0)) {
+            closer.close_start = close_idx;
+        }
+        closer.close_len = (closer.close_len + 1);
+        return true;
+}
 
 pub fn processLeafBlock(p: *Parser, block_lines: []const VerbatimLine, trim_trailing: bool) Parser.Error!void {
         if ((block_lines.len == 0)) {
@@ -139,9 +141,9 @@ pub fn processLeafBlock(p: *Parser, block_lines: []const VerbatimLine, trim_trai
                 continue;
             }
             if ((p.buffer.items.len > 0)) {
-                if (p.buffer.append(p.allocator, 10)) |_| {} else |__ce_0| { _ = &__ce_0;  }
+                if (p.buffer.append(p.allocator, 10)) |_| {} else |__ce_2| { _ = &__ce_2;  }
             }
-            if (p.buffer.appendSlice(p.allocator, p.text[vline.beg..vline.end])) |_| {} else |__ce_1| { _ = &__ce_1;  }
+            if (p.buffer.appendSlice(p.allocator, p.text[vline.beg..vline.end])) |_| {} else |__ce_3| { _ = &__ce_3;  }
         }
         var merged = p.buffer.items;
         _ = &merged;
@@ -157,10 +159,18 @@ pub fn processInlineContent(p: *Parser, content: []const u8, base_off: u32) Pars
         if ((!p.stack_check.isSafeToRecurse())) {
             return bun.throwStackOverflow();
         }
+        const open_base = p.emph_open_matches.items.len;
+        const close_base = p.emph_close_sizes.items.len;
+        defer {
+        _ = p.emph_open_matches.shrinkRetainingCapacity(open_base);
+        }
+        defer {
+        _ = p.emph_close_sizes.shrinkRetainingCapacity(close_base);
+        }
         _ = p.collectEmphasisDelimiters(content);
         _ = p.resolveEmphasisDelimiters();
         const resolved = (blk_u_1: {
-        break :blk_u_1 (blk_catch_2: { break :blk_catch_2 ((p.allocator.dupe(EmphDelim, p.emph_delims.items)) catch |__ce_2| { _ = &__ce_2; _ = try p.emitText(.normal, content);
+        break :blk_u_1 (blk_catch_4: { break :blk_catch_4 ((p.allocator.dupe(EmphDelim, p.emph_delims.items)) catch |__ce_4| { _ = &__ce_4; _ = try p.emitText(.normal, content);
         return; }); });
 
 });
@@ -258,7 +268,7 @@ pub fn processInlineContent(p: *Parser, content: []const u8, base_off: u32) Pars
                             _ = try p.leaveSpan(.del);
                         }
                     } else {
-                        _ = try p.emitEmphCloseTags(d.close_sizes[0..d.close_num]);
+                        _ = try p.emitEmphCloseTags(p.emph_close_sizes.items[d.close_start..(d.close_start + d.close_len)]);
                     }
                     const text_chars = (d.count -| (d.open_count + d.close_count));
                     if ((text_chars > 0)) {
@@ -269,7 +279,7 @@ pub fn processInlineContent(p: *Parser, content: []const u8, base_off: u32) Pars
                             _ = try p.enterSpan(.del);
                         }
                     } else {
-                        _ = try p.emitEmphOpenTags(d.open_sizes[0..d.open_num]);
+                        _ = try emitEmphOpenList(p, d.open_head);
                     }
                     delim_cursor = (delim_cursor + 1);
                     i = run_end;
@@ -423,6 +433,20 @@ pub fn leaveSpan(p: *Parser, span_type: SpanType) bun.JSError!void {
 
 pub fn emitText(p: *Parser, text_type: TextType, content: []const u8) bun.JSError!void {
         _ = try p.renderer.text(text_type, content);
+}
+
+pub fn emitEmphOpenList(p: *Parser, open_head: u32) bun.JSError!void {
+        var idx = open_head;
+        _ = &idx;
+        while ((idx != NONE_EMPH_MATCH)) {
+            const m = p.emph_open_matches.items[@as(usize, @intCast(idx))];
+            if ((m.size == 2)) {
+                _ = try p.enterSpan(.strong);
+            } else {
+                _ = try p.enterSpan(.em);
+            }
+            idx = m.next;
+        }
 }
 
 pub fn emitEmphOpenTags(p: *Parser, sizes: []const u2) bun.JSError!void {
@@ -644,7 +668,7 @@ pub fn collectEmphasisDelimiters(p: *Parser, content: []const u8) void {
                 }
                 const count = (i - run_start);
                 const in_link = (p.link_nesting_level > 0);
-                if (p.emph_delims.append(p.allocator, .{ .pos = run_start, .count = count, .emph_char = c, .can_open = canOpenEmphasisIn(c, content, run_start, i, in_link), .can_close = canCloseEmphasisIn(c, content, run_start, i, in_link), .remaining = count })) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                if (p.emph_delims.append(p.allocator, .{ .pos = run_start, .count = count, .emph_char = c, .can_open = canOpenEmphasisIn(c, content, run_start, i, in_link), .can_close = canCloseEmphasisIn(c, content, run_start, i, in_link), .remaining = count })) |_| {} else |__ce_5| { _ = &__ce_5;  }
                 continue;
             }
             if (((c == 126) and p.flags.strikethrough)) {
@@ -654,7 +678,7 @@ pub fn collectEmphasisDelimiters(p: *Parser, content: []const u8) void {
                 }
                 const count = (i - run_start);
                 if (((count == 1) or (count == 2))) {
-                    if (p.emph_delims.append(p.allocator, .{ .pos = run_start, .count = count, .emph_char = 126, .can_open = canOpenEmphasis(126, content, run_start, i), .can_close = canCloseEmphasis(126, content, run_start, i), .remaining = count })) |_| {} else |__ce_4| { _ = &__ce_4;  }
+                    if (p.emph_delims.append(p.allocator, .{ .pos = run_start, .count = count, .emph_char = 126, .can_open = canOpenEmphasis(126, content, run_start, i), .can_close = canCloseEmphasis(126, content, run_start, i), .remaining = count })) |_| {} else |__ce_6| { _ = &__ce_6;  }
                 }
                 continue;
             }
@@ -669,10 +693,10 @@ pub fn resolveEmphasisDelimiters(p: *Parser) void {
             return;
         }
         const NONE = std.math.maxInt(usize);
-        var prev = (blk_catch_5: { break :blk_catch_5 (((blk_u_3: {
+        var prev = (blk_catch_7: { break :blk_catch_7 (((blk_u_3: {
         break :blk_u_3 p.allocator.alloc(usize, delims.len);
 
-})) catch |__ce_5| { _ = &__ce_5; var closer_idx: usize = 0;
+})) catch |__ce_7| { _ = &__ce_7; var closer_idx: usize = 0;
         _ = &closer_idx;
         while ((closer_idx < delims.len)) : (closer_idx = (closer_idx + 1)) {
             if (((!delims[@as(usize, @intCast(closer_idx))].can_close) or (delims[@as(usize, @intCast(closer_idx))].remaining == 0))) {
@@ -701,14 +725,12 @@ pub fn resolveEmphasisDelimiters(p: *Parser) void {
                     }
                     const use: usize = (if ((opener.emph_char == 126)) opener.remaining else (if (((opener.remaining >= 2) and (delims[@as(usize, @intCast(closer_idx))].remaining >= 2))) 2 else 1));
                     opener.remaining = (opener.remaining - use);
-                    opener.open_count = (opener.open_count + use);
-                    if (opener.hasRoom(.opener)) {
-                        _ = opener.pushMatch(.opener, @intCast(use));
+                    if (((opener.emph_char == 126) or pushEmphOpenMatch(p, opener, @intCast(use)))) {
+                        opener.open_count = (opener.open_count + use);
                     }
                     delims[@as(usize, @intCast(closer_idx))].remaining = (delims[@as(usize, @intCast(closer_idx))].remaining - use);
-                    delims[@as(usize, @intCast(closer_idx))].close_count = (delims[@as(usize, @intCast(closer_idx))].close_count + use);
-                    if (delims[@as(usize, @intCast(closer_idx))].hasRoom(.closer)) {
-                        _ = delims[@as(usize, @intCast(closer_idx))].pushMatch(.closer, @intCast(use));
+                    if (((delims[@as(usize, @intCast(closer_idx))].emph_char == 126) or pushEmphCloseMatch(p, (&delims[@as(usize, @intCast(closer_idx))]), @intCast(use)))) {
+                        delims[@as(usize, @intCast(closer_idx))].close_count = (delims[@as(usize, @intCast(closer_idx))].close_count + use);
                     }
                     var k = (oi + 1);
                     _ = &k;
@@ -761,14 +783,12 @@ pub fn resolveEmphasisDelimiters(p: *Parser) void {
                             if ((tilde_ok and rule3_ok)) {
                                 const use: usize = (if ((ch == 126)) opener.remaining else (if (((opener.remaining >= 2) and (delims[@as(usize, @intCast(closer_idx))].remaining >= 2))) 2 else 1));
                                 opener.remaining = (opener.remaining - use);
-                                opener.open_count = (opener.open_count + use);
-                                if (opener.hasRoom(.opener)) {
-                                    _ = opener.pushMatch(.opener, @intCast(use));
+                                if (((ch == 126) or pushEmphOpenMatch(p, opener, @intCast(use)))) {
+                                    opener.open_count = (opener.open_count + use);
                                 }
                                 delims[@as(usize, @intCast(closer_idx))].remaining = (delims[@as(usize, @intCast(closer_idx))].remaining - use);
-                                delims[@as(usize, @intCast(closer_idx))].close_count = (delims[@as(usize, @intCast(closer_idx))].close_count + use);
-                                if (delims[@as(usize, @intCast(closer_idx))].hasRoom(.closer)) {
-                                    _ = delims[@as(usize, @intCast(closer_idx))].pushMatch(.closer, @intCast(use));
+                                if (((ch == 126) or pushEmphCloseMatch(p, (&delims[@as(usize, @intCast(closer_idx))]), @intCast(use)))) {
+                                    delims[@as(usize, @intCast(closer_idx))].close_count = (delims[@as(usize, @intCast(closer_idx))].close_count + use);
                                 }
                                 prev[cp_cast_int(usize, closer_idx)] = (if ((opener.remaining > 0)) oi else prev[@as(usize, @intCast(oi))]);
                                 found_match = true;

@@ -171,6 +171,8 @@ pub const Parser = struct {
     block_bytes: std.ArrayListAlignedUnmanaged(u8, std.mem.Alignment.fromByteUnits(4)) = .{},
     buffer: MdList(u8) = .{},
     emph_delims: MdList(EmphDelim) = .{},
+    emph_open_matches: MdList(EmphOpenMatch) = .{},
+    emph_close_sizes: MdList(u2) = .{},
     n_containers: u32 = 0,
     current_block: ?usize = null,
     current_block_lines: MdList(VerbatimLine) = .{},
@@ -224,6 +226,8 @@ pub fn deinit(self: *Parser) void {
             _ = self.ref_defs.deinit(self.allocator);
             _ = self.ref_def_map.deinit(self.allocator);
             _ = self.emph_delims.deinit(self.allocator);
+            _ = self.emph_open_matches.deinit(self.allocator);
+            _ = self.emph_close_sizes.deinit(self.allocator);
             _ = self.link_cache_bracket_matches.deinit(self.allocator);
             _ = self.link_cache_open_stack.deinit(self.allocator);
     }
@@ -284,7 +288,7 @@ pub fn buildMarkCharMap(self: *Parser) void {
     }
     pub const BlockHeader = ParserBlockHeader;
     pub const EmphDelim = inlines_mod.EmphDelim;
-    pub const MAX_EMPH_MATCHES = inlines_mod.MAX_EMPH_MATCHES;
+    pub const EmphOpenMatch = inlines_mod.EmphOpenMatch;
     pub const RefDef = ref_defs_mod.RefDef;
     pub const Error = error{ JSError, JSTerminated, OutOfMemory, StackOverflow, TooManyBlocks };
     pub const enterBlock = render_blocks_mod.enterBlock;

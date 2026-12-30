@@ -129,6 +129,121 @@ pub const WikiLinkBounds = struct {
 const Parser = parser_mod.Parser;
 const RefDef = ref_defs_mod.RefDef;
 
+pub fn findInlineLinkTailEnd(p: *Parser, content: []const u8, open_paren: usize, track_neg_cache: bool) ?usize {
+        var cur = (open_paren + 1);
+        _ = &cur;
+        while (((cur < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(cur))]) or (content[@as(usize, @intCast(cur))] == 10)) or (content[@as(usize, @intCast(cur))] == 13)))) {
+            cur = (cur + 1);
+        }
+        if ((track_neg_cache and (cur >= p.link_cache_no_rparen_after))) {
+            return null;
+        }
+        if (((cur < content.len) and (content[@as(usize, @intCast(cur))] == 60))) {
+            const dest_start = (cur + 1);
+            cur = (cur + 1);
+            if ((track_neg_cache and (cur >= p.link_cache_no_rangle_after))) {
+                return null;
+            }
+            while (((cur < content.len) and (content[@as(usize, @intCast(cur))] != 62))) {
+                if ((((content[@as(usize, @intCast(cur))] == 10) or (content[@as(usize, @intCast(cur))] == 13)) or (content[@as(usize, @intCast(cur))] == 60))) {
+                    return null;
+                }
+                if ((((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len)) and helpers.isAsciiPunctuation(content[@as(usize, @intCast((cur + 1)))]))) {
+                    cur = (cur + 2);
+                } else {
+                    cur = (cur + 1);
+                }
+            }
+            if ((cur >= content.len)) {
+                if ((track_neg_cache and (dest_start < p.link_cache_no_rangle_after))) {
+                    p.link_cache_no_rangle_after = dest_start;
+                }
+                return null;
+            }
+            cur = (cur + 1);
+        } else {
+            const bare_start = cur;
+            var paren_depth: u32 = 0;
+            _ = &paren_depth;
+            while (((cur < content.len) and (!helpers.isWhitespace(content[@as(usize, @intCast(cur))])))) {
+                if (((content[@as(usize, @intCast(cur))] < 32) or (content[@as(usize, @intCast(cur))] == 127))) {
+                    return null;
+                }
+                if ((content[@as(usize, @intCast(cur))] == 40)) {
+                    paren_depth = (paren_depth + 1);
+                    if ((paren_depth > 32)) {
+                        return null;
+                    }
+                } else {
+                    if ((content[@as(usize, @intCast(cur))] == 41)) {
+                        if ((paren_depth == 0)) {
+                            break;
+                        }
+                        paren_depth = (paren_depth - 1);
+                    }
+                }
+                if ((((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len)) and helpers.isAsciiPunctuation(content[@as(usize, @intCast((cur + 1)))]))) {
+                    cur = (cur + 2);
+                } else {
+                    cur = (cur + 1);
+                }
+            }
+            if ((cur >= content.len)) {
+                if ((track_neg_cache and (bare_start < p.link_cache_no_rparen_after))) {
+                    p.link_cache_no_rparen_after = bare_start;
+                }
+                return null;
+            }
+            if ((paren_depth != 0)) {
+                return null;
+            }
+        }
+        const ws_before_title = cur;
+        while (((cur < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(cur))]) or (content[@as(usize, @intCast(cur))] == 10)) or (content[@as(usize, @intCast(cur))] == 13)))) {
+            cur = (cur + 1);
+        }
+        if ((((cur > ws_before_title) and (cur < content.len)) and (((content[@as(usize, @intCast(cur))] == 34) or (content[@as(usize, @intCast(cur))] == 39)) or (content[@as(usize, @intCast(cur))] == 40)))) {
+            const close_ch: u8 = (if ((content[@as(usize, @intCast(cur))] == 40)) 41 else content[@as(usize, @intCast(cur))]);
+            cur = (cur + 1);
+            const title_start = cur;
+            if ((track_neg_cache and ((((close_ch == 41) and (title_start >= p.link_cache_no_rparen_after)) or ((close_ch == 34) and (title_start >= p.link_cache_no_dquote_after))) or ((close_ch == 39) and (title_start >= p.link_cache_no_squote_after))))) {
+                return null;
+            }
+            while (((cur < content.len) and (content[@as(usize, @intCast(cur))] != close_ch))) {
+                if (((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len))) {
+                    cur = (cur + 2);
+                } else {
+                    if (((close_ch == 41) and (content[@as(usize, @intCast(cur))] == 40))) {
+                        return null;
+                    }
+                    cur = (cur + 1);
+                }
+            }
+            if ((cur >= content.len)) {
+                if (track_neg_cache) {
+                    if (((close_ch == 41) and (title_start < p.link_cache_no_rparen_after))) {
+                        p.link_cache_no_rparen_after = title_start;
+                    }
+                    if (((close_ch == 34) and (title_start < p.link_cache_no_dquote_after))) {
+                        p.link_cache_no_dquote_after = title_start;
+                    }
+                    if (((close_ch == 39) and (title_start < p.link_cache_no_squote_after))) {
+                        p.link_cache_no_squote_after = title_start;
+                    }
+                }
+                return null;
+            }
+            cur = (cur + 1);
+        }
+        while (((cur < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(cur))]) or (content[@as(usize, @intCast(cur))] == 10)) or (content[@as(usize, @intCast(cur))] == 13)))) {
+            cur = (cur + 1);
+        }
+        if (((cur < content.len) and (content[@as(usize, @intCast(cur))] == 41))) {
+            return (cur + 1);
+        }
+        return null;
+}
+
 pub fn ensureLinkCache(p: *Parser, content: []const u8) bool {
         if ((content.len < 64)) {
             return false;
@@ -196,6 +311,13 @@ pub fn ensureLinkCache(p: *Parser, content: []const u8) bool {
                             if ((p.link_cache_open_stack.items.len > 0)) {
                                 const open_idx = ((p.link_cache_open_stack.pop()) orelse unreachable);
                                 p.link_cache_bracket_matches.items[cp_cast_int(usize, open_idx)] = @intCast(sp);
+                                if ((((sp + 1) < content.len) and (content[@as(usize, @intCast((sp + 1)))] == 40))) {
+                                    if (findInlineLinkTailEnd(p, content, (sp + 1), true)) |tail_end| {
+                                        _ = &tail_end;
+                                        sp = tail_end;
+                                        continue;
+                                    }
+                                }
                             }
                         }
                     }
@@ -273,6 +395,13 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                 }
                 if ((content[@as(usize, @intCast(pos))] == 93)) {
                     bracket_depth = (bracket_depth - 1);
+                    if ((((bracket_depth > 0) and ((pos + 1) < content.len)) and (content[@as(usize, @intCast((pos + 1)))] == 40))) {
+                        if (findInlineLinkTailEnd(p, content, (pos + 1), false)) |tail_end| {
+                            _ = &tail_end;
+                            pos = tail_end;
+                            continue;
+                        }
+                    }
                 }
                 if ((bracket_depth > 0)) {
                     pos = (pos + 1);
@@ -573,6 +702,13 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
                 }
                 if ((content[@as(usize, @intCast(pos))] == 93)) {
                     depth = (depth - 1);
+                    if ((((depth > 0) and ((pos + 1) < content.len)) and (content[@as(usize, @intCast((pos + 1)))] == 40))) {
+                        if (findInlineLinkTailEnd(p, content, (pos + 1), false)) |tail_end| {
+                            _ = &tail_end;
+                            pos = tail_end;
+                            continue;
+                        }
+                    }
                 }
                 if ((depth > 0)) {
                     pos = (pos + 1);
@@ -788,9 +924,14 @@ pub fn labelContainsLink(p: *Parser, label: []const u8) bool {
                 if ((inner.is_link and (!is_inner_image))) {
                     return true;
                 }
-                if ((inner.link_end > pos)) {
-                    pos = inner.link_end;
-                    continue;
+                if ((is_inner_image and inner.is_link)) {
+                    if (((inner.label_end > (pos + 1)) and p.labelContainsLink(label[(pos + 1)..inner.label_end]))) {
+                        return true;
+                    }
+                    if ((inner.link_end > pos)) {
+                        pos = inner.link_end;
+                        continue;
+                    }
                 }
             }
             pos = (pos + 1);

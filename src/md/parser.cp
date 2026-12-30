@@ -71,6 +71,8 @@ pub struct Parser {
     block_bytes: std.ArrayListAlignedUnmanaged(u8, std.mem.Alignment.fromByteUnits(4)) = {},
     buffer: MdList<u8> = {},
     emph_delims: MdList<EmphDelim> = {},
+    emph_open_matches: MdList<EmphOpenMatch> = {},
+    emph_close_sizes: MdList<u2> = {},
     n_containers: u32 = 0,
     current_block: usize? = null,
     current_block_lines: MdList<VerbatimLine> = {},
@@ -108,7 +110,7 @@ pub struct Parser {
     stack_check: bun.StackCheck,
     pub const BlockHeader = ParserBlockHeader;
     pub const EmphDelim = inlines_mod.EmphDelim;
-    pub const MAX_EMPH_MATCHES = inlines_mod.MAX_EMPH_MATCHES;
+    pub const EmphOpenMatch = inlines_mod.EmphOpenMatch;
     pub const RefDef = ref_defs_mod.RefDef;
     pub const Error = error{ JSError, JSTerminated, OutOfMemory, StackOverflow, TooManyBlocks };
 
@@ -138,6 +140,8 @@ pub struct Parser {
         _.ref_defs.deinit(_.allocator);
         _.ref_def_map.deinit(_.allocator);
         _.emph_delims.deinit(_.allocator);
+        _.emph_open_matches.deinit(_.allocator);
+        _.emph_close_sizes.deinit(_.allocator);
         _.link_cache_bracket_matches.deinit(_.allocator);
         _.link_cache_open_stack.deinit(_.allocator);
     }
