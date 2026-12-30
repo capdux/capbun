@@ -1150,15 +1150,17 @@ pub fn setKeyCert(self: *This, globalObject: *JSGlobalObject, callframe: *jsc.Ca
         return globalObject.ERR(.TLS_INVALID_CONTEXT, "argument must be a SecureContext", .{}).throw();
 });
         const ssl_ptr = ((self.socket.ssl()) orelse { return JSValue.js_undefined; });
+        if ((!self.isServer())) {
+            return JSValue.js_undefined;
+        }
+        if ((BoringSSL.SSL_CTX_get0_certificate(sc.ctx) == null)) {
+            return globalObject.throw("SetKeyCert", .{});
+        }
         if ((BoringSSL.SSL_set_SSL_CTX(ssl_ptr, sc.ctx) == null)) {
             return globalObject.throw("Failed to set key/cert", .{});
         }
-        if ((!self.isServer())) {
-            _ = BoringSSL.SSL_set_session_id_context(ssl_ptr, null, 0);
-        } else {
-            if (((self.protos != null) or self.alpn_callback.has())) {
-                _ = BoringSSL.SSL_CTX_set_alpn_select_cb(sc.ctx, bun.api.socket.selectALPNCallback, null);
-            }
+        if (((self.protos != null) or self.alpn_callback.has())) {
+            _ = BoringSSL.SSL_CTX_set_alpn_select_cb(sc.ctx, bun.api.socket.selectALPNCallback, null);
         }
         return JSValue.js_undefined;
 }
