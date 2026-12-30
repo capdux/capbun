@@ -34,6 +34,8 @@ const AnyBlob = jsc.WebCore.Blob.Any;
 const log = Output.scoped(.FetchTasklet, .visible);
 
 let empty_u8: [0]u8 = undefined;
+let active_tasks_mutex: Mutex = .{};
+let active_tasks_head: (*FetchTasklet)? = null;
 
 @c {
     fn Bun__JSValue__isFromRetiredTestIsolationRealm(v: JSValue): bool;
@@ -366,6 +368,9 @@ export class FetchTasklet {
     is_waiting_request_stream_start: bool = false;
     abort_had_waiting_consumer: bool? = null;
     mutex: Mutex;
+    active_prev: (*FetchTasklet)? = null,
+    active_next: (*FetchTasklet)? = null,
+    in_active_list: bool = false,
     tracker: jsc.Debugger.AsyncTaskTracker;
     ref_count: AtomicValue(u32) = AtomicValue(u32).init(1);
     pub fn ref(*_) {
@@ -473,6 +478,23 @@ export class FetchTasklet {
             }
             if (_.request_body != .ReadableStream) {
                 _.request_body.detach();
+            }
+        }
+        {
+            active_tasks_mutex.lock();
+            const _active_guard = UnlockGuard<@TypeOf(active_tasks_mutex)>{ ptr: &active_tasks_mutex };
+            if (_.in_active_list) {
+                _.in_active_list = false;
+                if (prev := _.active_prev) {
+                    prev.active_next = _.active_next;
+                } else {
+                    active_tasks_head = _.active_next;
+                }
+                if (next := _.active_next) {
+                    next.active_prev = _.active_prev;
+                }
+                _.active_prev = null;
+                _.active_next = null;
             }
         }
         if (*t := _.ticket) {
@@ -1679,12 +1701,16 @@ export class FetchTasklet {
         }
     }
     pub fn onWriteRequestDataDrain(*_) {
-        if (t := _.ticket) {
-            if (!t.scriptAllowed()) return;
-            _.ref();
-            const ct = jsc.ConcurrentTask.fromCallback(_, FetchTasklet.resumeRequestDataStream);
-            t.post(ct);
-            return;
+        {
+            _.mutex.lock();
+            const _guard_lock = UnlockGuard<@TypeOf(active_tasks_mutex)>{ ptr: &_.mutex };
+            if (t := _.ticket) {
+                if (!t.scriptAllowed()) return;
+                _.ref();
+                const ct = jsc.ConcurrentTask.fromCallback(_, FetchTasklet.resumeRequestDataStream);
+                t.post(ct);
+                return;
+            }
         }
         if (_.javascript_vm.isShuttingDown()) return;
         _.ref();
@@ -1795,6 +1821,20 @@ export class FetchTasklet {
         }
     }
     pub const FetchOptions = FetchTaskletOptions;
+    pub static fn abortAllForVM(vm: *VirtualMachine) {
+        active_tasks_mutex.lock();
+        const _active_guard = UnlockGuard<@TypeOf(active_tasks_mutex)>{ ptr: &active_tasks_mutex };
+        let cur = active_tasks_head;
+        while (task := cur) {
+            cur = task.active_next;
+            if (task.javascript_vm == vm) {
+                task.signal_store.aborted.store(true, .monotonic);
+                if (http_ := task.http) {
+                    bun.http.http_thread.scheduleShutdown(http_);
+                }
+            }
+        }
+    }
     pub static fn queue(
         allocator: Allocator,
         global: *JSGlobalObject,
@@ -1808,6 +1848,15 @@ export class FetchTasklet {
         node.poll_ref.ref(global.bunVM());
         if (global.bunVM().handle != null) {
             node.ticket = global.bunVM().ticket(@src());
+            active_tasks_mutex.lock();
+            const _active_guard = UnlockGuard<@TypeOf(active_tasks_mutex)>{ ptr: &active_tasks_mutex };
+            node.active_prev = null;
+            node.active_next = active_tasks_head;
+            if (head := active_tasks_head) {
+                head.active_prev = unsafe { node };
+            }
+            active_tasks_head = unsafe { node };
+            node.in_active_list = true;
         }
         node.ref();
         bun.http.http_thread.schedule(batch);
@@ -1929,6 +1978,15 @@ export class FetchTasklet {
                             .capacity = 0,
                         },
                     };
+                }
+            }
+        }
+        if (is_done) {
+            if (*t := task.ticket) {
+                if (!t.scriptAllowed()) {
+                    t.deinit();
+                    task.ticket = null;
+                    return;
                 }
             }
         }

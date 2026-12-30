@@ -873,6 +873,7 @@ pub struct LiveWorkers {
                 rare.closeAllSocketGroups(target_vm);
                 rare.closeGlobalDNSForTeardown();
             }
+            jsc.WebCore.Fetch.FetchTasklet.abortAllForVM(target_vm);
             if (h := target_vm.handle) {
                 h.closeAndWait(target_vm, jsc.VirtualMachine.serviceDuringTeardown);
             }

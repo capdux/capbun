@@ -760,6 +760,7 @@ pub fn shutdown(self: *WebWorker) noreturn {
                 _ = rare.closeAllSocketGroups(target_vm);
                 _ = rare.closeGlobalDNSForTeardown();
             }
+            _ = jsc.WebCore.Fetch.FetchTasklet.abortAllForVM(target_vm);
             if (target_vm.handle) |h| {
                 _ = &h;
                 _ = h.closeAndWait(target_vm, jsc.VirtualMachine.serviceDuringTeardown);

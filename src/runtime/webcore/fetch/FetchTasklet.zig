@@ -682,10 +682,13 @@ pub const FetchTasklet = struct {
     is_waiting_request_stream_start: bool = false,
     abort_had_waiting_consumer: ?bool = null,
     mutex: CpBareMutex,
+    active_prev: ?*FetchTasklet = null,
+    active_next: ?*FetchTasklet = null,
+    in_active_list: bool = false,
     tracker: jsc.Debugger.AsyncTaskTracker,
     ref_count: AtomicValue(u32) = AtomicValue(u32).init(1),
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.sink = null; self_ptr.http = null; self_ptr.result = .{}; self_ptr.metadata = null; self_ptr.javascript_vm = undefined; self_ptr.ticket = null; self_ptr.global_this = undefined; self_ptr.request_body = undefined; self_ptr.request_body_streaming_buffer = null; self_ptr.expected_request_body_len = null; self_ptr.streamed_request_bytes_written = 0; self_ptr.response_buffer = undefined; self_ptr.scheduled_response_buffer = undefined; self_ptr.response = .{}; self_ptr.native_response = null; self_ptr.ignore_data = false; self_ptr.readable_stream_ref = .{}; self_ptr.byte_stream_ptr = null; self_ptr.request_headers = Headers{ .allocator = undefined }; self_ptr.concurrent_task = .{}; self_ptr.poll_ref = .{}; self_ptr.body_size = .unknown; self_ptr.url_proxy_buffer = ""; self_ptr.custom_method = ""; self_ptr.signal = null; self_ptr.signal_pending_activity = false; self_ptr.signals = .{}; self_ptr.signal_store = .{}; self_ptr.has_schedule_callback = AtomicValue(bool).init(false); self_ptr.abort_reason = .empty; self_ptr.check_server_identity = .empty; self_ptr.fetch_session = null; self_ptr.reject_unauthorized = true; self_ptr.upgraded_connection = false; self_ptr.hostname = null; self_ptr.is_waiting_body = false; self_ptr.is_waiting_abort = false; self_ptr.is_waiting_request_stream_start = false; self_ptr.abort_had_waiting_consumer = null; self_ptr.ref_count = AtomicValue(u32).init(1); return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.sink = null; self_ptr.http = null; self_ptr.result = .{}; self_ptr.metadata = null; self_ptr.javascript_vm = undefined; self_ptr.ticket = null; self_ptr.global_this = undefined; self_ptr.request_body = undefined; self_ptr.request_body_streaming_buffer = null; self_ptr.expected_request_body_len = null; self_ptr.streamed_request_bytes_written = 0; self_ptr.response_buffer = undefined; self_ptr.scheduled_response_buffer = undefined; self_ptr.response = .{}; self_ptr.native_response = null; self_ptr.ignore_data = false; self_ptr.readable_stream_ref = .{}; self_ptr.byte_stream_ptr = null; self_ptr.request_headers = Headers{ .allocator = undefined }; self_ptr.concurrent_task = .{}; self_ptr.poll_ref = .{}; self_ptr.body_size = .unknown; self_ptr.url_proxy_buffer = ""; self_ptr.custom_method = ""; self_ptr.signal = null; self_ptr.signal_pending_activity = false; self_ptr.signals = .{}; self_ptr.signal_store = .{}; self_ptr.has_schedule_callback = AtomicValue(bool).init(false); self_ptr.abort_reason = .empty; self_ptr.check_server_identity = .empty; self_ptr.fetch_session = null; self_ptr.reject_unauthorized = true; self_ptr.upgraded_connection = false; self_ptr.hostname = null; self_ptr.is_waiting_body = false; self_ptr.is_waiting_abort = false; self_ptr.is_waiting_request_stream_start = false; self_ptr.abort_had_waiting_consumer = null; self_ptr.active_prev = null; self_ptr.active_next = null; self_ptr.in_active_list = false; self_ptr.ref_count = AtomicValue(u32).init(1); return self_ptr; }
 
 pub fn ref(self: *FetchTasklet) void {
             const count = self.ref_count.fetchAdd(1, .monotonic);
@@ -814,6 +817,28 @@ pub fn clearData(self: *FetchTasklet, skip_jsc: bool) void {
                 }
                 if ((self.request_body != .ReadableStream)) {
                     _ = self.request_body.detach();
+                }
+            }
+            {
+                _ = (if (comptime @typeInfo(@TypeOf(active_tasks_mutex)) == .pointer) (active_tasks_mutex) else &(active_tasks_mutex)).lock();
+                var _active_guard = UnlockGuard(@TypeOf(active_tasks_mutex)){ .ptr = (&active_tasks_mutex) };
+                _ = &_active_guard;
+                var ___active_guard_moved = false; _ = &___active_guard_moved;
+                defer if (!___active_guard_moved) { ___active_guard_moved = true; const __T = @TypeOf(_active_guard); if (@typeInfo(__T) == .optional) { if (_active_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _active_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _active_guard; _drop_val.__cp_deinit(); } };
+                if (self.in_active_list) {
+                    self.in_active_list = false;
+                    if (self.active_prev) |prev| {
+                        _ = &prev;
+                        prev.active_next = self.active_next;
+                    } else {
+                        active_tasks_head = self.active_next;
+                    }
+                    if (self.active_next) |next| {
+                        _ = &next;
+                        next.active_prev = self.active_prev;
+                    }
+                    self.active_prev = null;
+                    self.active_next = null;
                 }
             }
             if (self.ticket) |*t| {
@@ -1958,15 +1983,22 @@ pub fn deferredCancelRequestStream(self: *FetchTasklet) void {
     }
 
 pub fn onWriteRequestDataDrain(self: *FetchTasklet) void {
-            if (self.ticket) |t| {
-                _ = &t;
-                if ((!t.scriptAllowed())) {
+            {
+                _ = (if (comptime @typeInfo(@TypeOf(self.mutex)) == .pointer) (self.mutex) else &(self.mutex)).lock();
+                var _guard_lock = UnlockGuard(@TypeOf(active_tasks_mutex)){ .ptr = (&self.mutex) };
+                _ = &_guard_lock;
+                var ___guard_lock_moved = false; _ = &___guard_lock_moved;
+                defer if (!___guard_lock_moved) { ___guard_lock_moved = true; const __T = @TypeOf(_guard_lock); if (@typeInfo(__T) == .optional) { if (_guard_lock) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_lock.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_lock; _drop_val.__cp_deinit(); } };
+                if (self.ticket) |t| {
+                    _ = &t;
+                    if ((!t.scriptAllowed())) {
+                        return;
+                    }
+                    _ = self.ref();
+                    const ct = jsc.ConcurrentTask.fromCallback(self, FetchTasklet.resumeRequestDataStream);
+                    _ = t.post(ct);
                     return;
                 }
-                _ = self.ref();
-                const ct = jsc.ConcurrentTask.fromCallback(self, FetchTasklet.resumeRequestDataStream);
-                _ = t.post(ct);
-                return;
             }
             if (self.javascript_vm.isShuttingDown()) {
                 return;
@@ -2117,6 +2149,26 @@ pub fn abortTask(self: *FetchTasklet) void {
             }
     }
 
+pub fn abortAllForVM(vm: *VirtualMachine) void {
+            _ = (if (comptime @typeInfo(@TypeOf(active_tasks_mutex)) == .pointer) (active_tasks_mutex) else &(active_tasks_mutex)).lock();
+            var _active_guard = UnlockGuard(@TypeOf(active_tasks_mutex)){ .ptr = (&active_tasks_mutex) };
+            _ = &_active_guard;
+            var ___active_guard_moved = false; _ = &___active_guard_moved;
+            defer if (!___active_guard_moved) { ___active_guard_moved = true; const __T = @TypeOf(_active_guard); if (@typeInfo(__T) == .optional) { if (_active_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _active_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _active_guard; _drop_val.__cp_deinit(); } };
+            var cur = active_tasks_head;
+            _ = &cur;
+            while (cur) |task| {
+                cur = task.active_next;
+                if ((task.javascript_vm == vm)) {
+                    _ = task.signal_store.aborted.store(true, .monotonic);
+                    if (task.http) |http_| {
+                        _ = &http_;
+                        _ = bun.http.http_thread.scheduleShutdown(http_);
+                    }
+                }
+            }
+    }
+
 pub fn queue(allocator: Allocator, global: *JSGlobalObject, fetch_options: *const FetchOptions, promise: jsc.JSPromise.Strong) !*FetchTasklet {
             _ = bun.http.HTTPThread.init((&.{}));
             var node = try get(allocator, global, fetch_options, promise);
@@ -2127,6 +2179,25 @@ pub fn queue(allocator: Allocator, global: *JSGlobalObject, fetch_options: *cons
             _ = node.poll_ref.ref(global.bunVM());
             if ((global.bunVM().handle != null)) {
                 node.ticket = global.bunVM().ticket(@src());
+                _ = (if (comptime @typeInfo(@TypeOf(active_tasks_mutex)) == .pointer) (active_tasks_mutex) else &(active_tasks_mutex)).lock();
+                var _active_guard = UnlockGuard(@TypeOf(active_tasks_mutex)){ .ptr = (&active_tasks_mutex) };
+                _ = &_active_guard;
+                var ___active_guard_moved = false; _ = &___active_guard_moved;
+                defer if (!___active_guard_moved) { ___active_guard_moved = true; const __T = @TypeOf(_active_guard); if (@typeInfo(__T) == .optional) { if (_active_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _active_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _active_guard; _drop_val.__cp_deinit(); } };
+                node.active_prev = null;
+                node.active_next = active_tasks_head;
+                if (active_tasks_head) |head| {
+                    _ = &head;
+                    head.active_prev = (blk_u_7: {
+                    break :blk_u_7 node;
+
+});
+                }
+                active_tasks_head = (blk_u_8: {
+                break :blk_u_8 node;
+
+});
+                node.in_active_list = true;
             }
             _ = node.ref();
             _ = bun.http.http_thread.schedule(batch);
@@ -2248,6 +2319,16 @@ pub fn callback(task: *FetchTasklet, async_http: *http.AsyncHTTP, result: http.H
                     }
                 }
             }
+            if (is_done) {
+                if (task.ticket) |*t| {
+                    _ = &t;
+                    if ((!(t.*).scriptAllowed())) {
+                        _ = (t.*).deinit();
+                        task.ticket = null;
+                        return;
+                    }
+                }
+            }
             if (task.has_schedule_callback.cmpxchgStrong(false, true, .acquire, .monotonic)) |has_schedule_callback| {
                 _ = &has_schedule_callback;
                 if (has_schedule_callback) {
@@ -2298,6 +2379,8 @@ const Blob = jsc.WebCore.Blob;
 const AnyBlob = jsc.WebCore.Blob.Any;
 const log = Output.scoped(.FetchTasklet, .visible);
 var empty_u8: [0]u8 = undefined;
+var active_tasks_mutex: CpBareMutex = .{};
+var active_tasks_head: ?*FetchTasklet = null;
 
 extern "c" fn Bun__JSValue__isFromRetiredTestIsolationRealm(v: JSValue) callconv(.c) bool;
 

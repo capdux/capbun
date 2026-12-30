@@ -2149,7 +2149,7 @@ pub fn absBuf(f: *@This(), parts: anytype, buf: []u8) []const u8 {
     }
 
 pub fn absBufChecked(f: *@This(), parts: []const []const u8, buf: []u8) ?[]const u8 {
-            return path_handler.joinAbsStringBufChecked(f.top_level_dir, buf, parts, .auto);
+            return path_handler.joinAbsStringBufChecked(f.top_level_dir, buf, parts, .loose);
     }
 
 pub fn absBufZ(f: *@This(), parts: anytype, buf: []u8) [:0]const u8 {
