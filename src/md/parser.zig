@@ -197,6 +197,12 @@ pub const Parser = struct {
     link_cache_bracket_built: bool = false,
     link_cache_bracket_matches: MdList(u32) = .{},
     link_cache_open_stack: MdList(u32) = .{},
+    html_cache_content_ptr: usize = 0,
+    html_cache_content_end: usize = 0,
+    html_cache_no_comment_after: usize = std.math.maxInt(usize),
+    html_cache_no_decl_after: usize = std.math.maxInt(usize),
+    html_cache_no_cdata_after: usize = std.math.maxInt(usize),
+    html_cache_no_pi_after: usize = std.math.maxInt(usize),
     stack_check: bun.StackCheck,
 
 pub fn init(allocator: Allocator, text: []const u8, flags: Flags, rend: Renderer) Parser {

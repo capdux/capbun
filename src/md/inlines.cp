@@ -635,9 +635,19 @@ pub fn findEntity(p: &Parser, content: []const u8, start: usize): usize? {
     return helpers.findEntity(content, start);
 }
 
-pub fn findHtmlTag(p: &Parser, content: []const u8, start: usize): usize? {
-    * = p;
+pub fn findHtmlTag(p: *Parser, content: []const u8, start: usize): usize? {
     if (start + 1 >= content.len) return null;
+
+    const content_ptr: usize = if (content.len > 0) unsafe { @intFromPtr(content.ptr) } else 0;
+    const content_end: usize = content_ptr + content.len;
+    if (content_ptr < p.html_cache_content_ptr || content_end > p.html_cache_content_end) {
+        p.html_cache_content_ptr = content_ptr;
+        p.html_cache_content_end = content_end;
+        p.html_cache_no_comment_after = std.math.maxInt(usize);
+        p.html_cache_no_decl_after = std.math.maxInt(usize);
+        p.html_cache_no_cdata_after = std.math.maxInt(usize);
+        p.html_cache_no_pi_after = std.math.maxInt(usize);
+    }
 
     let pos = start + 1;
     const c = content[pos];
@@ -666,11 +676,16 @@ pub fn findHtmlTag(p: &Parser, content: []const u8, start: usize): usize? {
         // Minimal comments: <!--> && <!--->
         if (pos < content.len && content[pos] == '>') return pos + 1;
         if (pos + 1 < content.len && content[pos] == '-' && content[pos + 1] == '>') return pos + 2;
+        const scan_addr = content_ptr + pos;
+        if (scan_addr >= p.html_cache_no_comment_after) return null;
         while (pos + 2 < content.len) {
             if (content[pos] == '-' && content[pos + 1] == '-' && content[pos + 2] == '>') {
                 return pos + 3;
             }
             pos += 1;
+        }
+        if (content_end >= p.html_cache_content_end && scan_addr < p.html_cache_no_comment_after) {
+            p.html_cache_no_comment_after = scan_addr;
         }
         return null;
     }
@@ -678,8 +693,13 @@ pub fn findHtmlTag(p: &Parser, content: []const u8, start: usize): usize? {
     // HTML declaration: <! followed by uppercase letter, ended by >
     if (c == '!' && pos + 1 < content.len && content[pos + 1] >= 'A' && content[pos + 1] <= 'Z') {
         pos += 2;
+        const scan_addr = content_ptr + pos;
+        if (scan_addr >= p.html_cache_no_decl_after) return null;
         while (pos < content.len && content[pos] != '>') pos += 1;
         if (pos < content.len) return pos + 1;
+        if (content_end >= p.html_cache_content_end && scan_addr < p.html_cache_no_decl_after) {
+            p.html_cache_no_decl_after = scan_addr;
+        }
         return null;
     }
 
@@ -689,11 +709,16 @@ pub fn findHtmlTag(p: &Parser, content: []const u8, start: usize): usize? {
         content[pos + 4] == 'A' && content[pos + 5] == 'T' && content[pos + 6] == 'A' && content[pos + 7] == '[')
     {
         pos += 8;
+        const scan_addr = content_ptr + pos;
+        if (scan_addr >= p.html_cache_no_cdata_after) return null;
         while (pos + 2 < content.len) {
             if (content[pos] == ']' && content[pos + 1] == ']' && content[pos + 2] == '>') {
                 return pos + 3;
             }
             pos += 1;
+        }
+        if (content_end >= p.html_cache_content_end && scan_addr < p.html_cache_no_cdata_after) {
+            p.html_cache_no_cdata_after = scan_addr;
         }
         return null;
     }
@@ -701,11 +726,16 @@ pub fn findHtmlTag(p: &Parser, content: []const u8, start: usize): usize? {
     // Processing instruction: <? ... ?>
     if (c == '?') {
         pos += 1;
+        const scan_addr = content_ptr + pos;
+        if (scan_addr >= p.html_cache_no_pi_after) return null;
         while (pos + 1 < content.len) {
             if (content[pos] == '?' && content[pos + 1] == '>') {
                 return pos + 2;
             }
             pos += 1;
+        }
+        if (content_end >= p.html_cache_content_end && scan_addr < p.html_cache_no_pi_after) {
+            p.html_cache_no_pi_after = scan_addr;
         }
         return null;
     }

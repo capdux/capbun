@@ -690,10 +690,22 @@ pub fn findEntity(p: *const Parser, content: []const u8, start: usize) ?usize {
         return helpers.findEntity(content, start);
 }
 
-pub fn findHtmlTag(p: *const Parser, content: []const u8, start: usize) ?usize {
-        _ = &p;
+pub fn findHtmlTag(p: *Parser, content: []const u8, start: usize) ?usize {
         if (((start + 1) >= content.len)) {
             return null;
+        }
+        const content_ptr: usize = (if ((content.len > 0)) (blk_u_6: {
+        break :blk_u_6 @intFromPtr(content.ptr);
+
+}) else 0);
+        const content_end: usize = (content_ptr + content.len);
+        if (((content_ptr < p.html_cache_content_ptr) or (content_end > p.html_cache_content_end))) {
+            p.html_cache_content_ptr = content_ptr;
+            p.html_cache_content_end = content_end;
+            p.html_cache_no_comment_after = std.math.maxInt(usize);
+            p.html_cache_no_decl_after = std.math.maxInt(usize);
+            p.html_cache_no_cdata_after = std.math.maxInt(usize);
+            p.html_cache_no_pi_after = std.math.maxInt(usize);
         }
         var pos = (start + 1);
         _ = &pos;
@@ -722,41 +734,69 @@ pub fn findHtmlTag(p: *const Parser, content: []const u8, start: usize) ?usize {
             if (((((pos + 1) < content.len) and (content[@as(usize, @intCast(pos))] == 45)) and (content[@as(usize, @intCast((pos + 1)))] == 62))) {
                 return (pos + 2);
             }
+            const scan_addr = (content_ptr + pos);
+            if ((scan_addr >= p.html_cache_no_comment_after)) {
+                return null;
+            }
             while (((pos + 2) < content.len)) {
                 if ((((content[@as(usize, @intCast(pos))] == 45) and (content[@as(usize, @intCast((pos + 1)))] == 45)) and (content[@as(usize, @intCast((pos + 2)))] == 62))) {
                     return (pos + 3);
                 }
                 pos = (pos + 1);
             }
+            if (((content_end >= p.html_cache_content_end) and (scan_addr < p.html_cache_no_comment_after))) {
+                p.html_cache_no_comment_after = scan_addr;
+            }
             return null;
         }
         if (((((c == 33) and ((pos + 1) < content.len)) and (content[@as(usize, @intCast((pos + 1)))] >= 65)) and (content[@as(usize, @intCast((pos + 1)))] <= 90))) {
             pos = (pos + 2);
+            const scan_addr = (content_ptr + pos);
+            if ((scan_addr >= p.html_cache_no_decl_after)) {
+                return null;
+            }
             while (((pos < content.len) and (content[@as(usize, @intCast(pos))] != 62))) {
                 pos = (pos + 1);
             }
             if ((pos < content.len)) {
                 return (pos + 1);
             }
+            if (((content_end >= p.html_cache_content_end) and (scan_addr < p.html_cache_no_decl_after))) {
+                p.html_cache_no_decl_after = scan_addr;
+            }
             return null;
         }
         if ((((((((((c == 33) and ((pos + 7) < content.len)) and (content[@as(usize, @intCast((pos + 1)))] == 91)) and (content[@as(usize, @intCast((pos + 2)))] == 67)) and (content[@as(usize, @intCast((pos + 3)))] == 68)) and (content[@as(usize, @intCast((pos + 4)))] == 65)) and (content[@as(usize, @intCast((pos + 5)))] == 84)) and (content[@as(usize, @intCast((pos + 6)))] == 65)) and (content[@as(usize, @intCast((pos + 7)))] == 91))) {
             pos = (pos + 8);
+            const scan_addr = (content_ptr + pos);
+            if ((scan_addr >= p.html_cache_no_cdata_after)) {
+                return null;
+            }
             while (((pos + 2) < content.len)) {
                 if ((((content[@as(usize, @intCast(pos))] == 93) and (content[@as(usize, @intCast((pos + 1)))] == 93)) and (content[@as(usize, @intCast((pos + 2)))] == 62))) {
                     return (pos + 3);
                 }
                 pos = (pos + 1);
             }
+            if (((content_end >= p.html_cache_content_end) and (scan_addr < p.html_cache_no_cdata_after))) {
+                p.html_cache_no_cdata_after = scan_addr;
+            }
             return null;
         }
         if ((c == 63)) {
             pos = (pos + 1);
+            const scan_addr = (content_ptr + pos);
+            if ((scan_addr >= p.html_cache_no_pi_after)) {
+                return null;
+            }
             while (((pos + 1) < content.len)) {
                 if (((content[@as(usize, @intCast(pos))] == 63) and (content[@as(usize, @intCast((pos + 1)))] == 62))) {
                     return (pos + 2);
                 }
                 pos = (pos + 1);
+            }
+            if (((content_end >= p.html_cache_content_end) and (scan_addr < p.html_cache_no_pi_after))) {
+                p.html_cache_no_pi_after = scan_addr;
             }
             return null;
         }

@@ -101,7 +101,9 @@ pub fn ensureLinkCache(p: *Parser, content: []const u8) bool {
         break :blk_u_0 @intFromPtr(content.ptr);
 
 });
-        if (((p.link_cache_content_ptr != content_ptr) or (p.link_cache_content_len != content.len))) {
+        const content_end = (content_ptr + content.len);
+        const cache_end = (p.link_cache_content_ptr + p.link_cache_content_len);
+        if ((((p.link_cache_content_ptr == 0) or (content_ptr < p.link_cache_content_ptr)) or (content_end > cache_end))) {
             p.link_cache_content_ptr = content_ptr;
             p.link_cache_content_len = content.len;
             p.link_cache_no_rparen_after = std.math.maxInt(usize);
@@ -166,23 +168,32 @@ pub fn ensureLinkCache(p: *Parser, content: []const u8) bool {
                 p.link_cache_bracket_built = true;
             }
         }
-        return (p.link_cache_bracket_built and (p.link_cache_bracket_matches.items.len == content.len));
+        return (p.link_cache_bracket_built and (p.link_cache_bracket_matches.items.len == p.link_cache_content_len));
 }
 
 pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32, is_image: bool) Parser.Error!?usize {
         _ = &base_off;
         const use_cache = ensureLinkCache(p, content);
+        const cache_base: usize = (if (use_cache) ((blk_u_1: {
+        break :blk_u_1 @intFromPtr(content.ptr);
+
+}) - p.link_cache_content_ptr) else 0);
+        const cache_is_full_end = (use_cache and ((cache_base + content.len) >= p.link_cache_content_len));
         var label_end: usize = 0;
         _ = &label_end;
         var has_inner_bracket = false;
         _ = &has_inner_bracket;
         if (use_cache) {
-            if ((start < p.link_cache_bracket_matches.items.len)) {
-                const matched = p.link_cache_bracket_matches.items[@as(usize, @intCast(start))];
+            const cache_idx = (cache_base + start);
+            if ((cache_idx < p.link_cache_bracket_matches.items.len)) {
+                const matched = p.link_cache_bracket_matches.items[@as(usize, @intCast(cache_idx))];
                 if ((matched == std.math.maxInt(u32))) {
                     return null;
                 }
-                label_end = matched;
+                if (((matched < cache_base) or (matched >= (cache_base + content.len)))) {
+                    return null;
+                }
+                label_end = (matched - cache_base);
                 has_inner_bracket = ((label_end > (start + 1)) and (bun.strings.indexOfChar(content[(start + 1)..label_end], 91) != null));
             } else {
                 return null;
@@ -244,7 +255,7 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
             while (((pos < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(pos))]) or (content[@as(usize, @intCast(pos))] == 10)) or (content[@as(usize, @intCast(pos))] == 13)))) {
                 pos = (pos + 1);
             }
-            if ((use_cache and (pos >= p.link_cache_no_rparen_after))) {
+            if ((use_cache and ((cache_base + pos) >= p.link_cache_no_rparen_after))) {
                 return null;
             }
             var dest_start = pos;
@@ -254,7 +265,7 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
             if (((pos < content.len) and (content[@as(usize, @intCast(pos))] == 60))) {
                 dest_start = (pos + 1);
                 pos = (pos + 1);
-                if ((use_cache and (pos >= p.link_cache_no_rangle_after))) {
+                if ((use_cache and ((cache_base + pos) >= p.link_cache_no_rangle_after))) {
                     return null;
                 }
                 var angle_valid = true;
@@ -271,8 +282,8 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                     }
                 }
                 if (((pos >= content.len) and angle_valid)) {
-                    if ((use_cache and (dest_start < p.link_cache_no_rangle_after))) {
-                        p.link_cache_no_rangle_after = dest_start;
+                    if ((cache_is_full_end and ((cache_base + dest_start) < p.link_cache_no_rangle_after))) {
+                        p.link_cache_no_rangle_after = (cache_base + dest_start);
                     }
                     return null;
                 }
@@ -308,8 +319,8 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                     }
                 }
                 if ((pos >= content.len)) {
-                    if ((use_cache and (bare_start < p.link_cache_no_rparen_after))) {
-                        p.link_cache_no_rparen_after = bare_start;
+                    if ((cache_is_full_end and ((cache_base + bare_start) < p.link_cache_no_rparen_after))) {
+                        p.link_cache_no_rparen_after = (cache_base + bare_start);
                     }
                     return null;
                 }
@@ -325,13 +336,13 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                 pos = (pos + 1);
                 const title_start = pos;
                 if (use_cache) {
-                    if (((close_char == 41) and (title_start >= p.link_cache_no_rparen_after))) {
+                    if (((close_char == 41) and ((cache_base + title_start) >= p.link_cache_no_rparen_after))) {
                         return null;
                     }
-                    if (((close_char == 34) and (title_start >= p.link_cache_no_dquote_after))) {
+                    if (((close_char == 34) and ((cache_base + title_start) >= p.link_cache_no_dquote_after))) {
                         return null;
                     }
-                    if (((close_char == 39) and (title_start >= p.link_cache_no_squote_after))) {
+                    if (((close_char == 39) and ((cache_base + title_start) >= p.link_cache_no_squote_after))) {
                         return null;
                     }
                 }
@@ -343,15 +354,15 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                     }
                 }
                 if ((pos >= content.len)) {
-                    if (use_cache) {
-                        if (((close_char == 41) and (title_start < p.link_cache_no_rparen_after))) {
-                            p.link_cache_no_rparen_after = title_start;
+                    if (cache_is_full_end) {
+                        if (((close_char == 41) and ((cache_base + title_start) < p.link_cache_no_rparen_after))) {
+                            p.link_cache_no_rparen_after = (cache_base + title_start);
                         }
-                        if (((close_char == 34) and (title_start < p.link_cache_no_dquote_after))) {
-                            p.link_cache_no_dquote_after = title_start;
+                        if (((close_char == 34) and ((cache_base + title_start) < p.link_cache_no_dquote_after))) {
+                            p.link_cache_no_dquote_after = (cache_base + title_start);
                         }
-                        if (((close_char == 39) and (title_start < p.link_cache_no_squote_after))) {
-                            p.link_cache_no_squote_after = title_start;
+                        if (((close_char == 39) and ((cache_base + title_start) < p.link_cache_no_squote_after))) {
+                            p.link_cache_no_squote_after = (cache_base + title_start);
                         }
                     }
                     return null;
@@ -441,17 +452,26 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
 
 pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) BracketLinkResult {
         const use_cache = ensureLinkCache(p, content);
+        const cache_base: usize = (if (use_cache) ((blk_u_2: {
+        break :blk_u_2 @intFromPtr(content.ptr);
+
+}) - p.link_cache_content_ptr) else 0);
+        const cache_is_full_end = (use_cache and ((cache_base + content.len) >= p.link_cache_content_len));
         var label_end: usize = 0;
         _ = &label_end;
         if (use_cache) {
-            if ((start >= p.link_cache_bracket_matches.items.len)) {
+            const cache_idx = (cache_base + start);
+            if ((cache_idx >= p.link_cache_bracket_matches.items.len)) {
                 return .{ .is_link = false, .label_end = 0, .link_end = 0 };
             }
-            const matched = p.link_cache_bracket_matches.items[@as(usize, @intCast(start))];
+            const matched = p.link_cache_bracket_matches.items[@as(usize, @intCast(cache_idx))];
             if ((matched == std.math.maxInt(u32))) {
                 return .{ .is_link = false, .label_end = 0, .link_end = 0 };
             }
-            label_end = matched;
+            if (((matched < cache_base) or (matched >= (cache_base + content.len)))) {
+                return .{ .is_link = false, .label_end = 0, .link_end = 0 };
+            }
+            label_end = (matched - cache_base);
         } else {
             var pos = (start + 1);
             _ = &pos;
@@ -512,13 +532,13 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
             while (((cur < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(cur))]) or (content[@as(usize, @intCast(cur))] == 10)) or (content[@as(usize, @intCast(cur))] == 13)))) {
                 cur = (cur + 1);
             }
-            if (((!use_cache) or (cur < p.link_cache_no_rparen_after))) {
+            if (((!use_cache) or ((cache_base + cur) < p.link_cache_no_rparen_after))) {
                 var tail_ok = true;
                 _ = &tail_ok;
                 if (((cur < content.len) and (content[@as(usize, @intCast(cur))] == 60))) {
                     const dest_start = (cur + 1);
                     cur = (cur + 1);
-                    if ((use_cache and (cur >= p.link_cache_no_rangle_after))) {
+                    if ((use_cache and ((cache_base + cur) >= p.link_cache_no_rangle_after))) {
                         tail_ok = false;
                     } else {
                         while ((((cur < content.len) and (content[@as(usize, @intCast(cur))] != 62)) and (content[@as(usize, @intCast(cur))] != 10))) {
@@ -529,8 +549,8 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
                             }
                         }
                         if ((cur >= content.len)) {
-                            if ((use_cache and (dest_start < p.link_cache_no_rangle_after))) {
-                                p.link_cache_no_rangle_after = dest_start;
+                            if ((cache_is_full_end and ((cache_base + dest_start) < p.link_cache_no_rangle_after))) {
+                                p.link_cache_no_rangle_after = (cache_base + dest_start);
                             }
                             tail_ok = false;
                         } else {
@@ -563,8 +583,8 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
                         }
                     }
                     if ((cur >= content.len)) {
-                        if ((use_cache and (bare_start < p.link_cache_no_rparen_after))) {
-                            p.link_cache_no_rparen_after = bare_start;
+                        if ((cache_is_full_end and ((cache_base + bare_start) < p.link_cache_no_rparen_after))) {
+                            p.link_cache_no_rparen_after = (cache_base + bare_start);
                         }
                         tail_ok = false;
                     }
@@ -577,7 +597,7 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
                         const close_ch: u8 = (if ((content[@as(usize, @intCast(cur))] == 40)) 41 else content[@as(usize, @intCast(cur))]);
                         cur = (cur + 1);
                         const title_start = cur;
-                        if ((use_cache and ((((close_ch == 41) and (title_start >= p.link_cache_no_rparen_after)) or ((close_ch == 34) and (title_start >= p.link_cache_no_dquote_after))) or ((close_ch == 39) and (title_start >= p.link_cache_no_squote_after))))) {
+                        if ((use_cache and ((((close_ch == 41) and ((cache_base + title_start) >= p.link_cache_no_rparen_after)) or ((close_ch == 34) and ((cache_base + title_start) >= p.link_cache_no_dquote_after))) or ((close_ch == 39) and ((cache_base + title_start) >= p.link_cache_no_squote_after))))) {
                             tail_ok = false;
                         } else {
                             while (((cur < content.len) and (content[@as(usize, @intCast(cur))] != close_ch))) {
@@ -588,15 +608,15 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
                                 }
                             }
                             if ((cur >= content.len)) {
-                                if (use_cache) {
-                                    if (((close_ch == 41) and (title_start < p.link_cache_no_rparen_after))) {
-                                        p.link_cache_no_rparen_after = title_start;
+                                if (cache_is_full_end) {
+                                    if (((close_ch == 41) and ((cache_base + title_start) < p.link_cache_no_rparen_after))) {
+                                        p.link_cache_no_rparen_after = (cache_base + title_start);
                                     }
-                                    if (((close_ch == 34) and (title_start < p.link_cache_no_dquote_after))) {
-                                        p.link_cache_no_dquote_after = title_start;
+                                    if (((close_ch == 34) and ((cache_base + title_start) < p.link_cache_no_dquote_after))) {
+                                        p.link_cache_no_dquote_after = (cache_base + title_start);
                                     }
-                                    if (((close_ch == 39) and (title_start < p.link_cache_no_squote_after))) {
-                                        p.link_cache_no_squote_after = title_start;
+                                    if (((close_ch == 39) and ((cache_base + title_start) < p.link_cache_no_squote_after))) {
+                                        p.link_cache_no_squote_after = (cache_base + title_start);
                                     }
                                 }
                                 tail_ok = false;
