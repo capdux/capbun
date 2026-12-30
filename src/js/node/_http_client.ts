@@ -1368,10 +1368,16 @@ function ClientRequest(input, options, cb) {
         if (socket && !socket[kWaitForProxyTunnel] && !isConnectingTls) {
           onCreateConnection(null, socket);
         }
+        const onSocketClose = () => {
+          if (!settled && !socket._hadError) {
+            onSocketError(new ConnResetException("socket hang up"));
+          }
+        };
         if (!settled && socket && typeof socket.on === "function") {
           socket.on("error", onSocketError);
           if (isConnectingTls && !socket[kWaitForProxyTunnel]) {
             socket.once("secureConnect", onSecureConnect);
+            socket.once("close", onSocketClose);
           }
         }
       } catch (err) {

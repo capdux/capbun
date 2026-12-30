@@ -189,7 +189,7 @@ pub fn SSLWrapper(comptime T: type): type {
                     const was_initial = _.flags.handshake_state == HandshakeState.HANDSHAKE_PENDING;
                     _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                     if (was_initial) {
-                        _.triggerHandshakeCallback(false, _.getVerifyError());
+                        _.triggerHandshakeCallback(false, .{});
                     }
                     if (!_.flags.closed_notified && _.ssl != null) {
                         _.triggerCloseCallback();

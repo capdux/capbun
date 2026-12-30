@@ -960,7 +960,13 @@ function TLSSocket(socket?, options?) {
                 error.code = `ERR_SSL_${reason}`;
               }
             }
+            self._hadError = true;
             self.emit("error", error);
+            if (!self.destroyed) {
+              self._readableState.errorEmitted = true;
+              self._writableState.errorEmitted = true;
+              self.destroy(error);
+            }
           },
         },
       );

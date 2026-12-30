@@ -260,7 +260,7 @@ pub fn shutdown(self: *@This(), fast_shutdown: bool) bool {
                     const was_initial = (self.flags.handshake_state == HandshakeState.HANDSHAKE_PENDING);
                     self.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                     if (was_initial) {
-                        _ = self.triggerHandshakeCallback(false, self.getVerifyError());
+                        _ = self.triggerHandshakeCallback(false, .{});
                     }
                     if (((!self.flags.closed_notified) and (self.ssl != null))) {
                         _ = self.triggerCloseCallback();

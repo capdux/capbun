@@ -471,7 +471,7 @@ const SocketHandlers: SocketHandler = {
   },
   handshake(socket, success, verifyError) {
     const { data: self } = socket;
-    if (!self) return;
+    if (!self || self.destroyed || self._hadError) return;
     if (!success && verifyError?.code === "ECONNRESET") {
       // will be handled in onConnectEnd
       return;
@@ -485,10 +485,12 @@ const SocketHandlers: SocketHandler = {
       self.authorized = false;
       if (verifyError) {
         self.authorizationError = verifyError.code || verifyError.message;
+        self._hadError = true;
+        self._closeAfterHandlingError = true;
+        self.destroy(verifyError);
+      } else {
+        self.destroy();
       }
-      self._hadError = true;
-      self._closeAfterHandlingError = true;
-      self.destroy(verifyError);
       return;
     }
 
@@ -590,7 +592,7 @@ function SocketEmitEndNT(self, _err?) {
         if (_err && forwardTransportCloseError(self, _err)) {
           return;
         }
-        if (_err || parentWrap.destroyed || (parentWrap.writableEnded && !self.writableLength)) {
+        if (_err || parentWrap.destroyed || (parentWrap.writableEnded && !self.writableLength && (parentWrap.readableEnded || parentWrap.readableLength === 0))) {
           self.destroy(_err);
         }
       }
@@ -1064,13 +1066,20 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
       if (self.secureConnecting && !self._hadError && (!err || err.code === "EPIPE")) {
         if (self[kStandaloneWrap] || self._readableState?.endEmitted) {
           onConnectEnd.$call(self);
+        } else if (!self.isServer && self[kupgraded]?.writableEnded) {
+          process.nextTick(() => onConnectEnd.$call(self));
         }
       } else if (!err && self.writableEnded && !self._hadError && !self.secureConnecting && !self[kwriteCallback]) {
         const onEnd = () => {
           if (!self.destroyed) self.destroy();
         };
-        if (self.readableEnded || tlsEofSink) onEnd();
-        else self.once("end", onEnd);
+        if (tlsEofSink && self._parentWrap && !self._parentWrap.readableEnded && self._parentWrap.readableLength > 0) {
+          self._parentWrap.once("end", onEnd);
+        } else if (self.readableEnded || tlsEofSink) {
+          onEnd();
+        } else {
+          self.once("end", onEnd);
+        }
       } else if (wasEnded && !self._hadError && !self.secureConnecting && err) {
         // Peer already sent FIN: a reset arriving behind it belongs to an
         // in-flight write or the next write, not to the finished read side.
@@ -1101,6 +1110,7 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
   handshake(socket, success, verifyError) {
     $debug("Bun.Socket handshake");
     const { self } = socket.data;
+    if (!self || self.destroyed || self._hadError) return;
     if (!success && verifyError?.code === "ECONNRESET") {
       // will be handled in onConnectEnd
       return;
@@ -1114,10 +1124,12 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
       self.authorized = false;
       if (verifyError) {
         self.authorizationError = verifyError.code || verifyError.message;
+        self._hadError = true;
+        self._closeAfterHandlingError = true;
+        self.destroy(verifyError);
+      } else {
+        self.destroy();
       }
-      self._hadError = true;
-      self._closeAfterHandlingError = true;
-      self.destroy(verifyError);
       return;
     }
 
