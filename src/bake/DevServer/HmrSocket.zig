@@ -193,10 +193,12 @@ var new_bits: HmrTopic.Bits = .{};
         }
         for (cp_iter_slice(topics)) |char| {
             _ = &char;
+            var matched = false;
+            _ = &matched;
             inline for (@typeInfo(HmrTopic).@"enum".fields) |field| {
-                if ((char == (if (@typeInfo(@TypeOf(field)) == .@"enum") @intFromEnum(field) else field.value))) {
+                if (((!matched) and (char == (if (@typeInfo(@TypeOf(field)) == .@"enum") @intFromEnum(field) else field.value)))) {
                     @field(new_bits, (if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else if (@typeInfo(@TypeOf(field)) == .pointer and @typeInfo(@TypeOf(field)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"union")) @tagName(field.*) else field.name)) = true;
-                    break;
+                    matched = true;
                 }
             }
         }

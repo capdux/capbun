@@ -76,10 +76,11 @@ struct DerefGuard<T> {
                 const topics = msg[1..];
                 if (topics.len > HmrTopic.max_count) return;
                 for (char of topics) {
+                    let matched = false;
                     inline for (field of @typeInfo(HmrTopic).@"enum".fields) {
-                        if (char == field.value) {
+                        if (!matched && char == field.value) {
                             @field(new_bits, field.name) = true;
-                            break;
+                            matched = true;
                         }
                     }
                 }

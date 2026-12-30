@@ -68,6 +68,8 @@
 #include "ScriptExecutionContext.h"
 // #include "WebCodecsEncodedVideoChunk.h"
 #include "WebCoreJSClientData.h"
+#include <JavaScriptCore/ArrayStorage.h>
+#include <JavaScriptCore/SparseArrayValueMap.h>
 #include <JavaScriptCore/APICast.h>
 #include <JavaScriptCore/BigIntObject.h>
 #include <JavaScriptCore/BooleanObject.h>
@@ -2734,6 +2736,12 @@ SerializationReturnCode CloneSerializer::serialize(JSValue in)
     VM& vm = m_lexicalGlobalObject->vm();
     Vector<uint32_t, 16> indexStack;
     Vector<uint32_t, 16> lengthStack;
+    struct SparseCursor {
+        JSObject* array { nullptr };
+        uint32_t length { 0 };
+        size_t pos { 0 };
+        Vector<uint32_t> keys;
+    } sparseCursor;
     Vector<PropertyNameArrayBuilder, 16> propertyStack;
     Vector<JSObject*, 32> inputObjectStack;
     Vector<JSMapIterator*, 4> mapIteratorStack;
@@ -2764,40 +2772,40 @@ SerializationReturnCode CloneSerializer::serialize(JSValue in)
         case ArrayStartVisitMember: {
             JSObject* array = inputObjectStack.last();
             uint32_t index = indexStack.last();
-            if (index == 0 && lengthStack.last() >= NonIndexPropertiesTag) {
-                PropertyNameArrayBuilder ownNames(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude);
-                JSObject::getOwnPropertyNames(array, m_lexicalGlobalObject, ownNames, DontEnumPropertiesMode::Exclude);
-                RETURN_IF_EXCEPTION(scope, SerializationReturnCode::ExistingExceptionError);
-                indexStack.removeLast();
-                lengthStack.removeLast();
-                propertyStack.append(PropertyNameArrayBuilder(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude));
-                for (auto& name : ownNames) {
-                    if (auto parsed = parseIndex(name); parsed && *parsed < NonIndexPropertiesTag) {
-                        inValue = array->getDirectIndex(m_lexicalGlobalObject, *parsed);
-                        RETURN_IF_EXCEPTION(scope, SerializationReturnCode::ExistingExceptionError);
-                        if (!inValue) continue;
-                        write(*parsed);
-                        auto terminalCode = SerializationReturnCode::SuccessfullyCompleted;
-                        auto dumped = dumpIfTerminal(inValue, terminalCode);
-                        RETURN_IF_EXCEPTION(scope, SerializationReturnCode::ExistingExceptionError);
-                        if (!dumped) return SerializationReturnCode::UnspecifiedError;
-                        if (terminalCode != SerializationReturnCode::SuccessfullyCompleted)
-                            return terminalCode;
-                    } else if (name != vm.propertyNames->length) {
-                        propertyStack.last().add(name);
+            uint32_t length = lengthStack.last();
+            if (index < length && hasAnyArrayStorage(array->indexingType())) {
+                if (auto* storage = array->butterfly()->arrayStorage(); storage && index >= storage->vectorLength()) {
+                    if (auto* map = storage->m_sparseMap.get()) {
+                        if (sparseCursor.array != array || sparseCursor.length != length) {
+                            sparseCursor.array = array;
+                            sparseCursor.length = length;
+                            sparseCursor.pos = 0;
+                            sparseCursor.keys.clear();
+                            sparseCursor.keys.reserveInitialCapacity(map->size());
+                            for (const auto& entry : *map) {
+                                uint32_t k = entry.index();
+                                if (k >= index && k < length && k < NonIndexPropertiesTag)
+                                    sparseCursor.keys.append(k);
+                            }
+                            std::sort(sparseCursor.keys.begin(), sparseCursor.keys.end());
+                        }
+                        while (sparseCursor.pos < sparseCursor.keys.size() && sparseCursor.keys[sparseCursor.pos] < index)
+                            sparseCursor.pos++;
+                        if (sparseCursor.pos < sparseCursor.keys.size()) {
+                            index = sparseCursor.keys[sparseCursor.pos++];
+                            indexStack.last() = index;
+                        } else {
+                            index = length;
+                            indexStack.last() = index;
+                        }
+                    } else {
+                        index = length;
+                        indexStack.last() = index;
                     }
                 }
-                if (propertyStack.last().size()) {
-                    write(NonIndexPropertiesTag);
-                    indexStack.append(0);
-                    goto objectStartVisitMember;
-                }
-                propertyStack.removeLast();
-                endObject();
-                inputObjectStack.removeLast();
-                break;
             }
-            if (index == lengthStack.last()) {
+            if (index == length) {
+                sparseCursor.array = nullptr;
                 indexStack.removeLast();
                 lengthStack.removeLast();
 
