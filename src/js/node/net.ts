@@ -1769,7 +1769,10 @@ Socket.prototype.connect = function connect(...args) {
     let connection = this[ksocket];
     let upgradeDuplex = false;
     let { port, host, path, socket, rejectUnauthorized, checkServerIdentity, session, fd, pauseOnConnect } = options;
-    if (this[kAdoptedFd] !== undefined && this[kAdoptedFd] !== null) {
+    if (
+      (this[kAdoptedFd] !== undefined && this[kAdoptedFd] !== null) ||
+      (!this.destroyed && !this.connecting && this._handle && (this.isServer || this[kConnectOptions] === undefined))
+    ) {
       const err = new ErrnoException(UV_EISCONN, "connect");
       process.nextTick(() => {
         if (!this.destroyed) {

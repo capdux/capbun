@@ -371,7 +371,11 @@ static fn create(
         }
         break :brk usize(0);
     };
-    has_body.* = req_len > 0 || request.isTransferEncoding();
+    const raw_response = if (is_ssl != 0)
+        uws.AnyResponse{ SSL: unsafe { @ptrCast(response_ptr) } }
+    else
+        uws.AnyResponse{ TCP: unsafe { @ptrCast(response_ptr) } };
+    has_body.* = !raw_response.isConnectRequest() && (req_len > 0 || request.isTransferEncoding());
     const is_ancient = request.isAncient();
     const is_connection_close = is_ancient || request.hasConnectionClose();
     const response = bun.new(NodeHTTPResponse, .{
@@ -384,10 +388,7 @@ static fn create(
             request: request,
         },
         server: AnyServer{ ptr: AnyServer.Ptr.@"from"(unsafe { @ptrFromInt(any_server_tag) }) },
-        raw_response: if (is_ssl != 0)
-            uws.AnyResponse{ SSL: unsafe { @ptrCast(response_ptr) } }
-        else
-            uws.AnyResponse{ TCP: unsafe { @ptrCast(response_ptr) } },
+        raw_response: raw_response,
         body_read_state: if (has_body.*) .pending else .none,
         is_connection_close: is_connection_close,
         is_ancient_http: is_ancient,

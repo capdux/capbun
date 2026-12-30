@@ -847,6 +847,7 @@ function attachExternalSocketParser(
   let pendingIncoming = null;
   let activeReq = null;
   let closed = false;
+  let pausedInRequestListener = false;
 
   parser[kOnMessageBegin] = function () {
     pendingIncoming = new IncomingMessageClass(socket);
@@ -921,6 +922,19 @@ function attachExternalSocketParser(
       }
     };
 
+    if (req.method === "CONNECT") {
+      if (server.listenerCount("connect") > 0) {
+        socket[kUpgraded] = true;
+        req[noBodySymbol] = true;
+        req.push(null);
+        req.complete = true;
+        server.emit("connect", req, socket, kEmptyBuffer);
+        return 1;
+      }
+      socket.destroy();
+      return 1;
+    }
+
     const isUpgrade = Boolean(upgrade) && server.listenerCount("upgrade") > 0;
     if (isUpgrade) {
       socket[kUpgraded] = true;
@@ -941,21 +955,29 @@ function attachExternalSocketParser(
     };
 
     const emitExternalRequest = (queuedReq, res) => {
-      if (
-        queuedReq.httpVersionMajor === 1 &&
-        queuedReq.httpVersionMinor === 1 &&
-        queuedReq.headers.expect !== undefined &&
-        typeof queuedReq.headers.expect === "string" &&
-        /(?:^|\W)100-continue(?:$|\W)/i.test(queuedReq.headers.expect)
-      ) {
-        if (server.listenerCount("checkContinue") > 0) {
-          server.emit("checkContinue", queuedReq, res);
+      const wasFlowing = socket._readableState?.flowing !== false;
+      pausedInRequestListener = false;
+      try {
+        if (
+          queuedReq.httpVersionMajor === 1 &&
+          queuedReq.httpVersionMinor === 1 &&
+          queuedReq.headers.expect !== undefined &&
+          typeof queuedReq.headers.expect === "string" &&
+          /(?:^|\W)100-continue(?:$|\W)/i.test(queuedReq.headers.expect)
+        ) {
+          if (server.listenerCount("checkContinue") > 0) {
+            server.emit("checkContinue", queuedReq, res);
+          } else {
+            res.writeContinue();
+            server.emit("request", queuedReq, res);
+          }
         } else {
-          res.writeContinue();
           server.emit("request", queuedReq, res);
         }
-      } else {
-        server.emit("request", queuedReq, res);
+      } finally {
+        if (wasFlowing && socket._readableState?.flowing === false) {
+          pausedInRequestListener = true;
+        }
       }
     };
 
@@ -1052,9 +1074,10 @@ function attachExternalSocketParser(
       if (socket[kRequest] === stream) {
         socket[kRequest] = null;
       }
-      if (socket[kPausedByReadStop]) {
+      if (socket[kPausedByReadStop] || pausedInRequestListener) {
         socket[kPausedByReadStop] = false;
-        if (socket.readable && !socket.destroyed) socket.resume();
+        pausedInRequestListener = false;
+        if (socket.readable && !socket.destroyed && !socket[kUpgraded]) socket.resume();
       }
       if (parser._headers.length) {
         if (typeof stream._addHeaderLines === "function") {
@@ -1073,7 +1096,7 @@ function attachExternalSocketParser(
 
   const boundOnData = AsyncLocalStorage.bind(onData);
   function onData(chunk) {
-    if (closed) return;
+    if (closed || socket[kUpgraded]) return;
     const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
     const ret = parser.execute(buf);
     if (ret instanceof Error) {
@@ -1218,11 +1241,24 @@ function attachExternalSocketParser(
 }
 
 Server.prototype.emit = function (event, socket) {
-  if (event === "connection" && socket && !Boolean(socket?.[kIsNodeHTTPServerSocket])) {
+  const isExternalConn = event === "connection" && socket && !Boolean(socket?.[kIsNodeHTTPServerSocket]);
+  if (isExternalConn) {
     trackExternalConnection(this, socket);
     attachExternalSocketParser(this, socket);
   }
-  return EventEmitter.prototype.emit.$apply(this, arguments);
+  const ret = EventEmitter.prototype.emit.$apply(this, arguments);
+  if (
+    isExternalConn &&
+    socket.readable &&
+    !socket.destroyed &&
+    !socket[kUpgraded] &&
+    socket.parser &&
+    !socket[kRequest] &&
+    !socket[kPausedByReadStop]
+  ) {
+    socket.resume();
+  }
+  return ret;
 };
 
 Server.prototype.closeAllConnections = function () {
@@ -1630,9 +1666,13 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
             socket.once("close", () => $resolvePromiseWithFirstResolvingFunctionCallCheck(promise, undefined));
             // Pass the pipelined data (head buffer) if any was received with the CONNECT request
             const head = connectHead ? connectHead : kEmptyBuffer;
+            http_req[noBodySymbol] = true;
             http_req.push(null);
             http_req.complete = true;
             socket[kRequestStartTime] = 0;
+            if (socket.readableLength < socket.readableHighWaterMark) {
+              socket[kHandle]?.resume?.();
+            }
             server.emit("connect", http_req, socket, head);
             return promise;
           } else {
@@ -2659,7 +2699,9 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         }
       }
     } else if (handle?.ondata || (this[kUpgraded] && !this._readableState?.flowing)) {
-      handle?.pause?.();
+      if (this.readableLength >= this.readableHighWaterMark) {
+        handle?.pause?.();
+      }
     }
 
     return super.pause();

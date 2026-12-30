@@ -622,22 +622,23 @@ pub fn create(any_server_tag: u64, globalObject: *jsc.JSGlobalObject, has_body: 
         }
         break :brk (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(usize, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(0)) else cp_cast_int(usize, 0));
 };
-        has_body.* = ((req_len > 0) or request.isTransferEncoding());
+        const raw_response = (if ((is_ssl != 0)) uws.AnyResponse{ .SSL = (blk_u_1: {
+        break :blk_u_1 @ptrCast(response_ptr);
+
+}) } else uws.AnyResponse{ .TCP = (blk_u_2: {
+        break :blk_u_2 @ptrCast(response_ptr);
+
+}) });
+        has_body.* = ((!raw_response.isConnectRequest()) and ((req_len > 0) or request.isTransferEncoding()));
         const is_ancient = request.isAncient();
         const is_connection_close = (is_ancient or request.hasConnectionClose());
-        const response = bun.new(NodeHTTPResponse, .{ .ref_count = .initExactRefs(3), .upgrade_context = .{ .context = (blk_u_1: {
-        break :blk_u_1 @ptrCast(upgrade_ctx);
+        const response = bun.new(NodeHTTPResponse, .{ .ref_count = .initExactRefs(3), .upgrade_context = .{ .context = (blk_u_3: {
+        break :blk_u_3 @ptrCast(upgrade_ctx);
 
-}), .request = request }, .server = AnyServer{ .ptr = AnyServer.Ptr.@"from"((blk_u_2: {
-        break :blk_u_2 @ptrFromInt(any_server_tag);
+}), .request = request }, .server = AnyServer{ .ptr = AnyServer.Ptr.@"from"((blk_u_4: {
+        break :blk_u_4 @ptrFromInt(any_server_tag);
 
-})) }, .raw_response = (if ((is_ssl != 0)) uws.AnyResponse{ .SSL = (blk_u_3: {
-        break :blk_u_3 @ptrCast(response_ptr);
-
-}) } else uws.AnyResponse{ .TCP = (blk_u_4: {
-        break :blk_u_4 @ptrCast(response_ptr);
-
-}) }), .body_read_state = (if (has_body.*) .pending else .none), .is_connection_close = is_connection_close, .is_ancient_http = is_ancient });
+})) }, .raw_response = raw_response, .body_read_state = (if (has_body.*) .pending else .none), .is_connection_close = is_connection_close, .is_ancient_http = is_ancient });
         if (has_body.*) {
             _ = response.body_read_ref.ref(vm);
         }
