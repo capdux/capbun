@@ -182,7 +182,7 @@ pub struct QueuedDescribe {
         group.begin(@src());
         const _group_guard = GroupEndGuard{};
 
-        _.active_scope.failed = true;
+        if (_.active_scope != _.root_scope) _.active_scope.failed = true;
 
         return .show_unhandled_error_in_describe; // unhandled because it needs to exit with code 1
     }

@@ -2316,6 +2316,10 @@ pub fn format(self: *PrettyFormatter, result: Tag.Result, comptime Writer: type,
 else => false,
 });
             if (((!is_primitive) and (writer.end > 1000000))) {
+                if ((self.indent > 512)) {
+                    self.failed = true;
+                    return self.globalThis.throwStackOverflow();
+                }
                 if (writer.writeAll((if ((result.tag == .Array)) "[Array]" else "[Object]"))) |_| {} else |__ce_82| { _ = &__ce_82;  }
                 return;
             }

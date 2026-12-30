@@ -2259,6 +2259,10 @@ pub struct PrettyFormatter {
             else => false,
         };
         if (!is_primitive && writer.end > 1_000_000) {
+            if (_.indent > 512) {
+                _.failed = true;
+                return _.globalThis.throwStackOverflow();
+            }
             writer.writeAll(if (result.tag == .Array) "[Array]" else "[Object]") catch {};
             return;
         }
