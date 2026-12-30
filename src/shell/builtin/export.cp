@@ -128,7 +128,17 @@ pub struct DerefValGuard<T> {
                 let label_env_str = EnvStr.dupeRefCounted(arg);
                 const label_guard = DerefGuard<EnvStr>{ ptr: unsafe { &label_env_str } };
                 * = &label_guard;
-                _.bltn().parentCmd().base.shell.assignVar(_.bltn().parentCmd().base.interpreter, label_env_str, EnvStr.initSlice(""), .exported);
+                let existing = _.bltn().cmd_local_env.get(label_env_str)
+                    ?? _.bltn().parentCmd().base.shell.shell_env.get(label_env_str)
+                    ?? _.bltn().export_env.get(label_env_str);
+                if (val := existing) {
+                    let v = val;
+                    const val_guard = DerefGuard<EnvStr>{ ptr: unsafe { &v } };
+                    * = &val_guard;
+                    _.bltn().parentCmd().base.shell.assignVar(_.bltn().parentCmd().base.interpreter, label_env_str, v, .exported);
+                } else {
+                    _.bltn().parentCmd().base.shell.assignVar(_.bltn().parentCmd().base.interpreter, label_env_str, EnvStr.initSlice(""), .exported);
+                }
                 continue;
             }
 

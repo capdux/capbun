@@ -734,7 +734,7 @@ pub fn GlobWalkerIterator_(comptime GlobWalker: type, comptime Accessor: type, c
             }
 
             let next_ancestors = work_item.ancestors;
-            if (!root && comptime bun.Environment.isPosix) {
+            if (!root && work_item.fd == null && comptime bun.Environment.isPosix) {
                 let zbuf: bun.PathBuffer = undefined;
                 if (dir_path.len < zbuf.len) {
                     @memcpy(zbuf[0..dir_path.len], dir_path);

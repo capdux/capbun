@@ -15,6 +15,7 @@ const startCPUProfiler = $newCppFunction("JSInspectorProfiler.cpp", "jsFunction_
 const stopCPUProfiler = $newCppFunction("JSInspectorProfiler.cpp", "jsFunction_stopCPUProfiler", 0);
 const setCPUSamplingInterval = $newCppFunction("JSInspectorProfiler.cpp", "jsFunction_setCPUSamplingInterval", 1);
 const isCPUProfilerRunning = $newCppFunction("JSInspectorProfiler.cpp", "jsFunction_isCPUProfilerRunning", 0);
+const startPreciseCoverage = $newCppFunction("JSInspectorProfiler.cpp", "jsFunction_startPreciseCoverage", 0);
 
 const CONSOLE_METHODS: readonly [string, string][] = [
   ["log", "log"],
@@ -345,8 +346,12 @@ class Session extends EventEmitter {
         return {};
       }
 
-      case "Profiler.getBestEffortCoverage":
       case "Profiler.startPreciseCoverage":
+        if (!this.#profilerEnabled) return new Error("Profiler is not enabled. Call Profiler.enable first.");
+        startPreciseCoverage();
+        return { timestamp: 0 };
+
+      case "Profiler.getBestEffortCoverage":
       case "Profiler.stopPreciseCoverage":
       case "Profiler.takePreciseCoverage":
         return new Error("Coverage APIs are not supported");

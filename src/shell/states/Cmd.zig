@@ -612,9 +612,23 @@ pub fn initSubproc(self: *Cmd) Yield {
                 return self.exec.bltn.start();
             }
             {
+                const env_alloc = spawn_args.@"arena".allocator();
+                spawn_args.override_env = true;
                 var env_iter = self.base.shell.export_env.iterator();
                 _ = &env_iter;
-                _ = spawn_args.fillEnv((&env_iter), false);
+                _ = bun.handleOom(spawn_args.env_array.ensureTotalCapacity(env_alloc, (env_iter.len + self.base.shell.cmd_local_env.map.count())));
+                while (env_iter.next()) |entry| {
+                    if (self.base.shell.cmd_local_env.map.contains(entry.key_ptr.*)) {
+                        continue;
+                    }
+                    const key = entry.key_ptr.slice();
+                    const value = entry.value_ptr.slice();
+                    const line = bun.handleOom(std.fmt.allocPrintSentinel(env_alloc, "{s}={s}", .{ key, value }, 0));
+                    if (bun.strings.eqlComptime(key, "PATH")) {
+                        spawn_args.PATH = bun.asByteSlice(line["PATH=".len..]);
+                    }
+                    _ = bun.handleOom(spawn_args.env_array.append(env_alloc, line));
+                }
                 env_iter = self.base.shell.cmd_local_env.iterator();
                 _ = spawn_args.fillEnv((&env_iter), false);
             }
@@ -992,6 +1006,9 @@ _ = args_state.expansion.deinit();
 }
         self.state = .done;
         _ = self.io.deref();
+        if ((self.node.assigns.len > 0)) {
+            _ = self.base.shell.cmd_local_env.clearRetainingCapacity();
+        }
         _ = self.base.endScope();
         _ = self.parent.destroy(self);
 }

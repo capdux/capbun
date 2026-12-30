@@ -3899,3 +3899,5 @@
 - W798: `kcheckServerIdentity` was local to `tls.ts` and threw `ReferenceError` inside `net.ts:kUpgradeClientTLS`; passing it as a parameter flipped 3 tests in `node-tls-upgrade` (`29/5`). Adding `explicitChunked` to `bun-uws` fixed chunked framing on HTTP/1.0 and explicit `Content-Length` responses.
 
 - W799: +1 FULL PASS (2,742), +36 subtests across 7 suites, TIMEOUT 68->67.
+
+- W800: +2 FULL PASS (2,744, FROZEN_DEP 16->14), +18 subtests across bunshell & coverage.

@@ -4493,3 +4493,5 @@
 - `bun-uws`: added `explicitChunked` / `shouldChunkResponse` (`response Transfer-Encoding: chunked` body framing now exact `3\r\nhel\r\n2\r\nlo\r\n0\r\n\r\n`; only `Date` header remains).
 
 - W799: expect-assertions FROZEN->FULL PASS (2/0, PASS 2,742), abort-events 117/27->133/11 (+16), close-drain 51/18->61/8 (+10), http-te 149/39->152/36 (+3), node-tls-upgrade 29/5->31/3 (+2), renegotiation 64/4->65/3 (+1), process-stdin 96/28->100/24 (+4), watch TIMEOUT->11/15/1 (TIMEOUT 67, IPC 20s->44ms).
+
+- W800: jpeg-golden FROZEN_DEP->FULL PASS (12/0), jpeg-rules-smoothing FROZEN_DEP->FULL PASS (26/0, PASS 2,744), bunshell 470/33->484/19 (+14, mv /dev/full 5s->18ms), coverage 34/9->38/5 (+4, s.cjs/s.cts 4/4).

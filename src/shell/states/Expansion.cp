@@ -407,14 +407,11 @@ pub struct ShellGlobTask {
                             const homedir = _.base.shell.getHomedir();
                             const homedir_guard = DerefGuard<@TypeOf(homedir)>{ val: homedir };
                             if (_.current_out.items.len > 0) {
-                                switch (_.current_out.items[0]) {
-                                    '/', '\\' => {
-                                        bun.handleOom(_.current_out.insertSlice(0, homedir_guard.val.slice()));
-                                    },
-                                    else => {
-                                        // TODO: Handle username
-                                        bun.handleOom(_.current_out.insert(0, '~'));
-                                    },
+                                if (_.current_out.items[0] == '/' || (bun.Environment.isWindows && _.current_out.items[0] == '\\')) {
+                                    bun.handleOom(_.current_out.insertSlice(0, homedir_guard.val.slice()));
+                                } else {
+                                    // TODO: Handle username
+                                    bun.handleOom(_.current_out.insert(0, '~'));
                                 }
                             } else if (_.has_quoted_empty) {
                                 // ~"" or ~'' should expand to the home directory

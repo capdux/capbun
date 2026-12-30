@@ -48,3 +48,10 @@ JSC_DEFINE_HOST_FUNCTION(jsFunction_isCPUProfilerRunning, (JSGlobalObject*, Call
 {
     return JSValue::encode(jsBoolean(Bun::isCPUProfilerRunning()));
 }
+
+JSC_DECLARE_HOST_FUNCTION(jsFunction_startPreciseCoverage);
+JSC_DEFINE_HOST_FUNCTION(jsFunction_startPreciseCoverage, (JSGlobalObject * globalObject, CallFrame*))
+{
+    globalObject->vm().enableControlFlowProfiler();
+    return JSValue::encode(jsUndefined());
+}

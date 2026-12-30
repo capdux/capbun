@@ -564,8 +564,16 @@ pub struct _ShellExecEnv {
         * = interp;
         switch (assign_ctx) {
             .cmd => _.cmd_local_env.insert(label, value),
-            .shell => _.shell_env.insert(label, value),
-            .exported => _.export_env.insert(label, value),
+            .shell => {
+                _.shell_env.insert(label, value);
+                if (_.export_env.map.contains(label)) {
+                    _.export_env.insert(label, value);
+                }
+            },
+            .exported => {
+                _.shell_env.insert(label, value);
+                _.export_env.insert(label, value);
+            },
         }
     }
 
@@ -647,9 +655,19 @@ pub struct _ShellExecEnv {
         _.cwd_fd = new_cwd_fd;
 
         if (comptime !in_init) {
-            _.export_env.insert(EnvStr.initSlice("OLDPWD"), EnvStr.initSlice(_.prevCwd()));
+            const oldpwd_key = EnvStr.initSlice("OLDPWD");
+            const oldpwd_val = EnvStr.initSlice(_.prevCwd());
+            _.export_env.insert(oldpwd_key, oldpwd_val);
+            if (_.shell_env.map.contains(oldpwd_key)) {
+                _.shell_env.insert(oldpwd_key, oldpwd_val);
+            }
         }
-        _.export_env.insert(EnvStr.initSlice("PWD"), EnvStr.initSlice(_.cwd()));
+        const pwd_key = EnvStr.initSlice("PWD");
+        const pwd_val = EnvStr.initSlice(_.cwd());
+        _.export_env.insert(pwd_key, pwd_val);
+        if (_.shell_env.map.contains(pwd_key)) {
+            _.shell_env.insert(pwd_key, pwd_val);
+        }
 
         return .success;
     }
@@ -2225,7 +2243,7 @@ pub union(enum) ParseError {
     show_usage: void,
 }
 pub fn unsupportedFlag(comptime name: []const u8): []const u8 {
-    return "unsupported option, please open a GitHub issue -- " ++ name ++ "\n";
+    return name;
 }
 pub type FlagArgs = ([]const CStr)?;
 pub union(enum) ParseFlagResult { continue_parsing: void, done: void, illegal_option: []const u8, unsupported: []const u8, show_usage: void }

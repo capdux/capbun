@@ -209,6 +209,14 @@ pub fn deinit(*_) {
 }
 
 pub fn putMappings(*_, source: *const logger.Source, mappings: MutableString)! {
+    // Do not overwrite an active CommonJS sourcemap when a subsequent ESM
+    // transpile of a .cjs/.cts file may never execute.
+    if (hasCommonJSExtension(source.path.text)) {
+        _.lock();
+        const _unlock = UnlockGuard<SavedSourceMap>{ ptr: _ };
+        if (_.map.contains(bun.hash(source.path.text))) return;
+    }
+
     // --hot can re-read a file mid-rewrite (truncate + write) and transpile
     // a comment-only prefix into a 0-mapping map. Overwriting a real map
     // with that would make any still-unreported error from the previous

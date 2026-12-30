@@ -635,9 +635,13 @@ _ = self.cmd_local_env.insert(label, value);
 },
 .shell => {
 _ = self.shell_env.insert(label, value);
+            if (self.export_env.map.contains(label)) {
+                _ = self.export_env.insert(label, value);
+            }
 },
 .exported => {
-_ = self.export_env.insert(label, value);
+_ = self.shell_env.insert(label, value);
+            _ = self.export_env.insert(label, value);
 },
 }
     }
@@ -704,9 +708,19 @@ return Maybe(void).initErr(e);
             }
             self.cwd_fd = new_cwd_fd;
             if (comptime (!in_init)) {
-                _ = self.export_env.insert(EnvStr.initSlice("OLDPWD"), EnvStr.initSlice(self.prevCwd()));
+                const oldpwd_key = EnvStr.initSlice("OLDPWD");
+                const oldpwd_val = EnvStr.initSlice(self.prevCwd());
+                _ = self.export_env.insert(oldpwd_key, oldpwd_val);
+                if (self.shell_env.map.contains(oldpwd_key)) {
+                    _ = self.shell_env.insert(oldpwd_key, oldpwd_val);
+                }
             }
-            _ = self.export_env.insert(EnvStr.initSlice("PWD"), EnvStr.initSlice(self.cwd()));
+            const pwd_key = EnvStr.initSlice("PWD");
+            const pwd_val = EnvStr.initSlice(self.cwd());
+            _ = self.export_env.insert(pwd_key, pwd_val);
+            if (self.shell_env.map.contains(pwd_key)) {
+                _ = self.shell_env.insert(pwd_key, pwd_val);
+            }
             return .success;
     }
 
@@ -2211,7 +2225,7 @@ _ = @panic("Invalid state");
 }
 
 pub fn unsupportedFlag(comptime name: []const u8) []const u8 {
-        return (("unsupported option, please open a GitHub issue -- " ++ name) ++ "\n");
+        return name;
 }
 
 pub fn FlagParser(comptime Opts: type) type {

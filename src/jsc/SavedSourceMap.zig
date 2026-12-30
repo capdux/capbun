@@ -323,6 +323,16 @@ pub fn deinit(self: *SavedSourceMap) void {
 }
 
 pub fn putMappings(self: *SavedSourceMap, source: *const logger.Source, mappings: MutableString) !void {
+        if (hasCommonJSExtension(source.path.text)) {
+            _ = self.lock();
+            var _unlock = UnlockGuard(SavedSourceMap){ .ptr = self };
+            _ = &_unlock;
+            var ___unlock_moved = false; _ = &___unlock_moved;
+            defer if (!___unlock_moved) { ___unlock_moved = true; const __T = @TypeOf(_unlock); if (@typeInfo(__T) == .optional) { if (_unlock) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _unlock.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _unlock; _drop_val.__cp_deinit(); } };
+            if (self.map.contains(bun.hash(source.path.text))) {
+                return;
+            }
+        }
         if ((mappings.list.items.len >= InternalSourceMap.header_size)) {
             const incoming: InternalSourceMap = .{ .data = mappings.list.items.ptr };
             if ((incoming.mappingCount() == 0)) {

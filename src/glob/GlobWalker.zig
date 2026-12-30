@@ -839,7 +839,7 @@ var e: bun.sys.Error = e_;
             }
             var next_ancestors = work_item.ancestors;
             _ = &next_ancestors;
-            if (((!root) and (comptime bun.Environment.isPosix))) {
+            if ((((!root) and (work_item.fd == null)) and (comptime bun.Environment.isPosix))) {
                 var zbuf: bun.PathBuffer = undefined;
                 _ = &zbuf;
                 if ((dir_path.len < zbuf.len)) {

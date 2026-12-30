@@ -537,7 +537,8 @@ pub union(enum) State {
                 const buf = _.bltn().fmtErrorArena(.mv, "{f}: {f}\n", .{ sys_err.path, sys_err.message });
                 if (exec.err_path_owned) bun.default_allocator.free(err_val.path);
                 exec.err = null;
-                * = _.writeFailingError(buf, err_val.errno);
+                let y = _.writeFailingError(buf, err_val.errno);
+                y.run();
                 return;
             }
             _.state = .done;

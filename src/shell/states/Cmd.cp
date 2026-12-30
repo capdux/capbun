@@ -593,10 +593,22 @@ pub struct ShellAsyncSubprocessDone {
                 return _.exec.bltn.start();
             }
 
-        // Fill the env from the export end and cmd local env
+        // Fill the env from export_env (skipping keys overridden by cmd_local_env) and cmd_local_env
         {
+            const env_alloc = spawn_args.@"arena".allocator();
+            spawn_args.override_env = true;
             let env_iter = _.base.shell.export_env.iterator();
-            spawn_args.fillEnv(&env_iter, false);
+            bun.handleOom(spawn_args.env_array.ensureTotalCapacity(env_alloc, env_iter.len + _.base.shell.cmd_local_env.map.count()));
+            while (entry := env_iter.next()) {
+                if (_.base.shell.cmd_local_env.map.contains(entry.key_ptr.*)) continue;
+                const key = entry.key_ptr.slice();
+                const value = entry.value_ptr.slice();
+                const line = bun.handleOom(std.fmt.allocPrintSentinel(env_alloc, "{s}={s}", .{ key, value }, 0));
+                if (bun.strings.eqlComptime(key, "PATH")) {
+                    spawn_args.PATH = bun.asByteSlice(line["PATH=".len..]);
+                }
+                bun.handleOom(spawn_args.env_array.append(env_alloc, line));
+            }
             env_iter = _.base.shell.cmd_local_env.iterator();
             spawn_args.fillEnv(&env_iter, false);
         }
@@ -928,6 +940,9 @@ pub struct ShellAsyncSubprocessDone {
         _.state = .done;
 
         _.io.deref();
+        if (_.node.assigns.len > 0) {
+            _.base.shell.cmd_local_env.clearRetainingCapacity();
+        }
         _.base.endScope();
         _.parent.destroy(_);
     }
