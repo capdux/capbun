@@ -756,6 +756,7 @@ class PooledPostgresConnection {
     const connectionInfo = this.connectionInfo;
     this.state = PooledConnectionState.closed;
     this.connection = null;
+    if (!err) err = this.adapter.connectionClosedError();
     this.storedError = err;
 
     // remove from ready connections if its there

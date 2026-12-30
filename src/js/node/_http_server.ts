@@ -2549,6 +2549,12 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         return;
       }
       const resumed = response.resume();
+      if (this[kPipelineQueue]?.length > 0 && (!req || req.complete || req[eofInProgress])) {
+        const queued = this[kPipelineQueue].find(e => e.http_req && !e.http_req.complete && !e.http_req.destroyed);
+        if (queued?.handle) {
+          queued.handle.resume?.();
+        }
+      }
       if (resumed && resumed !== true) {
         const bodyReadState = handle.hasBody;
 

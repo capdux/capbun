@@ -324,6 +324,9 @@ const IncomingMessagePrototype = {
 
     if (this[eofInProgress]) {
       // There is a nextTick pending that will emit EOF
+      if (this[kHandle]?.response) {
+        this[kHandle].response.resume();
+      }
       return;
     }
 
