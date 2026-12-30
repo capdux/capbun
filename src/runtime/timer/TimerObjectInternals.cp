@@ -21,6 +21,7 @@ import Debugger from "../../jsc/Debugger.zig";
 
 @c {
     fn Bun__JSTimeout__call(globalObject: *jsc.JSGlobalObject, timer: JSValue, callback: JSValue, arguments: JSValue): bool;
+    fn Bun__JSTimeout__callCapturing(globalObject: *jsc.JSGlobalObject, timer: JSValue, callback: JSValue, arguments: JSValue, out_exception: *JSValue!): bool;
 }
 
 pub struct DerefGuard<T> {
@@ -346,6 +347,15 @@ export class TimerObjectInternals {
 
         _.flags.in_callback = true;
         defer _.flags.in_callback = false;
+        let ft = &vm.timer.fake_timers;
+        if (ft.capture_errors) {
+            let thrown: JSValue = .zero;
+            const had_exc = Bun__JSTimeout__callCapturing(globalThis, timer, callback, arguments, &thrown);
+            if (had_exc && thrown != .zero && ft.first_error.get() == null) {
+                ft.first_error.set(globalThis, thrown);
+            }
+            return had_exc;
+        }
         return Bun__JSTimeout__call(globalThis, timer, callback, arguments);
     }
 

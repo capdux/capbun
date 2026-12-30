@@ -420,6 +420,17 @@ pub fn run(self: *TimerObjectInternals, globalThis: *jsc.JSGlobalObject, timer: 
             defer {
             self.flags.in_callback = false;
             }
+            var ft = (&vm.timer.fake_timers);
+            _ = &ft;
+            if (ft.capture_errors) {
+                var thrown: JSValue = .zero;
+                _ = &thrown;
+                const had_exc = Bun__JSTimeout__callCapturing(globalThis, timer, callback, arguments, (&thrown));
+                if (((had_exc and (thrown != .zero)) and (ft.first_error.get() == null))) {
+                    _ = ft.first_error.set(globalThis, thrown);
+                }
+                return had_exc;
+            }
             return Bun__JSTimeout__call(globalThis, timer, callback, arguments);
     }
 
@@ -655,3 +666,5 @@ const JSValue = jsc.JSValue;
 const VirtualMachine = jsc.VirtualMachine;
 
 extern "c" fn Bun__JSTimeout__call(globalObject: *jsc.JSGlobalObject, timer: JSValue, callback: JSValue, arguments: JSValue) callconv(.c) bool;
+
+extern "c" fn Bun__JSTimeout__callCapturing(globalObject: *jsc.JSGlobalObject, timer: JSValue, callback: JSValue, arguments: JSValue, out_exception: *JSValue) callconv(.c) bool;

@@ -16,7 +16,7 @@
 namespace Bun {
 using namespace JSC;
 
-static bool call(JSGlobalObject* globalObject, JSValue timerObject, JSValue callbackValue, JSValue argumentsValue)
+static bool call(JSGlobalObject* globalObject, JSValue timerObject, JSValue callbackValue, JSValue argumentsValue, EncodedJSValue* outException = nullptr)
 {
     auto& vm = JSC::getVM(globalObject);
     auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
@@ -78,7 +78,11 @@ static bool call(JSGlobalObject* globalObject, JSValue timerObject, JSValue call
     if (scope.exception()) [[unlikely]] {
         auto* exception = scope.exception();
         (void)scope.tryClearException();
-        Bun__reportUnhandledError(globalObject, JSValue::encode(exception));
+        if (outException) {
+            *outException = JSValue::encode(exception);
+        } else {
+            Bun__reportUnhandledError(globalObject, JSValue::encode(exception));
+        }
         hadException = true;
     }
 
@@ -98,6 +102,16 @@ extern "C" bool Bun__JSTimeout__call(JSGlobalObject* globalObject, EncodedJSValu
     }
 
     return call(globalObject, JSValue::decode(timerObject), JSValue::decode(callbackValue), JSValue::decode(argumentsValue));
+}
+
+extern "C" bool Bun__JSTimeout__callCapturing(JSGlobalObject* globalObject, EncodedJSValue timerObject, EncodedJSValue callbackValue, EncodedJSValue argumentsValue, EncodedJSValue* outException)
+{
+    auto& vm = globalObject->vm();
+    if (vm.hasPendingTerminationException()) [[unlikely]] {
+        return true;
+    }
+
+    return call(globalObject, JSValue::decode(timerObject), JSValue::decode(callbackValue), JSValue::decode(argumentsValue), outException);
 }
 
 }

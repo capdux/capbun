@@ -8,6 +8,8 @@ const TimerHeap = bun.api.Timer.TimerHeap;
 @root struct FakeTimers {
     active: bool = false,
     firing_depth: u32 = 0,
+    capture_errors: bool = false,
+    first_error: jsc.Strong.Optional = .empty,
     /// The sorted fake timers. TimerHeap is not optimal here because we need these operations:
     /// - peek/takeFirst (provided by TimerHeap)
     /// - peekLast (cannot be implemented efficiently with TimerHeap)
@@ -369,7 +371,7 @@ fn advanceTimersByTimeAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
     const effective_advance = if (arg_number == 0) 1 else arg_number;
     const target = current.addMsFloat(effective_advance);
 
-    runAsyncLoop(ft, vm, globalObject, target)?;
+    const first_err = runAsyncLoop(ft, vm, globalObject, target)?;
     if (ft.isActive()) {
         if (now_after := current_time.getTimespecNow()) {
             if (target.greater(&now_after)) {
@@ -379,9 +381,18 @@ fn advanceTimersByTimeAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
             current_time.set(globalObject, .{ .offset = &target });
         }
     }
+    if (first_err != .zero) {
+        return jsc.JSPromise.rejectedPromise(globalObject, first_err).toJS();
+    }
     return jsc.JSPromise.resolvedPromiseValue(globalObject, receiverOrUndefined(callframe));
 }
-fn runAsyncLoop(ft: *FakeTimers, vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, until: bun.timespec?)! {
+fn runAsyncLoop(ft: *FakeTimers, vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, until: bun.timespec?): bun.JSError!jsc.JSValue {
+    ft.capture_errors = true;
+    ft.first_error.clearWithoutDeallocation();
+    defer {
+        ft.capture_errors = false;
+        ft.first_error.clearWithoutDeallocation();
+    }
     while (true) {
         vm.eventLoop().drainMicrotasks() catch e => return e;
         if (!ft.isActive()) break;
@@ -392,6 +403,7 @@ fn runAsyncLoop(ft: *FakeTimers, vm: *jsc.VirtualMachine, globalObject: *jsc.JSG
         bun.assert(ft.timers.deleteMin() == peek);
         ft.fire(globalObject, peek);
     }
+    return ft.first_error.get() ?? .zero;
 }
 fn runOnlyPendingTimersAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     let vm = globalObject.bunVM();
@@ -403,8 +415,12 @@ fn runOnlyPendingTimersAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.
         }
         return e;
     };
+    let first_err: jsc.JSValue = .zero;
     if (target := ft.timers.findMax()) {
-        runAsyncLoop(ft, vm, globalObject, target.next)?;
+        first_err = runAsyncLoop(ft, vm, globalObject, target.next)?;
+    }
+    if (first_err != .zero) {
+        return jsc.JSPromise.rejectedPromise(globalObject, first_err).toJS();
     }
     return jsc.JSPromise.resolvedPromiseValue(globalObject, receiverOrUndefined(callframe));
 }
@@ -418,7 +434,10 @@ fn runAllTimersAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFram
         }
         return e;
     };
-    runAsyncLoop(ft, vm, globalObject, null)?;
+    const first_err = runAsyncLoop(ft, vm, globalObject, null)?;
+    if (first_err != .zero) {
+        return jsc.JSPromise.rejectedPromise(globalObject, first_err).toJS();
+    }
     return jsc.JSPromise.resolvedPromiseValue(globalObject, receiverOrUndefined(callframe));
 }
 fn advanceTimersToNextTimerAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
@@ -445,11 +464,16 @@ fn advanceTimersToNextTimerAsync(globalObject: *jsc.JSGlobalObject, callframe: *
         }
     }
     let i: u32 = 0;
+    let first_err: jsc.JSValue = .zero;
     while (i < steps) : (i += 1) {
         vm.eventLoop().drainMicrotasks() catch e => return e;
         if (!ft.isActive()) break;
         const peek = ft.timers.peek() ?? break;
-        runAsyncLoop(ft, vm, globalObject, peek.next)?;
+        first_err = runAsyncLoop(ft, vm, globalObject, peek.next)?;
+        if (first_err != .zero) break;
+    }
+    if (first_err != .zero) {
+        return jsc.JSPromise.rejectedPromise(globalObject, first_err).toJS();
     }
     return jsc.JSPromise.resolvedPromiseValue(globalObject, receiverOrUndefined(callframe));
 }
