@@ -487,8 +487,7 @@ fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context): !@Fiel
         argv.append(arena_alloc, "--coverage")?;
     }
     if (ctx.args.bunfig_path.len > 0) {
-        argv.append(arena_alloc, "--config")?;
-        argv.append(arena_alloc, dupeZPtr(arena_alloc, ctx.args.bunfig_path)?)?;
+        argv.append(arena_alloc, printZ(arena_alloc, "--config={s}", .{ctx.args.bunfig_path})?)?;
     }
 
     argv.append(arena_alloc, null)?;

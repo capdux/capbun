@@ -592,7 +592,9 @@ pub fn markRequestAsDone(client: *NodeHTTPResponse) void {
         _ = client.clearOnDataCallback(client.getThisValue(), jsc.VirtualMachine.get().global);
         _ = client.upgrade_context.deinit();
         if ((((!client.flags.socket_closed) and (!client.flags.upgraded)) and (client.raw_response != null))) {
-            _ = resumeSocket(client);
+            if (((!client.flags.paused_by_write_backpressure) and (!client.raw_response.?.isConnectRequest()))) {
+                _ = client.raw_response.?.@"resume"();
+            }
         }
         client.raw_response = null;
         if (((!client.flags.is_data_buffered_during_pause_last) and (client.buffered_request_body_data_during_pause.len == 0))) {

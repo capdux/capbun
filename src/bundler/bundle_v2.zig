@@ -2128,7 +2128,9 @@ var out_source_index: ?Index = null;
                     path.namespace = result.namespace;
                 }
                 const requested_loader: ?options.Loader = (if (((resolve.import_record.kind != .entry_point_build) and (bundle.graph.ast.items(.import_records)[@as(usize, @intCast(resolve.import_record.importer_source_index))].len > resolve.import_record.import_record_index))) bundle.graph.ast.items(.import_records)[@as(usize, @intCast(resolve.import_record.importer_source_index))].slice()[@as(usize, @intCast(resolve.import_record.import_record_index))].loader else (if (std.mem.eql(u8, path.text, resolve.import_record.specifier)) resolve.import_record.loader else null));
-                const loader = bundle.requestedFileLoader((&path), requested_loader);
+                const resolved_loader = bundle.requestedFileLoader((&path), requested_loader);
+                const importer_loader: ?options.Loader = (if ((resolve.import_record.kind != .entry_point_build)) bundle.graph.input_files.items(.loader)[@as(usize, @intCast(resolve.import_record.importer_source_index))] else null);
+                const loader: options.Loader = (if (((((((importer_loader == .html) and (resolve.import_record.kind == .url)) and (!resolved_loader.shouldCopyForBundling())) and (!resolved_loader.isJavaScriptLike())) and (!resolved_loader.isCSS())) and (resolved_loader != .html))) .file else resolved_loader);
                 const is_html_entrypoint = ((((loader == .html) and resolve.import_record.original_target.isServerSide()) and (bundle.transpiler.options.dev_server == null)) and (resolve.import_record.kind != .entry_point_build));
                 if (is_html_entrypoint) {
                     resolved_html_entrypoint = true;

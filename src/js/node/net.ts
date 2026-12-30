@@ -1963,6 +1963,15 @@ Socket.prototype._destroy = function _destroy(err, callback) {
 
   this.connecting = false;
 
+  const onreadState = this[kOnreadState];
+  if (onreadState) {
+    onreadState.tail.length = 0;
+    onreadState.tailOffset = 0;
+    onreadState.paused = false;
+    onreadState.ended = false;
+    onreadState.drainScheduled = false;
+  }
+
   const upgraded = this[kupgraded];
   if (upgraded) {
     if (this._handle === upgraded) {

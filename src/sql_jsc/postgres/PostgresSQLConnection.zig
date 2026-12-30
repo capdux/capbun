@@ -1850,7 +1850,7 @@ pub fn refAndClose(self: *PostgresSQLConnection, js_reason: ?jsc.JSValue) void {
 pub fn disconnect(self: *PostgresSQLConnection) void {
         _ = self.stopTimers();
         _ = self.unregisterAutoFlusher();
-        if ((self.status == .connected)) {
+        if ((((self.status == .connected) or (self.status == .connecting)) or (self.status == .sent_startup_message))) {
             self.status = .disconnected;
             _ = self.refAndClose(null);
         }
@@ -2079,7 +2079,8 @@ const thisValue_opt = req.thisValue.tryGet();
                     req.status = .binding;
                     req.flags.pipelined = true;
                     self.pipelined_requests = (self.pipelined_requests + 1);
-                    if ((self.flags.use_unnamed_prepared_statements or (!self.canPipeline()))) {
+                    _ = self.flushData();
+                    if (((((((self.flags.use_unnamed_prepared_statements or bun.feature_flag.BUN_FEATURE_FLAG_DISABLE_SQL_AUTO_PIPELINING.get()) or (self.nonpipelinable_requests != 0)) or self.flags.waiting_to_prepare) or self.flags.has_backpressure) or self.cancel_in_flight) or (self.write_buffer.len() >= MAX_PIPELINE_SIZE))) {
                         _ = debug("cannot pipeline more stmt", .{});
                         return;
                     }
@@ -2510,9 +2511,11 @@ else => {
                     if (request.statement) |stmt| {
                         _ = &stmt;
                         if (self.statements.remove(bun.hash((if (@typeInfo(@TypeOf(stmt.signature)) == .@"enum" or @typeInfo(@TypeOf(stmt.signature)) == .@"union") @tagName(stmt.signature) else if (@typeInfo(@TypeOf(stmt.signature)) == .pointer and @typeInfo(@TypeOf(stmt.signature)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(stmt.signature)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(stmt.signature)).pointer.child) == .@"union")) @tagName(stmt.signature.*) else stmt.signature.name)))) {
-                            var close_msg = ProtocolClose{ .p = .{ .prepared_statement = stmt.signature.prepared_statement_name } };
-                            _ = &close_msg;
-                            if (close_msg.writeInternal(Writer, self.writer())) |_| {} else |__ce_34| { _ = &__ce_34;  }
+                            if ((!request.flags.cancel_requested)) {
+                                var close_msg = ProtocolClose{ .p = .{ .prepared_statement = stmt.signature.prepared_statement_name } };
+                                _ = &close_msg;
+                                if (close_msg.writeInternal(Writer, self.writer())) |_| {} else |__ce_34| { _ = &__ce_34;  }
+                            }
                             _ = stmt.deref();
                         }
                     }
@@ -2566,17 +2569,28 @@ else => {
                 if ((request.status == .pending)) {
                     break;
                 }
-                if (request.pending_error) |*pe| {
-                    _ = &pe;
-                    _ = request.onError((pe.*), self.globalObject);
-                    _ = (pe.*).deinit();
-                    request.pending_error = null;
+                if ((is_stale_stmt and request.flags.cancel_requested)) {
+                    request.flags.cancel_requested = false;
+                    if (request.pending_error) |*pe| {
+                        _ = &pe;
+                        _ = (pe.*).deinit();
+                        request.pending_error = null;
+                    }
+                    const js_err = (blk_catch_37: { break :blk_catch_37 ((createPostgresError(self.globalObject, "Query cancelled", .{ .code = "ERR_POSTGRES_QUERY_CANCELLED" })) catch |e| { _ = &e; break :blk_catch_37 self.globalObject.takeError(e); }); });
+                    _ = request.onJSError(js_err, self.globalObject);
                 } else {
-                    if (request.statement) |stmt| {
-                        _ = &stmt;
-                        if (stmt.error_response) |se| {
-                            _ = &se;
-                            _ = request.onError(se, self.globalObject);
+                    if (request.pending_error) |*pe| {
+                        _ = &pe;
+                        _ = request.onError((pe.*), self.globalObject);
+                        _ = (pe.*).deinit();
+                        request.pending_error = null;
+                    } else {
+                        if (request.statement) |stmt| {
+                            _ = &stmt;
+                            if (stmt.error_response) |se| {
+                                _ = &se;
+                                _ = request.onError(se, self.globalObject);
+                            }
                         }
                     }
                 }
@@ -2747,13 +2761,13 @@ var description: protocol.RowDescription = undefined;
                     _ = &idx_buf;
                     const name_slice: []const u8 = (switch (description.fields[@as(usize, @intCast(i))].name_or_index) {
 .name => |n| n.slice(),
-.index => |idx| (blk_catch_37: { break :blk_catch_37 ((std.fmt.bufPrint((&idx_buf), "{d}", .{ idx })) catch |__ce_37| { _ = &__ce_37; break :blk_catch_37 ""; }); }),
+.index => |idx| (blk_catch_38: { break :blk_catch_38 ((std.fmt.bufPrint((&idx_buf), "{d}", .{ idx })) catch |__ce_38| { _ = &__ce_38; break :blk_catch_38 ""; }); }),
 .duplicate => continue,
 });
-                    const js_name = (blk_catch_38: { break :blk_catch_38 ((bun.String.createUTF8ForJS(self.globalObject, name_slice)) catch |__ce_38| { _ = &__ce_38; return error.JSError; }); });
+                    const js_name = (blk_catch_39: { break :blk_catch_39 ((bun.String.createUTF8ForJS(self.globalObject, name_slice)) catch |__ce_39| { _ = &__ce_39; return error.JSError; }); });
                     const call_args: [1]JSValue = [1]JSValue{ js_name };
-                    const transformed_js = (blk_catch_39: { break :blk_catch_39 ((transform_fn.call(self.globalObject, .js_undefined, (&call_args))) catch |__ce_39| { _ = &__ce_39; return error.JSError; }); });
-                    const transformed_str = (blk_catch_40: { break :blk_catch_40 ((transformed_js.toBunString(self.globalObject)) catch |__ce_40| { _ = &__ce_40; return error.JSError; }); });
+                    const transformed_js = (blk_catch_40: { break :blk_catch_40 ((transform_fn.call(self.globalObject, .js_undefined, (&call_args))) catch |__ce_40| { _ = &__ce_40; return error.JSError; }); });
+                    const transformed_str = (blk_catch_41: { break :blk_catch_41 ((transformed_js.toBunString(self.globalObject)) catch |__ce_41| { _ = &__ce_41; return error.JSError; }); });
                     var _t_guard = DerefGuard(@TypeOf(transformed_str)){ .val = transformed_str };
                     _ = &_t_guard;
                     var ___t_guard_moved = false; _ = &___t_guard_moved;
@@ -2765,7 +2779,7 @@ var description: protocol.RowDescription = undefined;
                     defer if (!___u_guard_moved) { ___u_guard_moved = true; const __T = @TypeOf(_u_guard); if (@typeInfo(__T) == .optional) { if (_u_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _u_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _u_guard; _drop_val.__cp_deinit(); } };
                     var new_data = try Data.create(utf8.slice(), bun.default_allocator);
                     _ = &new_data;
-                    const new_col_id = (blk_catch_41: { break :blk_catch_41 ((ColumnIdentifier.init(new_data)) catch |e| { _ = &e; _ = new_data.deinit();
+                    const new_col_id = (blk_catch_42: { break :blk_catch_42 ((ColumnIdentifier.init(new_data)) catch |e| { _ = &e; _ = new_data.deinit();
                     return e; }); });
                     _ = description.fields[@as(usize, @intCast(i))].name_or_index.deinit();
                     description.fields[@as(usize, @intCast(i))].name_or_index = new_col_id;
@@ -2928,7 +2942,7 @@ var sasl_cont = auth.SASLContinue;
         if ((!std.mem.startsWith(u8, cont.r, self.authentication_state.SASL.nonce()))) {
             return error.InvalidMessage;
         }
-        const server_salt_decoded_base64 = (blk_catch_43: { break :blk_catch_43 ((bun.base64.decodeAlloc(bun.z_allocator, cont.s)) catch |e| { _ = &e; if ((e == error.DecodingFailed)) {
+        const server_salt_decoded_base64 = (blk_catch_44: { break :blk_catch_44 ((bun.base64.decodeAlloc(bun.z_allocator, cont.s)) catch |e| { _ = &e; if ((e == error.DecodingFailed)) {
             return error.SASL_SIGNATURE_INVALID_BASE64;
         } else {
             return error.OutOfMemory;
@@ -3129,7 +3143,7 @@ var err_resp = protocol.ErrorResponse{  };
                     if ((stmt.stored and (stmt.signature.prepared_statement_name.len > 0))) {
                         var close_msg = ProtocolClose{ .p = .{ .prepared_statement = stmt.signature.prepared_statement_name } };
                         _ = &close_msg;
-                        if (close_msg.writeInternal(Writer, self.writer())) |_| {} else |__ce_47| { _ = &__ce_47;  }
+                        if (close_msg.writeInternal(Writer, self.writer())) |_| {} else |__ce_48| { _ = &__ce_48;  }
                         stmt.stored = false;
                     }
                     if (err_resp.isQueryCanceled()) {
@@ -3173,6 +3187,17 @@ else => {
         }
         const effective_severity = (if ((!localized_severity_msg.isEmpty())) localized_severity_msg else severity_msg);
         const is_fatal = (effective_severity.eqlComptime("FATAL") or effective_severity.eqlComptime("PANIC"));
+        if ((((request.status == .pending) and self.flags.is_ready_for_query) and (!self.flags.waiting_to_prepare))) {
+            _ = self.updateRef();
+            _ = request.onError(.{ .protocol = err_resp }, self.globalObject);
+            if (is_fatal) {
+                _ = self.failWithJSValue(err_resp.toJS(self.globalObject));
+            } else {
+                _ = request.deref();
+                _ = self.requests.discard(1);
+            }
+            return;
+        }
         request.flags.awaiting_ready_for_query = true;
         self.flags.is_ready_for_query = false;
         _ = self.finishRequest(request);
@@ -3231,8 +3256,8 @@ var resp = protocol.NotificationResponse{  };
             if (js.onnotifyGetCached(self.js_value)) |on_notify| {
                 _ = &on_notify;
                 if (((!on_notify.isEmptyOrUndefinedOrNull()) and on_notify.isCallable())) {
-                    const js_channel = (blk_catch_48: { break :blk_catch_48 ((bun.String.createUTF8ForJS(self.globalObject, resp.channel.slice())) catch |__ce_48| { _ = &__ce_48; return error.JSError; }); });
-                    const js_payload = (blk_catch_49: { break :blk_catch_49 ((bun.String.createUTF8ForJS(self.globalObject, resp.payload.slice())) catch |__ce_49| { _ = &__ce_49; return error.JSError; }); });
+                    const js_channel = (blk_catch_49: { break :blk_catch_49 ((bun.String.createUTF8ForJS(self.globalObject, resp.channel.slice())) catch |__ce_49| { _ = &__ce_49; return error.JSError; }); });
+                    const js_payload = (blk_catch_50: { break :blk_catch_50 ((bun.String.createUTF8ForJS(self.globalObject, resp.payload.slice())) catch |__ce_50| { _ = &__ce_50; return error.JSError; }); });
                     _ = self.js_value.ensureStillAlive();
                     _ = self.globalObject.queueMicrotask(on_notify, (&.{ js_channel, js_payload }));
                 }
@@ -3507,7 +3532,7 @@ pub fn start(conn: *PostgresSQLConnection) void {
             _ = conn.ref();
             conn.cancel_in_flight = true;
             const result = (if ((conn.path.len > 0)) uws.SocketTCP.connectUnixGroup((&conn.cancel_group), .dynamic, null, conn.path, cancel_ptr, false) else uws.SocketTCP.connectGroup((&conn.cancel_group), .dynamic, null, conn.hostname, conn.port, cancel_ptr, false));
-            const sock = (blk_catch_50: { break :blk_catch_50 ((result) catch |__ce_50| { _ = &__ce_50; _ = cancel_ptr.finish();
+            const sock = (blk_catch_51: { break :blk_catch_51 ((result) catch |__ce_51| { _ = &__ce_51; _ = cancel_ptr.finish();
             return; }); });
             if ((sock.socket == .connected)) {
                 cancel_ptr.socket = sock.socket.connected;
@@ -3747,7 +3772,7 @@ pub fn finish(self: *PostgresCancelConnection) void {
                         head.flags.cancel_requested = false;
                         _ = conn.finishRequest(head);
                         head.flags.awaiting_ready_for_query = true;
-                        const js_err = (blk_catch_52: { break :blk_catch_52 ((createPostgresError(conn.globalObject, "Query cancelled", .{ .code = "ERR_POSTGRES_QUERY_CANCELLED", .hint = "The server has received the query and may still run it. Its result is discarded." })) catch |e| { _ = &e; break :blk_catch_52 conn.globalObject.takeError(e); }); });
+                        const js_err = (blk_catch_53: { break :blk_catch_53 ((createPostgresError(conn.globalObject, "Query cancelled", .{ .code = "ERR_POSTGRES_QUERY_CANCELLED", .hint = "The server has received the query and may still run it. Its result is discarded." })) catch |e| { _ = &e; break :blk_catch_53 conn.globalObject.takeError(e); }); });
                         _ = head.onJSError(js_err, conn.globalObject);
                     }
                 }

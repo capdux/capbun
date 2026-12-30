@@ -1649,7 +1649,7 @@ pub enum ChannelBinding: u8 {
     pub fn disconnect(*_)  {
         _.stopTimers();
         _.unregisterAutoFlusher();
-        if (_.status == .connected) {
+        if (_.status == .connected || _.status == .connecting || _.status == .sent_startup_message) {
             _.status = .disconnected;
             _.refAndClose(null);
         }
@@ -1868,7 +1868,15 @@ pub enum ChannelBinding: u8 {
                                     req.flags.pipelined = true;
                                     _.pipelined_requests += 1;
 
-                                    if (_.flags.use_unnamed_prepared_statements || !_.canPipeline()) {
+                                    _.flushData();
+                                    if (_.flags.use_unnamed_prepared_statements ||
+                                        bun.feature_flag.BUN_FEATURE_FLAG_DISABLE_SQL_AUTO_PIPELINING.get() ||
+                                        _.nonpipelinable_requests != 0 ||
+                                        _.flags.waiting_to_prepare ||
+                                        _.flags.has_backpressure ||
+                                        _.cancel_in_flight ||
+                                        _.write_buffer.len() >= MAX_PIPELINE_SIZE)
+                                    {
                                         debug("cannot pipeline more stmt", .{});
                                         return;
                                     }
@@ -2293,8 +2301,10 @@ pub enum ChannelBinding: u8 {
                         if (is_stale_stmt) {
                             if (stmt := request.statement) {
                                 if (_.statements.remove(bun.hash(stmt.signature.name))) {
-                                    let close_msg = ProtocolClose{ p: { prepared_statement: stmt.signature.prepared_statement_name } };
-                                    close_msg.writeInternal(Writer, _.writer()) catch {};
+                                    if (!request.flags.cancel_requested) {
+                                        let close_msg = ProtocolClose{ p: { prepared_statement: stmt.signature.prepared_statement_name } };
+                                        close_msg.writeInternal(Writer, _.writer()) catch {};
+                                    }
                                     stmt.deref();
                                 }
                             }
@@ -2338,7 +2348,17 @@ pub enum ChannelBinding: u8 {
                         if (request.status == .pending) {
                             break;
                         }
-                        if (*pe := request.pending_error) {
+                        if (is_stale_stmt && request.flags.cancel_requested) {
+                            request.flags.cancel_requested = false;
+                            if (*pe := request.pending_error) {
+                                pe.deinit();
+                                request.pending_error = null;
+                            }
+                            const js_err = createPostgresError(_.globalObject, "Query cancelled", .{
+                                code: "ERR_POSTGRES_QUERY_CANCELLED",
+                            }) catch e => _.globalObject.takeError(e);
+                            request.onJSError(js_err, _.globalObject);
+                        } else if (*pe := request.pending_error) {
                             request.onError(pe, _.globalObject);
                             pe.deinit();
                             request.pending_error = null;
@@ -2875,6 +2895,18 @@ pub enum ChannelBinding: u8 {
                 }
                 const effective_severity = if (!localized_severity_msg.isEmpty()) localized_severity_msg else severity_msg;
                 const is_fatal = effective_severity.eqlComptime("FATAL") || effective_severity.eqlComptime("PANIC");
+
+                if (request.status == .pending && _.flags.is_ready_for_query && !_.flags.waiting_to_prepare) {
+                    _.updateRef();
+                    request.onError({ protocol: err_resp }, _.globalObject);
+                    if (is_fatal) {
+                        _.failWithJSValue(err_resp.toJS(_.globalObject));
+                    } else {
+                        request.deref();
+                        _.requests.discard(1);
+                    }
+                    return;
+                }
 
                 request.flags.awaiting_ready_for_query = true;
                 _.flags.is_ready_for_query = false;

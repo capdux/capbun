@@ -593,8 +593,7 @@ pub fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context) !@F
             _ = try argv.append(arena_alloc, "--coverage");
         }
         if ((ctx.args.bunfig_path.len > 0)) {
-            _ = try argv.append(arena_alloc, "--config");
-            _ = try argv.append(arena_alloc, try dupeZPtr(arena_alloc, ctx.args.bunfig_path));
+            _ = try argv.append(arena_alloc, try printZ(arena_alloc, "--config={s}", .{ ctx.args.bunfig_path }));
         }
         _ = try argv.append(arena_alloc, null);
         return argv.items[0..(argv.items.len - 1) :null];

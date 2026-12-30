@@ -898,7 +898,9 @@ pub fn selectCertCallback(client_hello: [*c]const BoringSSL.SSL_CLIENT_HELLO) ca
         return BoringSSL.ssl_select_cert_error; }); });
         const this_val = this_ptr.this_value.get();
         const args = .{ js_name, this_val };
-        if (cb.call(g, this_val, (&args))) |_| {} else |e| { _ = &e; _ = g.reportActiveExceptionAsUnhandled(e);
+        if (cb.call(g, this_val, (&args))) |_| {} else |e| { _ = &e; if ((!(((e == error.JSTerminated) or h.vm.isShuttingDown()) or g.vm().hasTerminationRequest()))) {
+            _ = g.reportActiveExceptionAsUnhandled(e);
+        }
         this_ptr.sni_state = .err;
         return BoringSSL.ssl_select_cert_error; }
         if ((this_ptr.socket.isDetached() or this_ptr.socket.isClosed())) {
@@ -950,7 +952,9 @@ pub fn selectSNICallback(ssl: ?*BoringSSL.SSL, _: [*c]c_int, _: ?*anyopaque) cal
                 const g = h.globalObject;
                 const js_name = (blk_catch_9: { break :blk_catch_9 ((bun.String.createUTF8ForJS(g, servername)) catch |__ce_9| { _ = &__ce_9; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
                 const args = .{ js_name };
-                const result = (blk_catch_10: { break :blk_catch_10 ((cb.call(g, .js_undefined, (&args))) catch |e| { _ = &e; _ = g.reportActiveExceptionAsUnhandled(e);
+                const result = (blk_catch_10: { break :blk_catch_10 ((cb.call(g, .js_undefined, (&args))) catch |e| { _ = &e; if ((!(((e == error.JSTerminated) or h.vm.isShuttingDown()) or g.vm().hasTerminationRequest()))) {
+                    _ = g.reportActiveExceptionAsUnhandled(e);
+                }
                 return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
                 if ((this_ptr.socket.isDetached() or this_ptr.socket.isClosed())) {
                     return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
@@ -1099,7 +1103,9 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
                     this_arg = js_val;
                 }
             }
-            const result = (blk_catch_18: { break :blk_catch_18 ((cb.call(g, this_arg, (&args))) catch |e| { _ = &e; _ = g.reportActiveExceptionAsUnhandled(e);
+            const result = (blk_catch_18: { break :blk_catch_18 ((cb.call(g, this_arg, (&args))) catch |e| { _ = &e; if ((!(((e == error.JSTerminated) or h.vm.isShuttingDown()) or g.vm().hasTerminationRequest()))) {
+                _ = g.reportActiveExceptionAsUnhandled(e);
+            }
             return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
             if ((this_ptr.socket.isDetached() or this_ptr.socket.isClosed())) {
                 return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;

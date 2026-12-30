@@ -154,7 +154,9 @@ pub fn selectCertCallback(client_hello: [*c]const BoringSSL.SSL_CLIENT_HELLO): B
     const this_val = this_ptr.this_value.get();
     const args = [ js_name, this_val ];
     * = cb.call(g, this_val, &args) catch e => {
-        g.reportActiveExceptionAsUnhandled(e);
+        if (!(e == error.JSTerminated || h.vm.isShuttingDown() || g.vm().hasTerminationRequest())) {
+            g.reportActiveExceptionAsUnhandled(e);
+        }
         this_ptr.sni_state = .err;
         return BoringSSL.ssl_select_cert_error;
     };
@@ -192,7 +194,9 @@ pub fn selectSNICallback(ssl: (*BoringSSL.SSL)?, _: [*c]c_int, _: *!?): c_int {
             const js_name = bun.String.createUTF8ForJS(g, servername) catch return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
             const args = [ js_name ];
             const result = cb.call(g, .js_undefined, &args) catch e => {
-                g.reportActiveExceptionAsUnhandled(e);
+                if (!(e == error.JSTerminated || h.vm.isShuttingDown() || g.vm().hasTerminationRequest())) {
+                    g.reportActiveExceptionAsUnhandled(e);
+                }
                 return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
             };
             if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
@@ -294,7 +298,9 @@ pub fn selectALPNCallback(ssl: (*BoringSSL.SSL)?, out: [*c][*c]const u8, outlen:
             if (this_arg == .js_undefined) this_arg = js_val;
         }
         const result = cb.call(g, this_arg, &args) catch e => {
-            g.reportActiveExceptionAsUnhandled(e);
+            if (!(e == error.JSTerminated || h.vm.isShuttingDown() || g.vm().hasTerminationRequest())) {
+                g.reportActiveExceptionAsUnhandled(e);
+            }
             return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
         };
         if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;

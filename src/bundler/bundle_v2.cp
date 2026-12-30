@@ -2597,7 +2597,17 @@ pub struct BundleV2 {
                         resolve.import_record.loader
                     else
                         null;
-                    const loader = bundle.requestedFileLoader(&path, requested_loader);
+                    const resolved_loader = bundle.requestedFileLoader(&path, requested_loader);
+                    const importer_loader: options.Loader? = if (resolve.import_record.kind != .entry_point_build)
+                        bundle.graph.input_files.items(.loader)[resolve.import_record.importer_source_index]
+                    else
+                        null;
+                    const loader: options.Loader = if (importer_loader == .html && resolve.import_record.kind == .url &&
+                        !resolved_loader.shouldCopyForBundling() &&
+                        !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html)
+                        .file
+                    else
+                        resolved_loader;
                     const is_html_entrypoint = loader == .html &&
                         resolve.import_record.original_target.isServerSide() &&
                         bundle.transpiler.options.dev_server == null &&

@@ -130,6 +130,7 @@ export class ReadFile {
     io_request: io.Request;
     could_block: bool = false;
     is_fifo: bool = false;
+    is_tty: bool = false;
     close_after_io: bool = false;
     state: ClosingStateAtomic;
 
@@ -222,7 +223,7 @@ export class ReadFile {
         // On Linux, closing a PTY master wakes epoll_wait with EPOLLIN|EPOLLERR|EPOLLHUP
         // and io.cp maps EPOLLERR bitmask to errno=0 (SUCCESS, syscall=.epoll_ctl).
         // Route tty hangup through onReady() so doReadLoop reads remaining data / EOF / EIO.
-        if (Environment.isLinux && err.errno == 0 && err.syscall == .epoll_ctl && std.posix.isatty(_.opened_fd.cast())) {
+        if (Environment.isLinux && err.errno == 0 && err.syscall == .epoll_ctl && _.is_tty) {
             _.onReady();
             return;
         }
@@ -264,6 +265,9 @@ export class ReadFile {
             },
         };
         _.close_after_io = true;
+        if (Environment.isLinux && !_.is_tty) {
+            _.is_tty = std.posix.isatty(_.opened_fd.cast());
+        }
         @atomicStore(@TypeOf(_.io_request.callback), &_.io_request.callback, &onRequestReadable, .seq_cst);
         if (!_.io_request.scheduled)
             loop.schedule(&_.io_request);
