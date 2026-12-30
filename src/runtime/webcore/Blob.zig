@@ -1934,6 +1934,9 @@ pub fn getArrayBuffer(self: *Blob, globalThis: *JSGlobalObject, _: *CallFrame) J
         if (self.needsToReadFile()) {
             return self.doReadFile(toArrayBufferWithBytes, globalThis);
         }
+        if (self.isS3()) {
+            return self.doReadFromS3(toArrayBufferWithBytes, globalThis);
+        }
         return JSPromise.resolvedPromiseValue(globalThis, try jsc.ArrayBuffer.create(globalThis, self.sharedView(), .ArrayBuffer));
 }
 

@@ -716,7 +716,7 @@ pub union(enum) Lazy {
 
         if (flag) {
             _.reader.unpause();
-            if (!_.reader.isDone() && !_.reader.hasPendingRead()) {
+            if (_.started && !_.reader.isDone() && !_.reader.hasPendingRead()) {
                 _.reader.read();
             }
         } else {

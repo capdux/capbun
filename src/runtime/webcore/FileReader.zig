@@ -609,7 +609,7 @@ pub fn setFlowing(self: *FileReader, flag: bool) void {
         self.flowing = flag;
         if (flag) {
             _ = self.reader.unpause();
-            if (((!self.reader.isDone()) and (!self.reader.hasPendingRead()))) {
+            if (((self.started and (!self.reader.isDone())) and (!self.reader.hasPendingRead()))) {
                 _ = self.reader.read();
             }
         } else {

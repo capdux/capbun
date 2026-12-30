@@ -3036,6 +3036,9 @@ pub struct BlobExternalSharedDescriptor {
         if (_.needsToReadFile()) {
             return _.doReadFile(toArrayBufferWithBytes, globalThis);
         }
+        if (_.isS3()) {
+            return _.doReadFromS3(toArrayBufferWithBytes, globalThis);
+        }
         return JSPromise.resolvedPromiseValue(globalThis, jsc.ArrayBuffer.create(globalThis, _.sharedView(), .ArrayBuffer)?);
     }
 
