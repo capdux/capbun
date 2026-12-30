@@ -1287,6 +1287,9 @@ pub fn finish(self: *Interpreter, exit_code: ExitCode) Yield {
             break :blk_u_9 @intFromPtr(self);
 
 }), exit_code });
+            if (self.flags.failed) {
+                return .done;
+            }
             var _pending_guard = PendingActivityGuard{ .flag = (&self.has_pending_activity) };
             _ = &_pending_guard;
             var ___pending_guard_moved = false; _ = &___pending_guard_moved;

@@ -993,13 +993,24 @@ pub struct ShellAsyncSubprocessDone {
             * = _e_guard;
             _.exit_code = @as(ExitCode, @intCast(@intFromEnum(e.getErrno())));
         }
-        if (_.io.stdout == .fd && _.io.stdout.fd.captured != null && !_.node.redirect.redirectsElsewhere(.stdout) && _.exec.subproc.child.stdout.pipe.buffered_output != .array_buffer) {
+        let overflowed = _.exec.subproc.child.stdout.pipe.buffered_output == .overflow;
+        if (!overflowed && _.io.stdout == .fd && _.io.stdout.fd.captured != null && !_.node.redirect.redirectsElsewhere(.stdout) && _.exec.subproc.child.stdout.pipe.buffered_output != .array_buffer) {
             let buf = _.io.stdout.fd.captured.?;
             const the_slice = _.exec.subproc.child.stdout.pipe.slice();
-            bun.handleOom(buf.appendSlice(bun.default_allocator, the_slice));
+            if (the_slice.len > std.math.maxInt(u32) - @as(usize, buf.len)) {
+                buf.clearAndFree(bun.default_allocator);
+                overflowed = true;
+            } else {
+                bun.handleOom(buf.appendSlice(bun.default_allocator, the_slice));
+            }
         }
         _.exec.subproc.buffered_closed.close(_, .{ .stdout = &_.exec.subproc.child.stdout });
         _.exec.subproc.child.closeIO(.stdout);
+        if (overflowed && _.base.interpreter.event_loop == .js) {
+            const globalThis = _.base.interpreter.globalThis;
+            if (globalThis.throwValue(globalThis.createRangeErrorInstance("Out of memory", .{})) == error.JSError) {}
+            _.base.interpreter.rejectWithPendingException();
+        }
     }
 
     fn bufferedOutputCloseStderr(*_, err_opt: (jsc.SystemError)?) {

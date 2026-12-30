@@ -213,11 +213,13 @@ pub struct SubprocArrayBuffer {
 pub union(enum) SubprocBufferedOutput {
     bytelist: bun.ByteList,
     array_buffer: SubprocArrayBuffer,
+    overflow,
 
     pub inline fn len(*_): usize {
         return switch (_.*) {
             .bytelist => _.bytelist.len,
             .array_buffer => _.array_buffer.i,
+            .overflow => 0,
         };
     }
 
@@ -235,14 +237,21 @@ pub union(enum) SubprocBufferedOutput {
                 } else _.array_buffer.buf.slice();
                 break :brk array_buf_slice[0..@min(_.array_buffer.i, array_buf_slice.len)];
             },
+            .overflow => [],
         };
     }
 
     fn append(*_, bytes: []const u8, event_loop: jsc.EventLoopHandle) {
         switch (_.*) {
             .bytelist => {
+                if (bytes.len > std.math.maxInt(u32) - @as(usize, _.bytelist.len)) {
+                    _.bytelist.clearAndFree(bun.default_allocator);
+                    _.* = .overflow;
+                    return;
+                }
                 bun.handleOom(_.bytelist.appendSlice(bun.default_allocator, bytes));
             },
+            .overflow => {},
             .array_buffer => {
                 const array_buf_slice: []u8 = brk: {
                     if (event_loop == .js) {
@@ -279,6 +288,7 @@ pub union(enum) SubprocBufferedOutput {
                 // FIXME: SHOULD THIS BE HERE?
                 _.array_buffer.buf.deinit();
             },
+            .overflow => {},
         }
     }
 }

@@ -1391,6 +1391,7 @@ pub struct Interpreter {
 
     fn finish(*_, exit_code: ExitCode): Yield {
         log("Interpreter(0x{x}) finish {d}", .{ unsafe { @intFromPtr(_) }, exit_code });
+        if (_.flags.failed) return .done;
         const _pending_guard = PendingActivityGuard{ flag: &_.has_pending_activity };
 
         if (_.event_loop == .js) {

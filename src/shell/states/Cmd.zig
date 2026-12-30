@@ -1067,14 +1067,27 @@ pub fn bufferedOutputCloseStdout(self: *Cmd, err_opt: ?jsc.SystemError) void {
             _ = &_e_guard;
             self.exit_code = @as(ExitCode, @intCast(@intFromEnum(e.getErrno())));
         }
-        if (((((self.io.stdout == .fd) and (self.io.stdout.fd.captured != null)) and (!self.node.redirect.redirectsElsewhere(.stdout))) and (self.exec.subproc.child.stdout.pipe.buffered_output != .array_buffer))) {
+        var overflowed = (self.exec.subproc.child.stdout.pipe.buffered_output == .overflow);
+        _ = &overflowed;
+        if ((((((!overflowed) and (self.io.stdout == .fd)) and (self.io.stdout.fd.captured != null)) and (!self.node.redirect.redirectsElsewhere(.stdout))) and (self.exec.subproc.child.stdout.pipe.buffered_output != .array_buffer))) {
             var buf = self.io.stdout.fd.captured.?;
             _ = &buf;
             const the_slice = self.exec.subproc.child.stdout.pipe.slice();
-            _ = bun.handleOom(buf.appendSlice(bun.default_allocator, the_slice));
+            if ((the_slice.len > (std.math.maxInt(u32) - (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(buf.len)) else cp_cast_int(usize, buf.len))))) {
+                _ = buf.clearAndFree(bun.default_allocator);
+                overflowed = true;
+            } else {
+                _ = bun.handleOom(buf.appendSlice(bun.default_allocator, the_slice));
+            }
         }
         _ = self.exec.subproc.buffered_closed.close(self, .{ .stdout = (&self.exec.subproc.child.stdout) });
         _ = self.exec.subproc.child.closeIO(.stdout);
+        if ((overflowed and (self.base.interpreter.event_loop == .js))) {
+            const globalThis = self.base.interpreter.globalThis;
+            if ((globalThis.throwValue(globalThis.createRangeErrorInstance("Out of memory", .{})) == error.JSError)) {
+            }
+            _ = self.base.interpreter.rejectWithPendingException();
+        }
 }
 
 pub fn bufferedOutputCloseStderr(self: *Cmd, err_opt: ?jsc.SystemError) void {

@@ -324,11 +324,13 @@ pub const SubprocArrayBuffer = struct {
 pub const SubprocBufferedOutput = union(enum) {
     bytelist: bun.ByteList,
     array_buffer: SubprocArrayBuffer,
+    overflow: void,
 
 pub inline fn len(self: *SubprocBufferedOutput) usize {
             return (switch (self.*) {
 .bytelist => self.bytelist.len,
 .array_buffer => self.array_buffer.i,
+.overflow => 0,
 });
     }
 
@@ -348,13 +350,22 @@ pub fn slice(self: *SubprocBufferedOutput, event_loop: jsc.EventLoopHandle) []co
 } else self.array_buffer.buf.slice());
             break :brk array_buf_slice[0..@min(self.array_buffer.i, array_buf_slice.len)];
 },
+.overflow => &.{},
 });
     }
 
 pub fn append(self: *SubprocBufferedOutput, bytes: []const u8, event_loop: jsc.EventLoopHandle) void {
             switch (self.*) {
 .bytelist => {
-_ = bun.handleOom(self.bytelist.appendSlice(bun.default_allocator, bytes));
+if ((bytes.len > (std.math.maxInt(u32) - (if (comptime @typeInfo(@TypeOf(self.bytelist.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.bytelist.len)) else if (comptime @typeInfo(@TypeOf(self.bytelist.len)) == .pointer and @typeInfo(@TypeOf(self.bytelist.len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.bytelist.len)) else cp_cast_int(usize, self.bytelist.len))))) {
+                _ = self.bytelist.clearAndFree(bun.default_allocator);
+                self.* = .overflow;
+                return;
+            }
+            _ = bun.handleOom(self.bytelist.appendSlice(bun.default_allocator, bytes));
+},
+.overflow => {
+
 },
 .array_buffer => {
 const array_buf_slice: []u8 = brk: {
@@ -393,6 +404,9 @@ _ = self.bytelist.deinit(bun.default_allocator);
 },
 .array_buffer => {
 _ = self.array_buffer.buf.deinit();
+},
+.overflow => {
+
 },
 }
     }
