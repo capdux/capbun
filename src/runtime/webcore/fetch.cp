@@ -1436,8 +1436,13 @@ fn fetchImpl(
     if (opts := options_object) {
         if (b := opts.fastGet(globalThis, .body)?) {
             if (!b.isUndefined()) {
-                body = FetchTasklet.HTTPRequestBody.fromJS(globalThis, b)?;
-                has_body = true;
+                if (form_data := b.@"as"(jsc.DOMFormData)) {
+                    body = .{ .AnyBlob = .{ .Blob = Blob.fromDOMFormDataWithTypeError(globalThis, default_allocator, form_data) } };
+                    has_body = true;
+                } else {
+                    body = FetchTasklet.HTTPRequestBody.fromJS(globalThis, b)?;
+                    has_body = true;
+                }
             }
         }
         if (globalThis.hasException()) return JSValue.zero;
@@ -1484,7 +1489,11 @@ fn fetchImpl(
         } else if (req_init := request_init_object) {
             if (b := req_init.fastGet(globalThis, .body)?) {
                 if (!b.isUndefined()) {
-                    body = FetchTasklet.HTTPRequestBody.fromJS(globalThis, b)?;
+                    if (form_data := b.@"as"(jsc.DOMFormData)) {
+                        body = .{ .AnyBlob = .{ .Blob = Blob.fromDOMFormDataWithTypeError(globalThis, default_allocator, form_data) } };
+                    } else {
+                        body = FetchTasklet.HTTPRequestBody.fromJS(globalThis, b)?;
+                    }
                 }
             }
         }
@@ -1834,7 +1843,8 @@ fn fetchImpl(
 
             const opened_fd = switch (opened_fd_res) {
                 .@"err" e => {
-                    const rejected_value = JSPromise.rejectedPromise(globalThis, e.toJS(globalThis) catch return JSValue.zero).toJS();
+                    let sys_err = e.toSystemError();
+                    const rejected_value = JSPromise.rejectedPromise(globalThis, sys_err.toTypeErrorInstance(globalThis)).toJS();
                     body.detach();
                     return rejected_value;
                 },
@@ -1902,7 +1912,8 @@ fn fetchImpl(
 
             switch (res) {
                 .@"err" e => {
-                    const rejected_value = JSPromise.rejectedPromise(globalThis, e.toJS(globalThis) catch return JSValue.zero).toJS();
+                    let sys_err = e.toSystemError();
+                    const rejected_value = JSPromise.rejectedPromise(globalThis, sys_err.toTypeErrorInstance(globalThis)).toJS();
                     body.detach();
 
                     return rejected_value;

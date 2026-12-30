@@ -564,6 +564,7 @@ pub const FormDataContext = struct {
     joiner: StringJoiner,
     boundary: []const u8,
     failed: bool = false,
+    use_type_error: bool = false,
     globalThis: *JSGlobalObject,
 
 pub fn pushStringSlice(self: *FormDataContext, slice: ZigString.Slice, component: FormDataComponent) void {
@@ -619,7 +620,11 @@ const res = jsc.Node.fs.NodeFS.readFile(globalThis.bunVM().nodeFS(), .{ .encodin
                 switch (res) {
 .err => |e| {
 self.failed = true;
-                const js_err = (blk_catch_0: { break :blk_catch_0 ((e.toJS(globalThis)) catch |__ce_0| { _ = &__ce_0; return; }); });
+                const js_err = (if (self.use_type_error) blk: {
+                var sys_err = e.toSystemError();
+                _ = &sys_err;
+                break :blk sys_err.toTypeErrorInstance(globalThis);
+} else (blk_catch_0: { break :blk_catch_0 ((e.toJS(globalThis)) catch |__ce_0| { _ = &__ce_0; return; }); }));
                 const thrown_err = globalThis.throwValue(js_err);
                 _ = &thrown_err;
 },
@@ -1738,6 +1743,14 @@ pub fn initEmpty(globalThis: *JSGlobalObject) Blob {
 }
 
 pub fn fromDOMFormData(globalThis: *JSGlobalObject, allocator: std.mem.Allocator, form_data: *DOMFormData) Blob {
+        return Blob.fromDOMFormDataImpl(globalThis, allocator, form_data, false);
+}
+
+pub fn fromDOMFormDataWithTypeError(globalThis: *JSGlobalObject, allocator: std.mem.Allocator, form_data: *DOMFormData) Blob {
+        return Blob.fromDOMFormDataImpl(globalThis, allocator, form_data, true);
+}
+
+pub fn fromDOMFormDataImpl(globalThis: *JSGlobalObject, allocator: std.mem.Allocator, form_data: *DOMFormData, use_type_error: bool) Blob {
         var arena_alloc = bun.ArenaAllocator.init(allocator);
         _ = &arena_alloc;
         var _guard_arena = DeinitGuard(bun.ArenaAllocator){ .ptr = (&arena_alloc) };
@@ -1754,7 +1767,7 @@ pub fn fromDOMFormData(globalThis: *JSGlobalObject, allocator: std.mem.Allocator
         _ = &random;
         break :brk ((std.fmt.bufPrint((&hex_buf), "----WebKitFormBoundary{x}", .{ (&random) })) catch unreachable);
 };
-        var context = FormDataContext{ .allocator = allocator, .joiner = .{ .allocator = stack_mem_all }, .boundary = boundary, .globalThis = globalThis };
+        var context = FormDataContext{ .allocator = allocator, .joiner = .{ .allocator = stack_mem_all }, .boundary = boundary, .use_type_error = use_type_error, .globalThis = globalThis };
         _ = &context;
         _ = form_data.forEach(FormDataContext, (&context), FormDataContext.onEntry);
         if (context.failed) {

@@ -431,6 +431,10 @@ export class ReadFile {
         _.is_fifo = std.posix.S.ISFIFO(stat.mode);
         _.total_size = @intCast(@min(@max(stat.size, 0), Blob.max_size));
 
+        if (_.is_fifo && isRegularFile(_.file_store.mode) && _.file_store.max_size != Blob.max_size) {
+            _.max_length = @min(_.max_length, _.file_store.max_size -| _.offset);
+        }
+
         if (stat.size > 0 && !_.could_block) {
             _.size = @min(_.total_size, _.max_length);
         } else if (stat.size == 0 && _.could_block) {
@@ -454,7 +458,7 @@ export class ReadFile {
         if (_.errno != null)
             return _.onFinish();
 
-        if ((_.size == 0 && isRegularFile(_.file_store.mode)) || (_.max_length == 0 && !(_.is_fifo && _.file_store.pathlike == .path))) {
+        if ((_.size == 0 && isRegularFile(_.file_store.mode)) || (_.max_length == 0 && (!(_.is_fifo && _.file_store.pathlike == .path) || isRegularFile(_.file_store.mode)))) {
             _.buffer = ManagedList(u8).init(default_allocator);
             _.byte_store = ByteStore.init(_.buffer.items, default_allocator);
             _.onFinish();

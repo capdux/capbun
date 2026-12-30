@@ -1936,8 +1936,14 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
             if (try opts.fastGet(globalThis, .body)) |b| {
                 _ = &b;
                 if ((!b.isUndefined())) {
-                    body = try FetchTasklet.HTTPRequestBody.fromJS(globalThis, b);
-                    has_body = true;
+                    if (b.@"as"(jsc.DOMFormData)) |form_data| {
+                        _ = &form_data;
+                        body = .{ .AnyBlob = .{ .Blob = Blob.fromDOMFormDataWithTypeError(globalThis, default_allocator, form_data) } };
+                        has_body = true;
+                    } else {
+                        body = try FetchTasklet.HTTPRequestBody.fromJS(globalThis, b);
+                        has_body = true;
+                    }
                 }
             }
             if (globalThis.hasException()) {
@@ -1995,7 +2001,12 @@ const buffer = try std.fmt.allocPrint(allocator, "{s}{s}", .{ url_proxy_buffer, 
                     if (try req_init.fastGet(globalThis, .body)) |b| {
                         _ = &b;
                         if ((!b.isUndefined())) {
-                            body = try FetchTasklet.HTTPRequestBody.fromJS(globalThis, b);
+                            if (b.@"as"(jsc.DOMFormData)) |form_data| {
+                                _ = &form_data;
+                                body = .{ .AnyBlob = .{ .Blob = Blob.fromDOMFormDataWithTypeError(globalThis, default_allocator, form_data) } };
+                            } else {
+                                body = try FetchTasklet.HTTPRequestBody.fromJS(globalThis, b);
+                            }
                         }
                     }
                 }
@@ -2347,7 +2358,9 @@ if (bun.S.ISDIR(stat.mode)) {
 });
             const opened_fd = (switch (opened_fd_res) {
 .@"err" => |e| {
-const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_39: { break :blk_catch_39 ((e.toJS(globalThis)) catch |__ce_39| { _ = &__ce_39; return JSValue.zero; }); })).toJS();
+var sys_err = e.toSystemError();
+            _ = &sys_err;
+            const rejected_value = JSPromise.rejectedPromise(globalThis, sys_err.toTypeErrorInstance(globalThis)).toJS();
             _ = body.detach();
             return rejected_value;
 },
@@ -2384,7 +2397,9 @@ const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_39: { br
             _ = opened_fd.close();
             break :prepare_body (switch (res) {
 .@"err" => |e| {
-const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_41: { break :blk_catch_41 ((e.toJS(globalThis)) catch |__ce_41| { _ = &__ce_41; return JSValue.zero; }); })).toJS();
+var sys_err = e.toSystemError();
+            _ = &sys_err;
+            const rejected_value = JSPromise.rejectedPromise(globalThis, sys_err.toTypeErrorInstance(globalThis)).toJS();
             _ = body.detach();
             return rejected_value;
 },
@@ -2478,7 +2493,7 @@ _ = body.detach();
             if ((method == .POST)) {
                 method = .PUT;
             }
-            var result = (blk_catch_44: { break :blk_catch_44 ((credentialsWithOptions.credentials.signRequest(.{ .path = url.s3Path(), .method = method }, false, null)) catch |sign_err| { _ = &sign_err; return JSPromise.rejectedPromise(globalThis, s3.getJSSignError(sign_err, globalThis)).toJS(); }); });
+            var result = (blk_catch_40: { break :blk_catch_40 ((credentialsWithOptions.credentials.signRequest(.{ .path = url.s3Path(), .method = method }, false, null)) catch |sign_err| { _ = &sign_err; return JSPromise.rejectedPromise(globalThis, s3.getJSSignError(sign_err, globalThis)).toJS(); }); });
             _ = &result;
             defer {
             _ = result.deinit();
@@ -2598,7 +2613,7 @@ pub fn isValidStreamContentLength(val: []const u8) bool {
                 return false;
             }
         }
-        if (std.fmt.parseInt(u64, val, 10)) |_| {} else |__ce_46| { _ = &__ce_46; return false; }
+        if (std.fmt.parseInt(u64, val, 10)) |_| {} else |__ce_42| { _ = &__ce_42; return false; }
         return true;
 }
 

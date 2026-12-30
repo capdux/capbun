@@ -515,6 +515,9 @@ self.errno = errnoToZigErr(err.errno);
             self.could_block = (!isRegularFile(stat.mode));
             self.is_fifo = std.posix.S.ISFIFO(stat.mode);
             self.total_size = @intCast(@min(@max(stat.size, 0), Blob.max_size));
+            if (((self.is_fifo and isRegularFile(self.file_store.mode)) and (self.file_store.max_size != Blob.max_size))) {
+                self.max_length = @min(self.max_length, (self.file_store.max_size -| self.offset));
+            }
             if (((stat.size > 0) and (!self.could_block))) {
                 self.size = @min(self.total_size, self.max_length);
             } else {
@@ -540,7 +543,7 @@ pub fn runAsyncWithFD(self: *ReadFile, fd: FD) void {
             if ((self.errno != null)) {
                 return self.onFinish();
             }
-            if ((((self.size == 0) and isRegularFile(self.file_store.mode)) or ((self.max_length == 0) and (!(self.is_fifo and (self.file_store.pathlike == .path)))))) {
+            if ((((self.size == 0) and isRegularFile(self.file_store.mode)) or ((self.max_length == 0) and ((!(self.is_fifo and (self.file_store.pathlike == .path))) or isRegularFile(self.file_store.mode))))) {
                 self.buffer = ManagedList(u8).init(default_allocator);
                 self.byte_store = ByteStore.init(self.buffer.items, default_allocator);
                 _ = self.onFinish();
@@ -552,7 +555,7 @@ pub fn runAsyncWithFD(self: *ReadFile, fd: FD) void {
                 _ = self.onFinish();
                 return; }); });
             }
-            self.read_off = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else @as(SizeType, 0));
+            self.read_off = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(0)) else cp_cast_int(SizeType, 0)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, 0) else @as(SizeType, 0));
             if (self.could_block) {
                 if ((isReadable(fd) == .not_ready)) {
                     _ = self.waitForReadable();
@@ -846,8 +849,8 @@ pub fn onFileInitialStat(req: *libuv.fs_t) callconv(.c) void {
             self_uv.system_error = sys.Error.fromCode(sys.E.NOMEM, .read).toSystemError();
             _ = self_uv.onFinish();
             return; }
-            self_uv.read_len = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else @as(SizeType, 0));
-            self_uv.read_off = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else @as(SizeType, 0));
+            self_uv.read_len = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(0)) else cp_cast_int(SizeType, 0)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, 0) else @as(SizeType, 0));
+            self_uv.read_off = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(0)) else cp_cast_int(SizeType, 0)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, 0) else @as(SizeType, 0));
             _ = self_uv.req.deinit();
             _ = self_uv.queueRead();
     }

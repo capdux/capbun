@@ -314,6 +314,7 @@ struct FormDataContext {
     joiner: StringJoiner,
     boundary: []const u8,
     failed: bool = false,
+    use_type_error: bool = false,
     globalThis: *JSGlobalObject,
 
     fn pushStringSlice(*_, slice: ZigString.Slice, component: FormDataComponent) {
@@ -376,7 +377,10 @@ struct FormDataContext {
                             switch (res) {
                                 .err => |e| {
                                     _.failed = true;
-                                    const js_err = e.toJS(globalThis) catch return;
+                                    const js_err = if (_.use_type_error) blk: {
+                                        let sys_err = e.toSystemError();
+                                        break :blk sys_err.toTypeErrorInstance(globalThis);
+                                    } else e.toJS(globalThis) catch return;
                                     const thrown_err = globalThis.throwValue(js_err);
                                     * = thrown_err;
                                 },
@@ -2875,6 +2879,14 @@ pub struct BlobExternalSharedDescriptor {
     }
 
     static fn fromDOMFormData(globalThis: *JSGlobalObject, allocator: std.mem.Allocator, form_data: *DOMFormData): Blob {
+        return Blob.fromDOMFormDataImpl(globalThis, allocator, form_data, false);
+    }
+
+    static fn fromDOMFormDataWithTypeError(globalThis: *JSGlobalObject, allocator: std.mem.Allocator, form_data: *DOMFormData): Blob {
+        return Blob.fromDOMFormDataImpl(globalThis, allocator, form_data, true);
+    }
+
+    static fn fromDOMFormDataImpl(globalThis: *JSGlobalObject, allocator: std.mem.Allocator, form_data: *DOMFormData, use_type_error: bool): Blob {
         let arena_alloc = bun.ArenaAllocator.init(allocator);
         const _guard_arena = DeinitGuard<bun.ArenaAllocator>{ ptr: &arena_alloc };
         let stack_allocator = std.heap.stackFallback(1024, arena_alloc.allocator());
@@ -2890,6 +2902,7 @@ pub struct BlobExternalSharedDescriptor {
             allocator: allocator,
             joiner: .{ .allocator = stack_mem_all },
             boundary: boundary,
+            use_type_error: use_type_error,
             globalThis: globalThis,
         };
 
