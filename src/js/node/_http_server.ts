@@ -3425,6 +3425,13 @@ function onResponseFinishHandleSocket(socket) {
   }
 }
 
+function detachSocketOnFinish() {
+  if (this[kHandle]?.bufferedAmount > 0) return;
+  const socket = this.socket;
+  if (!socket || socket._httpMessage !== this) return;
+  this.detachSocket(socket);
+}
+
 ServerResponse.prototype.detachSocket = function (socket) {
   if (!socket) return;
   if (socket._httpMessage === this) {
@@ -3481,6 +3488,14 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
   );
   const isQueued = Boolean((prevMsg && !prevMsgFinished) || socket[kPipelineQueue]?.length > 0);
   if (!isQueued) {
+    if (
+      prevMsg &&
+      prevMsgFinished &&
+      prevMsg.listeners("finish").includes(detachSocketOnFinish) &&
+      !(prevMsg[kHandle]?.bufferedAmount > 0)
+    ) {
+      prevMsg.detachSocket(socket);
+    }
     if (
       socket[kNeedsPipelineReset] ||
       (prevHandle && prevHandle !== handle && !(prevHandle.flags & NodeHTTPResponseFlags.closed_or_completed))
@@ -3548,11 +3563,7 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       http_res.assignSocket(socket);
     }
     if (http_res.socket) {
-      ServerResponse.prototype.on.bind(http_res)("finish", () => {
-        if (http_res[kHandle]?.bufferedAmount > 0) return;
-        if (socket._httpMessage !== http_res) return;
-        http_res.detachSocket(socket);
-      });
+      ServerResponse.prototype.on.call(http_res, "finish", detachSocketOnFinish);
     }
   }
   function onClose() {
@@ -3828,11 +3839,7 @@ function drainNodeHTTPPipeline(socket) {
       }
     }
     if (http_res.socket) {
-      ServerResponse.prototype.on.bind(http_res)("finish", () => {
-        if (http_res[kHandle]?.bufferedAmount > 0) return;
-        if (socket._httpMessage !== http_res) return;
-        http_res.detachSocket(socket);
-      });
+      ServerResponse.prototype.on.call(http_res, "finish", detachSocketOnFinish);
     }
 
     replayPipelinePending(http_res, socket);
