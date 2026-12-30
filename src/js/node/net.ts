@@ -297,7 +297,7 @@ function writeAfterFIN(chunk, encoding, cb) {
   return false;
 }
 function onConnectEnd() {
-  if (!this._hadError && this.secureConnecting) {
+  if (!this._hadError && this.secureConnecting && !this[kupgraded]?.destroyed) {
     const options = this[kConnectOptions];
     this._hadError = true;
     const error = new ConnResetException(

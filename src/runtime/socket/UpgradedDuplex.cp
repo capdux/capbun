@@ -119,7 +119,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         _.closed = true;
         const _release_guard = ReleaseGuard<UpgradedDuplex>{ ptr: _ };
 
-        _.callWriteOrEnd(null, false);
+        if (!_.transport_eof) _.callWriteOrEnd(null, false);
         _.handlers.onClose(_.handlers.ctx);
     }
 
@@ -487,7 +487,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
                 }
             }
         }
-        _.callWriteOrEnd(null, false);
+        if (!_.transport_eof) _.callWriteOrEnd(null, false);
     }
 
     pub fn shutdown(_: *UpgradedDuplex) {
