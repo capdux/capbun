@@ -542,6 +542,14 @@ else => continue,
                 var rel_path = bun.handleOom(std.fmt.allocPrint(c.allocator(), "{f}", .{ chunk.template }));
                 _ = &rel_path;
                 _ = bun.path.platformToPosixInPlace(u8, rel_path);
+                while (std.mem.indexOf(u8, rel_path, "/./")) |dot_slash_idx| {
+                    var shift_i = dot_slash_idx;
+                    _ = &shift_i;
+                    while (((shift_i + 2) < rel_path.len)) : (shift_i = (shift_i + 1)) {
+                        rel_path[cp_cast_int(usize, shift_i)] = rel_path[@as(usize, @intCast((shift_i + 2)))];
+                    }
+                    rel_path = rel_path[0..(rel_path.len - 2)];
+                }
                 var gop = try path_names_map.getOrPut(rel_path);
                 _ = &gop;
                 if (gop.found_existing) {

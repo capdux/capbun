@@ -311,7 +311,7 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
                 if ((css_asts[@as(usize, @intCast(source_index))] != null)) {
                     const order = ctx.findImportedFilesInCSSOrder(temp_allocator, (&.{ Index.init(source_index) }));
                     const hash_to_use = (if ((!ctx.options.css_chunking)) bun.hash((blk_u_6: {
-                    break :blk_u_6 try temp_allocator.dupe(u8, entry_bits.bytes(ctx.graph.entry_points.len));
+                    break :blk_u_6 try temp_allocator.dupe(u8, entry_point_chunk_bits.bytes(ctx.graph.entry_points.len));
 
 })) else brk: {
                     var hasher = std.hash.Wyhash.init(5);
@@ -581,7 +581,7 @@ else => .server,
                 }
                 const pathname = Fs.PathName.init(output_paths[@as(usize, @intCast(chunk.entry_point.entry_point_id))].slice());
                 chunk.template.is_compile = ctx.options.compile;
-                (if (@typeInfo(@TypeOf(chunk.template.placeholder)) == .@"enum" or @typeInfo(@TypeOf(chunk.template.placeholder)) == .@"union") @tagName(chunk.template.placeholder) else if (@typeInfo(@TypeOf(chunk.template.placeholder)) == .pointer and @typeInfo(@TypeOf(chunk.template.placeholder)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(chunk.template.placeholder)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(chunk.template.placeholder)).pointer.child) == .@"union")) @tagName(chunk.template.placeholder.*) else chunk.template.placeholder.name) = pathname.base;
+                chunk.template.placeholder.name = pathname.base;
                 chunk.template.placeholder.ext = chunk.content.ext();
                 if (chunk.template.needs(.target)) {
                     const chunk_target = ast_targets[@as(usize, @intCast(chunk.entry_point.source_index))];

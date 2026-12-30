@@ -305,9 +305,9 @@ pub fn doWrite(self: *WriteFile, buffer: []const u8, wrote: *usize) bool {
             var fd = self.opened_fd;
             _ = &fd;
             _ = assert((fd != invalid_fd));
-            var result: sys.Maybe(usize) = sys.write(fd, buffer);
-            _ = &result;
             while (true) {
+                var result: sys.Maybe(usize) = sys.write(fd, buffer);
+                _ = &result;
                 switch (result) {
 .result => |res| {
 wrote.* = res;

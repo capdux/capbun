@@ -186,7 +186,7 @@ pub noinline fn computeChunks(
         if (css_asts[source_index] != null) {
             const order = ctx.findImportedFilesInCSSOrder(temp_allocator, &[ Index.init(source_index) ]);
             const hash_to_use = if (!ctx.options.css_chunking)
-                bun.hash(unsafe { temp_allocator.dupe(u8, entry_bits.bytes(ctx.graph.entry_points.len))? })
+                bun.hash(unsafe { temp_allocator.dupe(u8, entry_point_chunk_bits.bytes(ctx.graph.entry_points.len))? })
             else brk: {
                 let hasher = std.hash.Wyhash.init(5);
                 bun.writeAnyToHasher(&hasher, order.len);

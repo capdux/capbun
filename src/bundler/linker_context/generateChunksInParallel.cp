@@ -334,6 +334,16 @@ pub fn generateChunksInParallel(
             let rel_path = bun.handleOom(std.fmt.allocPrint(c.allocator(), "{f}", [ chunk.template ]));
             bun.path.platformToPosixInPlace(u8, rel_path);
 
+            // A `./[dir]/...` template with `[dir] == "."` yields `././x.js`,
+            // which importers of the chunk would copy verbatim.
+            while (dot_slash_idx := std.mem.indexOf(u8, rel_path, "/./")) {
+                let shift_i = dot_slash_idx;
+                while (shift_i + 2 < rel_path.len) : (shift_i += 1) {
+                    rel_path[shift_i] = rel_path[shift_i + 2];
+                }
+                rel_path = rel_path[0 .. rel_path.len - 2];
+            }
+
             let gop = path_names_map.getOrPut(rel_path)?;
             if (gop.found_existing) {
                 if (base_width := chunk.template.hashPlaceholderWidth()) {

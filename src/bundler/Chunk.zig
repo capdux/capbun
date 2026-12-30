@@ -267,6 +267,50 @@ pub const ChunkCssImportOrder = struct {
     kind: CssImportOrderKind,
 
 pub fn hash(self: ChunkCssImportOrder, hasher: anytype) void {
+            const conds = self.conditions.sliceConst();
+            _ = bun.writeAnyToHasher(hasher, conds.len);
+            var cond_i: usize = 0;
+            _ = &cond_i;
+            while ((cond_i < conds.len)) : (cond_i = (cond_i + 1)) {
+                const cond = (&conds[@as(usize, @intCast(cond_i))]);
+                if (cond.layer) |l| {
+                    _ = &l;
+                    _ = bun.writeAnyToHasher(hasher, (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u8, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(1)) else cp_cast_int(u8, 1)));
+                    if (l.v) |ln| {
+                        _ = &ln;
+                        const segs = ln.v.slice();
+                        _ = bun.writeAnyToHasher(hasher, segs.len);
+                        for (cp_iter_slice(segs)) |seg| {
+                            _ = &seg;
+                            _ = hasher.update(seg);
+                            _ = hasher.update(".");
+                        }
+                    } else {
+                        _ = bun.writeAnyToHasher(hasher, (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u8, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(0)) else cp_cast_int(u8, 0)));
+                    }
+                } else {
+                    _ = bun.writeAnyToHasher(hasher, (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u8, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(0)) else cp_cast_int(u8, 0)));
+                }
+                const has_supports: u8 = (if ((cond.supports != null)) @as(u8, 1) else 0);
+                _ = bun.writeAnyToHasher(hasher, has_supports);
+                _ = bun.writeAnyToHasher(hasher, cond.media.media_queries.items.len);
+                for (cond.media.media_queries.items) |mq| {
+                    _ = &mq;
+                    _ = bun.writeAnyToHasher(hasher, std.@"meta".activeTag(mq.media_type));
+                    switch (mq.media_type) {
+.custom => |s| {
+_ = hasher.update(s);
+},
+else => {
+
+},
+}
+                    if (mq.qualifier) |q| {
+                        _ = &q;
+                        _ = bun.writeAnyToHasher(hasher, @intFromEnum(q));
+                    }
+                }
+            }
             _ = bun.writeAnyToHasher(hasher, std.@"meta".activeTag(self.kind));
             switch (self.kind) {
 .layers => |layers| {
@@ -524,8 +568,8 @@ count = (count + std.fmt.count("{f}", .{ HTMLImportManifest.formatEscapedJSON(.{
                 amt.* = count;
             }
             const debug_id_len = (if ((enable_source_map_shifts and FeatureFlags.source_map_debug_id)) std.fmt.count("\n//# debugId={f}\n", .{ bun.SourceMap.DebugIDFormatter{ .id = chunk.isolated_hash } }) else 0);
-            const total_buf = (blk_u_6: {
-            break :blk_u_6 try (((allocator_to_use) orelse (ChunkIntermediateOutput.allocatorForSize(count)))).alloc(u8, (count + debug_id_len));
+            const total_buf = (blk_u_8: {
+            break :blk_u_8 try (((allocator_to_use) orelse (ChunkIntermediateOutput.allocatorForSize(count)))).alloc(u8, (count + debug_id_len));
 
 });
             var remain = total_buf;
@@ -610,17 +654,19 @@ var fixed_buffer_stream = std.io.fixedBufferStream(remain);
                 _ = &fixed_buffer_stream;
                 const writer = fixed_buffer_stream.writer();
                 _ = (HTMLImportManifest.writeEscapedJSON(index, graph, linker_graph, chunks, writer)) catch unreachable;
+                const written = remain[0..fixed_buffer_stream.pos];
                 remain = remain[fixed_buffer_stream.pos..];
                 if (enable_source_map_shifts) {
                     _ = shift.before.advance(chunk.unique_key);
+                    _ = shift.after.advance(written);
                     _ = shifts.appendAssumeCapacity(shift);
                 }
                 continue;
 },
 else => unreachable,
 });
-                _ = bun.path.platformToPosixInPlace(u8, (blk_u_8: {
-                break :blk_u_8 @constCast(file_path);
+                _ = bun.path.platformToPosixInPlace(u8, (blk_u_10: {
+                break :blk_u_10 @constCast(file_path);
 
 }));
                 var heap_rel_buf: ?[]u8 = null;
@@ -739,8 +785,8 @@ pub fn getJSChunkIndexForHTML(self: Chunk, chunks: []Chunk) ?usize {
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_9 = chunks.len;
-                while (i < __end_9) : (i += 1) {
+                const __end_11 = chunks.len;
+                while (i < __end_11) : (i += 1) {
                     if (((chunks[@as(usize, @intCast(i))].content == .javascript) and chunks[@as(usize, @intCast(i))].entry_point.is_entry_point)) {
                         if ((chunks[@as(usize, @intCast(i))].entry_point.entry_point_id == entry_point_id)) {
                             return @intCast(i);
@@ -763,8 +809,8 @@ pub fn getCSSChunkForHTML(self: *const Chunk, chunks: []Chunk) ?*Chunk {
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_10 = chunks.len;
-                while (i < __end_10) : (i += 1) {
+                const __end_12 = chunks.len;
+                while (i < __end_12) : (i += 1) {
                     if (((chunks[@as(usize, @intCast(i))].content == .css) and chunks[@as(usize, @intCast(i))].entry_point.is_entry_point)) {
                         if ((chunks[@as(usize, @intCast(i))].entry_point.entry_point_id == entry_point_id)) {
                             return (&chunks[@as(usize, @intCast(i))]);
@@ -829,16 +875,16 @@ pub inline fn entryBits(self: *Chunk) *const AutoBitSet {
 };
 
 const string = []const u8;
-const ArrayHashMapUnmanaged = (blk_u_13: {
-    break :blk_u_13 std.ArrayHashMapUnmanaged;
+const ArrayHashMapUnmanaged = (blk_u_15: {
+    break :blk_u_15 std.ArrayHashMapUnmanaged;
 
 });
-const AutoArrayHashMapUnmanaged = (blk_u_14: {
-    break :blk_u_14 std.AutoArrayHashMapUnmanaged;
+const AutoArrayHashMapUnmanaged = (blk_u_16: {
+    break :blk_u_16 std.AutoArrayHashMapUnmanaged;
 
 });
-const ArrayListManaged = (blk_u_15: {
-    break :blk_u_15 std.ArrayList;
+const ArrayListManaged = (blk_u_17: {
+    break :blk_u_17 std.ArrayList;
 
 });
 const Loader = options.Loader;
@@ -893,8 +939,8 @@ pub fn relativePlatformWithFallback(stack_buf: []u8, heap_buf: *?[]u8, from_dir:
         if ((needed <= stack_buf.len)) {
             return bun.path.relativePlatformBuf(stack_buf, from_dir, to_path, .posix, false);
         }
-        const buf = bun.handleOom((blk_u_16: {
-        break :blk_u_16 bun.default_allocator.alloc(u8, needed);
+        const buf = bun.handleOom((blk_u_18: {
+        break :blk_u_18 bun.default_allocator.alloc(u8, needed);
 
 }));
         heap_buf.* = buf;

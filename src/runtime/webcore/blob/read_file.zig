@@ -310,6 +310,10 @@ pub fn onReady(self: *ReadFile) void {
 
 pub fn onIOError(self: *ReadFile, err: sys.Error) void {
             _ = bloblog("ReadFile.onIOError", .{});
+            if ((((Environment.isLinux and (err.errno == 0)) and (err.syscall == .epoll_ctl)) and std.posix.isatty(self.opened_fd.cast()))) {
+                _ = self.onReady();
+                return;
+            }
             self.errno = errnoToZigErr(err.errno);
             self.system_error = err.toSystemError();
             self.task = .{ .callback = (&doReadLoopTask) };
@@ -364,14 +368,14 @@ pub fn remainingBuffer(self: *const ReadFile, stack_buffer: []u8) []u8 {
     }
 
 pub fn doRead(self: *ReadFile, buffer: []u8, read_len: *usize, retry: *bool) bool {
-            var result: sys.Maybe(usize) = brk: {
-            if (std.posix.S.ISSOCK(self.file_store.mode)) {
-                break :brk sys.recvNonBlock(self.opened_fd, buffer);
-            }
-            break :brk sys.read(self.opened_fd, buffer);
-};
-            _ = &result;
             while (true) {
+                var result: sys.Maybe(usize) = brk: {
+                if (std.posix.S.ISSOCK(self.file_store.mode)) {
+                    break :brk sys.recvNonBlock(self.opened_fd, buffer);
+                }
+                break :brk sys.read(self.opened_fd, buffer);
+};
+                _ = &result;
                 switch (result) {
 .result => |res| {
 read_len.* = @truncate(res);

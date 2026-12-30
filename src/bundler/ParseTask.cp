@@ -746,22 +746,53 @@ fn getAST(
             // gave up on figuring out how to fix it so that
             // this feature could ship.
             ast.has_lazy_export = false;
-            ast.parts.ptr[1] = {
-                stmts: [],
-                is_live: true,
-                import_record_indices: brk2: {
-                    // Generate a single part that depends on all the import records.
-                    // This is to ensure that we generate a JavaScript bundle containing all the user's code.
-                    let import_record_indices = Part.ImportRecordIndices.initCapacity(allocator, scanner.import_records.len)?;
-                    import_record_indices.len = @truncate(scanner.import_records.len);
-                    let ir_slice = import_record_indices.slice();
-                    let index: usize = 0;
-                    while (index < ir_slice.len) : (index += 1) {
-                        ir_slice[index] = @intCast(index);
+            // Start a new part for each `<script>` (`.stmt`) import record so that
+            // wrapped scripts run in document order relative to other parts/stylesheets.
+            let ir_list = scanner.import_records.slice();
+            let stmt_count: usize = 0;
+            for (rec of ir_list) {
+                if (rec.kind == .stmt) stmt_count += 1;
+            }
+            if (stmt_count > 0) {
+                let parts = std.ArrayListUnmanaged(Part).initCapacity(allocator, 2 + stmt_count)?;
+                parts.appendAssumeCapacity(ast.parts.ptr[0]);
+                parts.appendAssumeCapacity({
+                    stmts: [],
+                    is_live: true,
+                    import_record_indices: {},
+                });
+                let ir_idx: u32 = 0;
+                for (rec of ir_list) {
+                    if (rec.kind == .stmt) {
+                        parts.appendAssumeCapacity({
+                            stmts: [],
+                            is_live: true,
+                            import_record_indices: {},
+                        });
                     }
-                    break :brk2 import_record_indices;
-                },
-            };
+                    let last_part = &parts.items[parts.items.len - 1];
+                    last_part.import_record_indices.append(allocator, ir_idx)?;
+                    ir_idx += 1;
+                }
+                ast.parts = BabyList(Part).fromOwnedSlice(parts.items);
+            } else {
+                ast.parts.ptr[1] = {
+                    stmts: [],
+                    is_live: true,
+                    import_record_indices: brk2: {
+                        // Generate a single part that depends on all the import records.
+                        // This is to ensure that we generate a JavaScript bundle containing all the user's code.
+                        let import_record_indices = Part.ImportRecordIndices.initCapacity(allocator, scanner.import_records.len)?;
+                        import_record_indices.len = @truncate(scanner.import_records.len);
+                        let ir_slice = import_record_indices.slice();
+                        let index: usize = 0;
+                        while (index < ir_slice.len) : (index += 1) {
+                            ir_slice[index] = @intCast(index);
+                        }
+                        break :brk2 import_record_indices;
+                    },
+                };
+            }
 
             // Try to avoid generating unnecessary ESM <> CJS wrapper code.
             if (opts.output_format == .esm || opts.output_format == .iife) {

@@ -197,8 +197,8 @@ export class WriteFile {
         let fd = _.opened_fd;
         assert(fd != invalid_fd);
 
-        let result: sys.Maybe(usize) = sys.write(fd, buffer);
         while (true) {
+            let result: sys.Maybe(usize) = sys.write(fd, buffer);
             switch (result) {
                 .result => |res| {
                     wrote.* = res;

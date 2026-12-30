@@ -238,7 +238,7 @@ pub fn normalizeUrlSlashes(self: *HTMLScanner, written: []const u8, buf: *std.ar
         return written;
 }
 
-pub fn createImportRecord(self: *HTMLScanner, written: []const u8, kind: ImportKind) !void {
+pub fn createImportRecord(self: *HTMLScanner, written: []const u8, kind: ImportKind, flags: ImportRecord.Flags) !void {
         var slash_buf = std.array_list.Managed(u8).init(self.allocator);
         _ = &slash_buf;
         var slash_buf_guard = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (blk_u_5: {
@@ -271,7 +271,7 @@ pub fn createImportRecord(self: *HTMLScanner, written: []const u8, kind: ImportK
         const record = ImportRecord{ .path = fs.Path.init((blk_u_6: {
         break :blk_u_6 try self.allocator.dupeZ(u8, path_to_use);
 
-})), .kind = kind, .range = logger.Range.None };
+})), .kind = kind, .range = logger.Range.None, .flags = flags };
         _ = try self.import_records.append(self.allocator, record);
 }
 
@@ -286,8 +286,12 @@ pub fn onHTMLParseError(self: *HTMLScanner, message: []const u8) void {
 
 pub fn onTag(self: *HTMLScanner, element: *lol.Element, path: []const u8, url_attribute: []const u8, kind: ImportKind) void {
         _ = &element;
-        _ = &url_attribute;
-        if (self.createImportRecord(path, kind)) |_| {} else |__ce_1| { _ = &__ce_1;  }
+        var flags: ImportRecord.Flags = .{};
+        _ = &flags;
+        if (((kind == .stmt) and bun.strings.eqlComptime(url_attribute, "href"))) {
+            flags.is_preloaded_worker = true;
+        }
+        if (self.createImportRecord(path, kind, flags)) |_| {} else |__ce_1| { _ = &__ce_1;  }
 }
 
 pub fn scan(self: *HTMLScanner, input: []const u8) !void {

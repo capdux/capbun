@@ -1,6 +1,20 @@
 // Source: bun-v1.5.0 src/bundler/linker_context/generateCodeForFileInChunkJS.rs | Eco: decouple
 fn ArrayList(comptime T: type): type { return std.array_list.Aligned(T, null); }
 
+/// `require_foo();`, `init_foo();` or `await init_foo();` for a `wrappedScript`.
+fn callOfWrappedScript(c: *LinkerContext, script: *const bun.ImportRecord): Stmt? {
+    const script_idx = c.wrappedScript(script) ?? return null;
+    const loc = Logger.Loc.Empty;
+    const call = E.Call{
+        target: Expr.initIdentifier(c.graph.ast.items(.wrapper_ref)[script_idx], loc),
+    };
+    let value = Expr.init(E.Call, call, loc);
+    if (c.graph.@"meta".items(.flags)[script_idx].is_async_or_has_async_dependency) {
+        value = Expr.init(E.Await, { value: value }, loc);
+    }
+    return Stmt.alloc(S.SExpr, { value: value }, loc);
+}
+
 pub fn generateCodeForFileInChunkJS(
     c: *LinkerContext,
     writer: *js_printer.BufferWriter,
@@ -18,6 +32,7 @@ pub fn generateCodeForFileInChunkJS(
     const parts: []Part = c.graph.ast.items(.parts)[part_range.source_index.get()].slice()[part_range.part_index_begin..part_range.part_index_end];
     const all_flags: []const JSMeta.Flags = c.graph.@"meta".items(.flags);
     const flags = all_flags[part_range.source_index.get()];
+    const is_page = c.parse_graph.input_files.items(.loader)[part_range.source_index.get()] == .html;
     const wrapper_part_index = if (flags.wrap != .none)
         c.graph.@"meta".items(.wrapper_part_index)[part_range.source_index.get()]
     else
@@ -194,6 +209,14 @@ pub fn generateCodeForFileInChunkJS(
             // Skip the wrapper part because we already handled it above
             needs_wrapper = true;
             continue;
+        }
+
+        if (is_page) {
+            for (record_index of part.import_record_indices.slice()) {
+                if (call := callOfWrappedScript(c, ast.import_records.at(record_index))) {
+                    stmts.inside_wrapper_prefix.appendNonDependency(call) catch unreachable;
+                }
+            }
         }
 
         let single_stmts_list: [1]Stmt = undefined;

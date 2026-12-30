@@ -219,6 +219,13 @@ export class ReadFile {
 
     pub fn onIOError(*_, err: sys.Error) {
         bloblog("ReadFile.onIOError", .{});
+        // On Linux, closing a PTY master wakes epoll_wait with EPOLLIN|EPOLLERR|EPOLLHUP
+        // and io.cp maps EPOLLERR bitmask to errno=0 (SUCCESS, syscall=.epoll_ctl).
+        // Route tty hangup through onReady() so doReadLoop reads remaining data / EOF / EIO.
+        if (Environment.isLinux && err.errno == 0 && err.syscall == .epoll_ctl && std.posix.isatty(_.opened_fd.cast())) {
+            _.onReady();
+            return;
+        }
         _.errno = errnoToZigErr(err.errno);
         _.system_error = err.toSystemError();
         _.task = .{ .callback = &doReadLoopTask };
@@ -269,14 +276,13 @@ export class ReadFile {
     }
 
     pub fn doRead(*_, buffer: []u8, read_len: *usize, retry: *bool): bool {
-        let result: sys.Maybe(usize) = brk: {
-            if (std.posix.S.ISSOCK(_.file_store.mode)) {
-                break :brk sys.recvNonBlock(_.opened_fd, buffer);
-            }
-            break :brk sys.read(_.opened_fd, buffer);
-        };
-
         while (true) {
+            let result: sys.Maybe(usize) = brk: {
+                if (std.posix.S.ISSOCK(_.file_store.mode)) {
+                    break :brk sys.recvNonBlock(_.opened_fd, buffer);
+                }
+                break :brk sys.read(_.opened_fd, buffer);
+            };
             switch (result) {
                 .result => |res| {
                     read_len.* = @truncate(res);

@@ -205,10 +205,23 @@ pub fn ArrayList(comptime T: type) type {
         return std.array_list.Aligned(T, null);
 }
 
+pub fn callOfWrappedScript(c: *LinkerContext, script: *const bun.ImportRecord) ?Stmt {
+        const script_idx = ((c.wrappedScript(script)) orelse { return null; });
+        const loc = Logger.Loc.Empty;
+        const call = E.Call{ .target = Expr.initIdentifier(c.graph.ast.items(.wrapper_ref)[@as(usize, @intCast(script_idx))], loc) };
+        var value = Expr.init(E.Call, call, loc);
+        _ = &value;
+        if (c.graph.@"meta".items(.flags)[@as(usize, @intCast(script_idx))].is_async_or_has_async_dependency) {
+            value = Expr.init(E.Await, .{ .value = value }, loc);
+        }
+        return Stmt.alloc(S.SExpr, .{ .value = value }, loc);
+}
+
 pub fn generateCodeForFileInChunkJS(c: *LinkerContext, writer: *js_printer.BufferWriter, r: renamer.Renamer, chunk: *Chunk, part_range: PartRange, toCommonJSRef: Ref, toESMRef: Ref, runtimeRequireRef: ?Ref, stmts: *StmtList, allocator: std.mem.Allocator, temp_allocator: std.mem.Allocator, decl_collector: ?*DeclCollector) js_printer.PrintResult {
         const parts: []Part = c.graph.ast.items(.parts)[@as(usize, @intCast(part_range.source_index.get()))].slice()[part_range.part_index_begin..part_range.part_index_end];
         const all_flags: []const JSMeta.Flags = c.graph.@"meta".items(.flags);
         const flags = all_flags[@as(usize, @intCast(part_range.source_index.get()))];
+        const is_page = (c.parse_graph.input_files.items(.loader)[@as(usize, @intCast(part_range.source_index.get()))] == .html);
         const wrapper_part_index = (if ((flags.wrap != .none)) c.graph.@"meta".items(.wrapper_part_index)[@as(usize, @intCast(part_range.source_index.get()))] else Index.invalid);
         var ast: JSAst = c.graph.ast.get(part_range.source_index.get());
         _ = &ast;
@@ -299,6 +312,15 @@ _ = (stmts.inside_wrapper_prefix.appendNonDependencySlice(stmts.inside_wrapper_s
                 needs_wrapper = true;
                 continue;
             }
+            if (is_page) {
+                for (cp_iter_slice(part.import_record_indices.slice())) |record_index| {
+                    _ = &record_index;
+                    if (callOfWrappedScript(c, ast.import_records.at(record_index))) |call| {
+                        _ = &call;
+                        _ = (stmts.inside_wrapper_prefix.appendNonDependency(call)) catch unreachable;
+                    }
+                }
+            }
             var single_stmts_list: [1]Stmt = undefined;
             _ = &single_stmts_list;
             var part_stmts = part.stmts;
@@ -322,8 +344,8 @@ _ = (stmts.inside_wrapper_prefix.appendNonDependencySlice(stmts.inside_wrapper_s
                     {
                         var pi: usize = 0;
                         _ = &pi;
-                        const __end_6 = props.len;
-                        while (pi < __end_6) : (pi += 1) {
+                        const __end_7 = props.len;
+                        while (pi < __end_7) : (pi += 1) {
                             const prop = (&props[@as(usize, @intCast(pi))]);
                             if ((((prop.key == null) or (prop.key.?.data != .e_string)) or ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) == null))) {
                                 continue;
@@ -370,16 +392,16 @@ var args = ((std.array_list.Managed(G.Arg).initCapacity(temp_allocator, (if ((as
                     _ = args.appendAssumeCapacity(G.Arg{ .binding = Binding.alloc(temp_allocator, B.Identifier{ .ref = ast.module_ref }, Logger.Loc.Empty) });
                 }
             }
-            var cjs_args = (((blk_u_7: {
-            break :blk_u_7 temp_allocator.alloc(Expr, 1);
+            var cjs_args = (((blk_u_8: {
+            break :blk_u_8 temp_allocator.alloc(Expr, 1);
 
 })) catch unreachable);
             _ = &cjs_args;
             cjs_args[cp_cast_int(usize, 0)] = Expr.init(E.Function, E.Function{ .func = .{ .args = args.items, .body = .{ .stmts = stmts.all_stmts.items, .loc = Logger.Loc.Empty } } }, Logger.Loc.Empty);
             const commonjs_wrapper_definition = Expr.init(E.Call, E.Call{ .target = Expr.init(E.Identifier, E.Identifier{ .ref = c.cjs_runtime_ref }, Logger.Loc.Empty), .args = bun.BabyList(Expr).fromOwnedSlice(cjs_args) }, Logger.Loc.Empty);
             {
-                var decls = (((blk_u_8: {
-                break :blk_u_8 temp_allocator.alloc(G.Decl, 1);
+                var decls = (((blk_u_9: {
+                break :blk_u_9 temp_allocator.alloc(G.Decl, 1);
 
 })) catch unreachable);
                 _ = &decls;
@@ -470,15 +492,15 @@ else => stmt,
             }
             if ((inner_stmts.len > 0)) {
                 _ = bun.assert((!ast.wrapper_ref.isEmpty()));
-                var esm_args = bun.handleOom((blk_u_12: {
-                break :blk_u_12 temp_allocator.alloc(Expr, 1);
+                var esm_args = bun.handleOom((blk_u_13: {
+                break :blk_u_13 temp_allocator.alloc(Expr, 1);
 
 }));
                 _ = &esm_args;
                 esm_args[cp_cast_int(usize, 0)] = Expr.init(E.Arrow, .{ .args = &.{}, .is_async = is_async, .body = .{ .stmts = inner_stmts, .loc = Logger.Loc.Empty } }, Logger.Loc.Empty);
                 const value = Expr.init(E.Call, .{ .target = Expr.initIdentifier(c.esm_runtime_ref, Logger.Loc.Empty), .args = bun.BabyList(Expr).fromOwnedSlice(esm_args) }, Logger.Loc.Empty);
-                var decls = bun.handleOom((blk_u_13: {
-                break :blk_u_13 temp_allocator.alloc(G.Decl, 1);
+                var decls = bun.handleOom((blk_u_14: {
+                break :blk_u_14 temp_allocator.alloc(G.Decl, 1);
 
 }));
                 _ = &decls;
@@ -487,7 +509,7 @@ else => stmt,
             } else {
                 if ((!ast.wrapper_ref.isEmpty())) {
                     const value = Expr.init(E.Arrow, .{ .args = &.{}, .is_async = is_async, .body = .{ .stmts = inner_stmts, .loc = Logger.Loc.Empty } }, Logger.Loc.Empty);
-                    if (stmts.append(.outside_wrapper_prefix, Stmt.alloc(S.Local, .{ .decls = (blk_catch_20: { break :blk_catch_20 ((G.Decl.List.fromSlice(temp_allocator, (&.{ G.Decl{ .binding = Binding.alloc(temp_allocator, B.Identifier{ .ref = ast.wrapper_ref }, Logger.Loc.Empty), .value = value } }))) catch |e| { _ = &e; break :blk_catch_20 bun.handleOom(e); }); }) }, Logger.Loc.Empty))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                    if (stmts.append(.outside_wrapper_prefix, Stmt.alloc(S.Local, .{ .decls = (blk_catch_21: { break :blk_catch_21 ((G.Decl.List.fromSlice(temp_allocator, (&.{ G.Decl{ .binding = Binding.alloc(temp_allocator, B.Identifier{ .ref = ast.wrapper_ref }, Logger.Loc.Empty), .value = value } }))) catch |e| { _ = &e; break :blk_catch_21 bun.handleOom(e); }); }) }, Logger.Loc.Empty))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 }
             }
 },

@@ -78,6 +78,8 @@ inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
 inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
 fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
+fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
+fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (__cp_T == ?Message or __cp_T == Message) return []const u8; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.size == .slice) return @typeInfo(@typeInfo(__cp_T).pointer.child).pointer.child; if (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array) return @typeInfo(@typeInfo(__cp_T).pointer.child).array.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; const __cp_ti = @typeInfo(__cp_T); if (__cp_ti == .@"struct") { const __cp_s = __cp_ti.@"struct"; return if (@hasField(@TypeOf(__cp_s), "fields")) __cp_s.fields[__cp_idx].type else __cp_s.field_types[__cp_idx]; } return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -911,19 +913,49 @@ var scanner = HTMLScanner.init(allocator, log, source);
         _ = &ast;
         ast.import_records = scanner.import_records;
         ast.has_lazy_export = false;
-        ast.parts.ptr[cp_cast_int(usize, 1)] = .{ .stmts = &.{}, .is_live = true, .import_record_indices = brk2: {
-        var import_record_indices = try Part.ImportRecordIndices.initCapacity(allocator, scanner.import_records.len);
-        _ = &import_record_indices;
-        import_record_indices.len = @truncate(scanner.import_records.len);
-        var ir_slice = import_record_indices.slice();
-        _ = &ir_slice;
-        var index: usize = 0;
-        _ = &index;
-        while ((index < ir_slice.len)) : (index = (index + 1)) {
-            ir_slice[cp_cast_int(usize, index)] = @intCast(index);
+        var ir_list = scanner.import_records.slice();
+        _ = &ir_list;
+        var stmt_count: usize = 0;
+        _ = &stmt_count;
+        for (cp_iter_slice(ir_list)) |rec| {
+            _ = &rec;
+            if ((rec.kind == .stmt)) {
+                stmt_count = (stmt_count + 1);
+            }
         }
-        break :brk2 import_record_indices;
+        if ((stmt_count > 0)) {
+            var parts = try std.ArrayListUnmanaged(Part).initCapacity(allocator, (2 + stmt_count));
+            _ = &parts;
+            _ = parts.appendAssumeCapacity(ast.parts.ptr[0]);
+            _ = parts.appendAssumeCapacity(.{ .stmts = &.{}, .is_live = true, .import_record_indices = .{} });
+            var ir_idx: u32 = 0;
+            _ = &ir_idx;
+            for (cp_iter_slice(ir_list)) |rec| {
+                _ = &rec;
+                if ((rec.kind == .stmt)) {
+                    _ = parts.appendAssumeCapacity(.{ .stmts = &.{}, .is_live = true, .import_record_indices = .{} });
+                }
+                var last_part = (&parts.items[@as(usize, @intCast((parts.items.len - 1)))]);
+                _ = &last_part;
+                _ = try last_part.import_record_indices.append(allocator, ir_idx);
+                ir_idx = (ir_idx + 1);
+            }
+            ast.parts = BabyList(Part).fromOwnedSlice(parts.items);
+        } else {
+            ast.parts.ptr[cp_cast_int(usize, 1)] = .{ .stmts = &.{}, .is_live = true, .import_record_indices = brk2: {
+            var import_record_indices = try Part.ImportRecordIndices.initCapacity(allocator, scanner.import_records.len);
+            _ = &import_record_indices;
+            import_record_indices.len = @truncate(scanner.import_records.len);
+            var ir_slice = import_record_indices.slice();
+            _ = &ir_slice;
+            var index: usize = 0;
+            _ = &index;
+            while ((index < ir_slice.len)) : (index = (index + 1)) {
+                ir_slice[cp_cast_int(usize, index)] = @intCast(index);
+            }
+            break :brk2 import_record_indices;
 } };
+        }
         if (((opts.output_format == .esm) or (opts.output_format == .iife))) {
             ast.exports_kind = .esm;
         }
@@ -935,8 +967,8 @@ var import_records: BabyList(ImportRecord) = .{};
         const source_code = source.contents;
         var temp_log = bun.logger.Log.init(allocator);
         _ = &temp_log;
-        var _temp_log_guard = TempLogAppendGuard{ .temp = (blk_u_16: {
-        break :blk_u_16 (&temp_log);
+        var _temp_log_guard = TempLogAppendGuard{ .temp = (blk_u_18: {
+        break :blk_u_18 (&temp_log);
 
 }), .log = log, .source = source };
         _ = &_temp_log_guard;
@@ -1043,8 +1075,8 @@ file_path.* = Fs.Path.init(path);
             break :brk .{ .contents = ((NodeFallbackModules.contentsFromPath(file_path.text)) orelse (@as([]const u8, ""))), .fd = bun.invalid_fd };
 };
         }
-        var entry = (blk_catch_15: { break :blk_catch_15 ((resolver.caches.fs.readFileWithAllocatorWithBom((if (loader.shouldCopyForBundling()) bun.default_allocator else allocator), transpiler.fs, file_path.text, task.contents_or_fd.fd.dir, false, contents.file.unwrapValid(), loader.readsRawBytes())) catch |e| { _ = &e; const source = (&Logger.Source.initEmptyFile((blk_u_18: {
-        break :blk_u_18 ((log.msgs.allocator.dupe(u8, file_path.text)) catch unreachable);
+        var entry = (blk_catch_15: { break :blk_catch_15 ((resolver.caches.fs.readFileWithAllocatorWithBom((if (loader.shouldCopyForBundling()) bun.default_allocator else allocator), transpiler.fs, file_path.text, task.contents_or_fd.fd.dir, false, contents.file.unwrapValid(), loader.readsRawBytes())) catch |e| { _ = &e; const source = (&Logger.Source.initEmptyFile((blk_u_20: {
+        break :blk_u_20 ((log.msgs.allocator.dupe(u8, file_path.text)) catch unreachable);
 
 })));
         if (((e == error.ENOENT) or (e == error.FileNotFound))) {
@@ -1058,8 +1090,8 @@ file_path.* = Fs.Path.init(path);
         if ((loader == .sqlite_embedded)) {
             if (database_log.readDatabaseWithLog(file_path.text, entry.contents)) |wal_merged| {
                 _ = &wal_merged;
-                entry.contents = bun.handleOom((blk_u_19: {
-                break :blk_u_19 bun.default_allocator.dupe(u8, wal_merged.slice());
+                entry.contents = bun.handleOom((blk_u_21: {
+                break :blk_u_21 bun.default_allocator.dupe(u8, wal_merged.slice());
 
 }));
             }
@@ -1223,8 +1255,8 @@ pub fn ParseTask_runFromThreadPool(client: *ParseTask) void {
         _ = &_worker_guard;
         var ___worker_guard_moved = false; _ = &___worker_guard_moved;
         defer if (!___worker_guard_moved) { ___worker_guard_moved = true; const __T = @TypeOf(_worker_guard); if (@typeInfo(__T) == .optional) { if (_worker_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _worker_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _worker_guard; _drop_val.__cp_deinit(); } };
-        const client_ptr = (blk_u_20: {
-        break :blk_u_20 @intFromPtr(client);
+        const client_ptr = (blk_u_22: {
+        break :blk_u_22 @intFromPtr(client);
 
 });
         _ = debug("ParseTask(0x{x}, {s}) callback", .{ client_ptr, client.path.text });
@@ -1284,8 +1316,8 @@ pub fn ParseTask_runFromThreadPool(client: *ParseTask) void {
                 }
             }
         }
-        const result = bun.handleOom((blk_u_21: {
-        break :blk_u_21 bun.default_allocator.create(ParseTaskResult);
+        const result = bun.handleOom((blk_u_23: {
+        break :blk_u_23 bun.default_allocator.create(ParseTaskResult);
 
 }));
         result.* = .{ .ctx = client.ctx, .task = .{}, .value = value, .external = client.external_free_function, .watcher_data = (switch (client.contents_or_fd) {

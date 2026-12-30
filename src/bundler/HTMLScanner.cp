@@ -328,7 +328,7 @@ const processor = HTMLProcessor(HTMLScanner, false);
         return written;
     }
 
-    fn createImportRecord(*_, written: []const u8, kind: ImportKind)! {
+    fn createImportRecord(*_, written: []const u8, kind: ImportKind, flags: ImportRecord.Flags)! {
         let slash_buf = std.array_list.Managed(u8).init(_.allocator);
         const slash_buf_guard = DeinitGuard<std.array_list.Managed(u8)>{ ptr: unsafe { &slash_buf } };
         * = slash_buf_guard;
@@ -361,6 +361,7 @@ const processor = HTMLProcessor(HTMLScanner, false);
             path: fs.Path.init(unsafe { _.allocator.dupeZ(u8, path_to_use)? }),
             kind: kind,
             range: logger.Range.None,
+            flags: flags,
         };
 
         _.import_records.append(_.allocator, record)?;
@@ -383,8 +384,11 @@ const processor = HTMLProcessor(HTMLScanner, false);
 
     pub fn onTag(*_, element: *lol.Element, path: []const u8, url_attribute: []const u8, kind: ImportKind) {
         * = element;
-        * = url_attribute;
-        _.createImportRecord(path, kind) catch {};
+        let flags: ImportRecord.Flags = {};
+        if (kind == .stmt && bun.strings.eqlComptime(url_attribute, "href")) {
+            flags.is_preloaded_worker = true;
+        }
+        _.createImportRecord(path, kind, flags) catch {};
     }
 
     pub fn scan(*_, input: []const u8)! {

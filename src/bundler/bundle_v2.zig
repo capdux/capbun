@@ -877,13 +877,15 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
                     var path_primary = file_map_result.path_pair.primary;
                     _ = &path_primary;
                     const record_for_loader: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
+                    const importer_loader = self.graph.input_files.items(.loader)[@as(usize, @intCast(import_record.importer_source_index))];
                     const loader: Loader = brk: {
-                    if (record_for_loader.loader) |out_loader| {
-                        _ = &out_loader;
-                        break :brk out_loader;
+                    const resolved_loader = ((record_for_loader.loader) orelse (((Fs.Path.init(path_primary.text).loader((&transpiler.options.loaders))) orelse (options.Loader.file))));
+                    if (((((((importer_loader == .html) and (record_for_loader.kind == .url)) and (!resolved_loader.shouldCopyForBundling())) and (!resolved_loader.isJavaScriptLike())) and (!resolved_loader.isCSS())) and (resolved_loader != .html))) {
+                        break :brk Loader.file;
                     }
-                    break :brk ((Fs.Path.init(path_primary.text).loader((&transpiler.options.loaders))) orelse (options.Loader.file));
+                    break :brk resolved_loader;
 };
+                    record_for_loader.loader = loader;
                     const is_html_entrypoint = (((loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null));
                     const key_loader = self.keyLoaderForPath((&path_primary), record_for_loader.loader, (&transpiler.options.loaders));
                     if (is_html_entrypoint) {
@@ -1048,13 +1050,15 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
             _ = path.assertPrettyIsValid();
             _ = path.assertFilePathIsAbsolute();
             const record_for_loader: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
+            const importer_loader = self.graph.input_files.items(.loader)[@as(usize, @intCast(import_record.importer_source_index))];
             const loader: Loader = brk: {
-            if (record_for_loader.loader) |out_loader| {
-                _ = &out_loader;
-                break :brk out_loader;
+            const resolved_loader = ((record_for_loader.loader) orelse (((path.loader((&transpiler.options.loaders))) orelse (options.Loader.file))));
+            if (((((((importer_loader == .html) and (record_for_loader.kind == .url)) and (!resolved_loader.shouldCopyForBundling())) and (!resolved_loader.isJavaScriptLike())) and (!resolved_loader.isCSS())) and (resolved_loader != .html))) {
+                break :brk Loader.file;
             }
-            break :brk ((path.loader((&transpiler.options.loaders))) orelse (options.Loader.file));
+            break :brk resolved_loader;
 };
+            record_for_loader.loader = loader;
             const is_html_entrypoint = (((loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null));
             if (is_html_entrypoint) {
                 record_for_loader.loader = loader;
@@ -2480,16 +2484,16 @@ pub fn finishFromBakeDevServer(self: *BundleV2, dev_server: *bake.DevServer) bun
             const input_files = self.graph.input_files.slice();
             const loaders = input_files.items(.loader);
             const sources = input_files.items(.source);
-            for (asts.items(.parts)[1..],
-                asts.items(.import_records)[1..],
-                css_asts[1..],
-                asts.items(.target)[1..],
-                1..,) |part_list, import_records, maybe_css, target, index| {
-                _ = &part_list;
-                _ = &import_records;
-                _ = &maybe_css;
-                _ = &target;
-                _ = &index;
+            var index: usize = 1;
+            _ = &index;
+            const all_parts = asts.items(.parts);
+            const all_import_records = asts.items(.import_records);
+            const all_targets = asts.items(.target);
+            while ((index < all_parts.len)) : (index = (index + 1)) {
+                const part_list = all_parts[@as(usize, @intCast(index))];
+                const import_records = all_import_records[@as(usize, @intCast(index))];
+                const maybe_css = css_asts[@as(usize, @intCast(index))];
+                const target = all_targets[@as(usize, @intCast(index))];
                 if ((part_list.len != 0)) {
                     if ((maybe_css != null)) {
                         _ = css_total_files.appendAssumeCapacity(Index.init(index));
@@ -2909,9 +2913,15 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                         _ = &file_map_result;
                         var path_primary = file_map_result.path_pair.primary;
                         _ = &path_primary;
-                        const key_loader = (if (((((import_record.*).loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null))) null else self.keyLoaderForPath((&path_primary), (import_record.*).loader, (&transpiler.options.loaders)));
-                        const import_record_loader = (((import_record.*).loader) orelse (((Fs.Path.init(path_primary.text).loader((&transpiler.options.loaders))) orelse (.file))));
+                        const import_record_loader = brk: {
+                        const resolved_loader = (((import_record.*).loader) orelse (((Fs.Path.init(path_primary.text).loader((&transpiler.options.loaders))) orelse (.file))));
+                        if (((((((loader == .html) and ((import_record.*).kind == .url)) and (!resolved_loader.shouldCopyForBundling())) and (!resolved_loader.isJavaScriptLike())) and (!resolved_loader.isCSS())) and (resolved_loader != .html))) {
+                            break :brk Loader.file;
+                        }
+                        break :brk resolved_loader;
+};
                         (import_record.*).loader = import_record_loader;
+                        const key_loader = (if ((((import_record_loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null))) null else self.keyLoaderForPath((&path_primary), (import_record.*).loader, (&transpiler.options.loaders)));
                         const is_html_entrypoint = (((import_record_loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null));
                         if (self.pathToSourceIndexMap(target).getKeyed((&path_primary), key_loader)) |id| {
                             _ = &id;
@@ -3119,9 +3129,9 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                 }
                 break :brk resolved_loader;
 };
+                (import_record.*).loader = import_record_loader;
                 const is_html_entrypoint = (((import_record_loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null));
                 const key_loader = (if (is_html_entrypoint) null else self.keyLoaderForPath(path, (import_record.*).loader, (&transpiler.options.loaders)));
-                (import_record.*).loader = import_record_loader;
                 if (self.pathToSourceIndexMap(target).getKeyed(path, key_loader)) |id| {
                     _ = &id;
                     if (((self.transpiler.options.dev_server != null) and (loader != .html))) {

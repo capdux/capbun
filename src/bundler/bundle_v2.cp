@@ -60,7 +60,7 @@ struct PathBufferGuard<T> {
             bun.path_buffer_pool.put(b);
         }
     }
-};
+}
 
 struct DeinitGuard<T> {
     ptr: (*T!)? = null,
@@ -69,7 +69,7 @@ struct DeinitGuard<T> {
             p.deinit();
         }
     }
-};
+}
 
 struct DeinitWithAllocGuard<T> {
     ptr: (*T!)? = null,
@@ -79,28 +79,28 @@ struct DeinitWithAllocGuard<T> {
             p.deinit(_.alloc);
         }
     }
-};
+}
 
 struct TraceEndGuard<T> {
     ptr: *T!,
     ~init() {
         _.ptr.end();
     }
-};
+}
 
 struct CloseGuard<T> {
     ptr: *T!,
     ~init() {
         _.ptr.close();
     }
-};
+}
 
 struct UnlockGuard<T> {
     ptr: *T!,
     ~init() {
         _.ptr.unlock();
     }
-};
+}
 
 struct DestroyGuard<T> {
     ptr: *T!,
@@ -108,7 +108,7 @@ struct DestroyGuard<T> {
     ~init() {
         unsafe { _.alloc.destroy(_.ptr); }
     }
-};
+}
 
 struct HelpCatchMemoryIssuesGuard<T> {
     bundle: *T!,
@@ -117,20 +117,20 @@ struct HelpCatchMemoryIssuesGuard<T> {
             _.bundle.graph.heap.helpCatchMemoryIssues();
         }
     }
-};
+}
 
 struct DecrementScanCounterGuard<T> {
     bundle: *T!,
     ~init() {
         _.bundle.decrementScanCounter();
     }
-};
+}
 
 struct OutOfMemoryErrGuard {
     ~errinit() {
         bun.outOfMemory();
     }
-};
+}
 
 struct ScanCounterDiffGuard<T, Gr> {
     bundle: *T!,
@@ -143,7 +143,7 @@ struct ScanCounterDiffGuard<T, Gr> {
         if (d < 0)
             _.bundle.onAfterDecrementScanCounter();
     }
-};
+}
 
 pub const Watcher = bun.jsc.hot_reloader.NewHotReloader(BundleV2, EventLoop, true);
 
@@ -831,12 +831,17 @@ pub struct BundleV2 {
                 let file_map_result = _file_map_result;
                 let path_primary = file_map_result.path_pair.primary;
                 const record_for_loader: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
+                const importer_loader = _.graph.input_files.items(.loader)[import_record.importer_source_index];
                 const loader: Loader = brk: {
-                    if (out_loader := record_for_loader.loader) {
-                        break :brk out_loader;
+                    const resolved_loader = record_for_loader.loader ?? Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders) ?? options.Loader.file;
+                    if (importer_loader == .html && record_for_loader.kind == .url && !resolved_loader.shouldCopyForBundling() &&
+                        !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html)
+                    {
+                        break :brk Loader.file;
                     }
-                    break :brk Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders) ?? options.Loader.file;
+                    break :brk resolved_loader;
                 };
+                record_for_loader.loader = loader;
                 const is_html_entrypoint = loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null;
                 const key_loader = keyLoaderForPath(&path_primary, record_for_loader.loader, &transpiler.options.loaders);
                 if (is_html_entrypoint) {
@@ -1071,13 +1076,18 @@ pub struct BundleV2 {
 
         path.assertFilePathIsAbsolute();
         const record_for_loader: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
+        const importer_loader = _.graph.input_files.items(.loader)[import_record.importer_source_index];
         const loader: Loader = brk: {
-            if (out_loader := record_for_loader.loader) {
-                break :brk out_loader;
+            const resolved_loader = record_for_loader.loader ?? path.loader(&transpiler.options.loaders) ?? options.Loader.file;
+            if (importer_loader == .html && record_for_loader.kind == .url && !resolved_loader.shouldCopyForBundling() &&
+                !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html)
+            {
+                break :brk Loader.file;
             }
-            break :brk path.loader(&transpiler.options.loaders) ?? options.Loader.file;
+            break :brk resolved_loader;
             // HTML is only allowed at the entry point.
         };
+        record_for_loader.loader = loader;
         const is_html_entrypoint = loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null;
 
         if (is_html_entrypoint) {
@@ -3064,13 +3074,15 @@ pub struct BundleV2 {
             const input_files = _.graph.input_files.slice();
             const loaders = input_files.items(.loader);
             const sources = input_files.items(.source);
-            for (
-                asts.items(.parts)[1..],
-                asts.items(.import_records)[1..],
-                css_asts[1..],
-                asts.items(.target)[1..],
-                1..,
-            ) |part_list, import_records, maybe_css, target, index| {
+            let index: usize = 1;
+            const all_parts = asts.items(.parts);
+            const all_import_records = asts.items(.import_records);
+            const all_targets = asts.items(.target);
+            while (index < all_parts.len) : (index += 1) {
+                const part_list = all_parts[index];
+                const import_records = all_import_records[index];
+                const maybe_css = css_asts[index];
+                const target = all_targets[index];
                 // Dev Server proceeds even with failed files.
                 // These files are filtered out via the lack of any parts.
                 //
@@ -3591,7 +3603,7 @@ pub struct BundleV2 {
                         }
                     },
                 }
-            };
+            }
 
             if (strings.eqlComptime(import_record.path.text, "bun:wrap")) {
                 import_record.path.namespace = "bun";
@@ -3682,12 +3694,20 @@ pub struct BundleV2 {
                 if (_file_map_result := file_map.resolve(source.path.text, import_record.path.text)) {
                     let file_map_result = _file_map_result;
                     let path_primary = file_map_result.path_pair.primary;
-                    const key_loader = if (import_record.loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null)
+                    const import_record_loader = brk: {
+                        const resolved_loader = import_record.loader ?? Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders) ?? .file;
+                        if (loader == .html && import_record.kind == .url && !resolved_loader.shouldCopyForBundling() &&
+                            !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html)
+                        {
+                            break :brk Loader.file;
+                        }
+                        break :brk resolved_loader;
+                    };
+                    import_record.loader = import_record_loader;
+                    const key_loader = if (import_record_loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null)
                         null
                     else
                         keyLoaderForPath(&path_primary, import_record.loader, &transpiler.options.loaders);
-                    const import_record_loader = import_record.loader ?? Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders) ?? .file;
-                    import_record.loader = import_record_loader;
 
                     const is_html_entrypoint = import_record_loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null;
 
@@ -4011,9 +4031,9 @@ pub struct BundleV2 {
                 }
                 break :brk resolved_loader;
             };
+            import_record.loader = import_record_loader;
             const is_html_entrypoint = import_record_loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null;
             const key_loader = if (is_html_entrypoint) null else keyLoaderForPath(path, import_record.loader, &transpiler.options.loaders);
-            import_record.loader = import_record_loader;
 
             if (id := _.pathToSourceIndexMap(target).getKeyed(path, key_loader)) {
                 if (_.transpiler.options.dev_server != null && loader != .html) {

@@ -241,6 +241,8 @@ pub struct EarlyKeylogEntry {
 pub struct BindConfig {
     host: []u8,
     port: u16,
+    ipv6_only: bool = false,
+    reuse_port: bool = false,
 
     pub static fn initDefault(): BindConfig {
         return BindConfig{
@@ -426,6 +428,12 @@ pub @c struct QuicEndpoint {
                     }
                 }
             }
+            if (v := options.get(global, "ipv6Only")?) {
+                if (v.toBoolean()) ep.inner.bind_config.ipv6_only = true;
+            }
+            if (v := options.get(global, "reusePort")?) {
+                if (v.toBoolean()) ep.inner.bind_config.reuse_port = true;
+            }
             if (bl_val := options.get(global, "blockList")?) {
                 if (bl := bun.api.BlockList.fromJS(bl_val)) {
                     ep.block_list = bl;
@@ -567,6 +575,9 @@ pub @c struct QuicEndpoint {
         let err: c_int = 0;
         const cfg = *_.inner.bind_config;
         const host_cstr: cstr = unsafe { cfg.host.ptr as cstr };
+        let flags: i32 = 0;
+        if (cfg.ipv6_only) flags |= uws.LIBUS_SOCKET_IPV6_ONLY;
+        if (cfg.reuse_port) flags |= uws.LIBUS_LISTEN_REUSE_PORT;
         const sock_opt = uws.udp.Socket.create(
             uws.Loop.get(),
             onData,
@@ -575,7 +586,7 @@ pub @c struct QuicEndpoint {
             null,
             host_cstr,
             cfg.port,
-            0,
+            flags,
             unsafe { &err },
             unsafe { _ as *! },
         );

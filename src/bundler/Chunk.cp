@@ -252,7 +252,40 @@ pub struct ChunkCssImportOrder {
     pub const CssImportOrderDebug = ChunkCssImportOrderDebug;
 
     fn hash(hasher: auto) {
-        // TODO: conditions, condition_import_records
+        const conds = _.conditions.sliceConst();
+        bun.writeAnyToHasher(hasher, conds.len);
+        let cond_i: usize = 0;
+        while (cond_i < conds.len) : (cond_i += 1) {
+            const cond = &conds[cond_i];
+            if (l := cond.layer) {
+                bun.writeAnyToHasher(hasher, @as(u8, 1));
+                if (ln := l.v) {
+                    const segs = ln.v.slice();
+                    bun.writeAnyToHasher(hasher, segs.len);
+                    for (seg of segs) {
+                        hasher.update(seg);
+                        hasher.update(".");
+                    }
+                } else {
+                    bun.writeAnyToHasher(hasher, @as(u8, 0));
+                }
+            } else {
+                bun.writeAnyToHasher(hasher, @as(u8, 0));
+            }
+            const has_supports: u8 = if (cond.supports != null) 1 else 0;
+            bun.writeAnyToHasher(hasher, has_supports);
+            bun.writeAnyToHasher(hasher, cond.media.media_queries.items.len);
+            for (mq of cond.media.media_queries.items) {
+                bun.writeAnyToHasher(hasher, std.@"meta".activeTag(mq.media_type));
+                switch (mq.media_type) {
+                    .custom s => hasher.update(s),
+                    else => {},
+                }
+                if (q := mq.qualifier) {
+                    bun.writeAnyToHasher(hasher, @intFromEnum(q));
+                }
+            }
+        }
 
         bun.writeAnyToHasher(hasher, std.@"meta".activeTag(_.kind));
         switch (_.kind) {
@@ -697,10 +730,12 @@ pub union(enum) ChunkIntermediateOutput {
                                     const writer = fixed_buffer_stream.writer();
 
                                     HTMLImportManifest.writeEscapedJSON(index, graph, linker_graph, chunks, writer) catch unreachable;
+                                    const written = remain[0..fixed_buffer_stream.pos];
                                     remain = remain[fixed_buffer_stream.pos..];
 
                                     if (enable_source_map_shifts) {
                                         shift.before.advance(chunk.unique_key);
+                                        shift.after.advance(written);
                                         shifts.appendAssumeCapacity(shift);
                                     }
                                     continue;

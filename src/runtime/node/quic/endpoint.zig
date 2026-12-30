@@ -144,6 +144,8 @@ pub const EarlyKeylogEntry = struct {
 pub const BindConfig = struct {
     host: []u8,
     port: u16,
+    ipv6_only: bool = false,
+    reuse_port: bool = false,
     __cp_dropped: bool = false,
 
 pub fn initDefault() BindConfig {
@@ -306,6 +308,18 @@ pub fn constructor(global: *JSGlobalObject, frame: *CallFrame, this_value: JSVal
                                 ep.inner.bind_config.host = dupeBytesZ(utf8.slice());
                             }
                         }
+                    }
+                }
+                if (try options.get(global, "ipv6Only")) |v| {
+                    _ = &v;
+                    if (v.toBoolean()) {
+                        ep.inner.bind_config.ipv6_only = true;
+                    }
+                }
+                if (try options.get(global, "reusePort")) |v| {
+                    _ = &v;
+                    if (v.toBoolean()) {
+                        ep.inner.bind_config.reuse_port = true;
                     }
                 }
                 if (try options.get(global, "blockList")) |bl_val| {
@@ -513,7 +527,15 @@ pub fn ensureBound(self: *QuicEndpoint, global: *JSGlobalObject, this_value: JSV
             break :blk_u_13 @as([*:0]const u8, @ptrCast(@alignCast(cfg.host.ptr)));
 
 });
-            const sock_opt = uws.udp.Socket.create(uws.Loop.get(), onData, onDrain, onClose, null, host_cstr, cfg.port, 0, (blk_u_14: {
+            var flags: i32 = 0;
+            _ = &flags;
+            if (cfg.ipv6_only) {
+                flags = (flags | uws.LIBUS_SOCKET_IPV6_ONLY);
+            }
+            if (cfg.reuse_port) {
+                flags = (flags | uws.LIBUS_LISTEN_REUSE_PORT);
+            }
+            const sock_opt = uws.udp.Socket.create(uws.Loop.get(), onData, onDrain, onClose, null, host_cstr, cfg.port, flags, (blk_u_14: {
             break :blk_u_14 (&err);
 
 }), (blk_u_15: {
