@@ -65,7 +65,7 @@ pub struct ShellPathFormatter {
                 "{f}",
                 .{ bun.fmt.fmtPath(u8, remaining[0..space], {
                     escape_backslashes: true,
-                    path_sep: if (Environment.isWindows) .windows else .posix,
+                    path_sep: if (Environment.isWindows) .windows else .any,
                 })},
             )?;
             writer.writeAll("\\ ")?;
@@ -76,7 +76,7 @@ pub struct ShellPathFormatter {
             "{f}",
             .{ bun.fmt.fmtPath(u8, remaining, {
                 escape_backslashes: true,
-                path_sep: if (Environment.isWindows) .windows else .posix,
+                path_sep: if (Environment.isWindows) .windows else .any,
             })},
         )?;
     }

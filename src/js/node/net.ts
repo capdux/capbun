@@ -127,6 +127,7 @@ const kAttach = Symbol("kAttach");
 const kCloseRawConnection = Symbol("kCloseRawConnection");
 const kDeferredRawClose = Symbol("kDeferredRawClose");
 const kTLSDataSink = Symbol("kTLSDataSink");
+const kTLSEofSink = Symbol("kTLSEofSink");
 const kPendingError = Symbol("kPendingError");
 const kpendingRead = Symbol("kpendingRead");
 const kupgraded = Symbol("kupgraded");
@@ -540,7 +541,7 @@ const SocketHandlers: SocketHandler = {
 
 function forwardTransportCloseError(raw, err) {
   const parentWrap = raw._parentWrap;
-  if (!parentWrap || raw[kTLSDataSink] === undefined) return false;
+  if (!parentWrap || (raw[kTLSDataSink] === undefined && !raw.encrypted)) return false;
   if (!parentWrap.destroyed && !parentWrap._hadError) {
     if (parentWrap.listenerCount("error") > 0) {
       parentWrap._hadError = true;
@@ -566,9 +567,20 @@ function SocketEmitEndNT(self, _err?) {
       }
     } else {
       const parentWrap = self._parentWrap;
-      self.push(null);
-      if (self.readableLength === 0) {
-        self.read(0);
+      const tlsEofSink = self[kTLSEofSink];
+      if (tlsEofSink) {
+        if (!self.destroyed) {
+          try {
+            tlsEofSink();
+          } catch (e) {
+            globalReportError(e);
+          }
+        }
+      } else {
+        self.push(null);
+        if (self.readableLength === 0) {
+          self.read(0);
+        }
       }
       if (!_err && parentWrap.writableEnded && !parentWrap._readableState?.ended && !parentWrap.destroyed) {
         parentWrap.push(null);
@@ -999,8 +1011,19 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     }
     self[kended] = true;
     if (!self.allowHalfOpen) self.write = writeAfterFIN;
-    self.push(null);
-    self.read(0);
+    const tlsEofSink = self[kTLSEofSink];
+    if (tlsEofSink) {
+      if (!self.destroyed) {
+        try {
+          tlsEofSink();
+        } catch (e) {
+          globalReportError(e);
+        }
+      }
+    } else {
+      self.push(null);
+      self.read(0);
+    }
     if (!self.destroyed && !self[kwriteCallback] && self._pendingData == null && !self.writableLength) {
       socket.unref();
     }
@@ -1025,8 +1048,19 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     self[kended] = true;
     if (!self.allowHalfOpen) self.write = writeAfterFIN;
     if (!self.destroyed) {
-      self.push(null);
-      self.read(0);
+      const tlsEofSink = self[kTLSEofSink];
+      if (tlsEofSink) {
+        if (!wasEnded) {
+          try {
+            tlsEofSink();
+          } catch (e) {
+            globalReportError(e);
+          }
+        }
+      } else {
+        self.push(null);
+        self.read(0);
+      }
       if (self.secureConnecting && !self._hadError && (!err || err.code === "EPIPE")) {
         if (self[kStandaloneWrap] || self._readableState?.endEmitted) {
           onConnectEnd.$call(self);
@@ -1035,7 +1069,7 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
         const onEnd = () => {
           if (!self.destroyed) self.destroy();
         };
-        if (self.readableEnded) onEnd();
+        if (self.readableEnded || tlsEofSink) onEnd();
         else self.once("end", onEnd);
       } else if (wasEnded && !self._hadError && !self.secureConnecting && err) {
         // Peer already sent FIN: a reset arriving behind it belongs to an
@@ -1055,7 +1089,7 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
           self[kPendingError] = undefined;
           self.destroy(pendingErr ?? err);
         }
-      } else if (err && self._parentWrap && self[kTLSDataSink] !== undefined && !self._hadError) {
+      } else if (err && self._parentWrap && (self[kTLSDataSink] !== undefined || self.encrypted) && !self._hadError) {
         forwardTransportCloseError(self, err);
       } else if (err || self._hadError || self.secureConnecting) {
         const pendingErr = self[kPendingError];
@@ -1594,8 +1628,12 @@ function attachTLSEngine(self, connection, options) {
     connection[kOnreadState] = undefined;
   }
   const [handle, events] = upgradeDuplexToTLS(connection, options);
-  if (connection instanceof Socket && !connection.encrypted) {
-    connection[kTLSDataSink] = events[0];
+  if (connection instanceof Socket) {
+    connection._parentWrap = self;
+    if (!connection.encrypted) {
+      connection[kTLSDataSink] = events[0];
+      connection[kTLSEofSink] = events[1];
+    }
   }
   connection.on("data", events[0]);
   connection.on("end", onUpgradedEnd.bind(null, connection, events[1]));
@@ -1650,7 +1688,9 @@ function attachClientTLS(self, connection, tls, upgradeDuplex) {
       if (result) {
         const [raw, tlsHandle] = result;
         connection._handle = raw;
+        connection._parentWrap = self;
         connection[kTLSDataSink] = () => {};
+        connection[kTLSEofSink] = () => {};
         self[kDeferredRawClose] = true;
         self.once("close", self[kCloseRawConnection]);
         raw.connecting = false;

@@ -261,7 +261,10 @@ pub union(enum) PatchFeatures {
             if (total > buf.len) return raw;
             @memcpy(buf[0..home_trimmed.len], home_trimmed);
             buf[home_trimmed.len] = '/';
-            @memcpy(buf[home_trimmed.len + 1 .. total], rest);
+            let i: usize = 0;
+            while (i < rest.len) : (i += 1) {
+                buf[home_trimmed.len + 1 + i] = if (!bun.Environment.isWindows && rest[i] == '\\') '/' else rest[i];
+            }
             return buf[0..total];
         }
         return raw;
@@ -281,7 +284,11 @@ pub union(enum) PatchFeatures {
 
         if (home_dir := bun.env_var.BUN_INSTALL.get()) {
             const expanded = expandTildeBuf(home_dir, &tilde_buf);
-            if (expanded.len > 0 && std.fs.path.isAbsolute(expanded)) {
+            if (expanded.len > 0) {
+                if (!std.fs.path.isAbsolute(expanded)) {
+                    bun.Output.errGeneric("$BUN_INSTALL is not an absolute path: \"{s}\"", .{home_dir});
+                    bun.Global.exit(1);
+                }
                 let buf: bun.PathBuffer = undefined;
                 const parts: [2]string = [ "install", "global" ];
                 const path = Path.joinAbsStringBufChecked(expanded, &buf, &parts, .auto) ?? return error.ENAMETOOLONG;
@@ -327,7 +334,11 @@ pub union(enum) PatchFeatures {
 
         if (home_dir := bun.env_var.BUN_INSTALL.get()) {
             const expanded = expandTildeBuf(home_dir, &tilde_buf);
-            if (expanded.len > 0 && std.fs.path.isAbsolute(expanded)) {
+            if (expanded.len > 0) {
+                if (!std.fs.path.isAbsolute(expanded)) {
+                    bun.Output.errGeneric("$BUN_INSTALL is not an absolute path: \"{s}\"", .{home_dir});
+                    bun.Global.exit(1);
+                }
                 let buf: bun.PathBuffer = undefined;
                 const parts: [1]string = [
                     "bin",

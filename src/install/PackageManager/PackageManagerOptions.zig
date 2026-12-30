@@ -303,7 +303,11 @@ pub fn expandTildeBuf(raw: []const u8, buf: *bun.PathBuffer) []const u8 {
             }
             _ = @memcpy(buf[0..home_trimmed.len], home_trimmed);
             buf[cp_cast_int(usize, home_trimmed.len)] = 47;
-            _ = @memcpy(buf[(home_trimmed.len + 1)..total], rest);
+            var i: usize = 0;
+            _ = &i;
+            while ((i < rest.len)) : (i = (i + 1)) {
+                buf[cp_cast_int(usize, ((home_trimmed.len + 1) + i))] = (if (((!bun.Environment.isWindows) and (rest[@as(usize, @intCast(i))] == 92))) 47 else rest[@as(usize, @intCast(i))]);
+            }
             return buf[0..total];
         }
         return raw;
@@ -324,7 +328,11 @@ pub fn openGlobalDir(explicit_global_dir: []const u8) !std.fs.Dir {
         if (bun.env_var.BUN_INSTALL.get()) |home_dir| {
             _ = &home_dir;
             const expanded = expandTildeBuf(home_dir, (&tilde_buf));
-            if (((expanded.len > 0) and std.fs.path.isAbsolute(expanded))) {
+            if ((expanded.len > 0)) {
+                if ((!std.fs.path.isAbsolute(expanded))) {
+                    _ = bun.Output.errGeneric("$BUN_INSTALL is not an absolute path: \"{s}\"", .{ home_dir });
+                    _ = bun.Global.exit(1);
+                }
                 var buf: bun.PathBuffer = undefined;
                 _ = &buf;
                 const parts: [2][]const u8 = [2][]const u8{ "install", "global" };
@@ -375,7 +383,11 @@ pub fn openGlobalBinDir(opts_: ?*const Api.BunInstall) !std.fs.Dir {
         if (bun.env_var.BUN_INSTALL.get()) |home_dir| {
             _ = &home_dir;
             const expanded = expandTildeBuf(home_dir, (&tilde_buf));
-            if (((expanded.len > 0) and std.fs.path.isAbsolute(expanded))) {
+            if ((expanded.len > 0)) {
+                if ((!std.fs.path.isAbsolute(expanded))) {
+                    _ = bun.Output.errGeneric("$BUN_INSTALL is not an absolute path: \"{s}\"", .{ home_dir });
+                    _ = bun.Global.exit(1);
+                }
                 var buf: bun.PathBuffer = undefined;
                 _ = &buf;
                 const parts: [1][]const u8 = [1][]const u8{ "bin" };

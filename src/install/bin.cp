@@ -1049,6 +1049,18 @@ pub struct BinLinker {
         }
         if (trimmed.len == 0) return null;
         if (package_dir.len + 1 + trimmed.len < MAX_PATH_BYTES) {
+            if (comptime !Environment.isWindows) {
+                if (std.mem.indexOfScalar(u8, trimmed, '\\') != null) {
+                    let slash_buf: bun.PathBuffer = undefined;
+                    if (trimmed.len <= slash_buf.len) {
+                        let i: usize = 0;
+                        while (i < trimmed.len) : (i += 1) {
+                            slash_buf[i] = if (trimmed[i] == '\\') '/' else trimmed[i];
+                        }
+                        return path.joinAbsStringZ(package_dir, &.{slash_buf[0..trimmed.len]}, .auto);
+                    }
+                }
+            }
             return path.joinAbsStringZ(package_dir, &.{trimmed}, .auto);
         }
         // Raw relative path is >= MAX_PATH_BYTES; collapse `.` / `..` segments first.

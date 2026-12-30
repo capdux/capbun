@@ -141,11 +141,11 @@ pub fn format(self: ShellPathFormatter, writer: *std.Io.Writer) !void {
             var remaining = self.folder;
             _ = &remaining;
             while (bun.strings.indexOfChar(remaining, 32)) |space| {
-                _ = try writer.print("{f}", .{ bun.fmt.fmtPath(u8, remaining[0..space], .{ .escape_backslashes = true, .path_sep = (if (Environment.isWindows) .windows else .posix) }) });
+                _ = try writer.print("{f}", .{ bun.fmt.fmtPath(u8, remaining[0..space], .{ .escape_backslashes = true, .path_sep = (if (Environment.isWindows) .windows else .any) }) });
                 _ = try writer.writeAll("\\ ");
                 remaining = remaining[@min((space + 1), remaining.len)..];
             }
-            _ = try writer.print("{f}", .{ bun.fmt.fmtPath(u8, remaining, .{ .escape_backslashes = true, .path_sep = (if (Environment.isWindows) .windows else .posix) }) });
+            _ = try writer.print("{f}", .{ bun.fmt.fmtPath(u8, remaining, .{ .escape_backslashes = true, .path_sep = (if (Environment.isWindows) .windows else .any) }) });
     }
 };
 

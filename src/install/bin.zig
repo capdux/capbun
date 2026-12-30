@@ -981,6 +981,20 @@ pub fn tryJoinInPathBuf(package_dir: []const u8, rel: []const u8) ?[:0]const u8 
                 return null;
             }
             if ((((package_dir.len + 1) + trimmed.len) < MAX_PATH_BYTES)) {
+                if (comptime (!Environment.isWindows)) {
+                    if ((std.mem.indexOfScalar(u8, trimmed, 92) != null)) {
+                        var slash_buf: bun.PathBuffer = undefined;
+                        _ = &slash_buf;
+                        if ((trimmed.len <= slash_buf.len)) {
+                            var i: usize = 0;
+                            _ = &i;
+                            while ((i < trimmed.len)) : (i = (i + 1)) {
+                                slash_buf[cp_cast_int(usize, i)] = (if ((trimmed[@as(usize, @intCast(i))] == 92)) 47 else trimmed[@as(usize, @intCast(i))]);
+                            }
+                            return path.joinAbsStringZ(package_dir, (&.{ slash_buf[0..trimmed.len] }), .auto);
+                        }
+                    }
+                }
                 return path.joinAbsStringZ(package_dir, (&.{ trimmed }), .auto);
             }
             var norm_buf: [MAX_PATH_BYTES]u8 = undefined;
