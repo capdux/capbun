@@ -1071,6 +1071,7 @@ function attachExternalSocketParser(
 
   let handledClientError: any = undefined;
 
+  const boundOnData = AsyncLocalStorage.bind(onData);
   function onData(chunk) {
     if (closed) return;
     const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
@@ -1179,7 +1180,7 @@ function attachExternalSocketParser(
     }
     pendingIncoming = null;
     activeReq = null;
-    socket.removeListener("data", onData);
+    socket.removeListener("data", boundOnData);
     socket.removeListener("end", onEnd);
     socket.removeListener("error", onSocketError);
     if (socket.parser === parser) {
@@ -1210,7 +1211,7 @@ function attachExternalSocketParser(
     }
   }
 
-  socket.on("data", onData);
+  socket.on("data", boundOnData);
   socket.on("end", onEnd);
   socket.on("error", onSocketError);
   socket.once("close", onClose);
@@ -3484,7 +3485,10 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
   const prevMsg = socket._httpMessage;
   const prevHandle = socket[kActiveResponseHandle];
   const prevMsgFinished = Boolean(
-    prevMsg && (prevMsg.finished || prevMsg._closed || (prevHandle?.flags & NodeHTTPResponseFlags.closed_or_completed)),
+    prevMsg &&
+      (prevMsg._closed ||
+        (prevHandle?.flags & NodeHTTPResponseFlags.closed_or_completed) ||
+        (prevMsg.finished && !prevMsg[kPendingEndFinish] && !(prevHandle?.bufferedAmount > 0))),
   );
   const isQueued = Boolean((prevMsg && !prevMsgFinished) || socket[kPipelineQueue]?.length > 0);
   if (!isQueued) {

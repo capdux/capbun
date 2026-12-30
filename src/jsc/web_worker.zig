@@ -839,14 +839,14 @@ pub fn flushLogs(self: *WebWorker, vm: *jsc.VirtualMachine) void {
         const err_obj = (blk_catch_12: { break :blk_catch_12 ((vm.log.toJS(vm.global, bun.default_allocator, "Error in worker")) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
-        if ((e == error.JSTerminated)) {
+        if (((e == error.JSTerminated) or self.hasRequestedTerminate())) {
             return;
         }
         @panic("unhandled exception"); }); });
         const str_val = (blk_catch_13: { break :blk_catch_13 ((err_obj.toBunString(vm.global)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
-        if ((e == error.JSTerminated)) {
+        if (((e == error.JSTerminated) or self.hasRequestedTerminate())) {
             return;
         }
         @panic("unhandled exception"); }); });

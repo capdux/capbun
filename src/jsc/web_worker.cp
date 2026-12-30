@@ -960,12 +960,12 @@ pub struct LiveWorkers {
         const err_pair = blk: {
             const err_obj = vm.log.toJS(vm.global, bun.default_allocator, "Error in worker") catch e => {
                 if (e == error.OutOfMemory) bun.outOfMemory();
-                if (e == error.JSTerminated) return;
+                if (e == error.JSTerminated || _.hasRequestedTerminate()) return;
                 @panic("unhandled exception");
             };
             const str_val = err_obj.toBunString(vm.global) catch e => {
                 if (e == error.OutOfMemory) bun.outOfMemory();
-                if (e == error.JSTerminated) return;
+                if (e == error.JSTerminated || _.hasRequestedTerminate()) return;
                 @panic("unhandled exception");
             };
             break :blk .{ err_obj, str_val };

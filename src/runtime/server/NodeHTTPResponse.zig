@@ -392,6 +392,13 @@ pub fn pauseSocket(client: *NodeHTTPResponse) void {
         if (((((((client.is_queued and (client.body_read_state != .pending)) or client.flags.socket_closed) or (client.isDone() and (client.body_read_state != .pending))) or client.flags.upgraded) or (client.raw_response == null)) or client.raw_response.?.isConnectRequest())) {
             return;
         }
+        if ((client.body_read_state == .pending)) {
+            const sock: *uws.us_socket_t = (blk_u_0: {
+            break :blk_u_0 @ptrCast(client.raw_response.?.socket());
+
+});
+            _ = sock.setNoDeferEofOnPause(false);
+        }
         _ = client.raw_response.?.pause();
 }
 
@@ -616,17 +623,17 @@ pub fn create(any_server_tag: u64, globalObject: *jsc.JSGlobalObject, has_body: 
         has_body.* = ((req_len > 0) or request.isTransferEncoding());
         const is_ancient = request.isAncient();
         const is_connection_close = (is_ancient or request.hasConnectionClose());
-        const response = bun.new(NodeHTTPResponse, .{ .ref_count = .initExactRefs(3), .upgrade_context = .{ .context = (blk_u_0: {
-        break :blk_u_0 @ptrCast(upgrade_ctx);
+        const response = bun.new(NodeHTTPResponse, .{ .ref_count = .initExactRefs(3), .upgrade_context = .{ .context = (blk_u_1: {
+        break :blk_u_1 @ptrCast(upgrade_ctx);
 
-}), .request = request }, .server = AnyServer{ .ptr = AnyServer.Ptr.@"from"((blk_u_1: {
-        break :blk_u_1 @ptrFromInt(any_server_tag);
+}), .request = request }, .server = AnyServer{ .ptr = AnyServer.Ptr.@"from"((blk_u_2: {
+        break :blk_u_2 @ptrFromInt(any_server_tag);
 
-})) }, .raw_response = (if ((is_ssl != 0)) uws.AnyResponse{ .SSL = (blk_u_2: {
-        break :blk_u_2 @ptrCast(response_ptr);
-
-}) } else uws.AnyResponse{ .TCP = (blk_u_3: {
+})) }, .raw_response = (if ((is_ssl != 0)) uws.AnyResponse{ .SSL = (blk_u_3: {
         break :blk_u_3 @ptrCast(response_ptr);
+
+}) } else uws.AnyResponse{ .TCP = (blk_u_4: {
+        break :blk_u_4 @ptrCast(response_ptr);
 
 }) }), .body_read_state = (if (has_body.*) .pending else .none), .is_connection_close = is_connection_close, .is_ancient_http = is_ancient });
         if (has_body.*) {
@@ -821,12 +828,12 @@ pub fn writeHead(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, c
 pub fn writeHeadInternal(response: uws.AnyResponse, globalObject: *jsc.JSGlobalObject, status_message: []const u8, headers: jsc.JSValue, send_date: bool) bool {
         _ = log("writeHeadInternal({s})", .{ status_message });
         return (switch (response) {
-.TCP => NodeHTTPServer__writeHead_http(globalObject, status_message.ptr, status_message.len, headers, (blk_u_6: {
-        break :blk_u_6 @ptrCast(response.TCP);
+.TCP => NodeHTTPServer__writeHead_http(globalObject, status_message.ptr, status_message.len, headers, (blk_u_7: {
+        break :blk_u_7 @ptrCast(response.TCP);
 
 }), send_date),
-.SSL => NodeHTTPServer__writeHead_https(globalObject, status_message.ptr, status_message.len, headers, (blk_u_7: {
-        break :blk_u_7 @ptrCast(response.SSL);
+.SSL => NodeHTTPServer__writeHead_https(globalObject, status_message.ptr, status_message.len, headers, (blk_u_8: {
+        break :blk_u_8 @ptrCast(response.SSL);
 
 }), send_date),
 .H3 => bun.Output.panic("node:http does not support HTTP/3 responses", .{}),
@@ -880,14 +887,14 @@ pub fn writeInformational(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobal
         if ((bytes.len > 0)) {
             switch (raw_response) {
 .TCP => {
-_ = NodeHTTPResponse__writeInformational_http(bytes.ptr, bytes.len, (blk_u_8: {
-            break :blk_u_8 @ptrCast(raw_response.TCP);
+_ = NodeHTTPResponse__writeInformational_http(bytes.ptr, bytes.len, (blk_u_9: {
+            break :blk_u_9 @ptrCast(raw_response.TCP);
 
 }));
 },
 .SSL => {
-_ = NodeHTTPResponse__writeInformational_https(bytes.ptr, bytes.len, (blk_u_9: {
-            break :blk_u_9 @ptrCast(raw_response.SSL);
+_ = NodeHTTPResponse__writeInformational_https(bytes.ptr, bytes.len, (blk_u_10: {
+            break :blk_u_10 @ptrCast(raw_response.SSL);
 
 }));
 },
@@ -927,8 +934,8 @@ pub fn handleAbortOrTimeout(self: *NodeHTTPResponse, comptime event: AbortEvent,
             }
         }
         }
-        var _guard_done = MarkDoneOnAbortGuard{ .resp = (blk_u_10: {
-        break :blk_u_10 self;
+        var _guard_done = MarkDoneOnAbortGuard{ .resp = (blk_u_11: {
+        break :blk_u_11 self;
 
 }), .is_abort = (event == .abort) };
         _ = &_guard_done;
@@ -999,8 +1006,8 @@ pub fn finishPausedRequestBody(self: *NodeHTTPResponse) void {
         if (((!self.flags.socket_closed) and (!self.flags.upgraded))) {
             if (self.raw_response) |raw_response| {
                 _ = &raw_response;
-                const sock: *uws.us_socket_t = (blk_u_11: {
-                break :blk_u_11 @ptrCast(raw_response.socket());
+                const sock: *uws.us_socket_t = (blk_u_12: {
+                break :blk_u_12 @ptrCast(raw_response.socket());
 
 });
                 _ = sock.setNoDeferEofOnPause(true);
@@ -1044,8 +1051,8 @@ pub fn doResume(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, _:
             _ = resumeSocket(client);
             return .true;
         }
-        const sock: *uws.us_socket_t = (blk_u_12: {
-        break :blk_u_12 @ptrCast(client.raw_response.?.socket());
+        const sock: *uws.us_socket_t = (blk_u_13: {
+        break :blk_u_13 @ptrCast(client.raw_response.?.socket());
 
 });
         _ = sock.setNoDeferEofOnPause(false);
@@ -1171,8 +1178,8 @@ pub fn onDataOrAborted(self: *NodeHTTPResponse, chunk: []const u8, last: bool, e
             if ((!self.flags.socket_closed)) {
                 if (self.raw_response) |raw_response| {
                     _ = &raw_response;
-                    const sock: *uws.us_socket_t = (blk_u_13: {
-                    break :blk_u_13 @ptrCast(raw_response.socket());
+                    const sock: *uws.us_socket_t = (blk_u_14: {
+                    break :blk_u_14 @ptrCast(raw_response.socket());
 
 });
                     _ = sock.setNoDeferEofOnPause(true);
@@ -1874,12 +1881,12 @@ pub fn Bun__NodeHTTPResponse_setHasRawSocketWrite(response: *NodeHTTPResponse, p
 pub fn Bun__NodeHTTPResponse_onTrailer(response: *NodeHTTPResponse, name: [*]const u8, name_len: usize, value: [*]const u8, value_len: usize) callconv(.c) void {
         const nl = name_len;
         const vl = value_len;
-        const name_slice = (blk_u_15: {
-        break :blk_u_15 name[0..nl];
+        const name_slice = (blk_u_16: {
+        break :blk_u_16 name[0..nl];
 
 });
-        const value_slice = (blk_u_16: {
-        break :blk_u_16 value[0..vl];
+        const value_slice = (blk_u_17: {
+        break :blk_u_17 value[0..vl];
 
 });
         const name_copy = bun.handleOom(dupeBytes(name_slice));
@@ -1961,14 +1968,14 @@ pub fn Bun__NodeHTTPResponse_activatePipeline(response: *NodeHTTPResponse, is_co
             const use_ancient = (response.is_ancient_http or is_ancient_http);
             switch (raw_response) {
 .TCP => |r| {
-_ = NodeHTTPResponse__resetForPipeline(0, (blk_u_17: {
-            break :blk_u_17 @ptrCast(r);
+_ = NodeHTTPResponse__resetForPipeline(0, (blk_u_18: {
+            break :blk_u_18 @ptrCast(r);
 
 }), use_close, use_ancient);
 },
 .SSL => |r| {
-_ = NodeHTTPResponse__resetForPipeline(1, (blk_u_18: {
-            break :blk_u_18 @ptrCast(r);
+_ = NodeHTTPResponse__resetForPipeline(1, (blk_u_19: {
+            break :blk_u_19 @ptrCast(r);
 
 }), use_close, use_ancient);
 },
@@ -2038,8 +2045,8 @@ pub fn freeSlice(comptime T: type, alloc: std.mem.Allocator, s: []const T) void 
         if ((s.len == 0)) {
             return;
         }
-        var list = std.array_list.Managed(T).fromOwnedSlice(alloc, (blk_u_19: {
-        break :blk_u_19 @constCast(s);
+        var list = std.array_list.Managed(T).fromOwnedSlice(alloc, (blk_u_20: {
+        break :blk_u_20 @constCast(s);
 
 }));
         _ = &list;

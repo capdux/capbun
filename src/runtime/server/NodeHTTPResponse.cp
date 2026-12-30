@@ -169,6 +169,10 @@ static fn pauseSocket(client: *NodeHTTPResponse) {
     if ((client.is_queued && client.body_read_state != .pending) || client.flags.socket_closed || (client.isDone() && client.body_read_state != .pending) || client.flags.upgraded || client.raw_response == null || client.raw_response.?.isConnectRequest()) {
         return;
     }
+    if (client.body_read_state == .pending) {
+        const sock: *uws.us_socket_t = unsafe { @ptrCast(client.raw_response.?.socket()) };
+        sock.setNoDeferEofOnPause(false);
+    }
     client.raw_response.?.pause();
 }
 static fn resumeSocket(client: *NodeHTTPResponse) {
