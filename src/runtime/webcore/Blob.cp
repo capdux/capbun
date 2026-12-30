@@ -504,6 +504,9 @@ fn writeFileWithEmptySourceToDestination(ctx: *JSGlobalObject, destination_blob:
 
     switch (destination_store.data) {
         .file file => {
+            if (file.pathlike == .fd) {
+                return JSPromise.resolvedPromiseValue(ctx, JSValue.jsNumber(0));
+            }
             const node_fs = ctx.bunVM().nodeFS();
             let result = node_fs.truncate(.{
                 .path = file.pathlike,
@@ -667,7 +670,7 @@ pub fn writeFileWithSourceDestination(ctx: *JSGlobalObject, source_blob: *Blob, 
                 source_store,
                 ctx.bunVM().eventLoop(),
                 options.mkdirp_if_not_exists ?? true,
-                source_blob.size,
+                destination_blob.size,
                 options.mode,
             );
         }
@@ -675,8 +678,8 @@ pub fn writeFileWithSourceDestination(ctx: *JSGlobalObject, source_blob: *Blob, 
             bun.default_allocator,
             destination_store,
             source_store,
-            source_blob.offset,
-            source_blob.size,
+            destination_blob.offset,
+            destination_blob.size,
             ctx,
             options.mkdirp_if_not_exists ?? true,
             options.mode,
@@ -833,7 +836,7 @@ fn writeStringToFileFast(
         }
     };
 
-    let truncate = needs_open || str.isEmpty();
+    let truncate = needs_open;
     const jsc_vm = globalThis.bunVM();
     let written: usize = 0;
 
@@ -908,7 +911,7 @@ fn writeBytesToFileFast(
         }
     };
 
-    const truncate = needs_open || bytes.len == 0;
+    const truncate = needs_open;
     let written: usize = 0;
     const _guard_fd = CloseGuard<bun.FD>{ ptr: if (needs_open) &fd else null };
 

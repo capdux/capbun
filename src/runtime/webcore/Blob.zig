@@ -2689,7 +2689,7 @@ pub fn getStream(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame
             _ = &cached;
             return cached;
         }
-        var recommended_chunk_size: SizeType = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else @as(SizeType, 0));
+        var recommended_chunk_size: SizeType = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(0)) else cp_cast_int(SizeType, 0)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, 0) else @as(SizeType, 0));
         _ = &recommended_chunk_size;
         const recommended_chunk_size_value = callframe.argument(0);
         if ((!recommended_chunk_size_value.isUndefinedOrNull())) {
@@ -3835,7 +3835,10 @@ pub fn writeFileWithEmptySourceToDestination(ctx: *JSGlobalObject, destination_b
         defer if (!___guard_dest_blob_moved) { ___guard_dest_blob_moved = true; const __T = @TypeOf(_guard_dest_blob); if (@typeInfo(__T) == .optional) { if (_guard_dest_blob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_dest_blob.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_dest_blob; _drop_val.__cp_deinit(); } };
         switch (destination_store.data) {
 .file => |file| {
-const node_fs = ctx.bunVM().nodeFS();
+if ((file.pathlike == .fd)) {
+            return JSPromise.resolvedPromiseValue(ctx, JSValue.jsNumber(0));
+        }
+        const node_fs = ctx.bunVM().nodeFS();
         var result = node_fs.truncate(.{ .path = file.pathlike, .len = 0, .flags = bun.O.CREAT }, .sync);
         _ = &result;
         if ((result == .err)) {
@@ -3965,9 +3968,9 @@ pub fn writeFileWithSourceDestination(ctx: *JSGlobalObject, source_blob: *Blob, 
         } else {
             if (((destination_type == .file) and (source_type == .file))) {
                 if (comptime Environment.isWindows) {
-                    return copy_file_mod.CopyFileWindows.init(destination_store, source_store, ctx.bunVM().eventLoop(), ((options.mkdirp_if_not_exists) orelse (true)), source_blob.size, options.mode);
+                    return copy_file_mod.CopyFileWindows.init(destination_store, source_store, ctx.bunVM().eventLoop(), ((options.mkdirp_if_not_exists) orelse (true)), destination_blob.size, options.mode);
                 }
-                var file_copier = copy_file_mod.CopyFile.create(bun.default_allocator, destination_store, source_store, source_blob.offset, source_blob.size, ctx, ((options.mkdirp_if_not_exists) orelse (true)), options.mode);
+                var file_copier = copy_file_mod.CopyFile.create(bun.default_allocator, destination_store, source_store, destination_blob.offset, destination_blob.size, ctx, ((options.mkdirp_if_not_exists) orelse (true)), options.mode);
                 _ = &file_copier;
                 _ = file_copier.schedule();
                 return file_copier.promise.value();
@@ -4067,7 +4070,7 @@ if ((e.getErrno() == .NOENT)) {
 
 });
         _ = &fd;
-        var truncate = (needs_open or str.isEmpty());
+        var truncate = needs_open;
         _ = &truncate;
         const jsc_vm = globalThis.bunVM();
         var written: usize = 0;
@@ -4133,7 +4136,7 @@ if ((!Environment.isWindows)) {
 
 });
         _ = &fd;
-        const truncate = (needs_open or (bytes.len == 0));
+        const truncate = needs_open;
         var written: usize = 0;
         _ = &written;
         var _guard_fd = CloseGuard(bun.FD){ .ptr = (if (needs_open) (&fd) else null) };
