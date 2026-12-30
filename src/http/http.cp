@@ -3297,6 +3297,12 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             response: *picohttp.Response,
         ): ShouldContinue! {
             const is_connect_reply = _.flags.proxy_tunneling && _.proxy_tunnel == null;
+            if (is_connect_reply && response.status_code >= 200 && response.status_code < 300) {
+                if (_.verbose != .none) {
+                    printResponse(response.*);
+                }
+                return ShouldContinue.continue_streaming;
+            }
             let location: string = "";
             let content_range_value: string = "";
             let content_range_i: usize = std.math.maxInt(usize);

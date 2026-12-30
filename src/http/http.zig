@@ -2479,6 +2479,12 @@ self.state.flags.received_last_chunk = true;
 
 pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !ShouldContinue {
         const is_connect_reply = (self.flags.proxy_tunneling and (self.proxy_tunnel == null));
+        if (((is_connect_reply and (response.status_code >= 200)) and (response.status_code < 300))) {
+            if ((self.verbose != .none)) {
+                _ = printResponse(response.*);
+            }
+            return ShouldContinue.continue_streaming;
+        }
         var location: []const u8 = "";
         _ = &location;
         var content_range_value: []const u8 = "";

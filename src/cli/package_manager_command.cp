@@ -423,7 +423,7 @@ pub struct PackageManagerCommand {
                     Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
                     Global.exit(1);
                 };
-                Output.println("{s} node_modules ({d})", .{ path, lockfile.buffers.hoisted_dependencies.items.len });
+                Output.println("{s} node_modules ({d} installed)", .{ path, lockfile.buffers.hoisted_dependencies.items.len });
 
                 const dependencies = lockfile.buffers.dependencies.items;
                 const root_deps = lockfile.packages.items(.dependencies)[0];

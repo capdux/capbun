@@ -452,7 +452,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                                     _ = &cwd_buf;
                                                                     const path = (blk_catch_11: { break :blk_catch_11 ((bun.getcwd((&cwd_buf))) catch |__ce_11| { _ = &__ce_11; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
                                                                     break :blk_catch_11 Global.exit(1); }); });
-                                                                    _ = Output.println("{s} node_modules ({d})", .{ path, lockfile.buffers.hoisted_dependencies.items.len });
+                                                                    _ = Output.println("{s} node_modules ({d} installed)", .{ path, lockfile.buffers.hoisted_dependencies.items.len });
                                                                     const dependencies = lockfile.buffers.dependencies.items;
                                                                     const root_deps = lockfile.packages.items(.dependencies)[0];
                                                                     var sorted_dependencies = try ctx.allocator.alloc(DependencyID, root_deps.len);
