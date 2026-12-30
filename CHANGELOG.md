@@ -5230,3 +5230,5 @@
 - W806: ERR_clear_error + ClearErrorOnReturn across 6 crypto files, CryptoUtil getEncodingDefaultBuffer/getDSASigEnc/allowOddHex, DiffieHellmanFunctions allowOddHex, JSSign/JSVerify fixes.
 
 - W807: KeyObject raw-public/isString/exact-error, JSCipherPrototype defaultBufferEncoding, CryptoUtil non-string utf8 + lowercase buffer, CryptoSignJob/CryptoPrimes ArrayBuffer/SharedArrayBuffer, NodeHTTPResponse upgrade_head_len +37 Date, _http_server Server.close return this.
+
+- W808: KeyObject argName parameter + CryptoDhJob preparePrivateKey/preparePublicOrPrivateKey + ERR_CRYPTO_INCOMPATIBLE_KEY.

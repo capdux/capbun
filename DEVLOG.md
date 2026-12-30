@@ -3913,3 +3913,5 @@
 - W806: +27 subtests in node-crypto (265/65, 39s incremental build!).
 
 - W807: +22 subtests across node-crypto (286/44) and node-http-with-ws (26/22).
+
+- W808: +6 subtests in node-crypto (292/38, 6/6 diffieHellman fixes).

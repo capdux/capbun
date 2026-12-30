@@ -95,30 +95,43 @@ std::optional<DhJobCtx> DhJobCtx::fromJS(JSGlobalObject* globalObject, ThrowScop
     JSValue publicKeyValue = options->get(globalObject, Identifier::fromString(vm, "publicKey"_s));
     RETURN_IF_EXCEPTION(scope, std::nullopt);
 
-    JSKeyObject* privateKeyObject = dynamicDowncast<JSKeyObject>(privateKeyValue);
-    if (!privateKeyObject) {
+    if (privateKeyValue.isNull()) {
         ERR::INVALID_ARG_VALUE(scope, globalObject, "options.privateKey"_s, privateKeyValue);
         return std::nullopt;
     }
 
-    JSKeyObject* publicKeyObject = dynamicDowncast<JSKeyObject>(publicKeyValue);
-    if (!publicKeyObject) {
+    if (publicKeyValue.isNull()) {
         ERR::INVALID_ARG_VALUE(scope, globalObject, "options.publicKey"_s, publicKeyValue);
         return std::nullopt;
     }
 
-    const KeyObject& privateKey = privateKeyObject->handle();
-    const KeyObject& publicKey = publicKeyObject->handle();
+    auto resolveKey = [&](JSValue keyValue, CryptoKeyType keyType, ASCIILiteral argName) -> KeyObject {
+        auto prepareResult = keyType == CryptoKeyType::Private
+            ? KeyObject::preparePrivateKey(globalObject, scope, keyValue, argName)
+            : KeyObject::preparePublicOrPrivateKey(globalObject, scope, keyValue, argName);
+        RETURN_IF_EXCEPTION(scope, {});
 
-    if (privateKey.type() != CryptoKeyType::Private) {
-        ERR::CRYPTO_INVALID_KEY_OBJECT_TYPE(scope, globalObject, privateKey.type(), "private"_s);
-        return std::nullopt;
-    }
+        ClearErrorOnReturn clearError;
+        if (prepareResult.keyData) {
+            return KeyObject::create(keyType, WTF::move(*prepareResult.keyData));
+        }
 
-    if (publicKey.type() != CryptoKeyType::Public && publicKey.type() != CryptoKeyType::Private) {
-        ERR::CRYPTO_INVALID_KEY_OBJECT_TYPE(scope, globalObject, publicKey.type(), "private or public"_s);
-        return std::nullopt;
-    }
+        return KeyObject::getPublicOrPrivateKey(
+            globalObject,
+            scope,
+            prepareResult.keyDataView,
+            keyType,
+            prepareResult.formatType,
+            prepareResult.encodingType,
+            prepareResult.cipher,
+            WTF::move(prepareResult.passphrase));
+    };
+
+    KeyObject privateKey = resolveKey(privateKeyValue, CryptoKeyType::Private, "options.privateKey"_s);
+    RETURN_IF_EXCEPTION(scope, std::nullopt);
+
+    KeyObject publicKey = resolveKey(publicKeyValue, CryptoKeyType::Public, "options.publicKey"_s);
+    RETURN_IF_EXCEPTION(scope, std::nullopt);
 
     static constexpr auto supportedKeyTypes = std::to_array<int>({ EVP_PKEY_DH,
         EVP_PKEY_EC,
@@ -129,7 +142,32 @@ std::optional<DhJobCtx> DhJobCtx::fromJS(JSGlobalObject* globalObject, ThrowScop
     int publicKeyType = publicKey.asymmetricKey().id();
 
     if (privateKeyType != publicKeyType || std::ranges::find(supportedKeyTypes, privateKeyType) == supportedKeyTypes.end()) {
-        ERR::INVALID_ARG_VALUE(scope, globalObject, "options.privateKey"_s, privateKeyValue, "must be a supported key type"_s);
+        auto keyTypeName = [](int id) -> ASCIILiteral {
+            switch (id) {
+            case EVP_PKEY_RSA:
+                return "rsa"_s;
+            case EVP_PKEY_RSA_PSS:
+                return "rsa-pss"_s;
+            case EVP_PKEY_DSA:
+                return "dsa"_s;
+            case EVP_PKEY_DH:
+                return "dh"_s;
+            case EVP_PKEY_EC:
+                return "ec"_s;
+            case EVP_PKEY_ED25519:
+                return "ed25519"_s;
+            case EVP_PKEY_ED448:
+                return "ed448"_s;
+            case EVP_PKEY_X25519:
+                return "x25519"_s;
+            case EVP_PKEY_X448:
+                return "x448"_s;
+            default:
+                return "unknown"_s;
+            }
+        };
+        auto message = makeString("Incompatible key types for Diffie-Hellman: "_s, keyTypeName(privateKeyType), " and "_s, keyTypeName(publicKeyType));
+        scope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_CRYPTO_INCOMPATIBLE_KEY, message));
         return std::nullopt;
     }
 

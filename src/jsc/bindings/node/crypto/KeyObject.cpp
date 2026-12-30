@@ -1656,13 +1656,13 @@ KeyObject KeyObject::getPublicOrPrivateKey(
     return {};
 }
 
-KeyObject::PrepareAsymmetricKeyResult KeyObject::prepareAsymmetricKey(JSC::JSGlobalObject* globalObject, JSC::ThrowScope& scope, JSC::JSValue keyValue, PrepareAsymmetricKeyMode mode)
+KeyObject::PrepareAsymmetricKeyResult KeyObject::prepareAsymmetricKey(JSC::JSGlobalObject* globalObject, JSC::ThrowScope& scope, JSC::JSValue keyValue, PrepareAsymmetricKeyMode mode, ASCIILiteral argName)
 {
     VM& vm = globalObject->vm();
 
-    auto checkKeyObject = [globalObject, &scope, mode](const KeyObject& keyObject, JSValue keyValue) -> void {
+    auto checkKeyObject = [globalObject, &scope, mode, argName](const KeyObject& keyObject, JSValue keyValue) -> void {
         if (mode == PrepareAsymmetricKeyMode::CreatePrivate) {
-            ERR::INVALID_ARG_TYPE(scope, globalObject, "key"_s, "string, ArrayBuffer, Buffer, TypedArray, or DataView"_s, keyValue);
+            ERR::INVALID_ARG_TYPE(scope, globalObject, argName, "string, ArrayBuffer, Buffer, TypedArray, or DataView"_s, keyValue);
             return;
         }
 
@@ -1678,9 +1678,9 @@ KeyObject::PrepareAsymmetricKeyResult KeyObject::prepareAsymmetricKey(JSC::JSGlo
         }
     };
 
-    auto checkCryptoKey = [globalObject, &scope, mode](const CryptoKey& cryptoKey, JSValue keyValue) -> void {
+    auto checkCryptoKey = [globalObject, &scope, mode, argName](const CryptoKey& cryptoKey, JSValue keyValue) -> void {
         if (mode == PrepareAsymmetricKeyMode::CreatePrivate) {
-            ERR::INVALID_ARG_TYPE(scope, globalObject, "key"_s, "string, ArrayBuffer, Buffer, TypedArray, or DataView"_s, keyValue);
+            ERR::INVALID_ARG_TYPE(scope, globalObject, argName, "string, ArrayBuffer, Buffer, TypedArray, or DataView"_s, keyValue);
             return;
         }
 
@@ -1733,7 +1733,7 @@ KeyObject::PrepareAsymmetricKeyResult KeyObject::prepareAsymmetricKey(JSC::JSGlo
 
             auto* decodedBuf = dynamicDowncast<JSArrayBufferView>(decoded);
             if (!decodedBuf) {
-                ERR::INVALID_ARG_TYPE(scope, globalObject, "key"_s, "string"_s, decoded);
+                ERR::INVALID_ARG_TYPE(scope, globalObject, argName, "string"_s, decoded);
                 return {};
             }
 
@@ -1798,8 +1798,10 @@ KeyObject::PrepareAsymmetricKeyResult KeyObject::prepareAsymmetricKey(JSC::JSGlo
             RETURN_IF_EXCEPTION(scope, {});
 
             if (formatView == "jwk"_s) {
-                V::validateObject(scope, globalObject, dataValue, "key.key"_s);
-                RETURN_IF_EXCEPTION(scope, {});
+                if (dataValue.isNull() || JSC::isArray(globalObject, dataValue) || dataValue.isCallable() || !dataValue.isObject()) {
+                    ERR::INVALID_ARG_TYPE(scope, globalObject, makeString(argName, ".key"_s), "object"_s, dataValue);
+                    return {};
+                }
                 JSObject* jwk = dataValue.getObject();
                 KeyObject handle = getKeyObjectHandleFromJwk(globalObject, scope, jwk, mode);
                 RETURN_IF_EXCEPTION(scope, {});
@@ -1808,19 +1810,21 @@ KeyObject::PrepareAsymmetricKeyResult KeyObject::prepareAsymmetricKey(JSC::JSGlo
 
             if (formatView == "raw-public"_s || formatView == "raw-private"_s || formatView == "raw-seed"_s) {
                 if ((mode == PrepareAsymmetricKeyMode::ConsumePrivate || mode == PrepareAsymmetricKeyMode::CreatePrivate) && formatView == "raw-public"_s) {
-                    ERR::INVALID_ARG_VALUE(scope, globalObject, "key.format"_s, formatValue);
+                    ERR::INVALID_ARG_VALUE(scope, globalObject, makeString(argName, ".format"_s), formatValue);
                     return {};
                 }
 
                 if (!dynamicDowncast<JSArrayBufferView>(dataValue) && !dynamicDowncast<JSArrayBuffer>(dataValue)) {
-                    ERR::INVALID_ARG_TYPE(scope, globalObject, "key.key"_s, "ArrayBuffer, Buffer, TypedArray, or DataView"_s, dataValue);
+                    ERR::INVALID_ARG_TYPE(scope, globalObject, makeString(argName, ".key"_s), "ArrayBuffer, Buffer, TypedArray, or DataView"_s, dataValue);
                     return {};
                 }
 
                 JSValue typeValue = keyObj->get(globalObject, Identifier::fromString(vm, "asymmetricKeyType"_s));
                 RETURN_IF_EXCEPTION(scope, {});
-                V::validateString(scope, globalObject, typeValue, "key.asymmetricKeyType"_s);
-                RETURN_IF_EXCEPTION(scope, {});
+                if (!typeValue.isString()) {
+                    ERR::INVALID_ARG_TYPE(scope, globalObject, makeString(argName, ".asymmetricKeyType"_s), "string"_s, typeValue);
+                    return {};
+                }
                 auto typeStr = typeValue.toWTFString(globalObject);
                 RETURN_IF_EXCEPTION(scope, {});
 
@@ -1828,8 +1832,10 @@ KeyObject::PrepareAsymmetricKeyResult KeyObject::prepareAsymmetricKey(JSC::JSGlo
                 if (typeStr == "ec"_s) {
                     namedCurveValue = keyObj->get(globalObject, Identifier::fromString(vm, "namedCurve"_s));
                     RETURN_IF_EXCEPTION(scope, {});
-                    V::validateString(scope, globalObject, namedCurveValue, "key.namedCurve"_s);
-                    RETURN_IF_EXCEPTION(scope, {});
+                    if (!namedCurveValue.isString()) {
+                        ERR::INVALID_ARG_TYPE(scope, globalObject, makeString(argName, ".namedCurve"_s), "string"_s, namedCurveValue);
+                        return {};
+                    }
                 }
 
                 // Capture the key span only after the last property getter has run, so a user
@@ -1924,30 +1930,30 @@ KeyObject::PrepareAsymmetricKeyResult KeyObject::prepareAsymmetricKey(JSC::JSGlo
         }
 
         if (mode != PrepareAsymmetricKeyMode::CreatePrivate) {
-            ERR::INVALID_ARG_TYPE(scope, globalObject, "key.key"_s, "string or an instance of ArrayBuffer, Buffer, TypedArray, DataView, KeyObject, or CryptoKey"_s, dataValue);
+            ERR::INVALID_ARG_TYPE(scope, globalObject, makeString(argName, ".key"_s), "string or an instance of ArrayBuffer, Buffer, TypedArray, DataView, KeyObject, or CryptoKey"_s, dataValue);
         } else {
-            ERR::INVALID_ARG_TYPE(scope, globalObject, "key.key"_s, "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView"_s, dataValue);
+            ERR::INVALID_ARG_TYPE(scope, globalObject, makeString(argName, ".key"_s), "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView"_s, dataValue);
         }
         return {};
     }
 
     if (mode != PrepareAsymmetricKeyMode::CreatePrivate) {
-        ERR::INVALID_ARG_TYPE(scope, globalObject, "key"_s, "string or an instance of ArrayBuffer, Buffer, TypedArray, DataView, KeyObject, or CryptoKey"_s, keyValue);
+        ERR::INVALID_ARG_TYPE(scope, globalObject, argName, "string or an instance of ArrayBuffer, Buffer, TypedArray, DataView, KeyObject, or CryptoKey"_s, keyValue);
     } else {
-        ERR::INVALID_ARG_TYPE(scope, globalObject, "key"_s, "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView"_s, keyValue);
+        ERR::INVALID_ARG_TYPE(scope, globalObject, argName, "string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView"_s, keyValue);
     }
 
     return {};
 }
 
-KeyObject::PrepareAsymmetricKeyResult KeyObject::preparePrivateKey(JSGlobalObject* globalObject, ThrowScope& scope, JSValue keyValue)
+KeyObject::PrepareAsymmetricKeyResult KeyObject::preparePrivateKey(JSGlobalObject* globalObject, ThrowScope& scope, JSValue keyValue, ASCIILiteral argName)
 {
-    return prepareAsymmetricKey(globalObject, scope, keyValue, PrepareAsymmetricKeyMode::ConsumePrivate);
+    return prepareAsymmetricKey(globalObject, scope, keyValue, PrepareAsymmetricKeyMode::ConsumePrivate, argName);
 }
 
-KeyObject::PrepareAsymmetricKeyResult KeyObject::preparePublicOrPrivateKey(JSGlobalObject* globalObject, ThrowScope& scope, JSValue keyValue)
+KeyObject::PrepareAsymmetricKeyResult KeyObject::preparePublicOrPrivateKey(JSGlobalObject* globalObject, ThrowScope& scope, JSValue keyValue, ASCIILiteral argName)
 {
-    return prepareAsymmetricKey(globalObject, scope, keyValue, PrepareAsymmetricKeyMode::ConsumePublic);
+    return prepareAsymmetricKey(globalObject, scope, keyValue, PrepareAsymmetricKeyMode::ConsumePublic, argName);
 }
 
 KeyObject KeyObject::prepareSecretKey(JSGlobalObject* globalObject, ThrowScope& scope, JSValue keyValue, JSValue encodingValue, bool bufferOnly)
