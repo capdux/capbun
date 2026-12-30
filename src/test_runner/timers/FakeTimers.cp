@@ -305,7 +305,7 @@ fn advanceTimersByTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFr
 
     const arg = callframe.argumentsAsArray(1)[0];
     if (!arg.isNumber()) {
-        return globalObject.throwInvalidArguments("advanceTimersToNextTimer() expects a number of milliseconds", .{});
+        return globalObject.throwInvalidArguments("advanceTimersByTime() expects a number of milliseconds", .{});
     }
     const current_opt = current_time.getTimespecNow();
     if (current_opt == null) {
@@ -315,7 +315,7 @@ fn advanceTimersByTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFr
     const arg_number = arg.asNumber();
     const max_advance = std.math.maxInt(u32);
     if (!(arg_number >= 0 && arg_number <= max_advance)) {
-        return globalObject.throwInvalidArguments("advanceTimersToNextTimer() ms is out of range. It must be >= 0 and <= {d}. Received {d:.0}", .{ max_advance, arg_number });
+        return globalObject.throwInvalidArguments("advanceTimersByTime() ms is out of range. It must be >= 0 and <= {d}. Received {d:.0}", .{ max_advance, arg_number });
     }
     // When advanceTimersByTime(0) is called, advance by 1ms to fire setTimeout(fn, 0) timers.
     // This is because setTimeout(fn, 0) is internally scheduled with a 1ms delay per HTML spec,
@@ -333,6 +333,57 @@ fn advanceTimersByTime(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFr
     }
 
     return receiverOrUndefined(callframe);
+}
+fn advanceTimersByTimeAsync(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    let vm = globalObject.bunVM();
+    const timers = &vm.timer;
+    let ft = &timers.fake_timers;
+    errorUnlessFakeTimers(globalObject) catch e => {
+        if (e == error.JSTerminated) return e;
+        if (exc := globalObject.tryTakeException()) {
+            return jsc.JSPromise.rejectedPromise(globalObject, exc).toJS();
+        }
+        return e;
+    };
+
+    const arg = callframe.argumentsAsArray(1)[0];
+    if (!arg.isNumber()) {
+        const msg = bun.ZigString.static("advanceTimersByTimeAsync() expects a number of milliseconds");
+        const code = bun.ZigString.static("ERR_INVALID_ARG_TYPE");
+        return jsc.JSPromise.rejectedPromise(globalObject, jsc.JSValue.createTypeError(msg, code, globalObject)).toJS();
+    }
+    const current_opt = current_time.getTimespecNow();
+    if (current_opt == null) {
+        const msg = bun.ZigString.static("Fake timers not initialized. Initialize with useFakeTimers() first.");
+        const code = bun.ZigString.static("ERR_INVALID_STATE");
+        return jsc.JSPromise.rejectedPromise(globalObject, jsc.JSValue.createTypeError(msg, code, globalObject)).toJS();
+    }
+    const current = current_opt.?;
+    const arg_number = arg.asNumber();
+    const max_advance = std.math.maxInt(u32);
+    if (!(arg_number >= 0 && arg_number <= max_advance)) {
+        const msg = bun.ZigString.static("advanceTimersByTimeAsync() ms is out of range");
+        const code = bun.ZigString.static("ERR_OUT_OF_RANGE");
+        return jsc.JSPromise.rejectedPromise(globalObject, jsc.JSValue.createTypeError(msg, code, globalObject)).toJS();
+    }
+    const effective_advance = if (arg_number == 0) 1 else arg_number;
+    const target = current.addMsFloat(effective_advance);
+
+    while (true) {
+        vm.eventLoop().drainMicrotasks() catch e => return e;
+        const peek = ft.timers.peek() ?? break;
+        if (peek.next.greater(&target)) break;
+        bun.assert(ft.timers.deleteMin() == peek);
+        ft.fire(globalObject, peek);
+    }
+    if (now_after := current_time.getTimespecNow()) {
+        if (target.greater(&now_after)) {
+            current_time.set(globalObject, .{ .offset = &target });
+        }
+    } else {
+        current_time.set(globalObject, .{ .offset = &target });
+    }
+    return jsc.JSPromise.resolvedPromiseValue(globalObject, receiverOrUndefined(callframe));
 }
 fn runOnlyPendingTimers(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     let vm = globalObject.bunVM();
@@ -389,11 +440,12 @@ pub struct FakeTimerEntry {
     arity: u32,
     func: *const fn (*jsc.JSGlobalObject, *jsc.CallFrame) bun.JSError!jsc.JSValue,
 }
-const fake_timers_fns: [9]FakeTimerEntry = [
+const fake_timers_fns: [10]FakeTimerEntry = [
     FakeTimerEntry{ name: "useFakeTimers", arity: 0, func: useFakeTimers },
     FakeTimerEntry{ name: "useRealTimers", arity: 0, func: useRealTimers },
     FakeTimerEntry{ name: "advanceTimersToNextTimer", arity: 0, func: advanceTimersToNextTimer },
     FakeTimerEntry{ name: "advanceTimersByTime", arity: 1, func: advanceTimersByTime },
+    FakeTimerEntry{ name: "advanceTimersByTimeAsync", arity: 1, func: advanceTimersByTimeAsync },
     FakeTimerEntry{ name: "runOnlyPendingTimers", arity: 0, func: runOnlyPendingTimers },
     FakeTimerEntry{ name: "runAllTimers", arity: 0, func: runAllTimers },
     FakeTimerEntry{ name: "getTimerCount", arity: 0, func: getTimerCount },
