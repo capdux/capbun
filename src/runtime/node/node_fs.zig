@@ -5687,9 +5687,10 @@ total = (total + amt);
                         return .{ .err = e.withPathLike(args.path) };
                     }
                 }
-                if ((((total > size) and (amt != 0)) and (!has_max_size))) {
+                if ((((total > size) and (amt != 0)) and ((!has_max_size) or (total < max_size)))) {
                     buf.items.len = total;
-                    if (buf.ensureUnusedCapacity(8192)) |_| {} else |__ce_22| { _ = &__ce_22; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }
+                    const grow = (if (has_max_size) @min((if (comptime @typeInfo(@TypeOf(8192)) == .@"enum") cp_cast_int(usize, @intFromEnum(8192)) else if (comptime @typeInfo(@TypeOf(8192)) == .pointer and @typeInfo(@TypeOf(8192)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(8192)) else cp_cast_int(usize, 8192)), (max_size - total)) else (if (comptime @typeInfo(@TypeOf(8192)) == .@"enum") cp_cast_int(usize, @intFromEnum(8192)) else if (comptime @typeInfo(@TypeOf(8192)) == .pointer and @typeInfo(@TypeOf(8192)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(8192)) else cp_cast_int(usize, 8192)));
+                    if (buf.ensureUnusedCapacity(grow)) |_| {} else |__ce_22| { _ = &__ce_22; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }
                     continue;
                 }
                 if ((amt == 0)) {
@@ -5716,9 +5717,10 @@ total = (total + amt);
                             return .{ .err = e.withPathLike(args.path) };
                         }
                     }
-                    if ((((total > size) and (amt != 0)) and (!has_max_size))) {
+                    if ((((total > size) and (amt != 0)) and ((!has_max_size) or (total < max_size)))) {
                         buf.items.len = total;
-                        if (buf.ensureUnusedCapacity(8192)) |_| {} else |__ce_23| { _ = &__ce_23; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }
+                        const grow = (if (has_max_size) @min((if (comptime @typeInfo(@TypeOf(8192)) == .@"enum") cp_cast_int(usize, @intFromEnum(8192)) else if (comptime @typeInfo(@TypeOf(8192)) == .pointer and @typeInfo(@TypeOf(8192)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(8192)) else cp_cast_int(usize, 8192)), (max_size - total)) else (if (comptime @typeInfo(@TypeOf(8192)) == .@"enum") cp_cast_int(usize, @intFromEnum(8192)) else if (comptime @typeInfo(@TypeOf(8192)) == .pointer and @typeInfo(@TypeOf(8192)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(8192)) else cp_cast_int(usize, 8192)));
+                        if (buf.ensureUnusedCapacity(grow)) |_| {} else |__ce_23| { _ = &__ce_23; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }
                         continue;
                     }
                     if ((amt == 0)) {

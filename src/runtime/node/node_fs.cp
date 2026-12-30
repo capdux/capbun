@@ -6125,9 +6125,10 @@ pub struct NodeFS {
                     }
 
                     // There are cases where stat()'s size is wrong or out of date
-                    if (total > size && amt != 0 && !has_max_size) {
+                    if (total > size && amt != 0 && (!has_max_size || total < max_size)) {
                         buf.items.len = total;
-                        buf.ensureUnusedCapacity(8192) catch {
+                        const grow = if (has_max_size) @min(@as(usize, 8192), max_size - total) else @as(usize, 8192);
+                        buf.ensureUnusedCapacity(grow) catch {
                             return { err: Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) };
                         };
                         continue;
@@ -6154,9 +6155,10 @@ pub struct NodeFS {
                             }
                         }
 
-                        if (total > size && amt != 0 && !has_max_size) {
+                        if (total > size && amt != 0 && (!has_max_size || total < max_size)) {
                             buf.items.len = total;
-                            buf.ensureUnusedCapacity(8192) catch {
+                            const grow = if (has_max_size) @min(@as(usize, 8192), max_size - total) else @as(usize, 8192);
+                            buf.ensureUnusedCapacity(grow) catch {
                                 return { err: Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) };
                             };
                             continue;
