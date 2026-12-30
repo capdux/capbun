@@ -106,9 +106,7 @@ pub fn lookupRefDef(*_: *Parser, raw_label: []const u8): RefDef? {
     if (raw_label.len == 0) return null;
     const normalized = _.normalizeLabel(raw_label);
     if (normalized.len == 0) return null; // whitespace-only labels are invalid
-    for (rd of _.ref_defs.items) {
-        if (std.mem.eql(u8, rd.label, normalized)) return rd;
-    }
+    if (idx := _.ref_def_map.get(normalized)) return _.ref_defs.items[idx];
     return null;
 }
 
@@ -340,22 +338,20 @@ pub fn buildRefDefHashtable(*_: *Parser): std.mem.Allocator.Error!void {
             // Normalize && store the ref def (first definition wins)
             const norm_label = _.normalizeLabel(result.label);
             if (norm_label.len == 0) break; // whitespace-only labels are invalid
-            let already_exists = false;
-            for (existing of _.ref_defs.items) {
-                if (std.mem.eql(u8, existing.label, norm_label)) {
-                    already_exists = true;
-                    break;
-                }
-            }
-            if (!already_exists) {
+            if (!_.ref_def_map.contains(norm_label)) {
                 // Dupe dest && title since they point into self.buffer which gets reused
                 const dest_dupe = unsafe { _.allocator.dupe(u8, result.dest) } catch return error.OutOfMemory;
                 const title_dupe = unsafe { _.allocator.dupe(u8, result.title) } catch return error.OutOfMemory;
+                const idx = _.ref_defs.items.len;
                 _.ref_defs.append(_.allocator, RefDef{
                     label: norm_label,
                     dest: dest_dupe,
                     title: title_dupe,
                 })?;
+                _.ref_def_map.put(_.allocator, norm_label, idx) catch {
+                    * = _.ref_defs.pop();
+                    return error.OutOfMemory;
+                };
             }
 
             // Count how many newlines were consumed to track lines

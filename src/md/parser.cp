@@ -84,6 +84,7 @@ pub struct Parser {
     table_col_count: u32 = 0,
     table_alignments: [TABLE_MAXCOLCOUNT]Align = @splat(Align.default),
     ref_defs: MdList<RefDef> = {},
+    ref_def_map: bun.StringHashMapUnmanaged(usize) = {},
     last_line_has_list_loosening_effect: bool = false,
     last_list_item_starts_with_two_blank_lines: bool = false,
     prev_line_was_empty_task: bool = false,
@@ -134,6 +135,7 @@ pub struct Parser {
         _.buffer.deinit(_.allocator);
         _.current_block_lines.deinit(_.allocator);
         _.ref_defs.deinit(_.allocator);
+        _.ref_def_map.deinit(_.allocator);
         _.emph_delims.deinit(_.allocator);
         _.link_cache_bracket_matches.deinit(_.allocator);
         _.link_cache_open_stack.deinit(_.allocator);

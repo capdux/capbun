@@ -769,26 +769,24 @@ pub fn consumeRefDefsFromCurrentBlock(p: *Parser) void {
             if ((norm_label.len == 0)) {
                 break;
             }
-            var already_exists = false;
-            _ = &already_exists;
-            for (p.ref_defs.items) |existing| {
-                _ = &existing;
-                if (std.mem.eql(u8, existing.label, norm_label)) {
-                    already_exists = true;
-                    break;
-                }
-            }
-            if ((!already_exists)) {
-                const dest_dupe = (blk_u_4: {
-                break :blk_u_4 (blk_catch_2: { break :blk_catch_2 ((p.allocator.dupe(u8, result.dest)) catch |__ce_2| { _ = &__ce_2; return; }); });
+            if ((!p.ref_def_map.contains(norm_label))) {
+                const dest_dupe = (blk_u_3: {
+                break :blk_u_3 (blk_catch_2: { break :blk_catch_2 ((p.allocator.dupe(u8, result.dest)) catch |__ce_2| { _ = &__ce_2; return; }); });
 
 });
-                const title_dupe = (blk_u_5: {
-                break :blk_u_5 (blk_catch_3: { break :blk_catch_3 ((p.allocator.dupe(u8, result.title)) catch |__ce_3| { _ = &__ce_3; _ = p.allocator.free(dest_dupe);
+                const title_dupe = (blk_u_4: {
+                break :blk_u_4 (blk_catch_3: { break :blk_catch_3 ((p.allocator.dupe(u8, result.title)) catch |__ce_3| { _ = &__ce_3; _ = p.allocator.free(dest_dupe);
                 return; }); });
 
 });
+                const idx = p.ref_defs.items.len;
                 if (p.ref_defs.append(p.allocator, .{ .label = norm_label, .dest = dest_dupe, .title = title_dupe })) |_| {} else |__ce_4| { _ = &__ce_4; {
+                    _ = p.allocator.free(dest_dupe);
+                    _ = p.allocator.free(title_dupe);
+                }
+                return; }
+                if (p.ref_def_map.put(p.allocator, norm_label, idx)) |_| {} else |__ce_5| { _ = &__ce_5; _ = p.ref_defs.pop();
+                {
                     _ = p.allocator.free(dest_dupe);
                     _ = p.allocator.free(title_dupe);
                 }
@@ -827,8 +825,8 @@ pub fn consumeRefDefsFromCurrentBlock(p: *Parser) void {
 }
 
 pub fn getBlockHeaderAt(p: *Parser, off: usize) *BlockHeader {
-        return (blk_u_7: {
-        break :blk_u_7 @ptrCast(@alignCast((p.block_bytes.items.ptr + off)));
+        return (blk_u_6: {
+        break :blk_u_6 @ptrCast(@alignCast((p.block_bytes.items.ptr + off)));
 
 });
 }

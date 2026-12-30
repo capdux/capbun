@@ -803,14 +803,7 @@ pub fn consumeRefDefsFromCurrentBlock(p: *Parser) {
         if (norm_label.len == 0) break;
 
         // First definition wins
-        let already_exists = false;
-        for (existing of p.ref_defs.items) {
-            if (std.mem.eql(u8, existing.label, norm_label)) {
-                already_exists = true;
-                break;
-            }
-        }
-        if (!already_exists) {
+        if (!p.ref_def_map.contains(norm_label)) {
             const dest_dupe = unsafe { p.allocator.dupe(u8, result.dest) catch return };
             const title_dupe = unsafe {
                 p.allocator.dupe(u8, result.title) catch {
@@ -818,11 +811,20 @@ pub fn consumeRefDefsFromCurrentBlock(p: *Parser) {
                     return;
                 }
             };
+            const idx = p.ref_defs.items.len;
             p.ref_defs.append(p.allocator, {
                 label: norm_label,
                 dest: dest_dupe,
                 title: title_dupe,
             }) catch {
+                unsafe {
+                    p.allocator.free(dest_dupe);
+                    p.allocator.free(title_dupe);
+                }
+                return;
+            };
+            p.ref_def_map.put(p.allocator, norm_label, idx) catch {
+                * = p.ref_defs.pop();
                 unsafe {
                     p.allocator.free(dest_dupe);
                     p.allocator.free(title_dupe);

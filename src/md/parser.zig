@@ -184,6 +184,7 @@ pub const Parser = struct {
     table_col_count: u32 = 0,
     table_alignments: [TABLE_MAXCOLCOUNT]Align = @splat(Align.default),
     ref_defs: MdList(RefDef) = .{},
+    ref_def_map: bun.StringHashMapUnmanaged(usize) = .{},
     last_line_has_list_loosening_effect: bool = false,
     last_list_item_starts_with_two_blank_lines: bool = false,
     prev_line_was_empty_task: bool = false,
@@ -220,6 +221,7 @@ pub fn deinit(self: *Parser) void {
             _ = self.buffer.deinit(self.allocator);
             _ = self.current_block_lines.deinit(self.allocator);
             _ = self.ref_defs.deinit(self.allocator);
+            _ = self.ref_def_map.deinit(self.allocator);
             _ = self.emph_delims.deinit(self.allocator);
             _ = self.link_cache_bracket_matches.deinit(self.allocator);
             _ = self.link_cache_open_stack.deinit(self.allocator);
