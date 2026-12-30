@@ -698,7 +698,13 @@ class PooledPostgresConnection {
           this.connection?.close();
         }
       } else {
+        if (!err) {
+          this.adapter.recordConnectionOpened();
+        }
         this.adapter.release(this, true);
+        if (!err) {
+          this.adapter.dialAfterOpen();
+        }
       }
     }
   }
@@ -840,6 +846,8 @@ class PooledPostgresConnection {
     // reset error and state
     this.storedError = null;
     this.state = PooledConnectionState.pending;
+    this.saslprep = this.adapter.saslprep === true;
+    this.otherPassword = undefined;
     // retry connection
     this.#startConnection();
   }
@@ -1314,6 +1322,10 @@ class PostgresAdapter
   public totalQueries: number = 0;
   public onAllQueriesFinished: (() => void) | null = null;
   public saslprep: boolean | undefined = undefined;
+  #dialsHeld: boolean = false;
+  #most = 0;
+  #refusedAt = -Infinity;
+  #tries = 0;
   public readonly callbackAsyncContext: any;
 
   constructor(connectionInfo: Bun.SQL.__internal.DefinedPostgresOrMySQLOptions) {
@@ -1527,6 +1539,80 @@ class PostgresAdapter
     }
   }
 
+  #counts(): { live: number; connecting: number } {
+    let live = 0;
+    let connecting = 0;
+    const connections = this.connections;
+    for (let i = 0; i < connections.length; i++) {
+      const state = connections[i]?.state;
+      if (state === PooledConnectionState.connected) {
+        live++;
+      } else if (state !== PooledConnectionState.closed) {
+        live++;
+        connecting++;
+      }
+    }
+    return { live, connecting };
+  }
+
+  #dialForQueued() {
+    if (this.waitingQueue.length !== 0 || this.reservedQueue.length !== 0) {
+      this.#dial(this.readyConnections.size === 0);
+    }
+  }
+
+  #dial(start: boolean) {
+    if (this.closed || !this.poolStarted) return;
+    const waiting = this.waitingQueue.length + this.reservedQueue.length;
+    if (waiting === 0) return;
+    const connections = this.connections;
+    let { live, connecting } = this.#counts();
+    const pause = Math.min(20 * 2 ** this.#tries, 1000);
+    const limit = start ? 0 : this.#most + (performance.now() - this.#refusedAt < pause ? 0 : 1);
+    for (let i = 0; i < connections.length; i++) {
+      if (live >= this.connectionInfo.max || this.closed) break;
+      if (!start && (live >= limit || connecting >= waiting)) break;
+      const connection = connections[i];
+      if (connection?.state !== PooledConnectionState.closed) continue;
+      if (connection.retry()) {
+        live++;
+        connecting++;
+        if (!start && live > this.#most) {
+          this.#tries++;
+        }
+      }
+    }
+  }
+
+  recordConnectionOpened() {
+    const { live, connecting } = this.#counts();
+    this.#most = Math.max(this.#most, live - connecting);
+    this.#tries = 0;
+    this.#refusedAt = -Infinity;
+  }
+
+  dialAfterOpen() {
+    // One more connection, not a start: a reservation that just took this one leaves nothing ready.
+    if (this.waitingQueue.length !== 0 || this.reservedQueue.length !== 0) {
+      this.#dial(false);
+    }
+  }
+
+  #dialRest() {
+    if (this.closed) {
+      return;
+    }
+    const pollSize = this.connections.length;
+    for (let i = 0; i < pollSize; i++) {
+      const connection = this.connections[i];
+      if (!connection) {
+        this.connections[i] = new PooledPostgresConnection(this.connectionInfo, this);
+      } else if (connection.state === PooledConnectionState.closed) {
+        connection.retry();
+      }
+    }
+  }
+
   release(connection: PooledPostgresConnection, connectingEvent: boolean = false, established: boolean = false) {
     if (!connectingEvent) {
       if (connection.queryCount > 0) {
@@ -1553,8 +1639,15 @@ class PostgresAdapter
       }
       // connection is not ready
       if (connection.storedError) {
-        // this connection got a error but maybe we can wait for another
+        if (!established) {
+          const { live, connecting } = this.#counts();
+          this.#most = live - connecting;
+          this.#refusedAt = performance.now();
+        } else if (!this.closed && (this.waitingQueue.length > 0 || this.reservedQueue.length > 0)) {
+          this.#dialForQueued();
+        }
 
+        // this connection got a error but maybe we can wait for another
         if (this.hasConnectionsAvailable()) {
           return;
         }
@@ -1568,6 +1661,7 @@ class PostgresAdapter
           return;
         }
 
+        this.#dialsHeld = false;
         const waitingQueue = this.waitingQueue;
         const reservedQueue = this.reservedQueue;
 
@@ -1585,6 +1679,11 @@ class PostgresAdapter
         }
       }
       return;
+    }
+
+    if (this.#dialsHeld) {
+      this.#dialsHeld = false;
+      this.#dialRest();
     }
 
     if (connection.flags & PooledConnectionFlags.reserved) {
@@ -1704,6 +1803,7 @@ class PostgresAdapter
 
     const promises: Array<Promise<any>> = [];
 
+    this.#dialsHeld = false;
     if (this.poolStarted) {
       this.poolStarted = false;
       const pollSize = this.connections.length;
@@ -1824,24 +1924,41 @@ class PostgresAdapter
         for (let i = 0; i < pollSize; i++) {
           const connection = this.connections[i];
           // we need a new connection and we have some connections that can retry
-          // (an unassigned hole is a connection still being created, so it
-          // lands in the "pending" branch below)
-          if (connection?.state === PooledConnectionState.closed) {
-            if (connection.retry()) {
-              // lets wait for connection to be released
-              if (!retry_in_progress) {
-                // avoid adding to the queue twice, we wanna to retry every available pool connection
-                retry_in_progress = true;
-                if (reserved) {
-                  // we are not sure what connection will be available so we dont pre reserve
-                  this.reservedQueue.push(onConnected);
-                } else {
-                  this.waitingQueue.push(onConnected);
+          if (!connection || connection.state === PooledConnectionState.closed) {
+            if (!this.#dialsHeld) {
+              if (!connection) {
+                const newConnection = new PooledPostgresConnection(this.connectionInfo, this);
+                this.connections[i] = newConnection;
+                if (newConnection.otherPassword === true && this.saslprep === undefined) {
+                  this.#dialsHeld = true;
                 }
+                if (!retry_in_progress) {
+                  retry_in_progress = true;
+                  if (reserved) {
+                    this.reservedQueue.push(onConnected);
+                  } else {
+                    this.waitingQueue.push(onConnected);
+                  }
+                }
+              } else if (connection.retry()) {
+                if (connection.otherPassword === true && this.saslprep === undefined) {
+                  this.#dialsHeld = true;
+                }
+                // lets wait for connection to be released
+                if (!retry_in_progress) {
+                  // avoid adding to the queue twice, we wanna to retry every available pool connection
+                  retry_in_progress = true;
+                  if (reserved) {
+                    // we are not sure what connection will be available so we dont pre reserve
+                    this.reservedQueue.push(onConnected);
+                  } else {
+                    this.waitingQueue.push(onConnected);
+                  }
+                }
+              } else {
+                // we have some error, lets grab it and fail if unable to start a connection
+                storedError = connection.storedError;
               }
-            } else {
-              // we have some error, lets grab it and fail if unable to start a connection
-              storedError = connection.storedError;
             }
           } else {
             // we have some pending or open connections
@@ -1877,8 +1994,12 @@ class PostgresAdapter
       if (reserved) {
         firstConnection.flags |= PooledConnectionFlags.preReserved; // lets pre reserve the first connection
       }
-      for (let i = 1; i < pollSize; i++) {
-        this.connections[i] = new PooledPostgresConnection(this.connectionInfo, this);
+      if (firstConnection.otherPassword === true && this.saslprep === undefined) {
+        this.#dialsHeld = true;
+      } else {
+        for (let i = 1; i < pollSize; i++) {
+          this.connections[i] = new PooledPostgresConnection(this.connectionInfo, this);
+        }
       }
       return;
     }
@@ -1911,9 +2032,11 @@ class PostgresAdapter
 
       // no connection available to be reserved lets wait for a connection to be released
       this.reservedQueue.push(onConnected);
+      this.#dialForQueued();
     } else {
       this.waitingQueue.push(onConnected);
       this.flushConcurrentQueries();
+      this.#dialForQueued();
     }
   }
 

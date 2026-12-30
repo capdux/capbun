@@ -432,7 +432,13 @@ class PooledMySQLConnection {
           this.connection?.close();
         }
       } else {
+        if (!err) {
+          this.adapter.recordConnectionOpened();
+        }
         this.adapter.release(this, true);
+        if (!err) {
+          this.adapter.dialAfterOpen();
+        }
       }
     }
   }
@@ -628,6 +634,9 @@ class MySQLAdapter
   public closed: boolean = false;
   public totalQueries: number = 0;
   public onAllQueriesFinished: (() => void) | null = null;
+  #most = 0;
+  #refusedAt = -Infinity;
+  #tries = 0;
   public readonly callbackAsyncContext: any;
 
   constructor(connectionInfo: Bun.SQL.__internal.DefinedPostgresOrMySQLOptions) {
@@ -821,6 +830,65 @@ class MySQLAdapter
     }
   }
 
+  #counts(): { live: number; connecting: number } {
+    let live = 0;
+    let connecting = 0;
+    const connections = this.connections;
+    for (let i = 0; i < connections.length; i++) {
+      const state = connections[i]?.state;
+      if (state === PooledConnectionState.connected) {
+        live++;
+      } else if (state !== PooledConnectionState.closed) {
+        live++;
+        connecting++;
+      }
+    }
+    return { live, connecting };
+  }
+
+  #dialForQueued() {
+    if (this.waitingQueue.length !== 0 || this.reservedQueue.length !== 0) {
+      this.#dial(this.readyConnections.size === 0);
+    }
+  }
+
+  #dial(start: boolean) {
+    if (this.closed || !this.poolStarted) return;
+    const waiting = this.waitingQueue.length + this.reservedQueue.length;
+    if (waiting === 0) return;
+    const connections = this.connections;
+    let { live, connecting } = this.#counts();
+    const pause = Math.min(20 * 2 ** this.#tries, 1000);
+    const limit = start ? 0 : this.#most + (performance.now() - this.#refusedAt < pause ? 0 : 1);
+    for (let i = 0; i < connections.length; i++) {
+      if (live >= this.connectionInfo.max || this.closed) break;
+      if (!start && (live >= limit || connecting >= waiting)) break;
+      const connection = connections[i];
+      if (connection?.state !== PooledConnectionState.closed) continue;
+      if (connection.retry()) {
+        live++;
+        connecting++;
+        if (!start && live > this.#most) {
+          this.#tries++;
+        }
+      }
+    }
+  }
+
+  recordConnectionOpened() {
+    const { live, connecting } = this.#counts();
+    this.#most = Math.max(this.#most, live - connecting);
+    this.#tries = 0;
+    this.#refusedAt = -Infinity;
+  }
+
+  dialAfterOpen() {
+    // One more connection, not a start: a reservation that just took this one leaves nothing ready.
+    if (this.waitingQueue.length !== 0 || this.reservedQueue.length !== 0) {
+      this.#dial(false);
+    }
+  }
+
   release(connection: PooledMySQLConnection, connectingEvent: boolean = false, established: boolean = false) {
     if (!connectingEvent) {
       if (connection.queryCount > 0) {
@@ -846,8 +914,15 @@ class MySQLAdapter
       }
       // connection is not ready
       if (connection.storedError) {
-        // this connection got a error but maybe we can wait for another
+        if (!established) {
+          const { live, connecting } = this.#counts();
+          this.#most = live - connecting;
+          this.#refusedAt = performance.now();
+        } else if (!this.closed && (this.waitingQueue.length > 0 || this.reservedQueue.length > 0)) {
+          this.#dialForQueued();
+        }
 
+        // this connection got a error but maybe we can wait for another
         if (this.hasConnectionsAvailable()) {
           return;
         }
@@ -1192,9 +1267,11 @@ class MySQLAdapter
 
       // no connection available to be reserved lets wait for a connection to be released
       this.reservedQueue.push(onConnected);
+      this.#dialForQueued();
     } else {
       this.waitingQueue.push(onConnected);
       this.flushConcurrentQueries();
+      this.#dialForQueued();
     }
   }
 
