@@ -17,7 +17,7 @@ export const canonicalizeIP = $newCppFunction("NodeTLS.cpp", "Bun__canonicalizeI
 
 // Process-wide additions to the public keys no certificate chain may hold (blocked_spkis.cpp). `hash` is the SHA-256 of
 // a DER SubjectPublicKeyInfo.
-export const addBlockedSPKIForTesting: (hash: ArrayBufferView) => void = $newCppFunction(
+export const addBlockedSPKIForTesting: (hash: ArrayBufferView, maxNotBefore?: number, maxNotAfter?: number) => void = $newCppFunction(
   "NodeTLS.cpp",
   "addBlockedSPKIForTesting",
   1,

@@ -191,15 +191,28 @@ JSC_DEFINE_HOST_FUNCTION(setDefaultCiphers, (JSC::JSGlobalObject * globalObject,
     return Bun__setTLSDefaultCiphers(globalObject, callFrame);
 }
 
-// (hash: ArrayBufferView) => void, where hash is the SHA-256 of a DER SubjectPublicKeyInfo.
+// (hash: ArrayBufferView, maxNotBefore?: number, maxNotAfter?: number) => void, where hash is the SHA-256 of a DER SubjectPublicKeyInfo.
 JSC_DEFINE_HOST_FUNCTION(addBlockedSPKIForTesting, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
 {
     auto& vm = JSC::getVM(globalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
+    size_t argc = callFrame->argumentCount();
+    if (argc != 1 && argc != 3) return ERR::INVALID_ARG_TYPE(scope, globalObject, "Expected (hash) or (hash, maxNotBefore, maxNotAfter)"_s);
     auto* hash = dynamicDowncast<JSC::JSArrayBufferView>(callFrame->argument(0));
     if (!hash) return ERR::INVALID_ARG_TYPE(scope, globalObject, "SPKI hash must be a buffer"_s);
     if (hash->byteLength() != SHA256_DIGEST_LENGTH) return ERR::OUT_OF_RANGE(scope, globalObject, "SPKI hash must be 32 bytes"_s);
-    us_add_blocked_spki_for_testing(static_cast<const uint8_t*>(hash->vector()));
+    if (argc == 1) {
+        us_add_blocked_spki_for_testing(static_cast<const uint8_t*>(hash->vector()), 0, 0, 0);
+    } else {
+        JSC::JSValue nbVal = callFrame->argument(1);
+        JSC::JSValue naVal = callFrame->argument(2);
+        if (!nbVal.isNumber() || !naVal.isNumber()) return ERR::INVALID_ARG_TYPE(scope, globalObject, "Timestamps must be integer numbers"_s);
+        double nb = nbVal.asNumber();
+        double na = naVal.asNumber();
+        if (!std::isfinite(nb) || std::trunc(nb) != nb || !std::isfinite(na) || std::trunc(na) != na)
+            return ERR::INVALID_ARG_TYPE(scope, globalObject, "Timestamps must be integer numbers"_s);
+        us_add_blocked_spki_for_testing(static_cast<const uint8_t*>(hash->vector()), static_cast<int64_t>(nb), static_cast<int64_t>(na), 1);
+    }
     return JSValue::encode(jsUndefined());
 }
 

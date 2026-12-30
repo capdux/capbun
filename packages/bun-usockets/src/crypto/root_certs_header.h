@@ -19,7 +19,7 @@ CPPDECL X509_STORE *us_get_shared_default_ca_store();
 
 // blocked_spkis.cpp
 // After X509_verify_cert: X509_V_OK, or the error of a chain that holds a blocked public key.
-CPPDECL int us_x509_store_ctx_blocked_key_error(X509_STORE_CTX *ctx);
+CPPDECL int us_x509_store_ctx_blocked_key_error(X509_STORE_CTX *ctx, int is_server);
 // `hash` is SHA256_DIGEST_LENGTH bytes.
-CPPDECL void us_add_blocked_spki_for_testing(const uint8_t *hash);
+CPPDECL void us_add_blocked_spki_for_testing(const uint8_t *hash, int64_t not_before_limit, int64_t not_after_limit, int has_limits);
 CPPDECL void us_clear_blocked_spkis_for_testing();

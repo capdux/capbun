@@ -830,7 +830,7 @@ static int us_x509_verify_chain(X509_STORE_CTX *ctx, int purpose, STACK_OF(X509)
   if (ok == 1 && X509_STORE_CTX_get_error(ctx) == X509_V_OK) {
     ok = us_x509_check_chain_extensions(ctx, purpose);
   }
-  int error = us_x509_store_ctx_blocked_key_error(ctx);
+  int error = us_x509_store_ctx_blocked_key_error(ctx, purpose == X509_PURPOSE_SSL_SERVER);
   if (error == X509_V_OK) return ok;
   X509_STORE_CTX_set_error(ctx, error);
   SSL *ssl = X509_STORE_CTX_get_ex_data(ctx, SSL_get_ex_data_X509_STORE_CTX_idx());
