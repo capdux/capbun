@@ -402,7 +402,7 @@ pub struct ResultDescription {
         }
         let query = arguments[1];
         const this_value = callframe.this();
-        if (_.status != .pending) {
+        if (_.status != .pending || _.connection != null) {
             return globalObject.throwValue(createPostgresError(globalObject, "Query cancelled", .{
                 code: "ERR_POSTGRES_QUERY_CANCELLED",
             }) catch e => globalObject.takeError(e));

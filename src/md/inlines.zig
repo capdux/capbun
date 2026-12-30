@@ -489,14 +489,25 @@ pub fn normalizeCodeSpanContent(p: *const Parser, content: []const u8) []const u
 }
 
 pub fn isLeftFlanking(content: []const u8, run_start: usize, run_end: usize) bool {
+        return isLeftFlankingIn(content, run_start, run_end, false);
+}
+
+pub fn isLeftFlankingIn(content: []const u8, run_start: usize, run_end: usize, in_link: bool) bool {
+        var after_is_punct = false;
+        _ = &after_is_punct;
         if ((run_end >= content.len)) {
-            return false;
+            if ((!in_link)) {
+                return false;
+            }
+            after_is_punct = true;
+        } else {
+            const after_cp = helpers.decodeUtf8(content, run_end).codepoint;
+            if (helpers.isUnicodeWhitespace(after_cp)) {
+                return false;
+            }
+            after_is_punct = helpers.isUnicodePunctuation(after_cp);
         }
-        const after_cp = helpers.decodeUtf8(content, run_end).codepoint;
-        if (helpers.isUnicodeWhitespace(after_cp)) {
-            return false;
-        }
-        if (helpers.isUnicodePunctuation(after_cp)) {
+        if (after_is_punct) {
             if ((run_start == 0)) {
                 return true;
             }
@@ -507,14 +518,25 @@ pub fn isLeftFlanking(content: []const u8, run_start: usize, run_end: usize) boo
 }
 
 pub fn isRightFlanking(content: []const u8, run_start: usize, run_end: usize) bool {
+        return isRightFlankingIn(content, run_start, run_end, false);
+}
+
+pub fn isRightFlankingIn(content: []const u8, run_start: usize, run_end: usize, in_link: bool) bool {
+        var before_is_punct = false;
+        _ = &before_is_punct;
         if ((run_start == 0)) {
-            return false;
+            if ((!in_link)) {
+                return false;
+            }
+            before_is_punct = true;
+        } else {
+            const before_cp = helpers.decodeUtf8Backward(content, run_start).codepoint;
+            if (helpers.isUnicodeWhitespace(before_cp)) {
+                return false;
+            }
+            before_is_punct = helpers.isUnicodePunctuation(before_cp);
         }
-        const before_cp = helpers.decodeUtf8Backward(content, run_start).codepoint;
-        if (helpers.isUnicodeWhitespace(before_cp)) {
-            return false;
-        }
-        if (helpers.isUnicodePunctuation(before_cp)) {
+        if (before_is_punct) {
             if ((run_end >= content.len)) {
                 return true;
             }
@@ -533,27 +555,27 @@ pub fn canCloseEmphasis(emph_char: u8, content: []const u8, run_start: usize, ru
 }
 
 pub fn canOpenEmphasisIn(emph_char: u8, content: []const u8, run_start: usize, run_end: usize, in_link: bool) bool {
-        const lf = isLeftFlanking(content, run_start, run_end);
+        const lf = isLeftFlankingIn(content, run_start, run_end, in_link);
         if ((!lf)) {
             return false;
         }
         if (((emph_char == 42) or (emph_char == 126))) {
             return true;
         }
-        const rf = isRightFlanking(content, run_start, run_end);
+        const rf = isRightFlankingIn(content, run_start, run_end, in_link);
         const prev_is_punct = (if ((run_start > 0)) helpers.isUnicodePunctuation(helpers.decodeUtf8Backward(content, run_start).codepoint) else in_link);
         return ((!rf) or prev_is_punct);
 }
 
 pub fn canCloseEmphasisIn(emph_char: u8, content: []const u8, run_start: usize, run_end: usize, in_link: bool) bool {
-        const rf = isRightFlanking(content, run_start, run_end);
+        const rf = isRightFlankingIn(content, run_start, run_end, in_link);
         if ((!rf)) {
             return false;
         }
         if (((emph_char == 42) or (emph_char == 126))) {
             return true;
         }
-        const lf = isLeftFlanking(content, run_start, run_end);
+        const lf = isLeftFlankingIn(content, run_start, run_end, in_link);
         const next_is_punct = (if ((run_end < content.len)) helpers.isUnicodePunctuation(helpers.decodeUtf8(content, run_end).codepoint) else in_link);
         return ((!lf) or next_is_punct);
 }

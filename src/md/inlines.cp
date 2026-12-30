@@ -416,13 +416,23 @@ pub fn normalizeCodeSpanContent(p: &Parser, content: []const u8): []const u8 {
 
 /// Check if a delimiter run is left-flanking per CommonMark spec.
 pub fn isLeftFlanking(content: []const u8, run_start: usize, run_end: usize): bool {
+    return isLeftFlankingIn(content, run_start, run_end, false);
+}
+
+fn isLeftFlankingIn(content: []const u8, run_start: usize, run_end: usize, in_link: bool): bool {
     // Not followed by Unicode whitespace
-    if (run_end >= content.len) return false;
-    const after_cp = helpers.decodeUtf8(content, run_end).codepoint;
-    if (helpers.isUnicodeWhitespace(after_cp)) return false;
+    let after_is_punct = false;
+    if (run_end >= content.len) {
+        if (!in_link) return false;
+        after_is_punct = true; // followed by ']'
+    } else {
+        const after_cp = helpers.decodeUtf8(content, run_end).codepoint;
+        if (helpers.isUnicodeWhitespace(after_cp)) return false;
+        after_is_punct = helpers.isUnicodePunctuation(after_cp);
+    }
     // Not followed by punctuation, OR preceded by whitespace/punctuation
-    if (helpers.isUnicodePunctuation(after_cp)) {
-        if (run_start == 0) return true; // preceded by start of text
+    if (after_is_punct) {
+        if (run_start == 0) return true; // preceded by start of text or '['
         const before_cp = helpers.decodeUtf8Backward(content, run_start).codepoint;
         return helpers.isUnicodeWhitespace(before_cp) || helpers.isUnicodePunctuation(before_cp);
     }
@@ -431,13 +441,23 @@ pub fn isLeftFlanking(content: []const u8, run_start: usize, run_end: usize): bo
 
 /// Check if a delimiter run is right-flanking per CommonMark spec.
 pub fn isRightFlanking(content: []const u8, run_start: usize, run_end: usize): bool {
+    return isRightFlankingIn(content, run_start, run_end, false);
+}
+
+fn isRightFlankingIn(content: []const u8, run_start: usize, run_end: usize, in_link: bool): bool {
     // Not preceded by Unicode whitespace
-    if (run_start == 0) return false;
-    const before_cp = helpers.decodeUtf8Backward(content, run_start).codepoint;
-    if (helpers.isUnicodeWhitespace(before_cp)) return false;
+    let before_is_punct = false;
+    if (run_start == 0) {
+        if (!in_link) return false;
+        before_is_punct = true; // preceded by '['
+    } else {
+        const before_cp = helpers.decodeUtf8Backward(content, run_start).codepoint;
+        if (helpers.isUnicodeWhitespace(before_cp)) return false;
+        before_is_punct = helpers.isUnicodePunctuation(before_cp);
+    }
     // Not preceded by punctuation, OR followed by whitespace/punctuation
-    if (helpers.isUnicodePunctuation(before_cp)) {
-        if (run_end >= content.len) return true; // followed by end of text
+    if (before_is_punct) {
+        if (run_end >= content.len) return true; // followed by end of text or ']'
         const after_cp = helpers.decodeUtf8(content, run_end).codepoint;
         return helpers.isUnicodeWhitespace(after_cp) || helpers.isUnicodePunctuation(after_cp);
     }
@@ -453,19 +473,19 @@ pub fn canCloseEmphasis(emph_char: u8, content: []const u8, run_start: usize, ru
 }
 
 fn canOpenEmphasisIn(emph_char: u8, content: []const u8, run_start: usize, run_end: usize, in_link: bool): bool {
-    const lf = isLeftFlanking(content, run_start, run_end);
+    const lf = isLeftFlankingIn(content, run_start, run_end, in_link);
     if (!lf) return false;
     if (emph_char == '*' || emph_char == '~') return true;
-    const rf = isRightFlanking(content, run_start, run_end);
+    const rf = isRightFlankingIn(content, run_start, run_end, in_link);
     const prev_is_punct = if (run_start > 0) helpers.isUnicodePunctuation(helpers.decodeUtf8Backward(content, run_start).codepoint) else in_link;
     return !rf || prev_is_punct;
 }
 
 fn canCloseEmphasisIn(emph_char: u8, content: []const u8, run_start: usize, run_end: usize, in_link: bool): bool {
-    const rf = isRightFlanking(content, run_start, run_end);
+    const rf = isRightFlankingIn(content, run_start, run_end, in_link);
     if (!rf) return false;
     if (emph_char == '*' || emph_char == '~') return true;
-    const lf = isLeftFlanking(content, run_start, run_end);
+    const lf = isLeftFlankingIn(content, run_start, run_end, in_link);
     const next_is_punct = if (run_end < content.len) helpers.isUnicodePunctuation(helpers.decodeUtf8(content, run_end).codepoint) else in_link;
     return !lf || next_is_punct;
 }

@@ -590,7 +590,7 @@ pub fn doRun(self: *PostgresSQLQuery, globalObject: *jsc.JSGlobalObject, callfra
         var query = arguments[1];
         _ = &query;
         const this_value = callframe.this();
-        if ((self.status != .pending)) {
+        if (((self.status != .pending) or (self.connection != null))) {
             return globalObject.throwValue((blk_catch_4: { break :blk_catch_4 ((createPostgresError(globalObject, "Query cancelled", .{ .code = "ERR_POSTGRES_QUERY_CANCELLED" })) catch |e| { _ = &e; break :blk_catch_4 globalObject.takeError(e); }); }));
         }
         if (((connection.status == .failed) or (connection.status == .disconnected))) {

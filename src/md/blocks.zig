@@ -212,6 +212,7 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
             if (((n_brothers + n_children) == 0)) {
                 while (((n_parents < p.n_containers) and (p.containers.items[@as(usize, @intCast(n_parents))].ch != 62))) {
                     n_parents = (n_parents + 1);
+                    line.indent = 0;
                 }
             }
         }
@@ -538,7 +539,7 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                     break;
                 }
             }
-            if ((((off < p.size) and (p.text[@as(usize, @intCast(off))] == 60)) and (!p.flags.no_html_blocks))) {
+            if (((((line.indent < p.code_indent_offset) and (off < p.size)) and (p.text[@as(usize, @intCast(off))] == 60)) and (!p.flags.no_html_blocks))) {
                 p.html_block_type = p.isHtmlBlockStartCondition(off);
                 if (((p.html_block_type == 7) and ((effective_pivot_type == .text) or (effective_pivot_type == .table)))) {
                     p.html_block_type = 0;
@@ -795,9 +796,15 @@ pub fn endCurrentBlock(p: *Parser) std.mem.Allocator.Error!void {
                     _ = p.current_block_lines.pop();
                 } else {
                     if ((hdr.n_lines == 1)) {
-                        hdr.block_type = .p;
-                        hdr.flags = (hdr.flags & (~(if (comptime @typeInfo(@TypeOf(types.BLOCK_SETEXT_HEADER)) == .@"enum") cp_cast_int(u32, @intFromEnum(types.BLOCK_SETEXT_HEADER)) else if (comptime @typeInfo(@TypeOf(types.BLOCK_SETEXT_HEADER)) == .pointer and @typeInfo(@TypeOf(types.BLOCK_SETEXT_HEADER)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(types.BLOCK_SETEXT_HEADER)) else cp_cast_int(u32, types.BLOCK_SETEXT_HEADER))));
-                        return;
+                        const only_line = p.current_block_lines.items[0];
+                        if (((only_line.beg < p.size) and p.isHrLine(only_line.beg))) {
+                            hdr.block_type = .hr;
+                            hdr.flags = (hdr.flags & (~(if (comptime @typeInfo(@TypeOf(types.BLOCK_SETEXT_HEADER)) == .@"enum") cp_cast_int(u32, @intFromEnum(types.BLOCK_SETEXT_HEADER)) else if (comptime @typeInfo(@TypeOf(types.BLOCK_SETEXT_HEADER)) == .pointer and @typeInfo(@TypeOf(types.BLOCK_SETEXT_HEADER)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(types.BLOCK_SETEXT_HEADER)) else cp_cast_int(u32, types.BLOCK_SETEXT_HEADER))));
+                        } else {
+                            hdr.block_type = .p;
+                            hdr.flags = (hdr.flags & (~(if (comptime @typeInfo(@TypeOf(types.BLOCK_SETEXT_HEADER)) == .@"enum") cp_cast_int(u32, @intFromEnum(types.BLOCK_SETEXT_HEADER)) else if (comptime @typeInfo(@TypeOf(types.BLOCK_SETEXT_HEADER)) == .pointer and @typeInfo(@TypeOf(types.BLOCK_SETEXT_HEADER)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(types.BLOCK_SETEXT_HEADER)) else cp_cast_int(u32, types.BLOCK_SETEXT_HEADER))));
+                            return;
+                        }
                     } else {
                         hdr.flags = (hdr.flags | types.BLOCK_REF_DEF_ONLY);
                     }

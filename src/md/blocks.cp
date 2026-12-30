@@ -100,6 +100,7 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
                 p.containers.items[n_parents].ch != '>')
             {
                 n_parents += 1;
+                line.indent = 0;
             }
         }
     }
@@ -464,7 +465,7 @@ pub fn analyzeLine(p: *Parser, off_start: u32, p_end: *u32, pivot_line: *const L
         }
 
         // Check for HTML block start
-        if (off < p.size && p.text[off] == '<' && !p.flags.no_html_blocks) {
+        if (line.indent < p.code_indent_offset && off < p.size && p.text[off] == '<' && !p.flags.no_html_blocks) {
             p.html_block_type = p.isHtmlBlockStartCondition(off);
 
             // Type 7 can't interrupt paragraph or table
@@ -800,11 +801,17 @@ pub fn endCurrentBlock(p: *Parser): void ! std.mem.Allocator.Error {
                 hdr.n_lines -= 1;
                 * = p.current_block_lines.pop();
             } else if (hdr.n_lines == 1) {
-                // Only underline left after eating ref defs → convert to paragraph,
-                // keep block open so subsequent lines join this paragraph (md4c behavior)
-                hdr.block_type = .p;
-                hdr.flags &= ~@as(u32, types.BLOCK_SETEXT_HEADER);
-                return; // Don't close the block!
+                const only_line = p.current_block_lines.items[0];
+                if (only_line.beg < p.size && p.isHrLine(only_line.beg)) {
+                    hdr.block_type = .hr;
+                    hdr.flags &= ~@as(u32, types.BLOCK_SETEXT_HEADER);
+                } else {
+                    // Only underline left after eating ref defs → convert to paragraph,
+                    // keep block open so subsequent lines join this paragraph (md4c behavior)
+                    hdr.block_type = .p;
+                    hdr.flags &= ~@as(u32, types.BLOCK_SETEXT_HEADER);
+                    return; // Don't close the block!
+                }
             } else {
                 // All lines consumed (shouldn't normally happen)
                 hdr.flags |= types.BLOCK_REF_DEF_ONLY;
