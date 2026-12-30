@@ -169,20 +169,14 @@ export function setUpWritableStreamDefaultWriter(writer, stream) {
 }
 
 export function writableStreamAbort(stream, reason) {
-  let state = $getByIdDirectPrivate(stream, "state");
-  if (state === "closed" || state === "errored") return Promise.$resolve();
-
-  const controller = $getByIdDirectPrivate(stream, "controller");
-  $assert(controller !== undefined);
-  $getByIdDirectPrivate(controller, "abortController").abort(reason);
-
-  state = $getByIdDirectPrivate(stream, "state");
+  const state = $getByIdDirectPrivate(stream, "state");
   if (state === "closed" || state === "errored") return Promise.$resolve();
 
   const pendingAbortRequest = $getByIdDirectPrivate(stream, "pendingAbortRequest");
   if (pendingAbortRequest !== undefined) return pendingAbortRequest.promise.promise;
 
   $assert(state === "writable" || state === "erroring");
+  const abortReason = reason;
   let wasAlreadyErroring = false;
   if (state === "erroring") {
     wasAlreadyErroring = true;
@@ -197,6 +191,9 @@ export function writableStreamAbort(stream, reason) {
   });
 
   if (!wasAlreadyErroring) $writableStreamStartErroring(stream, reason);
+  const controller = $getByIdDirectPrivate(stream, "controller");
+  $assert(controller !== undefined);
+  $getByIdDirectPrivate(controller, "abortController").abort(abortReason);
   return abortPromiseCapability.promise;
 }
 
