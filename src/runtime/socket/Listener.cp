@@ -514,12 +514,20 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
             this_ptr.strong_alpn_callback = .create(this_ptr.handlers.onAlpnCallback, globalObject);
         }
         if (reused_ctx != null) { this_ptr.secure_ctx = reused_ctx; } else {
+            let has_ecdh_curve = false;
+            if (tls_js := opts.getTruthy(globalObject, "tls")?) {
+                if (tls_js.isObject()) {
+                    if (ecdh_val := tls_js.getTruthy(globalObject, "ecdhCurve")?) has_ecdh_curve = ecdh_val.isString();
+                }
+            }
             let create_err: uws.create_bun_socket_error_t = .none;
-            const created_ctx = ssl_cfg.asUSockets().createSSLContext(&create_err) ??
+            const created_ctx = (if (has_ecdh_curve) ssl_cfg.asUSockets().createSSLContext(&create_err) else jsc.VirtualMachine.get().rareData().sslCtxCache().getOrCreateForServer(ssl_cfg, &create_err)) ??
                 return globalObject.throwValue(create_err.toJS(globalObject));
-            if (!(applyEcdhCurveFromTLSOpt(globalObject, opts, created_ctx) catch |e| { BoringSSL.SSL_CTX_free(created_ctx); return e; })) {
-                BoringSSL.SSL_CTX_free(created_ctx);
-                return globalObject.ERR(.CRYPTO_OPERATION_FAILED, "Failed to set ECDH curve", .{}).throw();
+            if (has_ecdh_curve) {
+                if (!(applyEcdhCurveFromTLSOpt(globalObject, opts, created_ctx) catch |e| { BoringSSL.SSL_CTX_free(created_ctx); return e; })) {
+                    BoringSSL.SSL_CTX_free(created_ctx);
+                    return globalObject.ERR(.CRYPTO_OPERATION_FAILED, "Failed to set ECDH curve", .{}).throw();
+                }
             }
             this_ptr.secure_ctx = created_ctx;
         }
@@ -1032,7 +1040,7 @@ pub fn connectInner(globalObject: *jsc.JSGlobalObject, prev_maybe_tcp: (*TCPSock
                 }
             }
             let create_err: uws.create_bun_socket_error_t = .none;
-            const maybe_ctx = if (has_ecdh_curve) ssl_cfg.asUSockets().createSSLContext(&create_err) else vm.rareData().sslCtxCache().getOrCreateForServer(ssl_cfg, &create_err);
+            const maybe_ctx = if (has_ecdh_curve) ssl_cfg.asUSockets().createSSLContext(&create_err) else vm.rareData().sslCtxCache().getOrCreate(ssl_cfg, &create_err);
             if (maybe_ctx == null) return globalObject.throwValue(create_err.toJS(globalObject));
             if (has_ecdh_curve) {
                 if (!(applyEcdhCurveFromTLSOpt(globalObject, opts, maybe_ctx.?) catch |e| { BoringSSL.SSL_CTX_free(maybe_ctx.?); return e; })) {

@@ -2215,7 +2215,7 @@ fn _resolve(
         ret.result = null;
         ret.path = unsafe { bun.default_allocator.dupe(u8, specifier)? };
         return;
-    } else if (result := jsc.ModuleLoader.HardcodedModule.Alias.get(specifier, .bun, {})) {
+    } else if (result := jsc.ModuleLoader.HardcodedModule.Alias.get(specifier, .bun, { rewrite_jest_for_tests: jsc_vm.transpiler.options.rewrite_jest_for_tests })) {
         ret.result = null;
         ret.path = result.path;
         return;
@@ -2503,7 +2503,7 @@ pub fn resolveMaybeNeedsTrailingSlash(
         }
     }
 
-    if (hardcoded := jsc.ModuleLoader.HardcodedModule.Alias.get(specifier_utf8.slice(), .bun, {})) {
+    if (hardcoded := jsc.ModuleLoader.HardcodedModule.Alias.get(specifier_utf8.slice(), .bun, { rewrite_jest_for_tests: jsc_vm.transpiler.options.rewrite_jest_for_tests })) {
         res.* = ErrorableString.ok(
             if (is_user_require_resolve && hardcoded.node_builtin)
                 specifier.dupeRef()

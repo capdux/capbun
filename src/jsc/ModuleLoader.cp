@@ -1018,6 +1018,11 @@ pub fn transpileSourceCode(
     const _guard_log = DeinitGuard<logger.Log>{ ptr: &log };
 
     let alias_opt = HardcodedModule.Alias.bun_aliases.getWithEql(specifier.*, bun.String.eqlComptime);
+    if (alias_opt == null && jsc_vm.transpiler.options.rewrite_jest_for_tests) {
+        const spec = specifier.toUTF8(bun.default_allocator);
+        const _guard_spec = DeinitValGuard<@TypeOf(spec)>{ val: spec };
+        alias_opt = HardcodedModule.Alias.get(spec.slice(), .bun, { rewrite_jest_for_tests: true });
+    }
     if (alias_opt == null && specifier.hasPrefixComptime("bun:")) {
         const spec = specifier.toUTF8(bun.default_allocator);
         const _guard_spec = DeinitValGuard<@TypeOf(spec)>{ val: spec };
@@ -1503,10 +1508,12 @@ fn getHardcodedModule(jsc_vm: *VirtualMachine, specifier: bun.String, hardcoded:
                 "export const afterAll = _bt.afterAll;\n" ++
                 "export const beforeEach = _bt.beforeEach;\n" ++
                 "export const afterEach = _bt.afterEach;\n" ++
+                "export const aroundEach = _bt.aroundEach;\n" ++
+                "export const aroundAll = _bt.aroundAll;\n" ++
                 "export const onTestFinished = _bt.onTestFinished;\n" ++
                 "export const vi = _bt.vi;\n" ++
                 "export const vitest = _bt.vi;\n" ++
-                "export default { test, it, describe, suite, expect, expectTypeOf, beforeAll, afterAll, beforeEach, afterEach, onTestFinished, vi, vitest };\n"
+                "export default { test, it, describe, suite, expect, expectTypeOf, beforeAll, afterAll, beforeEach, afterEach, aroundEach, aroundAll, onTestFinished, vi, vitest };\n"
             ),
             specifier: specifier,
             source_url: specifier,

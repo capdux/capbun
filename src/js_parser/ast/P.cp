@@ -3800,7 +3800,10 @@ pub fn NewParser_(
             // Both the "exports" argument and "var exports" are hoisted variables, so
             // they don't collide.
             if (_member := member) {
-                if (p.symbols.items[_member.ref.innerIndex()].kind == .hoisted && kind == .hoisted && !p.has_es_module_syntax) {
+                const existing_kind = p.symbols.items[_member.ref.innerIndex()].kind;
+                if ((existing_kind == .hoisted && kind == .hoisted && !p.has_es_module_syntax) ||
+                    (existing_kind == .unbound && kind == .unbound))
+                {
                     return _member.ref;
                 }
             }

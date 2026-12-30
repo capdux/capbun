@@ -983,13 +983,26 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue) bun.JSError!JSVa
             if ((reused_ctx != null)) {
                 this_ptr.secure_ctx = (reused_ctx.?);
             } else {
+                var has_ecdh_curve = false;
+                _ = &has_ecdh_curve;
+                if (try opts.getTruthy(globalObject, "tls")) |tls_js| {
+                    _ = &tls_js;
+                    if (tls_js.isObject()) {
+                        if (try tls_js.getTruthy(globalObject, "ecdhCurve")) |ecdh_val| {
+                            _ = &ecdh_val;
+                            has_ecdh_curve = ecdh_val.isString();
+                        }
+                    }
+                }
                 var create_err: uws.create_bun_socket_error_t = .none;
                 _ = &create_err;
-                const created_ctx = ((ssl_cfg.asUSockets().createSSLContext((&create_err))) orelse { return globalObject.throwValue(create_err.toJS(globalObject)); });
-                if ((!(blk_catch_9: { break :blk_catch_9 ((applyEcdhCurveFromTLSOpt(globalObject, opts, created_ctx)) catch |e| { _ = &e; _ = BoringSSL.SSL_CTX_free(created_ctx);
-                return e; }); }))) {
-                    _ = BoringSSL.SSL_CTX_free(created_ctx);
-                    return globalObject.ERR(.CRYPTO_OPERATION_FAILED, "Failed to set ECDH curve", .{}).throw();
+                const created_ctx = (((if (has_ecdh_curve) ssl_cfg.asUSockets().createSSLContext((&create_err)) else jsc.VirtualMachine.get().rareData().sslCtxCache().getOrCreateForServer(ssl_cfg, (&create_err)))) orelse { return globalObject.throwValue(create_err.toJS(globalObject)); });
+                if (has_ecdh_curve) {
+                    if ((!(blk_catch_9: { break :blk_catch_9 ((applyEcdhCurveFromTLSOpt(globalObject, opts, created_ctx)) catch |e| { _ = &e; _ = BoringSSL.SSL_CTX_free(created_ctx);
+                    return e; }); }))) {
+                        _ = BoringSSL.SSL_CTX_free(created_ctx);
+                        return globalObject.ERR(.CRYPTO_OPERATION_FAILED, "Failed to set ECDH curve", .{}).throw();
+                    }
                 }
                 this_ptr.secure_ctx = created_ctx;
             }
@@ -1510,7 +1523,7 @@ else => unreachable,
                 }
                 var create_err: uws.create_bun_socket_error_t = .none;
                 _ = &create_err;
-                const maybe_ctx = (if (has_ecdh_curve) ssl_cfg.asUSockets().createSSLContext((&create_err)) else vm.rareData().sslCtxCache().getOrCreateForServer(ssl_cfg, (&create_err)));
+                const maybe_ctx = (if (has_ecdh_curve) ssl_cfg.asUSockets().createSSLContext((&create_err)) else vm.rareData().sslCtxCache().getOrCreate(ssl_cfg, (&create_err)));
                 if ((maybe_ctx == null)) {
                     return globalObject.throwValue(create_err.toJS(globalObject));
                 }

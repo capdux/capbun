@@ -2938,7 +2938,8 @@ pub fn declareCommonJSSymbol(p: *P, comptime kind: Symbol.Kind, comptime name: [
             const member = p.module_scope.getMemberWithHash(name, name_hash);
             if (member) |_member| {
                 _ = &_member;
-                if ((((p.symbols.items[@as(usize, @intCast(_member.ref.innerIndex()))].kind == .hoisted) and (kind == .hoisted)) and (!p.has_es_module_syntax))) {
+                const existing_kind = p.symbols.items[@as(usize, @intCast(_member.ref.innerIndex()))].kind;
+                if (((((existing_kind == .hoisted) and (kind == .hoisted)) and (!p.has_es_module_syntax)) or ((existing_kind == .unbound) and (kind == .unbound)))) {
                     return _member.ref;
                 }
             }

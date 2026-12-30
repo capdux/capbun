@@ -2425,7 +2425,7 @@ pub fn _resolve(jsc_vm: *VirtualMachine, ret: *ResolveFunctionResult, specifier:
 });
                         return;
                     } else {
-                        if (jsc.ModuleLoader.HardcodedModule.Alias.get(specifier, .bun, .{})) |result| {
+                        if (jsc.ModuleLoader.HardcodedModule.Alias.get(specifier, .bun, .{ .rewrite_jest_for_tests = jsc_vm.transpiler.options.rewrite_jest_for_tests })) |result| {
                             _ = &result;
                             ret.result = null;
                             ret.path = result.path;
@@ -2656,7 +2656,7 @@ pub fn resolveMaybeNeedsTrailingSlash(res: *ErrorableString, global: *JSGlobalOb
                 }
             }
         }
-        if (jsc.ModuleLoader.HardcodedModule.Alias.get(specifier_utf8.slice(), .bun, .{})) |hardcoded| {
+        if (jsc.ModuleLoader.HardcodedModule.Alias.get(specifier_utf8.slice(), .bun, .{ .rewrite_jest_for_tests = jsc_vm.transpiler.options.rewrite_jest_for_tests })) |hardcoded| {
             _ = &hardcoded;
             res.* = ErrorableString.ok((if ((is_user_require_resolve and hardcoded.node_builtin)) specifier.dupeRef() else bun.String.init(hardcoded.path)));
             return;

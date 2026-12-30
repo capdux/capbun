@@ -2121,6 +2121,11 @@ pub fn onClose(self: *@This(), socket: Socket, code: c_int, reason: ?*anyopaque)
             _ = jsc.markBinding(@src());
             _ = self.detachNativeCallback();
             _ = self.socket.detach();
+            if (self.owned_ssl_ctx) |ctx| {
+                _ = &ctx;
+                _ = BoringSSL.SSL_CTX_free(ctx);
+                self.owned_ssl_ctx = null;
+            }
             if (self.twin) |raw| {
                 _ = &raw;
                 self.twin = null;
@@ -3219,7 +3224,8 @@ pub fn upgradeTLSImpl(self: *@This(), globalObject: *jsc.JSGlobalObject, opts: J
                     const cfg = (&_ssl_opts_guard.val.?);
                     var create_err: uws.create_bun_socket_error_t = .none;
                     _ = &create_err;
-                    const maybe_ctx = jsc.VirtualMachine.get().rareData().sslCtxCache().getOrCreate(cfg, (&create_err));
+                    const cache = jsc.VirtualMachine.get().rareData().sslCtxCache();
+                    const maybe_ctx = (if (is_server) cache.getOrCreateForServer(cfg, (&create_err)) else cache.getOrCreate(cfg, (&create_err)));
                     if ((maybe_ctx == null)) {
                         if ((create_err != .none)) {
                             return globalObject.throwValue(create_err.toJS(globalObject));

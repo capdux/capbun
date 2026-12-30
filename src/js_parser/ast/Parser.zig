@@ -948,7 +948,10 @@ const uses_any_import_statements = brk: {
                 var count: usize = 0;
                 _ = &count;
                 inline for ((comptime std.@"meta".fieldNames(Jest))) |symbol_name| {
-                    count = (count + @intFromBool((p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0)));
+                    const is_bun_only = (comptime (((strings.eqlComptime(symbol_name, "jest") or strings.eqlComptime(symbol_name, "xit")) or strings.eqlComptime(symbol_name, "xtest")) or strings.eqlComptime(symbol_name, "xdescribe")));
+                    if ((!(imports_vitest and is_bun_only))) {
+                        count = (count + @intFromBool((p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0)));
+                    }
                 }
                 break :brk count;
 };
@@ -968,7 +971,8 @@ const uses_any_import_statements = brk: {
                     var prop_i: usize = 0;
                     _ = &prop_i;
                     inline for ((comptime std.@"meta".fieldNames(Jest))) |symbol_name| {
-                        if ((p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0)) {
+                        const is_bun_only = (comptime (((strings.eqlComptime(symbol_name, "jest") or strings.eqlComptime(symbol_name, "xit")) or strings.eqlComptime(symbol_name, "xtest")) or strings.eqlComptime(symbol_name, "xdescribe")));
+                        if (((!(imports_vitest and is_bun_only)) and (p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0))) {
                             properties[cp_cast_int(usize, prop_i)] = .{ .key = p.newExpr(E.String{ .data = symbol_name }, logger.Loc.Empty), .value = p.b(B.Identifier{ .ref = @field(jest, symbol_name) }, logger.Loc.Empty) };
                             _ = declared_symbols.appendAssumeCapacity(.{ .ref = @field(jest, symbol_name), .is_top_level = true });
                             prop_i = (prop_i + 1);
@@ -991,7 +995,8 @@ const uses_any_import_statements = brk: {
                     var clause_i: usize = 0;
                     _ = &clause_i;
                     inline for ((comptime std.@"meta".fieldNames(Jest))) |symbol_name| {
-                        if ((p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0)) {
+                        const is_bun_only = (comptime (((strings.eqlComptime(symbol_name, "jest") or strings.eqlComptime(symbol_name, "xit")) or strings.eqlComptime(symbol_name, "xtest")) or strings.eqlComptime(symbol_name, "xdescribe")));
+                        if (((!(imports_vitest and is_bun_only)) and (p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0))) {
                             clauses[cp_cast_int(usize, clause_i)] = js_ast.ClauseItem{ .name = .{ .ref = @field(jest, symbol_name), .loc = logger.Loc.Empty }, .alias = symbol_name, .alias_loc = logger.Loc.Empty, .original_name = "" };
                             _ = declared_symbols.appendAssumeCapacity(.{ .ref = @field(jest, symbol_name), .is_top_level = true });
                             clause_i = (clause_i + 1);

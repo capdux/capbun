@@ -1243,7 +1243,10 @@ pub struct Parser {
             const items_count = brk: {
                 let count: usize = 0;
                 inline for (symbol_name of comptime std.@"meta".fieldNames(Jest)) {
-                    count += @intFromBool(p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0);
+                    const is_bun_only = comptime (strings.eqlComptime(symbol_name, "jest") || strings.eqlComptime(symbol_name, "xit") || strings.eqlComptime(symbol_name, "xtest") || strings.eqlComptime(symbol_name, "xdescribe"));
+                    if (!(imports_vitest && is_bun_only)) {
+                        count += @intFromBool(p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0);
+                    }
                 }
 
                 break :brk count;
@@ -1264,7 +1267,8 @@ pub struct Parser {
                 let properties = p.allocator.alloc(B.Property, items_count) catch unreachable;
                 let prop_i: usize = 0;
                 inline for (symbol_name of comptime std.@"meta".fieldNames(Jest)) {
-                    if (p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0) {
+                    const is_bun_only = comptime (strings.eqlComptime(symbol_name, "jest") || strings.eqlComptime(symbol_name, "xit") || strings.eqlComptime(symbol_name, "xtest") || strings.eqlComptime(symbol_name, "xdescribe"));
+                    if (!(imports_vitest && is_bun_only) && p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0) {
                         properties[prop_i] = {
                             key: p.newExpr(E.String{
                                 data: symbol_name,
@@ -1308,7 +1312,8 @@ pub struct Parser {
                 let clauses: []js_ast.ClauseItem = p.allocator.alloc(js_ast.ClauseItem, items_count) catch unreachable;
                 let clause_i: usize = 0;
                 inline for (symbol_name of comptime std.@"meta".fieldNames(Jest)) {
-                    if (p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0) {
+                    const is_bun_only = comptime (strings.eqlComptime(symbol_name, "jest") || strings.eqlComptime(symbol_name, "xit") || strings.eqlComptime(symbol_name, "xtest") || strings.eqlComptime(symbol_name, "xdescribe"));
+                    if (!(imports_vitest && is_bun_only) && p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0) {
                         clauses[clause_i] = js_ast.ClauseItem{
                             name: { ref: @field(jest, symbol_name), loc: logger.Loc.Empty },
                             alias: symbol_name,

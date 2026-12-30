@@ -1234,6 +1234,10 @@ pub fn NewSocket(comptime ssl: bool): type {
             jsc.markBinding(@src());
             _.detachNativeCallback();
             _.socket.detach();
+            if (ctx := _.owned_ssl_ctx) {
+                BoringSSL.SSL_CTX_free(ctx);
+                _.owned_ssl_ctx = null;
+            }
             if (raw := _.twin) {
                 _.twin = null;
                 raw.poll_ref_owner = null;
@@ -2289,7 +2293,8 @@ pub fn NewSocket(comptime ssl: bool): type {
                 if (_ssl_opts_guard.val == null) return globalObject.throw("Expected \"tls\" option", .{});
                 const cfg = &_ssl_opts_guard.val.?;
                 let create_err: uws.create_bun_socket_error_t = .none;
-                const maybe_ctx = jsc.VirtualMachine.get().rareData().sslCtxCache().getOrCreate(cfg, &create_err);
+                const cache = jsc.VirtualMachine.get().rareData().sslCtxCache();
+                const maybe_ctx = if (is_server) cache.getOrCreateForServer(cfg, &create_err) else cache.getOrCreate(cfg, &create_err);
                 if (maybe_ctx == null) {
                     if (create_err != .none) return globalObject.throwValue(create_err.toJS(globalObject));
                     const err_get_fn = BoringSSL.ERR_get_error;
