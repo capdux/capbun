@@ -81,7 +81,7 @@ const ArrayPrototypeIncludes = Array.prototype.includes;
 const ArrayPrototypePush = Array.prototype.push;
 const MathMax = Math.max;
 
-const { UV_ECANCELED, UV_ETIMEDOUT, UV_ENOBUFS, UV_EPIPE, UV_ECONNRESET } = process.binding("uv");
+const { UV_ECANCELED, UV_ETIMEDOUT, UV_ENOBUFS, UV_EISCONN, UV_ECONNRESET } = process.binding("uv");
 const isWindows = process.platform === "win32";
 const DEFAULT_IPV4_ADDR = "0.0.0.0";
 const DEFAULT_IPV6_ADDR = "::";
@@ -1353,6 +1353,9 @@ function Socket(options?) {
       }
     }
   }
+  if (opts?.typeOfService !== undefined) {
+    validateInt32(opts.typeOfService, "options.typeOfService", 0, 255);
+  }
 
   const readable = opts.readable !== undefined ? Boolean(opts.readable) : true;
   const writable = opts.writable !== undefined ? Boolean(opts.writable) : true;
@@ -1764,6 +1767,15 @@ Socket.prototype.connect = function connect(...args) {
     let connection = this[ksocket];
     let upgradeDuplex = false;
     let { port, host, path, socket, rejectUnauthorized, checkServerIdentity, session, fd, pauseOnConnect } = options;
+    if (this[kAdoptedFd] !== undefined && this[kAdoptedFd] !== null) {
+      const err = new ErrnoException(UV_EISCONN, "connect");
+      process.nextTick(() => {
+        if (!this.destroyed) {
+          this.destroy(err);
+        }
+      });
+      return this;
+    }
     this.servername = options.servername;
     if (host !== undefined) {
       this._host = host;
@@ -2480,12 +2492,6 @@ Socket.prototype._write = function _write(chunk, encoding, callback) {
     return false;
   }
   this._unrefTimer();
-  if (this[kclosed]) {
-    const err = new ErrnoException(UV_EPIPE, "write");
-    callback(err);
-    if (!this.destroyed) process.nextTick(destroyNT, this, err);
-    return;
-  }
   const success = socket.$write(chunk, encoding);
   this[kBytesWritten] = socket.bytesWritten;
   if (success === true) {
