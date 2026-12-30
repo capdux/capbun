@@ -140,6 +140,10 @@ pub @c struct QuicStream {
     announce_suppressed: bool = false,
     close_reported: bool = false,
     destroyed: bool = false,
+    pending_reset: bool = false,
+    pending_reset_code: u64 = 0,
+    pending_stop_sending: bool = false,
+    pending_stop_sending_code: u64 = 0,
 
     pub static fn create(
         global: *JSGlobalObject,
@@ -288,6 +292,15 @@ pub @c struct QuicStream {
             }
         } else {
             * = ffi.lsquic_stream_wantread(raw, 1);
+        }
+        if (_.pending_stop_sending) {
+            _.pending_stop_sending = false;
+            ffi.lsquic_stream_send_stop_sending(raw, _.pending_stop_sending_code);
+        }
+        if (_.pending_reset) {
+            _.pending_reset = false;
+            ffi.us_nq_stream_reset(raw, _.pending_reset_code);
+            return;
         }
         if (want_write || _.inner.outbound_started) {
             * = ffi.lsquic_stream_wantwrite(raw, 1);
@@ -783,6 +796,9 @@ pub @c struct QuicStream {
         _.inner.outbound_trailers_pending = false;
         if (r := _.raw) {
             ffi.us_nq_stream_reset(r, code);
+        } else {
+            _.pending_reset = true;
+            _.pending_reset_code = code;
         }
         _.flushAbortSync();
         return JSValue.js_undefined;
@@ -803,6 +819,9 @@ pub @c struct QuicStream {
         const code = errorCodeArg(frame.argument(0));
         if (r := _.raw) {
             ffi.lsquic_stream_send_stop_sending(r, code);
+        } else {
+            _.pending_stop_sending = true;
+            _.pending_stop_sending_code = code;
         }
         _.inner.inbound_ended = true;
         if (st := _.state) {
@@ -928,6 +947,18 @@ pub @c struct QuicStream {
         }
 
         if (_.raw == null || _.inner.pending_headers.items.len > 0) {
+            for (ph of _.inner.pending_headers.items) {
+                if (ph.eos) {
+                    bun.freeSensitive(bun.default_allocator, bytes);
+                    return JSValue.jsBoolean(false);
+                }
+            }
+            if (st := _.state) {
+                if (st.fin_sent != 0 || st.write_ended != 0) {
+                    bun.freeSensitive(bun.default_allocator, bytes);
+                    return JSValue.jsBoolean(false);
+                }
+            }
             _.inner.pending_headers.append(PendingHeader{
                 .bytes = bytes,
                 .count = header_count,

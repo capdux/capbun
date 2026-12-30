@@ -911,6 +911,38 @@ self.system_error = e.toSystemError();
             }
             if (Environment.isLinux) {
                 if ((posix.S.ISREG(stat.mode) and (posix.S.ISREG(self.destination_file_store.mode) or (self.destination_file_store.mode == 0)))) {
+                    var is_append_fd = false;
+                    _ = &is_append_fd;
+                    if ((self.destination_file_store.pathlike == .fd)) {
+                        const fl = std.os.linux.fcntl(self.destination_fd.cast(), std.os.linux.F.GETFL, (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(usize, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(0)) else cp_cast_int(usize, 0)));
+                        is_append_fd = ((fl & O.APPEND) != 0);
+                    }
+                    if (is_append_fd) {
+                        if ((self.offset > 0)) {
+                            switch (sys.setFileOffset(self.source_fd, self.offset)) {
+.err => |e| {
+self.system_error = e.toSystemError();
+                            _ = self.doClose();
+                            return;
+},
+.result => {
+
+},
+}
+                        }
+                        var total_written: u64 = 0;
+                        _ = &total_written;
+                        switch (readWriteFallback(self.source_fd, self.destination_fd, false, self.max_length, (&total_written))) {
+.err => |e| {
+self.system_error = e.toSystemError();
+},
+.result => {
+self.read_len = @intCast(total_written);
+},
+}
+                        _ = self.doClose();
+                        return;
+                    }
                     if (((self.destination_file_store.is_atty) orelse (false))) {
                         if (self.doCopyFileRange(.copy_file_range, true)) |_| {} else |__ce_5| { _ = &__ce_5;  }
                     } else {

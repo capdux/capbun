@@ -1949,6 +1949,8 @@ pub struct H2FrameParser {
     /// be sure that we dont have any backpressure/data queued on writerBuffer before calling this
     fn flushStreamQueue(*_): usize {
         log("flushStreamQueue {}", .{_.outboundQueueSize});
+        _.dispatch_depth += 1;
+        defer _.leaveDispatch();
         let written: usize = 0;
         let something_was_flushed = true;
 
@@ -1975,6 +1977,8 @@ pub struct H2FrameParser {
         log("flush", {});
         _.ref();
         const _deref_guard = DerefGuard<H2FrameParser>{ ptr: _ };
+        _.dispatch_depth += 1;
+        defer _.leaveDispatch();
         _.uncork();
         let written = switch (_.native_socket) {
             .tls_writeonly socket => _._genericFlush(TLSSocketPtr, socket),
@@ -2025,6 +2029,8 @@ pub struct H2FrameParser {
         const TCPSocketPtr = @FieldType(struct { p: *TCPSocket }, "p");
         _.ref();
         const _deref_guard = DerefGuard<H2FrameParser>{ ptr: _ };
+        _.dispatch_depth += 1;
+        defer _.leaveDispatch();
         return switch (_.native_socket) {
             .tls_writeonly socket => _._genericWrite(TLSSocketPtr, socket, bytes),
             .tls socket => _._genericWrite(TLSSocketPtr, socket, bytes),
@@ -3057,7 +3063,7 @@ pub struct H2FrameParser {
         _.ref();
         defer _.deref();
         _.dispatch_depth += 1;
-        defer _.dispatch_depth -= 1;
+        defer _.leaveDispatch();
         const _args = [ ctx_value, jsc.JSValue.jsNumber(streamIdentifier) ];
         const result = callback.call(_.handlers.globalObject, ctx_value, &_args) catch e => blk: {
             _.handlers.globalObject.reportActiveExceptionAsUnhandled(e);
@@ -3889,8 +3895,13 @@ pub struct H2FrameParser {
     fn sendData(*_, stream: *Stream, payload: []const u8, close: bool, callback: jsc.JSValue) {
         log("HTTP_FRAME_DATA {s} sendData({}, {}, {})", .{ if (_.isServer) "server" else "client", stream.id, payload.len, close });
 
+        if (stream.state == .CLOSED) return;
         const writer = _.toWriter();
         const stream_id = stream.id;
+        _.ref();
+        const _deref_guard = DerefGuard<H2FrameParser>{ ptr: _ };
+        _.dispatch_depth += 1;
+        defer _.leaveDispatch();
         _.ref();
         let send_guard = SendDataFallbackGuard{
             parser: _,
@@ -4066,6 +4077,8 @@ pub struct H2FrameParser {
         } else {
             return globalObject.throw("Invalid stream id", {});
         }
+        _.dispatch_depth += 1;
+        defer _.leaveDispatch();
 
         const _headers_obj_opt_3646 = headers_arg.getObject();
         if (_headers_obj_opt_3646 == null) {

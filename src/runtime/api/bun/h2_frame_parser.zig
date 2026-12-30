@@ -1679,6 +1679,10 @@ pub fn _genericWrite(self: *H2FrameParser, comptime T: type, socket: T, bytes: [
 
 pub fn flushStreamQueue(self: *H2FrameParser) usize {
             _ = log("flushStreamQueue {}", .{ self.outboundQueueSize });
+            self.dispatch_depth = (self.dispatch_depth + 1);
+            defer {
+            _ = self.leaveDispatch();
+            }
             var written: usize = 0;
             _ = &written;
             var something_was_flushed = true;
@@ -1718,6 +1722,10 @@ pub fn flush(self: *H2FrameParser) usize {
             _ = &_deref_guard;
             var ___deref_guard_moved = false; _ = &___deref_guard_moved;
             defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
+            self.dispatch_depth = (self.dispatch_depth + 1);
+            defer {
+            _ = self.leaveDispatch();
+            }
             _ = self.uncork();
             var written = (switch (self.native_socket) {
 .tls_writeonly => |socket| self._genericFlush(TLSSocketPtr, socket),
@@ -1781,6 +1789,10 @@ pub fn _write(self: *H2FrameParser, bytes: []const u8) bool {
             _ = &_deref_guard;
             var ___deref_guard_moved = false; _ = &___deref_guard_moved;
             defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
+            self.dispatch_depth = (self.dispatch_depth + 1);
+            defer {
+            _ = self.leaveDispatch();
+            }
             return (switch (self.native_socket) {
 .tls_writeonly => |socket| self._genericWrite(TLSSocketPtr, socket, bytes),
 .tls => |socket| self._genericWrite(TLSSocketPtr, socket, bytes),
@@ -2801,7 +2813,7 @@ pub fn handleReceivedStreamID(self: *H2FrameParser, streamIdentifier: u32) ?*Str
             }
             self.dispatch_depth = (self.dispatch_depth + 1);
             defer {
-            self.dispatch_depth = (self.dispatch_depth - 1);
+            _ = self.leaveDispatch();
             }
             const _args = .{ ctx_value, jsc.JSValue.jsNumber(streamIdentifier) };
             const result = (blk_catch_28: { break :blk_catch_28 ((callback.call(self.handlers.globalObject, ctx_value, (&_args))) catch |e| { _ = &e; break :blk_catch_28 blk: {
@@ -3623,8 +3635,20 @@ pub fn estimatedSize(self: *H2FrameParser) usize {
 
 pub fn sendData(self: *H2FrameParser, stream: *Stream, payload: []const u8, close: bool, callback: jsc.JSValue) void {
             _ = log("HTTP_FRAME_DATA {s} sendData({}, {}, {})", .{ (if (self.isServer) "server" else "client"), stream.id, payload.len, close });
+            if ((stream.state == .CLOSED)) {
+                return;
+            }
             const writer = self.toWriter();
             const stream_id = stream.id;
+            _ = self.ref();
+            var _deref_guard = DerefGuard(H2FrameParser){ .ptr = self };
+            _ = &_deref_guard;
+            var ___deref_guard_moved = false; _ = &___deref_guard_moved;
+            defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
+            self.dispatch_depth = (self.dispatch_depth + 1);
+            defer {
+            _ = self.leaveDispatch();
+            }
             _ = self.ref();
             var send_guard = SendDataFallbackGuard{ .parser = self, .stream = stream, .callback = callback, .close = close, .enqueued = false };
             _ = &send_guard;
@@ -3787,6 +3811,10 @@ pub fn sendTrailers(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, cal
                 stream = _sv_3642;
             } else {
                 return globalObject.throw("Invalid stream id", .{});
+            }
+            self.dispatch_depth = (self.dispatch_depth + 1);
+            defer {
+            _ = self.leaveDispatch();
             }
             const _headers_obj_opt_3646 = headers_arg.getObject();
             if ((_headers_obj_opt_3646 == null)) {

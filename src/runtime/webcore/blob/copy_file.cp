@@ -708,6 +708,34 @@ export class CopyFile {
 
         if (Environment.isLinux) {
             if (posix.S.ISREG(stat.mode) && (posix.S.ISREG(_.destination_file_store.mode) || _.destination_file_store.mode == 0)) {
+                let is_append_fd = false;
+                if (_.destination_file_store.pathlike == .fd) {
+                    const fl = std.os.linux.fcntl(_.destination_fd.cast(), std.os.linux.F.GETFL, @as(usize, 0));
+                    is_append_fd = (fl & O.APPEND) != 0;
+                }
+                if (is_append_fd) {
+                    if (_.offset > 0) {
+                        switch (sys.setFileOffset(_.source_fd, _.offset)) {
+                            .err e => {
+                                _.system_error = e.toSystemError();
+                                _.doClose();
+                                return;
+                            },
+                            .result => {},
+                        }
+                    }
+                    let total_written: u64 = 0;
+                    switch (readWriteFallback(_.source_fd, _.destination_fd, false, _.max_length, &total_written)) {
+                        .err e => {
+                            _.system_error = e.toSystemError();
+                        },
+                        .result => {
+                            _.read_len = @intCast(total_written);
+                        },
+                    }
+                    _.doClose();
+                    return;
+                }
                 if (_.destination_file_store.is_atty ?? false) {
                     _.doCopyFileRange(.copy_file_range, true) catch {};
                 } else {
