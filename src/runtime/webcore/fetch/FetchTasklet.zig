@@ -1793,6 +1793,24 @@ pub fn get(allocator: Allocator, globalThis: *jsc.JSGlobalObject, fetch_options:
             const isStream = (fetch_tasklet.request_body == .ReadableStream);
             fetch_tasklet.http.?.custom_method = fetch_options.custom_method;
             fetch_tasklet.http.?.client.custom_method = fetch_options.custom_method;
+            const dupeProxyStr = bun.http.HTTPProxySettings.dupeOrEmpty;
+            if (fetch_options.proxy) |proxy_opt| {
+                _ = &proxy_opt;
+                if ((!proxy_opt.isEmpty())) {
+                    const no_proxy_val = ((jsc_vm.transpiler.env.getNonEmptyEnv("no_proxy", "NO_PROXY")) orelse (@as([]const u8, "")));
+                    fetch_tasklet.http.?.client.proxy_settings = .{ .has_explicit_proxy = true, .explicit_proxy = dupeProxyStr(default_allocator, proxy_opt.href), .respect_no_proxy = (!fetch_options.bypass_pool), .no_proxy = dupeProxyStr(default_allocator, no_proxy_val), .allocator = default_allocator };
+                }
+            } else {
+                if (((!fetch_options.bypass_pool) and (fetch_options.unix_socket_path.length() == 0))) {
+                    const hp = ((jsc_vm.transpiler.env.getNonEmptyEnv("http_proxy", "HTTP_PROXY")) orelse (@as([]const u8, "")));
+                    const hsp = ((jsc_vm.transpiler.env.getNonEmptyEnv("https_proxy", "HTTPS_PROXY")) orelse (@as([]const u8, "")));
+                    const ap = ((jsc_vm.transpiler.env.getNonEmptyEnv("all_proxy", "ALL_PROXY")) orelse (@as([]const u8, "")));
+                    if ((((hp.len > 0) or (hsp.len > 0)) or (ap.len > 0))) {
+                        const np = ((jsc_vm.transpiler.env.getNonEmptyEnv("no_proxy", "NO_PROXY")) orelse (@as([]const u8, "")));
+                        fetch_tasklet.http.?.client.proxy_settings = .{ .http_proxy = dupeProxyStr(default_allocator, hp), .https_proxy = dupeProxyStr(default_allocator, hsp), .all_proxy = dupeProxyStr(default_allocator, ap), .no_proxy = dupeProxyStr(default_allocator, np), .allocator = default_allocator };
+                    }
+                }
+            }
             if (fetch_options.has_per_request_check_server_identity) {
                 fetch_tasklet.http.?.client.flags.pool_bypass = .not_this_hop;
             }

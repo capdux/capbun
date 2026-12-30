@@ -961,6 +961,72 @@ fn getUserAgentHeader(): picohttp.Header {
 
 let single_packet_small_buffer: [16384]u8 = undefined;
 
+pub struct HTTPProxySettings {
+    explicit_proxy: string = "",
+    has_explicit_proxy: bool = false,
+    respect_no_proxy: bool = true,
+    http_proxy: string = "",
+    https_proxy: string = "",
+    all_proxy: string = "",
+    no_proxy: string = "",
+    allocator: std.mem.Allocator = bun.default_allocator,
+
+    static fn dupeOrEmpty(allocator: std.mem.Allocator, value: string): string {
+        if (value.len == 0) return "";
+        return allocator.dupe(u8, value) catch "";
+    }
+
+    fn deinit(*_) {
+        if (_.explicit_proxy.len > 0) {
+            unsafe { _.allocator.free(_.explicit_proxy); }
+            _.explicit_proxy = "";
+        }
+        if (_.http_proxy.len > 0) {
+            unsafe { _.allocator.free(_.http_proxy); }
+            _.http_proxy = "";
+        }
+        if (_.https_proxy.len > 0) {
+            unsafe { _.allocator.free(_.https_proxy); }
+            _.https_proxy = "";
+        }
+        if (_.all_proxy.len > 0) {
+            unsafe { _.allocator.free(_.all_proxy); }
+            _.all_proxy = "";
+        }
+        if (_.no_proxy.len > 0) {
+            unsafe { _.allocator.free(_.no_proxy); }
+            _.no_proxy = "";
+        }
+    }
+
+    fn resolve(url: bun.URL): bun.URL? {
+        if (_.has_explicit_proxy) {
+            if (_.explicit_proxy.len == 0) return null;
+            if (_.respect_no_proxy && _.no_proxy.len > 0) {
+                let env_map = bun.DotEnv.EnvMap.init(bun.default_allocator);
+                defer env_map.map.deinit();
+                env_map.put("NO_PROXY", _.no_proxy) catch return URL.parse(_.explicit_proxy);
+                let loader = bun.DotEnv.Loader.init(&env_map, bun.default_allocator);
+                if (loader.isNoProxy(url.hostname, url.host)) {
+                    return null;
+                }
+            }
+            return URL.parse(_.explicit_proxy);
+        }
+        if (_.http_proxy.len == 0 && _.https_proxy.len == 0 && _.all_proxy.len == 0) {
+            return null;
+        }
+        let env_map = bun.DotEnv.EnvMap.init(bun.default_allocator);
+        defer env_map.map.deinit();
+        if (_.http_proxy.len > 0) env_map.put("http_proxy", _.http_proxy) catch return null;
+        if (_.https_proxy.len > 0) env_map.put("https_proxy", _.https_proxy) catch return null;
+        if (_.all_proxy.len > 0) env_map.put("all_proxy", _.all_proxy) catch return null;
+        if (_.no_proxy.len > 0) env_map.put("NO_PROXY", _.no_proxy) catch return null;
+        let loader = bun.DotEnv.Loader.init(&env_map, bun.default_allocator);
+        return loader.getHttpProxyFor(url);
+    }
+}
+
 export @root @value struct HTTPClient {
     method: Method,
     custom_method: []const u8 = "",
@@ -994,6 +1060,7 @@ export @root @value struct HTTPClient {
     proxy_headers: Headers? = null,
     proxy_authorization: u8[]? = null,
     proxy_tunnel: (*ProxyTunnel)? = null,
+    proxy_settings: HTTPProxySettings? = null,
     h2: (*H2.Stream)? = null,
     h3: (*H3.Stream)? = null,
     pending_h2: (*H2.PendingConnect)? = null,
@@ -1020,6 +1087,10 @@ export @root @value struct HTTPClient {
         if (auth := _.proxy_authorization) {
             _.allocator.free(auth);
             _.proxy_authorization = null;
+        }
+        if (*ps := _.proxy_settings) {
+            ps.deinit();
+            _.proxy_settings = null;
         }
         if (*hdrs := _.proxy_headers) {
             hdrs.deinit();
@@ -1307,6 +1378,21 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         }
     }
 
+    fn reevaluateProxyForRedirect(*_) {
+        const ps = _.proxy_settings ?? return;
+        const next_proxy = ps.resolve(_.url);
+        _.http_proxy = next_proxy;
+        if (auth := _.proxy_authorization) {
+            _.allocator.free(auth);
+            _.proxy_authorization = null;
+        }
+        if (proxy := next_proxy) {
+            if (auth := AsyncHTTP.basicAuthorization(_.allocator, &proxy)) {
+                _.proxy_authorization = unsafe { @constCast(auth) };
+            }
+        }
+    }
+
     fn doRedirectMultiplexed(*_) {
         bun.debugAssert(_.flags.protocol != .http1_1);
         log("doRedirectMultiplexed", .{});
@@ -1352,6 +1438,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         _.state.reset(_.allocator);
         _.flags.proxy_tunneling = false;
         _.flags.protocol = .http1_1;
+        _.reevaluateProxyForRedirect();
         return _.start(request_body, body_out_str);
     }
 
@@ -2996,6 +3083,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 tunnel.detachAndDeref();
             }
             _.flags.protocol = .http1_1;
+            _.reevaluateProxyForRedirect();
 
             return _.start(request_body, body_out_str);
         }
