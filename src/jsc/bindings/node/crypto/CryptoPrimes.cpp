@@ -350,11 +350,11 @@ JSC_DEFINE_HOST_FUNCTION(jsGeneratePrime, (JSC::JSGlobalObject * lexicalGlobalOb
             addValue = unsignedBigIntToBuffer(lexicalGlobalObject, scope, addValue, "options.add"_s);
             RETURN_IF_EXCEPTION(scope, {});
         }
-        auto* addView = dynamicDowncast<JSC::JSArrayBufferView>(addValue);
-        if (!addView) {
+        auto addSpan = getBuffer(addValue);
+        if (!addSpan) {
             return ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "options.add"_s, "ArrayBuffer, Buffer, TypedArray, DataView, or bigint"_s, addValue);
         }
-        add.reset(reinterpret_cast<const uint8_t*>(addView->vector()), addView->byteLength());
+        add.reset(addSpan->data(), addSpan->size());
         if (!add) {
             return ERR::CRYPTO_OPERATION_FAILED(scope, lexicalGlobalObject, "could not generate prime"_s);
         }
@@ -366,11 +366,11 @@ JSC_DEFINE_HOST_FUNCTION(jsGeneratePrime, (JSC::JSGlobalObject * lexicalGlobalOb
             remValue = unsignedBigIntToBuffer(lexicalGlobalObject, scope, remValue, "options.rem"_s);
             RETURN_IF_EXCEPTION(scope, {});
         }
-        auto* remView = dynamicDowncast<JSC::JSArrayBufferView>(remValue);
-        if (!remView) {
+        auto remSpan = getBuffer(remValue);
+        if (!remSpan) {
             return ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "options.rem"_s, "ArrayBuffer, Buffer, TypedArray, DataView, or bigint"_s, remValue);
         }
-        rem.reset(reinterpret_cast<const uint8_t*>(remView->vector()), remView->byteLength());
+        rem.reset(remSpan->data(), remSpan->size());
         if (!rem) {
             return ERR::CRYPTO_OPERATION_FAILED(scope, lexicalGlobalObject, "could not generate prime"_s);
         }
@@ -451,11 +451,11 @@ JSC_DEFINE_HOST_FUNCTION(jsGeneratePrimeSync, (JSC::JSGlobalObject * lexicalGlob
             addValue = unsignedBigIntToBuffer(lexicalGlobalObject, scope, addValue, "options.add"_s);
             RETURN_IF_EXCEPTION(scope, {});
         }
-        auto* addView = dynamicDowncast<JSC::JSArrayBufferView>(addValue);
-        if (!addView) {
+        auto addSpan = getBuffer(addValue);
+        if (!addSpan) {
             return ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "options.add"_s, "ArrayBuffer, Buffer, TypedArray, DataView, or bigint"_s, addValue);
         }
-        add.reset(reinterpret_cast<const uint8_t*>(addView->vector()), addView->byteLength());
+        add.reset(addSpan->data(), addSpan->size());
         if (!add) {
             return ERR::CRYPTO_OPERATION_FAILED(scope, lexicalGlobalObject, "could not generate prime"_s);
         }
@@ -467,11 +467,11 @@ JSC_DEFINE_HOST_FUNCTION(jsGeneratePrimeSync, (JSC::JSGlobalObject * lexicalGlob
             remValue = unsignedBigIntToBuffer(lexicalGlobalObject, scope, remValue, "options.rem"_s);
             RETURN_IF_EXCEPTION(scope, {});
         }
-        auto* remView = dynamicDowncast<JSC::JSArrayBufferView>(remValue);
-        if (!remView) {
+        auto remSpan = getBuffer(remValue);
+        if (!remSpan) {
             return ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "options.rem"_s, "ArrayBuffer, Buffer, TypedArray, DataView, or bigint"_s, remValue);
         }
-        rem.reset(reinterpret_cast<const uint8_t*>(remView->vector()), remView->byteLength());
+        rem.reset(remSpan->data(), remSpan->size());
         if (!rem) {
             return ERR::CRYPTO_OPERATION_FAILED(scope, lexicalGlobalObject, "could not generate prime"_s);
         }

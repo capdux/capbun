@@ -5228,3 +5228,5 @@
 - W804-W805: ProcessObjectInternals ShadowRealm nextTickQueue, RequestContext.cp abort-before-start, NativeZlib setParams, scripts/build/deps/zlib.ts NO_QUICK_STRATEGY, isolated_install AlreadyFailed, ReadableStreamInternals tee/textStream/onClose/onPull, BunObject.cp is_gzip, streams/iter/transform.ts , JSDiffieHellmanGroupConstructor skip check, CryptoUtil errorStack loop, KeyObject raw-public/type/lowercase, _http_server onBunServerClosed.
 
 - W806: ERR_clear_error + ClearErrorOnReturn across 6 crypto files, CryptoUtil getEncodingDefaultBuffer/getDSASigEnc/allowOddHex, DiffieHellmanFunctions allowOddHex, JSSign/JSVerify fixes.
+
+- W807: KeyObject raw-public/isString/exact-error, JSCipherPrototype defaultBufferEncoding, CryptoUtil non-string utf8 + lowercase buffer, CryptoSignJob/CryptoPrimes ArrayBuffer/SharedArrayBuffer, NodeHTTPResponse upgrade_head_len +37 Date, _http_server Server.close return this.

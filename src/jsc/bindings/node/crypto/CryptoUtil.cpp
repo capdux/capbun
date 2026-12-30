@@ -649,8 +649,20 @@ JSC::JSArrayBufferView* getArrayBufferOrView(JSGlobalObject* globalObject, Throw
         JSString* dataString = value.toString(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
 
-        auto maybeEncoding = encodingValue.pureToBoolean() == TriState::True ? WebCore::parseEnumerationAllowBuffer(*globalObject, encodingValue) : std::optional<BufferEncodingType> { BufferEncodingType::utf8 };
-        RETURN_IF_EXCEPTION(scope, {});
+        std::optional<BufferEncodingType> maybeEncoding = BufferEncodingType::utf8;
+        if (encodingValue.isString()) {
+            JSString* encStr = encodingValue.toString(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (encStr->length() > 0) {
+                auto encView = encStr->view(globalObject);
+                RETURN_IF_EXCEPTION(scope, {});
+                if (encView == "buffer"_s) {
+                    maybeEncoding = BufferEncodingType::buffer;
+                } else {
+                    maybeEncoding = WebCore::parseEnumerationFromView<BufferEncodingType>(encView);
+                }
+            }
+        }
 
         if (!maybeEncoding && !defaultBufferEncoding) {
             ERR::UNKNOWN_ENCODING(scope, globalObject, encodingValue);

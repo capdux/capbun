@@ -1273,7 +1273,7 @@ Server.prototype.close = function (optionalCallback?) {
   const server = this[serverSymbol];
   if (!server) {
     if (typeof optionalCallback === "function") process.nextTick(optionalCallback, $ERR_SERVER_NOT_RUNNING());
-    return;
+    return this;
   }
   (this[kClosingServers] ??= new Set()).add(server);
   this[serverSymbol] = undefined;
@@ -1293,6 +1293,7 @@ Server.prototype.close = function (optionalCallback?) {
       onBunServerClosed(this, server, closeGeneration);
     });
   }
+  return this;
 };
 
 Server.prototype[EventEmitter.captureRejectionSymbol] = function (err, event, ...args) {

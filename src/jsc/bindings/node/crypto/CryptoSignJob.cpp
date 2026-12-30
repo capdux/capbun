@@ -348,7 +348,7 @@ std::optional<SignJobCtx> SignJobCtx::fromJS(JSGlobalObject* globalObject, Throw
 
     Vector<uint8_t> signatureBytes;
     if (mode == Mode::Verify) {
-        auto signatureView = getArrayBufferOrView2(globalObject, scope, signatureValue, "signature"_s, jsUndefined(), true);
+        auto signatureView = getArrayBufferOrView2(globalObject, scope, signatureValue, "signature"_s, jsUndefined());
         RETURN_IF_EXCEPTION(scope, {});
         if (signatureView->size() > INT_MAX) {
             scope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_OUT_OF_RANGE, "signature is too big"_s));

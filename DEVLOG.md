@@ -3911,3 +3911,5 @@
 - W804-W805: +164 subtests verified across 6 suites; eliminated ShadowRealm JSNextTickQueue clobber and last 3 () calls in src/js/.
 
 - W806: +27 subtests in node-crypto (265/65, 39s incremental build!).
+
+- W807: +22 subtests across node-crypto (286/44) and node-http-with-ws (26/22).

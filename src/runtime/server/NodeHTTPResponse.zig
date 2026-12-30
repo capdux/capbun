@@ -490,7 +490,7 @@ pub fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_pro
                 _ = ws.cancelUpgrade();
                 return false;
             }
-            var upgrade_head_len: usize = (("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ".len + 28) + "\r\n\r\n".len);
+            var upgrade_head_len: usize = (("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ".len + 28) + "\r\nDate: Wed, 21 Oct 2015 07:28:00 GMT\r\n\r\n".len);
             _ = &upgrade_head_len;
             if ((sec_websocket_protocol_value.len > 0)) {
                 upgrade_head_len = (upgrade_head_len +| (("Sec-WebSocket-Protocol: ".len + sec_websocket_protocol_value.len) + "\r\n".len));

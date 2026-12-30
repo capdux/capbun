@@ -1404,7 +1404,7 @@ KeyObject KeyObject::getKeyObjectHandleFromRaw(JSGlobalObject* globalObject, Thr
         ERR::CRYPTO_INCOMPATIBLE_KEY_OPTIONS(scope, globalObject);
         return {};
     } else {
-        ERR::INVALID_ARG_VALUE(scope, globalObject, "key"_s, jsUndefined(), makeString("Invalid asymmetricKeyType: "_s, asymmetricKeyType));
+        scope.throwException(globalObject, createError(globalObject, ErrorCode::ERR_INVALID_ARG_VALUE, makeString("Invalid asymmetricKeyType: "_s, asymmetricKeyType)));
         return {};
     }
 
@@ -1791,65 +1791,67 @@ KeyObject::PrepareAsymmetricKeyResult KeyObject::prepareAsymmetricKey(JSC::JSGlo
             return { .keyData = handle.data() };
         }
 
-        auto* formatString = formatValue.toString(globalObject);
-        RETURN_IF_EXCEPTION(scope, {});
-        auto formatView = formatString->view(globalObject);
-        RETURN_IF_EXCEPTION(scope, {});
-
-        if (formatView == "jwk"_s) {
-            V::validateObject(scope, globalObject, dataValue, "key.key"_s);
+        if (formatValue.isString()) {
+            auto* formatString = formatValue.toString(globalObject);
             RETURN_IF_EXCEPTION(scope, {});
-            JSObject* jwk = dataValue.getObject();
-            KeyObject handle = getKeyObjectHandleFromJwk(globalObject, scope, jwk, mode);
-            RETURN_IF_EXCEPTION(scope, {});
-            return { .keyData = handle.data() };
-        }
-
-        if (formatView == "raw-public"_s || formatView == "raw-private"_s || formatView == "raw-seed"_s) {
-            if ((mode == PrepareAsymmetricKeyMode::ConsumePrivate || mode == PrepareAsymmetricKeyMode::CreatePrivate) && formatView == "raw-public"_s) {
-                ERR::INVALID_ARG_VALUE(scope, globalObject, "key.format"_s, formatValue);
-                return {};
-            }
-
-            if (!dynamicDowncast<JSArrayBufferView>(dataValue) && !dynamicDowncast<JSArrayBuffer>(dataValue)) {
-                ERR::INVALID_ARG_TYPE(scope, globalObject, "key.key"_s, "ArrayBuffer, Buffer, TypedArray, or DataView"_s, dataValue);
-                return {};
-            }
-
-            JSValue typeValue = keyObj->get(globalObject, Identifier::fromString(vm, "asymmetricKeyType"_s));
-            RETURN_IF_EXCEPTION(scope, {});
-            V::validateString(scope, globalObject, typeValue, "key.asymmetricKeyType"_s);
-            RETURN_IF_EXCEPTION(scope, {});
-            auto typeStr = typeValue.toWTFString(globalObject);
+            auto formatView = formatString->view(globalObject);
             RETURN_IF_EXCEPTION(scope, {});
 
-            JSValue namedCurveValue = jsUndefined();
-            if (typeStr == "ec"_s) {
-                namedCurveValue = keyObj->get(globalObject, Identifier::fromString(vm, "namedCurve"_s));
+            if (formatView == "jwk"_s) {
+                V::validateObject(scope, globalObject, dataValue, "key.key"_s);
                 RETURN_IF_EXCEPTION(scope, {});
-                V::validateString(scope, globalObject, namedCurveValue, "key.namedCurve"_s);
+                JSObject* jwk = dataValue.getObject();
+                KeyObject handle = getKeyObjectHandleFromJwk(globalObject, scope, jwk, mode);
                 RETURN_IF_EXCEPTION(scope, {});
+                return { .keyData = handle.data() };
             }
 
-            // Capture the key span only after the last property getter has run, so a user
-            // getter that detaches the buffer cannot leave us with a stale pointer.
-            std::span<const uint8_t> keySpan;
-            if (auto* view = dynamicDowncast<JSArrayBufferView>(dataValue)) {
-                keySpan = view->span();
-            } else {
-                auto* arrayBuffer = uncheckedDowncast<JSArrayBuffer>(dataValue);
-                keySpan = arrayBuffer->impl()->span();
+            if (formatView == "raw-public"_s || formatView == "raw-private"_s || formatView == "raw-seed"_s) {
+                if ((mode == PrepareAsymmetricKeyMode::ConsumePrivate || mode == PrepareAsymmetricKeyMode::CreatePrivate) && formatView == "raw-public"_s) {
+                    ERR::INVALID_ARG_VALUE(scope, globalObject, "key.format"_s, formatValue);
+                    return {};
+                }
+
+                if (!dynamicDowncast<JSArrayBufferView>(dataValue) && !dynamicDowncast<JSArrayBuffer>(dataValue)) {
+                    ERR::INVALID_ARG_TYPE(scope, globalObject, "key.key"_s, "ArrayBuffer, Buffer, TypedArray, or DataView"_s, dataValue);
+                    return {};
+                }
+
+                JSValue typeValue = keyObj->get(globalObject, Identifier::fromString(vm, "asymmetricKeyType"_s));
+                RETURN_IF_EXCEPTION(scope, {});
+                V::validateString(scope, globalObject, typeValue, "key.asymmetricKeyType"_s);
+                RETURN_IF_EXCEPTION(scope, {});
+                auto typeStr = typeValue.toWTFString(globalObject);
+                RETURN_IF_EXCEPTION(scope, {});
+
+                JSValue namedCurveValue = jsUndefined();
+                if (typeStr == "ec"_s) {
+                    namedCurveValue = keyObj->get(globalObject, Identifier::fromString(vm, "namedCurve"_s));
+                    RETURN_IF_EXCEPTION(scope, {});
+                    V::validateString(scope, globalObject, namedCurveValue, "key.namedCurve"_s);
+                    RETURN_IF_EXCEPTION(scope, {});
+                }
+
+                // Capture the key span only after the last property getter has run, so a user
+                // getter that detaches the buffer cannot leave us with a stale pointer.
+                std::span<const uint8_t> keySpan;
+                if (auto* view = dynamicDowncast<JSArrayBufferView>(dataValue)) {
+                    keySpan = view->span();
+                } else {
+                    auto* arrayBuffer = uncheckedDowncast<JSArrayBuffer>(dataValue);
+                    keySpan = arrayBuffer->impl()->span();
+                }
+
+                ncrypto::EVPKeyPointer::PKFormatType rawFormat = formatView == "raw-public"_s
+                    ? ncrypto::EVPKeyPointer::PKFormatType::RawPublic
+                    : (formatView == "raw-private"_s
+                              ? ncrypto::EVPKeyPointer::PKFormatType::RawPrivate
+                              : ncrypto::EVPKeyPointer::PKFormatType::RawSeed);
+
+                KeyObject handle = getKeyObjectHandleFromRaw(globalObject, scope, keySpan, rawFormat, typeStr, namedCurveValue);
+                RETURN_IF_EXCEPTION(scope, {});
+                return { .keyData = handle.data() };
             }
-
-            ncrypto::EVPKeyPointer::PKFormatType rawFormat = formatView == "raw-public"_s
-                ? ncrypto::EVPKeyPointer::PKFormatType::RawPublic
-                : (formatView == "raw-private"_s
-                          ? ncrypto::EVPKeyPointer::PKFormatType::RawPrivate
-                          : ncrypto::EVPKeyPointer::PKFormatType::RawSeed);
-
-            KeyObject handle = getKeyObjectHandleFromRaw(globalObject, scope, keySpan, rawFormat, typeStr, namedCurveValue);
-            RETURN_IF_EXCEPTION(scope, {});
-            return { .keyData = handle.data() };
         }
 
         std::optional<bool> isPublic = mode == PrepareAsymmetricKeyMode::ConsumePrivate || mode == PrepareAsymmetricKeyMode::CreatePrivate

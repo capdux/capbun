@@ -56,7 +56,7 @@ JSC_DEFINE_HOST_FUNCTION(jsCipherUpdate, (JSC::JSGlobalObject * lexicalGlobalObj
     WTF::String dataString = WTF::nullString();
     WTF::String encodingString = WTF::nullString();
 
-    JSArrayBufferView* dataView = getArrayBufferOrView(lexicalGlobalObject, scope, dataValue, "data"_s, encodingValue);
+    JSArrayBufferView* dataView = getArrayBufferOrView(lexicalGlobalObject, scope, dataValue, "data"_s, encodingValue, true);
     RETURN_IF_EXCEPTION(scope, {});
 
     MarkPopErrorOnReturn popError;
