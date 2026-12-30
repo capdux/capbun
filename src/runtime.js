@@ -113,6 +113,28 @@ var __moduleCache;
 // When you do know the module is CJS
 export var __commonJS = (cb, mod) => () => (mod || cb((mod = { exports: {} }).exports, mod), mod.exports);
 
+// A module that threw runs again, as in Node.js.
+export var __commonJSRetry = (cb, mod) => () => {
+  try {
+    return (mod || cb((mod = { exports: {} }).exports, mod), mod.exports);
+  } catch (e) {
+    throw ((mod = 0), e);
+  }
+};
+
+// For "import()" of such a module: as in Node.js, it doesn't run again after it threw there.
+export var __importOnce = load => {
+  var errors = (__importErrors ??= new WeakMap());
+  if (errors.has(load)) throw errors.get(load);
+  try {
+    return load();
+  } catch (e) {
+    throw (errors.set(load, e), e);
+  }
+};
+/*__PURE__*/
+var __importErrors;
+
 export var __name = (target, name) => {
   Object.defineProperty(target, "name", {
     value: name,

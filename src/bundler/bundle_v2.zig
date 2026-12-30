@@ -888,7 +888,6 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
                     const key_loader = self.keyLoaderForPath((&path_primary), record_for_loader.loader, (&transpiler.options.loaders));
                     if (is_html_entrypoint) {
                         record_for_loader.loader = loader;
-                        record_for_loader.kind = .html_manifest;
                         var out_source_index: Index = Index.invalid;
                         _ = &out_source_index;
                         if (self.pathToSourceIndexMap(target).get(path_primary.text)) |existing_id| {
@@ -1059,7 +1058,6 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
             const is_html_entrypoint = (((loader == .html) and target.isServerSide()) and (self.transpiler.options.dev_server == null));
             if (is_html_entrypoint) {
                 record_for_loader.loader = loader;
-                record_for_loader.kind = .html_manifest;
                 if (self.pathToSourceIndexMap(target).get(path.text)) |existing_id| {
                     _ = &existing_id;
                     out_source_index = Index.init(existing_id);
@@ -2244,9 +2242,6 @@ var out_source_index: ?Index = null;
                         const import_record: *ImportRecord = (&source_import_records.slice()[@as(usize, @intCast(resolve.import_record.import_record_index))]);
                         import_record.source_index = source_index;
                         import_record.path = bundle.graph.input_files.items(.source)[@as(usize, @intCast(source_index.get()))].path;
-                        if (resolved_html_entrypoint) {
-                            import_record.kind = .html_manifest;
-                        }
                         const newly_scheduled_4 = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(bundle, resolve.import_record.importer_source_index, resolve.import_record.import_record_index, source_index.get()));
                         if ((newly_scheduled_4 > 0)) {
                             bundle.graph.pending_items = (bundle.graph.pending_items + @as(u32, @intCast(newly_scheduled_4)));
@@ -2923,9 +2918,6 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                             (import_record.*).source_index = .init(id);
                             continue;
                         }
-                        if (is_html_entrypoint) {
-                            (import_record.*).kind = .html_manifest;
-                        }
                         const resolve_key = (if (key_loader) |kl| bun.handleOom(std.fmt.allocPrint(self.allocator(), "{s} with {{ type: '{s}' }}", .{ path_primary.text, @tagName(if (comptime @typeInfo(@TypeOf(kl)) == .pointer) kl.* else kl) })) else path_primary.text);
                         const resolve_entry = (blk_catch_80: { break :blk_catch_80 ((resolve_queue.getOrPut(resolve_key)) catch |oom_err| { _ = &oom_err; break :blk_catch_80 bun.handleOom(oom_err); }); });
                         if (resolve_entry.found_existing) {
@@ -2946,7 +2938,7 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
 }));
                         file_map_result.path_pair.primary = path_primary;
                         resolve_task.* = ParseTask.init((&file_map_result), Index.invalid, self);
-                        resolve_task.known_target = (if (((import_record.*).kind == .html_manifest)) .browser else target);
+                        resolve_task.known_target = (if (is_html_entrypoint) .browser else target);
                         resolve_task.jsx = transpiler.options.jsx;
                         resolve_task.jsx.development = (switch (transpiler.options.force_node_env) {
 .development => true,
@@ -3139,9 +3131,6 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                     }
                     continue;
                 }
-                if (is_html_entrypoint) {
-                    (import_record.*).kind = .html_manifest;
-                }
                 const resolve_key = (if (key_loader) |kl| bun.handleOom(std.fmt.allocPrint(self.allocator(), "{s} with {{ type: '{s}' }}", .{ path.text, @tagName(if (comptime @typeInfo(@TypeOf(kl)) == .pointer) kl.* else kl) })) else path.text);
                 const resolve_entry = (blk_catch_93: { break :blk_catch_93 ((resolve_queue.getOrPut(resolve_key)) catch |oom_err| { _ = &oom_err; break :blk_catch_93 bun.handleOom(oom_err); }); });
                 if (resolve_entry.found_existing) {
@@ -3161,7 +3150,7 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
 
 }));
                 resolve_task.* = ParseTask.init((&resolve_result), Index.invalid, self);
-                resolve_task.known_target = (if (((import_record.*).kind == .html_manifest)) .browser else target);
+                resolve_task.known_target = (if (is_html_entrypoint) .browser else target);
                 resolve_task.jsx = resolve_result.jsx;
                 resolve_task.jsx.development = (switch (transpiler.options.force_node_env) {
 .development => true,

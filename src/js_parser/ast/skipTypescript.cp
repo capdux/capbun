@@ -506,6 +506,9 @@ pub fn SkipTypescript(
                         if (p.lexer.isContextualKeyword("is") && !p.lexer.has_newline_before) {
                             p.lexer.next()?;
                             p.skipTypeScriptType(.lowest)?;
+                            if (comptime get_metadata) {
+                                result.* = .m_boolean;
+                            }
                             return;
                         }
 
@@ -751,6 +754,9 @@ pub fn SkipTypescript(
                         if (p.lexer.isContextualKeyword("is") && !p.lexer.has_newline_before) {
                             p.lexer.next()?;
                             p.skipTypeScriptType(.lowest)?;
+                            if (comptime get_metadata) {
+                                result.* = .m_boolean;
+                            }
                             return;
                         }
 

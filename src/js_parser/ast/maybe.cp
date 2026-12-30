@@ -316,7 +316,7 @@ pub fn AstMaybe(
                     if (p.shouldUnwrapCommonJSToESM()) {
                         if (!p.is_control_flow_dead && id.ref.eql(p.exports_ref)) {
                             if (!p.commonjs_named_exports_deoptimized) {
-                                if (identifier_opts.is_delete_target) {
+                                if (identifier_opts.is_delete_target || identifier_opts.is_call_target) {
                                     p.deoptimizeCommonJSNamedExports();
                                     return null;
                                 }
@@ -499,7 +499,7 @@ pub fn AstMaybe(
                         if (p.shouldUnwrapCommonJSToESM()) {
                             if (!p.is_control_flow_dead) {
                                 if (!p.commonjs_named_exports_deoptimized) {
-                                    if (identifier_opts.is_delete_target) {
+                                    if (identifier_opts.is_delete_target || identifier_opts.is_call_target) {
                                         p.deoptimizeCommonJSNamedExports();
                                         return null;
                                     }
