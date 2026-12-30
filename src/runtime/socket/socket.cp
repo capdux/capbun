@@ -225,7 +225,7 @@ pub fn selectALPNCallback(ssl: (*BoringSSL.SSL)?, out: [*c][*c]const u8, outlen:
             return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
         };
         if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
-        if (result.isUndefinedOrNull()) return BoringSSL.SSL_TLSEXT_ERR_NOACK;
+        if (result.isUndefinedOrNull()) return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
         if (!result.isString()) return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
         let sel = result.toSlice(g, bun.default_allocator) catch return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
         const _guard_sel = DeinitGuard<@TypeOf(sel)>{ ptr: unsafe { &sel } };

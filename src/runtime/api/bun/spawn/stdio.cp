@@ -90,7 +90,7 @@ pub union(enum) Stdio {
         }
         return switch (_) {
             .blob => !_.blob.needsToReadFile(),
-            .memfd, .array_buffer => true,
+            .array_buffer => true,
             // `.pipe` is never memfd: a memfd has no EOF signal, so a
             // grandchild still writing after the child exits would be lost.
             else => false,
@@ -499,6 +499,37 @@ pub union(enum) Stdio {
                         const mem_blob = jsc.WebCore.Blob.create(bytes, bun.default_allocator, globalThis, false);
                         stdio.* = { blob: { Blob: mem_blob } };
                         return;
+                    }
+                    if (comptime !Environment.isWindows) {
+                        if (store.data.file.pathlike == .path && blob.Blob.size == jsc.WebCore.Blob.max_size) {
+                            const open_res = bun.sys.openA(store.data.file.pathlike.path.slice(), bun.O.RDONLY | bun.O.CLOEXEC, 0);
+                            switch (open_res) {
+                                .err => |e| {
+                                    let b = blob;
+                                    b.detach();
+                                    return globalThis.throwValue(e.toJS(globalThis)?);
+                                },
+                                .result => |opened_fd| {
+                                    const seek_res = bun.sys.lseek(opened_fd, @intCast(blob.Blob.offset), std.posix.SEEK.SET);
+                                    switch (seek_res) {
+                                        .result => {
+                                            let b = blob;
+                                            b.detach();
+                                            stdio.* = { memfd: opened_fd };
+                                            return;
+                                        },
+                                        .err => |e| {
+                                            opened_fd.close();
+                                            if (e.getErrno() != .SPIPE) {
+                                                let b = blob;
+                                                b.detach();
+                                                return globalThis.throwValue(e.toJS(globalThis)?);
+                                            }
+                                        },
+                                    }
+                                },
+                            }
+                        }
                     }
                     const res = jsc.Node.fs.NodeFS.readFile(
                         globalThis.bunVM().nodeFS(),

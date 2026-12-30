@@ -2342,7 +2342,7 @@ const rejected_value = JSPromise.rejectedPromise(globalThis, (blk_catch_39: { br
                 const original_size = body.AnyBlob.Blob.size;
                 const stat_size = @as(Blob.SizeType, @intCast(stat.size));
                 const blob_size = @min(original_size, stat_size);
-                http_body = .{ .Sendfile = .{ .fd = opened_fd, .remain = (body.AnyBlob.Blob.offset + original_size), .offset = body.AnyBlob.Blob.offset, .content_size = blob_size } };
+                http_body = .{ .Sendfile = .{ .fd = opened_fd, .remain = (body.AnyBlob.Blob.offset +| original_size), .offset = body.AnyBlob.Blob.offset, .content_size = blob_size } };
                 if (bun.isRegularFile(stat.mode)) {
                     http_body.Sendfile.offset = @min(http_body.Sendfile.offset, stat_size);
                     http_body.Sendfile.remain = (@min(@max(http_body.Sendfile.remain, http_body.Sendfile.offset), stat_size) -| http_body.Sendfile.offset);

@@ -2503,7 +2503,23 @@ enum {
 };
 
 static void apply_sni_ctx(SSL *ssl, SSL_CTX *ctx) {
-  SSL_set_SSL_CTX(ssl, ctx);
+  if (SSL_get_SSL_CTX(ssl) == ctx) {
+    X509 *x509 = SSL_CTX_get0_certificate(ctx);
+    EVP_PKEY *pkey = SSL_CTX_get0_privatekey(ctx);
+    if (x509 && pkey) {
+      SSL_use_certificate(ssl, x509);
+      SSL_use_PrivateKey(ssl, pkey);
+      STACK_OF(X509) *chain = NULL;
+      if (SSL_CTX_get0_chain_certs(ctx, &chain) == 1 && chain) {
+        SSL_set1_chain(ssl, chain);
+      } else {
+        SSL_clear_chain_certs(ssl);
+      }
+    }
+  } else {
+    SSL_set_SSL_CTX(ssl, ctx);
+  }
+  SSL_set0_verify_cert_store(ssl, NULL);
   SSL_set_verify(ssl, SSL_CTX_get_verify_mode(ctx),
                  SSL_CTX_get_verify_callback(ctx));
   STACK_OF(X509_NAME) *ca_list = SSL_CTX_get_client_CA_list(ctx);

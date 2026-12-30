@@ -1848,7 +1848,7 @@ fn fetchImpl(
                     http_body = .{
                         .Sendfile = .{
                             .fd = opened_fd,
-                            .remain = body.AnyBlob.Blob.offset + original_size,
+                            .remain = body.AnyBlob.Blob.offset +| original_size,
                             .offset = body.AnyBlob.Blob.offset,
                             .content_size = blob_size,
                         },

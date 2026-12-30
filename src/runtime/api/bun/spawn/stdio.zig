@@ -184,7 +184,7 @@ pub fn canUseMemfd(self: Stdio) bool {
             }
             return (switch (self) {
 .blob => (!self.blob.needsToReadFile()),
-.memfd, .array_buffer => true,
+.array_buffer => true,
 else => false,
 });
     }
@@ -647,6 +647,40 @@ if ((count == 0)) {
                             const mem_blob = jsc.WebCore.Blob.create(bytes, bun.default_allocator, globalThis, false);
                             stdio.* = .{ .blob = .{ .Blob = mem_blob } };
                             return;
+                        }
+                        if (comptime (!Environment.isWindows)) {
+                            if (((store.data.file.pathlike == .path) and (blob.Blob.size == jsc.WebCore.Blob.max_size))) {
+                                const open_res = bun.sys.openA(store.data.file.pathlike.path.slice(), (bun.O.RDONLY | bun.O.CLOEXEC), 0);
+                                switch (open_res) {
+.err => |e| {
+var b = blob;
+                                _ = &b;
+                                _ = b.detach();
+                                return globalThis.throwValue(try e.toJS(globalThis));
+},
+.result => |opened_fd| {
+const seek_res = bun.sys.lseek(opened_fd, @intCast(blob.Blob.offset), std.posix.SEEK.SET);
+                                switch (seek_res) {
+.result => {
+var b = blob;
+                                _ = &b;
+                                _ = b.detach();
+                                stdio.* = .{ .memfd = opened_fd };
+                                return;
+},
+.err => |e| {
+_ = opened_fd.close();
+                                if ((e.getErrno() != .SPIPE)) {
+                                    var b = blob;
+                                    _ = &b;
+                                    _ = b.detach();
+                                    return globalThis.throwValue(try e.toJS(globalThis));
+                                }
+},
+}
+},
+}
+                            }
                         }
                         const res = jsc.Node.fs.NodeFS.readFile(globalThis.bunVM().nodeFS(), .{ .encoding = .buffer, .path = store.data.file.pathlike, .offset = blob.Blob.offset, .max_size = blob.Blob.size }, .sync);
                         switch (res) {
