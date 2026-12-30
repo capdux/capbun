@@ -5218,3 +5218,5 @@
 - W799: expect matchers (toHaveResolved/Times/NthResolvedWith, toHaveBeenCalledBefore/After), HttpContext pendingForceClose, ProxyTunnel handshake_done, NodeHTTPResponse setHasRawSocketWrite/doPause/onDrainCorked, _http_server activeBunServerOwners, sendDate=false, net.ts pre-handshake drain, c-bindings NODE_CHANNEL_FD, FileReader onPull resume, CodeCoverage all_braces.
 
 - W800: shell interpreter/export/Cmd env sync + Expansion backslash + GlobWalker symlink + mv Yield.run, JSInspectorProfiler startPreciseCoverage + inspector.ts + SavedSourceMap .cjs/.cts guard.
+
+- W801: HttpParser.h trailer CR/LF_EXPECTED/STRICT classification, _http_server.ts trailer error mapping + addTrailers/Trailer separation, event_loop.cp writableWithSize, Task.cp shutdown guard.

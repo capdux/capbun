@@ -422,8 +422,7 @@ pub fn tickConcurrentWithCount(self: *EventLoop) usize {
         if ((start_count == 0)) {
             self.tasks.head = 0;
         }
-        _ = (self.tasks.ensureUnusedCapacity(count)) catch unreachable;
-        var writable = self.tasks.writableSlice(0);
+        var writable = ((self.tasks.writableWithSize(count)) catch unreachable);
         _ = &writable;
         var to_destroy: ?*ConcurrentTask = null;
         _ = &to_destroy;

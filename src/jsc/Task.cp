@@ -255,8 +255,8 @@ pub fn tickQueueWithCount(el: *EventLoop, virtual_machine: *VirtualMachine, coun
     }
 
     while (true) {
-        if (global_vm.hasTerminationRequest()) return error.JSTerminated;
         if (!virtual_machine.is_shutting_down) {
+            if (global_vm.hasTerminationRequest()) return error.JSTerminated;
             if (w := virtual_machine.worker) {
                 if (w.hasRequestedTerminate()) return error.JSTerminated;
             }

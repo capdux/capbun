@@ -335,8 +335,7 @@ pub struct EventLoopEnterGuard {
             _.tasks.head = 0;
         }
 
-        _.tasks.ensureUnusedCapacity(count) catch unreachable;
-        let writable = _.tasks.writableSlice(0);
+        let writable = _.tasks.writableWithSize(count) catch unreachable;
 
         let to_destroy: (*ConcurrentTask)? = null;
 

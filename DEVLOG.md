@@ -3901,3 +3901,5 @@
 - W799: +1 FULL PASS (2,742), +36 subtests across 7 suites, TIMEOUT 68->67.
 
 - W800: +2 FULL PASS (2,744, FROZEN_DEP 16->14), +18 subtests across bunshell & coverage.
+
+- W801: +14 subtests in http-te (166/22, 11s), fixed process-wide LinearFifo wrap-around ConcurrentTask drop.

@@ -1865,6 +1865,8 @@ enum HttpParserError {
   HTTP_PARSER_ERROR_INVALID_HEADER_TOKEN = 10,
   HTTP_PARSER_ERROR_TRAILER_CONTENT_LENGTH = 11,
   HTTP_PARSER_ERROR_INVALID_URL = 12,
+  HTTP_PARSER_ERROR_STRICT = 13,
+  HTTP_PARSER_ERROR_LF_EXPECTED = 14,
 }
 function checkServerBlockList(server: Server, socketHandle): boolean {
   if (!server.blockList) return false;
@@ -1905,7 +1907,15 @@ function onServerClientError(ssl: boolean, socket: unknown, errorCode: number, r
       err = $HPE_INVALID_CONTENT_LENGTH("Parse Error");
       break;
     case HttpParserError.HTTP_PARSER_ERROR_TRAILER_CONTENT_LENGTH:
-      err = $HPE_UNEXPECTED_CONTENT_LENGTH("Parse Error");
+      err = $HPE_INVALID_CONTENT_LENGTH("Parse Error");
+      break;
+    case HttpParserError.HTTP_PARSER_ERROR_STRICT:
+      err = new Error("Parse Error: Strict mode");
+      err.code = "HPE_STRICT";
+      break;
+    case HttpParserError.HTTP_PARSER_ERROR_LF_EXPECTED:
+      err = new Error("Parse Error: Missing expected LF after header value");
+      err.code = "HPE_LF_EXPECTED";
       break;
     case HttpParserError.HTTP_PARSER_ERROR_INVALID_TRANSFER_ENCODING:
       err = $HPE_INVALID_TRANSFER_ENCODING("Parse Error");
@@ -2716,17 +2726,12 @@ function _writeHead(statusCode, reason, obj, response) {
         if (k) response.setHeader(k, obj[k]);
       }
     }
-    const isBodyless =
-      statusCode === 204 ||
-      statusCode === 304 ||
-      (statusCode >= 100 && statusCode <= 199) ||
-      response.req?.method === "HEAD";
-    if (!isChunkedResponse(response, statusCode) && (response._trailer || response.hasHeader("trailer"))) {
-      if (isBodyless || hasContentLength || !hadTrailer) {
-        response.removeHeader("trailer");
+    if (!isChunkedResponse(response, statusCode)) {
+      if (response._trailer) {
         response._trailer = "";
-      } else {
-        response.removeHeader("content-length");
+      }
+      if (response.hasHeader("trailer")) {
+        response.removeHeader("trailer");
         throw $ERR_HTTP_TRAILER_INVALID("Trailers are invalid with this transfer encoding");
       }
     }

@@ -68,6 +68,8 @@ namespace uWS
         HTTP_PARSER_ERROR_INVALID_HEADER_TOKEN = 10,
         HTTP_PARSER_ERROR_TRAILER_CONTENT_LENGTH = 11,
         HTTP_PARSER_ERROR_INVALID_URL = 12,
+        HTTP_PARSER_ERROR_STRICT = 13,
+        HTTP_PARSER_ERROR_LF_EXPECTED = 14,
     };
 
 
@@ -1018,10 +1020,12 @@ namespace uWS
         ERROR_400,
         ERROR_400_CONTENT_LENGTH,
         ERROR_400_TRANSFER_ENCODING,
+        ERROR_400_STRICT,
+        ERROR_400_LF_EXPECTED,
         ERROR_431,
     };
 
-    static inline bool parseTrailerLine(std::string_view line, std::string_view &name, std::string_view &value, bool lenientHeaders) {
+    static inline TrailerStatus parseTrailerLine(std::string_view line, std::string_view &name, std::string_view &value, bool lenientHeaders) {
         size_t colonPos = 0;
         while (colonPos < line.length()) {
             unsigned char c = static_cast<unsigned char>(line[colonPos]);
@@ -1031,25 +1035,30 @@ namespace uWS
             colonPos++;
         }
         if (colonPos == 0 || colonPos >= line.length() || line[colonPos] != ':') {
-            return false;
+            return TrailerStatus::ERROR_400;
         }
         std::string_view rawValue = line.substr(colonPos + 1);
-        for (unsigned char c : rawValue) {
-            if ((c < 0x20 && c != '\t') || c == 0x7f) {
-                if (!lenientHeaders || c == '\n' || c == '\0') {
-                    return false;
-                }
-            }
-        }
         while (!rawValue.empty() && (rawValue.front() == ' ' || rawValue.front() == '\t')) {
             rawValue.remove_prefix(1);
+        }
+        bool sawValueByte = false;
+        for (unsigned char c : rawValue) {
+            if (c == '\r') {
+                return sawValueByte ? TrailerStatus::ERROR_400_LF_EXPECTED : TrailerStatus::ERROR_400_STRICT;
+            }
+            if ((c < 0x20 && c != '\t') || c == 0x7f) {
+                if (!lenientHeaders || c == '\n' || c == '\0') {
+                    return TrailerStatus::ERROR_400;
+                }
+            }
+            sawValueByte = true;
         }
         while (!rawValue.empty() && (rawValue.back() == ' ' || rawValue.back() == '\t')) {
             rawValue.remove_suffix(1);
         }
         name = line.substr(0, colonPos);
         value = rawValue;
-        return true;
+        return TrailerStatus::DONE;
     }
 
     TrailerStatus consumeTrailers(std::string_view &data, uint64_t maxHeaderSize, uint64_t maxHeadersCount, bool lenientHeaders, bool lenientTransferEncoding, MoveOnlyFunction<void(std::string_view, std::string_view)> &trailerHandler) {
@@ -1060,8 +1069,9 @@ namespace uWS
 
         if (!fallback.empty()) {
             if (!data.empty() && fallback.back() == '\r' && data[0] != '\n') {
+                bool lineStart = (fallback.size() == 1);
                 fallback.clear();
-                return TrailerStatus::ERROR_400;
+                return lineStart ? TrailerStatus::ERROR_400_STRICT : TrailerStatus::ERROR_400;
             }
             size_t nlPos = data.find('\n');
             if (nlPos == std::string_view::npos) {
@@ -1099,9 +1109,10 @@ namespace uWS
             std::string_view line(fallback.data(), fallback.length() - 2);
             std::string_view name;
             std::string_view value;
-            if (!parseTrailerLine(line, name, value, lenientHeaders)) {
+            TrailerStatus parseStatus = parseTrailerLine(line, name, value, lenientHeaders);
+            if (parseStatus != TrailerStatus::DONE) {
                 fallback.clear();
-                return TrailerStatus::ERROR_400;
+                return parseStatus;
             }
             if (!lenientTransferEncoding) {
                 if (name.length() == 14 && !strncasecmp(name.data(), "content-length", 14)) {
@@ -1129,7 +1140,7 @@ namespace uWS
             if (nlPos == std::string_view::npos) {
                 size_t crPos = data.find('\r');
                 if (crPos != std::string_view::npos && crPos + 1 < data.length()) {
-                    return TrailerStatus::ERROR_400;
+                    return crPos == 0 ? TrailerStatus::ERROR_400_STRICT : TrailerStatus::ERROR_400;
                 }
                 if (trailerBytes + data.length() > maxAllowedTrailerBytes) {
                     return TrailerStatus::ERROR_431;
@@ -1154,8 +1165,9 @@ namespace uWS
             std::string_view line = data.substr(0, nlPos - 1);
             std::string_view name;
             std::string_view value;
-            if (!parseTrailerLine(line, name, value, lenientHeaders)) {
-                return TrailerStatus::ERROR_400;
+            TrailerStatus parseStatus = parseTrailerLine(line, name, value, lenientHeaders);
+            if (parseStatus != TrailerStatus::DONE) {
+                return parseStatus;
             }
             if (!lenientTransferEncoding) {
                 if (name.length() == 14 && !strncasecmp(name.data(), "content-length", 14)) {
@@ -1222,6 +1234,10 @@ namespace uWS
                     return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_TRAILER_CONTENT_LENGTH);
                 case TrailerStatus::ERROR_400_TRANSFER_ENCODING:
                     return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_TRANSFER_ENCODING);
+                case TrailerStatus::ERROR_400_STRICT:
+                    return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_STRICT);
+                case TrailerStatus::ERROR_400_LF_EXPECTED:
+                    return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_LF_EXPECTED);
                 case TrailerStatus::ERROR_431:
                     return HttpParserResult::error(HTTP_ERROR_431_REQUEST_HEADER_FIELDS_TOO_LARGE, HTTP_PARSER_ERROR_REQUEST_HEADER_FIELDS_TOO_LARGE);
             }
