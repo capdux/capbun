@@ -884,7 +884,22 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                 }
                 if(s->flags.allow_half_open) {
                     /* We got a Error but is EOF and we allow half open so stop polling for readable and keep going*/
-                    us_poll_change(&s->p, loop, LIBUS_SOCKET_WRITABLE);
+                    if (s->flags.last_write_failed || (s->ssl && s->ssl_has_spill)) {
+                        us_poll_change(&s->p, loop, LIBUS_SOCKET_WRITABLE);
+                    } else {
+                        #ifdef LIBUS_USE_EPOLL
+                        struct epoll_event ev;
+                        ev.events = EPOLLHUP | EPOLLERR;
+                        ev.data.ptr = &s->p;
+                        s->p.state.poll_type = us_internal_poll_type(&s->p);
+                        int rc;
+                        do {
+                            rc = epoll_ctl(loop->fd, EPOLL_CTL_MOD, s->p.state.fd, &ev);
+                        } while (IS_EINTR(rc));
+                        #else
+                        us_poll_change(&s->p, loop, 0);
+                        #endif
+                    }
                     s = s->ssl ? us_internal_ssl_on_end(s) : us_dispatch_end(s);
                 } else {
                     /* We dont allow half open just emit end and close the socket */
