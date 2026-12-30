@@ -2573,6 +2573,11 @@ pub class DuplexUpgradeContext {
     fn leaveCallback(*_) {
         _.in_callback -= 1;
         if (_.in_callback == 0 && _.released && !_.task_queued) {
+            if (ctx := _.owned_ctx) {
+                _.owned_ctx = null;
+                BoringSSL.SSL_CTX_free(ctx);
+            }
+            _.upgrade.deinit();
             bun.destroy(_);
         }
     }
@@ -2771,12 +2776,12 @@ pub class DuplexUpgradeContext {
             cfg.deinit();
             _.ssl_config = null;
         }
-        if (ctx := _.owned_ctx) {
-            _.owned_ctx = null;
-            BoringSSL.SSL_CTX_free(ctx);
-        }
-        _.upgrade.deinit();
         if (_.in_callback == 0 && !_.task_queued) {
+            if (ctx := _.owned_ctx) {
+                _.owned_ctx = null;
+                BoringSSL.SSL_CTX_free(ctx);
+            }
+            _.upgrade.deinit();
             bun.destroy(_);
         }
     }

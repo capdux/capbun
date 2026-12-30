@@ -600,7 +600,9 @@ pub fn release(self: *UpgradedDuplex) void {
         if (self.wrapper) |*wrapper| {
             _ = &wrapper;
             _ = (wrapper.*).deinit();
-            self.wrapper = null;
+            if ((!(wrapper.*).flags.release_pending)) {
+                self.wrapper = null;
+            }
         }
         if ((self.onDataCallback != .zero)) {
             _ = jsc.host_fn.setFunctionData(self.onDataCallback, null);

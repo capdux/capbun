@@ -418,6 +418,12 @@ pub fn init(self: *DuplexUpgradeContext, upgrade: uws.UpgradedDuplex, tls: ?*TLS
 pub fn leaveCallback(self: *DuplexUpgradeContext) void {
             self.in_callback = (self.in_callback - 1);
             if ((((self.in_callback == 0) and self.released) and (!self.task_queued))) {
+                if (self.owned_ctx) |ctx| {
+                    _ = &ctx;
+                    self.owned_ctx = null;
+                    _ = BoringSSL.SSL_CTX_free(ctx);
+                }
+                _ = self.upgrade.deinit();
                 _ = bun.destroy(self);
             }
     }
@@ -670,13 +676,13 @@ pub fn release(self: *DuplexUpgradeContext) void {
                 _ = (cfg.*).deinit();
                 self.ssl_config = null;
             }
-            if (self.owned_ctx) |ctx| {
-                _ = &ctx;
-                self.owned_ctx = null;
-                _ = BoringSSL.SSL_CTX_free(ctx);
-            }
-            _ = self.upgrade.deinit();
             if (((self.in_callback == 0) and (!self.task_queued))) {
+                if (self.owned_ctx) |ctx| {
+                    _ = &ctx;
+                    self.owned_ctx = null;
+                    _ = BoringSSL.SSL_CTX_free(ctx);
+                }
+                _ = self.upgrade.deinit();
                 _ = bun.destroy(self);
             }
     }

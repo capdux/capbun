@@ -115,7 +115,7 @@ pub fn __cp_deinit(self: *SSLCTXFreeGuard) void {
     }
 };
 
-pub const SSLWrapperFlags = packed struct(u8) {
+pub const SSLWrapperFlags = packed struct(u16) {
     handshake_state: SSLWrapperHandshakeState = SSLWrapperHandshakeState.HANDSHAKE_PENDING,
     received_ssl_shutdown: bool = false,
     sent_ssl_shutdown: bool = false,
@@ -123,6 +123,8 @@ pub const SSLWrapperFlags = packed struct(u8) {
     authorized: bool = false,
     fatal_error: bool = false,
     closed_notified: bool = false,
+    release_pending: bool = false,
+    _pad: u7 = 0,
 };
 
 pub fn SSLWrapperHandlers(comptime T: type) type {
@@ -366,6 +368,11 @@ pub fn writeData(self: *@This(), data: []const u8) !usize {
 
 pub fn release(self: *@This()) void {
             self.flags.closed_notified = true;
+            if ((self.traffic != .idle)) {
+                self.flags.release_pending = true;
+                return;
+            }
+            self.flags.release_pending = false;
             if (self.ssl) |ssl| {
                 _ = &ssl;
                 self.ssl = null;
@@ -516,6 +523,9 @@ pub fn updateHandshakeState(self: *@This()) bool {
                             _ = &alert_buf;
                             _ = self.handleWriting((&alert_buf));
                         }
+                    }
+                    if (((self.ssl == null) or self.flags.closed_notified)) {
+                        return false;
                     }
                     self.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                     _ = self.triggerHandshakeCallback(false, self.getVerifyError());
@@ -766,6 +776,9 @@ pub fn handleTraffic(self: *@This()) void {
                 }
             }
             self.traffic = .idle;
+            if (self.flags.release_pending) {
+                _ = self.release();
+            }
     }
 
 pub fn trafficPass(self: *@This()) void {

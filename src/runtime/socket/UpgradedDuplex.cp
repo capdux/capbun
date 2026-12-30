@@ -572,7 +572,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
 
         if (*wrapper := _.wrapper) {
             wrapper.deinit();
-            _.wrapper = null;
+            if (!wrapper.flags.release_pending) _.wrapper = null;
         }
 
         if (_.onDataCallback != .zero) {

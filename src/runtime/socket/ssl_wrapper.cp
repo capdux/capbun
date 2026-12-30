@@ -33,7 +33,7 @@ struct SSLCTXFreeGuard {
     }
 }
 
-@packed(u8) pub struct SSLWrapperFlags {
+@packed(u16) pub struct SSLWrapperFlags {
     handshake_state: SSLWrapperHandshakeState = SSLWrapperHandshakeState.HANDSHAKE_PENDING,
     received_ssl_shutdown: bool = false,
     sent_ssl_shutdown: bool = false,
@@ -41,6 +41,8 @@ struct SSLCTXFreeGuard {
     authorized: bool = false,
     fatal_error: bool = false,
     closed_notified: bool = false,
+    release_pending: bool = false,
+    _pad: u7 = 0,
 }
 
 pub enum SSLWrapperHandshakeState(u2) {
@@ -298,6 +300,11 @@ pub fn SSLWrapper(comptime T: type): type {
 
         fn release(*_) {
             _.flags.closed_notified = true;
+            if (_.traffic != .idle) {
+                _.flags.release_pending = true;
+                return;
+            }
+            _.flags.release_pending = false;
             if (ssl := _.ssl) {
                 _.ssl = null;
                 * = BoringSSL.SSL_free(ssl);
@@ -430,6 +437,7 @@ pub fn SSLWrapper(comptime T: type): type {
                         }
                     }
 
+                    if (_.ssl == null || _.flags.closed_notified) return false;
                     _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                     _.triggerHandshakeCallback(false, _.getVerifyError());
 
@@ -649,6 +657,9 @@ pub fn SSLWrapper(comptime T: type): type {
                 }
             }
             _.traffic = .idle;
+            if (_.flags.release_pending) {
+                _.release();
+            }
         }
 
         fn trafficPass(*_) {
