@@ -1155,13 +1155,13 @@ else => result: {
                 if (((resolution.tag == .root) or ((resolution.tag == .folder) and (!self.lockfile.isWorkspaceTreeId(self.current_tree_id))))) {
                     const dirname = ((std.fs.path.dirname(self.node_modules.path.items)) orelse (self.node_modules.path.items));
                     installer.cache_dir = (blk_catch_13: { break :blk_catch_13 ((self.root_node_modules_folder.openDir(dirname, .{ .iterate = true, .access_sub_paths = true })) catch |e| { _ = &e; break :result .fail(e, .opening_cache_dir, @errorReturnTrace()); }); });
-                    const result = (if ((resolution.tag == .root)) installer.installFromLink(skip_delete, destination_dir) else installer.install(skip_delete, destination_dir, installer.getInstallMethod(), resolution.tag));
+                    const result = (if ((resolution.tag == .root)) installer.installFromLink(skip_delete, destination_dir) else installer.install(skip_delete, destination_dir, installer.getInstallMethod(resolution.tag), resolution.tag));
                     if ((result.isFail() and ((result.failure.err == error.ENOENT) or (result.failure.err == error.FileNotFound)))) {
                         break :result .success;
                     }
                     break :result result;
                 }
-                break :result installer.install(skip_delete, destination_dir, installer.getInstallMethod(), resolution.tag);
+                break :result installer.install(skip_delete, destination_dir, installer.getInstallMethod(resolution.tag), resolution.tag);
 },
 });
                 switch (install_result) {

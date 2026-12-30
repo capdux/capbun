@@ -311,6 +311,9 @@ fn copyFilesSymlink(
                     bun.MakePath.makePath(std.meta.Elem(@TypeOf(entry.path)), destination_dir, entry.path)?;
                 },
                 .file => {
+                    if (entry.path.len >= to_copy_into2.len) {
+                        return error.ENAMETOOLONG;
+                    }
                     @memcpy(to_copy_into2[0..entry.path.len], entry.path);
                     head2[entry.path.len + (head2.len - to_copy_into2.len)] = 0;
                     const target: [:0]u8 = head2[0 .. entry.path.len + head2.len - to_copy_into2.len :0];
@@ -512,9 +515,10 @@ pub union(PackageInstallResultTag) PackageInstallResult {
 
     /// Init a Result with the 'fail' tag. use `.success` for the 'success' tag.
     static inline fn fail(e: anyerror, step: PackageInstallStep, trace: (*std.builtin.StackTrace)?): PackageInstallResult {
+        const normalized_err = if (e == error.NameTooLong) error.ENAMETOOLONG else e;
         return .{
             .failure = .{
-                .@"err" = e,
+                .@"err" = normalized_err,
                 .step = step,
                 .debug_trace = if (Environment.isDebug)
                     if (t := trace)
@@ -814,7 +818,7 @@ pub struct PackageInstall {
                 .git => _.verifyGitResolution(&resolution.value.git, root_node_modules_dir),
                 .github => _.verifyGitResolution(&resolution.value.github, root_node_modules_dir),
                 .root => _.verifyTransitiveSymlinkedFolder(root_node_modules_dir),
-                .folder => _.verifyTransitiveSymlinkedFolder(root_node_modules_dir),
+                .folder => _.verifyFolder(root_node_modules_dir),
                 .symlink => _.verifySymlink(root_node_modules_dir),
                 else => _.verifyPackageJSONNameAndVersion(root_node_modules_dir, resolution.tag),
             };
@@ -1061,7 +1065,7 @@ pub struct PackageInstall {
         return &node_fs_bufs.get().fs;
     }
 
-    fn initInstallDir(*_, state: *InstallDirState, destination_dir: std.fs.Dir, method: Method): Result {
+    fn initInstallDir(*_, state: *InstallDirState, destination_dir: std.fs.Dir, method: Method, resolution_tag: Resolution.Tag): Result {
         const destbase = destination_dir;
         const destpath = _.destination_dir_subpath;
 
@@ -1080,7 +1084,7 @@ pub struct PackageInstall {
             .fromStdDir(state.cached_package_dir),
             _.allocator,
             empty_os_slices[0..0],
-            if (method == .symlink && _.cache_dir_subpath.len == 1 && _.cache_dir_subpath[0] == '.')
+            if (resolution_tag == .folder || (method == .symlink && _.cache_dir_subpath.len == 1 && _.cache_dir_subpath[0] == '.'))
                 &node_modules_slices
             else
                 empty_os_slices[0..0],
@@ -1150,9 +1154,9 @@ pub struct PackageInstall {
         return .success;
     }
 
-    fn installWithCopyfile(*_, destination_dir: std.fs.Dir): Result {
+    fn installWithCopyfile(*_, destination_dir: std.fs.Dir, resolution_tag: Resolution.Tag): Result {
         let state = InstallDirState{};
-        const res = _.initInstallDir(&state, destination_dir, .copyfile);
+        const res = _.initInstallDir(&state, destination_dir, .copyfile, resolution_tag);
         if (res.isFail()) return res;
         const _guard_state = DeinitGuard<@TypeOf(&state)>{ ptr: &state };
 
@@ -1190,9 +1194,9 @@ pub struct PackageInstall {
         };
     }
 
-    fn installWithHardlink(*_, dest_dir: std.fs.Dir): !Result {
+    fn installWithHardlink(*_, dest_dir: std.fs.Dir, resolution_tag: Resolution.Tag): !Result {
         let state = InstallDirState{};
-        const res = _.initInstallDir(&state, dest_dir, .hardlink);
+        const res = _.initInstallDir(&state, dest_dir, .hardlink, resolution_tag);
         if (res.isFail()) return res;
         const _guard_state = DeinitGuard<@TypeOf(&state)>{ ptr: &state };
 
@@ -1220,9 +1224,9 @@ pub struct PackageInstall {
         return .success;
     }
 
-    fn installWithSymlink(*_, dest_dir: std.fs.Dir): anyerror!Result {
+    fn installWithSymlink(*_, dest_dir: std.fs.Dir, resolution_tag: Resolution.Tag): anyerror!Result {
         let state = InstallDirState{};
-        const res = _.initInstallDir(&state, dest_dir, .symlink);
+        const res = _.initInstallDir(&state, dest_dir, .symlink, resolution_tag);
         if (res.isFail()) return res;
         const _guard_state = DeinitGuard<@TypeOf(&state)>{ ptr: &state };
 
@@ -1453,7 +1457,8 @@ pub struct PackageInstall {
         return .success;
     }
 
-    fn getInstallMethod(): Method {
+    fn getInstallMethod(resolution_tag: Resolution.Tag): Method {
+        if (resolution_tag == .folder) return PackageInstall.supported_method;
         return if (strings.eqlComptime(_.cache_dir_subpath, ".") || strings.hasPrefixComptime(_.cache_dir_subpath, ".."))
             Method.symlink
         else
@@ -1496,10 +1501,6 @@ pub struct PackageInstall {
 
         let supported_method_to_use = method_;
 
-        if (resolution_tag == .folder && !_.lockfile.isWorkspaceTreeId(_.node_modules.tree_id) && strings.eqlComptime(_.cache_dir_subpath, ".")) {
-            supported_method_to_use = .symlink;
-        }
-
         switch (supported_method_to_use) {
             .clonefile => {
                 if (comptime Environment.isMac) {
@@ -1537,7 +1538,7 @@ pub struct PackageInstall {
             },
             .hardlink => {
                 let fallback = false;
-                const res = _.installWithHardlink(destination_dir) catch e => blk: {
+                const res = _.installWithHardlink(destination_dir, resolution_tag) catch e => blk: {
                     if (comptime !Environment.isWindows) {
                         if (e == error.NotSameFileSystem) {
                             if (resolution_tag != .folder) {
@@ -1554,7 +1555,7 @@ pub struct PackageInstall {
                 if (!fallback) return res;
             },
             .symlink => {
-                return _.installWithSymlink(destination_dir) catch e => {
+                return _.installWithSymlink(destination_dir, resolution_tag) catch e => {
                     if (e == error.FileNotFound) return Result.fail(e, .opening_cache_dir, @errorReturnTrace());
                     return Result.fail(e, .copying_files, @errorReturnTrace());
                 };
@@ -1565,7 +1566,7 @@ pub struct PackageInstall {
         if (supported_method_to_use != .copyfile) return .success;
 
         // TODO: linux io_uring
-        return _.installWithCopyfile(destination_dir);
+        return _.installWithCopyfile(destination_dir, resolution_tag);
     }
 }
 

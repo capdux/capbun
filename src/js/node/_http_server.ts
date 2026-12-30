@@ -2837,6 +2837,8 @@ function materializeDeferredHeaders(response) {
     const val = entry.value;
     if (lower === "cookie" && $isArray(val)) {
       setHeader(headers, entry.name, `${val.join("; ")}`);
+    } else if ($isArray(val) && val.length === 0) {
+      continue;
     } else {
       setHeader(headers, entry.name, val);
     }
@@ -3138,7 +3140,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
       }
 
       // https://github.com/nodejs/node/blob/2eff28fb7a93d3f672f80b582f664a7c701569fb/lib/_http_outgoing.js#L987
-      this._contentLength = handle.end(chunk, encoding, undefined, strictContentLength(this), this._trailer || undefined);
+      handle.end(chunk, encoding, undefined, strictContentLength(this), this._trailer || undefined);
     });
   } else {
     // If there's no data but you already called end, then you're done.
@@ -3825,7 +3827,9 @@ Object.defineProperty(ServerResponse.prototype, "writableFinished", {
 
 Object.defineProperty(ServerResponse.prototype, "writableLength", {
   get() {
-    return this.writableFinished ? 0 : Math.max(this[kHandle]?.bufferedAmount ?? 0, this[kWritableLength] ?? 0);
+    if (this.writableFinished) return 0;
+    const bodyLen = this[kWritableLength];
+    return bodyLen !== undefined ? bodyLen : (this[kHandle]?.bufferedAmount ?? 0);
   },
 });
 
@@ -3880,7 +3884,7 @@ ServerResponse.prototype._send = function (data, encoding, callback, _byteLength
 
 ServerResponse.prototype.writeHead = function (statusCode, statusMessage, headers) {
   const headerState = this[headerStateSymbol];
-  if (headerState === NodeHTTPHeaderState.sent || headerState === NodeHTTPHeaderState.assigned) {
+  if (this._header || headerState === NodeHTTPHeaderState.sent || headerState === NodeHTTPHeaderState.assigned) {
     throw $ERR_HTTP_HEADERS_SENT("writeHead");
   }
   _writeHead(statusCode, statusMessage, headers, this);
@@ -4004,6 +4008,7 @@ function emitDrainNT(self) {
 }
 
 function allowWritesToContinue(err, skipDrain) {
+  this[kWritableLength] = 0;
   this._callPendingCallbacks(err);
   if (err || skipDrain) return;
   if (!this.destroyed && !this.finished && this[kNeedDrain]) {

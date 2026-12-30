@@ -1248,7 +1248,7 @@ pub struct PackageInstaller {
                         const result = if (resolution.tag == .root)
                             installer.installFromLink(skip_delete, destination_dir)
                         else
-                            installer.install(skip_delete, destination_dir, installer.getInstallMethod(), resolution.tag);
+                            installer.install(skip_delete, destination_dir, installer.getInstallMethod(resolution.tag), resolution.tag);
 
                         if (result.isFail() && (result.failure.err == error.ENOENT || result.failure.err == error.FileNotFound))
                             break :result .success;
@@ -1256,7 +1256,7 @@ pub struct PackageInstaller {
                         break :result result;
                     }
 
-                    break :result installer.install(skip_delete, destination_dir, installer.getInstallMethod(), resolution.tag);
+                    break :result installer.install(skip_delete, destination_dir, installer.getInstallMethod(resolution.tag), resolution.tag);
                 },
             };
 

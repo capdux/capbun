@@ -291,7 +291,8 @@ pub const PackageInstallResult = union(PackageInstallResultTag) {
     failure: PackageInstallResultFailure,
 
 pub inline fn fail(e: anyerror, step: PackageInstallStep, trace: ?*std.builtin.StackTrace) PackageInstallResult {
-            return .{ .failure = .{ .@"err" = e, .step = step, .debug_trace = (if (Environment.isDebug) (if (trace) |t| bun.crash_handler.StoredTrace.from(t) else bun.crash_handler.StoredTrace.capture(@returnAddress())) else @as(void, undefined)) } };
+            const normalized_err = (if ((e == error.NameTooLong)) error.ENAMETOOLONG else e);
+            return .{ .failure = .{ .@"err" = normalized_err, .step = step, .debug_trace = (if (Environment.isDebug) (if (trace) |t| bun.crash_handler.StoredTrace.from(t) else bun.crash_handler.StoredTrace.capture(@returnAddress())) else @as(void, undefined)) } };
     }
 
 pub fn isFail(self: PackageInstallResult) bool {
@@ -552,7 +553,7 @@ pub fn verify(self: *PackageInstall, resolution: *const Resolution, root_node_mo
 .git => self.verifyGitResolution((&resolution.value.git), root_node_modules_dir),
 .github => self.verifyGitResolution((&resolution.value.github), root_node_modules_dir),
 .root => self.verifyTransitiveSymlinkedFolder(root_node_modules_dir),
-.folder => self.verifyTransitiveSymlinkedFolder(root_node_modules_dir),
+.folder => self.verifyFolder(root_node_modules_dir),
 .symlink => self.verifySymlink(root_node_modules_dir),
 else => self.verifyPackageJSONNameAndVersion(root_node_modules_dir, resolution.tag),
 });
@@ -799,13 +800,13 @@ pub inline fn node_fs_for_package_installer() *bun.jsc.Node.fs.NodeFS {
             return (&node_fs_bufs.get().fs);
     }
 
-pub fn initInstallDir(self: *PackageInstall, state: *InstallDirState, destination_dir: std.fs.Dir, method: Method) Result {
+pub fn initInstallDir(self: *PackageInstall, state: *InstallDirState, destination_dir: std.fs.Dir, method: Method, resolution_tag: Resolution.Tag) Result {
             const destbase = destination_dir;
             const destpath = self.destination_dir_subpath;
             state.cached_package_dir = (blk_catch_28: { break :blk_catch_28 (((if (comptime Environment.isWindows) (if ((method == .symlink)) bun.openDirNoRenamingOrDeletingWindows(.fromStdDir(self.cache_dir), self.cache_dir_subpath) else bun.openDir(self.cache_dir, self.cache_dir_subpath)) else bun.openDir(self.cache_dir, self.cache_dir_subpath))) catch |e| { _ = &e; return Result.fail(e, .opening_cache_dir, @errorReturnTrace()); }); });
             const empty_os_slices: [0]bun.OSPathSlice = undefined;
             const node_modules_slices: [1]bun.OSPathSlice = [1]bun.OSPathSlice{ (comptime bun.OSPathLiteral("node_modules")) };
-            state.walker = (blk_catch_29: { break :blk_catch_29 ((Walker.walk(.fromStdDir(state.cached_package_dir), self.allocator, empty_os_slices[0..0], (if ((((method == .symlink) and (self.cache_dir_subpath.len == 1)) and (self.cache_dir_subpath[0] == 46))) (&node_modules_slices) else empty_os_slices[0..0]))) catch |e| { _ = &e; break :blk_catch_29 bun.handleOom(e); }); });
+            state.walker = (blk_catch_29: { break :blk_catch_29 ((Walker.walk(.fromStdDir(state.cached_package_dir), self.allocator, empty_os_slices[0..0], (if (((resolution_tag == .folder) or (((method == .symlink) and (self.cache_dir_subpath.len == 1)) and (self.cache_dir_subpath[0] == 46)))) (&node_modules_slices) else empty_os_slices[0..0]))) catch |e| { _ = &e; break :blk_catch_29 bun.handleOom(e); }); });
             state.walker.resolve_unknown_entry_types = true;
             if ((!Environment.isWindows)) {
                 state.subdir = (blk_catch_30: { break :blk_catch_30 ((destbase.makeOpenPath(bun.span(destpath), .{ .iterate = true, .access_sub_paths = true })) catch |e| { _ = &e; _ = state.cached_package_dir.close();
@@ -855,10 +856,10 @@ pub fn initInstallDir(self: *PackageInstall, state: *InstallDirState, destinatio
             return .success;
     }
 
-pub fn installWithCopyfile(self: *PackageInstall, destination_dir: std.fs.Dir) Result {
+pub fn installWithCopyfile(self: *PackageInstall, destination_dir: std.fs.Dir, resolution_tag: Resolution.Tag) Result {
             var state = InstallDirState{  };
             _ = &state;
-            const res = self.initInstallDir((&state), destination_dir, .copyfile);
+            const res = self.initInstallDir((&state), destination_dir, .copyfile, resolution_tag);
             if (res.isFail()) {
                 return res;
             }
@@ -891,10 +892,10 @@ pub fn wait(self: *@This()) void {
 };
     }
 
-pub fn installWithHardlink(self: *PackageInstall, dest_dir: std.fs.Dir) !Result {
+pub fn installWithHardlink(self: *PackageInstall, dest_dir: std.fs.Dir, resolution_tag: Resolution.Tag) !Result {
             var state = InstallDirState{  };
             _ = &state;
-            const res = self.initInstallDir((&state), dest_dir, .hardlink);
+            const res = self.initInstallDir((&state), dest_dir, .hardlink, resolution_tag);
             if (res.isFail()) {
                 return res;
             }
@@ -916,10 +917,10 @@ pub fn installWithHardlink(self: *PackageInstall, dest_dir: std.fs.Dir) !Result 
             return .success;
     }
 
-pub fn installWithSymlink(self: *PackageInstall, dest_dir: std.fs.Dir) anyerror!Result {
+pub fn installWithSymlink(self: *PackageInstall, dest_dir: std.fs.Dir, resolution_tag: Resolution.Tag) anyerror!Result {
             var state = InstallDirState{  };
             _ = &state;
-            const res = self.initInstallDir((&state), dest_dir, .symlink);
+            const res = self.initInstallDir((&state), dest_dir, .symlink, resolution_tag);
             if (res.isFail()) {
                 return res;
             }
@@ -1129,7 +1130,10 @@ break :brk;
             return .success;
     }
 
-pub fn getInstallMethod(self: PackageInstall) Method {
+pub fn getInstallMethod(self: PackageInstall, resolution_tag: Resolution.Tag) Method {
+            if ((resolution_tag == .folder)) {
+                return PackageInstall.supported_method;
+            }
             return (if ((strings.eqlComptime(self.cache_dir_subpath, ".") or strings.hasPrefixComptime(self.cache_dir_subpath, ".."))) Method.symlink else PackageInstall.supported_method);
     }
 
@@ -1173,9 +1177,6 @@ pub fn install(self: *PackageInstall, skip_delete: bool, destination_dir: std.fs
             }
             var supported_method_to_use = method_;
             _ = &supported_method_to_use;
-            if ((((resolution_tag == .folder) and (!self.lockfile.isWorkspaceTreeId(self.node_modules.tree_id))) and strings.eqlComptime(self.cache_dir_subpath, "."))) {
-                supported_method_to_use = .symlink;
-            }
             switch (supported_method_to_use) {
 .clonefile => {
 if (comptime Environment.isMac) {
@@ -1222,7 +1223,7 @@ if (comptime Environment.isMac) {
 .hardlink => {
 var fallback = false;
             _ = &fallback;
-            const res = (blk_catch_46: { break :blk_catch_46 ((self.installWithHardlink(destination_dir)) catch |e| { _ = &e; break :blk_catch_46 @as(Result, blk: {
+            const res = (blk_catch_46: { break :blk_catch_46 ((self.installWithHardlink(destination_dir, resolution_tag)) catch |e| { _ = &e; break :blk_catch_46 @as(Result, blk: {
             if (comptime (!Environment.isWindows)) {
                 if ((e == error.NotSameFileSystem)) {
                     if ((resolution_tag != .folder)) {
@@ -1243,7 +1244,7 @@ var fallback = false;
             }
 },
 .symlink => {
-return (blk_catch_47: { break :blk_catch_47 ((self.installWithSymlink(destination_dir)) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
+return (blk_catch_47: { break :blk_catch_47 ((self.installWithSymlink(destination_dir, resolution_tag)) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
                 return Result.fail(e, .opening_cache_dir, @errorReturnTrace());
             }
             return Result.fail(e, .copying_files, @errorReturnTrace()); }); });
@@ -1255,7 +1256,7 @@ else => {
             if ((supported_method_to_use != .copyfile)) {
                 return .success;
             }
-            return self.installWithCopyfile(destination_dir);
+            return self.installWithCopyfile(destination_dir, resolution_tag);
     }
     const ThisPackageInstall = @This();
     const Patch = PackageInstallPatch;
@@ -1563,7 +1564,10 @@ pub fn copyFilesSymlink(destination_dir: std.fs.Dir, walker: *Walker, to_copy_in
 _ = try bun.MakePath.makePath(std.meta.Elem(@TypeOf(entry.path)), destination_dir, entry.path);
 },
 .file => {
-_ = @memcpy(to_copy_into2[0..entry.path.len], entry.path);
+if ((entry.path.len >= to_copy_into2.len)) {
+                    return error.ENAMETOOLONG;
+                }
+                _ = @memcpy(to_copy_into2[0..entry.path.len], entry.path);
                 head2[cp_cast_int(usize, (entry.path.len + (head2.len - to_copy_into2.len)))] = 0;
                 const target: [:0]u8 = head2[0..((entry.path.len + head2.len) - to_copy_into2.len) :0];
                 if (std.posix.symlinkat(target, destination_dir.fd, entry.path)) |_| {} else |e| { _ = &e; if ((e != error.PathAlreadyExists)) {
