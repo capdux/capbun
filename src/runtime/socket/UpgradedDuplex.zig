@@ -214,14 +214,23 @@ pub fn callWriteOrEnd(self: *UpgradedDuplex, data: ?[]const u8, msg_more: bool) 
                 const writeOrEnd = writeOrEnd_opt.?;
                 if (data) |data_| {
                     _ = &data_;
-                    const buffer = (blk_catch_4: { break :blk_catch_4 ((jsc.ArrayBuffer.BinaryType.toJS(.Buffer, data_, global_obj)) catch |e| { _ = &e; _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e));
+                    const buffer = (blk_catch_4: { break :blk_catch_4 ((jsc.ArrayBuffer.BinaryType.toJS(.Buffer, data_, global_obj)) catch |e| { _ = &e; if (((e == error.JSTerminated) or global_obj.vm().hasTerminationRequest())) {
+                        return;
+                    }
+                    _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e));
                     return; }); });
                     _ = buffer.ensureStillAlive();
-                    if (writeOrEnd.call(global_obj, duplex, (&.{ buffer }))) |_| {} else |e| { _ = &e; _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
+                    if (writeOrEnd.call(global_obj, duplex, (&.{ buffer }))) |_| {} else |e| { _ = &e; if (((e == error.JSTerminated) or global_obj.vm().hasTerminationRequest())) {
+                        return;
+                    }
+                    _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
                 } else {
                     var empty_args: [0]jsc.JSValue = undefined;
                     _ = &empty_args;
-                    if (writeOrEnd.call(global_obj, duplex, empty_args[0..0])) |_| {} else |e| { _ = &e; _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
+                    if (writeOrEnd.call(global_obj, duplex, empty_args[0..0])) |_| {} else |e| { _ = &e; if (((e == error.JSTerminated) or global_obj.vm().hasTerminationRequest())) {
+                        return;
+                    }
+                    _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
                 }
             }
         }
@@ -502,7 +511,10 @@ pub fn shutdownUnderlying(self: *UpgradedDuplex) void {
                                 _ = &shutdown_fn;
                                 var empty_args: [0]jsc.JSValue = undefined;
                                 _ = &empty_args;
-                                if (shutdown_fn.call(global_obj, handle, empty_args[0..0])) |_| {} else |e| { _ = &e; _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
+                                if (shutdown_fn.call(global_obj, handle, empty_args[0..0])) |_| {} else |e| { _ = &e; if (((e == error.JSTerminated) or global_obj.vm().hasTerminationRequest())) {
+                                    return;
+                                }
+                                _ = self.handlers.onError(self.handlers.ctx, global_obj.takeError(e)); }
                                 return;
                             }
                         }

@@ -718,6 +718,7 @@ pub fn NewSocket(comptime ssl: bool): type {
             const globalObject = h.globalObject;
             const this_value = _.getThisValue(globalObject);
             * = callback.call(globalObject, this_value, &.{this_value}) catch e => {
+                if (e == error.JSTerminated || h.vm.isShuttingDown() || globalObject.vm().hasTerminationRequest()) return;
                 * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
             };
         }
@@ -735,6 +736,7 @@ pub fn NewSocket(comptime ssl: bool): type {
             const globalObject = h.globalObject;
             const this_value = _.getThisValue(globalObject);
             * = callback.call(globalObject, this_value, &.{this_value}) catch e => {
+                if (e == error.JSTerminated || h.vm.isShuttingDown() || globalObject.vm().hasTerminationRequest()) return;
                 * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
             };
         }
@@ -911,6 +913,7 @@ pub fn NewSocket(comptime ssl: bool): type {
                             const this_value = _.getThisValue(globalObject);
                             if (js_err := bun.sys.Error.fromCode(.CANCELED, .write).toJS(globalObject) catch null) {
                                 * = callback.call(globalObject, this_value, &.{ this_value, js_err }) catch e => {
+                                    if (e == error.JSTerminated || vm.isShuttingDown() || globalObject.vm().hasTerminationRequest()) return;
                                     * = handlers.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
                                 };
                             }
@@ -1001,6 +1004,7 @@ pub fn NewSocket(comptime ssl: bool): type {
                 this_value,
                 buffer,
             }) catch e => {
+                if (e == error.JSTerminated || h.vm.isShuttingDown() || globalObject.vm().hasTerminationRequest()) return;
                 * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
             };
         }
@@ -1155,6 +1159,7 @@ pub fn NewSocket(comptime ssl: bool): type {
             const globalObject = h.globalObject;
             const this_value = _.getThisValue(globalObject);
             * = callback.call(globalObject, this_value, &.{this_value}) catch e => {
+                if (e == error.JSTerminated || h.vm.isShuttingDown() || globalObject.vm().hasTerminationRequest()) return;
                 * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
             };
             if (!_.socket.isDetached() && _.socket.isShutdown() && !_.flags.empty_packet_pending && _.buffered_data_for_node_net.len == 0) {
@@ -1379,6 +1384,7 @@ pub fn NewSocket(comptime ssl: bool): type {
                 this_value,
                 js_error,
             }) catch e => {
+                if (e == error.JSTerminated || h.vm.isShuttingDown() || globalObject.vm().hasTerminationRequest()) return;
                 * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
             };
         }
@@ -1400,6 +1406,7 @@ pub fn NewSocket(comptime ssl: bool): type {
             const globalObject = h.globalObject;
             const this_value = _.getThisValue(globalObject);
             const output_value = h.binary_type.toJS(data, globalObject) catch e => {
+                if (e == error.JSTerminated || h.vm.isShuttingDown() || globalObject.vm().hasTerminationRequest()) return;
                 _.handleError(globalObject.takeError(e));
                 return;
             };
@@ -1410,6 +1417,7 @@ pub fn NewSocket(comptime ssl: bool): type {
                 this_value,
                 output_value,
             }) catch e => {
+                if (e == error.JSTerminated || h.vm.isShuttingDown() || globalObject.vm().hasTerminationRequest()) return;
                 * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
             };
         }

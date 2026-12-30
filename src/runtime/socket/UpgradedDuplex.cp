@@ -152,17 +152,20 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
                 const writeOrEnd = writeOrEnd_opt.?;
                 if (data_ := data) {
                     const buffer = jsc.ArrayBuffer.BinaryType.toJS(.Buffer, data_, global_obj) catch e => {
+                        if (e == error.JSTerminated || global_obj.vm().hasTerminationRequest()) return;
                         _.handlers.onError(_.handlers.ctx, global_obj.takeError(e));
                         return;
                     };
                     buffer.ensureStillAlive();
 
                     * = writeOrEnd.call(global_obj, duplex, &[buffer]) catch e => {
+                        if (e == error.JSTerminated || global_obj.vm().hasTerminationRequest()) return;
                         _.handlers.onError(_.handlers.ctx, global_obj.takeError(e));
                     };
                 } else {
                     let empty_args: [0]jsc.JSValue = undefined;
                     * = writeOrEnd.call(global_obj, duplex, empty_args[0..0]) catch e => {
+                        if (e == error.JSTerminated || global_obj.vm().hasTerminationRequest()) return;
                         _.handlers.onError(_.handlers.ctx, global_obj.takeError(e));
                     };
                 }
@@ -478,6 +481,7 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
                             if (shutdown_fn := shutdown_opt) {
                                 let empty_args: [0]jsc.JSValue = undefined;
                                 * = shutdown_fn.call(global_obj, handle, empty_args[0..0]) catch e => {
+                                    if (e == error.JSTerminated || global_obj.vm().hasTerminationRequest()) return;
                                     _.handlers.onError(_.handlers.ctx, global_obj.takeError(e));
                                 };
                                 return;

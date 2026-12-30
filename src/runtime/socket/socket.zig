@@ -1486,7 +1486,10 @@ pub fn onWritable(self: *@This(), _: Socket) void {
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; const __T = @TypeOf(_scope_guard); if (@typeInfo(__T) == .optional) { if (_scope_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _scope_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _scope_guard; _drop_val.__cp_deinit(); } };
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
-            if (callback.call(globalObject, this_value, (&.{ this_value }))) |_| {} else |e| { _ = &e; _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
+            if (callback.call(globalObject, this_value, (&.{ this_value }))) |_| {} else |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+                return;
+            }
+            _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
     }
 
 pub fn onTimeout(self: *@This(), _: Socket) void {
@@ -1509,7 +1512,10 @@ pub fn onTimeout(self: *@This(), _: Socket) void {
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; const __T = @TypeOf(_scope_guard); if (@typeInfo(__T) == .optional) { if (_scope_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _scope_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _scope_guard; _drop_val.__cp_deinit(); } };
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
-            if (callback.call(globalObject, this_value, (&.{ this_value }))) |_| {} else |e| { _ = &e; _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
+            if (callback.call(globalObject, this_value, (&.{ this_value }))) |_| {} else |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+                return;
+            }
+            _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
     }
 
 pub fn getHandlers(self: *const @This()) *Handlers {
@@ -1716,7 +1722,10 @@ else => {
                             const this_value = self.getThisValue(globalObject);
                             if (((bun.sys.Error.fromCode(.CANCELED, .write).toJS(globalObject)) catch null)) |js_err| {
                                 _ = &js_err;
-                                if (callback.call(globalObject, this_value, (&.{ this_value, js_err }))) |_| {} else |e| { _ = &e; _ = handlers.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
+                                if (callback.call(globalObject, this_value, (&.{ this_value, js_err }))) |_| {} else |e| { _ = &e; if ((((e == error.JSTerminated) or vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+                                    return;
+                                }
+                                _ = handlers.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
                             }
                         }
                     }
@@ -1833,7 +1842,10 @@ pub fn handleNewSession(self: *@This(), session: *BoringSSL.SSL_SESSION) void {
             _ = &_scope_guard;
             var ___scope_guard_moved = false; _ = &___scope_guard_moved;
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; const __T = @TypeOf(_scope_guard); if (@typeInfo(__T) == .optional) { if (_scope_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _scope_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _scope_guard; _drop_val.__cp_deinit(); } };
-            if (callback.call(globalObject, this_value, (&.{ this_value, buffer }))) |_| {} else |e| { _ = &e; _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
+            if (callback.call(globalObject, this_value, (&.{ this_value, buffer }))) |_| {} else |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+                return;
+            }
+            _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
     }
 
 pub fn onOpen(self: *@This(), socket: Socket) void {
@@ -2049,7 +2061,10 @@ pub fn onEnd(self: *@This(), _: Socket) void {
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; const __T = @TypeOf(_scope_guard); if (@typeInfo(__T) == .optional) { if (_scope_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _scope_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _scope_guard; _drop_val.__cp_deinit(); } };
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
-            if (callback.call(globalObject, this_value, (&.{ this_value }))) |_| {} else |e| { _ = &e; _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
+            if (callback.call(globalObject, this_value, (&.{ this_value }))) |_| {} else |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+                return;
+            }
+            _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
             if (((((!self.socket.isDetached()) and self.socket.isShutdown()) and (!self.flags.empty_packet_pending)) and (self.buffered_data_for_node_net.len == 0))) {
                 _ = self.markInactive();
             }
@@ -2285,7 +2300,10 @@ pub fn onClose(self: *@This(), socket: Socket, code: c_int, reason: ?*anyopaque)
             if ((code > 2)) {
                 js_error = try readErrorFromCloseCode(code).toJS(globalObject);
             }
-            if (callback.call(globalObject, this_value, (&.{ this_value, js_error }))) |_| {} else |e| { _ = &e; _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
+            if (callback.call(globalObject, this_value, (&.{ this_value, js_error }))) |_| {} else |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+                return;
+            }
+            _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
     }
 
 pub fn onData(self: *@This(), s: Socket, data: []const u8) void {
@@ -2308,13 +2326,19 @@ pub fn onData(self: *@This(), s: Socket, data: []const u8) void {
             }
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
-            const output_value = (blk_catch_16: { break :blk_catch_16 ((h.binary_type.toJS(data, globalObject)) catch |e| { _ = &e; _ = self.handleError(globalObject.takeError(e));
+            const output_value = (blk_catch_16: { break :blk_catch_16 ((h.binary_type.toJS(data, globalObject)) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+                return;
+            }
+            _ = self.handleError(globalObject.takeError(e));
             return; }); });
             var _scope_guard = HandlersScopeGuard(This, @TypeOf(h.enter())){ .socket = self, .scope = h.enter() };
             _ = &_scope_guard;
             var ___scope_guard_moved = false; _ = &___scope_guard_moved;
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; const __T = @TypeOf(_scope_guard); if (@typeInfo(__T) == .optional) { if (_scope_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _scope_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _scope_guard; _drop_val.__cp_deinit(); } };
-            if (callback.call(globalObject, this_value, (&.{ this_value, output_value }))) |_| {} else |e| { _ = &e; _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
+            if (callback.call(globalObject, this_value, (&.{ this_value, output_value }))) |_| {} else |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+                return;
+            }
+            _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }
     }
 
 pub fn getData(self: *@This(), _: *jsc.JSGlobalObject) JSValue {

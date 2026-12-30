@@ -3865,12 +3865,16 @@ JSC::Identifier GlobalObject::moduleLoaderResolve(JSGlobalObject* jsGlobalObject
     res.success = false;
 
     BunString keyZ;
+    String keyHolder;
     if (key.isString()) {
         WTF::String moduleName = uncheckedDowncast<JSString>(key)->value(globalObject);
         if (moduleName.startsWith("file://"_s)) {
             auto url = WTF::URL(moduleName);
             if (url.isValid() && !url.isEmpty()) {
-                keyZ = Bun::toStringRef(url.fileSystemPath());
+                keyHolder = Bun::pathAndQueryOfFileURL(url);
+                if (keyHolder.isNull())
+                    keyHolder = url.fileSystemPath();
+                keyZ = Bun::toStringRef(keyHolder);
             } else {
                 keyZ = Bun::toStringRef(moduleName);
             }
@@ -4034,7 +4038,9 @@ JSC::JSPromise* GlobalObject::moduleLoaderImportModule(JSGlobalObject* jsGlobalO
         if (moduleName.startsWith("file://"_s)) {
             auto url = WTF::URL(moduleName);
             if (url.isValid() && !url.isEmpty()) {
-                moduleStringHolder = url.fileSystemPath();
+                moduleStringHolder = Bun::pathAndQueryOfFileURL(url);
+                if (moduleStringHolder.isNull())
+                    moduleStringHolder = url.fileSystemPath();
                 moduleNameZ = Bun::toStringRef(moduleStringHolder);
             } else {
                 moduleNameZ = Bun::toStringRef(moduleName);
