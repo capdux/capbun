@@ -2029,6 +2029,13 @@ const kDestroySoon = Symbol("kDestroySoon");
 const kHeadersAutoFlush = Symbol("kHeadersAutoFlush");
 const kBunServer = Symbol("kBunServer");
 const kOnInternalClose = Symbol("kOnInternalClose");
+const kPendingCallback = Symbol("kPendingCallback");
+const kCloseHandled = Symbol("kCloseHandled");
+const kClosingHandle = Symbol("kClosingHandle");
+const kNotifyInternalClose = Symbol("kNotifyInternalClose");
+const kCloseHandle = Symbol("kCloseHandle");
+const kOnClose = Symbol("kOnClose");
+const kOnCloseForDestroy = Symbol("kOnCloseForDestroy");
 const NodeHTTPServerSocket = class Socket extends Duplex {
   bytesRead = 0;
   connecting = false;
@@ -2045,9 +2052,9 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   [kHeadersStartTime] = 0;
   [kRequestStartTime] = 0;
   [kKeepAliveTimerArmed] = false;
-  #pendingCallback = null;
-  #closeHandled = false;
-  #closingHandle;
+  [kPendingCallback] = null;
+  [kCloseHandled] = false;
+  [kClosingHandle];
 
   get parser() {
     return (this[kParser] ??= { incoming: this[kRequest] ?? null });
@@ -2061,7 +2068,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     this[kBunServer] = server?.[serverSymbol];
     this[kHandle] = handle;
     this._secureEstablished = !!handle?.secureEstablished;
-    handle.onclose = this.#onClose.bind(this);
+    handle.onclose = this[kOnClose].bind(this);
     handle.onheadersstart = this.#onHeadersStart.bind(this);
     handle.onend = () => {
       if (!this.readableEnded && !this.destroyed) {
@@ -2114,9 +2121,9 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         ? (handle.bytesWritten ?? 0) + (handle.response?.getBytesWritten?.() ?? 0)
         : (handle.response?.getBytesWritten?.() ?? handle.bytesWritten ?? 0)
       : 0;
-    const callback = this.#pendingCallback;
+    const callback = this[kPendingCallback];
     if (callback) {
-      this.#pendingCallback = null;
+      this[kPendingCallback] = null;
       (callback as Function)();
     }
     this.emit("drain");
@@ -2145,29 +2152,29 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       }
     }
   }
-  #closeHandle(handle, callback, err = undefined) {
+  [kCloseHandle](handle, callback, err = undefined) {
     this[kHandle] = undefined;
-    this.#closingHandle = handle;
-    handle.onclose = this.#onCloseForDestroy.bind(this, callback, err, handle);
+    this[kClosingHandle] = handle;
+    handle.onclose = this[kOnCloseForDestroy].bind(this, callback, err, handle);
     handle.close();
   }
   #onHeadersStart() {
     this[kHeadersStartTime] ||= Date.now();
   }
 
-  #onClose(closeReason = 0) {
+  [kOnClose](closeReason = 0) {
     if (closeReason === 4) {
-      if (this.#closeHandled) return;
-      const pending = this.#pendingCallback;
+      if (this[kCloseHandled]) return;
+      const pending = this[kPendingCallback];
       if (!pending) return;
-      this.#closeHandled = true;
-      this.#pendingCallback = null;
+      this[kCloseHandled] = true;
+      this[kPendingCallback] = null;
       clearTimeout(this[kTimeout]);
       this[kTimeout] = null;
       this.server?.[kConnections]?.delete(this);
       this[kHandle] = null;
       this[kBunServer] = undefined;
-      this.#notifyInternalClose();
+      this[kNotifyInternalClose]();
       const err = new ErrnoException(UV_ECANCELED, "write");
       (pending as Function)(err);
       if (!this.destroyed) {
@@ -2175,14 +2182,14 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       }
       return;
     }
-    if (this.#closeHandled) return;
-    this.#closeHandled = true;
+    if (this[kCloseHandled]) return;
+    this[kCloseHandled] = true;
     clearTimeout(this[kTimeout]);
     this[kTimeout] = null;
     this.server?.[kConnections]?.delete(this);
     this[kHandle] = null;
     this[kBunServer] = undefined;
-    this.#notifyInternalClose();
+    this[kNotifyInternalClose]();
 
     const message = this._httpMessage;
     const req = message?.req;
@@ -2263,10 +2270,10 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       }
     }
   }
-  #onCloseForDestroy(closeCallback, err, handle) {
-    this.#closingHandle = undefined;
+  [kOnCloseForDestroy](closeCallback, err, handle) {
+    this[kClosingHandle] = undefined;
     this[kBunServer] = undefined;
-    this.#onClose(0);
+    this[kOnClose](0);
     if ($isCallable(closeCallback)) {
       if (err && this.listenerCount("error") === 0) {
         if (this.server?.listenerCount("clientError") > 0) {
@@ -2308,7 +2315,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     return this;
   }
 
-  #notifyInternalClose() {
+  [kNotifyInternalClose]() {
     const waiters = this[kOnInternalClose];
     if (!waiters) return;
     this[kOnInternalClose] = null;
@@ -2321,7 +2328,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     clearTimeout(this[kTimeout]);
     this[kTimeout] = null;
     this.server?.[kConnections]?.delete(this);
-    this.#notifyInternalClose();
+    this[kNotifyInternalClose]();
     const handle = this[kHandle];
     if (!handle) {
       if ($isCallable(callback)) callback(err);
@@ -2338,7 +2345,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       return;
     }
 
-    this.#closeHandle(handle, callback, err);
+    this[kCloseHandle](handle, callback, err);
   }
 
   destroySoon() {
@@ -2606,7 +2613,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       try {
         handle.ondrain ??= this.#onDrain.bind(this);
         if (!handle.write(_chunk, _encoding)) {
-          this.#pendingCallback = _callback;
+          this[kPendingCallback] = _callback;
           return;
         }
       } catch (e) {
@@ -3066,7 +3073,13 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
   let socketDestroyed = false;
   if (!handle?.aborted && this.socket) {
     try {
-      socketDestroyed = Boolean(this.socket.destroyed || this.socket.writableEnded);
+      const socket = this.socket;
+      socketDestroyed = Boolean(
+        socket.writableEnded ||
+          (socket[kIsNodeHTTPServerSocket]
+            ? !socket[kHandle] || socket[kHandle].closed
+            : socket.destroyed),
+      );
     } catch {}
   }
   if (handle?.aborted || socketDestroyed) {
