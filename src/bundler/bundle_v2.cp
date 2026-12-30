@@ -1047,6 +1047,17 @@ pub struct BundleV2 {
             return;
         }
         let path: *Fs.Path = resolve_result.path().?;
+        if (resolve_result.path_pair.primary.is_disabled && resolve_result.path_pair.primary.isFile() && resolve_result.path_pair.secondary != null) {
+            const rel = bun.path.relativePlatform(transpiler.fs.top_level_dir, resolve_result.path_pair.primary.text, .posix, false);
+            const rel_dupe = bun.handleOom(unsafe { _.allocator().dupe(u8, rel) });
+            const disabled_path = Fs.Path.initWithNamespace(rel_dupe, "(disabled)");
+            let record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
+            record.path = disabled_path;
+            record.path.is_disabled = true;
+            record.loader = .js;
+            record.flags.is_external_without_side_effects = true;
+            return;
+        }
 
         if (resolve_result.flags.is_external) {
             return;
@@ -3920,6 +3931,16 @@ pub struct BundleV2 {
                 continue;
             }
             const path: *Fs.Path = resolve_result.path().?;
+            if (resolve_result.path_pair.primary.is_disabled && resolve_result.path_pair.primary.isFile() && resolve_result.path_pair.secondary != null) {
+                const rel = bun.path.relativePlatform(transpiler.fs.top_level_dir, resolve_result.path_pair.primary.text, .posix, false);
+                const rel_dupe = bun.handleOom(unsafe { _.allocator().dupe(u8, rel) });
+                import_record.path = Fs.Path.initWithNamespace(rel_dupe, "(disabled)");
+                import_record.path.is_disabled = true;
+                import_record.loader = .js;
+                import_record.flags.is_external_without_side_effects = true;
+                import_record.source_index = Index.invalid;
+                continue;
+            }
 
             if (resolve_result.flags.is_external) {
                 if (resolve_result.flags.is_external_and_rewrite_import_path && !strings.eqlLong(resolve_result.path_pair.primary.text, import_record.path.text, true)) {

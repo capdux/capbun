@@ -262,7 +262,7 @@ pub const Result = ParseTaskResult;
         }
         return {
             ctx: ctx,
-            path: resolve_result.path_pair.primary,
+            path: (resolve_result.pathConst() ?? &resolve_result.path_pair.primary).*,
             contents_or_fd: {
                 fd: {
                     dir: resolve_result.dirname_fd,

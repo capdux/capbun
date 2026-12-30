@@ -299,7 +299,7 @@ pub fn rejectDisabledEntryPoint(transpiler: *Transpiler, resolved: _resolver.Res
             if (strings.eqlComptime(resolved.path_pair.primary.namespace, "node")) {
                 _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "Cannot use \"{s}\" as an entry point: it resolves to a builtin module", .{ entry_point }));
             } else {
-                _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "\"{s}\" is disabled due to \"browser\" field in package.json (entry point)", .{ entry_point }));
+                _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "Cannot use \"{s}\" as an entry point: the \"browser\" field in package.json disables it", .{ entry_point }));
             }
             return error.ResolveMessage;
     }
