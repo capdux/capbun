@@ -3232,13 +3232,13 @@ var sliced = try item.toSlice(global, bun.default_allocator);
 could_have_non_ascii = true;
             var buf = (item.asArrayBuffer(global)).?;
             _ = &buf;
-            _ = joiner.pushStatic(buf.byteSlice());
+            _ = joiner.pushCloned(buf.byteSlice());
 },
 .DOMWrapper => {
 if (item.as(Blob)) |blob| {
                 _ = &blob;
                 could_have_non_ascii = (could_have_non_ascii or (blob.charset != .all_ascii));
-                _ = joiner.pushStatic(blob.sharedView());
+                _ = joiner.pushCloned(blob.sharedView());
             } else {
                 const sliced = try item.toSliceClone(global);
                 const allocator = sliced.allocator.get();
@@ -3802,8 +3802,14 @@ pub fn internBlobMimeType(vm: *VirtualMachine, str: []const u8) ?[]const u8 {
         }
         if (rare.mime_types.?.get(str)) |entry| {
             _ = &entry;
-            const mime = bun.http.MimeType.Compact.from(entry).toMimeType();
-            return (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
+            const s = entry.slice();
+            for (cp_iter_slice(s)) |c| {
+                _ = &c;
+                if (((c >= 65) and (c <= 90))) {
+                    return null;
+                }
+            }
+            return s;
         }
         return null;
 }
@@ -4680,8 +4686,8 @@ pub fn readFloat(comptime FloatType: type, comptime Reader: type, reader: Reader
 }
 
 pub fn readSlice(reader: anytype, len: usize, allocator: std.mem.Allocator) ![]u8 {
-        const slice = try (blk_u_39: {
-        break :blk_u_39 allocator.alloc(u8, len);
+        const slice = try (blk_u_40: {
+        break :blk_u_40 allocator.alloc(u8, len);
 
 });
         errdefer {
@@ -4978,8 +4984,8 @@ pub export fn Blob__getDataPtr(value: JSValue) callconv(.c) ?*anyopaque {
         if ((data.len == 0)) {
             return null;
         }
-        return (blk_u_40: {
-        break :blk_u_40 @constCast(data.ptr);
+        return (blk_u_41: {
+        break :blk_u_41 @constCast(data.ptr);
 
 });
 }
@@ -5005,8 +5011,8 @@ pub export fn Blob__fromBytes(globalThis: *JSGlobalObject, ptr_arg: ?[*]const u8
         if (((ptr_arg == null) or (len == 0))) {
             return Blob.new(Blob.initEmpty(globalThis));
         }
-        const bytes = bun.handleOom((blk_u_41: {
-        break :blk_u_41 default_allocator.dupe(u8, ptr_arg.?[0..len]);
+        const bytes = bun.handleOom((blk_u_42: {
+        break :blk_u_42 default_allocator.dupe(u8, ptr_arg.?[0..len]);
 
 }));
         const store = BlobStore.init(bytes, default_allocator);
@@ -5027,8 +5033,8 @@ pub export fn Blob__fromMmapWithType(globalThis: *JSGlobalObject, ptr_arg: [*]u8
         if ((!Environment.isPosix)) {
             return Blob__fromBytesWithType(globalThis, ptr_arg, len, mime);
         }
-        const store = BlobStore.init((blk_u_42: {
-        break :blk_u_42 ptr_arg[0..len];
+        const store = BlobStore.init((blk_u_43: {
+        break :blk_u_43 ptr_arg[0..len];
 
 }), .{ .ptr = undefined, .vtable = MmapFreeInterface.vtable });
         const blob = Blob.new(Blob.initWithStore(store, globalThis));
@@ -5103,8 +5109,8 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
                                 }
                             }
                             if ((!used_interned)) {
-                                const content_type_buf = bun.handleOom((blk_u_43: {
-                                break :blk_u_43 allocator.alloc(u8, slice.len);
+                                const content_type_buf = bun.handleOom((blk_u_44: {
+                                break :blk_u_44 allocator.alloc(u8, slice.len);
 
 }));
                                 blob.content_type = strings.copyLowercase(slice, content_type_buf);

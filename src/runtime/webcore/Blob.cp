@@ -482,8 +482,11 @@ fn internBlobMimeType(vm: *VirtualMachine, str: []const u8): ([]const u8)? {
         rare.mime_types = bun.http.MimeType.createHashTable(vm.allocator) catch e => bun.handleOom(e);
     }
     if (entry := rare.mime_types.?.get(str)) {
-        const mime = bun.http.MimeType.Compact.from(entry).toMimeType();
-        return mime.value;
+        const s = entry.slice();
+        for (c of s) {
+            if (c >= 'A' && c <= 'Z') return null;
+        }
+        return s;
     }
     return null;
 }
@@ -4279,12 +4282,12 @@ pub struct BlobExternalSharedDescriptor {
                         .DataView => {
                             could_have_non_ascii = true;
                             let buf = item.asArrayBuffer(global).?;
-                            joiner.pushStatic(buf.byteSlice());
+                            joiner.pushCloned(buf.byteSlice());
                         },
                         .DOMWrapper => {
                             if (blob := item.as(Blob)) {
                                 could_have_non_ascii = could_have_non_ascii || blob.charset != .all_ascii;
-                                joiner.pushStatic(blob.sharedView());
+                                joiner.pushCloned(blob.sharedView());
                             } else {
                                 const sliced = item.toSliceClone(global)?;
                                 const allocator = sliced.allocator.get();
