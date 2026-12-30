@@ -103,6 +103,20 @@ pub fn scan(scanner: *Scanner, path_literal: []const u8): !void {
         }
     }
 
+    let visited_dirs = std.AutoHashMap(u128, void).init(bun.default_allocator);
+    defer visited_dirs.deinit();
+    if (!bun.Environment.isWindows) {
+        if (root.* == .entries && root.entries.fd != bun.invalid_fd) {
+            switch (bun.sys.fstat(root.entries.fd)) {
+                .result st => {
+                    const key: u128 = (@as(u128, @intCast(st.dev)) << 64) | @as(u128, @intCast(st.ino));
+                    bun.handleOom(visited_dirs.put(key, {}));
+                },
+                .err => {},
+            }
+        }
+    }
+
     while (entry := scanner.dirs_to_scan.readItem()) {
         if (!bun.Environment.isWindows) {
             const parts2: [2][]const u8 = [entry.dir_path, entry.name.slice()];
@@ -111,12 +125,30 @@ pub fn scan(scanner: *Scanner, path_literal: []const u8): !void {
             const full_pathZ = scanner.open_dir_buf[0..path2.len :0];
             let child_dir = bun.openDir(std.fs.cwd(), full_pathZ) catch continue;
             defer child_dir.close();
-            defer child_dir.close();
+            let is_cycle = false;
+            switch (bun.sys.fstat(bun.FD.fromNative(child_dir.fd))) {
+                .result st => {
+                    const key: u128 = (@as(u128, @intCast(st.dev)) << 64) | @as(u128, @intCast(st.ino));
+                    const gop = bun.handleOom(visited_dirs.getOrPut(key));
+                    if (gop.found_existing) is_cycle = true;
+                },
+                .err => {},
+            }
+            if (is_cycle) continue;
             path2 = scanner.fs.dirname_store.append(PathSlice, path2) catch |e| {
                 return e;
             };
             FileSystem.setMaxFd(child_dir.fd);
-            * = scanner.readDirWithName(path2, child_dir) catch return error.OutOfMemory;
+            scanner.has_iterated = false;
+            const child_entries = scanner.readDirWithName(path2, child_dir) catch return error.OutOfMemory;
+            if (!scanner.has_iterated && child_entries.* == .entries) {
+                let iter = child_entries.entries.data.iterator();
+                const fd = child_entries.entries.fd;
+                bun.assert(fd != bun.invalid_fd);
+                while (ce := iter.next()) {
+                    scanner.next(ce.value_ptr.*, fd);
+                }
+            }
         } else {
             const parts2: [2][]const u8 = [entry.dir_path, entry.name.slice()];
             const path2 = scanner.fs.absBufChecked(&parts2, &scanner.open_dir_buf) ?? continue;
@@ -125,10 +157,19 @@ pub fn scan(scanner: *Scanner, path_literal: []const u8): !void {
             const appended_path = scanner.fs.dirname_store.append(PathSlice, path2) catch |e| {
                 return e;
             };
-            * = scanner.readDirWithName(
+            scanner.has_iterated = false;
+            const child_entries = scanner.readDirWithName(
                 appended_path,
                 child_dir,
             ) catch return error.OutOfMemory;
+            if (!scanner.has_iterated && child_entries.* == .entries) {
+                let iter = child_entries.entries.data.iterator();
+                const fd = child_entries.entries.fd;
+                bun.assert(fd != bun.invalid_fd);
+                while (ce := iter.next()) {
+                    scanner.next(ce.value_ptr.*, fd);
+                }
+            }
         }
     }
 }

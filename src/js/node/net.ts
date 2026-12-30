@@ -1346,8 +1346,8 @@ function Socket(options?) {
   let adoptedFdType: string | undefined;
   if (opts?.fd !== undefined) {
     validateInt32(opts.fd, "options.fd", 0);
+    adoptedFdType = guessHandleType(opts.fd);
     if (opts.writable || opts.readable) {
-      adoptedFdType = guessHandleType(opts.fd);
       if (adoptedFdType !== "TCP" && adoptedFdType !== "PIPE") {
         throw $ERR_INVALID_FD_TYPE(adoptedFdType);
       }
@@ -1413,7 +1413,7 @@ function Socket(options?) {
   this.on("end", onSocketEnd);
 
   this[kAdoptedFd] = undefined;
-  if (opts?.fd !== undefined && (opts.writable || opts.readable)) {
+  if (opts?.fd !== undefined && (adoptedFdType === "TCP" || adoptedFdType === "PIPE") && (readable || writable)) {
     const { fd } = opts;
     validateInt32(fd, "fd", 0);
     if (adoptedFdType === "PIPE" || (!readable && writable)) {
@@ -2141,7 +2141,7 @@ Object.defineProperty(Socket.prototype, "_connecting", {
 
 Object.defineProperty(Socket.prototype, "pending", {
   get: function () {
-    return !this._handle || this.connecting;
+    return (!this._handle && this[kAdoptedFd] == null) || this.connecting;
   },
 });
 

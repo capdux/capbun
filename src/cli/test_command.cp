@@ -2226,9 +2226,9 @@ pub struct TestCommand {
                     bun.outOfMemory();
                 } else if (e == error.DoesNotExist) {
                     if (Output.isAIAgent()) {
-                        Output.prettyErrorln("<red>Failed to scan non-existent root directory for tests:<r> {f} in --cwd={f}", .{ bun.fmt.quote(dir_to_scan), bun.fmt.quote(bun.fs.FileSystem.instance.top_level_dir) });
+                        Output.prettyErrorln("<r><red>error<r>: the test root directory {f} does not exist in --cwd={f}", .{ bun.fmt.quote(dir_to_scan), bun.fmt.quote(bun.fs.FileSystem.instance.top_level_dir) });
                     } else {
-                        Output.prettyErrorln("<red>Failed to scan non-existent root directory for tests:<r> {f}", .{bun.fmt.quote(dir_to_scan)});
+                        Output.prettyErrorln("<r><red>error<r>: the test root directory {f} does not exist", .{bun.fmt.quote(dir_to_scan)});
                     }
                     vm.exit_handler.exit_code = 1;
                     vm.is_shutting_down = true;
@@ -2723,9 +2723,11 @@ pub struct TestCommand {
     }
 
     static fn drainEventLoopAndExitHooks(vm: *jsc.VirtualMachine) {
-        while (vm.isEventLoopAlive()) { vm.tick(); vm.eventLoop().autoTickActive(); }
-        vm.onBeforeExit();
-        vm.global.handleRejectedPromises();
+        if (vm.exit_handler.exit_code == 0) {
+            while (vm.isEventLoopAlive()) { vm.tick(); vm.eventLoop().autoTickActive(); }
+            vm.onBeforeExit();
+            vm.global.handleRejectedPromises();
+        }
         vm.onExit();
     }
 

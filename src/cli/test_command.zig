@@ -2177,9 +2177,9 @@ _ = Output.prettyErrorln("<r><red>error<r>: failed to read --files-from file <b>
                 } else {
                     if ((e == error.DoesNotExist)) {
                         if (Output.isAIAgent()) {
-                            _ = Output.prettyErrorln("<red>Failed to scan non-existent root directory for tests:<r> {f} in --cwd={f}", .{ bun.fmt.quote(dir_to_scan), bun.fmt.quote(bun.fs.FileSystem.instance.top_level_dir) });
+                            _ = Output.prettyErrorln("<r><red>error<r>: the test root directory {f} does not exist in --cwd={f}", .{ bun.fmt.quote(dir_to_scan), bun.fmt.quote(bun.fs.FileSystem.instance.top_level_dir) });
                         } else {
-                            _ = Output.prettyErrorln("<red>Failed to scan non-existent root directory for tests:<r> {f}", .{ bun.fmt.quote(dir_to_scan) });
+                            _ = Output.prettyErrorln("<r><red>error<r>: the test root directory {f} does not exist", .{ bun.fmt.quote(dir_to_scan) });
                         }
                         vm.exit_handler.exit_code = 1;
                         vm.is_shutting_down = true;
@@ -2584,12 +2584,14 @@ pub fn shouldDrainEventLoop(has_node_test: bool) bool {
     }
 
 pub fn drainEventLoopAndExitHooks(vm: *jsc.VirtualMachine) void {
-            while (vm.isEventLoopAlive()) {
-                _ = vm.tick();
-                _ = vm.eventLoop().autoTickActive();
+            if ((vm.exit_handler.exit_code == 0)) {
+                while (vm.isEventLoopAlive()) {
+                    _ = vm.tick();
+                    _ = vm.eventLoop().autoTickActive();
+                }
+                _ = vm.onBeforeExit();
+                _ = vm.global.handleRejectedPromises();
             }
-            _ = vm.onBeforeExit();
-            _ = vm.global.handleRejectedPromises();
             _ = vm.onExit();
     }
 
