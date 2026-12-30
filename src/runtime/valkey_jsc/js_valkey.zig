@@ -1111,9 +1111,17 @@ pub fn onValkeyMessage(self: *JSValkeyClient, value: []protocol.RESPValue) void 
                 _ = debug("Message array has insufficient elements: {}", .{ value.len });
                 return;
             }
-            const channel_value = (blk_catch_14: { break :blk_catch_14 ((value[0].toJS(globalObject)) catch |__ce_14| { _ = &__ce_14; _ = debug("Failed to convert channel to JS", .{});
+            const channel_value = (blk_catch_14: { break :blk_catch_14 ((value[0].toJS(globalObject)) catch |e| { _ = &e; _ = debug("Failed to convert channel to JS", .{});
+            if (globalObject.takeException(e).asException(globalObject.vm())) |exc| {
+                _ = &exc;
+                _ = globalObject.reportUncaughtException(exc);
+            }
             return; }); });
-            const message_value = (blk_catch_15: { break :blk_catch_15 ((value[1].toJS(globalObject)) catch |__ce_15| { _ = &__ce_15; _ = debug("Failed to convert message to JS", .{});
+            const message_value = (blk_catch_15: { break :blk_catch_15 ((value[1].toJS(globalObject)) catch |e| { _ = &e; _ = debug("Failed to convert message to JS", .{});
+            if (globalObject.takeException(e).asException(globalObject.vm())) |exc| {
+                _ = &exc;
+                _ = globalObject.reportUncaughtException(exc);
+            }
             return; }); });
             if (self._subscription_ctx.invokeCallbacks(globalObject, channel_value, (&.{ message_value, channel_value }))) |_| {} else |__ce_16| { _ = &__ce_16; return; }
             _ = self.client.onWritable();

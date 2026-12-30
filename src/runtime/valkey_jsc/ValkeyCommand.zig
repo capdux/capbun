@@ -118,7 +118,7 @@ pub const Meta = packed struct(u8) {
     _padding: u4 = 0,
 
 pub fn check(self: Meta, command: *const ValkeyCommand) Meta {
-            return Meta{ .return_as_bool = self.return_as_bool, .supports_auto_pipelining = (!not_allowed_autopipeline_commands.has(command.command)), .return_as_buffer = self.return_as_buffer, .subscription_request = self.subscription_request, ._padding = self._padding };
+            return Meta{ .return_as_bool = self.return_as_bool, .supports_auto_pipelining = (!not_allowed_autopipeline_commands.has(command.command)), .return_as_buffer = self.return_as_buffer, .subscription_request = (self.subscription_request or not_allowed_autopipeline_commands.has(command.command)), ._padding = self._padding };
     }
 };
 

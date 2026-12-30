@@ -1013,6 +1013,10 @@ if (((self.in_flight.readableLength() == 0) or (!self.in_flight.peekItem(0).meta
                     }
 },
 }
+                } else {
+                    if ((((((!std.mem.eql(u8, push.kind, "psubscribe")) and (!std.mem.eql(u8, push.kind, "punsubscribe"))) and (!std.mem.eql(u8, push.kind, "ssubscribe"))) and (!std.mem.eql(u8, push.kind, "sunsubscribe"))) and (!std.mem.eql(u8, push.kind, "spsubscribe")))) {
+                        return;
+                    }
                 }
 },
 else => {
@@ -1079,10 +1083,6 @@ if ((protocol.SubscriptionPushMessage.map.get(push.kind) != null)) {
                     if ((try self.handleSubscribeResponse(value, (if (pair_maybe) |*pm| pm else null)) == .handled)) {
                         return;
                     }
-                } else {
-                    @branchHint(.cold);
-                    _ = try self.fail("Unexpected push message kind without promise", protocol.RedisError.InvalidResponseType);
-                    return;
                 }
 },
 else => {

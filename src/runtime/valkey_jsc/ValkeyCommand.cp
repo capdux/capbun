@@ -62,7 +62,7 @@ const not_allowed_autopipeline_commands = bun.ComptimeStringMap(void, .{
             return_as_bool: _.return_as_bool,
             supports_auto_pipelining: !not_allowed_autopipeline_commands.has(command.command),
             return_as_buffer: _.return_as_buffer,
-            subscription_request: _.subscription_request,
+            subscription_request: _.subscription_request || not_allowed_autopipeline_commands.has(command.command),
             _padding: _._padding,
         };
     }

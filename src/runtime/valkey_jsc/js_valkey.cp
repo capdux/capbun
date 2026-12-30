@@ -1176,12 +1176,18 @@ pub struct JSValkeyClient {
         }
 
         // Extract channel and message
-        const channel_value = value[0].toJS(globalObject) catch {
+        const channel_value = value[0].toJS(globalObject) catch |e| {
             debug("Failed to convert channel to JS", .{});
+            if (exc := globalObject.takeException(e).asException(globalObject.vm())) {
+                * = globalObject.reportUncaughtException(exc);
+            }
             return;
         };
-        const message_value = value[1].toJS(globalObject) catch {
+        const message_value = value[1].toJS(globalObject) catch |e| {
             debug("Failed to convert message to JS", .{});
+            if (exc := globalObject.takeException(e).asException(globalObject.vm())) {
+                * = globalObject.reportUncaughtException(exc);
+            }
             return;
         };
 

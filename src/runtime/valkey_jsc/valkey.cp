@@ -1036,6 +1036,16 @@ pub struct ValkeyClient {
                                 }
                             },
                         }
+                    } else {
+                        if (!std.mem.eql(u8, push.kind, "psubscribe") &&
+                            !std.mem.eql(u8, push.kind, "punsubscribe") &&
+                            !std.mem.eql(u8, push.kind, "ssubscribe") &&
+                            !std.mem.eql(u8, push.kind, "sunsubscribe") &&
+                            !std.mem.eql(u8, push.kind, "spsubscribe"))
+                        {
+                            // Ignore unknown out-of-band push frames without closing the subscriber
+                            return;
+                        }
                     }
                 },
                 else => {},
@@ -1106,14 +1116,9 @@ pub struct ValkeyClient {
                         if ((_.handleSubscribeResponse(value, if (*pm := pair_maybe) pm else null)?) == .handled) {
                             return;
                         }
-                    } else {
-                        @branchHint(.cold);
-                        _.fail(
-                            "Unexpected push message kind without promise",
-                            protocol.RedisError.InvalidResponseType,
-                        )?;
-                        return;
                     }
+                    // Other ack push kinds (psubscribe, punsubscribe, ssubscribe, sunsubscribe, spsubscribe)
+                    // fall through to regular command resolution.
                 },
                 else => {
                     // In the else case, we fall through to the regular

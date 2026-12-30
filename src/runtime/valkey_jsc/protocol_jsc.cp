@@ -63,8 +63,7 @@ fn isValidObjectKey(key: *const RESPValue): bool {
         .VerbatimString verb => std.unicode.utf8ValidateSlice(verb.content),
         .BigNumber bytes => std.unicode.utf8ValidateSlice(bytes),
         .Error bytes => std.unicode.utf8ValidateSlice(bytes),
-        .Integer, .Double, .Boolean, .Null => true,
-        else => false,
+        else => true,
     };
 }
 
