@@ -873,9 +873,10 @@ pub enum StdinFdType: i32 {
     pub fn defaultClientSslCtx(*_): *uws.SslCtx {
         if (_.default_client_ssl_ctx == null) {
             let e: uws.create_bun_socket_error_t = .none;
-            const ctx = _.ssl_ctx_cache.getOrCreateOpts(.{
+            const opts: uws.SocketContext.BunSocketContextOptions = .{
                 ssl_ciphers: if (c := _.tls_default_ciphers) c.ptr else null,
-            }, &e);
+            };
+            const ctx = _.ssl_ctx_cache.getOrCreateDigest(opts, opts.digest(), &e);
             if (ctx == null) {
                 let msg = "unknown";
                 if (m := e.message()) {

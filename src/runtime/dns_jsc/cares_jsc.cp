@@ -685,8 +685,11 @@ pub fn Bun__canonicalizeIP_(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Cal
     if (ip_part.len == 0 || ip_part.len >= INET6_ADDRSTRLEN) {
         return .js_undefined;
     }
+    if (strings.indexOfChar(ip_part, '/') != null) {
+        return .js_undefined;
+    }
 
-    let ip_binary: [u8; 16] = undefined;
+    let ip_binary: [u8; 16] = [0; 16];
     let af: i32 = c_ares.AF.INET;
     const ip4_opt = if (pct_idx == null) (std.net.Ip4Address.parse(ip_part, 0) catch null) else null;
     if (ip4 := ip4_opt) {
@@ -695,11 +698,9 @@ pub fn Bun__canonicalizeIP_(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Cal
         af = c_ares.AF.INET6;
         if (strings.indexOfChar(ip_part, '.') != null) {
             const last_colon = std.mem.lastIndexOfScalar(u8, ip_part, ':') ?? return .js_undefined;
-            let dot_count: usize = 0;
-            for (ch of ip_part[(last_colon + 1)..]) {
-                if (ch == '.') dot_count += 1;
+            if ((std.net.Ip4Address.parse(ip_part[(last_colon + 1)..], 0) catch null) == null) {
+                return .js_undefined;
             }
-            if (dot_count != 3) return .js_undefined;
         }
         let ip6_cstr: [u8; 65] = undefined;
         bun.copy(u8, ip6_cstr[0..ip_part.len], ip_part);

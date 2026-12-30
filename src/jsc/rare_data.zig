@@ -907,7 +907,8 @@ pub fn defaultClientSslCtx(self: *RareData) *uws.SslCtx {
         if ((self.default_client_ssl_ctx == null)) {
             var e: uws.create_bun_socket_error_t = .none;
             _ = &e;
-            const ctx = self.ssl_ctx_cache.getOrCreateOpts(.{ .ssl_ciphers = (if (self.tls_default_ciphers) |c| c.ptr else null) }, (&e));
+            const opts: uws.SocketContext.BunSocketContextOptions = .{ .ssl_ciphers = (if (self.tls_default_ciphers) |c| c.ptr else null) };
+            const ctx = self.ssl_ctx_cache.getOrCreateDigest(opts, opts.digest(), (&e));
             if ((ctx == null)) {
                 var msg: []const u8 = "unknown";
                 _ = &msg;

@@ -901,11 +901,7 @@ pub struct LiveWorkers {
         // because `this` may be freed once that posts.
         LiveWorkers.unregister(_);
 
-        // ---- 4. Post close task to parent ------------------------------------
-        WebWorker__dispatchExit(cpp_worker, exit_code);
-        // `this` may be freed past this point.
-
-        // ---- 5. Free worker-thread resources ---------------------------------
+        // ---- 4. Free worker-thread resources BEFORE dispatching close --------
         if (loop_ := loop) {
             loop_.internal_loop_data.jsc_vm = null;
         }
@@ -921,6 +917,11 @@ pub struct LiveWorkers {
             target_vm.deinit();
         }
         bun.deleteAllPoolsForThreadExit();
+
+        // ---- 5. Post close task to parent ------------------------------------
+        WebWorker__dispatchExit(cpp_worker, exit_code);
+        // `this` may be freed past this point.
+
         if (*arena_val := arena_) {
             arena_val.deinit();
         }

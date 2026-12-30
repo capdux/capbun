@@ -740,7 +740,10 @@ pub fn Bun__canonicalizeIP_(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Cal
         if (((ip_part.len == 0) or (ip_part.len >= INET6_ADDRSTRLEN))) {
             return .js_undefined;
         }
-        var ip_binary: [16]u8 = undefined;
+        if ((strings.indexOfChar(ip_part, 47) != null)) {
+            return .js_undefined;
+        }
+        var ip_binary: [16]u8 = @as([16]u8, @splat(@as(u8, 0)));
         _ = &ip_binary;
         var af: i32 = c_ares.AF.INET;
         _ = &af;
@@ -752,15 +755,7 @@ pub fn Bun__canonicalizeIP_(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Cal
             af = c_ares.AF.INET6;
             if ((strings.indexOfChar(ip_part, 46) != null)) {
                 const last_colon = ((std.mem.lastIndexOfScalar(u8, ip_part, 58)) orelse { return .js_undefined; });
-                var dot_count: usize = 0;
-                _ = &dot_count;
-                for (cp_iter_slice(ip_part[(last_colon + 1)..])) |ch| {
-                    _ = &ch;
-                    if ((ch == 46)) {
-                        dot_count = (dot_count + 1);
-                    }
-                }
-                if ((dot_count != 3)) {
+                if ((((std.net.Ip4Address.parse(ip_part[(last_colon + 1)..], 0)) catch null) == null)) {
                     return .js_undefined;
                 }
             }
@@ -768,8 +763,8 @@ pub fn Bun__canonicalizeIP_(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Cal
             _ = &ip6_cstr;
             _ = bun.copy(u8, ip6_cstr[0..ip_part.len], ip_part);
             ip6_cstr[cp_cast_int(usize, ip_part.len)] = 0;
-            if ((c_ares.ares_inet_pton(af, (&ip6_cstr), (blk_u_3: {
-            break :blk_u_3 @ptrCast((&ip_binary));
+            if ((c_ares.ares_inet_pton(af, (&ip6_cstr), (blk_u_2: {
+            break :blk_u_2 @ptrCast((&ip_binary));
 
 })) != 1)) {
                 return .js_undefined;
@@ -777,8 +772,8 @@ pub fn Bun__canonicalizeIP_(globalThis: *jsc.JSGlobalObject, callframe: *jsc.Cal
         }
         var out_buf: [66]u8 = undefined;
         _ = &out_buf;
-        if ((c_ares.ares_inet_ntop(af, (blk_u_4: {
-        break :blk_u_4 @ptrCast((&ip_binary));
+        if ((c_ares.ares_inet_ntop(af, (blk_u_3: {
+        break :blk_u_3 @ptrCast((&ip_binary));
 
 }), (&out_buf), @sizeOf(@TypeOf(out_buf))) == null)) {
             return .js_undefined;

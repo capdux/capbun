@@ -786,7 +786,6 @@ pub fn shutdown(self: *WebWorker) noreturn {
             _ = WebWorker.terminateChildrenAndWait(target_vm, 10000);
         }
         _ = LiveWorkers.unregister(self);
-        _ = WebWorker__dispatchExit(cpp_worker, exit_code);
         if (loop) |loop_| {
             _ = &loop_;
             loop_.internal_loop_data.jsc_vm = null;
@@ -803,6 +802,7 @@ pub fn shutdown(self: *WebWorker) noreturn {
             _ = target_vm.deinit();
         }
         _ = bun.deleteAllPoolsForThreadExit();
+        _ = WebWorker__dispatchExit(cpp_worker, exit_code);
         if (arena_) |*arena_val| {
             _ = &arena_val;
             _ = (arena_val.*).deinit();
