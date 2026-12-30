@@ -836,6 +836,16 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             let any_js_calls = false;
             let vm = _.server.?.vm;
             const globalThis = _.server.?.globalThis;
+            let had_termination = false;
+            if (globalThis.hasException() && !globalThis.clearExceptionExceptTermination()) {
+                had_termination = true;
+                globalThis.clearTerminationException();
+            }
+            defer {
+                if (had_termination) {
+                    globalThis.requestTermination();
+                }
+            }
             const _guard_this = DerefGuard<*RequestContext>{ val: &_.* };
             if (fs := _.file_stream) {
                 _.file_stream = null;
@@ -883,6 +893,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 if (!signal.aborted()) {
                     signal.signal(globalThis, .ConnectionClosed);
                     any_js_calls = true;
+                    if (globalThis.hasException() && !globalThis.clearExceptionExceptTermination()) {
+                        had_termination = true;
+                        globalThis.clearTerminationException();
+                    }
                 }
             }
             if (wrapper := _.sink) {

@@ -403,9 +403,19 @@ fn onClose(*_, _ws: uws.AnyWebSocket, code: i32, message: []const u8) {
         const globalObject = handler.globalObject;
         const onErrorHandler = handler.onError;
         const _loop_guard = enterLoopIfNeeded(vm);
+        let had_termination = false;
+        defer {
+            if (had_termination) {
+                globalObject.requestTermination();
+            }
+        }
         if (sig := signal) {
             if (!sig.aborted()) {
                 sig.signal(handler.globalObject, .ConnectionClosed);
+                if (globalObject.hasException() && !globalObject.clearExceptionExceptTermination()) {
+                    had_termination = true;
+                    globalObject.clearTerminationException();
+                }
             }
         }
         const message_js = bun.String.createUTF8ForJS(globalObject, message) catch e => {

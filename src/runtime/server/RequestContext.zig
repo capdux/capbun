@@ -1288,6 +1288,19 @@ pub fn onAbort(self: *@This(), resp: *App.Response) void {
             var vm = self.server.?.vm;
             _ = &vm;
             const globalThis = self.server.?.globalThis;
+            var had_termination = false;
+            _ = &had_termination;
+            if ((globalThis.hasException() and (!globalThis.clearExceptionExceptTermination()))) {
+                had_termination = true;
+                _ = globalThis.clearTerminationException();
+            }
+            defer {
+            {
+                if (had_termination) {
+                    _ = globalThis.requestTermination();
+                }
+            }
+            }
             var _guard_this = DerefGuard(*RequestContext){ .val = (&self.*) };
             _ = &_guard_this;
             var ___guard_this_moved = false; _ = &___guard_this_moved;
@@ -1353,6 +1366,10 @@ pub fn onAbort(self: *@This(), resp: *App.Response) void {
                 if ((!signal.aborted())) {
                     _ = signal.signal(globalThis, .ConnectionClosed);
                     any_js_calls = true;
+                    if ((globalThis.hasException() and (!globalThis.clearExceptionExceptTermination()))) {
+                        had_termination = true;
+                        _ = globalThis.clearTerminationException();
+                    }
                 }
             }
             if (self.sink) |wrapper| {
