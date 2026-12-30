@@ -973,6 +973,9 @@ JSValue fetchCommonJSModule(
 
     // When "bun test" is NOT enabled, disable users from overriding builtin modules
     if (!isBunTest) {
+        if (hasAlreadyLoadedESMVersionSoWeShouldntTranspileItTwice(vm, globalObject, specifierWtfString)) {
+            RELEASE_AND_RETURN(scope, jsNumber(-1));
+        }
         Zig::BunPlugin::OnLoad::Matches onLoadMatches;
         JSC::JSValue virtualModuleResult = Bun::runVirtualModule(globalObject, &specifier, wasModuleMock, onLoadMatches);
         RETURN_IF_EXCEPTION(scope, {});

@@ -152,6 +152,7 @@ static bool evaluateCommonJSModuleOnce(JSC::VM& vm, Zig::GlobalObject* globalObj
         moduleObject->putDirect(vm, WebCore::clientData(vm)->builtinNames().requirePublicName(), requireFunction, 0);
         RETURN_IF_EXCEPTION(scope, );
         moduleObject->hasEvaluated = true;
+        moduleObject->hasRun = true;
     };
 
     if (Bun__VM__specifierIsEvalEntryPoint(globalObject->bunVM(), JSValue::encode(filename))) [[unlikely]] {
@@ -1775,7 +1776,7 @@ bool hasRunAsCommonJS(Zig::GlobalObject* globalObject, JSC::JSModuleLoader*, con
     JSValue entry = requireMap->get(globalObject, jsString(vm, key.string()));
     RETURN_IF_EXCEPTION(scope, false);
     auto* module = dynamicDowncast<JSCommonJSModule>(entry);
-    return module && (module->hasEvaluated || module->isRunning);
+    return module && (module->hasRun || module->isRunning);
 }
 
 bool isRunningAsCommonJS(Zig::GlobalObject* globalObject, JSC::JSModuleLoader*, const JSC::Identifier& key)

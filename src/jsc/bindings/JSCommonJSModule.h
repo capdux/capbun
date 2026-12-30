@@ -156,6 +156,7 @@ public:
     }
 
     bool hasEvaluated = false;
+    bool hasRun = false;
     bool isRunning = false;
     bool loadedWithTypeAttribute = false;
     static constexpr uint32_t noCompiledModule = UINT32_MAX;
