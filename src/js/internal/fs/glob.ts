@@ -1,5 +1,11 @@
 import type { GlobScanOptions } from "bun";
-const { validateObject, validateString, validateFunction, validateArray, validateBoolean } = require("internal/validators");
+const {
+  validateObject,
+  validateString,
+  validateFunction,
+  validateArray,
+  validateBoolean,
+} = require("internal/validators");
 const { sep } = require("node:path");
 
 const isWindows = process.platform === "win32";
@@ -234,7 +240,12 @@ function mapOptions(options: GlobOptions): GlobScanOptions & { exclude: GlobOpti
     // NOTE: this is subtly different from Glob's default behavior.
     // `process.cwd()` may be overridden by JS code, but native code will used the
     // cached `getcwd` on BunProcess.
-    cwd: options?.cwd ?? process.cwd(),
+    cwd:
+      options?.cwd != null &&
+      typeof options.cwd === "object" &&
+      (options.cwd instanceof URL || require("internal/url").isURLInstance(options.cwd))
+        ? require("node:url").fileURLToPath(options.cwd)
+        : (options?.cwd ?? process.cwd()),
     // https://github.com/nodejs/node/blob/a9546024975d0bfb0a8ae47da323b10fb5cbb88b/lib/internal/fs/glob.js#L655
     followSymlinks: options.followSymlinks ?? true,
     // https://github.com/oven-sh/bun/issues/20507

@@ -3017,6 +3017,13 @@ pub fn toThreadSafe(self: *_ArgumentsReadFile) void {
     }
 
 pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!_ArgumentsReadFile {
+            const path = ((try PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)) orelse {
+            return ctx.throwInvalidArguments("path must be a string or a file descriptor", .{});
+});
+            var _path_guard = PathOrFDGuard{ .path = path };
+            _ = &_path_guard;
+            var ___path_guard_moved = false; _ = &___path_guard_moved;
+            defer if (!___path_guard_moved) { ___path_guard_moved = true; const __T = @TypeOf(_path_guard); if (@typeInfo(__T) == .optional) { if (_path_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _path_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _path_guard; _drop_val.__cp_deinit(); } };
             var encoding = Encoding.buffer;
             _ = &encoding;
             var flag = FileSystemFlags.r;
@@ -3025,8 +3032,9 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
             _ = &_signal_guard;
             var ___signal_guard_moved = false; _ = &___signal_guard_moved;
             defer if (!___signal_guard_moved) { ___signal_guard_moved = true; const __T = @TypeOf(_signal_guard); if (@typeInfo(__T) == .optional) { if (_signal_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _signal_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _signal_guard; _drop_val.__cp_deinit(); } };
-            if ((arguments.remaining.len > 1)) {
-                const arg = arguments.remaining[1];
+            if (arguments.next()) |arg| {
+                _ = &arg;
+                _ = arguments.eat();
                 if (arg.isString()) {
                     encoding = try Encoding.assert(arg, ctx, encoding);
                 } else {
@@ -3053,16 +3061,6 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
                         }
                     }
                 }
-            }
-            const path = ((try PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)) orelse {
-            return ctx.throwInvalidArguments("path must be a string or a file descriptor", .{});
-});
-            var _path_guard = PathOrFDGuard{ .path = path };
-            _ = &_path_guard;
-            var ___path_guard_moved = false; _ = &___path_guard_moved;
-            defer if (!___path_guard_moved) { ___path_guard_moved = true; const __T = @TypeOf(_path_guard); if (@typeInfo(__T) == .optional) { if (_path_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _path_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _path_guard; _drop_val.__cp_deinit(); } };
-            if ((arguments.remaining.len > 0)) {
-                _ = arguments.eat();
             }
             _path_guard.armed = false;
             _signal_guard.armed = false;
@@ -7695,6 +7693,120 @@ pub export fn Bun__mkdirp(globalThis: *jsc.JSGlobalObject, path: [*:0]const u8) 
         return (globalThis.bunVM().nodeFS().mkdirRecursive(Arguments.Mkdir{ .path = PathLike{ .string = PathString.init(bun.span(path)) }, .recursive = true }) != .err);
 }
 
+pub fn deleteFileRetry(dir: std.fs.Dir, sub_path: []const u8) !void {
+        if (Environment.isWindows) {
+            return dir.deleteFile(sub_path);
+        }
+        const sub_path_c = try std.posix.toPosixPath(sub_path);
+        while (true) {
+            const err_code = std.posix.errno(std.posix.system.unlinkat(dir.fd, (&sub_path_c), 0));
+            switch (err_code) {
+.SUCCESS => {
+return;
+},
+.INTR => {
+continue;
+},
+.ACCES => {
+return error.AccessDenied;
+},
+.PERM => {
+return error.PermissionDenied;
+},
+.BUSY => {
+return error.FileBusy;
+},
+.IO => {
+return error.FileSystem;
+},
+.ISDIR => {
+return error.IsDir;
+},
+.LOOP => {
+return error.SymLinkLoop;
+},
+.NAMETOOLONG => {
+return error.NameTooLong;
+},
+.NOENT => {
+return error.FileNotFound;
+},
+.NOTDIR => {
+return error.NotDir;
+},
+.NOMEM => {
+return error.SystemResources;
+},
+.ROFS => {
+return error.ReadOnlyFileSystem;
+},
+.EXIST, .NOTEMPTY => {
+return error.Unexpected;
+},
+else => {
+return std.posix.unexpectedErrno(err_code);
+},
+}
+        }
+}
+
+pub fn deleteDirRetry(dir: std.fs.Dir, sub_path: []const u8) !void {
+        if (Environment.isWindows) {
+            return dir.deleteDir(sub_path);
+        }
+        const sub_path_c = try std.posix.toPosixPath(sub_path);
+        while (true) {
+            const err_code = std.posix.errno(std.posix.system.unlinkat(dir.fd, (&sub_path_c), std.posix.AT.REMOVEDIR));
+            switch (err_code) {
+.SUCCESS => {
+return;
+},
+.INTR => {
+continue;
+},
+.ACCES => {
+return error.AccessDenied;
+},
+.PERM => {
+return error.PermissionDenied;
+},
+.BUSY => {
+return error.FileBusy;
+},
+.IO => {
+return error.FileSystem;
+},
+.ISDIR => {
+return (if (Environment.isDebug) unreachable else error.Unexpected);
+},
+.LOOP => {
+return error.SymLinkLoop;
+},
+.NAMETOOLONG => {
+return error.NameTooLong;
+},
+.NOENT => {
+return error.FileNotFound;
+},
+.NOTDIR => {
+return error.NotDir;
+},
+.NOMEM => {
+return error.SystemResources;
+},
+.ROFS => {
+return error.ReadOnlyFileSystem;
+},
+.EXIST, .NOTEMPTY => {
+return error.DirNotEmpty;
+},
+else => {
+return std.posix.unexpectedErrno(err_code);
+},
+}
+        }
+}
+
 pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs.File.Kind) !void {
         var initial_iterable_dir = ((try zigDeleteTreeOpenInitialSubpath(client, sub_path, kind_hint)) orelse { return; });
         _ = &initial_iterable_dir;
@@ -7731,7 +7843,7 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
                             break :handle_entry;
                         }
                     } else {
-                        if (top.iter.dir.deleteFile((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name))) |_| {} else |e| { _ = &e; if ((e == error.IsDir)) {
+                        if (deleteFileRetry(top.iter.dir, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name))) |_| {} else |e| { _ = &e; if ((e == error.IsDir)) {
                             treat_as_dir = true;
                             continue :handle_entry;
                         }
@@ -7749,7 +7861,7 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
             stack.len = (stack.len - 1);
             var need_to_retry: bool = false;
             _ = &need_to_retry;
-            if (parent_dir.deleteDir(name)) |_| {} else |e| { _ = &e; if ((e == error.FileNotFound)) {
+            if (deleteDirRetry(parent_dir, name)) |_| {} else |e| { _ = &e; if ((e == error.FileNotFound)) {
             } else {
                 if ((e == error.DirNotEmpty)) {
                     need_to_retry = true;
@@ -7773,7 +7885,7 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
                         }
                         return e; }); });
                     } else {
-                        if (parent_dir.deleteFile(name)) |_| {} else |e| { _ = &e; if ((e == error.FileNotFound)) {
+                        if (deleteFileRetry(parent_dir, name)) |_| {} else |e| { _ = &e; if ((e == error.FileNotFound)) {
                             continue :process_stack;
                         }
                         if ((e == error.NotDir)) {
@@ -7811,7 +7923,7 @@ return e;
 },
 }); }); });
             } else {
-                if (client.deleteFile(sub_path)) |_| {} else |e| { _ = &e; if ((e == error.IsDir)) {
+                if (deleteFileRetry(client, sub_path)) |_| {} else |e| { _ = &e; if ((e == error.IsDir)) {
                     treat_as_dir = true;
                     continue :handle_entry;
                 }
@@ -7875,7 +7987,7 @@ pub fn zigDeleteTreeMinStackSizeWithKindHint(client: std.fs.Dir, sub_path: []con
                             dir_name = result;
                             continue :scan_dir;
                         } else {
-                            if (dir.deleteFile((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name))) |_| {} else |e| { _ = &e; if ((e == error.FileNotFound)) {
+                            if (deleteFileRetry(dir, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name))) |_| {} else |e| { _ = &e; if ((e == error.FileNotFound)) {
                                 continue :dir_it;
                             }
                             if ((e == error.NotDir)) {
@@ -7898,13 +8010,13 @@ pub fn zigDeleteTreeMinStackSizeWithKindHint(client: std.fs.Dir, sub_path: []con
                 _dir_guard.armed = false;
                 if (_parent_guard.dir) |d| {
                     _ = &d;
-                    if (d.deleteDir(dir_name)) |_| {} else |e| { _ = &e; if (((e == error.FileNotFound) or (e == error.DirNotEmpty))) {
+                    if (deleteDirRetry(d, dir_name)) |_| {} else |e| { _ = &e; if (((e == error.FileNotFound) or (e == error.DirNotEmpty))) {
                         continue :start_over;
                     }
                     return e; }
                     continue :start_over;
                 } else {
-                    if (client.deleteDir(sub_path)) |_| {} else |e| { _ = &e; if ((e == error.FileNotFound)) {
+                    if (deleteDirRetry(client, sub_path)) |_| {} else |e| { _ = &e; if ((e == error.FileNotFound)) {
                         return;
                     }
                     if ((e == error.DirNotEmpty)) {

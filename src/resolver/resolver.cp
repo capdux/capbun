@@ -3752,7 +3752,10 @@ pub struct Resolver {
         const source = &logger.Source.initPathString(key_path.text, entry.contents);
         const file_dir = source.path.sourceDir();
 
-        const parsed_ts = TSConfigJSON.parse(bun.default_allocator, r.log, source, &r.caches.json)?;
+        let silent_log = logger.Log.init(bun.default_allocator);
+        defer silent_log.deinit();
+        const parse_log = if (source.path.isNodeModule() && r.opts.tsconfig_override == null) &silent_log else r.log;
+        const parsed_ts = TSConfigJSON.parse(bun.default_allocator, parse_log, source, &r.caches.json)?;
         if (parsed_ts == null) return null;
         let result = parsed_ts.?;
 

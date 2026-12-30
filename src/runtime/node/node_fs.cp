@@ -3174,13 +3174,18 @@ pub struct _ArgumentsReadFile {
     }
 
     static fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice): bun.JSError!_ArgumentsReadFile {
+        const path = PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)? ?? {
+            return ctx.throwInvalidArguments("path must be a string or a file descriptor", {});
+        };
+        let _path_guard = PathOrFDGuard{ path: path };
+
         let encoding = Encoding.buffer;
         let flag = FileSystemFlags.r;
 
         let _signal_guard = AbortSignalGuard{};
 
-        if (arguments.remaining.len > 1) {
-            const arg = arguments.remaining[1];
+        if (arg := arguments.next()) {
+            arguments.eat();
             if (arg.isString()) {
                 encoding = Encoding.assert(arg, ctx, encoding)?;
             } else if (arg.isObject()) {
@@ -3203,14 +3208,6 @@ pub struct _ArgumentsReadFile {
                     }
                 }
             }
-        }
-
-        const path = PathOrFileDescriptor.fromJS(ctx, arguments, bun.default_allocator)? ?? {
-            return ctx.throwInvalidArguments("path must be a string or a file descriptor", {});
-        };
-        let _path_guard = PathOrFDGuard{ path: path };
-        if (arguments.remaining.len > 0) {
-            arguments.eat();
         }
 
         _path_guard.armed = false;
@@ -7929,6 +7926,60 @@ struct ZigDeleteTreeStackItem {
     }
 }
 
+fn deleteFileRetry(dir: std.fs.Dir, sub_path: []const u8)! {
+    if (Environment.isWindows) {
+        return dir.deleteFile(sub_path);
+    }
+    const sub_path_c = std.posix.toPosixPath(sub_path)?;
+    while (true) {
+        const err_code = std.posix.errno(std.posix.system.unlinkat(dir.fd, &sub_path_c, 0));
+        switch (err_code) {
+            .SUCCESS => { return; },
+            .INTR => { continue; },
+            .ACCES => return error.AccessDenied,
+            .PERM => return error.PermissionDenied,
+            .BUSY => return error.FileBusy,
+            .IO => return error.FileSystem,
+            .ISDIR => return error.IsDir,
+            .LOOP => return error.SymLinkLoop,
+            .NAMETOOLONG => return error.NameTooLong,
+            .NOENT => return error.FileNotFound,
+            .NOTDIR => return error.NotDir,
+            .NOMEM => return error.SystemResources,
+            .ROFS => return error.ReadOnlyFileSystem,
+            .EXIST, .NOTEMPTY => return error.Unexpected,
+            else => return std.posix.unexpectedErrno(err_code),
+        }
+    }
+}
+
+fn deleteDirRetry(dir: std.fs.Dir, sub_path: []const u8)! {
+    if (Environment.isWindows) {
+        return dir.deleteDir(sub_path);
+    }
+    const sub_path_c = std.posix.toPosixPath(sub_path)?;
+    while (true) {
+        const err_code = std.posix.errno(std.posix.system.unlinkat(dir.fd, &sub_path_c, std.posix.AT.REMOVEDIR));
+        switch (err_code) {
+            .SUCCESS => { return; },
+            .INTR => { continue; },
+            .ACCES => return error.AccessDenied,
+            .PERM => return error.PermissionDenied,
+            .BUSY => return error.FileBusy,
+            .IO => return error.FileSystem,
+            .ISDIR => return if (Environment.isDebug) unreachable else error.Unexpected,
+            .LOOP => return error.SymLinkLoop,
+            .NAMETOOLONG => return error.NameTooLong,
+            .NOENT => return error.FileNotFound,
+            .NOTDIR => return error.NotDir,
+            .NOMEM => return error.SystemResources,
+            .ROFS => return error.ReadOnlyFileSystem,
+            .EXIST, .NOTEMPTY => return error.DirNotEmpty,
+            else => return std.posix.unexpectedErrno(err_code),
+        }
+    }
+}
+
 pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs.File.Kind)! {
     let initial_iterable_dir = (zigDeleteTreeOpenInitialSubpath(client, sub_path, kind_hint)?) ?? return;
 
@@ -7976,7 +8027,7 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
                         break :handle_entry;
                     }
                 } else {
-                    top.iter.dir.deleteFile(entry.name) catch e => {
+                    deleteFileRetry(top.iter.dir, entry.name) catch e => {
                         if (e == error.IsDir) {
                             treat_as_dir = true;
                             continue :handle_entry;
@@ -8003,7 +8054,7 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
         stack.len -= 1;
 
         let need_to_retry: bool = false;
-        parent_dir.deleteDir(name) catch e => {
+        deleteDirRetry(parent_dir, name) catch e => {
             if (e == error.FileNotFound) {
             } else if (e == error.DirNotEmpty) {
                 need_to_retry = true;
@@ -8032,7 +8083,7 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
                             return e;
                         };
                     } else {
-                        parent_dir.deleteFile(name) catch e => {
+                        deleteFileRetry(parent_dir, name) catch e => {
                             if (e == error.FileNotFound) continue :process_stack;
                             if (e == error.NotDir) {
                                 if (Environment.isDebug) unreachable else return error.Unexpected;
@@ -8090,7 +8141,7 @@ fn zigDeleteTreeOpenInitialSubpath(client: std.fs.Dir, sub_path: []const u8, kin
                     => return e,
                 };
             } else {
-                client.deleteFile(sub_path) catch e => {
+                deleteFileRetry(client, sub_path) catch e => {
                     if (e == error.IsDir) {
                         treat_as_dir = true;
                         continue :handle_entry;
@@ -8148,7 +8199,7 @@ fn zigDeleteTreeMinStackSizeWithKindHint(client: std.fs.Dir, sub_path: []const u
                         dir_name = result;
                         continue :scan_dir;
                     } else {
-                        dir.deleteFile(entry.name) catch e => {
+                        deleteFileRetry(dir, entry.name) catch e => {
                             if (e == error.FileNotFound) continue :dir_it;
                             if (e == error.NotDir) {
                                 if (Environment.isDebug) unreachable else return error.Unexpected;
@@ -8169,13 +8220,13 @@ fn zigDeleteTreeMinStackSizeWithKindHint(client: std.fs.Dir, sub_path: []const u
             _dir_guard.armed = false;
 
             if (d := _parent_guard.dir) {
-                d.deleteDir(dir_name) catch e => {
+                deleteDirRetry(d, dir_name) catch e => {
                     if (e == error.FileNotFound || e == error.DirNotEmpty) continue :start_over;
                     return e;
                 };
                 continue :start_over;
             } else {
-                client.deleteDir(sub_path) catch e => {
+                deleteDirRetry(client, sub_path) catch e => {
                     if (e == error.FileNotFound) return;
                     if (e == error.DirNotEmpty) continue :start_over;
                     return e;

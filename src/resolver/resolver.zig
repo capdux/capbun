@@ -3405,7 +3405,13 @@ pub fn parseTSConfig(r: *ThisResolver, file: []const u8, dirname_fd: FD) !?*TSCo
             const key_path = Fs.Path.init(((r.fs.dirname_store.append(string, file)) catch unreachable));
             const source = (&logger.Source.initPathString(key_path.text, entry.contents));
             const file_dir = source.path.sourceDir();
-            const parsed_ts = try TSConfigJSON.parse(bun.default_allocator, r.log, source, (&r.caches.json));
+            var silent_log = logger.Log.init(bun.default_allocator);
+            _ = &silent_log;
+            defer {
+            _ = silent_log.deinit();
+            }
+            const parse_log = (if ((source.path.isNodeModule() and (r.opts.tsconfig_override == null))) (&silent_log) else r.log);
+            const parsed_ts = try TSConfigJSON.parse(bun.default_allocator, parse_log, source, (&r.caches.json));
             if ((parsed_ts == null)) {
                 return null;
             }

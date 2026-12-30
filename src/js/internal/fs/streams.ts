@@ -90,6 +90,9 @@ function streamFileHandleClose(this: FileHandle, fd: FD, cb: (err?: any) => void
 
 function getValidatedPath(p: any) {
   if (p instanceof URL) return Bun.fileURLToPath(p as URL);
+  if (p != null && typeof p === "object" && require("internal/url").isURLInstance(p)) {
+    p = require("node:url").fileURLToPath(p);
+  }
   if (typeof p !== "string") throw $ERR_INVALID_ARG_TYPE("path", "string or URL", p);
   return require("node:path").resolve(p);
 }

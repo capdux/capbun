@@ -672,6 +672,9 @@ defineCustomPromisifyArgs(writev, ["bytesWritten", "buffers"]);
 const statWatchers = new Map();
 function getValidatedPath(p: any) {
   if (p instanceof URL) return Bun.fileURLToPath(p as URL);
+  if (p != null && typeof p === "object" && require("internal/url").isURLInstance(p)) {
+    p = require("node:url").fileURLToPath(p);
+  }
   if (typeof p !== "string") throw $ERR_INVALID_ARG_TYPE("path", "string or URL", p);
   if (p.startsWith("file:")) return Bun.fileURLToPath(p);
   return require("node:path").resolve(p);
@@ -1023,6 +1026,14 @@ realpathSync.native = fs.realpathNativeSync.bind(fs);
 // and on MacOS, simple cases of recursive directory trees can be done in a single `clonefile()`
 // using filter and other options uses a lazily loaded js fallback ported from node.js
 function cpSync(src, dest, options) {
+  if (src != null && typeof src === "object" && !(src instanceof URL) && require("internal/url").isURLInstance(src)) {
+    src = require("node:url").fileURLToPath(src);
+    if (typeof src !== "string") throw $ERR_INVALID_ARG_TYPE("src", "string or URL", src);
+  }
+  if (dest != null && typeof dest === "object" && !(dest instanceof URL) && require("internal/url").isURLInstance(dest)) {
+    dest = require("node:url").fileURLToPath(dest);
+    if (typeof dest !== "string") throw $ERR_INVALID_ARG_TYPE("dest", "string or URL", dest);
+  }
   if (!options) return fs.cpSync(src, dest);
   if (typeof options !== "object") {
     throw new TypeError("options must be an object");
