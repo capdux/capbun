@@ -2506,6 +2506,9 @@ function lookupAndConnect(self, options) {
   let { port, autoSelectFamilyAttemptTimeout, autoSelectFamily } = options;
 
   validateString(host, "options.host");
+  if (host.includes("\0")) {
+    throw $ERR_INVALID_ARG_VALUE("options.host", host, "must be a string without null bytes");
+  }
 
   if (localAddress && !isIP(localAddress)) {
     throw $ERR_INVALID_IP_ADDRESS(localAddress);

@@ -672,17 +672,21 @@ pub fn getCipher(self: *This, globalObject: *jsc.JSGlobalObject, callframe: *jsc
 
 })).toJS(globalObject));
         }
-        const version = BoringSSL.SSL_CIPHER_get_version(cipher);
-        if (((blk_u_14: {
-        break :blk_u_14 @intFromPtr(version);
+        if ((BoringSSL.SSL_version(ssl_ptr) == BoringSSL.TLS1_3_VERSION)) {
+            _ = result.put(globalObject, ZigString.static("version"), ZigString.fromUTF8("TLSv1.3").toJS(globalObject));
+        } else {
+            const version = BoringSSL.SSL_CIPHER_get_version(cipher);
+            if (((blk_u_14: {
+            break :blk_u_14 @intFromPtr(version);
 
 }) == 0)) {
-            _ = result.put(globalObject, ZigString.static("version"), JSValue.jsNull());
-        } else {
-            _ = result.put(globalObject, ZigString.static("version"), ZigString.fromUTF8((blk_u_15: {
-            break :blk_u_15 version[0..bun.len(version)];
+                _ = result.put(globalObject, ZigString.static("version"), JSValue.jsNull());
+            } else {
+                _ = result.put(globalObject, ZigString.static("version"), ZigString.fromUTF8((blk_u_15: {
+                break :blk_u_15 version[0..bun.len(version)];
 
 })).toJS(globalObject));
+            }
         }
         return result;
 }
@@ -814,17 +818,29 @@ pub fn getEphemeralKeyInfo(self: *This, globalObject: *jsc.JSGlobalObject, callf
             return JSValue.jsNull();
         }
         const ssl_ptr = ssl_ptr_opt.?;
-        var result = JSValue.createEmptyObject(globalObject, 0);
+        var result = JSValue.createEmptyObject(globalObject, 3);
         _ = &result;
         if (((BoringSSL.SSL_version(ssl_ptr) < BoringSSL.TLS1_3_VERSION) and (BoringSSL.SSL_session_reused(ssl_ptr) != 0))) {
+            _ = result.put(globalObject, ZigString.static("type"), JSValue.js_undefined);
+            _ = result.put(globalObject, ZigString.static("name"), JSValue.js_undefined);
+            _ = result.put(globalObject, ZigString.static("size"), JSValue.js_undefined);
             return result;
         }
         const group_id = BoringSSL.SSL_get_group_id(ssl_ptr);
         if ((group_id == 0)) {
+            _ = result.put(globalObject, ZigString.static("type"), JSValue.js_undefined);
+            _ = result.put(globalObject, ZigString.static("name"), JSValue.js_undefined);
+            _ = result.put(globalObject, ZigString.static("size"), JSValue.js_undefined);
             return result;
         }
         const name_ptr = BoringSSL.SSL_get_group_name(group_id);
-        const name: []const u8 = (if ((name_ptr != null)) std.mem.span((name_ptr.?)) else "");
+        const raw_name: []const u8 = (if ((name_ptr != null)) std.mem.span((name_ptr.?)) else "");
+        const name: []const u8 = (switch (group_id) {
+23 => "prime256v1",
+24 => "secp384r1",
+25 => "secp521r1",
+else => raw_name,
+});
         const ecdh_size: ?i32 = (switch (group_id) {
 23 => 256,
 24 => 384,
@@ -841,6 +857,7 @@ else => null,
         } else {
             _ = result.put(globalObject, ZigString.static("type"), try bun.String.static("TLSGroup").toJS(globalObject));
             _ = result.put(globalObject, ZigString.static("name"), ZigString.fromUTF8(name).toJS(globalObject));
+            _ = result.put(globalObject, ZigString.static("size"), JSValue.js_undefined);
         }
         return result;
 }

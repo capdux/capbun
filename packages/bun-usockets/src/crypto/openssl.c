@@ -1378,6 +1378,8 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
       ssl_ctx_build_fail(ssl_context);
       return NULL;
     }
+  } else {
+    SSL_CTX_set1_groups_list(ssl_context, "X25519MLKEM768:X25519:P-256:P-384");
   }
 
   if (options.secure_options) {
