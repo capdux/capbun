@@ -264,6 +264,11 @@ JSC_DEFINE_HOST_FUNCTION(jsVerifyProtoFuncUpdate, (JSGlobalObject * globalObject
             .len = byteLength,
         };
 
+        if (!thisObject->m_mdCtx) {
+            Bun::ERR::CRYPTO_INVALID_STATE(scope, globalObject, "Not initialised"_s);
+            return {};
+        }
+
         if (!thisObject->m_mdCtx.digestUpdate(buffer)) {
             throwCryptoError(globalObject, scope, ERR_get_error(), "Failed to update digest");
             return {};
@@ -293,6 +298,11 @@ JSC_DEFINE_HOST_FUNCTION(jsVerifyProtoFuncUpdate, (JSGlobalObject * globalObject
             .len = byteLength,
         };
 
+        if (!thisObject->m_mdCtx) {
+            Bun::ERR::CRYPTO_INVALID_STATE(scope, globalObject, "Not initialised"_s);
+            return {};
+        }
+
         if (!thisObject->m_mdCtx.digestUpdate(buffer)) {
             throwCryptoError(globalObject, scope, ERR_get_error(), "Failed to update digest");
             return {};
@@ -315,12 +325,6 @@ JSC_DEFINE_HOST_FUNCTION(jsVerifyProtoFuncVerify, (JSGlobalObject * globalObject
     JSVerify* thisObject = dynamicDowncast<JSVerify>(callFrame->thisValue());
     if (!thisObject) [[unlikely]] {
         Bun::throwThisTypeError(*globalObject, scope, "Verify"_s, "verify"_s);
-        return {};
-    }
-
-    // Check if the context is initialized
-    if (!thisObject->m_mdCtx) {
-        throwTypeError(globalObject, scope, "Verify.prototype.verify cannot be called before Verify.prototype.init"_s);
         return {};
     }
 
@@ -352,6 +356,15 @@ JSC_DEFINE_HOST_FUNCTION(jsVerifyProtoFuncVerify, (JSGlobalObject * globalObject
     }
 
     const auto& keyPtr = keyObject.asymmetricKey();
+
+    if (keyPtr.isOneShotVariant()) {
+        return Bun::ERR::CRYPTO_UNSUPPORTED_OPERATION(scope, globalObject);
+    }
+
+    // Check if the context is initialized
+    if (!thisObject->m_mdCtx) {
+        return Bun::ERR::CRYPTO_INVALID_STATE(scope, globalObject, "Not initialised"_s);
+    }
 
     // Get RSA padding mode and salt length if applicable
     int32_t padding = getPadding(globalObject, scope, options, keyPtr);

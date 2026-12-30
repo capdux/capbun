@@ -143,6 +143,9 @@ JSC_DEFINE_HOST_FUNCTION(jsCertVerifySpkac, (JSC::JSGlobalObject * lexicalGlobal
     }
 
     auto buffer = input.value();
+    if (buffer.size() == 0) {
+        return JSValue::encode(jsEmptyString(vm));
+    }
     if (buffer.size() > std::numeric_limits<int32_t>().max()) {
         return Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "spkac"_s, 0, std::numeric_limits<int32_t>().max(), jsNumber(buffer.size()));
     }
@@ -162,6 +165,9 @@ JSC_DEFINE_HOST_FUNCTION(jsCertExportPublicKey, (JSC::JSGlobalObject * lexicalGl
     }
 
     auto buffer = input.value();
+    if (buffer.size() == 0) {
+        return JSValue::encode(jsEmptyString(vm));
+    }
     if (buffer.size() > std::numeric_limits<int32_t>().max()) {
         return Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "spkac"_s, 0, std::numeric_limits<int32_t>().max(), jsNumber(buffer.size()));
     }
@@ -177,7 +183,13 @@ JSC_DEFINE_HOST_FUNCTION(jsCertExportPublicKey, (JSC::JSGlobalObject * lexicalGl
         return JSValue::encode(jsEmptyString(vm));
     }
 
-    return JSValue::encode(jsString(vm, String::fromUTF8({ data, static_cast<size_t>(len) })));
+    auto result = JSC::ArrayBuffer::tryCreate({ reinterpret_cast<const uint8_t*>(data), static_cast<size_t>(len) });
+    if (!result) {
+        return JSValue::encode(jsEmptyString(vm));
+    }
+    auto* bufferResult = JSC::JSUint8Array::create(lexicalGlobalObject, static_cast<Zig::GlobalObject*>(lexicalGlobalObject)->JSBufferSubclassStructure(), WTF::move(result), 0, static_cast<size_t>(len));
+    RETURN_IF_EXCEPTION(scope, {});
+    return JSValue::encode(bufferResult);
 }
 
 JSC_DEFINE_HOST_FUNCTION(jsCertExportChallenge, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))
@@ -191,14 +203,19 @@ JSC_DEFINE_HOST_FUNCTION(jsCertExportChallenge, (JSC::JSGlobalObject * lexicalGl
     }
 
     auto buffer = input.value();
+    if (buffer.size() == 0) {
+        return JSValue::encode(jsEmptyString(vm));
+    }
     if (buffer.size() > std::numeric_limits<int32_t>().max()) {
         return Bun::ERR::OUT_OF_RANGE(scope, lexicalGlobalObject, "spkac"_s, 0, std::numeric_limits<int32_t>().max(), jsNumber(buffer.size()));
     }
 
     auto cert = ncrypto::ExportChallenge(reinterpret_cast<const char*>(buffer.data()), buffer.size());
     if (!cert.data || cert.len == 0) {
+        if (cert.data) OPENSSL_free(cert.data);
         return JSValue::encode(jsEmptyString(vm));
     }
+    std::unique_ptr<char, decltype(&OPENSSL_free)> certGuard(cert.data, &OPENSSL_free);
 
     auto result = JSC::ArrayBuffer::tryCreate({ reinterpret_cast<const uint8_t*>(cert.data), cert.len });
     if (!result) {
@@ -228,8 +245,8 @@ JSC_DEFINE_HOST_FUNCTION(jsGetCipherInfo, (JSC::JSGlobalObject * lexicalGlobalOb
 
     JSValue options = callFrame->argument(1);
 
-    std::optional<int32_t> keyLengthOpt = std::nullopt;
-    std::optional<int32_t> ivLengthOpt = std::nullopt;
+    std::optional<uint32_t> keyLengthOpt = std::nullopt;
+    std::optional<uint32_t> ivLengthOpt = std::nullopt;
     if (!options.isUndefined()) {
         V::validateObject(scope, lexicalGlobalObject, options, "options"_s);
         RETURN_IF_EXCEPTION(scope, {});
@@ -240,14 +257,14 @@ JSC_DEFINE_HOST_FUNCTION(jsGetCipherInfo, (JSC::JSGlobalObject * lexicalGlobalOb
         JSValue ivLengthValue = optionsObj->get(lexicalGlobalObject, Identifier::fromString(vm, "ivLength"_s));
         RETURN_IF_EXCEPTION(scope, {});
         if (!keyLengthValue.isUndefined()) {
-            int32_t length = 0;
-            V::validateInt32(scope, lexicalGlobalObject, keyLengthValue, "keyLength"_s, jsUndefined(), jsUndefined(), &length);
+            uint32_t length = 0;
+            V::validateUint32(scope, lexicalGlobalObject, keyLengthValue, "options.keyLength"_s, jsUndefined(), &length);
             RETURN_IF_EXCEPTION(scope, {});
             keyLengthOpt = length;
         }
         if (!ivLengthValue.isUndefined()) {
-            int32_t length = 0;
-            V::validateInt32(scope, lexicalGlobalObject, ivLengthValue, "ivLength"_s, jsUndefined(), jsUndefined(), &length);
+            uint32_t length = 0;
+            V::validateUint32(scope, lexicalGlobalObject, ivLengthValue, "options.ivLength"_s, jsUndefined(), &length);
             RETURN_IF_EXCEPTION(scope, {});
             ivLengthOpt = length;
         }
@@ -271,8 +288,8 @@ JSC_DEFINE_HOST_FUNCTION(jsGetCipherInfo, (JSC::JSGlobalObject * lexicalGlobalOb
         return JSValue::encode(jsUndefined());
     }
 
-    int32_t keyLength = cipher.getKeyLength();
-    int32_t ivLength = cipher.getIvLength();
+    int64_t keyLength = cipher.getKeyLength();
+    int64_t ivLength = cipher.getIvLength();
     int32_t blockSize = cipher.getBlockSize();
     ASCIILiteral modeLabel = cipher.getModeLabel();
     String name = cipher.getName();
@@ -284,21 +301,23 @@ JSC_DEFINE_HOST_FUNCTION(jsGetCipherInfo, (JSC::JSGlobalObject * lexicalGlobalOb
         }
 
         if (keyLengthOpt.has_value()) {
-            if (!ctx.setKeyLength(keyLengthOpt.value())) {
+            if (keyLengthOpt.value() > INT32_MAX || !ctx.setKeyLength(static_cast<int32_t>(keyLengthOpt.value()))) {
+                ERR_clear_error();
                 return JSValue::encode(jsUndefined());
             }
             keyLength = keyLengthOpt.value();
         }
 
         if (ivLengthOpt.has_value()) {
-            int32_t length = ivLengthOpt.value();
+            uint32_t length = ivLengthOpt.value();
             if (cipher.isCcmMode()) {
                 if (length < 7 || length > 13) {
                     return JSValue::encode(jsUndefined());
                 }
             } else if (cipher.isGcmMode()) {
             } else if (cipher.isOcbMode()) {
-                if (!ctx.setIvLength(length)) {
+                if (length > INT32_MAX || !ctx.setIvLength(static_cast<int32_t>(length))) {
+                    ERR_clear_error();
                     return JSValue::encode(jsUndefined());
                 }
             } else {

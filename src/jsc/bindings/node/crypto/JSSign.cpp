@@ -218,6 +218,11 @@ void updateWithBufferView(JSGlobalObject* globalObject, JSSign* sign, JSC::JSArr
         .len = byteLength,
     };
 
+    if (!sign->m_mdCtx) {
+        Bun::ERR::CRYPTO_INVALID_STATE(scope, globalObject, "Not initialised"_s);
+        return;
+    }
+
     if (!sign->m_mdCtx.digestUpdate(buffer)) {
         throwCryptoError(globalObject, scope, ERR_get_error(), "Failed to update digest");
         return;

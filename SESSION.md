@@ -4509,3 +4509,5 @@
 - W807: node-crypto 265/65->286/44 (+21! total +55 from 231/99+hang), node-http-with-ws 25/23->26/22 (bytesWritten 101 Date header + Server.close returns this).
 
 - W808: node-crypto 286/44->292/38 (+6! total +61 from 231/99+hang, 10s!).
+
+- W809: node-net-reset-behind-end TIMEOUT->FULL PASS (8/0, 411ms, PASS 2,745!), node-crypto 292/38->301/29 (+9, total +70 from 231/99+hang), type-export TIMEOUT->78/4/18 (TIMEOUT 64).

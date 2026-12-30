@@ -82,6 +82,9 @@ JSC_DEFINE_HOST_FUNCTION(jsCheckPrimeSync, (JSC::JSGlobalObject * lexicalGlobalO
         candidateValue = unsignedBigIntToBuffer(lexicalGlobalObject, scope, candidateValue, "candidate"_s);
         RETURN_IF_EXCEPTION(scope, {});
     }
+    if (!candidateValue.isCell() || (!candidateValue.asCell()->inherits<JSArrayBuffer>() && !JSC::isTypedArrayTypeIncludingDataView(candidateValue.asCell()->type()))) {
+        return ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "candidate"_s, "bigint or an instance of ArrayBuffer, TypedArray, Buffer, or DataView"_s, candidateValue);
+    }
 
     auto candidateView = getArrayBufferOrView2(lexicalGlobalObject, scope, candidateValue, "candidate"_s, jsUndefined());
     RETURN_IF_EXCEPTION(scope, {});
@@ -127,6 +130,9 @@ JSC_DEFINE_HOST_FUNCTION(jsCheckPrime, (JSC::JSGlobalObject * lexicalGlobalObjec
     if (candidateValue.isBigInt()) {
         candidateValue = unsignedBigIntToBuffer(lexicalGlobalObject, scope, candidateValue, "candidate"_s);
         RETURN_IF_EXCEPTION(scope, {});
+    }
+    if (!candidateValue.isCell() || (!candidateValue.asCell()->inherits<JSArrayBuffer>() && !JSC::isTypedArrayTypeIncludingDataView(candidateValue.asCell()->type()))) {
+        return ERR::INVALID_ARG_TYPE(scope, lexicalGlobalObject, "candidate"_s, "bigint or an instance of ArrayBuffer, TypedArray, Buffer, or DataView"_s, candidateValue);
     }
 
     auto candidateView = getArrayBufferOrView2(lexicalGlobalObject, scope, candidateValue, "candidate"_s, jsUndefined());
@@ -489,15 +495,23 @@ JSC_DEFINE_HOST_FUNCTION(jsGeneratePrimeSync, (JSC::JSGlobalObject * lexicalGlob
         }
     }
 
+    if (safe && !add && (size == 2 || size == 4 || size == 5)) {
+        throwCryptoError(lexicalGlobalObject, scope, ERR_PACK(ERR_LIB_BN, BN_R_BITS_TOO_SMALL), "could not generate prime"_s);
+        return {};
+    }
+
     ncrypto::BignumPointer prime = ncrypto::BignumPointer::NewSecure();
     if (!prime) {
         return ERR::CRYPTO_OPERATION_FAILED(scope, lexicalGlobalObject, "could not generate prime"_s);
     }
 
-    prime.generate({ .bits = size, .safe = safe, .add = add, .rem = rem }, [](int32_t a, int32_t b) -> bool {
-        // TODO(dylan-conway): ideally we check for !vm->isShuttingDown() here
-        return true;
-    });
+    if (!prime.generate({ .bits = size, .safe = safe, .add = add, .rem = rem }, [](int32_t a, int32_t b) -> bool {
+            // TODO(dylan-conway): ideally we check for !vm->isShuttingDown() here
+            return true;
+        })) {
+        throwCryptoError(lexicalGlobalObject, scope, ERR_get_error(), "could not generate prime"_s);
+        return {};
+    }
 
     return JSValue::encode(GeneratePrimeJob::result(lexicalGlobalObject, scope, prime, bigint));
 }

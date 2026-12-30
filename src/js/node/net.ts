@@ -1109,16 +1109,20 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
       return;
     }
     self._hadError = true;
-    self[kPendingError] = error;
-
     const prevConnectReq = self[kConnectReq];
     const callback = self[kwriteCallback];
+    const outError =
+      callback && error?.syscall === "write" && typeof error?.errno === "number"
+        ? new ErrnoException(error.errno, "write")
+        : error;
+    self[kPendingError] = outError;
+
     if (callback) {
       self[kwriteCallback] = null;
-      callback(error);
+      callback(outError);
     }
 
-    if (!self.destroyed && self[kConnectReq] === prevConnectReq) process.nextTick(destroyNT, self, error);
+    if (!self.destroyed && self[kConnectReq] === prevConnectReq) process.nextTick(destroyNT, self, outError);
   },
   timeout(socket) {
     $debug("Bun.Socket timeout");

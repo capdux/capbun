@@ -3915,3 +3915,5 @@
 - W807: +22 subtests across node-crypto (286/44) and node-http-with-ws (26/22).
 
 - W808: +6 subtests in node-crypto (292/38, 6/6 diffieHellman fixes).
+
+- W809: +1 FULL PASS (2,745), TIMEOUT 66->64, node-crypto cracked 300+ PASS (301/29), fixed 18.75 MiB exportChallenge leak & generatePrime infinite loop.

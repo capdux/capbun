@@ -5232,3 +5232,5 @@
 - W807: KeyObject raw-public/isString/exact-error, JSCipherPrototype defaultBufferEncoding, CryptoUtil non-string utf8 + lowercase buffer, CryptoSignJob/CryptoPrimes ArrayBuffer/SharedArrayBuffer, NodeHTTPResponse upgrade_head_len +37 Date, _http_server Server.close return this.
 
 - W808: KeyObject argName parameter + CryptoDhJob preparePrivateKey/preparePublicOrPrivateKey + ERR_CRYPTO_INCOMPATIBLE_KEY.
+
+- W809: net.ts TLS write ErrnoException wrap, node_crypto_binding spkac/exportPublicKey/OPENSSL_free(exportChallenge)/getCipherInfo uint32, CryptoPrimes checkPrime/generatePrime safe bits, JSSign/JSVerify m_mdCtx+isOneShotVariant.
