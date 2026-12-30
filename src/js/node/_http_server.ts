@@ -3861,6 +3861,9 @@ ServerResponse.prototype.assignSocket = function (socket) {
   socket._httpMessage = this;
   socket.once("close", onServerResponseClose);
   this.socket = socket;
+  if (!this[kHandle]) {
+    this[kHandle] = createExternalResponseHandle(socket, this.shouldKeepAlive, 0);
+  }
   this.emit("socket", socket);
 };
 

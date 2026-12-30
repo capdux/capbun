@@ -103,7 +103,7 @@ pub struct StoreEntry {
                 source_map_strings.appendSlice("\"")?;
             } else {
                 source_map_strings.appendSlice("\"bun://")?;
-                bun.strings.percentEncodeWrite(path, &source_map_strings) catch e => {
+                percentEncodeBytesLossy(path, &source_map_strings) catch e => {
                     if (e == error.IncompleteUTF8) {
                         @panic("Unexpected: asset with incomplete UTF-8 as file path");
                     } else {
@@ -154,6 +154,23 @@ pub struct StoreEntry {
         return json_bytes;
     }
 
+    static fn percentEncodeBytesLossy(
+        input: []const u8,
+        array_list: *std.array_list.Managed(u8),
+    )!EncodeSourceMapPathError {
+        const hex = "0123456789abcdef";
+        let remaining = input;
+        while (j := bun.strings.indexOfNeedsURLEncode(remaining)) {
+            array_list.appendSlice(remaining[0..j])?;
+            remaining = remaining[j..];
+            const b = remaining[0];
+            const encoded: [3]u8 = ['%', hex[b >> 4], hex[b & 0x0f]];
+            array_list.appendSlice(&encoded)?;
+            remaining = remaining[1..];
+        }
+        array_list.appendSlice(remaining)?;
+    }
+
     static fn encodeSourceMapPath(
         side: bake.Side,
         utf8_input: []const u8,
@@ -161,7 +178,7 @@ pub struct StoreEntry {
     )!EncodeSourceMapPathError {
         // On the client, percent encode everything so it works in the browser
         if (side == .client) {
-            return bun.strings.percentEncodeWrite(utf8_input, array_list);
+            return percentEncodeBytesLossy(utf8_input, array_list);
         }
 
         const writer = array_list.writer();
