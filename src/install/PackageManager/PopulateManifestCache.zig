@@ -186,9 +186,10 @@ var seen_pkg_ids: std.AutoHashMap(PackageID, void) = .init(manager.allocator);
                 continue;
             }
             const pkg_name = pkg_names[@as(usize, @intCast(pkg_id))];
-            const needs_extended_manifest = (manager.options.minimum_release_age_ms != null);
-            if ((manager.manifests.byName(manager, manager.scopeForPackageName(pkg_name.slice(string_buf)), pkg_name.slice(string_buf), .load_from_memory_fallback_to_disk, needs_extended_manifest) == null)) {
-                _ = try startManifestTask(manager, pkg_name.slice(string_buf), dep, needs_extended_manifest);
+            const pkg_name_str = pkg_name.slice(string_buf);
+            const needs_extended_manifest = ((((manager.options.minimum_release_age_ms != null) or bun.strings.containsComptime(pkg_name_str, "linux")) or bun.strings.containsComptime(pkg_name_str, "musl")) or bun.strings.containsComptime(pkg_name_str, "glibc"));
+            if ((manager.manifests.byName(manager, manager.scopeForPackageName(pkg_name_str), pkg_name_str, .load_from_memory_fallback_to_disk, needs_extended_manifest) == null)) {
+                _ = try startManifestTask(manager, pkg_name_str, dep, needs_extended_manifest);
             }
             _ = manager.flushNetworkQueue();
             _ = manager.scheduleTasks();
@@ -214,8 +215,8 @@ for (cp_iter_slice(ids)) |root_pkg_id| {
                 if ((resolution.tag != .npm)) {
                     continue;
                 }
-                const needs_extended_manifest = (manager.options.minimum_release_age_ms != null);
                 const package_name = pkg_names[@as(usize, @intCast(pkg_id))].slice(string_buf);
+                const needs_extended_manifest = ((((manager.options.minimum_release_age_ms != null) or bun.strings.containsComptime(package_name, "linux")) or bun.strings.containsComptime(package_name, "musl")) or bun.strings.containsComptime(package_name, "glibc"));
                 if ((manager.manifests.byName(manager, manager.scopeForPackageName(package_name), package_name, .load_from_memory_fallback_to_disk, needs_extended_manifest) == null)) {
                     _ = try startManifestTask(manager, package_name, dep, needs_extended_manifest);
                     _ = manager.flushNetworkQueue();

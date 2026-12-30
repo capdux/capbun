@@ -1505,7 +1505,7 @@ async function nodeTlsEvents(transport: "TCP" | "a Duplex", port: number, until 
   });
   try {
     await done.promise;
-    return events;
+    return events.slice();
   } finally {
     socket.destroy();
     raw?.destroy();

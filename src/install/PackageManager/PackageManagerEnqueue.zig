@@ -743,7 +743,7 @@ if (((patch_task.callback == .calc_hash) and (mgr.getPreinstallState(result.pack
                             }
                             if (((!dependency.behavior.isPeer()) or install_peer)) {
                                 if ((!mgr.hasCreatedNetworkTask(task_id, dependency.behavior.isRequired()))) {
-                                    const needs_extended_manifest = (mgr.options.minimum_release_age_ms != null);
+                                    const needs_extended_manifest = ((((mgr.options.minimum_release_age_ms != null) or strings.containsComptime(name_str, "linux")) or strings.containsComptime(name_str, "musl")) or strings.containsComptime(name_str, "glibc"));
                                     if (mgr.options.enable.manifest_cache) {
                                         var expired = false;
                                         _ = &expired;

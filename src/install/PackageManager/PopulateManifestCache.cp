@@ -108,16 +108,20 @@ pub fn populateManifestCache(manager: *PackageManager, packages: Packages)! {
                 }
 
                 const pkg_name = pkg_names[pkg_id];
-                const needs_extended_manifest = manager.options.minimum_release_age_ms != null;
+                const pkg_name_str = pkg_name.slice(string_buf);
+                const needs_extended_manifest = manager.options.minimum_release_age_ms != null ||
+                    bun.strings.containsComptime(pkg_name_str, "linux") ||
+                    bun.strings.containsComptime(pkg_name_str, "musl") ||
+                    bun.strings.containsComptime(pkg_name_str, "glibc");
 
                 if (manager.manifests.byName(
                     manager,
-                    manager.scopeForPackageName(pkg_name.slice(string_buf)),
-                    pkg_name.slice(string_buf),
+                    manager.scopeForPackageName(pkg_name_str),
+                    pkg_name_str,
                     .load_from_memory_fallback_to_disk,
                     needs_extended_manifest,
                 ) == null) {
-                    startManifestTask(manager, pkg_name.slice(string_buf), dep, needs_extended_manifest)?;
+                    startManifestTask(manager, pkg_name_str, dep, needs_extended_manifest)?;
                 }
 
                 manager.flushNetworkQueue();
@@ -138,8 +142,11 @@ pub fn populateManifestCache(manager: *PackageManager, packages: Packages)! {
                     const resolution: Resolution = pkg_resolutions[pkg_id];
                     if (resolution.tag != .npm) continue;
 
-                    const needs_extended_manifest = manager.options.minimum_release_age_ms != null;
                     const package_name = pkg_names[pkg_id].slice(string_buf);
+                    const needs_extended_manifest = manager.options.minimum_release_age_ms != null ||
+                        bun.strings.containsComptime(package_name, "linux") ||
+                        bun.strings.containsComptime(package_name, "musl") ||
+                        bun.strings.containsComptime(package_name, "glibc");
                     if (manager.manifests.byName(
                         manager,
                         manager.scopeForPackageName(package_name),

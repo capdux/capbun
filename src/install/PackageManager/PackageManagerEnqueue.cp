@@ -880,7 +880,10 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
 
                         if (!dependency.behavior.isPeer() || install_peer) {
                             if (!mgr.hasCreatedNetworkTask(task_id, dependency.behavior.isRequired())) {
-                                const needs_extended_manifest = mgr.options.minimum_release_age_ms != null;
+                                const needs_extended_manifest = mgr.options.minimum_release_age_ms != null ||
+                                    strings.containsComptime(name_str, "linux") ||
+                                    strings.containsComptime(name_str, "musl") ||
+                                    strings.containsComptime(name_str, "glibc");
                                 if (mgr.options.enable.manifest_cache) {
                                     let expired = false;
                                     if (manifest := mgr.manifests.byNameHashAllowExpired(
