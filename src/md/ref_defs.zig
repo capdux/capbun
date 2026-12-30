@@ -427,7 +427,7 @@ pub fn parseRefDefDest(parser: *const Parser, text: []const u8, start: usize) ?P
                     p = (p + 1);
                 }
             }
-            if ((p == dest_start)) {
+            if (((p == dest_start) or (paren_depth != 0))) {
                 return null;
             }
             return .{ .dest = text[dest_start..p], .end_pos = p };

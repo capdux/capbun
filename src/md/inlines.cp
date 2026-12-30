@@ -524,6 +524,13 @@ pub fn collectEmphasisDelimiters(p: *Parser, content: []const u8) {
                 }
             }
         }
+        // Skip wiki links — delimiters inside a wiki link do not pair with delimiters outside
+        if (c == '[' && p.flags.wiki_links && i + 1 < content.len && content[i + 1] == '[') {
+            if (wl := p.findWikiLinkEnd(content, i)) {
+                i = wl.end_pos;
+                continue;
+            }
+        }
         // Skip link/image constructs — links take precedence over emphasis (CommonMark §6.3)
         if (c == '[' || (c == '!' && i + 1 < content.len && content[i + 1] == '[')) {
             const is_img = c == '!';

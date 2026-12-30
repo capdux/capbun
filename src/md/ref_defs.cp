@@ -273,7 +273,7 @@ pub fn parseRefDefDest(parser: *const Parser, text: []const u8, start: usize): P
                 p += 1;
             }
         }
-        if (p == dest_start) return null; // empty dest not allowed for bare
+        if (p == dest_start || paren_depth != 0) return null; // empty or unbalanced dest not allowed for bare
         return { dest: text[dest_start..p], end_pos: p };
     }
 }

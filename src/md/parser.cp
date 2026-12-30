@@ -241,6 +241,7 @@ pub struct Parser {
     pub const processLink = links_mod.processLink;
     pub const tryMatchBracketLink = links_mod.tryMatchBracketLink;
     pub const labelContainsLink = links_mod.labelContainsLink;
+    pub const findWikiLinkEnd = links_mod.findWikiLinkEnd;
     pub const processWikiLink = links_mod.processWikiLink;
     pub const renderRefLink = links_mod.renderRefLink;
     pub const findAutolink = links_mod.findAutolink;

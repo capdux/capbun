@@ -614,6 +614,13 @@ pub fn collectEmphasisDelimiters(p: *Parser, content: []const u8) void {
                     }
                 }
             }
+            if (((((c == 91) and p.flags.wiki_links) and ((i + 1) < content.len)) and (content[@as(usize, @intCast((i + 1)))] == 91))) {
+                if (p.findWikiLinkEnd(content, i)) |wl| {
+                    _ = &wl;
+                    i = wl.end_pos;
+                    continue;
+                }
+            }
             if (((c == 91) or (((c == 33) and ((i + 1) < content.len)) and (content[@as(usize, @intCast((i + 1)))] == 91)))) {
                 const is_img = (c == 33);
                 const bracket_start = (if (is_img) (i + 1) else i);

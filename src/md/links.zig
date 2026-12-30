@@ -119,6 +119,13 @@ pub const AutolinkResult = struct {
     is_email: bool,
 };
 
+pub const WikiLinkBounds = struct {
+    inner_start: usize,
+    inner_end: usize,
+    pipe_pos: ?usize,
+    end_pos: usize,
+};
+
 const Parser = parser_mod.Parser;
 const RefDef = ref_defs_mod.RefDef;
 
@@ -284,158 +291,178 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
             while (((pos < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(pos))]) or (content[@as(usize, @intCast(pos))] == 10)) or (content[@as(usize, @intCast(pos))] == 13)))) {
                 pos = (pos + 1);
             }
-            if ((use_cache and ((cache_base + pos) >= p.link_cache_no_rparen_after))) {
-                return null;
-            }
+            var inline_ok = (!(use_cache and ((cache_base + pos) >= p.link_cache_no_rparen_after)));
+            _ = &inline_ok;
             var dest_start = pos;
             _ = &dest_start;
             var dest_end = pos;
             _ = &dest_end;
-            if (((pos < content.len) and (content[@as(usize, @intCast(pos))] == 60))) {
-                dest_start = (pos + 1);
-                pos = (pos + 1);
-                if ((use_cache and ((cache_base + pos) >= p.link_cache_no_rangle_after))) {
-                    return null;
-                }
-                var angle_valid = true;
-                _ = &angle_valid;
-                while (((pos < content.len) and (content[@as(usize, @intCast(pos))] != 62))) {
-                    if ((((content[@as(usize, @intCast(pos))] == 10) or (content[@as(usize, @intCast(pos))] == 13)) or (content[@as(usize, @intCast(pos))] == 60))) {
-                        angle_valid = false;
-                        break;
-                    }
-                    if ((((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len)) and helpers.isAsciiPunctuation(content[@as(usize, @intCast((pos + 1)))]))) {
-                        pos = (pos + 2);
-                    } else {
-                        pos = (pos + 1);
-                    }
-                }
-                if (((pos >= content.len) and angle_valid)) {
-                    if ((cache_is_full_end and ((cache_base + dest_start) < p.link_cache_no_rangle_after))) {
-                        p.link_cache_no_rangle_after = (cache_base + dest_start);
-                    }
-                    return null;
-                }
-                if ((!angle_valid)) {
-                    return null;
-                }
-                dest_end = pos;
-                if ((pos < content.len)) {
+            if (inline_ok) {
+                if (((pos < content.len) and (content[@as(usize, @intCast(pos))] == 60))) {
+                    dest_start = (pos + 1);
                     pos = (pos + 1);
-                }
-            } else {
-                var paren_depth: u32 = 0;
-                _ = &paren_depth;
-                const bare_start = pos;
-                while (((pos < content.len) and (!helpers.isWhitespace(content[@as(usize, @intCast(pos))])))) {
-                    if (((content[@as(usize, @intCast(pos))] < 32) or (content[@as(usize, @intCast(pos))] == 127))) {
-                        return null;
-                    }
-                    if ((content[@as(usize, @intCast(pos))] == 40)) {
-                        paren_depth = (paren_depth + 1);
-                        if ((paren_depth > 32)) {
-                            return null;
-                        }
+                    if ((use_cache and ((cache_base + pos) >= p.link_cache_no_rangle_after))) {
+                        inline_ok = false;
                     } else {
-                        if ((content[@as(usize, @intCast(pos))] == 41)) {
-                            if ((paren_depth == 0)) {
+                        var angle_valid = true;
+                        _ = &angle_valid;
+                        while (((pos < content.len) and (content[@as(usize, @intCast(pos))] != 62))) {
+                            if ((((content[@as(usize, @intCast(pos))] == 10) or (content[@as(usize, @intCast(pos))] == 13)) or (content[@as(usize, @intCast(pos))] == 60))) {
+                                angle_valid = false;
                                 break;
                             }
-                            paren_depth = (paren_depth - 1);
+                            if ((((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len)) and helpers.isAsciiPunctuation(content[@as(usize, @intCast((pos + 1)))]))) {
+                                pos = (pos + 2);
+                            } else {
+                                pos = (pos + 1);
+                            }
+                        }
+                        if (((pos >= content.len) and angle_valid)) {
+                            if ((cache_is_full_end and ((cache_base + dest_start) < p.link_cache_no_rangle_after))) {
+                                p.link_cache_no_rangle_after = (cache_base + dest_start);
+                            }
+                            inline_ok = false;
+                        } else {
+                            if ((!angle_valid)) {
+                                inline_ok = false;
+                            } else {
+                                dest_end = pos;
+                                pos = (pos + 1);
+                            }
                         }
                     }
-                    if ((((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len)) and helpers.isAsciiPunctuation(content[@as(usize, @intCast((pos + 1)))]))) {
-                        pos = (pos + 2);
+                } else {
+                    var paren_depth: u32 = 0;
+                    _ = &paren_depth;
+                    const bare_start = pos;
+                    while (((pos < content.len) and (!helpers.isWhitespace(content[@as(usize, @intCast(pos))])))) {
+                        if (((content[@as(usize, @intCast(pos))] < 32) or (content[@as(usize, @intCast(pos))] == 127))) {
+                            inline_ok = false;
+                            break;
+                        }
+                        if ((content[@as(usize, @intCast(pos))] == 40)) {
+                            paren_depth = (paren_depth + 1);
+                            if ((paren_depth > 32)) {
+                                inline_ok = false;
+                                break;
+                            }
+                        } else {
+                            if ((content[@as(usize, @intCast(pos))] == 41)) {
+                                if ((paren_depth == 0)) {
+                                    break;
+                                }
+                                paren_depth = (paren_depth - 1);
+                            }
+                        }
+                        if ((((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len)) and helpers.isAsciiPunctuation(content[@as(usize, @intCast((pos + 1)))]))) {
+                            pos = (pos + 2);
+                        } else {
+                            pos = (pos + 1);
+                        }
+                    }
+                    if ((inline_ok and (pos >= content.len))) {
+                        if ((cache_is_full_end and ((cache_base + bare_start) < p.link_cache_no_rparen_after))) {
+                            p.link_cache_no_rparen_after = (cache_base + bare_start);
+                        }
+                        inline_ok = false;
                     } else {
-                        pos = (pos + 1);
+                        if ((inline_ok and (paren_depth != 0))) {
+                            inline_ok = false;
+                        } else {
+                            if (inline_ok) {
+                                dest_end = pos;
+                            }
+                        }
                     }
                 }
-                if ((pos >= content.len)) {
-                    if ((cache_is_full_end and ((cache_base + bare_start) < p.link_cache_no_rparen_after))) {
-                        p.link_cache_no_rparen_after = (cache_base + bare_start);
-                    }
-                    return null;
-                }
-                dest_end = pos;
-            }
-            const ws_before_title = pos;
-            while (((pos < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(pos))]) or (content[@as(usize, @intCast(pos))] == 10)) or (content[@as(usize, @intCast(pos))] == 13)))) {
-                pos = (pos + 1);
             }
             var title: []const u8 = "";
             _ = &title;
-            if ((((pos > ws_before_title) and (pos < content.len)) and (((content[@as(usize, @intCast(pos))] == 34) or (content[@as(usize, @intCast(pos))] == 39)) or (content[@as(usize, @intCast(pos))] == 40)))) {
-                const close_char: u8 = (if ((content[@as(usize, @intCast(pos))] == 40)) 41 else content[@as(usize, @intCast(pos))]);
-                pos = (pos + 1);
-                const title_start = pos;
-                if (use_cache) {
-                    if (((close_char == 41) and ((cache_base + title_start) >= p.link_cache_no_rparen_after))) {
-                        return null;
-                    }
-                    if (((close_char == 34) and ((cache_base + title_start) >= p.link_cache_no_dquote_after))) {
-                        return null;
-                    }
-                    if (((close_char == 39) and ((cache_base + title_start) >= p.link_cache_no_squote_after))) {
-                        return null;
-                    }
-                }
-                while (((pos < content.len) and (content[@as(usize, @intCast(pos))] != close_char))) {
-                    if (((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len))) {
-                        pos = (pos + 2);
-                    } else {
-                        if (((close_char == 41) and (content[@as(usize, @intCast(pos))] == 40))) {
-                            return null;
-                        }
-                        pos = (pos + 1);
-                    }
-                }
-                if ((pos >= content.len)) {
-                    if (cache_is_full_end) {
-                        if (((close_char == 41) and ((cache_base + title_start) < p.link_cache_no_rparen_after))) {
-                            p.link_cache_no_rparen_after = (cache_base + title_start);
-                        }
-                        if (((close_char == 34) and ((cache_base + title_start) < p.link_cache_no_dquote_after))) {
-                            p.link_cache_no_dquote_after = (cache_base + title_start);
-                        }
-                        if (((close_char == 39) and ((cache_base + title_start) < p.link_cache_no_squote_after))) {
-                            p.link_cache_no_squote_after = (cache_base + title_start);
-                        }
-                    }
-                    return null;
-                }
-                title = content[title_start..pos];
-                if ((pos < content.len)) {
+            if (inline_ok) {
+                const ws_before_title = pos;
+                while (((pos < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(pos))]) or (content[@as(usize, @intCast(pos))] == 10)) or (content[@as(usize, @intCast(pos))] == 13)))) {
                     pos = (pos + 1);
                 }
-            }
-            while (((pos < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(pos))]) or (content[@as(usize, @intCast(pos))] == 10)) or (content[@as(usize, @intCast(pos))] == 13)))) {
-                pos = (pos + 1);
-            }
-            if (((pos < content.len) and (content[@as(usize, @intCast(pos))] == 41))) {
-                pos = (pos + 1);
-                const dest = content[dest_start..dest_end];
-                if ((((!is_image) and has_inner_bracket) and p.labelContainsLink(label))) {
-                    return null;
-                }
-                if ((p.image_nesting_level > 0)) {
-                    _ = try p.processInlineContent(label, 0);
-                } else {
-                    if (is_image) {
-                        _ = try p.renderer.enterSpan(.img, .{ .href = dest, .title = title });
-                        p.image_nesting_level = (p.image_nesting_level + 1);
-                        _ = try p.processInlineContent(label, 0);
-                        p.image_nesting_level = (p.image_nesting_level - 1);
-                        _ = try p.renderer.leaveSpan(.img);
+                if ((((pos > ws_before_title) and (pos < content.len)) and (((content[@as(usize, @intCast(pos))] == 34) or (content[@as(usize, @intCast(pos))] == 39)) or (content[@as(usize, @intCast(pos))] == 40)))) {
+                    const close_char: u8 = (if ((content[@as(usize, @intCast(pos))] == 40)) 41 else content[@as(usize, @intCast(pos))]);
+                    pos = (pos + 1);
+                    const title_start = pos;
+                    if (use_cache) {
+                        if (((close_char == 41) and ((cache_base + title_start) >= p.link_cache_no_rparen_after))) {
+                            inline_ok = false;
+                        }
+                        if (((close_char == 34) and ((cache_base + title_start) >= p.link_cache_no_dquote_after))) {
+                            inline_ok = false;
+                        }
+                        if (((close_char == 39) and ((cache_base + title_start) >= p.link_cache_no_squote_after))) {
+                            inline_ok = false;
+                        }
+                    }
+                    if (inline_ok) {
+                        while (((pos < content.len) and (content[@as(usize, @intCast(pos))] != close_char))) {
+                            if (((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len))) {
+                                pos = (pos + 2);
+                            } else {
+                                if (((close_char == 41) and (content[@as(usize, @intCast(pos))] == 40))) {
+                                    inline_ok = false;
+                                    break;
+                                }
+                                pos = (pos + 1);
+                            }
+                        }
+                    }
+                    if ((inline_ok and (pos >= content.len))) {
+                        if (cache_is_full_end) {
+                            if (((close_char == 41) and ((cache_base + title_start) < p.link_cache_no_rparen_after))) {
+                                p.link_cache_no_rparen_after = (cache_base + title_start);
+                            }
+                            if (((close_char == 34) and ((cache_base + title_start) < p.link_cache_no_dquote_after))) {
+                                p.link_cache_no_dquote_after = (cache_base + title_start);
+                            }
+                            if (((close_char == 39) and ((cache_base + title_start) < p.link_cache_no_squote_after))) {
+                                p.link_cache_no_squote_after = (cache_base + title_start);
+                            }
+                        }
+                        inline_ok = false;
                     } else {
-                        _ = try p.renderer.enterSpan(.a, .{ .href = dest, .title = title });
-                        p.link_nesting_level = (p.link_nesting_level + 1);
-                        _ = try p.processInlineContent(label, 0);
-                        p.link_nesting_level = (p.link_nesting_level - 1);
-                        _ = try p.renderer.leaveSpan(.a);
+                        if (inline_ok) {
+                            title = content[title_start..pos];
+                            pos = (pos + 1);
+                        }
                     }
                 }
-                return pos;
             }
+            if (inline_ok) {
+                while (((pos < content.len) and ((helpers.isBlank(content[@as(usize, @intCast(pos))]) or (content[@as(usize, @intCast(pos))] == 10)) or (content[@as(usize, @intCast(pos))] == 13)))) {
+                    pos = (pos + 1);
+                }
+                if (((pos < content.len) and (content[@as(usize, @intCast(pos))] == 41))) {
+                    pos = (pos + 1);
+                    const dest = content[dest_start..dest_end];
+                    if ((((!is_image) and has_inner_bracket) and p.labelContainsLink(label))) {
+                        return null;
+                    }
+                    if ((p.image_nesting_level > 0)) {
+                        _ = try p.processInlineContent(label, 0);
+                    } else {
+                        if (is_image) {
+                            _ = try p.renderer.enterSpan(.img, .{ .href = dest, .title = title });
+                            p.image_nesting_level = (p.image_nesting_level + 1);
+                            _ = try p.processInlineContent(label, 0);
+                            p.image_nesting_level = (p.image_nesting_level - 1);
+                            _ = try p.renderer.leaveSpan(.img);
+                        } else {
+                            _ = try p.renderer.enterSpan(.a, .{ .href = dest, .title = title });
+                            p.link_nesting_level = (p.link_nesting_level + 1);
+                            _ = try p.processInlineContent(label, 0);
+                            p.link_nesting_level = (p.link_nesting_level - 1);
+                            _ = try p.renderer.leaveSpan(.a);
+                        }
+                    }
+                    return pos;
+                }
+            }
+            pos = (label_end + 1);
         }
         if (((pos < content.len) and (content[@as(usize, @intCast(pos))] == 91))) {
             const bracket_pos = pos;
@@ -634,6 +661,10 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
                             p.link_cache_no_rparen_after = (cache_base + bare_start);
                         }
                         tail_ok = false;
+                    } else {
+                        if ((tail_ok and (paren_depth != 0))) {
+                            tail_ok = false;
+                        }
                     }
                 }
                 if (tail_ok) {
@@ -767,7 +798,8 @@ pub fn labelContainsLink(p: *Parser, label: []const u8) bool {
         return false;
 }
 
-pub fn processWikiLink(p: *Parser, content: []const u8, start: usize) Parser.Error!?usize {
+pub fn findWikiLinkEnd(p: *const Parser, content: []const u8, start: usize) ?WikiLinkBounds {
+        _ = &p;
         var pos = (start + 2);
         _ = &pos;
         const inner_start = pos;
@@ -810,22 +842,28 @@ pub fn processWikiLink(p: *Parser, content: []const u8, start: usize) Parser.Err
             return null;
         }
         const inner_end = pos;
-        var target = content[inner_start..inner_end];
+        const target_end = ((pipe_pos) orelse (inner_end));
+        if (((target_end - inner_start) > 100)) {
+            return null;
+        }
+        return .{ .inner_start = inner_start, .inner_end = inner_end, .pipe_pos = pipe_pos, .end_pos = (pos + 2) };
+}
+
+pub fn processWikiLink(p: *Parser, content: []const u8, start: usize) Parser.Error!?usize {
+        const wl = ((p.findWikiLinkEnd(content, start)) orelse { return null; });
+        var target = content[wl.inner_start..wl.inner_end];
         _ = &target;
         var label = target;
         _ = &label;
-        if (pipe_pos) |pp| {
+        if (wl.pipe_pos) |pp| {
             _ = &pp;
-            target = content[inner_start..pp];
-            label = content[(pp + 1)..inner_end];
-        }
-        if ((target.len > 100)) {
-            return null;
+            target = content[wl.inner_start..pp];
+            label = content[(pp + 1)..wl.inner_end];
         }
         _ = try p.renderer.enterSpan(.wikilink, .{ .href = target });
         _ = try p.processInlineContent(label, 0);
         _ = try p.renderer.leaveSpan(.wikilink);
-        return (pos + 2);
+        return wl.end_pos;
 }
 
 pub fn renderRefLink(p: *Parser, label_content: []const u8, ref_def: RefDef, is_image: bool) Parser.Error!void {

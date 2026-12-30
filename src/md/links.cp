@@ -148,133 +148,162 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
         pos += 1;
         // Skip whitespace (including newlines from merged paragraph lines)
         while (pos < content.len && (helpers.isBlank(content[pos]) || content[pos] == '\n' || content[pos] == '\r')) pos += 1;
-        if (use_cache && cache_base + pos >= p.link_cache_no_rparen_after) return null;
+        let inline_ok = !(use_cache && cache_base + pos >= p.link_cache_no_rparen_after);
 
         // Parse destination
         let dest_start = pos;
         let dest_end = pos;
 
-        if (pos < content.len && content[pos] == '<') {
-            // Angle-bracket destination (no newlines allowed)
-            dest_start = pos + 1;
-            pos += 1;
-            if (use_cache && cache_base + pos >= p.link_cache_no_rangle_after) return null;
-            let angle_valid = true;
-            while (pos < content.len && content[pos] != '>') {
-                if (content[pos] == '\n' || content[pos] == '\r' || content[pos] == '<') {
-                    angle_valid = false;
-                    break;
-                }
-                if (content[pos] == '\\' && pos + 1 < content.len && helpers.isAsciiPunctuation(content[pos + 1])) {
-                    pos += 2;
+        if (inline_ok) {
+            if (pos < content.len && content[pos] == '<') {
+                // Angle-bracket destination (no newlines allowed)
+                dest_start = pos + 1;
+                pos += 1;
+                if (use_cache && cache_base + pos >= p.link_cache_no_rangle_after) {
+                    inline_ok = false;
                 } else {
-                    pos += 1;
+                    let angle_valid = true;
+                    while (pos < content.len && content[pos] != '>') {
+                        if (content[pos] == '\n' || content[pos] == '\r' || content[pos] == '<') {
+                            angle_valid = false;
+                            break;
+                        }
+                        if (content[pos] == '\\' && pos + 1 < content.len && helpers.isAsciiPunctuation(content[pos + 1])) {
+                            pos += 2;
+                        } else {
+                            pos += 1;
+                        }
+                    }
+                    if (pos >= content.len && angle_valid) {
+                        if (cache_is_full_end && cache_base + dest_start < p.link_cache_no_rangle_after) {
+                            p.link_cache_no_rangle_after = cache_base + dest_start;
+                        }
+                        inline_ok = false;
+                    } else if (!angle_valid) {
+                        inline_ok = false;
+                    } else {
+                        dest_end = pos;
+                        pos += 1; // skip >
+                    }
+                }
+            } else {
+                // Bare destination — balance parentheses (cap nesting at 32 for cmark parity)
+                let paren_depth: u32 = 0;
+                const bare_start = pos;
+                while (pos < content.len && !helpers.isWhitespace(content[pos])) {
+                    if (content[pos] < 0x20 || content[pos] == 0x7F) {
+                        inline_ok = false;
+                        break;
+                    }
+                    if (content[pos] == '(') {
+                        paren_depth += 1;
+                        if (paren_depth > 32) {
+                            inline_ok = false;
+                            break;
+                        }
+                    } else if (content[pos] == ')') {
+                        if (paren_depth == 0) break;
+                        paren_depth -= 1;
+                    }
+                    if (content[pos] == '\\' && pos + 1 < content.len && helpers.isAsciiPunctuation(content[pos + 1])) {
+                        pos += 2;
+                    } else {
+                        pos += 1;
+                    }
+                }
+                if (inline_ok && pos >= content.len) {
+                    if (cache_is_full_end && cache_base + bare_start < p.link_cache_no_rparen_after) {
+                        p.link_cache_no_rparen_after = cache_base + bare_start;
+                    }
+                    inline_ok = false;
+                } else if (inline_ok && paren_depth != 0) {
+                    inline_ok = false;
+                } else if (inline_ok) {
+                    dest_end = pos;
                 }
             }
-            if (pos >= content.len && angle_valid) {
-                if (cache_is_full_end && cache_base + dest_start < p.link_cache_no_rangle_after) {
-                    p.link_cache_no_rangle_after = cache_base + dest_start;
-                }
-                return null;
-            }
-            if (!angle_valid) return null;
-            dest_end = pos;
-            if (pos < content.len) pos += 1; // skip >
-        } else {
-            // Bare destination — balance parentheses (cap nesting at 32 for cmark parity)
-            let paren_depth: u32 = 0;
-            const bare_start = pos;
-            while (pos < content.len && !helpers.isWhitespace(content[pos])) {
-                if (content[pos] < 0x20 || content[pos] == 0x7F) return null;
-                if (content[pos] == '(') {
-                    paren_depth += 1;
-                    if (paren_depth > 32) return null;
-                } else if (content[pos] == ')') {
-                    if (paren_depth == 0) break;
-                    paren_depth -= 1;
-                }
-                if (content[pos] == '\\' && pos + 1 < content.len && helpers.isAsciiPunctuation(content[pos + 1])) {
-                    pos += 2;
-                } else {
-                    pos += 1;
-                }
-            }
-            if (pos >= content.len) {
-                if (cache_is_full_end && cache_base + bare_start < p.link_cache_no_rparen_after) {
-                    p.link_cache_no_rparen_after = cache_base + bare_start;
-                }
-                return null;
-            }
-            dest_end = pos;
         }
-
-        // Skip whitespace (including newlines)
-        const ws_before_title = pos;
-        while (pos < content.len && (helpers.isBlank(content[pos]) || content[pos] == '\n' || content[pos] == '\r')) pos += 1;
 
         // Optional title (must be preceded by whitespace)
         let title: []const u8 = "";
-        if (pos > ws_before_title && pos < content.len && (content[pos] == '"' || content[pos] == '\'' || content[pos] == '(')) {
-            const close_char: u8 = if (content[pos] == '(') ')' else content[pos];
-            pos += 1;
-            const title_start = pos;
-            if (use_cache) {
-                if (close_char == ')' && cache_base + title_start >= p.link_cache_no_rparen_after) return null;
-                if (close_char == '"' && cache_base + title_start >= p.link_cache_no_dquote_after) return null;
-                if (close_char == '\'' && cache_base + title_start >= p.link_cache_no_squote_after) return null;
+        if (inline_ok) {
+            const ws_before_title = pos;
+            while (pos < content.len && (helpers.isBlank(content[pos]) || content[pos] == '\n' || content[pos] == '\r')) pos += 1;
+
+            if (pos > ws_before_title && pos < content.len && (content[pos] == '"' || content[pos] == '\'' || content[pos] == '(')) {
+                const close_char: u8 = if (content[pos] == '(') ')' else content[pos];
+                pos += 1;
+                const title_start = pos;
+                if (use_cache) {
+                    if (close_char == ')' && cache_base + title_start >= p.link_cache_no_rparen_after) inline_ok = false;
+                    if (close_char == '"' && cache_base + title_start >= p.link_cache_no_dquote_after) inline_ok = false;
+                    if (close_char == '\'' && cache_base + title_start >= p.link_cache_no_squote_after) inline_ok = false;
+                }
+                if (inline_ok) {
+                    while (pos < content.len && content[pos] != close_char) {
+                        if (content[pos] == '\\' && pos + 1 < content.len) {
+                            pos += 2;
+                        } else {
+                            if (close_char == ')' && content[pos] == '(') {
+                                inline_ok = false;
+                                break;
+                            }
+                            pos += 1;
+                        }
+                    }
+                }
+                if (inline_ok && pos >= content.len) {
+                    if (cache_is_full_end) {
+                        if (close_char == ')' && cache_base + title_start < p.link_cache_no_rparen_after) p.link_cache_no_rparen_after = cache_base + title_start;
+                        if (close_char == '"' && cache_base + title_start < p.link_cache_no_dquote_after) p.link_cache_no_dquote_after = cache_base + title_start;
+                        if (close_char == '\'' && cache_base + title_start < p.link_cache_no_squote_after) p.link_cache_no_squote_after = cache_base + title_start;
+                    }
+                    inline_ok = false;
+                } else if (inline_ok) {
+                    title = content[title_start..pos];
+                    pos += 1; // skip closing quote
+                }
             }
-            while (pos < content.len && content[pos] != close_char) {
-                if (content[pos] == '\\' && pos + 1 < content.len) {
-                    pos += 2;
+        }
+
+        if (inline_ok) {
+            // Skip whitespace (including newlines)
+            while (pos < content.len && (helpers.isBlank(content[pos]) || content[pos] == '\n' || content[pos] == '\r')) pos += 1;
+
+            // Must end with ')'
+            if (pos < content.len && content[pos] == ')') {
+                pos += 1;
+                const dest = content[dest_start..dest_end];
+
+                // Link nesting prohibition: links cannot contain other links (CommonMark §6.7)
+                if (!is_image && has_inner_bracket && p.labelContainsLink(label)) {
+                    return null;
+                }
+
+                if (p.image_nesting_level > 0) {
+                    // Inside image alt text — emit only text, no HTML tags
+                    p.processInlineContent(label, 0)?;
+                } else if (is_image) {
+                    p.renderer.enterSpan(.img, { href: dest, title: title })?;
+                    p.image_nesting_level += 1;
+                    p.processInlineContent(label, 0)?;
+                    p.image_nesting_level -= 1;
+                    p.renderer.leaveSpan(.img)?;
                 } else {
-                    if (close_char == ')' && content[pos] == '(') return null;
-                    pos += 1;
+                    p.renderer.enterSpan(.a, { href: dest, title: title })?;
+                    p.link_nesting_level += 1;
+                    p.processInlineContent(label, 0)?;
+                    p.link_nesting_level -= 1;
+                    p.renderer.leaveSpan(.a)?;
                 }
+
+                return pos;
             }
-            if (pos >= content.len) {
-                if (cache_is_full_end) {
-                    if (close_char == ')' && cache_base + title_start < p.link_cache_no_rparen_after) p.link_cache_no_rparen_after = cache_base + title_start;
-                    if (close_char == '"' && cache_base + title_start < p.link_cache_no_dquote_after) p.link_cache_no_dquote_after = cache_base + title_start;
-                    if (close_char == '\'' && cache_base + title_start < p.link_cache_no_squote_after) p.link_cache_no_squote_after = cache_base + title_start;
-                }
-                return null;
-            }
-            title = content[title_start..pos];
-            if (pos < content.len) pos += 1; // skip closing quote
         }
 
-        // Skip whitespace (including newlines)
-        while (pos < content.len && (helpers.isBlank(content[pos]) || content[pos] == '\n' || content[pos] == '\r')) pos += 1;
-
-        // Must end with ')'
-        if (pos < content.len && content[pos] == ')') {
-            pos += 1;
-            const dest = content[dest_start..dest_end];
-
-            // Link nesting prohibition: links cannot contain other links (CommonMark §6.7)
-            if (!is_image && has_inner_bracket && p.labelContainsLink(label)) {
-                return null;
-            }
-
-            if (p.image_nesting_level > 0) {
-                // Inside image alt text — emit only text, no HTML tags
-                p.processInlineContent(label, 0)?;
-            } else if (is_image) {
-                p.renderer.enterSpan(.img, { href: dest, title: title })?;
-                p.image_nesting_level += 1;
-                p.processInlineContent(label, 0)?;
-                p.image_nesting_level -= 1;
-                p.renderer.leaveSpan(.img)?;
-            } else {
-                p.renderer.enterSpan(.a, { href: dest, title: title })?;
-                p.link_nesting_level += 1;
-                p.processInlineContent(label, 0)?;
-                p.link_nesting_level -= 1;
-                p.renderer.leaveSpan(.a)?;
-            }
-
-            return pos;
-        }
+        // Inline link failed — reset pos so the [text][ref] check is skipped
+        // and execution falls through to the shortcut reference check below.
+        pos = label_end + 1;
     }
 
     // Reference link: [text][ref] || [text][] || shortcut [text]
@@ -451,6 +480,8 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize): Brack
                 if (tail_ok && cur >= content.len) {
                     if (cache_is_full_end && cache_base + bare_start < p.link_cache_no_rparen_after) p.link_cache_no_rparen_after = cache_base + bare_start;
                     tail_ok = false;
+                } else if (tail_ok && paren_depth != 0) {
+                    tail_ok = false;
                 }
             }
             if (tail_ok) {
@@ -578,12 +609,18 @@ pub fn labelContainsLink(p: *Parser, label: []const u8): bool {
     return false;
 }
 
-/// Process wiki link: [[destination]] || [[destination|label]]
-pub fn processWikiLink(p: *Parser, content: []const u8, start: usize): usize? ! Parser.Error {
+pub struct WikiLinkBounds {
+    inner_start: usize,
+    inner_end: usize,
+    pipe_pos: usize?,
+    end_pos: usize,
+}
+
+/// Find closing ']]' and optional '|' separator for a wiki link starting at '[['.
+pub fn findWikiLinkEnd(p: &Parser, content: []const u8, start: usize): WikiLinkBounds? {
+    * = p;
     // start points at first '[', next char is also '['
     let pos = start + 2;
-
-    // Find closing ']]', checking for constraints
     const inner_start = pos;
     let pipe_pos: usize? = null;
     let bracket_depth: u32 = 0;
@@ -621,18 +658,29 @@ pub fn processWikiLink(p: *Parser, content: []const u8, start: usize): usize? ! 
     }
 
     const inner_end = pos;
-
-    // Determine target && label
-    let target = content[inner_start..inner_end];
-    let label = target;
-    if (pp := pipe_pos) {
-        target = content[inner_start..pp];
-        label = content[pp + 1 .. inner_end];
+    const target_end = pipe_pos ?? inner_end;
+    if (target_end - inner_start > 100) {
+        return null;
     }
 
-    // Target must not exceed 100 characters
-    if (target.len > 100) {
-        return null;
+    return {
+        inner_start: inner_start,
+        inner_end: inner_end,
+        pipe_pos: pipe_pos,
+        end_pos: pos + 2, // skip both ']'
+    };
+}
+
+/// Process wiki link: [[destination]] || [[destination|label]]
+pub fn processWikiLink(p: *Parser, content: []const u8, start: usize): usize? ! Parser.Error {
+    const wl = p.findWikiLinkEnd(content, start) ?? return null;
+
+    // Determine target && label
+    let target = content[wl.inner_start..wl.inner_end];
+    let label = target;
+    if (pp := wl.pipe_pos) {
+        target = content[wl.inner_start..pp];
+        label = content[pp + 1 .. wl.inner_end];
     }
 
     // Render the wikilink
@@ -640,7 +688,7 @@ pub fn processWikiLink(p: *Parser, content: []const u8, start: usize): usize? ! 
     p.processInlineContent(label, 0)?;
     p.renderer.leaveSpan(.wikilink)?;
 
-    return pos + 2; // skip both ']'
+    return wl.end_pos;
 }
 
 /// Render a reference link/image given the resolved ref def.
