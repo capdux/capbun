@@ -816,41 +816,32 @@ pub fn getEphemeralKeyInfo(self: *This, globalObject: *jsc.JSGlobalObject, callf
         const ssl_ptr = ssl_ptr_opt.?;
         var result = JSValue.createEmptyObject(globalObject, 0);
         _ = &result;
-        const raw_key = BoringSSL.SSL_get_privatekey(ssl_ptr);
-        if ((raw_key == null)) {
+        if (((BoringSSL.SSL_version(ssl_ptr) < BoringSSL.TLS1_3_VERSION) and (BoringSSL.SSL_session_reused(ssl_ptr) != 0))) {
             return result;
         }
-        const kid = BoringSSL.EVP_PKEY_id(raw_key);
-        const bits = BoringSSL.EVP_PKEY_bits(raw_key);
-        switch (kid) {
-BoringSSL.EVP_PKEY_DH => {
-_ = result.put(globalObject, ZigString.static("type"), try bun.String.static("DH").toJS(globalObject));
-        _ = result.put(globalObject, ZigString.static("size"), JSValue.jsNumber(bits));
-},
-BoringSSL.EVP_PKEY_EC, BoringSSL.EVP_PKEY_X25519, BoringSSL.EVP_PKEY_X448 => {
-var curve_name: []const u8 = "";
-        _ = &curve_name;
-        if ((kid == BoringSSL.EVP_PKEY_EC)) {
-            const ec = BoringSSL.EVP_PKEY_get1_EC_KEY(raw_key);
-            const nid = BoringSSL.EC_GROUP_get_curve_name(BoringSSL.EC_KEY_get0_group(ec));
-            const nid_str = BoringSSL.OBJ_nid2sn(nid);
-            if ((nid_str != null)) {
-                curve_name = std.mem.span((nid_str.?));
-            }
-        } else {
-            const kid_str = BoringSSL.OBJ_nid2sn(kid);
-            if ((kid_str != null)) {
-                curve_name = std.mem.span((kid_str.?));
-            }
+        const group_id = BoringSSL.SSL_get_group_id(ssl_ptr);
+        if ((group_id == 0)) {
+            return result;
         }
-        _ = result.put(globalObject, ZigString.static("type"), try bun.String.static("ECDH").toJS(globalObject));
-        _ = result.put(globalObject, ZigString.static("name"), ZigString.fromUTF8(curve_name).toJS(globalObject));
-        _ = result.put(globalObject, ZigString.static("size"), JSValue.jsNumber(bits));
-},
-else => {
-
-},
-}
+        const name_ptr = BoringSSL.SSL_get_group_name(group_id);
+        const name: []const u8 = (if ((name_ptr != null)) std.mem.span((name_ptr.?)) else "");
+        const ecdh_size: ?i32 = (switch (group_id) {
+23 => 256,
+24 => 384,
+25 => 521,
+29 => 253,
+30 => 448,
+else => null,
+});
+        if (ecdh_size) |size| {
+            _ = &size;
+            _ = result.put(globalObject, ZigString.static("type"), try bun.String.static("ECDH").toJS(globalObject));
+            _ = result.put(globalObject, ZigString.static("name"), ZigString.fromUTF8(name).toJS(globalObject));
+            _ = result.put(globalObject, ZigString.static("size"), JSValue.jsNumber(size));
+        } else {
+            _ = result.put(globalObject, ZigString.static("type"), try bun.String.static("TLSGroup").toJS(globalObject));
+            _ = result.put(globalObject, ZigString.static("name"), ZigString.fromUTF8(name).toJS(globalObject));
+        }
         return result;
 }
 

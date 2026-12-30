@@ -514,39 +514,36 @@ pub fn getEphemeralKeyInfo(*_: *This, globalObject: *jsc.JSGlobalObject, callfra
     const ssl_ptr = ssl_ptr_opt.?;
     let result = JSValue.createEmptyObject(globalObject, 0);
 
-    const raw_key = BoringSSL.SSL_get_privatekey(ssl_ptr);
-    if (raw_key == null) {
+    // In TLSv1.2, resumed sessions do not perform a new ephemeral key exchange.
+    if (BoringSSL.SSL_version(ssl_ptr) < BoringSSL.TLS1_3_VERSION && BoringSSL.SSL_session_reused(ssl_ptr) != 0) {
         return result;
     }
 
-    const kid = BoringSSL.EVP_PKEY_id(raw_key);
-    const bits = BoringSSL.EVP_PKEY_bits(raw_key);
+    const group_id = BoringSSL.SSL_get_group_id(ssl_ptr);
+    if (group_id == 0) {
+        return result;
+    }
 
-    switch (kid) {
-        BoringSSL.EVP_PKEY_DH => {
-            result.put(globalObject, ZigString.static("type"), bun.String.static("DH").toJS(globalObject)?);
-            result.put(globalObject, ZigString.static("size"), JSValue.jsNumber(bits));
-        },
-        BoringSSL.EVP_PKEY_EC, BoringSSL.EVP_PKEY_X25519, BoringSSL.EVP_PKEY_X448 => {
-            let curve_name: string = "";
-            if (kid == BoringSSL.EVP_PKEY_EC) {
-                const ec = BoringSSL.EVP_PKEY_get1_EC_KEY(raw_key);
-                const nid = BoringSSL.EC_GROUP_get_curve_name(BoringSSL.EC_KEY_get0_group(ec));
-                const nid_str = BoringSSL.OBJ_nid2sn(nid);
-                if (nid_str != null) {
-                    curve_name = std.mem.span(nid_str);
-                }
-            } else {
-                const kid_str = BoringSSL.OBJ_nid2sn(kid);
-                if (kid_str != null) {
-                    curve_name = std.mem.span(kid_str);
-                }
-            }
-            result.put(globalObject, ZigString.static("type"), bun.String.static("ECDH").toJS(globalObject)?);
-            result.put(globalObject, ZigString.static("name"), ZigString.fromUTF8(curve_name).toJS(globalObject));
-            result.put(globalObject, ZigString.static("size"), JSValue.jsNumber(bits));
-        },
-        else => {},
+    const name_ptr = BoringSSL.SSL_get_group_name(group_id);
+    const name: string = if (name_ptr != null) std.mem.span(name_ptr) else "";
+
+    // Match Node/OpenSSL ECDH group names and key sizes; other TLS groups (e.g. hybrid PQ) report type "TLSGroup".
+    const ecdh_size: i32? = switch (group_id) {
+        23 => 256, // SECP256R1 (prime256v1)
+        24 => 384, // SECP384R1
+        25 => 521, // SECP521R1
+        29 => 253, // X25519
+        30 => 448, // X448
+        else => null,
+    };
+
+    if (size := ecdh_size) {
+        result.put(globalObject, ZigString.static("type"), bun.String.static("ECDH").toJS(globalObject)?);
+        result.put(globalObject, ZigString.static("name"), ZigString.fromUTF8(name).toJS(globalObject));
+        result.put(globalObject, ZigString.static("size"), JSValue.jsNumber(size));
+    } else {
+        result.put(globalObject, ZigString.static("type"), bun.String.static("TLSGroup").toJS(globalObject)?);
+        result.put(globalObject, ZigString.static("name"), ZigString.fromUTF8(name).toJS(globalObject));
     }
     return result;
 }

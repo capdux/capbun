@@ -476,13 +476,17 @@ function newNativeSecureContext(options, interned = false) {
         !options.ca ||
         options.pfx !== undefined ||
         options.ALPNProtocols != null ||
-        typeof options.ciphers === "string"))
+        typeof options.ciphers === "string" ||
+        (options.rejectUnauthorized !== undefined && typeof options.rejectUnauthorized !== "boolean")))
   ) {
     options = {
       ...options,
       key: options?.key || null,
       cert: options?.cert || null,
       ca: options?.ca || (needsDefaultCA ? defaultCA : null),
+      ...(options?.rejectUnauthorized !== undefined && typeof options.rejectUnauthorized !== "boolean"
+        ? { rejectUnauthorized: options.rejectUnauthorized !== false }
+        : undefined),
       ...(needsDefaultCurve ? { ecdhCurve: defaultCurve } : undefined),
       ...(nulIdx !== -1 ? { serverName: StringPrototypeSlice.$call(serverName, 0, nulIdx) } : undefined),
       ...(nulIdxLower !== -1 ? { servername: StringPrototypeSlice.$call(servername, 0, nulIdxLower) } : undefined),

@@ -1813,9 +1813,10 @@ Socket.prototype.connect = function connect(...args) {
       // Client always request Cert
       this._requestCert = true;
       if (tls) {
-        if (typeof rejectUnauthorized !== "undefined") {
-          this._rejectUnauthorized = rejectUnauthorized;
-          tls.rejectUnauthorized = rejectUnauthorized;
+        if (options && Object.hasOwn(options, "rejectUnauthorized")) {
+          const normalizedReject = rejectUnauthorized !== false;
+          this._rejectUnauthorized = normalizedReject;
+          tls.rejectUnauthorized = normalizedReject;
         } else {
           this._rejectUnauthorized = tls.rejectUnauthorized;
         }
@@ -2740,9 +2741,10 @@ function internalConnect(self, options, address, port, addressType, localAddress
     self._requestCert = true; // Client always request Cert
     if (tls) {
       const { rejectUnauthorized, session, checkServerIdentity } = options;
-      if (typeof rejectUnauthorized !== "undefined") {
-        self._rejectUnauthorized = rejectUnauthorized;
-        tls.rejectUnauthorized = rejectUnauthorized;
+      if (Object.hasOwn(options, "rejectUnauthorized")) {
+        const normalizedReject = rejectUnauthorized !== false;
+        self._rejectUnauthorized = normalizedReject;
+        tls.rejectUnauthorized = normalizedReject;
       } else {
         self._rejectUnauthorized = tls.rejectUnauthorized;
       }
@@ -2924,9 +2926,10 @@ function internalConnectMultiple(context, canceled?) {
     self._requestCert = true; // Client always request Cert
     if (tls) {
       const { rejectUnauthorized, session, checkServerIdentity } = context.options;
-      if (typeof rejectUnauthorized !== "undefined") {
-        self._rejectUnauthorized = rejectUnauthorized;
-        tls.rejectUnauthorized = rejectUnauthorized;
+      if (Object.hasOwn(context.options, "rejectUnauthorized")) {
+        const normalizedReject = rejectUnauthorized !== false;
+        self._rejectUnauthorized = normalizedReject;
+        tls.rejectUnauthorized = normalizedReject;
       } else {
         self._rejectUnauthorized = tls.rejectUnauthorized;
       }
