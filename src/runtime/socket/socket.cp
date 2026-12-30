@@ -1337,7 +1337,7 @@ pub fn NewSocket(comptime ssl: bool): type {
         }
 
         pub fn getReadyState(*_, _: *jsc.JSGlobalObject): JSValue {
-            if (_.socket.isDetached()) {
+            if (_.socket.isDetached() || _.flags.bypass_tls) {
                 return JSValue.jsNumber(@as(i32, -1));
             } else if (_.socket.isClosed()) {
                 return JSValue.jsNumber(@as(i32, 0));

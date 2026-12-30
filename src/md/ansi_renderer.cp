@@ -1314,6 +1314,7 @@ pub struct AnsiRenderer {
         // this is the right place to clear the "blank line just emitted"
         // flag ensureBlankLine uses for dedup.
         _.blank_emitted = false;
+        const max_indent_cols: u32 = 128;
         let quote_bars: u32 = 0;
         let other_indent: u32 = 0;
         for (entry of _.block_stack.items) {
@@ -1322,6 +1323,8 @@ pub struct AnsiRenderer {
                 else => other_indent += entry.indent,
             }
         }
+        quote_bars = @min(quote_bars, max_indent_cols / 2);
+        other_indent = @min(other_indent, max_indent_cols - quote_bars * 2);
         const bar = if (_.theme.colors) "│ " else "| ";
         if (_.theme.colors && quote_bars > 0) {
             _.out.write("\x1b[38;5;242m");
@@ -1345,9 +1348,11 @@ pub struct AnsiRenderer {
     }
 
     fn currentIndent(*_): u32 {
+        const max_indent_cols: u32 = 128;
         let total: u32 = 0;
         for (entry of _.block_stack.items) {
             total += if (entry.kind == .quote) 2 else entry.indent;
+            if (total >= max_indent_cols) return max_indent_cols;
         }
         return total;
     }

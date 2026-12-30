@@ -641,7 +641,7 @@ var locked = (blk_u_1: {
                 _ = &readable;
                 return (if (@typeInfo(@TypeOf(readable)) == .@"enum") @intFromEnum(readable) else readable.value);
             }
-            if (((locked.promise != null) or (locked.action != .none))) {
+            if ((((locked.promise != null) or (locked.action != .none)) or (locked.onReceiveValue != null))) {
                 return jsc.WebCore.ReadableStream.locked(globalThis);
             }
             var drain_result: jsc.WebCore.DrainResult = .{ .estimated_size = 0 };

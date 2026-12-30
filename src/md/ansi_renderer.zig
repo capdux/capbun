@@ -1606,6 +1606,7 @@ pub fn reapplyStyles(self: *AnsiRenderer) void {
 
 pub fn writeIndent(self: *AnsiRenderer) void {
             self.blank_emitted = false;
+            const max_indent_cols: u32 = 128;
             var quote_bars: u32 = 0;
             _ = &quote_bars;
             var other_indent: u32 = 0;
@@ -1621,6 +1622,8 @@ other_indent = (other_indent + entry.indent);
 },
 }
             }
+            quote_bars = @min(quote_bars, (max_indent_cols / 2));
+            other_indent = @min(other_indent, (max_indent_cols - (quote_bars * 2)));
             const bar = (if (self.theme.colors) "│ " else "| ");
             if ((self.theme.colors and (quote_bars > 0))) {
                 _ = self.out.write("\x1b[38;5;242m");
@@ -1644,11 +1647,15 @@ other_indent = (other_indent + entry.indent);
     }
 
 pub fn currentIndent(self: *AnsiRenderer) u32 {
+            const max_indent_cols: u32 = 128;
             var total: u32 = 0;
             _ = &total;
             for (self.block_stack.items) |entry| {
                 _ = &entry;
                 total = (total + (if ((entry.kind == .quote)) 2 else entry.indent));
+                if ((total >= max_indent_cols)) {
+                    return max_indent_cols;
+                }
             }
             return total;
     }

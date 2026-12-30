@@ -2409,6 +2409,8 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 NewHTTPContext(is_ssl).failSocket(socket);
             } else if (err == error.Aborted && has_body && _.state.request_stage == .done && _.proxy_tunnel == null) {
                 NewHTTPContext(is_ssl).terminateSocketAfterFin(socket);
+            } else if (err == error.InvalidContentLength) {
+                NewHTTPContext(is_ssl).closeSocket(socket);
             } else {
                 NewHTTPContext(is_ssl).terminateSocket(socket);
             }

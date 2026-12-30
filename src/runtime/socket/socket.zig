@@ -2210,7 +2210,7 @@ pub fn getListener(self: *@This(), _: *jsc.JSGlobalObject) JSValue {
     }
 
 pub fn getReadyState(self: *@This(), _: *jsc.JSGlobalObject) JSValue {
-            if (self.socket.isDetached()) {
+            if ((self.socket.isDetached() or self.flags.bypass_tls)) {
                 return JSValue.jsNumber((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-1)) else cp_cast_int(i32, -1)));
             } else {
                 if (self.socket.isClosed()) {

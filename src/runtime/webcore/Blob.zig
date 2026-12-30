@@ -4324,6 +4324,9 @@ if (((response.getBodyReadableStream(globalThis)) orelse (bodyValue.Locked.reada
             const on_start_buffering = bodyValue.Locked.onStartBuffering;
             const producer_task = bodyValue.Locked.task;
             bodyValue.Locked.onStartBuffering = null;
+            bodyValue.Locked.onStartStreaming = null;
+            bodyValue.Locked.onReadableStreamAvailable = null;
+            bodyValue.Locked.onStreamCancelled = null;
             bodyValue.Locked.task = task;
             bodyValue.Locked.onReceiveValue = WriteFileWaitFromLockedValueTask.thenWrap;
             if (on_start_buffering) |cb| {
@@ -4406,6 +4409,9 @@ if (((request.getBodyReadableStream(globalThis)) orelse (locked.readable.get(glo
             const on_start_buffering = bodyValue.Locked.onStartBuffering;
             const producer_task = bodyValue.Locked.task;
             bodyValue.Locked.onStartBuffering = null;
+            bodyValue.Locked.onStartStreaming = null;
+            bodyValue.Locked.onReadableStreamAvailable = null;
+            bodyValue.Locked.onStreamCancelled = null;
             bodyValue.Locked.task = task;
             bodyValue.Locked.onReceiveValue = WriteFileWaitFromLockedValueTask.thenWrap;
             if (on_start_buffering) |cb| {

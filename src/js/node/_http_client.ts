@@ -1124,13 +1124,12 @@ function ClientRequest(input, options, cb) {
 
     const ownCreateConnection = typeof options.createConnection === "function" ? options.createConnection : undefined;
     const isBuiltInHttps = !!this[kAgent]?.createConnection?.[kBuiltInHttpsCreateConnection];
-    const isGlobalHttpsAgent = isBuiltInHttps && this[kAgent] === httpsModule().globalAgent;
     const hasCustomCheckServerIdentity = typeof this[kTls]?.checkServerIdentity === "function";
     const customCreateConnection =
       !!ownCreateConnection ||
       (typeof this[kAgent]?.createConnection === "function" &&
         this[kAgent].createConnection !== Agent.prototype.createConnection &&
-        (!isGlobalHttpsAgent || !!this[kAgent]?.[kProxyConfig] || hasCustomCheckServerIdentity));
+        (!isBuiltInHttps || !!this[kAgent]?.[kProxyConfig] || hasCustomCheckServerIdentity));
 
     if (customCreateConnection) {
       const agent = this[kAgent];

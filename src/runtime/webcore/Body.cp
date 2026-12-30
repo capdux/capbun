@@ -574,7 +574,7 @@ pub union(enum) Value {
                 if (readable := locked.readable.get(globalThis)) {
                     return readable.value;
                 }
-                if (locked.promise != null || locked.action != .none) {
+                if (locked.promise != null || locked.action != .none || locked.onReceiveValue != null) {
                     return jsc.WebCore.ReadableStream.locked(globalThis);
                 }
                 let drain_result: jsc.WebCore.DrainResult = {

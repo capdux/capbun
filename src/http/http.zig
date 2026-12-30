@@ -1719,7 +1719,11 @@ pub fn closeAndFail(self: *HTTPClient, err: anyerror, comptime is_ssl: bool, soc
             if (((((err == error.Aborted) and has_body) and (self.state.request_stage == .done)) and (self.proxy_tunnel == null))) {
                 _ = NewHTTPContext(is_ssl).terminateSocketAfterFin(socket);
             } else {
-                _ = NewHTTPContext(is_ssl).terminateSocket(socket);
+                if ((err == error.InvalidContentLength)) {
+                    _ = NewHTTPContext(is_ssl).closeSocket(socket);
+                } else {
+                    _ = NewHTTPContext(is_ssl).terminateSocket(socket);
+                }
             }
         }
         _ = self.fail(err);

@@ -1591,7 +1591,7 @@ function attachClientTLS(self, connection, tls, upgradeDuplex) {
     }
     return;
   }
-  if (!upgradeDuplex && (connection.encrypted || (handle && isNamedPipeSocket(handle)))) {
+  if (!upgradeDuplex && (connection.encrypted || connection.isServer || (handle && isNamedPipeSocket(handle)))) {
     upgradeDuplex = true;
   }
   const options = { data: { self, req: { oncomplete: afterConnect } }, tls, socket: self[khandlers], isServer: false };
