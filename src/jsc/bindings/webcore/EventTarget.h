@@ -155,6 +155,7 @@ protected:
     EventTargetData* eventTargetDataConcurrently();
     EventTargetData& ensureEventTargetData();
 
+    void innerInvokeEventListeners(Event&, EventListenerVector, EventInvokePhase);
     virtual void eventListenersDidChange() {}
 
     enum OnDidChangeListenerKind {
@@ -168,7 +169,6 @@ private:
     virtual void refEventTarget() = 0;
     virtual void derefEventTarget() = 0;
 
-    void innerInvokeEventListeners(Event&, EventListenerVector, EventInvokePhase);
     void invalidateEventListenerRegions();
 };
 

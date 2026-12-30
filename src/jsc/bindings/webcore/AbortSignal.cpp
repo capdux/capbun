@@ -211,14 +211,15 @@ void AbortSignal::runAbortSteps()
                 Locker locker { m_abortAlgorithmsLock };
                 abortAlgorithms = std::exchange(m_abortAlgorithms, {});
             }
-            context->postTask([self = Ref<AbortSignal>(*this), reasonVal = JSC::Strong<JSC::Unknown>(context->vm(), reason), algs = WTF::move(remainingAlgs), abortAlgs = WTF::move(abortAlgorithms)](ScriptExecutionContext&) mutable {
+            EventListenerVector snapshottedListeners = eventListeners(eventNames().abortEvent);
+            context->postTask([self = Ref<AbortSignal>(*this), reasonVal = JSC::Strong<JSC::Unknown>(context->vm(), reason), algs = WTF::move(remainingAlgs), abortAlgs = WTF::move(abortAlgorithms), listeners = WTF::move(snapshottedListeners)](ScriptExecutionContext&) mutable {
                 auto r = reasonVal.get();
                 for (auto& alg : algs)
                     alg.second(r);
                 for (auto& pair : abortAlgs)
                     pair.second->handleEvent(r);
-                if (self->hasEventListeners(eventNames().abortEvent))
-                    self->dispatchEvent(Event::create(eventNames().abortEvent, Event::CanBubble::No, Event::IsCancelable::No));
+                if (!listeners.isEmpty())
+                    self->innerInvokeEventListeners(Event::create(eventNames().abortEvent, Event::CanBubble::No, Event::IsCancelable::No).get(), WTF::move(listeners), EventInvokePhase::Bubbling);
                 self->setIsFiringEventListeners(false);
             });
             return;
@@ -236,12 +237,13 @@ void AbortSignal::runAbortSteps()
             Vector<std::pair<uint32_t, Ref<AbortAlgorithm>>> remainingAbortAlgs;
             for (size_t j = i; j < abortAlgorithms.size(); ++j)
                 remainingAbortAlgs.append(WTF::move(abortAlgorithms[j]));
-            context->postTask([self = Ref<AbortSignal>(*this), reasonVal = JSC::Strong<JSC::Unknown>(context->vm(), reason), abortAlgs = WTF::move(remainingAbortAlgs)](ScriptExecutionContext&) mutable {
+            EventListenerVector snapshottedListeners = eventListeners(eventNames().abortEvent);
+            context->postTask([self = Ref<AbortSignal>(*this), reasonVal = JSC::Strong<JSC::Unknown>(context->vm(), reason), abortAlgs = WTF::move(remainingAbortAlgs), listeners = WTF::move(snapshottedListeners)](ScriptExecutionContext&) mutable {
                 auto r = reasonVal.get();
                 for (auto& pair : abortAlgs)
                     pair.second->handleEvent(r);
-                if (self->hasEventListeners(eventNames().abortEvent))
-                    self->dispatchEvent(Event::create(eventNames().abortEvent, Event::CanBubble::No, Event::IsCancelable::No));
+                if (!listeners.isEmpty())
+                    self->innerInvokeEventListeners(Event::create(eventNames().abortEvent, Event::CanBubble::No, Event::IsCancelable::No).get(), WTF::move(listeners), EventInvokePhase::Bubbling);
                 self->setIsFiringEventListeners(false);
             });
             return;
@@ -289,12 +291,34 @@ void AbortSignal::signalAbort(JSC::JSValue reason)
     auto* context = scriptExecutionContext();
     for (size_t i = 0; i < dependentSignalsToAbort.size(); ++i) {
         if (isTerminatingScript(context)) {
-            Vector<Ref<AbortSignal>> remaining;
-            for (size_t j = i; j < dependentSignalsToAbort.size(); ++j)
-                remaining.append(WTF::move(dependentSignalsToAbort[j]));
+            Vector<std::pair<Ref<AbortSignal>, EventListenerVector>> remaining;
+            for (size_t j = i; j < dependentSignalsToAbort.size(); ++j) {
+                auto& dep = dependentSignalsToAbort[j];
+                EventListenerVector snap = dep->eventListeners(eventNames().abortEvent);
+                remaining.append({ WTF::move(dep), WTF::move(snap) });
+            }
             context->postTask([rest = WTF::move(remaining)](ScriptExecutionContext&) mutable {
-                for (auto& dep : rest)
-                    dep->runAbortSteps();
+                for (auto& entry : rest) {
+                    auto& dep = entry.first;
+                    auto* ctx = dep->scriptExecutionContext();
+                    auto r = ctx && ctx->jsGlobalObject() ? dep->jsReason(*ctx->jsGlobalObject()) : dep->m_reason.getValue();
+                    for (auto callback : std::exchange(dep->m_native_callbacks, {})) {
+                        const auto [ctxCb, func] = callback;
+                        func(ctxCb, JSC::JSValue::encode(r));
+                    }
+                    for (auto& alg : std::exchange(dep->m_algorithms, {}))
+                        alg.second(r);
+                    Vector<std::pair<uint32_t, Ref<AbortAlgorithm>>> abortAlgs;
+                    {
+                        Locker locker { dep->m_abortAlgorithmsLock };
+                        abortAlgs = std::exchange(dep->m_abortAlgorithms, {});
+                    }
+                    for (auto& pair : abortAlgs)
+                        pair.second->handleEvent(r);
+                    if (!entry.second.isEmpty())
+                        dep->innerInvokeEventListeners(Event::create(eventNames().abortEvent, Event::CanBubble::No, Event::IsCancelable::No).get(), WTF::move(entry.second), EventInvokePhase::Bubbling);
+                    dep->setIsFiringEventListeners(false);
+                }
             });
             break;
         }
