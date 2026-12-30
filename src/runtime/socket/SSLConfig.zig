@@ -980,7 +980,7 @@ resolved_name = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, 
 }
 
 pub fn handleFileForField(global: *jsc.JSGlobalObject, comptime field: []const u8, file: *const jsc.generated.SSLConfigFile) bun.JSError!?[][*:0]const u8 {
-        return (blk_catch_0: { break :blk_catch_0 ((handleFile(global, file)) catch |e| { _ = &e; if ((e == error.JSError)) {
+        return (blk_catch_0: { break :blk_catch_0 ((handleFile(global, file, (comptime std.mem.eql(u8, field, "ca")))) catch |e| { _ = &e; if ((e == error.JSError)) {
             return error.JSError;
         }
         if ((e == error.OutOfMemory)) {
@@ -995,7 +995,7 @@ pub fn handleFileForField(global: *jsc.JSGlobalObject, comptime field: []const u
         return global.throwInvalidArguments(std.fmt.comptimePrint("TLSOptions.{s} is not a valid BunFile (non-BunFile `Blob`s are not supported)", .{ field }), .{}); }); });
 }
 
-pub fn handleFile(global: *jsc.JSGlobalObject, file: *const jsc.generated.SSLConfigFile) !?[][*:0]const u8 {
+pub fn handleFile(global: *jsc.JSGlobalObject, file: *const jsc.generated.SSLConfigFile, preserve_empty: bool) !?[][*:0]const u8 {
         const single = try handleSingleFile(global, (switch (file.*) {
 .none => {
 return null;
@@ -1004,7 +1004,7 @@ return null;
 .buffer => |*val| SingleFileInput{ .buffer = val.get() },
 .file => |*val| SingleFileInput{ .file = val.get() },
 .array => |*list| {
-return try handleFileArray(global, list.items());
+return try handleFileArray(global, list.items(), preserve_empty);
 },
 }));
         var _single_guard = FreeSensitiveZGuard{ .slice = single };
@@ -1019,8 +1019,11 @@ return try handleFileArray(global, list.items());
         return result;
 }
 
-pub fn handleFileArray(global: *jsc.JSGlobalObject, elements: []const jsc.generated.SSLConfigSingleFile) !?[][*:0]const u8 {
+pub fn handleFileArray(global: *jsc.JSGlobalObject, elements: []const jsc.generated.SSLConfigSingleFile, preserve_empty: bool) !?[][*:0]const u8 {
         if ((elements.len == 0)) {
+            if (preserve_empty) {
+                return bun.handleOom(bun.default_allocator.alloc([*:0]const u8, 0));
+            }
             return null;
         }
         var result: bun.collections.ArrayListDefault(CString) = try .initCapacity(elements.len);

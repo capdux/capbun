@@ -1268,18 +1268,15 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
           us_verify_callback);
     }
 
-  } else if (options.ca && options.ca_count > 0) {
-    X509_STORE *cert_store = NULL;
+  } else if (options.ca) {
+    X509_STORE *cert_store = X509_STORE_new();
+    if (cert_store == NULL) {
+      *err = CREATE_BUN_SOCKET_ERROR_INVALID_CA;
+      ssl_ctx_build_fail(ssl_context);
+      return NULL;
+    }
+    SSL_CTX_set_cert_store(ssl_context, cert_store);
     for (unsigned int i = 0; i < options.ca_count; i++) {
-      if (cert_store == NULL) {
-        cert_store = X509_STORE_new();
-        if (cert_store == NULL) {
-          *err = CREATE_BUN_SOCKET_ERROR_INVALID_CA;
-          ssl_ctx_build_fail(ssl_context);
-          return NULL;
-        }
-        SSL_CTX_set_cert_store(ssl_context, cert_store);
-      }
       if (!add_ca_cert_to_ctx_store(ssl_context, options.ca[i], cert_store)) {
         *err = CREATE_BUN_SOCKET_ERROR_INVALID_CA;
         ERR_clear_error();
@@ -1477,7 +1474,7 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
     if (SSL_CTX_get_verify_mode(ctx) == SSL_VERIFY_NONE) {
       SSL_set_verify(ssl, SSL_VERIFY_PEER, us_verify_callback);
       X509_STORE *ctx_store = SSL_CTX_get_cert_store(ctx);
-      if (!ctx_store || sk_X509_OBJECT_num(X509_STORE_get0_objects(ctx_store)) == 0) {
+      if (!ctx_store) {
         X509_STORE *roots = us_get_shared_default_ca_store();
         if (roots) SSL_set0_verify_cert_store(ssl, roots);
       }

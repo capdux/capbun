@@ -642,7 +642,7 @@ fn handlePath(global: *jsc.JSGlobalObject, comptime field: []const u8, str_impl:
 }
 
 fn handleFileForField(global: *jsc.JSGlobalObject, comptime field: []const u8, file: *const jsc.generated.SSLConfigFile): bun.JSError!([][*:0]const u8)? {
-    return handleFile(global, file) catch e => {
+    return handleFile(global, file, comptime std.mem.eql(u8, field, "ca")) catch e => {
         if (e == error.JSError) return error.JSError;
         if (e == error.OutOfMemory) return error.OutOfMemory;
         if (e == error.JSTerminated) return error.JSTerminated;
@@ -657,13 +657,13 @@ pub union(enum) SingleFileInput {
     file: *bun.webcore.Blob,
 }
 
-fn handleFile(global: *jsc.JSGlobalObject, file: *const jsc.generated.SSLConfigFile): !([][*:0]const u8)? {
+fn handleFile(global: *jsc.JSGlobalObject, file: *const jsc.generated.SSLConfigFile, preserve_empty: bool): !([][*:0]const u8)? {
     const single = handleSingleFile(global, switch (file.*) {
         .none => return null,
         .string => |*val| SingleFileInput{ .string = val.get() },
         .buffer => |*val| SingleFileInput{ .buffer = val.get() },
         .file => |*val| SingleFileInput{ .file = val.get() },
-        .array => |*list| return handleFileArray(global, list.items())?,
+        .array => |*list| return handleFileArray(global, list.items(), preserve_empty)?,
     })?;
     let _single_guard = FreeSensitiveZGuard{ slice: single };
     let list = CStringList.initCapacity(bun.default_allocator, 1)?;
@@ -673,8 +673,11 @@ fn handleFile(global: *jsc.JSGlobalObject, file: *const jsc.generated.SSLConfigF
     return result;
 }
 
-fn handleFileArray(global: *jsc.JSGlobalObject, elements: []const jsc.generated.SSLConfigSingleFile): !([][*:0]const u8)? {
-    if (elements.len == 0) return null;
+fn handleFileArray(global: *jsc.JSGlobalObject, elements: []const jsc.generated.SSLConfigSingleFile, preserve_empty: bool): !([][*:0]const u8)? {
+    if (elements.len == 0) {
+        if (preserve_empty) return bun.handleOom(bun.default_allocator.alloc([*:0]const u8, 0));
+        return null;
+    }
     let result: bun.collections.ArrayListDefault(CString) = .initCapacity(elements.len)?;
     let _result_guard = SensitiveListGuard<bun.collections.ArrayListDefault(CString)>{ ptr: unsafe { &result } };
     for (elem of elements) {
