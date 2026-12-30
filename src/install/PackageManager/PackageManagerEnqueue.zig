@@ -1635,10 +1635,12 @@ pub fn getOrPutResolvedPackage(mgr: *PackageManager, name_hash: PackageNameHash,
         if ((install_peer and behavior.isPeer())) {
             if (mgr.lockfile.package_index.get(name_hash)) |index| {
                 _ = &index;
+                const target_name = (if (((version.tag == .npm) and (if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.is_alias)) mgr.lockfile.str((&version.value.npm.name)) else mgr.lockfile.str((&name)));
                 const resolutions: []Resolution = mgr.lockfile.packages.items(.resolution);
+                const pkg_names: []String = mgr.lockfile.packages.items(.name);
                 switch (index) {
 .id => |existing_id| {
-if ((existing_id < resolutions.len)) {
+if (((existing_id < resolutions.len) and strings.eqlLong(mgr.lockfile.str((&pkg_names[@as(usize, @intCast(existing_id))])), target_name, true))) {
                     const existing_resolution = resolutions[@as(usize, @intCast(existing_id))];
                     if (resolutionSatisfiesDependency(mgr, existing_resolution, version)) {
                         _ = successFn(mgr, dependency_id, existing_id);
@@ -1657,7 +1659,7 @@ if ((existing_id < resolutions.len)) {
 .ids => |list| {
 for (list.items) |existing_id| {
                     _ = &existing_id;
-                    if ((existing_id < resolutions.len)) {
+                    if (((existing_id < resolutions.len) and strings.eqlLong(mgr.lockfile.str((&pkg_names[@as(usize, @intCast(existing_id))])), target_name, true))) {
                         const existing_resolution = resolutions[@as(usize, @intCast(existing_id))];
                         if (resolutionSatisfiesDependency(mgr, existing_resolution, version)) {
                             _ = successFn(mgr, dependency_id, existing_id);
@@ -1665,7 +1667,7 @@ for (list.items) |existing_id| {
                         }
                     }
                 }
-                if ((list.items[0] < resolutions.len)) {
+                if (((list.items[0] < resolutions.len) and strings.eqlLong(mgr.lockfile.str((&pkg_names[@as(usize, @intCast(list.items[0]))])), target_name, true))) {
                     const res_tag = resolutions[@as(usize, @intCast(list.items[0]))].tag;
                     const ver_tag = version.tag;
                     if (((((res_tag == .npm) and (ver_tag == .npm)) or ((res_tag == .git) and (ver_tag == .git))) or ((res_tag == .github) and (ver_tag == .github)))) {
@@ -1900,8 +1902,22 @@ const workspace_path_opt = mgr.lockfile.workspace_paths.getPtr(name_hash);
         const workspace_path = mgr.lockfile.str(workspace_path_raw);
         var buf2: bun.PathBuffer = undefined;
         _ = &buf2;
+        var ws_slash_buf: bun.PathBuffer = undefined;
+        _ = &ws_slash_buf;
         const workspace_path_u8 = (if (std.fs.path.isAbsolute(workspace_path)) workspace_path else blk: {
-        break :blk Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, (&buf2), (&.{ workspace_path }), .auto);
+        var effective_ws: []const u8 = workspace_path;
+        _ = &effective_ws;
+        if (comptime (!Environment.isWindows)) {
+            if ((((strings.indexOfChar(workspace_path, 92) != null) and (strings.indexOfChar(workspace_path, 0) == null)) and (workspace_path.len <= ws_slash_buf.len))) {
+                var i: usize = 0;
+                _ = &i;
+                while ((i < workspace_path.len)) : (i = (i + 1)) {
+                    ws_slash_buf[cp_cast_int(usize, i)] = (if ((workspace_path[@as(usize, @intCast(i))] == 92)) 47 else workspace_path[@as(usize, @intCast(i))]);
+                }
+                effective_ws = ws_slash_buf[0..workspace_path.len];
+            }
+        }
+        break :blk Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, (&buf2), (&.{ effective_ws }), .auto);
 });
         const res = FolderResolution.getOrPut(.{ .relative = .workspace }, version, workspace_path_u8, mgr);
         switch (res) {

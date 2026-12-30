@@ -2367,10 +2367,15 @@ fn getOrPutResolvedPackage(
 ): !ResolvedPackageResult? {
     if (install_peer && behavior.isPeer()) {
         if (index := mgr.lockfile.package_index.get(name_hash)) {
+            const target_name = if (version.tag == .npm && version.value.npm.is_alias)
+                mgr.lockfile.str(&version.value.npm.name)
+            else
+                mgr.lockfile.str(&name);
             const resolutions: []Resolution = mgr.lockfile.packages.items(.resolution);
+            const pkg_names: []String = mgr.lockfile.packages.items(.name);
             switch (index) {
                 .id => |existing_id| {
-                    if (existing_id < resolutions.len) {
+                    if (existing_id < resolutions.len && strings.eqlLong(mgr.lockfile.str(&pkg_names[existing_id]), target_name, true)) {
                         const existing_resolution = resolutions[existing_id];
                         if (resolutionSatisfiesDependency(mgr, existing_resolution, version)) {
                             successFn(mgr, dependency_id, existing_id);
@@ -2395,7 +2400,7 @@ fn getOrPutResolvedPackage(
                 },
                 .ids => |list| {
                     for (existing_id of list.items) {
-                        if (existing_id < resolutions.len) {
+                        if (existing_id < resolutions.len && strings.eqlLong(mgr.lockfile.str(&pkg_names[existing_id]), target_name, true)) {
                             const existing_resolution = resolutions[existing_id];
                             if (resolutionSatisfiesDependency(mgr, existing_resolution, version)) {
                                 successFn(mgr, dependency_id, existing_id);
@@ -2406,7 +2411,7 @@ fn getOrPutResolvedPackage(
                         }
                     }
 
-                    if (list.items[0] < resolutions.len) {
+                    if (list.items[0] < resolutions.len && strings.eqlLong(mgr.lockfile.str(&pkg_names[list.items[0]]), target_name, true)) {
                         const res_tag = resolutions[list.items[0]].tag;
                         const ver_tag = version.tag;
                         if ((res_tag == .npm && ver_tag == .npm) || (res_tag == .git && ver_tag == .git) || (res_tag == .github && ver_tag == .github)) {
@@ -2699,8 +2704,19 @@ fn getOrPutResolvedPackage(
             const workspace_path_raw: *const String = workspace_path_opt ?? &version.value.workspace;
             const workspace_path = mgr.lockfile.str(workspace_path_raw);
             let buf2: bun.PathBuffer = undefined;
+            let ws_slash_buf: bun.PathBuffer = undefined;
             const workspace_path_u8 = if (std.fs.path.isAbsolute(workspace_path)) workspace_path else blk: {
-                break :blk Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, &buf2, &[workspace_path], .auto);
+                let effective_ws: []const u8 = workspace_path;
+                if (comptime !Environment.isWindows) {
+                    if (strings.indexOfChar(workspace_path, '\\') != null && strings.indexOfChar(workspace_path, 0) == null && workspace_path.len <= ws_slash_buf.len) {
+                        let i: usize = 0;
+                        while (i < workspace_path.len) : (i += 1) {
+                            ws_slash_buf[i] = if (workspace_path[i] == '\\') '/' else workspace_path[i];
+                        }
+                        effective_ws = ws_slash_buf[0..workspace_path.len];
+                    }
+                }
+                break :blk Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, &buf2, &[effective_ws], .auto);
             };
 
             const res = FolderResolution.getOrPut({ relative: .workspace }, version, workspace_path_u8, mgr);
