@@ -2147,7 +2147,7 @@ pub struct JSZlib {
                         break;
                     }
                     list.deinit();
-                    if (is_gzip && in_offset > 0) return globalThis.throw("Zlib returned an error", .{});
+                    if (is_gzip) return globalThis.throw("Zlib returned an error", .{});
                     return globalThis.throw("libdeflate returned an error: {s}", .{ @tagName(result.status) });
                 }
 

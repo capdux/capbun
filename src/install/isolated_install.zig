@@ -2289,6 +2289,12 @@ var enqueue_failed = false;
                             _ = entry_steps[@as(usize, @intCast(entry_id.get()))].store(.done, .monotonic);
                             _ = installer.onTaskComplete(entry_id, .fail);
                             enqueue_failed = true;
+                        } else {
+                            if ((e == error.AlreadyFailed)) {
+                                _ = entry_steps[@as(usize, @intCast(entry_id.get()))].store(.done, .monotonic);
+                                _ = installer.onTaskComplete(entry_id, .fail);
+                                enqueue_failed = true;
+                            }
                         }
                     } }
                     if (enqueue_failed) {
@@ -2318,6 +2324,12 @@ const url = manager.allocGitHubURL((&pkg_res.value.git));
                             _ = entry_steps[@as(usize, @intCast(entry_id.get()))].store(.done, .monotonic);
                             _ = installer.onTaskComplete(entry_id, .fail);
                             enqueue_failed = true;
+                        } else {
+                            if ((e == error.AlreadyFailed)) {
+                                _ = entry_steps[@as(usize, @intCast(entry_id.get()))].store(.done, .monotonic);
+                                _ = installer.onTaskComplete(entry_id, .fail);
+                                enqueue_failed = true;
+                            }
                         }
                     } }
                     if (enqueue_failed) {
@@ -2342,6 +2354,12 @@ var enqueue_failed = false;
                             _ = entry_steps[@as(usize, @intCast(entry_id.get()))].store(.done, .monotonic);
                             _ = installer.onTaskComplete(entry_id, .fail);
                             enqueue_failed = true;
+                        } else {
+                            if ((e == error.AlreadyFailed)) {
+                                _ = entry_steps[@as(usize, @intCast(entry_id.get()))].store(.done, .monotonic);
+                                _ = installer.onTaskComplete(entry_id, .fail);
+                                enqueue_failed = true;
+                            }
                         }
                     } }
                     if (enqueue_failed) {

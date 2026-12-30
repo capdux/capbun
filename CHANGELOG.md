@@ -5224,3 +5224,5 @@
 - W802: HttpParser.h CL error codes 15-18 + sawChunked chunkedNotLast, _http_server.ts CL reasons, Response.cp BodyAbortListener gc_stream, Body.cp waiting guard, RequestContext.cp runErrorHandler.
 
 - W803: HttpParser.h isHandoffRequest break, _http_server.ts applyKeepAliveHeader non-chunked TE + declined upgrade shouldKeepAlive=false, _http_client.ts socket hang up, NativeZstd.cp .ZSTD_COMPRESS frame_ended.
+
+- W804-W805: ProcessObjectInternals ShadowRealm nextTickQueue, RequestContext.cp abort-before-start, NativeZlib setParams, scripts/build/deps/zlib.ts NO_QUICK_STRATEGY, isolated_install AlreadyFailed, ReadableStreamInternals tee/textStream/onClose/onPull, BunObject.cp is_gzip, streams/iter/transform.ts , JSDiffieHellmanGroupConstructor skip check, CryptoUtil errorStack loop, KeyObject raw-public/type/lowercase, _http_server onBunServerClosed.

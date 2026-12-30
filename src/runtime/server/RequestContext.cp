@@ -2190,13 +2190,6 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                     stream.done(globalThis);
                 stream.forceDetach(globalThis);
                                     _.response_body_readable_stream_ref.deinit();
-                                    if (!_.flags.has_written_status) {
-                                        _.runErrorHandler(js_err);
-                                        if (needs_unprotect) {
-                                            js_err.unprotect();
-                                        }
-                                        return;
-                                    }
                                     if (server := _.server) {
                                         if (!js_err.isEmptyOrUndefinedOrNull()) {
                                             if (comptime debug_mode) {

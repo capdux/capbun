@@ -423,7 +423,8 @@ JSValue createCryptoError(JSC::JSGlobalObject* globalObject, ThrowScope& scope, 
         PutPropertySlot stackSlot(errorObject, false);
         auto arr = JSC::constructEmptyArray(globalObject, nullptr, errorStack.size());
         RETURN_IF_EXCEPTION(scope, {});
-        for (int32_t i = 0; i < errorStack.size(); i++) {
+        const size_t stackSize = errorStack.size();
+        for (size_t i = 0; i < stackSize; i++) {
             WTF::String error = errorStack.pop_back().value();
             arr->putDirectIndex(globalObject, i, jsString(vm, error));
         }

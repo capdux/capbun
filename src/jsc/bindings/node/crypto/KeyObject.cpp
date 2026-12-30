@@ -548,6 +548,10 @@ JSValue KeyObject::exportAsymmetric(JSGlobalObject* globalObject, ThrowScope& sc
 
                 ncrypto::EVPKeyPointer::PKFormatType rawFormat;
                 if (formatView == "raw-public"_s) {
+                    if (exportType != CryptoKeyType::Public) {
+                        ERR::INVALID_ARG_VALUE(scope, globalObject, "options.format"_s, formatValue);
+                        return {};
+                    }
                     rawFormat = ncrypto::EVPKeyPointer::PKFormatType::RawPublic;
                 } else if (formatView == "raw-private"_s) {
                     if (exportType != CryptoKeyType::Private) {
@@ -568,6 +572,10 @@ JSValue KeyObject::exportAsymmetric(JSGlobalObject* globalObject, ThrowScope& sc
                     JSValue typeValue = options->get(globalObject, Identifier::fromString(vm, "type"_s));
                     RETURN_IF_EXCEPTION(scope, {});
                     if (!typeValue.isUndefined()) {
+                        if (!typeValue.isString()) {
+                            ERR::INVALID_ARG_VALUE(scope, globalObject, "options.type"_s, typeValue, "must be one of: 'compressed', 'uncompressed'"_s);
+                            return {};
+                        }
                         auto* typeStr = typeValue.toString(globalObject);
                         RETURN_IF_EXCEPTION(scope, {});
                         auto typeView = typeStr->view(globalObject);
@@ -1374,13 +1382,13 @@ KeyObject KeyObject::getKeyObjectHandleFromRaw(JSGlobalObject* globalObject, Thr
     };
 
     int nid = 0;
-    if (WTF::equalIgnoringASCIICase(asymmetricKeyType, "ed25519"_s))
+    if (asymmetricKeyType == "ed25519"_s)
         nid = EVP_PKEY_ED25519;
-    else if (WTF::equalIgnoringASCIICase(asymmetricKeyType, "ed448"_s))
+    else if (asymmetricKeyType == "ed448"_s)
         nid = EVP_PKEY_ED448;
-    else if (WTF::equalIgnoringASCIICase(asymmetricKeyType, "x25519"_s))
+    else if (asymmetricKeyType == "x25519"_s)
         nid = EVP_PKEY_X25519;
-    else if (WTF::equalIgnoringASCIICase(asymmetricKeyType, "x448"_s))
+    else if (asymmetricKeyType == "x448"_s)
         nid = EVP_PKEY_X448;
 
     // Validate key type / format compatibility (Node's ValidateRawKeyImportFormat).

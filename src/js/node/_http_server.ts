@@ -477,6 +477,10 @@ function Server(options, callback): void {
   if (callback) this.on("request", callback);
   this.on("listening", () => {
     if (this.connectionsCheckingInterval > 0) {
+      const server = this[serverSymbol];
+      if (!server || activeBunServerOwners.get(server)?.deref() !== this) {
+        return;
+      }
       const interval = setInterval(checkConnections.bind(this), this.connectionsCheckingInterval);
       interval.unref();
       this[kConnectionsCheckingInterval] = interval;
@@ -1281,7 +1285,14 @@ Server.prototype.close = function (optionalCallback?) {
   if (typeof optionalCallback === "function") this.once("close", optionalCallback);
   this.listening = false;
   this.closeIdleConnections();
+  const closeGeneration = this[kCloseGeneration];
+  const isReplaced = activeBunServerOwners.get(server)?.deref() !== this;
   server.stop();
+  if (isReplaced) {
+    getBunServerAllClosedPromise(server).$then(() => {
+      onBunServerClosed(this, server, closeGeneration);
+    });
+  }
 };
 
 Server.prototype[EventEmitter.captureRejectionSymbol] = function (err, event, ...args) {
@@ -1704,29 +1715,7 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
         const owner = activeBunServerOwners.get(bunServer)?.deref();
         activeBunServerOwners.delete(bunServer);
         if (!owner) return;
-        owner[kClosingServers]?.delete(bunServer);
-        const ownerCloseGen = owner[kCloseGeneration];
-        if (owner.listening || owner[serverSymbol]) {
-          return;
-        }
-        const connections = owner[kConnections];
-        if (connections && connections.size > 0) {
-          let pending = 0;
-          const onSocketClose = () => {
-            if (--pending === 0) {
-              emitCloseNTServer.$call(owner, ownerCloseGen);
-            }
-          };
-          for (const socket of connections) {
-            if (Boolean(socket?.[kIsNodeHTTPServerSocket]) && socket[kBunServer] === bunServer && !socket.destroyed) {
-              pending++;
-              const waiters = (socket[kOnInternalClose] ??= []);
-              waiters.push(onSocketClose);
-            }
-          }
-          if (pending > 0) return;
-        }
-        emitCloseNTServer.$call(owner, ownerCloseGen);
+        onBunServerClosed(owner, bunServer, owner[kCloseGeneration]);
       });
     }
     isHTTPS = this[serverSymbol].protocol === "https";
@@ -1770,6 +1759,31 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
 };
 
 const activeBunServerOwners = new WeakMap<object, WeakRef<Server>>();
+
+function onBunServerClosed(owner: Server, bunServer: object, ownerCloseGen: number) {
+  owner[kClosingServers]?.delete(bunServer);
+  if (owner.listening || owner[serverSymbol]) {
+    return;
+  }
+  const connections = owner[kConnections];
+  if (connections && connections.size > 0) {
+    let pending = 0;
+    const onSocketClose = () => {
+      if (--pending === 0) {
+        emitCloseNTServer.$call(owner, ownerCloseGen);
+      }
+    };
+    for (const socket of connections) {
+      if (Boolean(socket?.[kIsNodeHTTPServerSocket]) && socket[kBunServer] === bunServer && !socket.destroyed) {
+        pending++;
+        const waiters = (socket[kOnInternalClose] ??= []);
+        waiters.push(onSocketClose);
+      }
+    }
+    if (pending > 0) return;
+  }
+  emitCloseNTServer.$call(owner, ownerCloseGen);
+}
 
 function checkConnections(this: Server) {
   const connections = this[kConnections];

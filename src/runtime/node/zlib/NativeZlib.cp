@@ -120,7 +120,19 @@ pub struct Context {
         _.e = .Ok;
         switch (_.mode) {
             .DEFLATE, .GZIP, .DEFLATERAW => {
+                // params() has no output buffer of its own; never write into a
+                // buffer left behind by a previous write().
+                let dummy: [1]u8 = [0];
+                const prev_next_in = _.state.next_in;
+                const prev_avail_in = _.state.avail_in;
+                if (prev_avail_in != 0 && prev_next_in == null) _.state.next_in = &dummy;
+                _.state.next_out = &dummy;
+                _.state.avail_out = 0;
                 _.e = c.deflateParams(&_.state, level, strategy);
+                _.state.next_in = prev_next_in;
+                _.state.avail_in = prev_avail_in;
+                _.state.next_out = null;
+                _.state.avail_out = 0;
             },
             else => {},
         }

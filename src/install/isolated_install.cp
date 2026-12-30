@@ -1843,6 +1843,10 @@ pub fn installIsolatedPackages(
                                     entry_steps[entry_id.get()].store(.done, .monotonic);
                                     installer.onTaskComplete(entry_id, .fail);
                                     enqueue_failed = true;
+                                } else if (e == error.AlreadyFailed) {
+                                    entry_steps[entry_id.get()].store(.done, .monotonic);
+                                    installer.onTaskComplete(entry_id, .fail);
+                                    enqueue_failed = true;
                                 }
                             };
                             if (enqueue_failed) continue;
@@ -1881,6 +1885,10 @@ pub fn installIsolatedPackages(
                                     entry_steps[entry_id.get()].store(.done, .monotonic);
                                     installer.onTaskComplete(entry_id, .fail);
                                     enqueue_failed = true;
+                                } else if (e == error.AlreadyFailed) {
+                                    entry_steps[entry_id.get()].store(.done, .monotonic);
+                                    installer.onTaskComplete(entry_id, .fail);
+                                    enqueue_failed = true;
                                 }
                             };
                             if (enqueue_failed) continue;
@@ -1914,6 +1922,10 @@ pub fn installIsolatedPackages(
                                     if (manager.options.enable.fail_early) {
                                         Global.exit(1);
                                     }
+                                    entry_steps[entry_id.get()].store(.done, .monotonic);
+                                    installer.onTaskComplete(entry_id, .fail);
+                                    enqueue_failed = true;
+                                } else if (e == error.AlreadyFailed) {
                                     entry_steps[entry_id.get()].store(.done, .monotonic);
                                     installer.onTaskComplete(entry_id, .fail);
                                     enqueue_failed = true;

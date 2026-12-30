@@ -210,7 +210,20 @@ pub fn setParams(self: *Context, level: c_int, strategy: c_int) Error {
             self.e = .Ok;
             switch (self.mode) {
 .DEFLATE, .GZIP, .DEFLATERAW => {
-self.e = c.deflateParams((&self.state), level, strategy);
+var dummy: [1]u8 = [1]u8{ 0 };
+            _ = &dummy;
+            const prev_next_in = self.state.next_in;
+            const prev_avail_in = self.state.avail_in;
+            if (((prev_avail_in != 0) and (prev_next_in == null))) {
+                self.state.next_in = (&dummy);
+            }
+            self.state.next_out = (&dummy);
+            self.state.avail_out = 0;
+            self.e = c.deflateParams((&self.state), level, strategy);
+            self.state.next_in = prev_next_in;
+            self.state.avail_in = prev_avail_in;
+            self.state.next_out = null;
+            self.state.avail_out = 0;
 },
 else => {
 

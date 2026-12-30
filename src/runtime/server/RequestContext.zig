@@ -2857,13 +2857,6 @@ if ((self.resp == null)) {
                     _ = stream.done(globalThis);
                     _ = stream.forceDetach(globalThis);
                     _ = self.response_body_readable_stream_ref.deinit();
-                    if ((!self.flags.has_written_status)) {
-                        _ = self.runErrorHandler(js_err);
-                        if (needs_unprotect) {
-                            _ = js_err.unprotect();
-                        }
-                        return;
-                    }
                     if (self.server) |server| {
                         _ = &server;
                         if ((!js_err.isEmptyOrUndefinedOrNull())) {

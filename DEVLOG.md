@@ -3907,3 +3907,5 @@
 - W802: +10 subtests across http-te (173/15) and fetch-abort-stream-body (95/2).
 
 - W803: +6 subtests in http-te (179/9, 0 timeouts) and +1 in zlib.test.js (zstd frame_ended 4/0).
+
+- W804-W805: +164 subtests verified across 6 suites; eliminated ShadowRealm JSNextTickQueue clobber and last 3 () calls in src/js/.

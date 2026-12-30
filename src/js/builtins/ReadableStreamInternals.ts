@@ -668,10 +668,12 @@ export function readableStreamTeeBranch1CancelFunction(teeState, stream) {
     teeState.flags |= TeeStateFlags.canceled1;
     teeState.reason1 = r;
     if (teeState.flags & TeeStateFlags.canceled2) {
-      $readableStreamCancel(stream, [teeState.reason1, teeState.reason2]).$then(
-        teeState.cancelPromiseCapability.resolve,
-        teeState.cancelPromiseCapability.reject,
-      );
+      Promise.$resolve().$then(() => {
+        $readableStreamCancel(stream, [teeState.reason1, teeState.reason2]).$then(
+          teeState.cancelPromiseCapability.resolve,
+          teeState.cancelPromiseCapability.reject,
+        );
+      });
     }
     return teeState.cancelPromiseCapability.promise;
   };
@@ -682,10 +684,12 @@ export function readableStreamTeeBranch2CancelFunction(teeState, stream) {
     teeState.flags |= TeeStateFlags.canceled2;
     teeState.reason2 = r;
     if (teeState.flags & TeeStateFlags.canceled1) {
-      $readableStreamCancel(stream, [teeState.reason1, teeState.reason2]).$then(
-        teeState.cancelPromiseCapability.resolve,
-        teeState.cancelPromiseCapability.reject,
-      );
+      Promise.$resolve().$then(() => {
+        $readableStreamCancel(stream, [teeState.reason1, teeState.reason2]).$then(
+          teeState.cancelPromiseCapability.resolve,
+          teeState.cancelPromiseCapability.reject,
+        );
+      });
     }
     return teeState.cancelPromiseCapability.promise;
   };
@@ -1376,6 +1380,7 @@ export function onPullDirectStream(controller: ReadableStreamDirectController, i
   // this code is only run when consuming a direct stream from JS
   // without the HTTP server or anything else
   try {
+    var pendingReadBefore = controller._pendingRead;
     var pullMethod = controller._pullMethod;
     var result = pullMethod ? pullMethod.$call(controller.$underlyingSource, controller) : undefined;
 
@@ -1402,6 +1407,14 @@ export function onPullDirectStream(controller: ReadableStreamDirectController, i
           $handleDirectStreamError.$call(controller, e);
         },
       );
+    } else if (
+      controller._deferClose !== 1 &&
+      controller.$sink &&
+      $getByIdDirectPrivate(stream, "state") === $streamReadable &&
+      controller._pendingRead !== undefined &&
+      controller._pendingRead !== pendingReadBefore
+    ) {
+      $onPullDirectStream(controller, true);
     }
   } catch (e) {
     if (isInternalPull) {
@@ -1624,7 +1637,7 @@ export function onCloseDirectStream(reason) {
   }
 
   if (flushed?.byteLength) {
-    var requests = $getByIdDirectPrivate(reader, "readRequests");
+    var requests = reader ? $getByIdDirectPrivate(reader, "readRequests") : undefined;
     if (requests?.isNotEmpty()) {
       $readableStreamFulfillReadRequest(stream, flushed, false);
       this._resolveParkedWrite?.();
@@ -3092,6 +3105,7 @@ export function readableStreamTextStream(stream: ReadableStream) {
         const r = reader;
         reader = undefined;
         try {
+          await Promise.$resolve();
           await r.cancel(reason);
         } finally {
           r.releaseLock();

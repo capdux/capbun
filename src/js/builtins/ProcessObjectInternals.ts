@@ -337,9 +337,17 @@ export function initializeNextTickQueue(
   var setup;
   setup = () => {
     const fq = require("internal/fixed_queue");
-    queue = new fq.FixedQueue();
     tickInitHooks = fq.tickInitHooks;
     newAsyncId = fq.newAsyncId;
+
+    const existingQueue = $getInternalField(nextTickQueue, 1);
+    if (existingQueue) {
+      queue = existingQueue;
+      setup = undefined;
+      return;
+    }
+
+    queue = new fq.FixedQueue();
 
     function processTicksAndRejections() {
       var tock;

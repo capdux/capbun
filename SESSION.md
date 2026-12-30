@@ -4501,3 +4501,5 @@
 - W802: http-te 166/22->173/15 (+7, 5/5 Content-Length reason + 2/2 chunked, trailing comma), fetch-abort-stream-body 92/5->95/2 (+3, GC cycle leak + fully-buffered abort + Serve after-start stderr).
 
 - W803: http-te 173/15->179/9 (+6, ZERO timeouts! down from 82/25 TIMEOUT), NativeZstd frame_ended 4/0 PASS.
+
+- W804-W805: zlib 631/33/TIMEOUT->686/29/5 (+55, 0 timeouts! ShadowRealm JSNextTickQueue + setParams + NO_QUICK_STRATEGY + libdeflate + transform.ts ), fetch-abort-stream-body 95/2->96/1, close-drain 61/8->62/7, node-crypto 231/99->238/92 (modp18 hang gone), process-stdin 100/24->101/23, bun-install-retry 9/0/HANG->108/120, streams 3/3 50k cancel stack overflow fixed.

@@ -165,6 +165,7 @@ export const zlib: Dependency = {
       // Gates the entire SIMD dispatch block in functable.c. Without it the
       // arch kernels compile but are never selected.
       WITH_OPTIM: true,
+      NO_QUICK_STRATEGY: true,
       // Keep INFLATE_STRICT unset (default OFF) to match upstream zlib/system libz behavior.
       // clang has all of these on every target we ship; cmake's
       // check_c_source_compiles probes are pure overhead for us.

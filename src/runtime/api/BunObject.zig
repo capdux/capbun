@@ -801,7 +801,7 @@ else => false,
                     break;
                 }
                 _ = list.deinit();
-                if ((is_gzip and (in_offset > 0))) {
+                if (is_gzip) {
                     return globalThis.throw("Zlib returned an error", .{});
                 }
                 return globalThis.throw("libdeflate returned an error: {s}", .{ @tagName(if (comptime @typeInfo(@TypeOf(result.status)) == .pointer) result.status.* else result.status) });
