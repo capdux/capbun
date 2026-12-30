@@ -471,7 +471,7 @@ pub fn updateHandshakeState(self: *@This()) bool {
                     _ = self.triggerCloseCallback();
                     return false;
                 }
-                if (((ssl_err != BoringSSL.SSL_ERROR_WANT_READ) and (ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE))) {
+                if ((((ssl_err != BoringSSL.SSL_ERROR_WANT_READ) and (ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE)) and (ssl_err != BoringSSL.SSL_ERROR_PENDING_CERTIFICATE))) {
                     const is_cert_verify_err = (if ((err_code != 0)) (if (BoringSSL.ERR_reason_error_string(err_code)) |reason_ptr| std.mem.eql(u8, std.mem.span(reason_ptr), "CERTIFICATE_VERIFY_FAILED") else false) else false);
                     if (((((ssl_err == BoringSSL.SSL_ERROR_SSL) and (err_code != 0)) and (BoringSSL.ERR_GET_LIB(err_code) == BoringSSL.ERR_LIB_SSL)) and ((self.getVerifyError().error_no == 0) or (!is_cert_verify_err)))) {
                         self.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
@@ -569,7 +569,7 @@ pub fn handleReading(self: *@This(), buffer: *[BUFFER_SIZE]u8) bool {
                     break :blk BoringSSL.ERR_peek_error();
 };
                     _ = BoringSSL.ERR_clear_error();
-                    if (((ssl_err != BoringSSL.SSL_ERROR_WANT_READ) and (ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE))) {
+                    if ((((ssl_err != BoringSSL.SSL_ERROR_WANT_READ) and (ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE)) and (ssl_err != BoringSSL.SSL_ERROR_PENDING_CERTIFICATE))) {
                         if ((ssl_err == BoringSSL.SSL_ERROR_WANT_RENEGOTIATE)) {
                             if ((self.flags.handshake_state == HandshakeState.HANDSHAKE_PENDING)) {
                                 self.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
@@ -756,6 +756,16 @@ pub fn handleWriting(self: *@This(), buffer: *[BUFFER_SIZE]u8) void {
             }
             if ((read > 0)) {
                 _ = self.triggerWannaWriteCallback(buffer[0..read]);
+            }
+    }
+
+pub fn isInTraffic(self: @This()) bool {
+            return (self.traffic != .idle);
+    }
+
+pub fn resumeHandshake(self: *@This()) void {
+            if ((self.traffic == .idle)) {
+                _ = self.handleTraffic();
             }
     }
 

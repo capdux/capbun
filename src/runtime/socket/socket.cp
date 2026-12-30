@@ -45,11 +45,126 @@ fn matchSNIHostname(pattern: []const u8, hostname: []const u8): bool {
     return false;
 }
 
+pub enum SNIState {
+    none,
+    pending,
+    done,
+    err,
+}
+
 fn attachSNI(ssl_ptr: *BoringSSL.SSL, tls: *TLSSocket, is_server: bool) {
     if (!is_server) return;
     if (!tls.sni_callback.has() && tls.sni_contexts.items.len == 0) return;
     * = BoringSSL.SSL_set_ex_data(ssl_ptr, getSNIExDataIndex(), tls);
-    * = BoringSSL.SSL_CTX_set_tlsext_servername_callback(BoringSSL.SSL_get_SSL_CTX(ssl_ptr), selectSNICallback);
+    if (tls.sni_callback.has()) {
+        * = BoringSSL.SSL_CTX_set_select_certificate_cb(BoringSSL.SSL_get_SSL_CTX(ssl_ptr), selectCertCallback);
+    } else {
+        * = BoringSSL.SSL_CTX_set_tlsext_servername_callback(BoringSSL.SSL_get_SSL_CTX(ssl_ptr), selectSNICallback);
+    }
+}
+
+pub fn applySNIContext(ssl_ptr: *BoringSSL.SSL, this_ptr: *TLSSocket, selected_sc: (*SecureContext)?, new_ctx: *BoringSSL.SSL_CTX) {
+    if (base_ctx := BoringSSL.SSL_get_SSL_CTX(ssl_ptr)) {
+        const base_mode = BoringSSL.SSL_CTX_get_verify_mode(base_ctx);
+        if (base_mode != BoringSSL.SSL_VERIFY_NONE && BoringSSL.SSL_CTX_get_verify_mode(new_ctx) == BoringSSL.SSL_VERIFY_NONE) {
+            BoringSSL.SSL_CTX_set_verify(new_ctx, base_mode, BoringSSL.SSL_CTX_get_verify_callback(base_ctx));
+        }
+        if (BoringSSL.SSL_CTX_get_client_CA_list(new_ctx) == null) {
+            if (ca_list := BoringSSL.SSL_CTX_get_client_CA_list(base_ctx)) {
+                BoringSSL.SSL_CTX_set_client_CA_list(new_ctx, BoringSSL.SSL_dup_CA_list(ca_list));
+            }
+        }
+    }
+    if (this_ptr.protos != null || this_ptr.alpn_callback.has()) {
+        BoringSSL.SSL_CTX_set_alpn_select_cb(new_ctx, selectALPNCallback, null);
+    }
+    if (BoringSSL.SSL_get_SSL_CTX(ssl_ptr) == new_ctx) {
+        if (x509 := BoringSSL.SSL_CTX_get0_certificate(new_ctx)) {
+            const pkey = BoringSSL.SSL_CTX_get0_privatekey(new_ctx);
+            if (pkey != null) {
+                * = BoringSSL.SSL_use_certificate(ssl_ptr, x509);
+                * = BoringSSL.SSL_use_PrivateKey(ssl_ptr, pkey);
+                let chain: (*BoringSSL.struct_stack_st_X509)? = null;
+                if (BoringSSL.SSL_CTX_get0_chain_certs(new_ctx, &chain) == 1 && chain != null) {
+                    * = BoringSSL.SSL_set1_chain(ssl_ptr, chain);
+                } else {
+                    * = BoringSSL.SSL_clear_chain_certs(ssl_ptr);
+                }
+                if (sc := selected_sc) {
+                    * = BoringSSL.SSL_set_session_id_context(ssl_ptr, &sc.digest, sc.digest.len);
+                }
+            }
+        }
+    } else {
+        * = BoringSSL.SSL_set_SSL_CTX(ssl_ptr, new_ctx);
+    }
+    * = BoringSSL.SSL_set0_verify_cert_store(ssl_ptr, null);
+    if (sc := selected_sc) {
+        if (c := sc.ciphers) {
+            * = BoringSSL.SSL_set_cipher_list(ssl_ptr, c.ptr);
+        }
+        if (sg := sc.sigalgs) {
+            * = BoringSSL.SSL_set1_sigalgs_list(ssl_ptr, sg.ptr);
+        }
+    }
+}
+
+@c
+pub fn selectCertCallback(client_hello: [*c]const BoringSSL.SSL_CLIENT_HELLO): BoringSSL.enum_ssl_select_cert_result_t {
+    if (client_hello == null) return BoringSSL.ssl_select_cert_success;
+    const ssl_ptr = client_hello.*.ssl ?? return BoringSSL.ssl_select_cert_success;
+    const ex_data = BoringSSL.SSL_get_ex_data(ssl_ptr, getSNIExDataIndex());
+    if (ex_data == null) return BoringSSL.ssl_select_cert_success;
+    const TLSSocketPtr = @FieldType(struct { p: *TLSSocket }, "p");
+    const this_ptr = bun.cast(TLSSocketPtr, ex_data.?);
+    if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) return BoringSSL.ssl_select_cert_error;
+    if (this_ptr.sni_state == .done) return BoringSSL.ssl_select_cert_success;
+    if (this_ptr.sni_state == .err || this_ptr.sni_state == .pending) return BoringSSL.ssl_select_cert_retry;
+
+    const sn_ptr_opt = BoringSSL.SSL_get_servername(ssl_ptr, BoringSSL.TLSEXT_NAMETYPE_host_name);
+    if (sn_ptr_opt == null) {
+        this_ptr.sni_state = .done;
+        return BoringSSL.ssl_select_cert_success;
+    }
+    const servername = std.mem.span(sn_ptr_opt.?);
+    if (servername.len == 0) {
+        this_ptr.sni_state = .done;
+        return BoringSSL.ssl_select_cert_success;
+    }
+    const cb_opt = this_ptr.sni_callback.get();
+    if (cb_opt == null) {
+        this_ptr.sni_state = .done;
+        return BoringSSL.ssl_select_cert_success;
+    }
+    const cb = cb_opt.?;
+    const h_opt = this_ptr.handlers;
+    if (h_opt == null) {
+        this_ptr.sni_state = .done;
+        return BoringSSL.ssl_select_cert_success;
+    }
+    const h = h_opt.?;
+    this_ptr.ref();
+    const _keepalive = DerefGuard<TLSSocket>{ ptr: this_ptr };
+    this_ptr.sni_state = .pending;
+    const g = h.globalObject;
+    const js_name = bun.String.createUTF8ForJS(g, servername) catch {
+        this_ptr.sni_state = .err;
+        return BoringSSL.ssl_select_cert_error;
+    };
+    const this_val = this_ptr.this_value.get();
+    const args = [ js_name, this_val ];
+    * = cb.call(g, this_val, &args) catch e => {
+        g.reportActiveExceptionAsUnhandled(e);
+        this_ptr.sni_state = .err;
+        return BoringSSL.ssl_select_cert_error;
+    };
+    if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) {
+        this_ptr.sni_state = .err;
+        return BoringSSL.ssl_select_cert_error;
+    }
+    if (this_ptr.sni_state == .err) return BoringSSL.ssl_select_cert_retry;
+    if (this_ptr.sni_state == .done) return BoringSSL.ssl_select_cert_success;
+    return BoringSSL.ssl_select_cert_retry;
 }
 
 @c
@@ -101,49 +216,7 @@ pub fn selectSNICallback(ssl: (*BoringSSL.SSL)?, _: [*c]c_int, _: *!?): c_int {
     }
 
     const new_ctx = selected_ctx ?? return BoringSSL.SSL_TLSEXT_ERR_NOACK;
-    if (base_ctx := BoringSSL.SSL_get_SSL_CTX(ssl_ptr)) {
-        const base_mode = BoringSSL.SSL_CTX_get_verify_mode(base_ctx);
-        if (base_mode != BoringSSL.SSL_VERIFY_NONE && BoringSSL.SSL_CTX_get_verify_mode(new_ctx) == BoringSSL.SSL_VERIFY_NONE) {
-            BoringSSL.SSL_CTX_set_verify(new_ctx, base_mode, BoringSSL.SSL_CTX_get_verify_callback(base_ctx));
-        }
-        if (BoringSSL.SSL_CTX_get_client_CA_list(new_ctx) == null) {
-            if (ca_list := BoringSSL.SSL_CTX_get_client_CA_list(base_ctx)) {
-                BoringSSL.SSL_CTX_set_client_CA_list(new_ctx, BoringSSL.SSL_dup_CA_list(ca_list));
-            }
-        }
-    }
-    if (this_ptr.protos != null || this_ptr.alpn_callback.has()) {
-        BoringSSL.SSL_CTX_set_alpn_select_cb(new_ctx, selectALPNCallback, null);
-    }
-    if (BoringSSL.SSL_get_SSL_CTX(ssl_ptr) == new_ctx) {
-        if (x509 := BoringSSL.SSL_CTX_get0_certificate(new_ctx)) {
-            const pkey = BoringSSL.SSL_CTX_get0_privatekey(new_ctx);
-            if (pkey != null) {
-                * = BoringSSL.SSL_use_certificate(ssl_ptr, x509);
-                * = BoringSSL.SSL_use_PrivateKey(ssl_ptr, pkey);
-                let chain: (*BoringSSL.struct_stack_st_X509)? = null;
-                if (BoringSSL.SSL_CTX_get0_chain_certs(new_ctx, &chain) == 1 && chain != null) {
-                    * = BoringSSL.SSL_set1_chain(ssl_ptr, chain);
-                } else {
-                    * = BoringSSL.SSL_clear_chain_certs(ssl_ptr);
-                }
-                * = BoringSSL.SSL_set0_verify_cert_store(ssl_ptr, null);
-                if (sc := selected_sc) {
-                    * = BoringSSL.SSL_set_session_id_context(ssl_ptr, &sc.digest, sc.digest.len);
-                }
-            }
-        }
-    } else {
-        * = BoringSSL.SSL_set_SSL_CTX(ssl_ptr, new_ctx);
-    }
-    if (sc := selected_sc) {
-        if (c := sc.ciphers) {
-            * = BoringSSL.SSL_set_cipher_list(ssl_ptr, c.ptr);
-        }
-        if (sg := sc.sigalgs) {
-            * = BoringSSL.SSL_set1_sigalgs_list(ssl_ptr, sg.ptr);
-        }
-    }
+    applySNIContext(unsafe { @constCast(ssl_ptr) }, this_ptr, selected_sc, new_ctx);
     if (borrowed) {
         BoringSSL.SSL_CTX_free(new_ctx);
     }
@@ -427,6 +500,7 @@ pub fn NewSocket(comptime ssl: bool): type {
         protos: ([]const u8)?,
         alpn_callback: jsc.Strong.Optional = .empty,
         sni_callback: jsc.Strong.Optional = .empty,
+        sni_state: SNIState = .none,
         sni_contexts: std.ArrayListUnmanaged(SNIContextEntry) = .{},
         server_name: ([]const u8)? = null,
         verify_error: StoredVerifyError? = null,

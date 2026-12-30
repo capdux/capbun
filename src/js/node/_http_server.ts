@@ -676,15 +676,6 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
         }
       }
     }
-    const noBodyStatus = statusCode === 204 || statusCode === 304 || (statusCode >= 100 && statusCode <= 199);
-    if (!hasContentLength && !hasTransferEncoding && !noBodyStatus) {
-      if (contentLength === null) {
-        chunked = true;
-        out += "Transfer-Encoding: chunked\r\n";
-      } else {
-        out += `Content-Length: ${contentLength}\r\n`;
-      }
-    }
     if (!hasDate && socket._httpMessage?.sendDate !== false) {
       out += `Date: ${new Date().toUTCString()}\r\n`;
     }
@@ -696,6 +687,15 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
         }
       } else {
         out += "Connection: close\r\n";
+      }
+    }
+    const noBodyStatus = statusCode === 204 || statusCode === 304 || (statusCode >= 100 && statusCode <= 199);
+    if (!hasContentLength && !hasTransferEncoding && !noBodyStatus) {
+      if (contentLength === null) {
+        chunked = true;
+        out += "Transfer-Encoding: chunked\r\n";
+      } else {
+        out += `Content-Length: ${contentLength}\r\n`;
       }
     }
     out += "\r\n";
@@ -3512,6 +3512,7 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
     if (http_res.socket) {
       ServerResponse.prototype.on.bind(http_res)("finish", () => {
         if (http_res[kHandle]?.bufferedAmount > 0) return;
+        if (socket._httpMessage !== http_res) return;
         http_res.detachSocket(socket);
       });
     }
@@ -3790,6 +3791,7 @@ function drainNodeHTTPPipeline(socket) {
     if (http_res.socket) {
       ServerResponse.prototype.on.bind(http_res)("finish", () => {
         if (http_res[kHandle]?.bufferedAmount > 0) return;
+        if (socket._httpMessage !== http_res) return;
         http_res.detachSocket(socket);
       });
     }

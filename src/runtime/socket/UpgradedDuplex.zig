@@ -563,6 +563,20 @@ pub fn ssl(self: *UpgradedDuplex) ?*BoringSSL.SSL {
         return null;
 }
 
+pub fn isInHandshake(self: *UpgradedDuplex) bool {
+        if (self.wrapper) |wrapper| {
+            _ = &wrapper;
+            return wrapper.isInTraffic();
+        }
+        return false;
+}
+
+pub fn resumeHandshake(self: *UpgradedDuplex) void {
+        if ((self.wrapper != null)) {
+            _ = self.wrapper.?.resumeHandshake();
+        }
+}
+
 pub fn sslError(self: *UpgradedDuplex) us_bun_verify_error_t {
         return .{ .error_no = self.ssl_error.error_no, .code = (blk_u_0: {
         break :blk_u_0 @ptrCast(self.ssl_error.code.ptr);

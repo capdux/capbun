@@ -535,6 +535,19 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         return null;
     }
 
+    pub fn isInHandshake(_: *UpgradedDuplex): bool {
+        if (wrapper := _.wrapper) {
+            return wrapper.isInTraffic();
+        }
+        return false;
+    }
+
+    pub fn resumeHandshake(*_: *UpgradedDuplex) {
+        if (_.wrapper != null) {
+            _.wrapper.?.resumeHandshake();
+        }
+    }
+
     pub fn sslError(_: *UpgradedDuplex): us_bun_verify_error_t {
         return .{
             .error_no = _.ssl_error.error_no,

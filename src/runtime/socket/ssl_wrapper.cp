@@ -395,7 +395,7 @@ pub fn SSLWrapper(comptime T: type): type {
                     _.triggerCloseCallback();
                     return false;
                 }
-                if (ssl_err != BoringSSL.SSL_ERROR_WANT_READ && ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE) {
+                if (ssl_err != BoringSSL.SSL_ERROR_WANT_READ && ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE && ssl_err != BoringSSL.SSL_ERROR_PENDING_CERTIFICATE) {
                     const is_cert_verify_err = if (err_code != 0)
                         (if (reason_ptr := BoringSSL.ERR_reason_error_string(err_code)) std.mem.eql(u8, std.mem.span(reason_ptr), "CERTIFICATE_VERIFY_FAILED") else false)
                     else
@@ -483,7 +483,7 @@ pub fn SSLWrapper(comptime T: type): type {
                     });
                     BoringSSL.ERR_clear_error();
 
-                    if (ssl_err != BoringSSL.SSL_ERROR_WANT_READ && ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE) {
+                    if (ssl_err != BoringSSL.SSL_ERROR_WANT_READ && ssl_err != BoringSSL.SSL_ERROR_WANT_WRITE && ssl_err != BoringSSL.SSL_ERROR_PENDING_CERTIFICATE) {
                         if (ssl_err == BoringSSL.SSL_ERROR_WANT_RENEGOTIATE) {
                             if (_.flags.handshake_state == HandshakeState.HANDSHAKE_PENDING) {
                                 _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
@@ -641,6 +641,16 @@ pub fn SSLWrapper(comptime T: type): type {
         /// ciphertext queued so far and schedules another pass; decrypting there
         /// would hand the owner the next chunk while it is still inside its
         /// callback for the previous one.
+        fn isInTraffic(): bool {
+            return _.traffic != .idle;
+        }
+
+        fn resumeHandshake(*_) {
+            if (_.traffic == .idle) {
+                _.handleTraffic();
+            }
+        }
+
         fn handleTraffic(*_) {
             if (_.traffic != .idle) {
                 log("handleTraffic re-entered, flushing and deferring to the outer pass", .{});

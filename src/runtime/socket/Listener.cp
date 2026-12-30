@@ -1175,39 +1175,63 @@ pub fn jsResolveSNI(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun
     if (this_socket.socket.isDetached() || this_socket.socket.isClosed()) {
         return JSValue.js_undefined;
     }
-    const raw_s = switch (this_socket.socket.socket) {
-        .connected s => s,
-        else => return JSValue.js_undefined,
-    };
     const err_val = arguments.ptr[1];
     const ctx_val = arguments.ptr[2];
-    if (!err_val.isEmptyOrUndefinedOrNull()) {
-        raw_s.resolveSNI(null, true);
-        return JSValue.js_undefined;
-    }
-    if (ctx_val.isEmptyOrUndefinedOrNull()) {
-        raw_s.resolveSNI(null, false);
-        return JSValue.js_undefined;
-    }
-    if (sc := SecureContext.fromJS(ctx_val)) {
-        const ctx = sc.borrow();
-        const default_ctx = if (ssl_ptr := raw_s.ssl()) BoringSSL.SSL_get_SSL_CTX(ssl_ptr) else null;
-        syncSniVerifyState(default_ctx, ctx);
-        BoringSSL.SSL_CTX_set_alpn_select_cb(ctx, api.socket.selectALPNCallback, null);
-        raw_s.resolveSNI(ctx, false);
-        if (ssl_ptr := raw_s.ssl()) {
-            if (c := sc.ciphers) {
-                * = BoringSSL.SSL_set_cipher_list(ssl_ptr, c.ptr);
+    switch (this_socket.socket.socket) {
+        .upgradedDuplex duplex => {
+            if (!err_val.isEmptyOrUndefinedOrNull()) {
+                this_socket.sni_state = .err;
+                if (!duplex.isInHandshake()) {
+                    duplex.close();
+                }
+                return JSValue.js_undefined;
             }
-            if (sg := sc.sigalgs) {
-                * = BoringSSL.SSL_set1_sigalgs_list(ssl_ptr, sg.ptr);
+            this_socket.sni_state = .done;
+            if (!ctx_val.isEmptyOrUndefinedOrNull()) {
+                if (sc := SecureContext.fromJS(ctx_val)) {
+                    const ctx = sc.borrow();
+                    if (ssl_ptr := duplex.ssl()) {
+                        api.socket.applySNIContext(ssl_ptr, this_socket, sc, ctx);
+                    }
+                    BoringSSL.SSL_CTX_free(ctx);
+                }
             }
-        }
-        BoringSSL.SSL_CTX_free(ctx);
-    } else {
-        raw_s.resolveSNI(null, false);
+            if (!duplex.isInHandshake()) {
+                duplex.resumeHandshake();
+            }
+            return JSValue.js_undefined;
+        },
+        .connected raw_s => {
+            if (!err_val.isEmptyOrUndefinedOrNull()) {
+                raw_s.resolveSNI(null, true);
+                return JSValue.js_undefined;
+            }
+            if (ctx_val.isEmptyOrUndefinedOrNull()) {
+                raw_s.resolveSNI(null, false);
+                return JSValue.js_undefined;
+            }
+            if (sc := SecureContext.fromJS(ctx_val)) {
+                const ctx = sc.borrow();
+                const default_ctx = if (ssl_ptr := raw_s.ssl()) BoringSSL.SSL_get_SSL_CTX(ssl_ptr) else null;
+                syncSniVerifyState(default_ctx, ctx);
+                BoringSSL.SSL_CTX_set_alpn_select_cb(ctx, api.socket.selectALPNCallback, null);
+                raw_s.resolveSNI(ctx, false);
+                if (ssl_ptr := raw_s.ssl()) {
+                    if (c := sc.ciphers) {
+                        * = BoringSSL.SSL_set_cipher_list(ssl_ptr, c.ptr);
+                    }
+                    if (sg := sc.sigalgs) {
+                        * = BoringSSL.SSL_set1_sigalgs_list(ssl_ptr, sg.ptr);
+                    }
+                }
+                BoringSSL.SSL_CTX_free(ctx);
+            } else {
+                raw_s.resolveSNI(null, false);
+            }
+            return JSValue.js_undefined;
+        },
+        else => return JSValue.js_undefined,
     }
-    return JSValue.js_undefined;
 }
 
 fn isValidPipeName(pipe_name: []const u8): bool {

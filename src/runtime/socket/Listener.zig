@@ -1670,15 +1670,36 @@ pub fn jsResolveSNI(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.
         if ((this_socket.socket.isDetached() or this_socket.socket.isClosed())) {
             return JSValue.js_undefined;
         }
-        const raw_s = (switch (this_socket.socket.socket) {
-.connected => |s| s,
-else => {
-return JSValue.js_undefined;
-},
-});
         const err_val = arguments.ptr[1];
         const ctx_val = arguments.ptr[2];
-        if ((!err_val.isEmptyOrUndefinedOrNull())) {
+        switch (this_socket.socket.socket) {
+.upgradedDuplex => |duplex| {
+if ((!err_val.isEmptyOrUndefinedOrNull())) {
+            this_socket.sni_state = .err;
+            if ((!duplex.isInHandshake())) {
+                _ = duplex.close();
+            }
+            return JSValue.js_undefined;
+        }
+        this_socket.sni_state = .done;
+        if ((!ctx_val.isEmptyOrUndefinedOrNull())) {
+            if (SecureContext.fromJS(ctx_val)) |sc| {
+                _ = &sc;
+                const ctx = sc.borrow();
+                if (duplex.ssl()) |ssl_ptr| {
+                    _ = &ssl_ptr;
+                    _ = api.socket.applySNIContext(ssl_ptr, this_socket, sc, ctx);
+                }
+                _ = BoringSSL.SSL_CTX_free(ctx);
+            }
+        }
+        if ((!duplex.isInHandshake())) {
+            _ = duplex.resumeHandshake();
+        }
+        return JSValue.js_undefined;
+},
+.connected => |raw_s| {
+if ((!err_val.isEmptyOrUndefinedOrNull())) {
             _ = raw_s.resolveSNI(null, true);
             return JSValue.js_undefined;
         }
@@ -1709,6 +1730,11 @@ return JSValue.js_undefined;
             _ = raw_s.resolveSNI(null, false);
         }
         return JSValue.js_undefined;
+},
+else => {
+return JSValue.js_undefined;
+},
+}
 }
 
 pub fn isValidPipeName(pipe_name: []const u8) bool {

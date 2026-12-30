@@ -618,7 +618,7 @@ const IncomingMessagePrototype = {
   get trailers() {
     const raw = this.rawTrailers;
     if (!raw || raw.length === 0) {
-      return kEmptyObject;
+      return Object.create(null);
     }
     const out = Object.create(null);
     for (let i = 0; i + 1 < raw.length; i += 2) {

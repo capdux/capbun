@@ -769,24 +769,25 @@ function TLSSocket(socket?, options?) {
       }
       this._SNICallback = options.SNICallback;
       const sniCallback = this._SNICallback;
+      const resolveSNI = $newZigFunction("Listener.zig", "jsResolveSNI", 3);
       const wrappedSNICallback =
         typeof sniCallback === "function"
-          ? (servername: string) => {
-              let selected: any = undefined;
+          ? (servername: string, socket: any) => {
               let settled = false;
-              let failed: any = undefined;
               sniCallback.$call(this, servername, (err: any, context: any) => {
                 if (settled) return;
                 settled = true;
                 if (err) {
-                  failed = err;
+                  resolveSNI(socket, err, undefined);
                   return;
                 }
-                if (context == null) return;
-                selected = typeof context === "object" && context.context ? context.context : context;
+                if (context == null) {
+                  resolveSNI(socket, null, undefined);
+                  return;
+                }
+                const innerContext = typeof context === "object" ? context.context : undefined;
+                resolveSNI(socket, null, innerContext ?? context);
               });
-              if (failed !== undefined) return undefined;
-              return selected;
             }
           : undefined;
       const contextsEntries =
