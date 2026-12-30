@@ -521,8 +521,16 @@ pub fn onUnhandledRejection(jsc_vm: *VirtualMachine, globalObject: *JSGlobalObje
                     }
                 }
                 _ = buntest.onUncaughtException(globalObject, rejection, true, current_state_data);
+                if ((current_state_data == .collection)) {
+                    return;
+                }
                 _ = buntest.addResult(current_state_data);
-                if (bun_test.BunTest.run(buntest_strong, globalObject)) |_| {} else |e| { _ = &e; _ = globalObject.reportUncaughtExceptionFromError(e); }
+                var weak = buntest_strong.cloneWeak();
+                _ = &weak;
+                defer {
+                _ = weak.deinit();
+                }
+                _ = bun_test.BunTest.runNextTick(weak, globalObject, current_state_data);
                 return;
             }
             _ = jsc_vm.runErrorHandler(rejection, jsc_vm.onUnhandledRejectionExceptionList);
@@ -559,7 +567,7 @@ extern "c" fn JSStringCreateWithUTF8CString(str: [*:0]const u8) callconv(.c) JSS
 extern "c" fn JSStringRelease(str: JSStringRef) callconv(.c) void;
 
 pub export fn Bun__Jest__createTestModuleObject(globalObject: *JSGlobalObject) callconv(.c) JSValue {
-        return (blk_catch_5: { break :blk_catch_5 ((Jest.createTestModule(globalObject)) catch |__ce_5| { _ = &__ce_5; return JSValue.zero; }); });
+        return (blk_catch_4: { break :blk_catch_4 ((Jest.createTestModule(globalObject)) catch |__ce_4| { _ = &__ce_4; return JSValue.zero; }); });
 }
 
 pub fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), val: JSValue) void {
@@ -690,11 +698,11 @@ pub fn appendAsString(globalThis: *JSGlobalObject, list: *std.array_list.Managed
 }
 
 pub fn decodeUtf8At(bytes: []const u8, pos: usize) Utf8Step {
-        const seq_len = (blk_catch_10: { break :blk_catch_10 ((std.unicode.utf8ByteSequenceLength(bytes[@as(usize, @intCast(pos))])) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 1; }); });
+        const seq_len = (blk_catch_9: { break :blk_catch_9 ((std.unicode.utf8ByteSequenceLength(bytes[@as(usize, @intCast(pos))])) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 1; }); });
         if (((seq_len == 1) or ((pos + seq_len) > bytes.len))) {
             return Utf8Step{ .cp = bytes[@as(usize, @intCast(pos))], .len = 1 };
         }
-        const cp = (blk_catch_11: { break :blk_catch_11 ((std.unicode.utf8Decode(bytes[pos..(pos + seq_len)])) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 bytes[@as(usize, @intCast(pos))]; }); });
+        const cp = (blk_catch_10: { break :blk_catch_10 ((std.unicode.utf8Decode(bytes[pos..(pos + seq_len)])) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 bytes[@as(usize, @intCast(pos))]; }); });
         return Utf8Step{ .cp = (if (comptime @typeInfo(@TypeOf(cp)) == .@"enum") cp_cast_int(i32, @intFromEnum(cp)) else if (comptime @typeInfo(@TypeOf(cp)) == .pointer and @typeInfo(@TypeOf(cp)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(cp)) else cp_cast_int(i32, cp)), .len = seq_len };
 }
 
@@ -888,7 +896,7 @@ var str = bun.String.empty;
                         _ = &stringify_ok;
                         if (current_arg.jsonStringifyFast(globalThis, (&str))) |_| {} else |e| { _ = &e; stringify_ok = false;
                         const exc = globalThis.takeException(e);
-                        var msg_owned = (blk_catch_14: { break :blk_catch_14 ((exc.toSliceOrNull(globalThis)) catch |__ce_14| { _ = &__ce_14; return globalThis.throwValue(exc); }); });
+                        var msg_owned = (blk_catch_13: { break :blk_catch_13 ((exc.toSliceOrNull(globalThis)) catch |__ce_13| { _ = &__ce_13; return globalThis.throwValue(exc); }); });
                         _ = &msg_owned;
                         var _g_msg = DeinitGuard(@TypeOf(msg_owned)){ .ptr = (blk_u_11: {
                         break :blk_u_11 (&msg_owned);

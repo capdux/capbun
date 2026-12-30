@@ -434,10 +434,11 @@ pub struct on_unhandled_rejection {
                 }
             }
             buntest.onUncaughtException(globalObject, rejection, true, current_state_data);
+            if (current_state_data == .collection) return;
             buntest.addResult(current_state_data);
-            bun_test.BunTest.run(buntest_strong, globalObject) catch e => {
-                globalObject.reportUncaughtExceptionFromError(e);
-            };
+            let weak = buntest_strong.cloneWeak();
+            defer weak.deinit();
+            bun_test.BunTest.runNextTick(weak, globalObject, current_state_data);
             return;
         }
 

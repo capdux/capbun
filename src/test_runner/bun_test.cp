@@ -673,11 +673,11 @@ pub struct BunTest {
             },
             .done => {},
         }
-        BunTest.run(this_strong, vm.global) catch e => {
-            buntest.onUncaughtException(vm.global, vm.global.takeException(e), false, .done);
-        };
+        let weak = this_strong.cloneWeak();
+        defer weak.deinit();
+        BunTest.runNextTick(weak, vm.global, .done);
     }
-    static fn runNextTick(weak: BunTestPtr.Weak, globalThis: *jsc.JSGlobalObject, phase: BunTestRefDataValue) {
+    pub static fn runNextTick(weak: BunTestPtr.Weak, globalThis: *jsc.JSGlobalObject, phase: BunTestRefDataValue) {
         const done_callback_test = bun.new(BunTestRunTestsTask, BunTestRunTestsTask{
             weak: weak.clone(),
             globalThis: globalThis,

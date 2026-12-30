@@ -913,7 +913,12 @@ if (buntest.execution.handleTimeout(vm.global)) |_| {} else |e| { _ = &e; _ = bu
 
 },
 }
-            if (BunTest.run(this_strong, vm.global)) |_| {} else |e| { _ = &e; _ = buntest.onUncaughtException(vm.global, vm.global.takeException(e), false, .done); }
+            var weak = this_strong.cloneWeak();
+            _ = &weak;
+            defer {
+            _ = weak.deinit();
+            }
+            _ = BunTest.runNextTick(weak, vm.global, .done);
     }
 
 pub fn runNextTick(weak: BunTestPtr.Weak, globalThis: *jsc.JSGlobalObject, phase: BunTestRefDataValue) void {
@@ -1085,7 +1090,7 @@ pub fn runTestCallback(this_strong: BunTestPtr, globalThis: *jsc.JSGlobalObject,
             if (cfg_done_parameter) {
                 _ = group.log("callTestCallback -> appending done callback param: data {f}", .{ cfg_data });
                 done_callback = DoneCallback.createUnbound(globalThis);
-                done_arg = (blk_catch_3: { break :blk_catch_3 ((DoneCallback.bind(done_callback, globalThis)) catch |e| { _ = &e; break :blk_catch_3 blk: {
+                done_arg = (blk_catch_2: { break :blk_catch_2 ((DoneCallback.bind(done_callback, globalThis)) catch |e| { _ = &e; break :blk_catch_2 blk: {
                 _ = buntest.onUncaughtException(globalThis, globalThis.takeException(e), false, cfg_data);
                 break :blk .zero;
 }; }); });
@@ -1098,7 +1103,7 @@ pub fn runTestCallback(this_strong: BunTestPtr, globalThis: *jsc.JSGlobalObject,
                 }
             }
             _ = buntest.updateMinTimeout(globalThis, timeout);
-            const result: jsc.JSValue = (blk_catch_4: { break :blk_catch_4 ((vm.eventLoop().runCallbackWithResultAndForcefullyDrainMicrotasks(cfg_callback, globalThis, .js_undefined, (if ((done_arg != .zero)) (&.{ done_arg }) else &.{}))) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 blk: {
+            const result: jsc.JSValue = (blk_catch_3: { break :blk_catch_3 ((vm.eventLoop().runCallbackWithResultAndForcefullyDrainMicrotasks(cfg_callback, globalThis, .js_undefined, (if ((done_arg != .zero)) (&.{ done_arg }) else &.{}))) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 blk: {
             _ = globalThis.clearTerminationException();
             const exc_cell = JSGlobalObject__tryTakeExceptionCell(globalThis);
             _ = buntest.onUncaughtException(globalThis, (if ((exc_cell != .zero)) exc_cell else null), false, cfg_data);
@@ -1167,7 +1172,7 @@ var this_ref: *RefData = undefined;
                     } else {
                         this_ref = BunTest.@"ref"(this_strong, cfg_data);
                     }
-                    if (result.then(globalThis, this_ref, bunTestThen, bunTestCatch)) |_| {} else |__ce_5| { _ = &__ce_5;  }
+                    if (result.then(globalThis, this_ref, bunTestThen, bunTestCatch)) |_| {} else |__ce_4| { _ = &__ce_4;  }
                     return null;
 },
 .fulfilled => {
