@@ -115,6 +115,10 @@ export class WriteFile {
 
     pub fn onIOError(*_, err: sys.Error) {
         bloblog("WriteFile.onIOError()", .{});
+        if (Environment.isLinux && err.errno == 0 && err.syscall == .epoll_ctl) {
+            _.doWriteLoop();
+            return;
+        }
         _.errno = errnoToZigErr(err.errno);
         _.system_error = err.toSystemError();
         if (Environment.isLinux) {

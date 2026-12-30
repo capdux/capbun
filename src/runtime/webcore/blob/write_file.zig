@@ -258,6 +258,10 @@ pub fn onReady(self: *WriteFile) void {
 
 pub fn onIOError(self: *WriteFile, err: sys.Error) void {
             _ = bloblog("WriteFile.onIOError()", .{});
+            if (((Environment.isLinux and (err.errno == 0)) and (err.syscall == .epoll_ctl))) {
+                _ = self.doWriteLoop();
+                return;
+            }
             self.errno = errnoToZigErr(err.errno);
             self.system_error = err.toSystemError();
             if (Environment.isLinux) {
