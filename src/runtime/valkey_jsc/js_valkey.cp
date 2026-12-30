@@ -1178,16 +1178,12 @@ pub struct JSValkeyClient {
         // Extract channel and message
         const channel_value = value[0].toJS(globalObject) catch |e| {
             debug("Failed to convert channel to JS", .{});
-            if (exc := globalObject.takeException(e).asException(globalObject.vm())) {
-                * = globalObject.reportUncaughtException(exc);
-            }
+            globalObject.reportActiveExceptionAsUnhandled(e);
             return;
         };
         const message_value = value[1].toJS(globalObject) catch |e| {
             debug("Failed to convert message to JS", .{});
-            if (exc := globalObject.takeException(e).asException(globalObject.vm())) {
-                * = globalObject.reportUncaughtException(exc);
-            }
+            globalObject.reportActiveExceptionAsUnhandled(e);
             return;
         };
 
@@ -1456,8 +1452,10 @@ pub struct JSValkeyClient {
         // This is a mess beyond belief and it is incredibly fragile.
         const has_pending_commands = _.client.hasAnyPendingCommands();
 
+        const has_subscriptions = _.client.status != .disconnected &&
+            (_._subscription_ctx.hasSubscriptions(_.globalObject) catch false);
         const has_activity = has_pending_commands ||
-            (_._subscription_ctx.hasSubscriptions(_.globalObject) catch false) ||
+            has_subscriptions ||
             _.client.flags.is_reconnecting;
 
         // There's a couple cases to handle here:

@@ -1112,16 +1112,10 @@ pub fn onValkeyMessage(self: *JSValkeyClient, value: []protocol.RESPValue) void 
                 return;
             }
             const channel_value = (blk_catch_14: { break :blk_catch_14 ((value[0].toJS(globalObject)) catch |e| { _ = &e; _ = debug("Failed to convert channel to JS", .{});
-            if (globalObject.takeException(e).asException(globalObject.vm())) |exc| {
-                _ = &exc;
-                _ = globalObject.reportUncaughtException(exc);
-            }
+            _ = globalObject.reportActiveExceptionAsUnhandled(e);
             return; }); });
             const message_value = (blk_catch_15: { break :blk_catch_15 ((value[1].toJS(globalObject)) catch |e| { _ = &e; _ = debug("Failed to convert message to JS", .{});
-            if (globalObject.takeException(e).asException(globalObject.vm())) |exc| {
-                _ = &exc;
-                _ = globalObject.reportUncaughtException(exc);
-            }
+            _ = globalObject.reportActiveExceptionAsUnhandled(e);
             return; }); });
             if (self._subscription_ctx.invokeCallbacks(globalObject, channel_value, (&.{ message_value, channel_value }))) |_| {} else |__ce_16| { _ = &__ce_16; return; }
             _ = self.client.onWritable();
@@ -1359,7 +1353,8 @@ pub fn deinit(self: *JSValkeyClient) void {
 
 pub fn updatePollRef(self: *JSValkeyClient) void {
             const has_pending_commands = self.client.hasAnyPendingCommands();
-            const has_activity = ((has_pending_commands or (blk_catch_21: { break :blk_catch_21 ((self._subscription_ctx.hasSubscriptions(self.globalObject)) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 false; }); })) or self.client.flags.is_reconnecting);
+            const has_subscriptions = ((self.client.status != .disconnected) and (blk_catch_21: { break :blk_catch_21 ((self._subscription_ctx.hasSubscriptions(self.globalObject)) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 false; }); }));
+            const has_activity = ((has_pending_commands or has_subscriptions) or self.client.flags.is_reconnecting);
             if ((has_activity or (self.client.status == .connecting))) {
                 _ = self.poll_ref.ref(self.client.vm);
             } else {
