@@ -719,7 +719,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         if (timeout_ms := args.option("--timeout")) {
             if (timeout_ms.len > 0) {
                 ctx.test_options.default_timeout_ms = std.fmt.parseInt(u32, timeout_ms, 10) catch {
-                    Output.prettyErrorln("<r><red>error<r>: Invalid timeout: \"{s}\"", .{timeout_ms});
+                    Output.prettyErrorln("<r><red>error<r>: Invalid --timeout: \"{s}\"", .{timeout_ms});
                     Output.flush();
                     Global.exit(1);
                 };

@@ -559,7 +559,7 @@ else => 0,
             if (args.option("--timeout")) |timeout_ms| {
                 _ = &timeout_ms;
                 if ((timeout_ms.len > 0)) {
-                    ctx.test_options.default_timeout_ms = (blk_catch_254: { break :blk_catch_254 ((std.fmt.parseInt(u32, timeout_ms, 10)) catch |__ce_254| { _ = &__ce_254; _ = Output.prettyErrorln("<r><red>error<r>: Invalid timeout: \"{s}\"", .{ timeout_ms });
+                    ctx.test_options.default_timeout_ms = (blk_catch_254: { break :blk_catch_254 ((std.fmt.parseInt(u32, timeout_ms, 10)) catch |__ce_254| { _ = &__ce_254; _ = Output.prettyErrorln("<r><red>error<r>: Invalid --timeout: \"{s}\"", .{ timeout_ms });
                     _ = Output.flush();
                     break :blk_catch_254 Global.exit(1); }); });
                 }
