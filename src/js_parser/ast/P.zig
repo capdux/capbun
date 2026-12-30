@@ -4438,7 +4438,6 @@ pub fn serializeMetadata(p: *P, ts_metadata: TypeScript.Metadata) !Expr {
 .m_identifier => |sym_ref| {
 _ = p.recordUsage(sym_ref);
             if (p.is_import_item.contains(sym_ref)) {
-                _ = p.noteImportUse(sym_ref, .{});
                 return p.maybeDefinedHelper(p.newExpr(E.ImportIdentifier{ .ref = sym_ref }, logger.Loc.Empty));
             }
             return p.maybeDefinedHelper(p.newExpr(E.Identifier{ .ref = sym_ref }, logger.Loc.Empty));
@@ -4462,6 +4461,7 @@ var refs = _refs;
                 current_expr = (&current_expr.data.e_dot.target);
                 i = (i - 1);
             }
+            _ = p.recordUsage(refs.items[0]);
             if (p.is_import_item.contains(refs.items[0])) {
                 current_expr.* = p.newExpr(E.ImportIdentifier{ .ref = refs.items[0] }, logger.Loc.Empty);
             } else {

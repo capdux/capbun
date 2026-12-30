@@ -398,6 +398,50 @@ pub struct FreeSliceGuard<T> {
                         record.flags.contains_default_alias = record.flags.contains_default_alias || strings.eqlComptime(item.alias, "default");
                         record.flags.contains_es_module_alias = record.flags.contains_es_module_alias || strings.eqlComptime(item.alias, "__esModule");
                     }
+
+                    if (comptime is_typescript_enabled) {
+                        if (p.options.bundle &&
+                            !keep_unused_imports &&
+                            !p.options.features.hot_module_reloading &&
+                            st.star_name_loc == null &&
+                            !strings.eqlComptime(record.path.text, "bun") &&
+                            !strings.endsWithComptime(record.path.text, ".ts") &&
+                            !strings.endsWithComptime(record.path.text, ".tsx") &&
+                            !strings.endsWithComptime(record.path.text, ".mts") &&
+                            !strings.endsWithComptime(record.path.text, ".cts") &&
+                            !p.module_scope.contains_direct_eval &&
+                            !record.flags.was_originally_require)
+                        {
+                            let kept_len: usize = 0;
+                            let rewrote_any = false;
+                            let first_loc: logger.Loc = logger.Loc.Empty;
+                            for (item of st.items) {
+                                const name_ref = item.name.ref.?;
+                                let sym = &p.symbols.items[name_ref.innerIndex()];
+                                if (!sym.import_used_as_value && sym.use_count_estimate > 0) {
+                                    sym.namespace_alias = G.NamespaceAlias{
+                                        namespace_ref: namespace_ref,
+                                        alias: item.alias,
+                                        import_record_index: st.import_record_index,
+                                        was_originally_property_access: false,
+                                    };
+                                    if (!rewrote_any) {
+                                        first_loc = item.name.loc;
+                                        rewrote_any = true;
+                                    }
+                                    continue;
+                                }
+                                st.items[kept_len] = item;
+                                kept_len += 1;
+                            }
+                            if (rewrote_any) {
+                                st.items = st.items[0..kept_len];
+                                st.star_name_loc = first_loc;
+                                record.flags.contains_import_star = true;
+                                p.recordUsage(namespace_ref);
+                            }
+                        }
+                    }
                 },
 
                 .s_function => |st| {

@@ -2876,7 +2876,11 @@ pub struct LinkerContext {
 
         // Missing re-exports in TypeScript files are indistinguishable from types
         const other_loader = _.parse_graph.input_files.items(.loader)[other_id];
-        if (named_import.is_exported && other_loader.isTypeScript()) {
+        const not_used_as_value = if (sym := _.graph.symbols.get(tracker.import_ref))
+            !sym.import_used_as_value
+        else
+            false;
+        if ((named_import.is_exported || not_used_as_value) && other_loader.isTypeScript()) {
             return .{
                 .value = .{},
                 .status = .probably_typescript_type,

@@ -4797,6 +4797,7 @@ else => {
                     _ = p.printSemicolonAfterStatement();
                 }
                 if (((s.items.len > 0) or (s.default_name != null))) {
+                    _ = p.printSemicolonIfNeeded();
                     _ = p.printIndent();
                     _ = p.printSpaceBeforeIdentifier();
                     _ = p.printWhitespacer(ws("var {"));
@@ -4904,14 +4905,24 @@ else => {
                 item_count = (item_count + 1);
             }
             if (record.flags.contains_import_star) {
-                if ((item_count > 0)) {
-                    _ = p.print(",");
+                if ((s.items.len > 0)) {
+                    _ = p.print(" from ");
+                    _ = p.printImportRecordPath(record);
+                    _ = p.print(";");
+                    _ = p.printNewline();
+                    _ = p.printIndent();
+                    _ = p.print("import * as ");
+                    _ = p.printSymbol(s.namespace_ref);
+                } else {
+                    if ((item_count > 0)) {
+                        _ = p.print(",");
+                    }
+                    _ = p.printSpace();
+                    _ = p.printWhitespacer(ws("* as"));
+                    _ = p.print(" ");
+                    _ = p.printSymbol(s.namespace_ref);
+                    item_count = (item_count + 1);
                 }
-                _ = p.printSpace();
-                _ = p.printWhitespacer(ws("* as"));
-                _ = p.print(" ");
-                _ = p.printSymbol(s.namespace_ref);
-                item_count = (item_count + 1);
             }
             if ((item_count > 0)) {
                 if ((((!p.options.minify_whitespace) or record.flags.contains_import_star) or (s.items.len == 0))) {

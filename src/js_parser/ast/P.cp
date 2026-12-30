@@ -6027,7 +6027,6 @@ pub fn NewParser_(
                 .m_identifier => |sym_ref| {
                     p.recordUsage(sym_ref);
                     if (p.is_import_item.contains(sym_ref)) {
-                        p.noteImportUse(sym_ref, .{});
                         return p.maybeDefinedHelper(p.newExpr(
                             E.ImportIdentifier{
                                 ref: sym_ref,
@@ -6072,6 +6071,7 @@ pub fn NewParser_(
                         i -= 1;
                     }
 
+                    p.recordUsage(refs.items[0]);
                     if (p.is_import_item.contains(refs.items[0])) {
                         current_expr.* = p.newExpr(
                             E.ImportIdentifier{

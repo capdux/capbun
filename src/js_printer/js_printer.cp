@@ -4840,6 +4840,7 @@ fn NewPrinter(
                         }
 
                         if (s.items.len > 0 || s.default_name != null) {
+                            p.printSemicolonIfNeeded();
                             p.printIndent();
                             p.printSpaceBeforeIdentifier();
                             p.printWhitespacer(ws("var {"));
@@ -4950,15 +4951,25 @@ fn NewPrinter(
                     }
 
                     if (record.flags.contains_import_star) {
-                        if (item_count > 0) {
-                            p.print(",");
-                        }
-                        p.printSpace();
+                        if (s.items.len > 0) {
+                            p.print(" from ");
+                            p.printImportRecordPath(record);
+                            p.print(";");
+                            p.printNewline();
+                            p.printIndent();
+                            p.print("import * as ");
+                            p.printSymbol(s.namespace_ref);
+                        } else {
+                            if (item_count > 0) {
+                                p.print(",");
+                            }
+                            p.printSpace();
 
-                        p.printWhitespacer(ws("* as"));
-                        p.print(" ");
-                        p.printSymbol(s.namespace_ref);
-                        item_count += 1;
+                            p.printWhitespacer(ws("* as"));
+                            p.print(" ");
+                            p.printSymbol(s.namespace_ref);
+                            item_count += 1;
+                        }
                     }
 
                     if (item_count > 0) {

@@ -2130,7 +2130,8 @@ pub fn advanceImportTracker(self: *LinkerContext, tracker: *const ImportTracker)
                 return .{ .value = .{ .source_index = Index.source(other_source_index), .import_ref = self.graph.ast.items(.exports_ref)[@as(usize, @intCast(other_id))] }, .status = (if (is_commonjs_to_esm) .dynamic_fallback_interop_default else .dynamic_fallback) };
             }
             const other_loader = self.parse_graph.input_files.items(.loader)[@as(usize, @intCast(other_id))];
-            if ((named_import.is_exported and other_loader.isTypeScript())) {
+            const not_used_as_value = (if (self.graph.symbols.get(tracker.import_ref)) |sym| (!sym.import_used_as_value) else false);
+            if (((named_import.is_exported or not_used_as_value) and other_loader.isTypeScript())) {
                 return .{ .value = .{}, .status = .probably_typescript_type };
             }
             return .{ .value = .{ .source_index = Index.source(other_source_index) }, .status = .no_match };
