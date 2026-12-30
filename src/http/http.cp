@@ -2094,6 +2094,15 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             return total_written;
         }
 
+        static fn writeProxyForSendFile(proxy: *ProxyTunnel, data: []const u8) !usize {
+            return proxy.write(data) catch (e) {
+                if (e == error.WantRead || e == error.WantWrite) {
+                    return 0;
+                }
+                return e;
+            };
+        }
+
         fn writeToSocketWithBufferFallback(comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket, buffer: *bun.io.StreamBuffer, data: []const u8) !usize {
             const amount = writeToSocket(is_ssl, socket, data)?;
             if (amount < data.len) {
@@ -2381,8 +2390,25 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                             .stream => {
                                 _.flushStream(is_ssl, socket);
                             },
-                            .sendfile => {
-                                @panic("sendfile is only supported without SSL. This code should never have been reached!");
+                            .sendfile => |*sendfile| {
+                                _.setTimeout(socket);
+                                switch (sendfile.writeCopy(proxy, writeProxyForSendFile)) {
+                                    .done => {
+                                        _.state.request_stage = .done;
+                                        return;
+                                    },
+                                    .err => |e| {
+                                        if (e == error.EPIPE || e == error.BrokenPipe || e == error.ECONNRESET || e == error.ConnectionResetByPeer) {
+                                            _.state.request_stage = .done;
+                                            return;
+                                        }
+                                        _.closeAndFail(e, is_ssl, socket);
+                                        return;
+                                    },
+                                    .again => {
+                                        socket.markNeedsMoreForSendfile();
+                                    },
+                                }
                             },
                         }
                     }
