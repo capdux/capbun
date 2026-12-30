@@ -4789,6 +4789,11 @@ else => {
 }
             }
             if (record.path.is_disabled) {
+                if (((record.path.namespace.len > 0) and bun.strings.eqlComptime(record.path.namespace, "(disabled)"))) {
+                    _ = p.print("// (disabled):");
+                    _ = p.print(record.path.text);
+                    _ = p.printNewline();
+                }
                 if (record.flags.contains_import_star) {
                     _ = p.print("var ");
                     _ = p.printSymbol(s.namespace_ref);

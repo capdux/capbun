@@ -735,6 +735,7 @@ private:
             && !us_socket_is_shut_down(s)) {
             std::string parked = std::move(httpResponseData->parkedRequestBytes);
             httpResponseData->parkedRequestBytes.clear();
+            parked.reserve(parked.size() + MINIMUM_HTTP_POST_PADDING);
             us_socket_resume(s);
             return onData(s, parked.data(), (int) parked.size());
         }

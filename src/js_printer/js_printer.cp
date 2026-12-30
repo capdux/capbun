@@ -4831,6 +4831,11 @@ fn NewPrinter(
                     }
 
                     if (record.path.is_disabled) {
+                        if (record.path.namespace.len > 0 && bun.strings.eqlComptime(record.path.namespace, "(disabled)")) {
+                            p.print("// (disabled):");
+                            p.print(record.path.text);
+                            p.printNewline();
+                        }
                         if (record.flags.contains_import_star) {
                             p.print("var ");
                             p.printSymbol(s.namespace_ref);

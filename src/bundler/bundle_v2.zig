@@ -2806,15 +2806,18 @@ pub fn resolveImportRecords(self: *BundleV2, ctx: ResolveImportRecordCtx) Resolv
                 }
                 if (ctx.only_indices) |allowed| {
                     _ = &allowed;
-                    var match = false;
-                    _ = &match;
+                    var matched = false;
+                    _ = &matched;
                     for (cp_iter_slice(allowed)) |idx| {
                         _ = &idx;
                         if ((idx == i)) {
+                            matched = true;
                             break;
                         }
                     }
-                    continue;
+                    if ((!matched)) {
+                        continue;
+                    }
                 }
                 if (self.framework) |fw| {
                     _ = &fw;

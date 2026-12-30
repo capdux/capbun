@@ -3565,14 +3565,14 @@ pub struct BundleV2 {
                 continue;
             }
             if (allowed := ctx.only_indices) {
-                let match = false;
+                let matched = false;
                 for (idx of allowed) {
                     if (idx == i) {
-                        match = true;
+                        matched = true;
                         break;
                     }
                 }
-                if (!match) continue;
+                if (!matched) continue;
             }
 
             if (fw := _.framework) if (fw.server_components != null) {
