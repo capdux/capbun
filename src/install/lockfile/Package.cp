@@ -289,6 +289,15 @@ pub struct PackageSerializer<PackageType, List> {
                             break;
                         }
                     }
+                } else if (comptime strings.eqlComptime(field.name, "scripts")) {
+                    const stride = @sizeOf(@typeInfo(@TypeOf(value)).pointer.child);
+                    const filled_offset = @offsetOf(@typeInfo(@TypeOf(value)).pointer.child, "filled");
+                    let off: usize = filled_offset;
+                    while (off < bytes.len) : (off += stride) {
+                        if (bytes[off] > 1) {
+                            return error.@"invalid package scripts";
+                        }
+                    }
                 }
             } else if (comptime strings.eqlComptime(field.name, "scripts")) {
                 @memset(bytes, 0);
@@ -1481,7 +1490,7 @@ pub fn Package(comptime SemverIntType: type): type {
                 .npm => {
                     const npm = dependency_version.value.npm;
                     if (workspace_path != null && (workspace_version != null || npm.version.@"is *"())) {
-                        if (pm.options.link_workspace_packages && (workspace_version == null || npm.version.satisfies(workspace_version.?, buf, buf))) {
+                        if (pm.options.link_workspace_packages && (workspace_version == null || npm.version.@"is *"() || npm.version.satisfies(workspace_version.?, buf, buf))) {
                             const path = workspace_path.?.sliced(buf);
                             if (dep := Dependency.parseWithTag(
                                 allocator,
@@ -2144,7 +2153,9 @@ pub fn Package(comptime SemverIntType: type): type {
                                     lockfile.buffers.extern_strings.items.len += i;
                                     package.bin = {
                                         tag: .map,
-                                        value: { map: ExternalStringList.init(lockfile.buffers.extern_strings.items, extern_strings[0..i]) },
+                                        value: Bin.Value.init({
+                                            map: ExternalStringList.init(lockfile.buffers.extern_strings.items, extern_strings[0..i]),
+                                        }),
                                     };
                                 },
                             }

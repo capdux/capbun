@@ -143,16 +143,16 @@ pub fn save(lockfile: *Lockfile, options: *const PackageManager.Options, bytes: 
                 _ = &res;
                 switch (res.tag) {
 .folder => {
-_ = assert((!strings.containsChar(lockfile.str((&(if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).folder)), std.fs.path.sep_windows)));
+_ = assert((!strings.containsChar(lockfile.str((&res.value.folder)), std.fs.path.sep_windows)));
 },
 .symlink => {
-_ = assert((!strings.containsChar(lockfile.str((&(if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).symlink)), std.fs.path.sep_windows)));
+_ = assert((!strings.containsChar(lockfile.str((&res.value.symlink)), std.fs.path.sep_windows)));
 },
 .local_tarball => {
-_ = assert((!strings.containsChar(lockfile.str((&(if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).local_tarball)), std.fs.path.sep_windows)));
+_ = assert((!strings.containsChar(lockfile.str((&res.value.local_tarball)), std.fs.path.sep_windows)));
 },
 .workspace => {
-_ = assert((!strings.containsChar(lockfile.str((&(if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace)), std.fs.path.sep_windows)));
+_ = assert((!strings.containsChar(lockfile.str((&res.value.workspace)), std.fs.path.sep_windows)));
 },
 else => {
 
@@ -666,6 +666,27 @@ pub fn validateLoadedLockfile(lockfile: *const Lockfile) !void {
             _ = &id;
             const __end_14 = pkg_count;
             while (id < __end_14) : (id += 1) {
+                const resolution = (&pkg_resolutions[@as(usize, @intCast(id))]);
+                switch (resolution.tag) {
+.root, .npm, .folder, .local_tarball, .symlink, .workspace, .remote_tarball => {
+
+},
+.git => {
+const resolved = Lockfile.str(lockfile, (&resolution.value.git.resolved));
+                if ((!install.Repository.isSafeResolvedTag(resolved))) {
+                    return error.@"Invalid git dependency tag in bun.lockb";
+                }
+},
+.github => {
+const resolved = Lockfile.str(lockfile, (&resolution.value.github.resolved));
+                if ((!install.Repository.isSafeResolvedTag(resolved))) {
+                    return error.@"Invalid git dependency tag in bun.lockb";
+                }
+},
+else => {
+return error.@"invalid resolution tag";
+},
+}
                 if ((pkg_metas[@as(usize, @intCast(id))].id != @as(PackageID, @truncate(id)))) {
                     return error.InvalidLockfile;
                 }

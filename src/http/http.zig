@@ -2501,7 +2501,7 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
             const header = response.headers.list[@as(usize, @intCast(header_i))];
             const header_hash = hashHeaderName((if (@typeInfo(@TypeOf(header)) == .@"enum" or @typeInfo(@TypeOf(header)) == .@"union") @tagName(header) else if (@typeInfo(@TypeOf(header)) == .pointer and @typeInfo(@TypeOf(header)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(header)).pointer.child) == .@"union")) @tagName(header.*) else header.name));
             if ((header_hash == content_length_header_hash)) {
-                if (((self.flags.proxy_tunneling and (self.proxy_tunnel == null)) and (response.status_code == 200))) {
+                if (((is_connect_reply and (response.status_code >= 200)) and (response.status_code < 300))) {
                     continue;
                 }
                 if (((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value).len == 0)) {
@@ -2578,7 +2578,7 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
                             content_range_i = header_i;
                         } else {
                             if ((header_hash == transfer_encoding_header_hash)) {
-                                if (((self.flags.proxy_tunneling and (self.proxy_tunnel == null)) and (response.status_code == 200))) {
+                                if (((is_connect_reply and (response.status_code >= 200)) and (response.status_code < 300))) {
                                     continue;
                                 }
                                 var saw_chunked = false;

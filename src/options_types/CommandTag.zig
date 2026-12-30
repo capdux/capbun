@@ -194,7 +194,7 @@ pub fn initAlwaysLoadsConfig() std.EnumArray(Tag, bool) {
     }
 
 pub fn initUsesGlobalOptions() std.EnumArray(Tag, bool) {
-            return Tag.makeBoolArray(true, .{ .AddCommand, .AuditCommand, .BunxCommand, .CreateCommand, .InfoCommand, .InstallCommand, .LinkCommand, .OutdatedCommand, .UpdateInteractiveCommand, .PackageManagerCommand, .PatchCommand, .PatchCommitCommand, .PublishCommand, .RemoveCommand, .UnlinkCommand, .UpdateCommand });
+            return Tag.makeBoolArray(true, .{ .AddCommand, .AuditCommand, .BunxCommand, .CreateCommand, .InfoCommand, .InstallCommand, .LinkCommand, .OutdatedCommand, .UpdateInteractiveCommand, .PackageManagerCommand, .PatchCommand, .PatchCommitCommand, .PublishCommand, .RemoveCommand, .UnlinkCommand, .UpdateCommand, .WhyCommand });
     }
     
     pub const loads_config: std.EnumArray(Tag, bool) = initLoadsConfig();

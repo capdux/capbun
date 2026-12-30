@@ -605,6 +605,17 @@ pub fn isRootAboveProject(folder: []const u8) bool {
         const abs = bun.path.joinAbsStringBuf(project, (&buf), (&parts), .auto);
         const is_share = strings.hasPrefixComptime(abs, "\\\\");
         const dirname = bun.path.dirname(abs, .auto);
-        const is_root = (dirname.len == abs.len);
+        var is_root = (dirname.len == abs.len);
+        _ = &is_root;
+        if (((!is_root) and (!is_share))) {
+            var real_buf: bun.PathBuffer = undefined;
+            _ = &real_buf;
+            if (((std.fs.cwd().realpath(abs, (&real_buf))) catch null)) |resolved| {
+                _ = &resolved;
+                if ((bun.path.dirname(resolved, .auto).len == resolved.len)) {
+                    is_root = true;
+                }
+            }
+        }
         return ((is_root and (!is_share)) and ((strings.hasPrefixComptime(FileSystem.instance.relative(project, abs), "..") or strings.contains(norm_folder, "..")) or (strings.indexOfChar(folder, 92) != null)));
 }

@@ -767,6 +767,20 @@ fn warnSelectorError(
                     log.addWarningFmt(source, key.loc, lockfile.allocator, "Bun currently does not support patched package \"overrides\"", {})?;
                     continue;
                 }
+                if (selector.parent == null && selector.target.range.len > 0 &&
+                    !strings.hasPrefixComptime(selector.target.range, "catalog:") &&
+                    !strings.hasPrefixComptime(selector.target.range, "npm:") &&
+                    !strings.hasPrefixComptime(selector.target.name, "npm:"))
+                {
+                    const range_str = builder.append(String, selector.target.range);
+                    const range_sliced = range_str.sliced(lockfile.buffers.string_bytes.items);
+                    let parsed_range = Semver.Query.parse(lockfile.allocator, range_sliced.slice, range_sliced)?;
+                    defer parsed_range.deinit();
+                    if (parsed_range.isEmpty() && parsed_range.hasSkipped()) {
+                        log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ selector.target.range, selector.target.name })?;
+                        continue;
+                    }
+                }
                 if (version := (parseOverrideValue(
                     "override",
                     lockfile,

@@ -358,7 +358,8 @@ pub struct Stringifier {
                         owned_keys.deinit(allocator);
                     }
 
-                    for (rule of lockfile.overrides.scoped.items) {
+                    for (rule_i of 0..lockfile.overrides.scoped.items.len) {
+                        const rule = &lockfile.overrides.scoped.items[rule_i];
                         const t_name = rule.dep.name.slice(buf);
                         let c_key: string = t_name;
                         if (!rule.target_range.isEmpty()) {
@@ -487,7 +488,10 @@ pub struct Stringifier {
                     TreeDepsSortCtx.isLessThan,
                 );
 
-                for (dep_id of tree_deps_sort_buf.items) {
+                let prev_dep_name: string = "";
+                let has_prev = false;
+                for (dep_idx of 0..tree_deps_sort_buf.items.len) {
+                    const dep_id = tree_deps_sort_buf.items[dep_idx];
                     const pkg_id = resolution_buf[dep_id];
                     if (pkg_id == invalid_package_id) continue;
 
@@ -499,6 +503,22 @@ pub struct Stringifier {
                         .single_file_module => continue,
                         else => continue,
                     }
+
+                    const dep = &deps_buf[dep_id];
+                    const dep_name = dep.name.slice(buf);
+                    if (has_prev && strings.eqlLong(prev_dep_name, dep_name, true)) continue;
+                    if (res.tag == .workspace && dep_idx + 1 < tree_deps_sort_buf.items.len) {
+                        const next_dep_id = tree_deps_sort_buf.items[dep_idx + 1];
+                        const next_pkg_id = resolution_buf[next_dep_id];
+                        if (next_pkg_id != invalid_package_id &&
+                            pkg_resolutions[next_pkg_id].tag != .workspace &&
+                            strings.eqlLong(dep_name, deps_buf[next_dep_id].name.slice(buf), true))
+                        {
+                            continue;
+                        }
+                    }
+                    prev_dep_name = dep_name;
+                    has_prev = true;
 
                     if (first) {
                         first = false;
@@ -518,9 +538,6 @@ pub struct Stringifier {
                     if (depth != 0) {
                         writer.writeByte('/')?;
                     }
-
-                    const dep = deps_buf[dep_id];
-                    const dep_name = dep.name.slice(buf);
 
                     writer.print("{f}\": ", .{
                         bun.fmt.formatJSONStringUTF8(dep_name, { quote: false }),
@@ -2285,10 +2302,22 @@ pub fn parseIntoBinaryLockfile(
                 const dep_id: DependencyID = @intCast(_dep_id);
                 const dep = &lockfile.buffers.dependencies.items[dep_id];
 
-                const res_id_opt = (if (isDeferredPeer(dep, lockfile.buffers.string_bytes.items))
-                    resolvePeerDepVersionBased(dep, &lockfile.package_index, &lockfile.overrides, pkg_resolutions, lockfile.buffers.string_bytes.items)
-                else
-                    null) ?? pkg_map.get(dep.name.slice(lockfile.buffers.string_bytes.items));
+                let res_id_opt: PackageID? = null;
+                if (dep.behavior.isWorkspace()) {
+                    const pkg_name_hashes = pkgs.items(.name_hash);
+                    for (_ws_id of workspace_pkgs_off..workspace_pkgs_off + workspace_pkgs_len) {
+                        if (pkg_resolutions[_ws_id].tag == .workspace && pkg_name_hashes[_ws_id] == dep.name_hash) {
+                            res_id_opt = @intCast(_ws_id);
+                            break;
+                        }
+                    }
+                }
+                if (res_id_opt == null) {
+                    res_id_opt = (if (isDeferredPeer(dep, lockfile.buffers.string_bytes.items))
+                        resolvePeerDepVersionBased(dep, &lockfile.package_index, &lockfile.overrides, pkg_resolutions, lockfile.buffers.string_bytes.items)
+                    else
+                        null) ?? pkg_map.get(dep.name.slice(lockfile.buffers.string_bytes.items));
+                }
                 if (res_id_opt == null) {
                     if (mayStayUnresolved(dep)) {
                         continue;

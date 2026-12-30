@@ -528,6 +528,21 @@ const SocketHandlers: SocketHandler = {
   binaryType: "buffer",
 } as const;
 
+function forwardTransportCloseError(raw, err) {
+  const parentWrap = raw._parentWrap;
+  if (!parentWrap || raw[kTLSDataSink] === undefined) return false;
+  if (!parentWrap.destroyed && !parentWrap._hadError) {
+    if (parentWrap.listenerCount("error") > 0) {
+      parentWrap._hadError = true;
+      parentWrap.destroy(err);
+    } else {
+      parentWrap.destroy();
+    }
+  }
+  if (!raw.destroyed) raw.destroy();
+  return true;
+}
+
 function SocketEmitEndNT(self, _err?) {
   if (!self[kended]) {
     if (!self.allowHalfOpen) {
@@ -549,8 +564,13 @@ function SocketEmitEndNT(self, _err?) {
         parentWrap.push(null);
         parentWrap.read(0);
       }
-      if (!self.destroyed && (_err || parentWrap.destroyed || (parentWrap.writableEnded && !self.writableLength))) {
-        self.destroy(_err);
+      if (!self.destroyed) {
+        if (_err && forwardTransportCloseError(self, _err)) {
+          return;
+        }
+        if (_err || parentWrap.destroyed || (parentWrap.writableEnded && !self.writableLength)) {
+          self.destroy(_err);
+        }
       }
     }
   }
@@ -1025,6 +1045,8 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
           self[kPendingError] = undefined;
           self.destroy(pendingErr ?? err);
         }
+      } else if (err && self._parentWrap && self[kTLSDataSink] !== undefined && !self._hadError) {
+        forwardTransportCloseError(self, err);
       } else if (err || self._hadError || self.secureConnecting) {
         const pendingErr = self[kPendingError];
         self[kPendingError] = undefined;
@@ -1472,7 +1494,7 @@ Socket.prototype[kAttach] = function (port, socket) {
 
 function onUpgradedClose(self, connection) {
   if (self[kupgraded] !== connection) return;
-  if (!self._hadError && self.secureConnecting && !self.writableEnded && !self.destroyed) {
+  if (!self._hadError && !self.isServer && self.secureConnecting && !self.writableEnded && !self.destroyed && !connection.connecting && connection._handle != null) {
     const options = self[kConnectOptions];
     self._hadError = true;
     const error = new ConnResetException(

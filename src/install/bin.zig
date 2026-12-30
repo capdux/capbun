@@ -259,7 +259,7 @@ const current_len = extern_strings.items.len;
                 return .{};
             }
             extern_strings.items.len = (extern_strings.items.len + i);
-            return .{ .tag = .map, .value = .{ .map = ExternalStringList.init(extern_strings.items, new_items[0..i]) } };
+            return .{ .tag = .map, .value = Bin.Value.init(.{ .map = ExternalStringList.init(extern_strings.items, new_items[0..i]) }) };
 },
 }
 },

@@ -864,7 +864,7 @@ fn stripIPv6Brackets(host: string): string {
     return host;
 }
 
-fn getTlsHostname(client: *const HTTPClient, allowProxyUrl: bool): string {
+pub fn getTlsHostname(client: *const HTTPClient, allowProxyUrl: bool): string {
     if (allowProxyUrl) {
         if (proxy := client.http_proxy) {
             return stripIPv6Brackets(proxy.hostname);
@@ -3310,7 +3310,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 const header = response.headers.list[header_i];
                 const header_hash = hashHeaderName(header.name);
                 if (header_hash == content_length_header_hash) {
-                    if (_.flags.proxy_tunneling && _.proxy_tunnel == null && response.status_code == 200) {
+                    if (is_connect_reply && response.status_code >= 200 && response.status_code < 300) {
                         continue;
                     }
                     if (header.value.len == 0) {
@@ -3372,7 +3372,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     content_range_value = header.value;
                     content_range_i = header_i;
                 } else if (header_hash == transfer_encoding_header_hash) {
-                    if (_.flags.proxy_tunneling && _.proxy_tunnel == null && response.status_code == 200) {
+                    if (is_connect_reply && response.status_code >= 200 && response.status_code < 300) {
                         continue;
                     }
                     let saw_chunked = false;

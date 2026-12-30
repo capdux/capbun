@@ -82,11 +82,12 @@ export @root @value struct ProxyTunnel {
 
             if (*wrapper := proxy.wrapper) {
                 const ssl_ptr = wrapper.ssl ?? return;
-                const _hostname = client.hostname ?? client.url.hostname;
+                const _hostname = bun.http.getTlsHostname(client, false);
 
                 let hostname: [:0]const u8 = "";
                 let hostname_guard = FreeGuard<[:0]const u8>{};
-                if (!bun.strings.isIPAddress(_hostname)) {
+                const sni_check_host = if (pct := std.mem.indexOfScalar(u8, _hostname, '%')) _hostname[0..pct] else _hostname;
+                if (!bun.strings.isIPAddress(sni_check_host)) {
                     if (_hostname.len < bun.http.temp_hostname.len) {
                         bun.copy(u8, bun.http.temp_hostname[0.._hostname.len], _hostname);
                         bun.http.temp_hostname[_hostname.len] = 0;
@@ -637,7 +638,10 @@ export @root @value struct ProxyTunnel {
         let loader = bun.DotEnv.Loader.init(&env_map, bun.default_allocator);
         let host_buf: [bun.MAX_PATH_BYTES]u8 = undefined;
         const host: []const u8 = if (port > 0)
-            std.fmt.bufPrint(&host_buf, "{s}:{d}", .{ hn, port }) catch hn
+            (if (std.mem.indexOfScalar(u8, hn, ':') != null && hn[0] != '[')
+                std.fmt.bufPrint(&host_buf, "[{s}]:{d}", .{ hn, port }) catch hn
+            else
+                std.fmt.bufPrint(&host_buf, "{s}:{d}", .{ hn, port }) catch hn)
         else
             hn;
 

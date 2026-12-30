@@ -170,6 +170,7 @@ export enum Tag {
             .RemoveCommand,
             .UnlinkCommand,
             .UpdateCommand,
+            .WhyCommand,
         ]);
     }
 

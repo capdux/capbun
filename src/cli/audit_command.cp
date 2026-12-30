@@ -1124,7 +1124,7 @@ fn printEnhancedAuditReport(
 
         const total = vuln_counts.low + vuln_counts.moderate + vuln_counts.high + vuln_counts.critical;
         if (total > 0) {
-            Output.pretty("<b>{d} vulnerabilities<r> (", .{ total });
+            Output.pretty("<b>{d} {s}<r> (", .{ total, if (total == 1) "vulnerability" else "vulnerabilities" });
 
             let has_previous = false;
             if (vuln_counts.critical > 0) {

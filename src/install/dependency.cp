@@ -359,6 +359,7 @@ pub enum DependencyVersionTag: u8 {
                 if (hosted_git_info.isGitHubShorthand(dependency)) return .github;
                 if (Dependency.isSCPLikePath(dependency)) return .git;
                 if (dependency.len == 1) return .dist_tag;
+                if (dependency[1] >= '0' && dependency[1] <= '9' && isDigitPrefixedDistTag(dependency[1..])) return .dist_tag;
                 return switch (dependency[1]) {
                     '0'..='9' => .npm,
                     else => .dist_tag,
@@ -943,7 +944,13 @@ static fn isGitHubTarballPath(dependency: string): bool {
 // This won't work for query string params, but I'll let someone file an issue
 // before I add that.
 static fn isTarball(dependency: string): bool {
-    return strings.endsWithComptime(dependency, ".tgz") || strings.endsWithComptime(dependency, ".tar.gz");
+    if (dependency.len >= 7 && strings.eqlCaseInsensitiveASCIIICheckLength(dependency[dependency.len - 7 ..], ".tar.gz")) return true;
+    if (dependency.len >= 4) {
+        const suffix = dependency[dependency.len - 4 ..];
+        return strings.eqlCaseInsensitiveASCIIICheckLength(suffix, ".tgz") ||
+            strings.eqlCaseInsensitiveASCIIICheckLength(suffix, ".tar");
+    }
+    return false;
 }
 
 /// the input is assumed to be either a remote or local tarball

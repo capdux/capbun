@@ -190,14 +190,15 @@ pub fn onOpen(client: *HTTPClient) void {
             if (proxy.wrapper) |*wrapper| {
                 _ = &wrapper;
                 const ssl_ptr = (((wrapper.*).ssl) orelse { return; });
-                const _hostname = ((client.hostname) orelse (client.url.hostname));
+                const _hostname = bun.http.getTlsHostname(client, false);
                 var hostname: [:0]const u8 = "";
                 _ = &hostname;
                 var hostname_guard = FreeGuard([:0]const u8){  };
                 _ = &hostname_guard;
                 var __hostname_guard_moved = false; _ = &__hostname_guard_moved;
                 defer if (!__hostname_guard_moved) { __hostname_guard_moved = true; const __T = @TypeOf(hostname_guard); if (@typeInfo(__T) == .optional) { if (hostname_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { hostname_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = hostname_guard; _drop_val.__cp_deinit(); } };
-                if ((!bun.strings.isIPAddress(_hostname))) {
+                const sni_check_host = (if (std.mem.indexOfScalar(u8, _hostname, 37)) |pct| _hostname[0..pct] else _hostname);
+                if ((!bun.strings.isIPAddress(sni_check_host))) {
                     if ((_hostname.len < bun.http.temp_hostname.len)) {
                         _ = bun.copy(u8, bun.http.temp_hostname[0.._hostname.len], _hostname);
                         bun.http.temp_hostname[cp_cast_int(usize, _hostname.len)] = 0;
@@ -786,7 +787,7 @@ pub fn jsNoProxyMatches(globalThis: *bun.jsc.JSGlobalObject, callframe: *bun.jsc
         _ = &loader;
         var host_buf: [bun.MAX_PATH_BYTES]u8 = undefined;
         _ = &host_buf;
-        const host: []const u8 = (if ((port > 0)) (blk_catch_9: { break :blk_catch_9 ((std.fmt.bufPrint((&host_buf), "{s}:{d}", .{ hn, port })) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 hn; }); }) else hn);
+        const host: []const u8 = (if ((port > 0)) (if (((std.mem.indexOfScalar(u8, hn, 58) != null) and (hn[0] != 91))) (blk_catch_9: { break :blk_catch_9 ((std.fmt.bufPrint((&host_buf), "[{s}]:{d}", .{ hn, port })) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 hn; }); }) else (blk_catch_10: { break :blk_catch_10 ((std.fmt.bufPrint((&host_buf), "{s}:{d}", .{ hn, port })) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 hn; }); })) else hn);
         return bun.jsc.JSValue.jsBoolean(loader.isNoProxy(hn, host));
 }
 
@@ -826,7 +827,7 @@ pub fn jsProxyFor(globalThis: *bun.jsc.JSGlobalObject, callframe: *bun.jsc.CallF
                 _ = val_str.deref();
                 }
                 const val_utf8 = val_str.toUTF8(alloc);
-                if (env_map.put(key_utf8.slice(), val_utf8.slice())) |_| {} else |__ce_10| { _ = &__ce_10;  }
+                if (env_map.put(key_utf8.slice(), val_utf8.slice())) |_| {} else |__ce_11| { _ = &__ce_11;  }
             }
         }
         var loader = bun.DotEnv.Loader.init((&env_map), alloc);

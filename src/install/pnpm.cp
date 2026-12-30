@@ -333,7 +333,7 @@ pub fn migratePnpmLockfile(
             pkg_json_path.append(importer_path);
             pkg_json_path.append("package.json");
 
-            const importer_pkg_json = manager.workspace_package_json_cache.getWithPath(allocator, log, pkg_json_path.slice(), .{}).unwrap() catch {
+            const importer_pkg_json = manager.workspace_package_json_cache.getWithPath(allocator, log, pkg_json_path.slice(), .{ guess_indentation: true }).unwrap() catch {
                 return invalidPnpmLockfile();
             };
 

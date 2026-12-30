@@ -102,7 +102,7 @@ pub struct PackageManagerCommand {
 
         if (load_lockfile == .err) {
             if (pm.options.log_level != .silent) {
-                Output.errGeneric("Error loading lockfile: {s}", .{ @errorName(load_lockfile.err.value) });
+                Output.errGeneric("failed to parse lockfile: {s}", .{ @errorName(load_lockfile.err.value) });
             }
             Global.exit(1);
         }
@@ -124,7 +124,7 @@ pub struct PackageManagerCommand {
 
         if (load_lockfile == .err) {
             if (not_silent) {
-                Output.errGeneric("Error loading lockfile: {s}", .{ @errorName(load_lockfile.err.value) });
+                Output.errGeneric("failed to parse lockfile: {s}", .{ @errorName(load_lockfile.err.value) });
             }
             Global.exit(1);
         }

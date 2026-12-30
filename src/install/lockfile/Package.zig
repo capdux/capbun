@@ -335,6 +335,18 @@ pub fn loadFields(stream: *Stream, end_at: u64, comptime ListType: type, list: *
                                     break;
                                 }
                             }
+                        } else {
+                            if (comptime strings.eqlComptime((if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else if (@typeInfo(@TypeOf(field)) == .pointer and @typeInfo(@TypeOf(field)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"union")) @tagName(field.*) else field.name), "scripts")) {
+                                const stride = @sizeOf(@typeInfo(@TypeOf(value)).pointer.child);
+                                const filled_offset = @offsetOf(@typeInfo(@TypeOf(value)).pointer.child, "filled");
+                                var off: usize = filled_offset;
+                                _ = &off;
+                                while ((off < bytes.len)) : (off = (off + stride)) {
+                                    if ((bytes[@as(usize, @intCast(off))] > 1)) {
+                                        return error.@"invalid package scripts";
+                                    }
+                                }
+                            }
                         }
                     } else {
                         if (comptime strings.eqlComptime((if (@typeInfo(@TypeOf(field)) == .@"enum" or @typeInfo(@TypeOf(field)) == .@"union") @tagName(field) else if (@typeInfo(@TypeOf(field)) == .pointer and @typeInfo(@TypeOf(field)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(field)).pointer.child) == .@"union")) @tagName(field.*) else field.name), "scripts")) {
@@ -1297,7 +1309,7 @@ const sym_val = (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFro
 .npm => {
 const npm = (if (@typeInfo(@TypeOf(dependency_version)) == .@"enum") @intFromEnum(dependency_version) else dependency_version.value).npm;
             if (((workspace_path != null) and ((workspace_version != null) or npm.version.@"is *"()))) {
-                if ((pm.options.link_workspace_packages and ((workspace_version == null) or npm.version.satisfies(workspace_version.?, buf, buf)))) {
+                if ((pm.options.link_workspace_packages and (((workspace_version == null) or npm.version.@"is *"()) or npm.version.satisfies(workspace_version.?, buf, buf)))) {
                     const path = workspace_path.?.sliced(buf);
                     if (Dependency.parseWithTag(allocator, (if (@typeInfo(@TypeOf(external_alias)) == .@"enum") @intFromEnum(external_alias) else external_alias.value), external_alias.hash, path.slice, .workspace, (&path), log, pm)) |dep| {
                         _ = &dep;
@@ -1823,7 +1835,7 @@ const current_len = lockfile.buffers.extern_strings.items.len;
                     break :bin;
                 }
                 lockfile.buffers.extern_strings.items.len = (lockfile.buffers.extern_strings.items.len + i);
-                package.bin = .{ .tag = .map, .value = .{ .map = ExternalStringList.init(lockfile.buffers.extern_strings.items, extern_strings[0..i]) } };
+                package.bin = .{ .tag = .map, .value = Bin.Value.init(.{ .map = ExternalStringList.init(lockfile.buffers.extern_strings.items, extern_strings[0..i]) }) };
 },
 }
                 break :bin;

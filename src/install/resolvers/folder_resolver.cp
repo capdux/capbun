@@ -393,7 +393,15 @@ pub fn isRootAboveProject(folder: string): bool {
     const abs = bun.path.joinAbsStringBuf(project, &buf, &parts, .auto);
     const is_share = strings.hasPrefixComptime(abs, "\\\\");
     const dirname = bun.path.dirname(abs, .auto);
-    const is_root = dirname.len == abs.len;
+    let is_root = dirname.len == abs.len;
+    if (!is_root && !is_share) {
+        let real_buf: bun.PathBuffer = undefined;
+        if (resolved := std.fs.cwd().realpath(abs, &real_buf) catch null) {
+            if (bun.path.dirname(resolved, .auto).len == resolved.len) {
+                is_root = true;
+            }
+        }
+    }
     return is_root && !is_share && (strings.hasPrefixComptime(FileSystem.instance.relative(project, abs), "..") || strings.contains(norm_folder, "..") || strings.indexOfChar(folder, '\\') != null);
 }
 

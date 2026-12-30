@@ -373,6 +373,9 @@ if (Dependency.isTarball(dependency)) {
             if ((dependency.len == 1)) {
                 return .dist_tag;
             }
+            if ((((dependency[1] >= 48) and (dependency[1] <= 57)) and isDigitPrefixedDistTag(dependency[1..]))) {
+                return .dist_tag;
+            }
             return (switch (dependency[1]) {
 48...57 => .npm,
 else => .dist_tag,
@@ -897,7 +900,14 @@ pub fn isGitHubTarballPath(dependency: []const u8) bool {
 }
 
 pub fn isTarball(dependency: []const u8) bool {
-        return (strings.endsWithComptime(dependency, ".tgz") or strings.endsWithComptime(dependency, ".tar.gz"));
+        if (((dependency.len >= 7) and strings.eqlCaseInsensitiveASCIIICheckLength(dependency[(dependency.len - 7)..], ".tar.gz"))) {
+            return true;
+        }
+        if ((dependency.len >= 4)) {
+            const suffix = dependency[(dependency.len - 4)..];
+            return (strings.eqlCaseInsensitiveASCIIICheckLength(suffix, ".tgz") or strings.eqlCaseInsensitiveASCIIICheckLength(suffix, ".tar"));
+        }
+        return false;
 }
 
 pub fn isRemoteTarball(dependency: []const u8) bool {

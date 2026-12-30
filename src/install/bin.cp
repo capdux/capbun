@@ -185,9 +185,9 @@
                         extern_strings.items.len += i;
                         return {
                             tag: .map,
-                            value: {
+                            value: Bin.Value.init({
                                 map: ExternalStringList.init(extern_strings.items, new_items[0..i]),
-                            },
+                            }),
                         };
                     },
                 }

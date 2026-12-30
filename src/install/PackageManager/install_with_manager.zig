@@ -1090,7 +1090,7 @@ else => false,
         if (manager.options.lockfile_only) {
             manager.lockfile.meta_hash = try manager.lockfile.generateMetaHash((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), packages_len_before_install);
             _ = try manager.saveLockfile((&load_result), save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level);
-            if (manager.options.do.summary) {
+            if ((manager.options.do.summary and (!manager.options.enable.frozen_lockfile))) {
                 _ = Output.pretty("\nSaved <green>{s}<r> ({d} package{s}) ", .{ (switch (save_format) {
 .text => "bun.lock",
 .binary => "bun.lockb",
@@ -1156,7 +1156,7 @@ _ = fd.close();
             _ = Global.crash();
         }
         const did_meta_hash_change = ((!manager.options.enable.frozen_lockfile) and (if (load_result.loadedFromTextLockfile()) (!try manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator)) else try manager.lockfile.hasMetaHashChanged((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), @min(packages_len_before_install, manager.lockfile.packages.len))));
-        const should_save_lockfile = (((load_result == .ok) and (((load_result.ok.format == .binary) and (save_format == .text)) and (!manager.options.enable.frozen_lockfile))) or ((manager.options.do.save_lockfile and manager.options.local_package_features.dev_dependencies) and (((((did_meta_hash_change or had_any_diffs) or (manager.update_requests.len > 0)) or ((load_result == .ok) and (load_result.ok.serializer_result.packages_need_update or load_result.ok.serializer_result.migrated_from_lockb_v2))) or manager.lockfile.isEmpty()) or manager.options.enable.force_save_lockfile)));
+        const should_save_lockfile = (((load_result == .ok) and (((load_result.ok.format == .binary) and (save_format == .text)) and (!manager.options.enable.frozen_lockfile))) or ((manager.options.do.save_lockfile and manager.options.local_package_features.dev_dependencies) and ((((did_meta_hash_change or had_any_diffs) or ((load_result == .ok) and (load_result.ok.serializer_result.packages_need_update or load_result.ok.serializer_result.migrated_from_lockb_v2))) or manager.lockfile.isEmpty()) or manager.options.enable.force_save_lockfile)));
         if (should_save_lockfile) {
             _ = try manager.saveLockfile((&load_result), save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level);
         }
@@ -1295,10 +1295,8 @@ _ = try Lockfile.Printer.Tree.print((&printer), manager, @TypeOf(writer), writer
                     if ((((install_summary.skipped > 0) and (install_summary.fail == 0)) and (manager.update_requests.len == 0))) {
                         const count = @as(PackageID, @truncate(manager.lockfile.packages.len));
                         if ((count != install_summary.skipped)) {
-                            if ((!manager.options.enable.only_missing)) {
-                                _ = Output.pretty("Checked <green>{d} install{s}<r> across {d} package{s} <d>(no changes)<r> ", .{ install_summary.skipped, (if ((install_summary.skipped == 1)) "" else "s"), count, (if ((count == 1)) "" else "s") });
-                                _ = Output.printStartEndStdout(ctx.start_time, std.time.nanoTimestamp());
-                            }
+                            _ = Output.pretty("Checked <green>{d} install{s}<r> across {d} package{s} <d>(no changes)<r> ", .{ install_summary.skipped, (if ((install_summary.skipped == 1)) "" else "s"), count, (if ((count == 1)) "" else "s") });
+                            _ = Output.printStartEndStdout(ctx.start_time, std.time.nanoTimestamp());
                             printed_timestamp = true;
                             _ = printBlockedPackagesInfo(install_summary, manager.options.global);
                         } else {

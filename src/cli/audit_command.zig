@@ -198,7 +198,7 @@ pub fn __cp_deinit(self: *AuditGroupsGuard) void {
                     _ = &group;
                     for ((group.*).packages_list.items) |item| {
                         _ = &item;
-                        _ = self.allocator.free((if (comptime @typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (comptime @typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name));
+                        _ = self.allocator.free((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name));
                         for (item.versions.items) |version| {
                             _ = &version;
                             _ = self.allocator.free(version);
@@ -301,15 +301,15 @@ pub fn auditFix(ctx: Command.Context, pm: *PackageManager, json_output: bool, au
             _ = audit_fix.exitUnlessLockfileWritable(pm);
             var packages_result = try collectPackagesForAudit(ctx.allocator, pm, audit_prod_only);
             _ = &packages_result;
-            var _guard_requests = AuditRequestsGuard{ .allocator = ctx.allocator, .list = (blk: {
-            break :blk (&packages_result.requests);
+            var _guard_requests = AuditRequestsGuard{ .allocator = ctx.allocator, .list = (blk_u_7: {
+            break :blk_u_7 (&packages_result.requests);
 
 }) };
             _ = &_guard_requests;
             var ___guard_requests_moved = false; _ = &___guard_requests_moved;
             defer if (!___guard_requests_moved) { ___guard_requests_moved = true; const __T = @TypeOf(_guard_requests); if (@typeInfo(__T) == .optional) { if (_guard_requests) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_requests.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_requests; _drop_val.__cp_deinit(); } };
-            var _guard_skipped = SkippedPackagesGuard{ .allocator = ctx.allocator, .list = (blk: {
-            break :blk (&packages_result.skipped_packages);
+            var _guard_skipped = SkippedPackagesGuard{ .allocator = ctx.allocator, .list = (blk_u_8: {
+            break :blk_u_8 (&packages_result.skipped_packages);
 
 }) };
             _ = &_guard_skipped;
@@ -406,8 +406,8 @@ pub fn audit(ctx: Command.Context, pm: *PackageManager, json_output: bool, audit
             _ = PackageManagerCommand.handleLoadLockfileErrors(load_lockfile, pm);
             var dependency_tree = try buildDependencyTree(ctx.allocator, pm);
             _ = &dependency_tree;
-            var _guard_dep_tree = DeinitGuard(@TypeOf(dependency_tree)){ .ptr = (blk: {
-            break :blk (&dependency_tree);
+            var _guard_dep_tree = DeinitGuard(@TypeOf(dependency_tree)){ .ptr = (blk_u_12: {
+            break :blk_u_12 (&dependency_tree);
 
 }) };
             _ = &_guard_dep_tree;
@@ -415,15 +415,15 @@ pub fn audit(ctx: Command.Context, pm: *PackageManager, json_output: bool, audit
             defer if (!___guard_dep_tree_moved) { ___guard_dep_tree_moved = true; const __T = @TypeOf(_guard_dep_tree); if (@typeInfo(__T) == .optional) { if (_guard_dep_tree) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_dep_tree.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_dep_tree; _drop_val.__cp_deinit(); } };
             var packages_result = try collectPackagesForAudit(ctx.allocator, pm, audit_prod_only);
             _ = &packages_result;
-            var _guard_requests = AuditRequestsGuard{ .allocator = ctx.allocator, .list = (blk: {
-            break :blk (&packages_result.requests);
+            var _guard_requests = AuditRequestsGuard{ .allocator = ctx.allocator, .list = (blk_u_13: {
+            break :blk_u_13 (&packages_result.requests);
 
 }) };
             _ = &_guard_requests;
             var ___guard_requests_moved = false; _ = &___guard_requests_moved;
             defer if (!___guard_requests_moved) { ___guard_requests_moved = true; const __T = @TypeOf(_guard_requests); if (@typeInfo(__T) == .optional) { if (_guard_requests) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_requests.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_requests; _drop_val.__cp_deinit(); } };
-            var _guard_skipped = SkippedPackagesGuard{ .allocator = ctx.allocator, .list = (blk: {
-            break :blk (&packages_result.skipped_packages);
+            var _guard_skipped = SkippedPackagesGuard{ .allocator = ctx.allocator, .list = (blk_u_14: {
+            break :blk_u_14 (&packages_result.skipped_packages);
 
 }) };
             _ = &_guard_skipped;
@@ -441,8 +441,8 @@ pub fn audit(ctx: Command.Context, pm: *PackageManager, json_output: bool, audit
                     const source = (&logger.Source.initPathString("audit-response.json", response_text));
                     var log = logger.Log.init(ctx.allocator);
                     _ = &log;
-                    var _guard_log = DeinitGuard(logger.Log){ .ptr = (blk: {
-                    break :blk (&log);
+                    var _guard_log = DeinitGuard(logger.Log){ .ptr = (blk_u_15: {
+                    break :blk_u_15 (&log);
 
 }) };
                     _ = &_guard_log;
@@ -560,8 +560,8 @@ pub fn buildProductionPackageSet(allocator: std.mem.Allocator, pm: *PackageManag
         const root_id = pm.root_package_id.get(pm.lockfile, pm.workspace_name_hash);
         var queue = bun.LinearFifo(u32, .Dynamic).init(allocator);
         _ = &queue;
-        var _guard_queue = DeinitGuard(@TypeOf(queue)){ .ptr = (blk: {
-        break :blk (&queue);
+        var _guard_queue = DeinitGuard(@TypeOf(queue)){ .ptr = (blk_u_17: {
+        break :blk_u_17 (&queue);
 
 }) };
         _ = &_guard_queue;
@@ -613,8 +613,8 @@ pub fn collectPackagesForAudit(allocator: std.mem.Allocator, pm: *PackageManager
         const root_id = pm.root_package_id.get(pm.lockfile, pm.workspace_name_hash);
         var groups = std.array_list.Managed(AuditGroup).init(allocator);
         _ = &groups;
-        var _guard_groups = AuditGroupsGuard{ .allocator = allocator, .groups = (blk: {
-        break :blk (&groups);
+        var _guard_groups = AuditGroupsGuard{ .allocator = allocator, .groups = (blk_u_18: {
+        break :blk_u_18 (&groups);
 
 }) };
         _ = &_guard_groups;
@@ -625,8 +625,8 @@ pub fn collectPackagesForAudit(allocator: std.mem.Allocator, pm: *PackageManager
         _ = &skipped_packages;
         var prod_packages: ?bun.StringHashMap(void) = null;
         _ = &prod_packages;
-        var _guard_prod_packages = ProdPackagesGuard(@TypeOf(&prod_packages)){ .map = (blk: {
-        break :blk (&prod_packages);
+        var _guard_prod_packages = ProdPackagesGuard(@TypeOf(&prod_packages)){ .map = (blk_u_19: {
+        break :blk_u_19 (&prod_packages);
 
 }) };
         _ = &_guard_prod_packages;
@@ -682,7 +682,7 @@ pub fn collectPackagesForAudit(allocator: std.mem.Allocator, pm: *PackageManager
             _ = &item_i;
             for (packages_list.items) |item| {
                 _ = &item;
-                if (std.mem.eql(u8, (if (comptime @typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (comptime @typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name), name_slice)) {
+                if (std.mem.eql(u8, (if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name), name_slice)) {
                     found_idx = item_i;
                     break;
                 }
@@ -731,13 +731,13 @@ pub fn collectPackagesForAudit(allocator: std.mem.Allocator, pm: *PackageManager
             _ = &pkg_i;
             for (group.packages_list.items) |package| {
                 _ = &package;
-                _ = try pkg_names_out.append(try allocator.dupe(u8, (if (comptime @typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else if (comptime @typeInfo(@TypeOf(package)) == .pointer and @typeInfo(@TypeOf(package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"union")) @tagName(package.*) else package.name)));
+                _ = try pkg_names_out.append(try allocator.dupe(u8, (if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else if (@typeInfo(@TypeOf(package)) == .pointer and @typeInfo(@TypeOf(package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"union")) @tagName(package.*) else package.name)));
                 if ((pkg_i > 0)) {
                     if (body.appendChar(44)) |_| {} else |__ce_9| { _ = &__ce_9;  }
                 }
                 pkg_i = (pkg_i + 1);
                 if (body.appendChar(34)) |_| {} else |__ce_10| { _ = &__ce_10;  }
-                if (body.appendSlice((if (comptime @typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else if (comptime @typeInfo(@TypeOf(package)) == .pointer and @typeInfo(@TypeOf(package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"union")) @tagName(package.*) else package.name))) |_| {} else |__ce_11| { _ = &__ce_11;  }
+                if (body.appendSlice((if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else if (@typeInfo(@TypeOf(package)) == .pointer and @typeInfo(@TypeOf(package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"union")) @tagName(package.*) else package.name))) |_| {} else |__ce_11| { _ = &__ce_11;  }
                 if (body.appendChar(34)) |_| {} else |__ce_12| { _ = &__ce_12;  }
                 if (body.appendChar(58)) |_| {} else |__ce_13| { _ = &__ce_13;  }
                 if (body.appendChar(91)) |_| {} else |__ce_14| { _ = &__ce_14;  }
@@ -866,8 +866,8 @@ pub fn sendAuditRequestForScope(allocator: std.mem.Allocator, pm: *PackageManage
         }
         var compressor = compressor_opt.?;
         _ = &compressor;
-        var _guard_compressor = DeinitGuard(libdeflate.Compressor){ .ptr = (blk: {
-        break :blk compressor;
+        var _guard_compressor = DeinitGuard(libdeflate.Compressor){ .ptr = (blk_u_32: {
+        break :blk_u_32 compressor;
 
 }) };
         _ = &_guard_compressor;
@@ -1015,7 +1015,7 @@ pub fn findDependencyPaths(allocator: std.mem.Allocator, target_package: []const
         const dep_slice = root_deps.get(dependencies);
         for (cp_iter_slice(dep_slice)) |dependency| {
             _ = &dependency;
-            const dep_name = (if (comptime @typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (comptime @typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name).slice(buf);
+            const dep_name = (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name).slice(buf);
             if (std.mem.eql(u8, dep_name, target_package)) {
                 var direct_path = DependencyPath{ .path = std.array_list.Managed(string).init(allocator), .is_direct = true };
                 _ = &direct_path;
@@ -1037,7 +1037,7 @@ pub fn findDependencyPaths(allocator: std.mem.Allocator, target_package: []const
             const workspace_dep_slice = workspace_deps.get(dependencies);
             for (cp_iter_slice(workspace_dep_slice)) |dependency| {
                 _ = &dependency;
-                const dep_name = (if (comptime @typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (comptime @typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name).slice(buf);
+                const dep_name = (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name).slice(buf);
                 if (std.mem.eql(u8, dep_name, target_package)) {
                     var workspace_path = DependencyPath{ .path = std.array_list.Managed(string).init(allocator), .is_direct = false };
                     _ = &workspace_path;
@@ -1051,8 +1051,8 @@ pub fn findDependencyPaths(allocator: std.mem.Allocator, target_package: []const
         }
         var queue = bun.LinearFifo(string, .Dynamic).init(allocator);
         _ = &queue;
-        var _guard_queue = DeinitGuard(@TypeOf(queue)){ .ptr = (blk: {
-        break :blk (&queue);
+        var _guard_queue = DeinitGuard(@TypeOf(queue)){ .ptr = (blk_u_37: {
+        break :blk_u_37 (&queue);
 
 }) };
         _ = &_guard_queue;
@@ -1060,8 +1060,8 @@ pub fn findDependencyPaths(allocator: std.mem.Allocator, target_package: []const
         defer if (!___guard_queue_moved) { ___guard_queue_moved = true; const __T = @TypeOf(_guard_queue); if (@typeInfo(__T) == .optional) { if (_guard_queue) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_queue.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_queue; _drop_val.__cp_deinit(); } };
         var visited = bun.StringHashMap(void).init(allocator);
         _ = &visited;
-        var _guard_visited = DeinitGuard(@TypeOf(visited)){ .ptr = (blk: {
-        break :blk (&visited);
+        var _guard_visited = DeinitGuard(@TypeOf(visited)){ .ptr = (blk_u_38: {
+        break :blk_u_38 (&visited);
 
 }) };
         _ = &_guard_visited;
@@ -1069,8 +1069,8 @@ pub fn findDependencyPaths(allocator: std.mem.Allocator, target_package: []const
         defer if (!___guard_visited_moved) { ___guard_visited_moved = true; const __T = @TypeOf(_guard_visited); if (@typeInfo(__T) == .optional) { if (_guard_visited) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_visited.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_visited; _drop_val.__cp_deinit(); } };
         var parent_map = bun.StringHashMap(string).init(allocator);
         _ = &parent_map;
-        var _guard_parent_map = DeinitGuard(@TypeOf(parent_map)){ .ptr = (blk: {
-        break :blk (&parent_map);
+        var _guard_parent_map = DeinitGuard(@TypeOf(parent_map)){ .ptr = (blk_u_39: {
+        break :blk_u_39 (&parent_map);
 
 }) };
         _ = &_guard_parent_map;
@@ -1094,7 +1094,7 @@ pub fn findDependencyPaths(allocator: std.mem.Allocator, target_package: []const
             _ = &is_root_dep;
             for (cp_iter_slice(dep_slice)) |dependency| {
                 _ = &dependency;
-                const dep_name = (if (comptime @typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (comptime @typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name).slice(buf);
+                const dep_name = (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name).slice(buf);
                 if (bun.strings.eql(dep_name, current)) {
                     is_root_dep = true;
                     break;
@@ -1114,7 +1114,7 @@ pub fn findDependencyPaths(allocator: std.mem.Allocator, target_package: []const
                 const workspace_dep_slice = workspace_deps.get(dependencies);
                 for (cp_iter_slice(workspace_dep_slice)) |dependency| {
                     _ = &dependency;
-                    const dep_name = (if (comptime @typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (comptime @typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name).slice(buf);
+                    const dep_name = (if (@typeInfo(@TypeOf(dependency)) == .@"enum" or @typeInfo(@TypeOf(dependency)) == .@"union") @tagName(dependency) else if (@typeInfo(@TypeOf(dependency)) == .pointer and @typeInfo(@TypeOf(dependency)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependency)).pointer.child) == .@"union")) @tagName(dependency.*) else dependency.name).slice(buf);
                     if (bun.strings.eql(dep_name, current)) {
                         workspace_name_for_dep = pkg_name.slice(buf);
                         break;
@@ -1131,8 +1131,8 @@ pub fn findDependencyPaths(allocator: std.mem.Allocator, target_package: []const
                 _ = &trace;
                 var seen_in_trace = bun.StringHashMap(void).init(allocator);
                 _ = &seen_in_trace;
-                var _guard_seen = DeinitGuard(@TypeOf(seen_in_trace)){ .ptr = (blk: {
-                break :blk (&seen_in_trace);
+                var _guard_seen = DeinitGuard(@TypeOf(seen_in_trace)){ .ptr = (blk_u_43: {
+                break :blk_u_43 (&seen_in_trace);
 
 }) };
                 _ = &_guard_seen;
@@ -1177,8 +1177,8 @@ pub fn printEnhancedAuditReport(allocator: std.mem.Allocator, response_text: []c
         const source = (&logger.Source.initPathString("audit-response.json", response_text));
         var log = logger.Log.init(allocator);
         _ = &log;
-        var _guard_log = DeinitGuard(logger.Log){ .ptr = (blk: {
-        break :blk (&log);
+        var _guard_log = DeinitGuard(logger.Log){ .ptr = (blk_u_45: {
+        break :blk_u_45 (&log);
 
 }) };
         _ = &_guard_log;
@@ -1193,8 +1193,8 @@ pub fn printEnhancedAuditReport(allocator: std.mem.Allocator, response_text: []c
         }
         var audit_result = AuditResult.init(allocator);
         _ = &audit_result;
-        var _guard_audit_result = DeinitGuard(AuditResult){ .ptr = (blk: {
-        break :blk (&audit_result);
+        var _guard_audit_result = DeinitGuard(AuditResult){ .ptr = (blk_u_46: {
+        break :blk_u_46 (&audit_result);
 
 }) };
         _ = &_guard_audit_result;
@@ -1300,8 +1300,8 @@ pub fn printEnhancedAuditReport(allocator: std.mem.Allocator, response_text: []c
                                     _ = try reversed_items.append(item);
                                 }
                                 _ = std.mem.reverse(string, reversed_items.items);
-                                var _guard_rev = DeinitGuard(@TypeOf(reversed_items)){ .ptr = (blk: {
-                                break :blk (&reversed_items);
+                                var _guard_rev = DeinitGuard(@TypeOf(reversed_items)){ .ptr = (blk_u_53: {
+                                break :blk_u_53 (&reversed_items);
 
 }) };
                                 _ = &_guard_rev;
@@ -1341,7 +1341,7 @@ pub fn printEnhancedAuditReport(allocator: std.mem.Allocator, response_text: []c
             }
             const total = (((vuln_counts.low + vuln_counts.moderate) + vuln_counts.high) + vuln_counts.critical);
             if ((total > 0)) {
-                _ = Output.pretty("<b>{d} vulnerabilities<r> (", .{ total });
+                _ = Output.pretty("<b>{d} {s}<r> (", .{ total, (if ((total == 1)) "vulnerability" else "vulnerabilities") });
                 var has_previous = false;
                 _ = &has_previous;
                 if ((vuln_counts.critical > 0)) {

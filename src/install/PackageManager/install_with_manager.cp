@@ -1007,7 +1007,7 @@ pub fn installWithManager(
 
         manager.saveLockfile(&load_result, save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level)?;
 
-        if (manager.options.do.summary) {
+        if (manager.options.do.summary && !manager.options.enable.frozen_lockfile) {
             // TODO(dylan-conway): packages aren't installed but we can still print
             // added/removed/updated direct dependencies.
             Output.pretty("\nSaved <green>{s}<r> ({d} package{s}) ", .{
@@ -1119,7 +1119,6 @@ pub fn installWithManager(
             manager.options.local_package_features.dev_dependencies &&
             (did_meta_hash_change ||
                 had_any_diffs ||
-                manager.update_requests.len > 0 ||
                 (load_result == .ok && (load_result.ok.serializer_result.packages_need_update || load_result.ok.serializer_result.migrated_from_lockb_v2)) ||
                 manager.lockfile.isEmpty() ||
                 manager.options.enable.force_save_lockfile));
@@ -1293,15 +1292,13 @@ fn printInstallSummary(
         } else if (install_summary.skipped > 0 && install_summary.fail == 0 && manager.update_requests.len == 0) {
             const count = @as(PackageID, @truncate(manager.lockfile.packages.len));
             if (count != install_summary.skipped) {
-                if (!manager.options.enable.only_missing) {
-                    Output.pretty("Checked <green>{d} install{s}<r> across {d} package{s} <d>(no changes)<r> ", .{
-                        install_summary.skipped,
-                        if (install_summary.skipped == 1) "" else "s",
-                        count,
-                        if (count == 1) "" else "s",
-                    });
-                    Output.printStartEndStdout(ctx.start_time, std.time.nanoTimestamp());
-                }
+                Output.pretty("Checked <green>{d} install{s}<r> across {d} package{s} <d>(no changes)<r> ", .{
+                    install_summary.skipped,
+                    if (install_summary.skipped == 1) "" else "s",
+                    count,
+                    if (count == 1) "" else "s",
+                });
+                Output.printStartEndStdout(ctx.start_time, std.time.nanoTimestamp());
                 printed_timestamp = true;
                 printBlockedPackagesInfo(install_summary, manager.options.global);
             } else {

@@ -1049,12 +1049,12 @@ else => (blk_u_31: {
                         break :npm new_version;
                     }
                 }
-                if ((((((request.*).version.tag == .dist_tag) and ((manager.subcommand != .update) or manager.options.do.update_to_latest)) or ((((manager.subcommand == .update) and manager.options.do.update_to_latest) and ((request.*).version.tag == .npm)) and (!(if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.version.isExact()))) or ((((manager.subcommand == .add) and ((request.*).version.tag == .npm)) and (options.exact_versions or (if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.is_alias)) and (!(if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.version.isExact())))) {
+                if ((((((request.*).version.tag == .dist_tag) and ((manager.subcommand != .update) or manager.options.do.update_to_latest)) or ((((manager.subcommand == .update) and manager.options.do.update_to_latest) and ((request.*).version.tag == .npm)) and (!(if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.version.isExact()))) or ((((manager.subcommand == .add) and ((request.*).version.tag == .npm)) and (options.exact_versions or ((if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.is_alias and (if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.version.isEmpty()))) and (!(if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.version.isExact())))) {
                     const new_version = (switch (options.exact_versions) {
 inline else => |exact_versions| try std.fmt.allocPrint(allocator, (if (comptime exact_versions) "{f}" else "^{f}"), .{ (if (@typeInfo(@TypeOf(resolutions[@as(usize, @intCast((request.*).package_id))])) == .@"enum") @intFromEnum(resolutions[@as(usize, @intCast((request.*).package_id))]) else resolutions[@as(usize, @intCast((request.*).package_id))].value).npm.version.fmt((request.*).version_buf) }),
 });
-                    if ((((request.*).version.tag == .npm) and (if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.is_alias)) {
-                        const dep_literal = (request.*).version.literal.slice((request.*).version_buf);
+                    const dep_literal = (request.*).version.literal.slice((request.*).version_buf);
+                    if (((((request.*).version.tag == .npm) and (if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.is_alias) or (((request.*).version.tag == .dist_tag) and strings.hasPrefixComptime(dep_literal, "npm:")))) {
                         const alias = (if (strings.lastIndexOfChar(dep_literal, 64)) |at_index| (if ((at_index > "npm:".len)) dep_literal[0..at_index] else dep_literal) else dep_literal);
                         break :npm try std.fmt.allocPrint(allocator, "{s}@{s}", .{ alias, new_version });
                     }
@@ -1093,13 +1093,19 @@ inline else => |exact_versions| try std.fmt.allocPrint(allocator, (if (comptime 
                         break :ws (if (options.exact_versions) try std.fmt.allocPrint(allocator, "{f}", .{ version_fmt }) else try std.fmt.allocPrint(allocator, "^{f}", .{ version_fmt }));
                     }
                 }
-                break :ws (blk_u_33: {
-                break :blk_u_33 try allocator.dupe(u8, "workspace:*");
+                if (((((request.*).version.tag == .npm) and (if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.is_alias) and (!(request.*).version.literal.isEmpty()))) {
+                    break :ws (blk_u_33: {
+                    break :blk_u_33 try allocator.dupe(u8, (request.*).version.literal.slice((request.*).version_buf));
+
+});
+                }
+                break :ws (blk_u_34: {
+                break :blk_u_34 try allocator.dupe(u8, "workspace:*");
 
 });
 },
-else => (blk_u_34: {
-                break :blk_u_34 try allocator.dupe(u8, (request.*).version.literal.slice((request.*).version_buf));
+else => (blk_u_35: {
+                break :blk_u_35 try allocator.dupe(u8, (request.*).version.literal.slice((request.*).version_buf));
 
 }),
 });

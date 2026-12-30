@@ -877,7 +877,7 @@ pub fn edit(
                     }
                     if ((request.version.tag == .dist_tag && (manager.subcommand != .update || manager.options.do.update_to_latest)) ||
                         (manager.subcommand == .update && manager.options.do.update_to_latest && request.version.tag == .npm && !request.version.value.npm.version.isExact()) ||
-                        (manager.subcommand == .add && request.version.tag == .npm && (options.exact_versions || request.version.value.npm.is_alias) && !request.version.value.npm.version.isExact()))
+                        (manager.subcommand == .add && request.version.tag == .npm && (options.exact_versions || (request.version.value.npm.is_alias && request.version.value.npm.version.isEmpty())) && !request.version.value.npm.version.isExact()))
                     {
                         const new_version = switch (options.exact_versions) {
                             inline else => |exact_versions| std.fmt.allocPrint(
@@ -888,8 +888,10 @@ pub fn edit(
                                 },
                             )?,
                         };
-                        if (request.version.tag == .npm && request.version.value.npm.is_alias) {
-                            const dep_literal = request.version.literal.slice(request.version_buf);
+                        const dep_literal = request.version.literal.slice(request.version_buf);
+                        if ((request.version.tag == .npm && request.version.value.npm.is_alias) ||
+                            (request.version.tag == .dist_tag && strings.hasPrefixComptime(dep_literal, "npm:")))
+                        {
                             const alias = if (at_index := strings.lastIndexOfChar(dep_literal, '@'))
                                 if (at_index > "npm:".len) dep_literal[0..at_index] else dep_literal
                             else
@@ -930,6 +932,9 @@ pub fn edit(
                             else
                                 std.fmt.allocPrint(allocator, "^{f}", .{version_fmt})?;
                         }
+                    }
+                    if (request.version.tag == .npm && request.version.value.npm.is_alias && !request.version.literal.isEmpty()) {
+                        break :ws unsafe { allocator.dupe(u8, request.version.literal.slice(request.version_buf))? };
                     }
                     break :ws unsafe { allocator.dupe(u8, "workspace:*")? };
                 },

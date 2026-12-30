@@ -431,37 +431,42 @@ _ = try temp_writer.print("{f}", .{ res.fmt(buf, .posix) });
                             _ = owned_keys.deinit(allocator);
                         }
                         }
-                        for (lockfile.overrides.scoped.items) |rule| {
-                            _ = &rule;
-                            const t_name = (if (@typeInfo(@TypeOf(rule.dep)) == .@"enum" or @typeInfo(@TypeOf(rule.dep)) == .@"union") @tagName(rule.dep) else if (@typeInfo(@TypeOf(rule.dep)) == .pointer and @typeInfo(@TypeOf(rule.dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(rule.dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(rule.dep)).pointer.child) == .@"union")) @tagName(rule.dep.*) else rule.dep.name).slice(buf);
-                            var c_key: []const u8 = t_name;
-                            _ = &c_key;
-                            if ((!rule.target_range.isEmpty())) {
-                                const s = try std.fmt.allocPrint(allocator, "{s}@{s}", .{ t_name, rule.target_range.slice(buf) });
-                                _ = try owned_keys.append(allocator, s);
-                                c_key = s;
-                            }
-                            if ((rule.parent_name_hash != null)) {
-                                const p_name = rule.parent_name.slice(buf);
-                                var p_key: []const u8 = p_name;
-                                _ = &p_key;
-                                if ((!rule.parent_range.isEmpty())) {
-                                    const s = try std.fmt.allocPrint(allocator, "{s}@{s}", .{ p_name, rule.parent_range.slice(buf) });
-                                    _ = try owned_keys.append(allocator, s);
-                                    p_key = s;
-                                }
-                                const gop = try groups.getOrPut(p_key);
-                                if ((!gop.found_existing)) {
-                                    gop.value_ptr.* = .{};
-                                }
-                                _ = try gop.value_ptr.append(allocator, .{ c_key, rule.dep.version.literal });
-                            } else {
+                        {
+                            var rule_i: usize = 0;
+                            _ = &rule_i;
+                            const __end_13 = lockfile.overrides.scoped.items.len;
+                            while (rule_i < __end_13) : (rule_i += 1) {
+                                const rule = (&lockfile.overrides.scoped.items[@as(usize, @intCast(rule_i))]);
+                                const t_name = (if (@typeInfo(@TypeOf(rule.dep)) == .@"enum" or @typeInfo(@TypeOf(rule.dep)) == .@"union") @tagName(rule.dep) else if (@typeInfo(@TypeOf(rule.dep)) == .pointer and @typeInfo(@TypeOf(rule.dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(rule.dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(rule.dep)).pointer.child) == .@"union")) @tagName(rule.dep.*) else rule.dep.name).slice(buf);
+                                var c_key: []const u8 = t_name;
+                                _ = &c_key;
                                 if ((!rule.target_range.isEmpty())) {
-                                    const gop = try groups.getOrPut(c_key);
+                                    const s = try std.fmt.allocPrint(allocator, "{s}@{s}", .{ t_name, rule.target_range.slice(buf) });
+                                    _ = try owned_keys.append(allocator, s);
+                                    c_key = s;
+                                }
+                                if ((rule.parent_name_hash != null)) {
+                                    const p_name = rule.parent_name.slice(buf);
+                                    var p_key: []const u8 = p_name;
+                                    _ = &p_key;
+                                    if ((!rule.parent_range.isEmpty())) {
+                                        const s = try std.fmt.allocPrint(allocator, "{s}@{s}", .{ p_name, rule.parent_range.slice(buf) });
+                                        _ = try owned_keys.append(allocator, s);
+                                        p_key = s;
+                                    }
+                                    const gop = try groups.getOrPut(p_key);
                                     if ((!gop.found_existing)) {
                                         gop.value_ptr.* = .{};
                                     }
-                                    _ = try gop.value_ptr.append(allocator, .{ ".", rule.dep.version.literal });
+                                    _ = try gop.value_ptr.append(allocator, .{ c_key, rule.dep.version.literal });
+                                } else {
+                                    if ((!rule.target_range.isEmpty())) {
+                                        const gop = try groups.getOrPut(c_key);
+                                        if ((!gop.found_existing)) {
+                                            gop.value_ptr.* = .{};
+                                        }
+                                        _ = try gop.value_ptr.append(allocator, .{ ".", rule.dep.version.literal });
+                                    }
                                 }
                             }
                         }
@@ -566,14 +571,22 @@ _ = try temp_writer.print("{f}", .{ res.fmt(buf, .posix) });
                     _ = tree_deps_sort_buf.clearRetainingCapacity();
                     _ = try tree_deps_sort_buf.appendSlice(dependencies);
                     _ = std.sort.pdq(DependencyID, tree_deps_sort_buf.items, TreeDepsSortCtx{ .string_buf = buf, .deps_buf = deps_buf }, TreeDepsSortCtx.isLessThan);
-                    for (tree_deps_sort_buf.items) |dep_id| {
-                        _ = &dep_id;
-                        const pkg_id = resolution_buf[@as(usize, @intCast(dep_id))];
-                        if ((pkg_id == invalid_package_id)) {
-                            continue;
-                        }
-                        const res = pkg_resolutions[@as(usize, @intCast(pkg_id))];
-                        switch (res.tag) {
+                    var prev_dep_name: []const u8 = "";
+                    _ = &prev_dep_name;
+                    var has_prev = false;
+                    _ = &has_prev;
+                    {
+                        var dep_idx: usize = 0;
+                        _ = &dep_idx;
+                        const __end_20 = tree_deps_sort_buf.items.len;
+                        while (dep_idx < __end_20) : (dep_idx += 1) {
+                            const dep_id = tree_deps_sort_buf.items[@as(usize, @intCast(dep_idx))];
+                            const pkg_id = resolution_buf[@as(usize, @intCast(dep_id))];
+                            if ((pkg_id == invalid_package_id)) {
+                                continue;
+                            }
+                            const res = pkg_resolutions[@as(usize, @intCast(pkg_id))];
+                            switch (res.tag) {
 .root, .npm, .folder, .local_tarball, .github, .git, .symlink, .workspace, .remote_tarball => {
 
 },
@@ -587,98 +600,111 @@ else => {
 _ = continue;
 },
 }
-                        if (first) {
-                            first = false;
-                            _ = try writer.writeByte(10);
-                            _ = try incIndent(writer, indent);
-                        } else {
-                            _ = try writer.writeAll(",\n\n");
-                            _ = try writeIndent(writer, indent);
-                        }
-                        _ = try writer.writeByte(34);
-                        _ = try writer.print("{f}", .{ bun.fmt.formatJSONStringUTF8(relative_path, .{ .quote = false }) });
-                        if ((depth != 0)) {
-                            _ = try writer.writeByte(47);
-                        }
-                        const dep = deps_buf[@as(usize, @intCast(dep_id))];
-                        const dep_name = (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(buf);
-                        _ = try writer.print("{f}\": ", .{ bun.fmt.formatJSONStringUTF8(dep_name, .{ .quote = false }) });
-                        const pkg_name = pkg_names[@as(usize, @intCast(pkg_id))];
-                        const pkg_meta = pkg_metas[@as(usize, @intCast(pkg_id))];
-                        const pkg_bin = pkg_bins[@as(usize, @intCast(pkg_id))];
-                        const pkg_deps_list = pkg_dep_lists[@as(usize, @intCast(pkg_id))];
-                        _ = pkg_deps_sort_buf.clearRetainingCapacity();
-                        _ = try pkg_deps_sort_buf.ensureUnusedCapacity(pkg_deps_list.len);
-                        var pkg_dep_id: u32 = pkg_deps_list.begin();
-                        _ = &pkg_dep_id;
-                        const pkg_dep_end: u32 = pkg_deps_list.end();
-                        while ((pkg_dep_id < pkg_dep_end)) : (pkg_dep_id = (pkg_dep_id + 1)) {
-                            _ = pkg_deps_sort_buf.appendAssumeCapacity(@intCast(pkg_dep_id));
-                        }
-                        _ = std.sort.pdq(DependencyID, pkg_deps_sort_buf.items, TreeDepsSortCtx{ .string_buf = buf, .deps_buf = deps_buf }, TreeDepsSortCtx.isLessThan);
-                        switch (res.tag) {
+                            const dep = (&deps_buf[@as(usize, @intCast(dep_id))]);
+                            const dep_name = (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(buf);
+                            if ((has_prev and strings.eqlLong(prev_dep_name, dep_name, true))) {
+                                continue;
+                            }
+                            if (((res.tag == .workspace) and ((dep_idx + 1) < tree_deps_sort_buf.items.len))) {
+                                const next_dep_id = tree_deps_sort_buf.items[@as(usize, @intCast((dep_idx + 1)))];
+                                const next_pkg_id = resolution_buf[@as(usize, @intCast(next_dep_id))];
+                                if ((((next_pkg_id != invalid_package_id) and (pkg_resolutions[@as(usize, @intCast(next_pkg_id))].tag != .workspace)) and strings.eqlLong(dep_name, (if (@typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])) == .@"enum" or @typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])) == .@"union") @tagName(deps_buf[@as(usize, @intCast(next_dep_id))]) else if (@typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])) == .pointer and @typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])).pointer.child) == .@"union")) @tagName(deps_buf[@as(usize, @intCast(next_dep_id))].*) else deps_buf[@as(usize, @intCast(next_dep_id))].name).slice(buf), true))) {
+                                    continue;
+                                }
+                            }
+                            prev_dep_name = dep_name;
+                            has_prev = true;
+                            if (first) {
+                                first = false;
+                                _ = try writer.writeByte(10);
+                                _ = try incIndent(writer, indent);
+                            } else {
+                                _ = try writer.writeAll(",\n\n");
+                                _ = try writeIndent(writer, indent);
+                            }
+                            _ = try writer.writeByte(34);
+                            _ = try writer.print("{f}", .{ bun.fmt.formatJSONStringUTF8(relative_path, .{ .quote = false }) });
+                            if ((depth != 0)) {
+                                _ = try writer.writeByte(47);
+                            }
+                            _ = try writer.print("{f}\": ", .{ bun.fmt.formatJSONStringUTF8(dep_name, .{ .quote = false }) });
+                            const pkg_name = pkg_names[@as(usize, @intCast(pkg_id))];
+                            const pkg_meta = pkg_metas[@as(usize, @intCast(pkg_id))];
+                            const pkg_bin = pkg_bins[@as(usize, @intCast(pkg_id))];
+                            const pkg_deps_list = pkg_dep_lists[@as(usize, @intCast(pkg_id))];
+                            _ = pkg_deps_sort_buf.clearRetainingCapacity();
+                            _ = try pkg_deps_sort_buf.ensureUnusedCapacity(pkg_deps_list.len);
+                            var pkg_dep_id: u32 = pkg_deps_list.begin();
+                            _ = &pkg_dep_id;
+                            const pkg_dep_end: u32 = pkg_deps_list.end();
+                            while ((pkg_dep_id < pkg_dep_end)) : (pkg_dep_id = (pkg_dep_id + 1)) {
+                                _ = pkg_deps_sort_buf.appendAssumeCapacity(@intCast(pkg_dep_id));
+                            }
+                            _ = std.sort.pdq(DependencyID, pkg_deps_sort_buf.items, TreeDepsSortCtx{ .string_buf = buf, .deps_buf = deps_buf }, TreeDepsSortCtx.isLessThan);
+                            switch (res.tag) {
 .root => {
 _ = try writer.print("[\"{f}@root:\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }) });
-                        _ = try writer.writeByte(123);
-                        if ((pkg_bin.tag != .none)) {
-                            _ = try writer.writeAll((if ((pkg_bin.tag == .dir)) " \"binDir\": " else " \"bin\": "));
-                            _ = try pkg_bin.toJson(.single_line, undefined, buf, extern_strings, writer, (&writeIndent));
-                            _ = try writer.writeAll(" }]");
-                        } else {
-                            _ = try writer.writeAll("}]");
-                        }
+                            _ = try writer.writeByte(123);
+                            if ((pkg_bin.tag != .none)) {
+                                _ = try writer.writeAll((if ((pkg_bin.tag == .dir)) " \"binDir\": " else " \"bin\": "));
+                                _ = try pkg_bin.toJson(.single_line, undefined, buf, extern_strings, writer, (&writeIndent));
+                                _ = try writer.writeAll(" }]");
+                            } else {
+                                _ = try writer.writeAll("}]");
+                            }
 },
 .folder => {
 _ = try writer.print("[\"{f}@file:{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).folder.fmtJson(buf, .{ .quote = false }) });
-                        _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
-                        _ = try writer.writeByte(93);
+                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
+                            _ = try writer.writeByte(93);
 },
 .local_tarball => {
 _ = try writer.print("[\"{f}@{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).local_tarball.fmtJson(buf, .{ .quote = false }) });
-                        _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
-                        if (pkg_meta.integrity.tag.isSupported()) {
-                            _ = try writer.print(", \"{f}\"]", .{ pkg_meta.integrity });
-                        } else {
-                            _ = try writer.writeByte(93);
-                        }
+                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
+                            if (pkg_meta.integrity.tag.isSupported()) {
+                                _ = try writer.print(", \"{f}\"]", .{ pkg_meta.integrity });
+                            } else {
+                                _ = try writer.writeByte(93);
+                            }
 },
 .remote_tarball => {
 _ = try writer.print("[\"{f}@{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).remote_tarball.fmtJson(buf, .{ .quote = false }) });
-                        _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
-                        if (pkg_meta.integrity.tag.isSupported()) {
-                            _ = try writer.print(", \"{f}\"]", .{ pkg_meta.integrity });
-                        } else {
-                            _ = try writer.writeByte(93);
-                        }
+                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
+                            if (pkg_meta.integrity.tag.isSupported()) {
+                                _ = try writer.print(", \"{f}\"]", .{ pkg_meta.integrity });
+                            } else {
+                                _ = try writer.writeByte(93);
+                            }
 },
 .symlink => {
 _ = try writer.print("[\"{f}@link:{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).symlink.fmtJson(buf, .{ .quote = false }) });
-                        _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
-                        _ = try writer.writeByte(93);
+                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
+                            _ = try writer.writeByte(93);
 },
 .npm => {
 _ = try writer.print("[\"{f}@{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.version.fmt(buf) });
-                        _ = try writer.print("\"{s}\", ", .{ (if (strings.hasPrefixComptime((if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.url.slice(buf), strings.withoutTrailingSlash(Npm.Registry.default_url))) "" else (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.url.slice(buf)) });
-                        _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
-                        _ = try writer.print(", \"{f}\"]", .{ pkg_meta.integrity });
+                            _ = try writer.print("\"{s}\", ", .{ (if (strings.hasPrefixComptime((if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.url.slice(buf), strings.withoutTrailingSlash(Npm.Registry.default_url))) "" else (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.url.slice(buf)) });
+                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
+                            _ = try writer.print(", \"{f}\"]", .{ pkg_meta.integrity });
 },
 .workspace => {
 _ = try writer.print("[\"{f}@workspace:{f}\"]", .{ pkg_name.fmtJson(buf, .{ .quote = false }), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace.fmtJson(buf, .{ .quote = false }) });
 },
 inline .git, .github => |tag| {
 const repo: Repository = @field((if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value), @tagName(if (@typeInfo(@TypeOf(tag)) == .pointer) tag.* else tag));
-                        _ = try writer.print("[\"{f}@{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }), repo.fmt((if (comptime (tag == .git)) "git+" else "github:"), buf) });
-                        _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
-                        if (pkg_meta.integrity.tag.isSupported()) {
-                            _ = try writer.print(", {f}, \"{f}\"]", .{ repo.resolved.fmtJson(buf, .{}), pkg_meta.integrity });
-                        } else {
-                            _ = try writer.print(", {f}]", .{ repo.resolved.fmtJson(buf, .{}) });
-                        }
+                            _ = try writer.print("[\"{f}@{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }), repo.fmt((if (comptime (tag == .git)) "git+" else "github:"), buf) });
+                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
+                            if (pkg_meta.integrity.tag.isSupported()) {
+                                _ = try writer.print(", {f}, \"{f}\"]", .{ repo.resolved.fmtJson(buf, .{}), pkg_meta.integrity });
+                            } else {
+                                _ = try writer.print(", {f}]", .{ repo.resolved.fmtJson(buf, .{}) });
+                            }
 },
 else => {
 _ = unreachable;
 },
 }
+                        }
                     }
                 }
                 if ((!first)) {
@@ -1921,7 +1947,25 @@ else => {
                 while ((_dep_id < _dep_end)) : (_dep_id = (_dep_id + 1)) {
                     const dep_id: DependencyID = @intCast(_dep_id);
                     const dep = (&lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))]);
-                    const res_id_opt = (((if (isDeferredPeer(dep, lockfile.buffers.string_bytes.items)) resolvePeerDepVersionBased(dep, (&lockfile.package_index), (&lockfile.overrides), pkg_resolutions, lockfile.buffers.string_bytes.items) else null)) orelse (pkg_map.get((if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(lockfile.buffers.string_bytes.items))));
+                    var res_id_opt: ?PackageID = null;
+                    _ = &res_id_opt;
+                    if (dep.behavior.isWorkspace()) {
+                        const pkg_name_hashes = pkgs.items(.name_hash);
+                        {
+                            var _ws_id: u32 = workspace_pkgs_off;
+                            _ = &_ws_id;
+                            const __end_46 = (workspace_pkgs_off + workspace_pkgs_len);
+                            while (_ws_id < __end_46) : (_ws_id += 1) {
+                                if (((pkg_resolutions[@as(usize, @intCast(_ws_id))].tag == .workspace) and (pkg_name_hashes[@as(usize, @intCast(_ws_id))] == dep.name_hash))) {
+                                    res_id_opt = @intCast(_ws_id);
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    if ((res_id_opt == null)) {
+                        res_id_opt = (((if (isDeferredPeer(dep, lockfile.buffers.string_bytes.items)) resolvePeerDepVersionBased(dep, (&lockfile.package_index), (&lockfile.overrides), pkg_resolutions, lockfile.buffers.string_bytes.items) else null)) orelse (pkg_map.get((if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(lockfile.buffers.string_bytes.items))));
+                    }
                     if ((res_id_opt == null)) {
                         if (mayStayUnresolved(dep)) {
                             continue;
@@ -1946,8 +1990,8 @@ else => {
                 {
                     var _pkg_id: u32 = workspace_pkgs_off;
                     _ = &_pkg_id;
-                    const __end_46 = (workspace_pkgs_off + workspace_pkgs_len);
-                    while (_pkg_id < __end_46) : (_pkg_id += 1) {
+                    const __end_47 = (workspace_pkgs_off + workspace_pkgs_len);
+                    while (_pkg_id < __end_47) : (_pkg_id += 1) {
                         const pkg_id: PackageID = @intCast(_pkg_id);
                         const workspace_name = pkg_names[@as(usize, @intCast(pkg_id))].slice(lockfile.buffers.string_bytes.items);
                         _ = seen_deps.clearRetainingCapacity();
@@ -2051,8 +2095,8 @@ else => dep.name_hash,
             return null;
         }
         const entry = ((package_index.get(name_hash)) orelse { return null; });
-        const candidates: []const PackageID = (if ((entry == .id)) (blk_u_48: {
-        break :blk_u_48 @as(*const [1]PackageID, @ptrCast(@alignCast(&(entry.id))))[0..1];
+        const candidates: []const PackageID = (if ((entry == .id)) (blk_u_49: {
+        break :blk_u_49 @as(*const [1]PackageID, @ptrCast(@alignCast(&(entry.id))))[0..1];
 
 }) else entry.ids.items);
         for (cp_iter_slice(candidates)) |id| {

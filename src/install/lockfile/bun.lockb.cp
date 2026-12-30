@@ -709,6 +709,25 @@ fn validateLoadedLockfile(lockfile: *const Lockfile): !void {
     const ext_strings_len = lockfile.buffers.extern_strings.items.len;
 
     for (id of 0..pkg_count) {
+        const resolution = &pkg_resolutions[id];
+        switch (resolution.tag) {
+            .root, .npm, .folder, .local_tarball, .symlink, .workspace, .remote_tarball => {},
+            .git => {
+                const resolved = Lockfile.str(lockfile, &resolution.value.git.resolved);
+                if (!install.Repository.isSafeResolvedTag(resolved)) {
+                    return error.@"Invalid git dependency tag in bun.lockb";
+                }
+            },
+            .github => {
+                const resolved = Lockfile.str(lockfile, &resolution.value.github.resolved);
+                if (!install.Repository.isSafeResolvedTag(resolved)) {
+                    return error.@"Invalid git dependency tag in bun.lockb";
+                }
+            },
+            else => {
+                return error.@"invalid resolution tag";
+            },
+        }
         if (pkg_metas[id].id != @as(PackageID, @truncate(id))) {
             return error.InvalidLockfile;
         }

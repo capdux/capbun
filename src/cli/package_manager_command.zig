@@ -137,7 +137,7 @@ pub fn handleLoadLockfileErrors(load_lockfile: Lockfile.LoadResult, pm: *Package
             }
             if ((load_lockfile == .err)) {
                 if ((pm.options.log_level != .silent)) {
-                    _ = Output.errGeneric("Error loading lockfile: {s}", .{ @errorName((if (@typeInfo(@TypeOf(load_lockfile.err)) == .@"enum") @intFromEnum(load_lockfile.err) else load_lockfile.err.value)) });
+                    _ = Output.errGeneric("failed to parse lockfile: {s}", .{ @errorName((if (@typeInfo(@TypeOf(load_lockfile.err)) == .@"enum") @intFromEnum(load_lockfile.err) else load_lockfile.err.value)) });
                 }
                 _ = Global.exit(1);
             }
@@ -158,7 +158,7 @@ pub fn handleLoadLockfileErrorsFor(load_lockfile: Lockfile.LoadResult, pm: *Pack
             }
             if ((load_lockfile == .err)) {
                 if (not_silent) {
-                    _ = Output.errGeneric("Error loading lockfile: {s}", .{ @errorName((if (@typeInfo(@TypeOf(load_lockfile.err)) == .@"enum") @intFromEnum(load_lockfile.err) else load_lockfile.err.value)) });
+                    _ = Output.errGeneric("failed to parse lockfile: {s}", .{ @errorName((if (@typeInfo(@TypeOf(load_lockfile.err)) == .@"enum") @intFromEnum(load_lockfile.err) else load_lockfile.err.value)) });
                 }
                 _ = Global.exit(1);
             }

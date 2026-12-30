@@ -275,7 +275,8 @@ pub fn processNamesArray(
         ptr: filepath_bufOS,
     };
     let filepath_buf = std.mem.asBytes(filepath_buf_guard.ptr);
-    const root_dir = if (source.path.name.dir.len > 0) source.path.name.dir else bun.path.dirname(source.path.text, .auto);
+    const raw_root_dir = if (source.path.name.dir.len > 0) source.path.name.dir else bun.path.dirname(source.path.text, .auto);
+    const root_dir = if (raw_root_dir.len == 0) bun.fs.FileSystem.instance.top_level_dir else raw_root_dir;
 
     for (item of arr.slice()) {
         const input_path_opt = item.asStringZ(allocator)?;
@@ -498,7 +499,7 @@ pub fn processNamesArray(
                 filepath_buf[glob_joined_len] = 0;
                 const abs_package_json_path: stringZ = filepath_buf[0..glob_joined_len :0];
                 // skip root package.json
-                if (strings.eqlLong(bun.path.dirname(abs_package_json_path, .auto), root_dir, true)) continue;
+                if (strings.eqlLong(strings.withoutTrailingSlash(bun.path.dirname(abs_package_json_path, .auto)), strings.withoutTrailingSlash(root_dir), true)) continue;
                 const abs_workspace_dir_path: string = strings.withoutSuffixComptime(abs_package_json_path, "package.json");
 
                 const workspace_entry = processWorkspaceName(
