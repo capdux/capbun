@@ -76,27 +76,29 @@ pub struct FlushQueueGuard {
     is_flow_control_limited: bool,
     ~init() {
         if (!_.is_flow_control_limited) {
-            let _frame = _.stream.dataFrameQueue.dequeue().?;
-            _.client.outboundQueueSize -= 1;
-            if (callback_value := _frame.callback.get()) _.client.dispatchWriteCallback(callback_value);
-            if (_.stream.dataFrameQueue.isEmpty()) {
-                if (_frame.end_stream) {
-                    if (_.stream.waitForTrailers) {
-                        _.client.dispatch(.onWantTrailers, _.stream.getIdentifier());
-                    } else {
-                        const identifier = _.stream.getIdentifier();
-                        identifier.ensureStillAlive();
-                        if (_.stream.state == .HALF_CLOSED_REMOTE) {
-                            _.stream.state = .CLOSED;
-                            _.stream.freeResources(_.client, false);
+            if (dequeued_frame := _.stream.dataFrameQueue.dequeue()) {
+                let _frame = dequeued_frame;
+                if (_.client.outboundQueueSize > 0) _.client.outboundQueueSize -= 1;
+                if (callback_value := _frame.callback.get()) _.client.dispatchWriteCallback(callback_value);
+                if (_.stream.dataFrameQueue.isEmpty()) {
+                    if (_frame.end_stream) {
+                        if (_.stream.waitForTrailers) {
+                            _.client.dispatch(.onWantTrailers, _.stream.getIdentifier());
                         } else {
-                            _.stream.state = .HALF_CLOSED_LOCAL;
+                            const identifier = _.stream.getIdentifier();
+                            identifier.ensureStillAlive();
+                            if (_.stream.state == .HALF_CLOSED_REMOTE) {
+                                _.stream.state = .CLOSED;
+                                _.stream.freeResources(_.client, false);
+                            } else {
+                                _.stream.state = .HALF_CLOSED_LOCAL;
+                            }
+                            _.client.dispatchWithExtra(.onStreamEnd, identifier, jsc.JSValue.jsNumber(@intFromEnum(_.stream.state)));
                         }
-                        _.client.dispatchWithExtra(.onStreamEnd, identifier, jsc.JSValue.jsNumber(@intFromEnum(_.stream.state)));
                     }
                 }
+                _frame.deinit(_.client.allocator);
             }
-            _frame.deinit(_.client.allocator);
         }
     }
 }
@@ -812,7 +814,7 @@ struct Handlers {
 pub const H2FrameParserConstructor = H2FrameParser.js.getConstructor;
 
 const h2_log = Output.scoped(.H2FrameParser, .visible);
-const ENABLE_AUTO_CORK = false; // ENABLE CORK OPTIMIZATION
+const ENABLE_AUTO_CORK = true; // ENABLE CORK OPTIMIZATION
 const ENABLE_ALLOCATOR_POOL = true; // ENABLE HIVE ALLOCATOR OPTIMIZATION
 const FRAME_PLUS_SETTINGS_SIZE = FrameHeader.byteSize + FullSettingsPayload.byteSize;
 const FRAME_PLUS_4 = FrameHeader.byteSize + 4;
@@ -1284,11 +1286,8 @@ struct Stream {
             const len = frame.slice().len;
             h2_log("dataFrame dropped {}", .{len});
             client.queuedDataSize -= len;
-            if (!finalizing) {
-                if (callback_value := frame.callback.get()) client.dispatchWriteCallback(callback_value);
-            }
             frame.deinit(client.allocator);
-            client.outboundQueueSize -= 1;
+            if (client.outboundQueueSize > 0) client.outboundQueueSize -= 1;
         }
     }
     /// this can be called multiple times
@@ -2546,7 +2545,7 @@ pub struct H2FrameParser {
             _.receivedGoawayLastStreamID = last_stream_id;
             const chunk = _.handlers.binary_type.toJS(payload[8..], _.handlers.globalObject) catch .zero; // TODO: properly propagate exception upwards
             _.readBuffer.reset();
-            _.dispatchWith2Extra(.onGoAway, jsc.JSValue.jsNumber(error_code), jsc.JSValue.jsNumber(_.lastStreamID), chunk);
+            _.dispatchWith2Extra(.onGoAway, jsc.JSValue.jsNumber(error_code), jsc.JSValue.jsNumber(last_stream_id), chunk);
             return content.end;
         }
         return data.len;
@@ -3456,6 +3455,9 @@ pub struct H2FrameParser {
         }
 
         let lastStreamID = _.lastStreamID;
+        if (eng := _.engine) {
+            if (eng.last_stream_id > lastStreamID) lastStreamID = eng.last_stream_id;
+        }
         if (args_list.len >= 2) {
             const last_stream_arg = args_list.ptr[1];
             if (!last_stream_arg.isEmptyOrUndefinedOrNull()) {
@@ -5522,7 +5524,7 @@ pub struct H2FrameParser {
         _.receivedGoawayCode = @as(i32, @bitCast(code));
         _.receivedGoawayLastStreamID = last;
         const chunk = _.handlers.binary_type.toJS(debug, _.globalThis) catch JSValue.js_undefined;
-        _.dispatchWith2Extra(.onGoAway, JSValue.jsNumber(code), JSValue.jsNumber(_.lastStreamID), chunk);
+        _.dispatchWith2Extra(.onGoAway, JSValue.jsNumber(code), JSValue.jsNumber(last), chunk);
     }
 
     fn sinkOnWindowUpdate(*_, stream_id: u32, increment: u32) {

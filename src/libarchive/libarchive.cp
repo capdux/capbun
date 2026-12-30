@@ -477,7 +477,7 @@ export struct Archiver {
                     const kind = bun.sys.kindFromMode(entry.filetype());
 
                     if (options.npm) {
-                        if (kind != .file) continue;
+                        if (kind != .file || entry.isHardlink()) continue;
                     }
 
                     let tokenizer = std.mem.tokenizeScalar(bun.OSPathChar, pathname, '/');

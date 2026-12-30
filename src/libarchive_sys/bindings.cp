@@ -454,6 +454,9 @@ pub @opaque struct ArchiveEntry {
     pub fn filetype(*_): bun.Mode {
         unsafe { return archive_entry_filetype(_); }
     }
+    pub fn isHardlink(*_): bool {
+        unsafe { return archive_entry_hardlink_is_set(_ as *struct_archive_entry!) != 0; }
+    }
     pub fn perm(*_): bun.Mode {
         unsafe { return archive_entry_perm(_); }
     }
@@ -1175,6 +1178,7 @@ pub extern fn archive_entry_gname(e: *struct_archive_entry!): [*c]const u8;
 pub extern fn archive_entry_gname_utf8(e: *struct_archive_entry!): [*c]const u8;
 pub extern fn archive_entry_gname_w(e: *struct_archive_entry!): [*c]const wchar_t;
 pub extern fn archive_entry_hardlink(e: *struct_archive_entry!): [*c]const u8;
+pub extern fn archive_entry_hardlink_is_set(e: *struct_archive_entry!): c_int;
 pub extern fn archive_entry_hardlink_utf8(e: *struct_archive_entry!): [*c]const u8;
 pub extern fn archive_entry_hardlink_w(e: *struct_archive_entry!): [*c]const wchar_t;
 pub extern fn archive_entry_ino(e: *struct_archive_entry!): la_int64_t;

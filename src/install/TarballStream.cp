@@ -540,7 +540,7 @@ static fn beginEntry(client: *TarballStream, entry: *lib.Archive.Entry)! {
 
     const kind = bun.sys.kindFromMode(entry.filetype());
 
-    if (client.npm_mode && kind != .file) {
+    if (client.npm_mode && (kind != .file || entry.isHardlink())) {
         // npm tarballs only contain files; matching the libarchive path
         // in Archiver.extractToDir we skip everything else.
         client.phase = .want_data;

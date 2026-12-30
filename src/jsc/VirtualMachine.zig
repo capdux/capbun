@@ -1674,6 +1674,9 @@ if ((client.pending_internal_promise_reported_at != client.hot_reload_counter)) 
         _ = jsc.API.cron.CronJob.clearAllForVM(client, .reload);
         if (client.global.reload()) |_| {} else |__ce_18| { _ = &__ce_18; @panic("Failed to reload"); }
         client.hot_reload_counter = (client.hot_reload_counter + 1);
+        client.unhandled_error_counter = 0;
+        client.exit_on_uncaught_exception = false;
+        client.hot_run_failed = false;
         if (client.debugger) |dbg| {
             _ = &dbg;
             if ((dbg.wait_for_connection != .off)) {
@@ -1726,7 +1729,9 @@ pub fn enterUWSLoop(client: *VirtualMachine) void {
 
 pub fn emitBeforeExit(client: *VirtualMachine) bool {
         if (((client.unhandled_error_counter > 0) or client.hot_run_failed)) {
-            client.exit_on_uncaught_exception = true;
+            if ((client.hot_reload == .none)) {
+                client.exit_on_uncaught_exception = true;
+            }
             return false;
         }
         _ = client.exit_handler.dispatchOnBeforeExit();
@@ -1770,7 +1775,9 @@ pub fn onBeforeExit(client: *VirtualMachine) void {
                     }
                 }
                 if ((client.unhandled_error_counter > 0)) {
-                    client.exit_on_uncaught_exception = true;
+                    if ((client.hot_reload == .none)) {
+                        client.exit_on_uncaught_exception = true;
+                    }
                     break;
                 }
                 _ = client.exit_handler.dispatchOnBeforeExit();

@@ -1814,13 +1814,6 @@ pub fn setIdleTimeout(self: *@This(), seconds: c_uint) void {
     }
 
 pub fn setFlags(self: *@This(), require_host_header: bool, use_strict_method_validation: bool, lenient_headers: bool, lenient_transfer_encoding: bool, http_allow_half_open: bool) void {
-            if (comptime ssl_enabled) {
-                if (self.ssl_ctx) |ctx| {
-                    _ = &ctx;
-                    self.ssl_ctx = null;
-                    _ = self.vm.rareData().sslCtxCache().releaseServer(ctx);
-                }
-            }
             if (self.app) |app| {
                 _ = &app;
                 _ = app.setFlags(require_host_header, use_strict_method_validation, lenient_headers, lenient_transfer_encoding, http_allow_half_open);
@@ -1828,13 +1821,6 @@ pub fn setFlags(self: *@This(), require_host_header: bool, use_strict_method_val
     }
 
 pub fn setMaxHTTPHeaderSize(self: *@This(), max_header_size: u64) void {
-            if (comptime ssl_enabled) {
-                if (self.ssl_ctx) |ctx| {
-                    _ = &ctx;
-                    self.ssl_ctx = null;
-                    _ = self.vm.rareData().sslCtxCache().releaseServer(ctx);
-                }
-            }
             if (self.app) |app| {
                 _ = &app;
                 _ = app.setMaxHTTPHeaderSize(max_header_size);
@@ -1842,13 +1828,6 @@ pub fn setMaxHTTPHeaderSize(self: *@This(), max_header_size: u64) void {
     }
 
 pub fn setMaxHeadersCount(self: *@This(), max_headers_count: u64) void {
-            if (comptime ssl_enabled) {
-                if (self.ssl_ctx) |ctx| {
-                    _ = &ctx;
-                    self.ssl_ctx = null;
-                    _ = self.vm.rareData().sslCtxCache().releaseServer(ctx);
-                }
-            }
             if (self.app) |app| {
                 _ = &app;
                 _ = app.setMaxHeadersCount(max_headers_count);

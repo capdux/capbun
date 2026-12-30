@@ -3281,7 +3281,14 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
             }
           }
           const req = self.req;
-          if (req && !req._consuming && !req._readableState?.resumeScheduled && req._readableState?.flowing == null) {
+          if (
+            req &&
+            !req._consuming &&
+            !req._readableState?.resumeScheduled &&
+            req._readableState?.flowing == null &&
+            !req.socket?.[kUpgraded] &&
+            !req.socket?.[kHandle]?.upgraded
+          ) {
             req._dump();
           }
         },
@@ -3293,7 +3300,14 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
         process.nextTick(emitCloseNT, self);
         self.emit("finish");
         const req = self.req;
-        if (req && !req._consuming && !req._readableState?.resumeScheduled && req._readableState?.flowing == null) {
+        if (
+          req &&
+          !req._consuming &&
+          !req._readableState?.resumeScheduled &&
+          req._readableState?.flowing == null &&
+          !req.socket?.[kUpgraded] &&
+          !req.socket?.[kHandle]?.upgraded
+        ) {
           req._dump();
         }
       }, self);

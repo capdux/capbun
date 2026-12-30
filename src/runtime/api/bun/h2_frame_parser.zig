@@ -346,31 +346,36 @@ pub fn __cp_deinit(self: *FlushQueueGuard) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
             if ((!self.is_flow_control_limited)) {
-                var _frame = (self.stream.dataFrameQueue.dequeue()).?;
-                _ = &_frame;
-                self.client.outboundQueueSize = (self.client.outboundQueueSize - 1);
-                if (_frame.callback.get()) |callback_value| {
-                    _ = &callback_value;
-                    _ = self.client.dispatchWriteCallback(callback_value);
-                }
-                if (self.stream.dataFrameQueue.isEmpty()) {
-                    if (_frame.end_stream) {
-                        if (self.stream.waitForTrailers) {
-                            _ = self.client.dispatch(.onWantTrailers, self.stream.getIdentifier());
-                        } else {
-                            const identifier = self.stream.getIdentifier();
-                            _ = identifier.ensureStillAlive();
-                            if ((self.stream.state == .HALF_CLOSED_REMOTE)) {
-                                self.stream.state = .CLOSED;
-                                _ = self.stream.freeResources(self.client, false);
+                if (self.stream.dataFrameQueue.dequeue()) |dequeued_frame| {
+                    _ = &dequeued_frame;
+                    var _frame = dequeued_frame;
+                    _ = &_frame;
+                    if ((self.client.outboundQueueSize > 0)) {
+                        self.client.outboundQueueSize = (self.client.outboundQueueSize - 1);
+                    }
+                    if (_frame.callback.get()) |callback_value| {
+                        _ = &callback_value;
+                        _ = self.client.dispatchWriteCallback(callback_value);
+                    }
+                    if (self.stream.dataFrameQueue.isEmpty()) {
+                        if (_frame.end_stream) {
+                            if (self.stream.waitForTrailers) {
+                                _ = self.client.dispatch(.onWantTrailers, self.stream.getIdentifier());
                             } else {
-                                self.stream.state = .HALF_CLOSED_LOCAL;
+                                const identifier = self.stream.getIdentifier();
+                                _ = identifier.ensureStillAlive();
+                                if ((self.stream.state == .HALF_CLOSED_REMOTE)) {
+                                    self.stream.state = .CLOSED;
+                                    _ = self.stream.freeResources(self.client, false);
+                                } else {
+                                    self.stream.state = .HALF_CLOSED_LOCAL;
+                                }
+                                _ = self.client.dispatchWithExtra(.onStreamEnd, identifier, jsc.JSValue.jsNumber(@intFromEnum(self.stream.state)));
                             }
-                            _ = self.client.dispatchWithExtra(.onStreamEnd, identifier, jsc.JSValue.jsNumber(@intFromEnum(self.stream.state)));
                         }
                     }
+                    _ = _frame.deinit(self.client.allocator);
                 }
-                _ = _frame.deinit(self.client.allocator);
             }
     }
 };
@@ -1060,6 +1065,7 @@ pub fn detachContext(self: *Stream) void {
     }
 
 pub fn cleanQueue(self: *Stream, client: *H2FrameParser, comptime finalizing: bool) void {
+        _ = finalizing;
             _ = h2_log("cleanQueue len: {} front: {} outboundQueueSize: {}", .{ self.dataFrameQueue.len, self.dataFrameQueue.front, client.outboundQueueSize });
             var queue_guard = DeinitWithAllocGuard(PendingQueue){ .val = self.dataFrameQueue, .alloc = client.allocator };
             _ = &queue_guard;
@@ -1072,14 +1078,10 @@ pub fn cleanQueue(self: *Stream, client: *H2FrameParser, comptime finalizing: bo
                 const len = frame.slice().len;
                 _ = h2_log("dataFrame dropped {}", .{ len });
                 client.queuedDataSize = (client.queuedDataSize - len);
-                if ((!finalizing)) {
-                    if (frame.callback.get()) |callback_value| {
-                        _ = &callback_value;
-                        _ = client.dispatchWriteCallback(callback_value);
-                    }
-                }
                 _ = frame.deinit(client.allocator);
-                client.outboundQueueSize = (client.outboundQueueSize - 1);
+                if ((client.outboundQueueSize > 0)) {
+                    client.outboundQueueSize = (client.outboundQueueSize - 1);
+                }
             }
     }
 
@@ -2299,7 +2301,7 @@ pub fn handleGoAwayFrame(self: *H2FrameParser, frame: FrameHeader, data: []const
                 self.receivedGoawayLastStreamID = last_stream_id;
                 const chunk = (blk_catch_24: { break :blk_catch_24 ((self.handlers.binary_type.toJS(payload[8..], self.handlers.globalObject)) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 .zero; }); });
                 _ = self.readBuffer.reset();
-                _ = self.dispatchWith2Extra(.onGoAway, jsc.JSValue.jsNumber(error_code), jsc.JSValue.jsNumber(self.lastStreamID), chunk);
+                _ = self.dispatchWith2Extra(.onGoAway, jsc.JSValue.jsNumber(error_code), jsc.JSValue.jsNumber(last_stream_id), chunk);
                 return content.end;
             }
             return data.len;
@@ -3202,6 +3204,12 @@ pub fn goaway(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callframe
             }
             var lastStreamID = self.lastStreamID;
             _ = &lastStreamID;
+            if (self.engine) |eng| {
+                _ = &eng;
+                if ((eng.last_stream_id > lastStreamID)) {
+                    lastStreamID = eng.last_stream_id;
+                }
+            }
             if ((args_list.len >= 2)) {
                 const last_stream_arg = args_list.ptr[1];
                 if ((!last_stream_arg.isEmptyOrUndefinedOrNull())) {
@@ -5171,7 +5179,7 @@ pub fn sinkOnGoAway(self: *H2FrameParser, code: u32, last: u32, debug: []const u
             self.receivedGoawayCode = @as(i32, @bitCast(code));
             self.receivedGoawayLastStreamID = last;
             const chunk = (blk_catch_68: { break :blk_catch_68 ((self.handlers.binary_type.toJS(debug, self.globalThis)) catch |__ce_68| { _ = &__ce_68; break :blk_catch_68 JSValue.js_undefined; }); });
-            _ = self.dispatchWith2Extra(.onGoAway, JSValue.jsNumber(code), JSValue.jsNumber(self.lastStreamID), chunk);
+            _ = self.dispatchWith2Extra(.onGoAway, JSValue.jsNumber(code), JSValue.jsNumber(last), chunk);
     }
 
 pub fn sinkOnWindowUpdate(self: *H2FrameParser, stream_id: u32, increment: u32) void {
@@ -5679,7 +5687,7 @@ pub fn __cp_deinit(self: *@This()) void {
 const SingleValueHeaders = bun.ComptimeStringMap(void, .{ .{ ":status" }, .{ ":method" }, .{ ":authority" }, .{ ":scheme" }, .{ ":path" }, .{ ":protocol" }, .{ "access-control-allow-credentials" }, .{ "access-control-max-age" }, .{ "access-control-request-method" }, .{ "age" }, .{ "authorization" }, .{ "content-encoding" }, .{ "content-language" }, .{ "content-length" }, .{ "content-location" }, .{ "content-md5" }, .{ "content-range" }, .{ "content-type" }, .{ "date" }, .{ "dnt" }, .{ "etag" }, .{ "expires" }, .{ "from" }, .{ "host" }, .{ "if-match" }, .{ "if-modified-since" }, .{ "if-none-match" }, .{ "if-range" }, .{ "if-unmodified-since" }, .{ "last-modified" }, .{ "location" }, .{ "max-forwards" }, .{ "proxy-authorization" }, .{ "range" }, .{ "referer" }, .{ "retry-after" }, .{ "tk" }, .{ "upgrade-insecure-requests" }, .{ "user-agent" }, .{ "x-content-type-options" } });
 pub const H2FrameParserConstructor = H2FrameParser.js.getConstructor;
 const h2_log = Output.scoped(.H2FrameParser, .visible);
-const ENABLE_AUTO_CORK = false;
+const ENABLE_AUTO_CORK = true;
 const ENABLE_ALLOCATOR_POOL = true;
 const FRAME_PLUS_SETTINGS_SIZE = (FrameHeader.byteSize + FullSettingsPayload.byteSize);
 const FRAME_PLUS_4 = (FrameHeader.byteSize + 4);

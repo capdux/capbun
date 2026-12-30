@@ -809,7 +809,7 @@ const ServerHandlers: SocketHandler<NetSocket> = {
       }
       self._hadError = true;
       // error before handshake on the server side will only be emitted using tlsClientError
-      self.destroy();
+      self.destroy(err);
       return;
     }
     self._securePending = false;

@@ -1173,6 +1173,9 @@ pub fn reload(client: *VirtualMachine, _: (*HotReloader.Task)?) {
     jsc.API.cron.CronJob.clearAllForVM(client, .reload);
     client.global.reload() catch @panic("Failed to reload");
     client.hot_reload_counter += 1;
+    client.unhandled_error_counter = 0;
+    client.exit_on_uncaught_exception = false;
+    client.hot_run_failed = false;
     // Do not re-entrantly reload the entry point while still blocked in --inspect-wait.
     if (dbg := client.debugger) {
         if (dbg.wait_for_connection != .off) {
@@ -1232,7 +1235,9 @@ pub fn enterUWSLoop(client: *VirtualMachine) {
 /// Emits 'beforeExit' once without running queued work; returns false if an error rules it out.
 pub fn emitBeforeExit(client: *VirtualMachine): bool {
     if (client.unhandled_error_counter > 0 || client.hot_run_failed) {
-        client.exit_on_uncaught_exception = true;
+        if (client.hot_reload == .none) {
+            client.exit_on_uncaught_exception = true;
+        }
         return false;
     }
     client.exit_handler.dispatchOnBeforeExit();
@@ -1264,7 +1269,9 @@ pub fn onBeforeExit(client: *VirtualMachine) {
                 if (worker.hasRequestedTerminate()) break;
             }
             if (client.unhandled_error_counter > 0) {
-                client.exit_on_uncaught_exception = true;
+                if (client.hot_reload == .none) {
+                    client.exit_on_uncaught_exception = true;
+                }
                 break;
             }
             client.exit_handler.dispatchOnBeforeExit();

@@ -461,6 +461,12 @@ pub fn filetype(self: *ArchiveEntry) bun.Mode {
             }
     }
 
+pub fn isHardlink(self: *ArchiveEntry) bool {
+            {
+                return (archive_entry_hardlink_is_set(@as(*struct_archive_entry, @ptrCast(@alignCast(self)))) != 0);
+            }
+    }
+
 pub fn perm(self: *ArchiveEntry) bun.Mode {
             {
                 return archive_entry_perm(self);
@@ -2073,6 +2079,8 @@ pub extern "c" fn archive_entry_gname_utf8(e: *struct_archive_entry) callconv(.c
 pub extern "c" fn archive_entry_gname_w(e: *struct_archive_entry) callconv(.c) [*c]const wchar_t;
 
 pub extern "c" fn archive_entry_hardlink(e: *struct_archive_entry) callconv(.c) [*c]const u8;
+
+pub extern "c" fn archive_entry_hardlink_is_set(e: *struct_archive_entry) callconv(.c) c_int;
 
 pub extern "c" fn archive_entry_hardlink_utf8(e: *struct_archive_entry) callconv(.c) [*c]const u8;
 

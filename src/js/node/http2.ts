@@ -2538,7 +2538,13 @@ class Http2Stream extends Duplex {
     // push, regardless of the server-settings default.
     const session = this[bunHTTP2Session];
     return (
-      session != null && session.type === 0 && !!session.remoteSettings?.enablePush && !this.destroyed && !this.closed
+      session != null &&
+      session.type === 0 &&
+      !session.closed &&
+      !session.destroyed &&
+      !!session.remoteSettings?.enablePush &&
+      !this.destroyed &&
+      !this.closed
     );
   }
   close(code, callback) {
@@ -3040,7 +3046,7 @@ class ServerHttp2Stream extends Http2Stream {
     }
     {
       const session = this[bunHTTP2Session];
-      if (session == null || session.destroyed) {
+      if (session == null || session.destroyed || session.closed) {
         throw $ERR_HTTP2_PUSH_DISABLED();
       }
     }
@@ -3478,8 +3484,8 @@ function scheduleDestroyIfNotDestroyed(target, err?) {
     setImmediate(destroyIfNotDestroyedNT, target, err);
   }
 }
-function settingsCallbackNT(self, callback, start) {
-  callback(null, self.localSettings, Date.now() - start);
+function settingsCallbackNT(self, callback, start, snapshot) {
+  callback(null, snapshot !== undefined ? { ...self.localSettings, ...snapshot } : self.localSettings, Date.now() - start);
 }
 function emitWithAsyncContext(self, event, arg, frame) {
   if (frame === undefined) {
@@ -3798,7 +3804,7 @@ class ServerHttp2Session extends Http2Session {
   // ERR_HTTP2_MAX_PENDING_SETTINGS_ACK when this exceeds maxOutstandingSettings.
   #pendingSettingsAckCount: number = 1;
   #pendingSettingsContexts: any[] = [$getInternalField($asyncContext, 0)];
-  #pendingSettingsCallbacks: Array<[Function, number] | undefined> = [undefined];
+  #pendingSettingsCallbacks: Array<[Function, number, Settings] | undefined> = [undefined];
   #maxOutstandingSettings: number = 10;
   #remoteSettings: Settings | null = null;
   #pingCallbacks: Array<[Function, number]> | null = null;
@@ -3979,14 +3985,14 @@ class ServerHttp2Session extends Http2Session {
       const ctx = self.#pendingSettingsContexts.shift();
       const cbInfo = self.#pendingSettingsCallbacks.shift();
       if (ctx === undefined) {
-        if (cbInfo) settingsCallbackNT(self, cbInfo[0], cbInfo[1]);
+        if (cbInfo) settingsCallbackNT(self, cbInfo[0], cbInfo[1], cbInfo[2]);
         self.emit("localSettings", settings);
         return;
       }
       const prev = $getInternalField($asyncContext, 0);
       $putInternalField($asyncContext, 0, ctx);
       try {
-        if (cbInfo) settingsCallbackNT(self, cbInfo[0], cbInfo[1]);
+        if (cbInfo) settingsCallbackNT(self, cbInfo[0], cbInfo[1], cbInfo[2]);
         self.emit("localSettings", settings);
       } finally {
         $putInternalField($asyncContext, 0, prev);
@@ -4385,7 +4391,7 @@ class ServerHttp2Session extends Http2Session {
 
     if (this[kPerfSessionState]) this[kPerfSessionState].framesSent++;
     parser.ping(payload);
-    return true;
+    return !this.destroyed;
   }
   goaway(code = NGHTTP2_NO_ERROR, lastStreamID?: number, opaqueData?) {
     if (this.destroyed) throw $ERR_HTTP2_INVALID_SESSION();
@@ -4435,9 +4441,11 @@ class ServerHttp2Session extends Http2Session {
       return;
     }
     this.#pendingSettingsAck = true;
-    this.#pendingSettingsContexts.push($getInternalField($asyncContext, 0));
-    this.#pendingSettingsCallbacks.push(typeof callback === "function" ? [callback, Date.now()] : undefined);
-    this.#parser?.settings(settings);
+    const ok = this.#parser?.settings(settings);
+    if (ok !== false && !this.destroyed) {
+      this.#pendingSettingsContexts.push($getInternalField($asyncContext, 0));
+      this.#pendingSettingsCallbacks.push(typeof callback === "function" ? [callback, Date.now(), { ...settings }] : undefined);
+    }
   }
 
   // Gracefully closes the Http2Session, allowing any existing streams to complete on their own and preventing new Http2Stream instances from being created. Once closed, http2session.destroy() might be called if there are no open Http2Stream instances.
@@ -4453,7 +4461,7 @@ class ServerHttp2Session extends Http2Session {
     // node submits a graceful GOAWAY as soon as close() is called; the peer observes the shutdown
     // ('goaway' event) while in-flight streams are still allowed to finish. The session is only
     // destroyed once there is nothing in flight, and never before the GOAWAY had a chance to leave.
-    this.goaway(constants.NGHTTP2_NO_ERROR, 0, Buffer.alloc(0));
+    this.goaway(constants.NGHTTP2_NO_ERROR, undefined, Buffer.alloc(0));
     this[kGoawaySent] = true;
     this.#parser?.flush?.();
     if (this.#connections === 0) {
@@ -4597,7 +4605,7 @@ class ClientHttp2Session extends Http2Session {
   // ERR_HTTP2_MAX_PENDING_SETTINGS_ACK when this exceeds maxOutstandingSettings.
   #pendingSettingsAckCount: number = 1;
   #pendingSettingsContexts: any[] = [$getInternalField($asyncContext, 0)];
-  #pendingSettingsCallbacks: Array<[Function, number] | undefined> = [undefined];
+  #pendingSettingsCallbacks: Array<[Function, number, Settings] | undefined> = [undefined];
   #maxOutstandingSettings: number = 10;
   #remoteSettings: Settings | null = null;
   #pingCallbacks: Array<[Function, number]> | null = null;
@@ -4821,14 +4829,14 @@ class ClientHttp2Session extends Http2Session {
       const ctx = self.#pendingSettingsContexts.shift();
       const cbInfo = self.#pendingSettingsCallbacks.shift();
       if (ctx === undefined) {
-        if (cbInfo) settingsCallbackNT(self, cbInfo[0], cbInfo[1]);
+        if (cbInfo) settingsCallbackNT(self, cbInfo[0], cbInfo[1], cbInfo[2]);
         self.emit("localSettings", settings);
         return;
       }
       const prev = $getInternalField($asyncContext, 0);
       $putInternalField($asyncContext, 0, ctx);
       try {
-        if (cbInfo) settingsCallbackNT(self, cbInfo[0], cbInfo[1]);
+        if (cbInfo) settingsCallbackNT(self, cbInfo[0], cbInfo[1], cbInfo[2]);
         self.emit("localSettings", settings);
       } finally {
         $putInternalField($asyncContext, 0, prev);
@@ -5175,7 +5183,7 @@ class ClientHttp2Session extends Http2Session {
 
     if (this[kPerfSessionState]) this[kPerfSessionState].framesSent++;
     parser.ping(payload);
-    return true;
+    return !this.destroyed;
   }
   goaway(errorCode = constants.NGHTTP2_NO_ERROR, lastStreamId?: number, opaqueData?) {
     if (this.destroyed) throw $ERR_HTTP2_INVALID_SESSION();
@@ -5222,9 +5230,11 @@ class ClientHttp2Session extends Http2Session {
       return;
     }
     this.#pendingSettingsAck = true;
-    this.#pendingSettingsContexts.push($getInternalField($asyncContext, 0));
-    this.#pendingSettingsCallbacks.push(typeof callback === "function" ? [callback, Date.now()] : undefined);
-    this.#parser?.settings(settings);
+    const ok = this.#parser?.settings(settings);
+    if (ok !== false && !this.destroyed) {
+      this.#pendingSettingsContexts.push($getInternalField($asyncContext, 0));
+      this.#pendingSettingsCallbacks.push(typeof callback === "function" ? [callback, Date.now(), { ...settings }] : undefined);
+    }
   }
 
   constructor(url: string | URL, options?: Http2ConnectOptions, listener?: Function) {
@@ -5376,7 +5386,7 @@ class ClientHttp2Session extends Http2Session {
     // node submits a graceful GOAWAY as soon as close() is called; the peer observes the shutdown
     // ('goaway' event) while in-flight streams are still allowed to finish. The session is only
     // destroyed once there is nothing in flight, and never before the GOAWAY had a chance to leave.
-    this.goaway(constants.NGHTTP2_NO_ERROR, 0, Buffer.alloc(0));
+    this.goaway(constants.NGHTTP2_NO_ERROR, undefined, Buffer.alloc(0));
     this[kGoawaySent] = true;
     this.#parser?.flush?.();
     if (this.#connections === 0) {

@@ -672,7 +672,7 @@ pub fn beginEntry(client: *TarballStream, entry: *lib.Archive.Entry) !void {
             }
         }
         const kind = bun.sys.kindFromMode(entry.filetype());
-        if ((client.npm_mode and (kind != .file))) {
+        if ((client.npm_mode and ((kind != .file) or entry.isHardlink()))) {
             client.phase = .want_data;
             client.out_fd = null;
             return;
@@ -746,7 +746,7 @@ if (Environment.isPosix) {
         client.out_fd = null;
 },
 .file => {
-const mode = (if (comptime Environment.isWindows) (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(bun.Mode, @enumFromInt(0)) else @as(bun.Mode, 0)) else @as(bun.Mode, @intCast((entry.perm() | 438))));
+const mode = (if (comptime Environment.isWindows) (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(bun.Mode, @enumFromInt(0)) else if (comptime @typeInfo(bun.Mode) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(0)) else cp_cast_int(bun.Mode, 0)) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 0) else @as(bun.Mode, 0)) else @as(bun.Mode, @intCast((entry.perm() | 438))));
         const fd = try openOutputFile(dest, path, path_slice, mode);
         client.entry_count = (client.entry_count + 1);
         if (comptime Environment.isLinux) {
@@ -885,7 +885,7 @@ pub fn applyWindowsNpmPathEscapes(path: [:0]bun.OSPathChar) void {
             _ = &char;
             switch ((char.*).*) {
 '|', '<', '>', '?', ':' => {
-(char.*).* = ((char.*).* + (if (comptime @typeInfo(bun.OSPathChar) == .@"enum" and (@typeInfo(@TypeOf(61440)) == .int or @typeInfo(@TypeOf(61440)) == .comptime_int)) @as(bun.OSPathChar, @enumFromInt(61440)) else @as(bun.OSPathChar, 61440)));
+(char.*).* = ((char.*).* + (if (comptime @typeInfo(bun.OSPathChar) == .@"enum" and (@typeInfo(@TypeOf(61440)) == .int or @typeInfo(@TypeOf(61440)) == .comptime_int)) @as(bun.OSPathChar, @enumFromInt(61440)) else if (comptime @typeInfo(bun.OSPathChar) == .int) (if (comptime @typeInfo(@TypeOf(61440)) == .@"enum") cp_cast_int(bun.OSPathChar, @intFromEnum(61440)) else if (comptime @typeInfo(@TypeOf(61440)) == .pointer and @typeInfo(@TypeOf(61440)).pointer.size != .slice) cp_cast_int(bun.OSPathChar, @intFromPtr(61440)) else cp_cast_int(bun.OSPathChar, 61440)) else if (comptime @typeInfo(bun.OSPathChar) == .float) cp_cast_float(bun.OSPathChar, 61440) else @as(bun.OSPathChar, 61440)));
 },
 else => {
 
