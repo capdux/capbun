@@ -1556,6 +1556,9 @@ const manifest_opt = manager.manifests.byNameHash(manager, manager.scopeForPacka
                 if ((pkg_meta.arch == .all)) {
                     pkg_meta.arch = pkg.package.cpu;
                 }
+                if (((pkg_meta.libc == .all) and (pkg.package.libc != .none))) {
+                    pkg_meta.libc = pkg.package.libc;
+                }
 },
 else => {
 

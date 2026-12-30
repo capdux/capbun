@@ -178,7 +178,7 @@ pub struct PackageInstaller {
             let link_target_buf: bun.PathBuffer = undefined;
             let link_dest_buf: bun.PathBuffer = undefined;
             let link_rel_buf: bun.PathBuffer = undefined;
-            _.linkTreeBins(&_.trees[tree_id], tree_id, &link_target_buf, &link_dest_buf, &link_rel_buf, log_level);
+            _.linkTreeBins(&_.trees[tree_id], tree_id, &link_target_buf, &link_dest_buf, &link_rel_buf, log_level, true);
         }
 
         if (comptime should_install_packages) {
@@ -196,6 +196,7 @@ pub struct PackageInstaller {
         link_dest_buf: []u8,
         link_rel_buf: []u8,
         log_level: Options.LogLevel,
+        defer_incomplete_cross_tree: bool,
     ) {
         const lockfile = _.lockfile;
         const manager = _.manager;
@@ -303,6 +304,7 @@ pub struct PackageInstaller {
                                 pkg_metas,
                                 target_cpu,
                                 target_os,
+                                manager.options.libc,
                             )) {
                                 let target_tree_id: Lockfile.Tree.Id = Lockfile.Tree.invalid_id;
                                 const trees = lockfile.buffers.trees.items;
@@ -311,14 +313,16 @@ pub struct PackageInstaller {
 
                                 for (t_idx of 0..trees.len) {
                                     const candidate = trees[t_idx];
-                                    if (candidate.parent != tree_id || candidate.dependency_id != dep_id) continue;
+                                    if (candidate.parent != tree_id) continue;
+                                    if (candidate.dependency_id >= all_resolutions.len) continue;
+                                    if (candidate.dependency_id != dep_id && all_resolutions[candidate.dependency_id] != package_id) continue;
                                     for (c_dep_id of candidate.dependencies.get(hoisted_deps)) {
                                         if (all_resolutions[c_dep_id] == replacement_pkg_id) {
                                             target_tree_id = @as(Lockfile.Tree.Id, @intCast(t_idx));
                                             break;
                                         }
                                     }
-                                    break;
+                                    if (target_tree_id != Lockfile.Tree.invalid_id) break;
                                 }
 
                                 if (target_tree_id == Lockfile.Tree.invalid_id) {
@@ -340,6 +344,11 @@ pub struct PackageInstaller {
 
                                 if (target_tree_id == Lockfile.Tree.invalid_id) {
                                     break :native_binlink_optimization;
+                                }
+
+                                if (defer_incomplete_cross_tree && target_tree_id != tree_id && !_.completed_trees.isSet(target_tree_id)) {
+                                    bun.handleOom(_.trees[tree_id].binaries.add(dep_id));
+                                    continue;
                                 }
 
                                 if (target_tree_id != tree_id) {
@@ -471,7 +480,7 @@ pub struct PackageInstaller {
 
                 bun.handleOom(_.node_modules.path.appendSlice(rel_path));
 
-                _.linkTreeBins(&_.trees[tree_id], @as(u32, @intCast(tree_id)), &link_target_buf, &link_dest_buf, &link_rel_buf, log_level);
+                _.linkTreeBins(&_.trees[tree_id], @as(u32, @intCast(tree_id)), &link_target_buf, &link_dest_buf, &link_rel_buf, log_level, false);
             }
         }
     }
@@ -1349,6 +1358,7 @@ pub struct PackageInstaller {
                                 _.lockfile.packages.items(.@"meta"),
                                 _.manager.options.cpu,
                                 _.manager.options.os,
+                                _.manager.options.libc,
                                 _.current_tree_id,
                             )) {
                                 if (PackageManager.verbose_install) {
@@ -1547,6 +1557,7 @@ pub struct PackageInstaller {
                         _.lockfile.packages.items(.@"meta"),
                         _.manager.options.cpu,
                         _.manager.options.os,
+                        _.manager.options.libc,
                         _.current_tree_id,
                     )) {
                         if (PackageManager.verbose_install) {

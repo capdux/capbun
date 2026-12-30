@@ -396,6 +396,23 @@ pub fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcommand) !Com
 .dedupe => dedupe_params,
 .prune => prune_params,
 });
+        if (comptime (subcommand == .link)) {
+            var args_it = try std.process.argsWithAllocator(allocator);
+            _ = &args_it;
+            defer {
+            _ = args_it.deinit();
+            }
+            _ = args_it.next();
+            while (args_it.next()) |arg| {
+                if (strings.eqlComptime(arg, "--")) {
+                    break;
+                }
+                if (strings.eqlComptime(arg, "--save-prod")) {
+                    _ = Output.prettyErrorln("<r><red>error<r>: bun link has no --save-prod flag.\nnote: Run 'bun link --help' for more information", .{});
+                    _ = Global.exit(1);
+                }
+            }
+        }
         var diag = clap.Diagnostic{  };
         _ = &diag;
         var args = (blk_catch_0: { break :blk_catch_0 ((clap.parse(clap.Help, params, .{ .diagnostic = (&diag), .allocator = allocator })) catch |e| { _ = &e; _ = printHelp(subcommand);
@@ -814,7 +831,12 @@ pub fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcommand) !Com
             cli.diff_args = args.options("--diff");
             cli.diff_name_only = args.flag("--name-only");
             cli.diff_raw = (args.flag("--raw") or args.flag("--unformatted"));
-            cli.no_project_ok = ((cli.positionals.len > 1) and ((strings.eqlComptime(cli.positionals[1], "diff") or strings.eqlComptime(cli.positionals[1], "cache")) or (cli.global and ((strings.eqlComptime(cli.positionals[1], "bin") or strings.eqlComptime(cli.positionals[1], "ls")) or strings.eqlComptime(cli.positionals[1], "list")))));
+            const first_pos = (if ((cli.positionals.len > 0)) cli.positionals[0] else "");
+            const second_pos = (if ((cli.positionals.len > 1)) cli.positionals[1] else "");
+            const is_bare_pm = (strings.eqlComptime(first_pos, "pm") and (cli.positionals.len <= 1));
+            const is_direct_whoami = strings.eqlComptime(first_pos, "whoami");
+            const is_global_list = (cli.global and strings.eqlComptime(first_pos, "list"));
+            cli.no_project_ok = (((is_bare_pm or is_direct_whoami) or is_global_list) or ((cli.positionals.len > 1) and ((((strings.eqlComptime(second_pos, "diff") or strings.eqlComptime(second_pos, "cache")) or strings.eqlComptime(second_pos, "default-trusted")) or strings.eqlComptime(second_pos, "whoami")) or (cli.global and ((strings.eqlComptime(second_pos, "bin") or strings.eqlComptime(second_pos, "ls")) or strings.eqlComptime(second_pos, "list"))))));
             cli.diff_unminify = args.flag("--unminify");
             cli.diff_minify = args.flag("--minify");
             cli.diff_ignore_space = args.flag("--ignore-space");

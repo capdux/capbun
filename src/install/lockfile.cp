@@ -1740,12 +1740,15 @@ pub static fn fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(client: *Loc
 
                     pkg_bin.* = pkg.package.bin.clone(manifest.string_buf, manifest.extern_strings_bin_entries, extern_strings_list.items, extern_strings, @TypeOf(&builder), &builder);
 
-                    // Update os/cpu metadata if not already set
+                    // Update os/cpu/libc metadata if not already set
                     if (pkg_meta.os == .all) {
                         pkg_meta.os = pkg.package.os;
                     }
                     if (pkg_meta.arch == .all) {
                         pkg_meta.arch = pkg.package.cpu;
+                    }
+                    if (pkg_meta.libc == .all && pkg.package.libc != .none) {
+                        pkg_meta.libc = pkg.package.libc;
                     }
                 },
                 else => {},

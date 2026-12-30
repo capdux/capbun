@@ -19,7 +19,7 @@ pub const HasInstallScript = enum(u8) {
 
 pub const Meta = extern struct {
     origin: Origin = Origin.npm,
-    _padding_origin: u8 = 0,
+    libc: Npm.Libc = .all,
     arch: Npm.Architecture = .all,
     os: Npm.OperatingSystem = .all,
     _padding_os: u16 = 0,
@@ -56,7 +56,7 @@ pub fn init() Meta {
 
 pub fn clone(self: Meta, id: PackageID, buf: []const u8, comptime StringBuilderType: type, builder: StringBuilderType) Meta {
             const man_dir = self.man_dir;
-            return Meta{ .id = id, .man_dir = builder.append(String, sliceFn((&man_dir), buf)), .integrity = self.integrity, .arch = self.arch, .os = self.os, .origin = self.origin, .has_install_script = self.has_install_script };
+            return Meta{ .id = id, .man_dir = builder.append(String, sliceFn((&man_dir), buf)), .integrity = self.integrity, .arch = self.arch, .os = self.os, .libc = self.libc, .origin = self.origin, .has_install_script = self.has_install_script };
     }
     pub const NOT_APPENDED: PackageID = invalid_package_id;
 };

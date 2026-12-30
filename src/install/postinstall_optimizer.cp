@@ -75,6 +75,7 @@ pub struct PostinstallOptimizerList {
         metas: []const Meta,
         target_cpu: Npm.Architecture,
         target_os: Npm.OperatingSystem,
+        target_libc: Npm.Libc,
         tree_id: Lockfile.Tree.Id?,
     ): bool {
         if (bun.env_var.feature_flag.BUN_FEATURE_FLAG_DISABLE_IGNORE_SCRIPTS.get()) {
@@ -85,7 +86,7 @@ pub struct PostinstallOptimizerList {
 
         return switch (mode) {
             .native_binlink =>
-                PostinstallOptimizer.getNativeBinlinkReplacementPackageID(resolutions, metas, target_cpu, target_os) != null,
+                PostinstallOptimizer.getNativeBinlinkReplacementPackageID(resolutions, metas, target_cpu, target_os, target_libc) != null,
             .ignore => true,
         };
     }
@@ -178,6 +179,7 @@ pub enum PostinstallOptimizer {
         metas: []const Meta,
         target_cpu: Npm.Architecture,
         target_os: Npm.OperatingSystem,
+        target_libc: Npm.Libc,
     ): PackageID? {
         // Windows needs file extensions.
         if (target_os.isMatch(@enumFromInt(Npm.OperatingSystem.win32))) {
@@ -191,6 +193,9 @@ pub enum PostinstallOptimizer {
             const pkg_meta: *const Meta = &metas[resolution];
             if (pkg_meta.arch == .all || pkg_meta.os == .all) continue;
             if (pkg_meta.arch.isMatch(target_cpu) && pkg_meta.os.isMatch(target_os)) {
+                if (pkg_meta.libc != .none && pkg_meta.libc != .all && !pkg_meta.libc.isMatch(target_libc)) {
+                    continue;
+                }
                 return resolution;
             }
         }

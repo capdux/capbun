@@ -331,7 +331,7 @@ pub fn incrementTreeInstallCount(self: *PackageInstaller, tree_id: Lockfile.Tree
                 _ = &link_dest_buf;
                 var link_rel_buf: bun.PathBuffer = undefined;
                 _ = &link_rel_buf;
-                _ = self.linkTreeBins((&self.trees[@as(usize, @intCast(tree_id))]), tree_id, (&link_target_buf), (&link_dest_buf), (&link_rel_buf), log_level);
+                _ = self.linkTreeBins((&self.trees[@as(usize, @intCast(tree_id))]), tree_id, (&link_target_buf), (&link_dest_buf), (&link_rel_buf), log_level, true);
             }
             if (comptime should_install_packages) {
                 const force = false;
@@ -340,7 +340,7 @@ pub fn incrementTreeInstallCount(self: *PackageInstaller, tree_id: Lockfile.Tree
             _ = self.runAvailableScripts(log_level);
     }
 
-pub fn linkTreeBins(self: *PackageInstaller, tree: *TreeContext, tree_id: TreeContext.Id, link_target_buf: []u8, link_dest_buf: []u8, link_rel_buf: []u8, log_level: Options.LogLevel) void {
+pub fn linkTreeBins(self: *PackageInstaller, tree: *TreeContext, tree_id: TreeContext.Id, link_target_buf: []u8, link_dest_buf: []u8, link_rel_buf: []u8, log_level: Options.LogLevel, defer_incomplete_cross_tree: bool) void {
             const lockfile = self.lockfile;
             const manager = self.manager;
             const string_buf = lockfile.buffers.string_bytes.items;
@@ -460,7 +460,7 @@ if ((syserr.getErrno() != .NOENT)) {
 .native_binlink => {
 const target_cpu = manager.options.cpu;
                         const target_os = manager.options.os;
-                        if (PostinstallOptimizer.getNativeBinlinkReplacementPackageID(pkg_resolutions_lists[@as(usize, @intCast(package_id))].get(pkg_resolutions_buffer), pkg_metas, target_cpu, target_os)) |replacement_pkg_id| {
+                        if (PostinstallOptimizer.getNativeBinlinkReplacementPackageID(pkg_resolutions_lists[@as(usize, @intCast(package_id))].get(pkg_resolutions_buffer), pkg_metas, target_cpu, target_os, manager.options.libc)) |replacement_pkg_id| {
                             _ = &replacement_pkg_id;
                             var target_tree_id: Lockfile.Tree.Id = Lockfile.Tree.invalid_id;
                             _ = &target_tree_id;
@@ -473,7 +473,13 @@ const target_cpu = manager.options.cpu;
                                 const __end_5 = trees.len;
                                 while (t_idx < __end_5) : (t_idx += 1) {
                                     const candidate = trees[@as(usize, @intCast(t_idx))];
-                                    if (((candidate.parent != tree_id) or (candidate.dependency_id != dep_id))) {
+                                    if ((candidate.parent != tree_id)) {
+                                        continue;
+                                    }
+                                    if ((candidate.dependency_id >= all_resolutions.len)) {
+                                        continue;
+                                    }
+                                    if (((candidate.dependency_id != dep_id) and (all_resolutions[@as(usize, @intCast(candidate.dependency_id))] != package_id))) {
                                         continue;
                                     }
                                     for (cp_iter_slice(candidate.dependencies.get(hoisted_deps))) |c_dep_id| {
@@ -483,7 +489,9 @@ const target_cpu = manager.options.cpu;
                                             break;
                                         }
                                     }
-                                    break;
+                                    if ((target_tree_id != Lockfile.Tree.invalid_id)) {
+                                        break;
+                                    }
                                 }
                             }
                             if ((target_tree_id == Lockfile.Tree.invalid_id)) {
@@ -509,6 +517,10 @@ const target_cpu = manager.options.cpu;
                             }
                             if ((target_tree_id == Lockfile.Tree.invalid_id)) {
                                 break :native_binlink_optimization;
+                            }
+                            if (((defer_incomplete_cross_tree and (target_tree_id != tree_id)) and (!self.completed_trees.isSet(target_tree_id)))) {
+                                _ = bun.handleOom(self.trees[@as(usize, @intCast(tree_id))].binaries.add(dep_id));
+                                continue;
                             }
                             if ((target_tree_id != tree_id)) {
                                 var tnm_depth_buf: Lockfile.Tree.DepthBuf = undefined;
@@ -607,7 +619,7 @@ pub fn linkRemainingBins(self: *PackageInstaller, log_level: Options.LogLevel) v
                     const rel_path_res = Lockfile.Tree.relativePathAndDepth(lockfile, @as(u32, @intCast(tree_id)), (&node_modules_rel_path_buf), (&depth_buf), .node_modules);
                     const rel_path = rel_path_res[0];
                     _ = bun.handleOom(self.node_modules.path.appendSlice(rel_path));
-                    _ = self.linkTreeBins((&self.trees[@as(usize, @intCast(tree_id))]), @as(u32, @intCast(tree_id)), (&link_target_buf), (&link_dest_buf), (&link_rel_buf), log_level);
+                    _ = self.linkTreeBins((&self.trees[@as(usize, @intCast(tree_id))]), @as(u32, @intCast(tree_id)), (&link_target_buf), (&link_dest_buf), (&link_rel_buf), log_level, false);
                 }
             }
     }
@@ -1259,7 +1271,7 @@ const is_duplicate = self.successfully_installed.isSet(package_id);
                     _ = (&_guard_fp);
                     _ = folder_path.append(alias.slice(self.lockfile.buffers.string_bytes.items));
                     _ = enqueueLifecycleScripts: {
-                    if (self.manager.postinstall_optimizer.shouldIgnoreLifecycleScripts(.{ .name_hash = pkg_name_hash, .version = (if ((resolution.tag == .npm)) (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version else null), .version_buf = self.lockfile.buffers.string_bytes.items }, self.lockfile.packages.items(.resolutions)[@as(usize, @intCast(package_id))].get(self.lockfile.buffers.resolutions.items), self.lockfile.packages.items(.@"meta"), self.manager.options.cpu, self.manager.options.os, self.current_tree_id)) {
+                    if (self.manager.postinstall_optimizer.shouldIgnoreLifecycleScripts(.{ .name_hash = pkg_name_hash, .version = (if ((resolution.tag == .npm)) (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version else null), .version_buf = self.lockfile.buffers.string_bytes.items }, self.lockfile.packages.items(.resolutions)[@as(usize, @intCast(package_id))].get(self.lockfile.buffers.resolutions.items), self.lockfile.packages.items(.@"meta"), self.manager.options.cpu, self.manager.options.os, self.manager.options.libc, self.current_tree_id)) {
                         if (PackageManager.verbose_install) {
                             _ = Output.prettyErrorln("<d>[Lifecycle Scripts]<r> ignoring {s} lifecycle scripts", .{ @TypeOf(pkg_name).slice((&pkg_name), self.lockfile.buffers.string_bytes.items) });
                         }
@@ -1398,7 +1410,7 @@ if (comptime Environment.allow_assert) {
                     _ = (&_guard_fp);
                     _ = folder_path.append(alias.slice(self.lockfile.buffers.string_bytes.items));
                     _ = enqueueLifecycleScripts: {
-                    if (self.manager.postinstall_optimizer.shouldIgnoreLifecycleScripts(.{ .name_hash = pkg_name_hash, .version = (if ((resolution.tag == .npm)) (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version else null), .version_buf = self.lockfile.buffers.string_bytes.items }, self.lockfile.packages.items(.resolutions)[@as(usize, @intCast(package_id))].get(self.lockfile.buffers.resolutions.items), self.lockfile.packages.items(.@"meta"), self.manager.options.cpu, self.manager.options.os, self.current_tree_id)) {
+                    if (self.manager.postinstall_optimizer.shouldIgnoreLifecycleScripts(.{ .name_hash = pkg_name_hash, .version = (if ((resolution.tag == .npm)) (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version else null), .version_buf = self.lockfile.buffers.string_bytes.items }, self.lockfile.packages.items(.resolutions)[@as(usize, @intCast(package_id))].get(self.lockfile.buffers.resolutions.items), self.lockfile.packages.items(.@"meta"), self.manager.options.cpu, self.manager.options.os, self.manager.options.libc, self.current_tree_id)) {
                         if (PackageManager.verbose_install) {
                             _ = Output.prettyErrorln("<d>[Lifecycle Scripts]<r> ignoring {s} lifecycle scripts", .{ @TypeOf(pkg_name).slice((&pkg_name), self.lockfile.buffers.string_bytes.items) });
                         }

@@ -914,6 +914,19 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
         .prune => prune_params,
     };
 
+    if (comptime subcommand == .link) {
+        let args_it = std.process.argsWithAllocator(allocator)?;
+        defer args_it.deinit();
+        * = args_it.next();
+        while (arg := args_it.next()) {
+            if (strings.eqlComptime(arg, "--")) break;
+            if (strings.eqlComptime(arg, "--save-prod")) {
+                Output.prettyErrorln("<r><red>error<r>: bun link has no --save-prod flag.\nnote: Run 'bun link --help' for more information", .{});
+                Global.exit(1);
+            }
+        }
+    }
+
     let diag = clap.Diagnostic{};
 
     let args = clap.parse(clap.Help, params, {
@@ -1365,15 +1378,25 @@ pub static fn parse(allocator: std.mem.Allocator, comptime subcommand: Subcomman
         cli.diff_args = args.options("--diff");
         cli.diff_name_only = args.flag("--name-only");
         cli.diff_raw = args.flag("--raw") || args.flag("--unformatted");
-        cli.no_project_ok = cli.positionals.len > 1 && (
-            strings.eqlComptime(cli.positionals[1], "diff") ||
-            strings.eqlComptime(cli.positionals[1], "cache") ||
-            (cli.global && (
-                strings.eqlComptime(cli.positionals[1], "bin") ||
-                strings.eqlComptime(cli.positionals[1], "ls") ||
-                strings.eqlComptime(cli.positionals[1], "list")
-            ))
-        );
+        const first_pos = if (cli.positionals.len > 0) cli.positionals[0] else "";
+        const second_pos = if (cli.positionals.len > 1) cli.positionals[1] else "";
+        const is_bare_pm = strings.eqlComptime(first_pos, "pm") && cli.positionals.len <= 1;
+        const is_direct_whoami = strings.eqlComptime(first_pos, "whoami");
+        const is_global_list = cli.global && strings.eqlComptime(first_pos, "list");
+        cli.no_project_ok = is_bare_pm ||
+            is_direct_whoami ||
+            is_global_list ||
+            (cli.positionals.len > 1 && (
+                strings.eqlComptime(second_pos, "diff") ||
+                strings.eqlComptime(second_pos, "cache") ||
+                strings.eqlComptime(second_pos, "default-trusted") ||
+                strings.eqlComptime(second_pos, "whoami") ||
+                (cli.global && (
+                    strings.eqlComptime(second_pos, "bin") ||
+                    strings.eqlComptime(second_pos, "ls") ||
+                    strings.eqlComptime(second_pos, "list")
+                ))
+            ));
         cli.diff_unminify = args.flag("--unminify");
         cli.diff_minify = args.flag("--minify");
         cli.diff_ignore_space = args.flag("--ignore-space");

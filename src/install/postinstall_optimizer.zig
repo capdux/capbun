@@ -120,7 +120,7 @@ pub fn fromPackageJSON(list: *List, expr: *const ast.Expr, allocator: std.mem.Al
             }
     }
 
-pub fn getNativeBinlinkReplacementPackageID(resolutions: []const PackageID, metas: []const Meta, target_cpu: Npm.Architecture, target_os: Npm.OperatingSystem) ?PackageID {
+pub fn getNativeBinlinkReplacementPackageID(resolutions: []const PackageID, metas: []const Meta, target_cpu: Npm.Architecture, target_os: Npm.OperatingSystem, target_libc: Npm.Libc) ?PackageID {
             if (target_os.isMatch(@enumFromInt(Npm.OperatingSystem.win32))) {
                 return null;
             }
@@ -134,6 +134,9 @@ pub fn getNativeBinlinkReplacementPackageID(resolutions: []const PackageID, meta
                     continue;
                 }
                 if ((pkg_meta.arch.isMatch(target_cpu) and pkg_meta.os.isMatch(target_os))) {
+                    if ((((pkg_meta.libc != .none) and (pkg_meta.libc != .all)) and (!pkg_meta.libc.isMatch(target_libc)))) {
+                        continue;
+                    }
                     return resolution;
                 }
             }
@@ -193,14 +196,14 @@ pub fn isNativeBinlinkEnabled(self: PostinstallOptimizerList) bool {
             return true;
     }
 
-pub fn shouldIgnoreLifecycleScripts(self: PostinstallOptimizerList, pkg_info: PkgInfoItem, resolutions: []const PackageID, metas: []const Meta, target_cpu: Npm.Architecture, target_os: Npm.OperatingSystem, tree_id: ?Lockfile.Tree.Id) bool {
+pub fn shouldIgnoreLifecycleScripts(self: PostinstallOptimizerList, pkg_info: PkgInfoItem, resolutions: []const PackageID, metas: []const Meta, target_cpu: Npm.Architecture, target_os: Npm.OperatingSystem, target_libc: Npm.Libc, tree_id: ?Lockfile.Tree.Id) bool {
         _ = tree_id;
             if (bun.env_var.feature_flag.BUN_FEATURE_FLAG_DISABLE_IGNORE_SCRIPTS.get()) {
                 return false;
             }
             const mode = ((self.get(pkg_info)) orelse { return false; });
             return (switch (mode) {
-.native_binlink => (PostinstallOptimizer.getNativeBinlinkReplacementPackageID(resolutions, metas, target_cpu, target_os) != null),
+.native_binlink => (PostinstallOptimizer.getNativeBinlinkReplacementPackageID(resolutions, metas, target_cpu, target_os, target_libc) != null),
 .ignore => true,
 });
     }

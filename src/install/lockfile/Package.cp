@@ -1284,6 +1284,7 @@ pub fn Package(comptime SemverIntType: type): type {
 
                 package.@"meta".arch = package_version.cpu;
                 package.@"meta".os = package_version.os;
+                package.@"meta".libc = if (package_version.libc == .none) .all else package_version.libc;
                 package.@"meta".integrity = package_version.integrity;
                 package.@"meta".setHasInstallScript(package_version.has_install_script);
 

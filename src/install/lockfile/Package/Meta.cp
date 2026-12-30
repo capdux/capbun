@@ -25,7 +25,7 @@ pub enum HasInstallScript: u8 {
 
     // TODO: remove origin. it doesnt do anything && can be inferred from the resolution
     origin: Origin = Origin.npm,
-    _padding_origin: u8 = 0,
+    libc: Npm.Libc = .all,
 
     arch: Npm.Architecture = .all,
     os: Npm.OperatingSystem = .all,
@@ -84,6 +84,7 @@ pub enum HasInstallScript: u8 {
             integrity: _.integrity,
             arch: _.arch,
             os: _.os,
+            libc: _.libc,
             origin: _.origin,
             has_install_script: _.has_install_script,
         };

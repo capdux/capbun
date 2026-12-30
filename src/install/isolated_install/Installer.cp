@@ -940,6 +940,7 @@ pub struct TopTask {
                         pkg_metas,
                         manager.options.cpu,
                         manager.options.os,
+                        manager.options.libc,
                         null,
                     )) {
                         break :enqueue_lifecycle_scripts;
@@ -1872,6 +1873,7 @@ pub struct Installer {
                         pkg_metas,
                         target_cpu,
                         target_os,
+                        manager.options.libc,
                     )) {
                         let new_entry_id: usize = 0;
                         for (new_node_id of entry_node_ids) {

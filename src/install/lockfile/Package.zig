@@ -1168,6 +1168,7 @@ pub fn fromNPM(pm: *PackageManager, allocator: Allocator, lockfile: *Lockfile, l
                 package.bin = package_version.bin.clone(manifest.string_buf, manifest.extern_strings_bin_entries, extern_strings_list.items, extern_strings_slice, @TypeOf((&string_builder)), (&string_builder));
                 package.@"meta".arch = package_version.cpu;
                 package.@"meta".os = package_version.os;
+                package.@"meta".libc = (if ((package_version.libc == .none)) .all else package_version.libc);
                 package.@"meta".integrity = package_version.integrity;
                 _ = package.@"meta".setHasInstallScript(package_version.has_install_script);
                 package.dependencies.off = @as(u32, @truncate(dependencies_list.items.len));
