@@ -47,6 +47,8 @@ JSC_DEFINE_HOST_FUNCTION(constructECDH, (JSC::JSGlobalObject * globalObject, JSC
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ERR_clear_error();
+    ncrypto::ClearErrorOnReturn clearError;
 
     JSValue curveValue = callFrame->argument(0);
 

@@ -33,6 +33,8 @@ JSC_DEFINE_HOST_FUNCTION(constructDiffieHellman, (JSC::JSGlobalObject * globalOb
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ERR_clear_error();
+    ncrypto::ClearErrorOnReturn clearError;
 
     JSValue sizeOrKey = callFrame->argument(0);
 

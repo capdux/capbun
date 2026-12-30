@@ -45,6 +45,8 @@ JSC_DEFINE_HOST_FUNCTION(jsECDHProtoFuncGenerateKeys, (JSC::JSGlobalObject * glo
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ERR_clear_error();
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* ecdh = dynamicDowncast<JSECDH>(callFrame->thisValue());
     if (!ecdh) {
@@ -68,6 +70,8 @@ JSC_DEFINE_HOST_FUNCTION(jsECDHProtoFuncComputeSecret, (JSC::JSGlobalObject * gl
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ERR_clear_error();
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* ecdh = dynamicDowncast<JSECDH>(callFrame->thisValue());
     if (!ecdh) {
@@ -144,6 +148,8 @@ JSC_DEFINE_HOST_FUNCTION(jsECDHProtoFuncGetPublicKey, (JSC::JSGlobalObject * glo
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ERR_clear_error();
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* ecdh = dynamicDowncast<JSECDH>(callFrame->thisValue());
     if (!ecdh) {
@@ -163,6 +169,8 @@ JSC_DEFINE_HOST_FUNCTION(jsECDHProtoFuncGetPrivateKey, (JSC::JSGlobalObject * gl
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ERR_clear_error();
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* ecdh = dynamicDowncast<JSECDH>(callFrame->thisValue());
     if (!ecdh) {
@@ -211,6 +219,8 @@ JSC_DEFINE_HOST_FUNCTION(jsECDHProtoFuncSetPublicKey, (JSC::JSGlobalObject * glo
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ERR_clear_error();
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* ecdh = dynamicDowncast<JSECDH>(callFrame->thisValue());
     if (!ecdh) {
@@ -270,6 +280,8 @@ JSC_DEFINE_HOST_FUNCTION(jsECDHProtoFuncSetPrivateKey, (JSC::JSGlobalObject * gl
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ERR_clear_error();
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* ecdh = dynamicDowncast<JSECDH>(callFrame->thisValue());
     if (!ecdh) {

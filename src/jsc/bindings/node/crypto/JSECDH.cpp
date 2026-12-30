@@ -52,6 +52,8 @@ point_conversion_form_t JSECDH::getFormat(JSC::JSGlobalObject* globalObject, JSC
 
 EncodedJSValue JSECDH::getPublicKey(JSGlobalObject* globalObject, ThrowScope& scope, JSValue encodingValue, JSValue formatValue)
 {
+    ERR_clear_error();
+    ncrypto::ClearErrorOnReturn clearError;
     point_conversion_form_t form = JSECDH::getFormat(globalObject, scope, formatValue);
     RETURN_IF_EXCEPTION(scope, {});
 

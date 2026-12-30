@@ -82,6 +82,8 @@ JSValue rsaFunction(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* ca
 {
     VM& vm = lexicalGlobalObject->vm();
     ThrowScope scope = DECLARE_THROW_SCOPE(vm);
+    ERR_clear_error();
+    ncrypto::ClearErrorOnReturn clearError;
     auto* globalObject = defaultGlobalObject(lexicalGlobalObject);
 
     JSValue optionsValue = callFrame->argument(0);

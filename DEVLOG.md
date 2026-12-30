@@ -3909,3 +3909,5 @@
 - W803: +6 subtests in http-te (179/9, 0 timeouts) and +1 in zlib.test.js (zstd frame_ended 4/0).
 
 - W804-W805: +164 subtests verified across 6 suites; eliminated ShadowRealm JSNextTickQueue clobber and last 3 () calls in src/js/.
+
+- W806: +27 subtests in node-crypto (265/65, 39s incremental build!).

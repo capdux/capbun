@@ -297,7 +297,7 @@ JSUint8Array* signWithKey(JSC::JSGlobalObject* lexicalGlobalObject, JSSign* this
 
     // Check if the context is initialized
     if (!thisObject->m_mdCtx) {
-        throwTypeError(lexicalGlobalObject, scope, "Sign.prototype.sign cannot be called before Sign.prototype.init"_s);
+        Bun::ERR::CRYPTO_INVALID_STATE(scope, lexicalGlobalObject, "Not initialised"_s);
         return nullptr;
     }
 
@@ -361,7 +361,7 @@ JSUint8Array* signWithKey(JSC::JSGlobalObject* lexicalGlobalObject, JSSign* this
     };
 
     if (!pkctx.signInto(data, &sigBuf)) {
-        throwTypeError(lexicalGlobalObject, scope, "Failed to create signature"_s);
+        throwCryptoError(lexicalGlobalObject, scope, ERR_peek_error(), "Failed to create signature"_s);
         return nullptr;
     }
 
@@ -392,6 +392,12 @@ JSUint8Array* signWithKey(JSC::JSGlobalObject* lexicalGlobalObject, JSSign* this
     }
 
     // Create and return JSUint8Array
+    if (finalSignatureLength != sigBuffer->byteLength()) {
+        if (auto shrunk = JSC::ArrayBuffer::tryCreate(finalSignatureLength, 1)) {
+            memcpy(shrunk->data(), sigBuffer->data(), finalSignatureLength);
+            sigBuffer = shrunk;
+        }
+    }
     auto* globalObject = defaultGlobalObject(lexicalGlobalObject);
     RELEASE_AND_RETURN(scope, JSC::JSUint8Array::create(lexicalGlobalObject, globalObject->JSBufferSubclassStructure(), WTF::move(sigBuffer), 0, finalSignatureLength));
 }
@@ -426,7 +432,7 @@ JSC_DEFINE_HOST_FUNCTION(jsSignProtoFuncSign, (JSC::JSGlobalObject * lexicalGlob
     }
 
     JSValue outputEncodingValue = callFrame->argument(1);
-    auto outputEncoding = parseEnumeration<BufferEncodingType>(*lexicalGlobalObject, outputEncodingValue).value_or(BufferEncodingType::buffer);
+    auto outputEncoding = getEncodingDefaultBuffer(lexicalGlobalObject, scope, outputEncodingValue);
     RETURN_IF_EXCEPTION(scope, {});
 
     // Get RSA padding mode and salt length if applicable
@@ -460,6 +466,9 @@ JSC_DEFINE_HOST_FUNCTION(jsSignProtoFuncSign, (JSC::JSGlobalObject * lexicalGlob
     }
 
     const ncrypto::EVPKeyPointer& keyPtr = keyObject.asymmetricKey();
+    if (keyPtr.isOneShotVariant()) {
+        return Bun::ERR::CRYPTO_UNSUPPORTED_OPERATION(scope, lexicalGlobalObject);
+    }
 
     // Use the signWithKey function to perform the signing operation
     JSUint8Array* signature = signWithKey(lexicalGlobalObject, thisObject, keyPtr, dsaSigEnc, padding, saltLen);

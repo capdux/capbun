@@ -137,19 +137,15 @@ JSValue unsignedBigIntToBuffer(JSGlobalObject* lexicalGlobalObject, ThrowScope& 
 
 WebCore::BufferEncodingType getEncodingDefaultBuffer(JSGlobalObject* globalObject, ThrowScope& scope, JSValue encodingValue)
 {
-    BufferEncodingType res = BufferEncodingType::buffer;
-    if (encodingValue.isUndefinedOrNull() || !encodingValue.isString()) {
-        return res;
+    if (!encodingValue.toBoolean(globalObject))
+        return BufferEncodingType::buffer;
+    auto maybeEncoding = WebCore::parseEnumerationAllowBuffer(*globalObject, encodingValue);
+    RETURN_IF_EXCEPTION(scope, BufferEncodingType::buffer);
+    if (!maybeEncoding) {
+        ERR::UNKNOWN_ENCODING(scope, globalObject, encodingValue);
+        return BufferEncodingType::buffer;
     }
-
-    WTF::String encodingString = encodingValue.toWTFString(globalObject);
-    RETURN_IF_EXCEPTION(scope, res);
-
-    if (encodingString == "buffer"_s) {
-        return res;
-    }
-
-    return parseEnumerationFromView<BufferEncodingType>(encodingString).value_or(BufferEncodingType::buffer);
+    return maybeEncoding.value();
 }
 
 std::optional<ncrypto::EVPKeyPointer> keyFromString(JSGlobalObject* lexicalGlobalObject, JSC::ThrowScope& scope, const WTF::StringView& keyView, JSValue passphraseValue)
@@ -484,7 +480,7 @@ std::optional<int32_t> getSaltLength(JSC::JSGlobalObject* globalObject, JSC::Thr
 
 DSASigEnc getDSASigEnc(JSC::JSGlobalObject* globalObject, ThrowScope& scope, JSValue options)
 {
-    if (!options.isObject() || options.asCell()->type() != JSC::JSType::FinalObjectType) {
+    if (!options.isObject()) {
         return DSASigEnc::DER;
     }
 
@@ -647,7 +643,7 @@ GCOwnedDataScope<std::span<const uint8_t>> getArrayBufferOrView2(JSGlobalObject*
     return Return(nullptr, {});
 }
 
-JSC::JSArrayBufferView* getArrayBufferOrView(JSGlobalObject* globalObject, ThrowScope& scope, JSValue value, ASCIILiteral argName, JSValue encodingValue, bool defaultBufferEncoding)
+JSC::JSArrayBufferView* getArrayBufferOrView(JSGlobalObject* globalObject, ThrowScope& scope, JSValue value, ASCIILiteral argName, JSValue encodingValue, bool defaultBufferEncoding, bool allowOddHex)
 {
     if (value.isString()) {
         JSString* dataString = value.toString(globalObject);
@@ -663,7 +659,7 @@ JSC::JSArrayBufferView* getArrayBufferOrView(JSGlobalObject* globalObject, Throw
 
         auto encoding = maybeEncoding.has_value() ? maybeEncoding.value() : BufferEncodingType::buffer;
 
-        if (encoding == BufferEncodingType::hex && dataString->length() % 2 != 0) {
+        if (!allowOddHex && encoding == BufferEncodingType::hex && dataString->length() % 2 != 0) {
             Bun::ERR::INVALID_ARG_VALUE(scope, globalObject, "encoding"_s, encodingValue, makeString("is invalid for data of length "_s, dataString->length()));
             return {};
         }

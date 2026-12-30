@@ -173,6 +173,8 @@ JSC_DEFINE_HOST_FUNCTION(jsHashProtoFuncUpdate, (JSC::JSGlobalObject * globalObj
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ERR_clear_error();
+    ncrypto::ClearErrorOnReturn clearError;
 
     // Get the Hash instance
     JSValue thisHash = callFrame->thisValue();
@@ -360,6 +362,8 @@ JSC_DEFINE_HOST_FUNCTION(constructHash, (JSC::JSGlobalObject * globalObject, JSC
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ERR_clear_error();
+    ncrypto::ClearErrorOnReturn clearError;
 
     auto* zigGlobalObject = defaultGlobalObject(globalObject);
     JSC::Structure* structure = zigGlobalObject->m_JSHashClassStructure.get(zigGlobalObject);
@@ -465,6 +469,8 @@ JSC_DEFINE_HOST_FUNCTION(callHash, (JSC::JSGlobalObject * globalObject, JSC::Cal
 {
     JSC::VM& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
+    ERR_clear_error();
+    ncrypto::ClearErrorOnReturn clearError;
 
     throwTypeError(globalObject, scope, "Class constructor Hash cannot be invoked without 'new'"_s);
     return JSC::encodedJSUndefined();

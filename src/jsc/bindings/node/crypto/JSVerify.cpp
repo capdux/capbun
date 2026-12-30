@@ -399,8 +399,7 @@ JSC_DEFINE_HOST_FUNCTION(jsVerifyProtoFuncVerify, (JSGlobalObject * globalObject
         }
 
         if (!ncrypto::EVPKeyCtxPointer::setRsaPadding(pkctx.get(), padding, effective_salt_len)) {
-            throwCryptoError(globalObject, scope, ERR_peek_error(), "Failed to set RSA padding"_s);
-            return {};
+            return JSValue::encode(jsBoolean(false));
         }
     }
 

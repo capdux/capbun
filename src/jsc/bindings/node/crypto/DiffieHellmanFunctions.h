@@ -59,7 +59,7 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncComputeSecretTemplate(JSC::JSGlobalO
     JSC::JSValue outputEncodingArg = callFrame->argument(2);
 
     // Process the public key input
-    auto* keyBuffer = Bun::getArrayBufferOrView(globalObject, scope, keyArg, "key"_s, inputEncodingArg);
+    auto* keyBuffer = Bun::getArrayBufferOrView(globalObject, scope, keyArg, "key"_s, inputEncodingArg, false, true);
     RETURN_IF_EXCEPTION(scope, {});
     ASSERT(keyBuffer);
 
@@ -226,7 +226,7 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncSetPublicKeyTemplate(JSC::JSGlobalOb
     JSC::JSValue keyArg = callFrame->argument(0);
 
     // Process the public key input
-    auto* keyBuffer = Bun::getArrayBufferOrView(globalObject, scope, keyArg, "key"_s, callFrame->argument(1));
+    auto* keyBuffer = Bun::getArrayBufferOrView(globalObject, scope, keyArg, "key"_s, callFrame->argument(1), false, true);
     RETURN_IF_EXCEPTION(scope, {});
     ASSERT(keyBuffer);
 
@@ -234,6 +234,7 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncSetPublicKeyTemplate(JSC::JSGlobalOb
 
     ncrypto::BignumPointer key(span.data(), span.size());
     if (!key) {
+        ERR_clear_error();
         throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_VALUE, "Invalid public key"_s);
         return {};
     }
@@ -262,13 +263,14 @@ JSC::EncodedJSValue jsDiffieHellmanProtoFuncSetPrivateKeyTemplate(JSC::JSGlobalO
 
     JSC::JSValue keyArg = callFrame->argument(0);
 
-    auto* keyBuffer = Bun::getArrayBufferOrView(globalObject, scope, keyArg, "key"_s, callFrame->argument(1));
+    auto* keyBuffer = Bun::getArrayBufferOrView(globalObject, scope, keyArg, "key"_s, callFrame->argument(1), false, true);
     RETURN_IF_EXCEPTION(scope, {});
     ASSERT(keyBuffer);
 
     auto span = keyBuffer->span();
     ncrypto::BignumPointer key(span.data(), span.size());
     if (!key) {
+        ERR_clear_error();
         throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_VALUE, "Invalid private key"_s);
         return {};
     }
