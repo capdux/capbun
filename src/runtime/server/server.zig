@@ -5249,6 +5249,31 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
 };
 }
 
+pub fn freeThreadLocalRequestPools() void {
+        inline for (.{ HTTPServer, HTTPSServer, DebugHTTPServer, DebugHTTPSServer }) |Server| {
+            if (Server.RequestContext.pool) |pool| {
+                _ = &pool;
+                if ((!pool.isInUse())) {
+                    {
+                        _ = bun.default_allocator.destroy(pool);
+                    }
+                    Server.RequestContext.pool = null;
+                }
+            }
+            if (comptime (Server.H3RequestContext != void)) {
+                if (Server.H3RequestContext.pool) |pool| {
+                    _ = &pool;
+                    if ((!pool.isInUse())) {
+                        {
+                            _ = bun.default_allocator.destroy(pool);
+                        }
+                        Server.H3RequestContext.pool = null;
+                    }
+                }
+            }
+        }
+}
+
 pub export fn Server__setIdleTimeout(server: jsc.JSValue, seconds: jsc.JSValue, globalThis: *jsc.JSGlobalObject) callconv(.c) void {
         if (Server__setIdleTimeout_(server, seconds, globalThis)) |_| {} else |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = globalThis.throwOutOfMemoryValue();

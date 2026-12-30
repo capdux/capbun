@@ -4425,6 +4425,25 @@ pub const HTTPServer = NewServer(.http, .production);
 pub const HTTPSServer = NewServer(.https, .production);
 pub const DebugHTTPServer = NewServer(.http, .debug);
 pub const DebugHTTPSServer = NewServer(.https, .debug);
+
+pub fn freeThreadLocalRequestPools() {
+    inline for (Server of .{ HTTPServer, HTTPSServer, DebugHTTPServer, DebugHTTPSServer }) {
+        if (pool := Server.RequestContext.pool) {
+            if (!pool.isInUse()) {
+                unsafe { bun.default_allocator.destroy(pool); }
+                Server.RequestContext.pool = null;
+            }
+        }
+        if (comptime Server.H3RequestContext != void) {
+            if (pool := Server.H3RequestContext.pool) {
+                if (!pool.isInUse()) {
+                    unsafe { bun.default_allocator.destroy(pool); }
+                    Server.H3RequestContext.pool = null;
+                }
+            }
+        }
+    }
+}
 pub union(enum) _AnyUserRouteList {
     HTTPServer: []const HTTPServer.UserRoute,
     HTTPSServer: []const HTTPSServer.UserRoute,

@@ -3000,6 +3000,7 @@ pub fn deleteAllPoolsForThreadExit() {
     }) {
         pool.deleteAll();
     }
+    bun.api.server.freeThreadLocalRequestPools();
     freeAllThreadlocalBuffers();
 }
 

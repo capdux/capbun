@@ -22,6 +22,7 @@ using namespace JSC;
 
 // Keep this list sorted.
 #define BUN_COMMON_PRIVATE_IDENTIFIERS_EACH_PROPERTY_NAME(macro) \
+    macro(AbortController) \
     macro(AbortSignal) \
     macro(Buffer) \
     macro(Loader) \
@@ -42,6 +43,7 @@ using namespace JSC;
     macro(_events) \
     macro(abort) \
     macro(abortAlgorithm) \
+    macro(abortController) \
     macro(abortSteps) \
     macro(addAbortAlgorithmToSignal) \
     macro(assignToStream) \

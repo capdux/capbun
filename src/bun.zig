@@ -3112,6 +3112,7 @@ pub fn deleteAllPoolsForThreadExit() void {
         inline for (.{ jsc.WebCore.ByteListPool, bun.w_path_buffer_pool, bun.path_buffer_pool, jsc.ConsoleObject.Formatter.Visited.Pool, bun.js_parser.StringVoidMap.Pool }) |pool| {
             _ = pool.deleteAll();
         }
+        _ = bun.api.server.freeThreadLocalRequestPools();
         _ = freeAllThreadlocalBuffers();
 }
 

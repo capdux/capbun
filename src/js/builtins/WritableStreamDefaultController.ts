@@ -46,3 +46,11 @@ export function error(this, e) {
   if ($getByIdDirectPrivate(stream, "state") !== "writable") return;
   $writableStreamDefaultControllerError(this, e);
 }
+
+$getter;
+export function signal(this) {
+  if ($getByIdDirectPrivate(this, "abortSteps") === undefined)
+    throw $makeGetterTypeError("WritableStreamDefaultController", "signal");
+
+  return $getByIdDirectPrivate(this, "signal");
+}
