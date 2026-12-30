@@ -217,6 +217,7 @@ pub fn protectedIn(dir: []const u8, bun_install: ?[]const u8, cwd: []const u8) ?
 
 pub fn printUnexpectedCacheArg(word: []const u8) void {
             _ = Output.errGeneric("unexpected argument \"{s}\"", .{ word });
+            _ = Output.flush();
             if (Output.errorWriter().writeAll("usage: bun pm cache [rm | prune | pack <file> | unpack <file>]\n")) |_| {} else |__ce_3| { _ = &__ce_3;  }
             _ = Output.flush();
             _ = Global.exit(1);
@@ -612,6 +613,20 @@ pub fn exec(ctx: Command.Context) !void {
                                                         } else {
                                                             if (strings.eqlComptime(subcommand, "ls")) {
                                                                 const load_lockfile = pm.lockfile.loadFromCwd(pm, ctx.allocator, ctx.log, true);
+                                                                if ((pm.options.global and (load_lockfile == .not_found))) {
+                                                                    var gbuf: bun.PathBuffer = undefined;
+                                                                    _ = &gbuf;
+                                                                    const display_dir = (blk_catch_20: { break :blk_catch_20 ((bun.getcwd((&gbuf))) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 cwd; }); });
+                                                                    _ = Output.flush();
+                                                                    _ = Output.disableBuffering();
+                                                                    if (strings.leftHasAnyInRight(args, (&.{ "-A", "-a", "--all" }))) {
+                                                                        _ = Output.println("{s} node_modules", .{ display_dir });
+                                                                    } else {
+                                                                        _ = Output.println("{s} node_modules (0 installed)", .{ display_dir });
+                                                                    }
+                                                                    _ = Output.flush();
+                                                                    _ = Global.exit(0);
+                                                                }
                                                                 _ = PackageManagerCommand.handleLoadLockfileErrors(load_lockfile, pm);
                                                                 var lockfile = load_lockfile.ok.lockfile;
                                                                 _ = &lockfile;
@@ -664,8 +679,8 @@ pub fn exec(ctx: Command.Context) !void {
                                                                 } else {
                                                                     var cwd_buf: bun.PathBuffer = undefined;
                                                                     _ = &cwd_buf;
-                                                                    const path = (blk_catch_20: { break :blk_catch_20 ((bun.getcwd((&cwd_buf))) catch |__ce_20| { _ = &__ce_20; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
-                                                                    break :blk_catch_20 Global.exit(1); }); });
+                                                                    const path = (blk_catch_21: { break :blk_catch_21 ((bun.getcwd((&cwd_buf))) catch |__ce_21| { _ = &__ce_21; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
+                                                                    break :blk_catch_21 Global.exit(1); }); });
                                                                     _ = Output.println("{s} node_modules ({d} installed)", .{ path, lockfile.buffers.hoisted_dependencies.items.len });
                                                                     const dependencies = lockfile.buffers.dependencies.items;
                                                                     const root_deps = lockfile.packages.items(.dependencies)[0];
@@ -725,7 +740,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                                             _ = root_scripts.appendToLockfile(lockfile);
                                                                         }
                                                                     }
-                                                                    lockfile.meta_hash = (blk_catch_21: { break :blk_catch_21 ((lockfile.generateMetaHash(false, lockfile.packages.len)) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 lockfile.meta_hash; }); });
+                                                                    lockfile.meta_hash = (blk_catch_22: { break :blk_catch_22 ((lockfile.generateMetaHash(false, lockfile.packages.len)) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 lockfile.meta_hash; }); });
                                                                     _ = lockfile.saveToDisk((&load_lockfile), (&pm.options));
                                                                     _ = Global.exit(0);
                                                                 } else {
@@ -824,8 +839,6 @@ pub fn printNodeModulesFolderStructure(directory: *const NodeModulesFolder, dire
                     }
                 }
             }
-            var resolution_buf: [512]u8 = undefined;
-            _ = &resolution_buf;
             if (directory_package_id) |id| {
                 _ = &id;
                 var path = directory.relative_path;
@@ -841,18 +854,18 @@ pub fn printNodeModulesFolderStructure(directory: *const NodeModulesFolder, dire
                         }
                     }
                 }
-                const directory_version = try std.fmt.bufPrint((&resolution_buf), "{f}", .{ bun.fmt.forTerminal(resolutions[@as(usize, @intCast(id))].fmt(string_bytes, .auto)) });
+                const directory_version = bun.fmt.forTerminal(resolutions[@as(usize, @intCast(id))].fmt(string_bytes, .auto));
                 if (std.mem.indexOf(u8, path, "node_modules")) |j| {
                     _ = &j;
-                    _ = Output.prettyln("{s}<d>@{s}<r>", .{ path[0..(j - 1)], directory_version });
+                    _ = Output.prettyln("{s}<d>@{f}<r>", .{ path[0..(j - 1)], directory_version });
                 } else {
-                    _ = Output.prettyln("{s}<d>@{s}<r>", .{ path, directory_version });
+                    _ = Output.prettyln("{s}<d>@{f}<r>", .{ path, directory_version });
                 }
             } else {
                 var cwd_buf: bun.PathBuffer = undefined;
                 _ = &cwd_buf;
-                const path = (blk_catch_22: { break :blk_catch_22 ((bun.getcwd((&cwd_buf))) catch |__ce_22| { _ = &__ce_22; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
-                break :blk_catch_22 Global.exit(1); }); });
+                const path = (blk_catch_23: { break :blk_catch_23 ((bun.getcwd((&cwd_buf))) catch |__ce_23| { _ = &__ce_23; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
+                break :blk_catch_23 Global.exit(1); }); });
                 _ = Output.println("{s} node_modules", .{ path });
             }
         }
@@ -919,9 +932,7 @@ pub fn printNodeModulesFolderStructure(directory: *const NodeModulesFolder, dire
             } else {
                 _ = Output.pretty("<d>└──<r> ", .{});
             }
-            var resolution_buf: [512]u8 = undefined;
-            _ = &resolution_buf;
-            const package_version = try std.fmt.bufPrint((&resolution_buf), "{f}", .{ bun.fmt.forTerminal(resolutions[@as(usize, @intCast(package_id))].fmt(string_bytes, .auto)) });
-            _ = Output.prettyln("{s}<d>@{s}<r>", .{ package_name, package_version });
+            const package_version = bun.fmt.forTerminal(resolutions[@as(usize, @intCast(package_id))].fmt(string_bytes, .auto));
+            _ = Output.prettyln("{s}<d>@{f}<r>", .{ package_name, package_version });
         }
 }

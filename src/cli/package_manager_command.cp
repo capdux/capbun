@@ -166,6 +166,7 @@ pub struct PackageManagerCommand {
 
     static fn printUnexpectedCacheArg(word: []const u8) {
         Output.errGeneric("unexpected argument \"{s}\"", .{ word });
+        Output.flush();
         Output.errorWriter().writeAll("usage: bun pm cache [rm | prune | pack <file> | unpack <file>]\n") catch {};
         Output.flush();
         Global.exit(1);
@@ -572,6 +573,19 @@ pub struct PackageManagerCommand {
             Global.exit(0);
         } else if (strings.eqlComptime(subcommand, "ls")) {
             const load_lockfile = pm.lockfile.loadFromCwd(pm, ctx.allocator, ctx.log, true);
+            if (pm.options.global && load_lockfile == .not_found) {
+                let gbuf: bun.PathBuffer = undefined;
+                const display_dir = bun.getcwd(&gbuf) catch cwd;
+                Output.flush();
+                Output.disableBuffering();
+                if (strings.leftHasAnyInRight(args, &.{ "-A", "-a", "--all" })) {
+                    Output.println("{s} node_modules", .{display_dir});
+                } else {
+                    Output.println("{s} node_modules (0 installed)", .{display_dir});
+                }
+                Output.flush();
+                Global.exit(0);
+            }
             PackageManagerCommand.handleLoadLockfileErrors(load_lockfile, pm);
 
             let lockfile = load_lockfile.ok.lockfile;
@@ -768,7 +782,6 @@ fn printNodeModulesFolderStructure(
             }
         }
 
-        let resolution_buf: [512]u8 = undefined;
         if (id := directory_package_id) {
             let path = directory.relative_path;
 
@@ -781,11 +794,11 @@ fn printNodeModulesFolderStructure(
                     }
                 }
             }
-            const directory_version = std.fmt.bufPrint(&resolution_buf, "{f}", .{ bun.fmt.forTerminal(resolutions[id].fmt(string_bytes, .auto)) })?;
+            const directory_version = bun.fmt.forTerminal(resolutions[id].fmt(string_bytes, .auto));
             if (j := std.mem.indexOf(u8, path, "node_modules")) {
-                Output.prettyln("{s}<d>@{s}<r>", .{ path[0 .. j - 1], directory_version });
+                Output.prettyln("{s}<d>@{f}<r>", .{ path[0 .. j - 1], directory_version });
             } else {
-                Output.prettyln("{s}<d>@{s}<r>", .{ path, directory_version });
+                Output.prettyln("{s}<d>@{f}<r>", .{ path, directory_version });
             }
         } else {
             let cwd_buf: bun.PathBuffer = undefined;
@@ -863,8 +876,7 @@ fn printNodeModulesFolderStructure(
             Output.pretty("<d>└──<r> ", .{});
         }
 
-        let resolution_buf: [512]u8 = undefined;
-        const package_version = std.fmt.bufPrint(&resolution_buf, "{f}", .{ bun.fmt.forTerminal(resolutions[package_id].fmt(string_bytes, .auto)) })?;
-        Output.prettyln("{s}<d>@{s}<r>", .{ package_name, package_version });
+        const package_version = bun.fmt.forTerminal(resolutions[package_id].fmt(string_bytes, .auto));
+        Output.prettyln("{s}<d>@{f}<r>", .{ package_name, package_version });
     }
 }
