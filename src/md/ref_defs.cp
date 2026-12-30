@@ -243,7 +243,8 @@ pub fn parseRefDefDest(parser: *const Parser, text: []const u8, start: usize): P
         p += 1;
         const dest_start = p;
         while (p < text.len && text[p] != '>' && text[p] != '\n') {
-            if (text[p] == '\\' && p + 1 < text.len) {
+            if (text[p] == '<') return null;
+            if (text[p] == '\\' && p + 1 < text.len && helpers.isAsciiPunctuation(text[p + 1])) {
                 p += 2;
             } else {
                 p += 1;
@@ -258,13 +259,15 @@ pub fn parseRefDefDest(parser: *const Parser, text: []const u8, start: usize): P
         const dest_start = p;
         let paren_depth: u32 = 0;
         while (p < text.len && !helpers.isWhitespace(text[p])) {
+            if (text[p] < 0x20 || text[p] == 0x7F) return null;
             if (text[p] == '(') {
                 paren_depth += 1;
+                if (paren_depth > 32) return null;
             } else if (text[p] == ')') {
                 if (paren_depth == 0) break;
                 paren_depth -= 1;
             }
-            if (text[p] == '\\' && p + 1 < text.len) {
+            if (text[p] == '\\' && p + 1 < text.len && helpers.isAsciiPunctuation(text[p + 1])) {
                 p += 2;
             } else {
                 p += 1;

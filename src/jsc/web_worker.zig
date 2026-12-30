@@ -802,6 +802,7 @@ pub fn shutdown(self: *WebWorker) noreturn {
             _ = target_vm.deinit();
         }
         _ = bun.deleteAllPoolsForThreadExit();
+        _ = bun.uws.onThreadExit();
         _ = WebWorker__dispatchExit(cpp_worker, exit_code);
         if (arena_) |*arena_val| {
             _ = &arena_val;

@@ -49,6 +49,35 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
+}
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_array_lit(comptime __Elem: type, __init_slice: []const __Elem) []const __Elem { const __buf = std.heap.page_allocator.alloc(__Elem, __init_slice.len) catch unreachable; if (__init_slice.len > 0) @memcpy(__buf, __init_slice); return __buf; }
 fn CpArrayElemType(comptime __PtrT: type) type { const __S0 = @typeInfo(__PtrT).pointer.child; const __S1 = if (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one) @typeInfo(__S0).pointer.child else __S0; return @typeInfo(__S1).pointer.child; }
 fn cp_array_push(__arr_ptr: anytype, __item: anytype) void { const __S0 = @TypeOf(__arr_ptr.*); const __target_ptr = if (comptime (@typeInfo(__S0) == .pointer and @typeInfo(__S0).pointer.size == .one)) __arr_ptr.* else __arr_ptr; const __SliceT = @TypeOf(__target_ptr.*); const __Elem = @typeInfo(__SliceT).pointer.child; const __old_slice = __target_ptr.*; const __new_slice = std.heap.page_allocator.alloc(__Elem, __old_slice.len + 1) catch unreachable; if (__old_slice.len > 0) @memcpy(__new_slice[0..__old_slice.len], __old_slice); __new_slice[__old_slice.len] = @as(__Elem, cp_val(__item)); __target_ptr.* = __new_slice; }
@@ -271,11 +300,11 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                 var angle_valid = true;
                 _ = &angle_valid;
                 while (((pos < content.len) and (content[@as(usize, @intCast(pos))] != 62))) {
-                    if (((content[@as(usize, @intCast(pos))] == 10) or (content[@as(usize, @intCast(pos))] == 13))) {
+                    if ((((content[@as(usize, @intCast(pos))] == 10) or (content[@as(usize, @intCast(pos))] == 13)) or (content[@as(usize, @intCast(pos))] == 60))) {
                         angle_valid = false;
                         break;
                     }
-                    if (((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len))) {
+                    if ((((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len)) and helpers.isAsciiPunctuation(content[@as(usize, @intCast((pos + 1)))]))) {
                         pos = (pos + 2);
                     } else {
                         pos = (pos + 1);
@@ -299,6 +328,9 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                 _ = &paren_depth;
                 const bare_start = pos;
                 while (((pos < content.len) and (!helpers.isWhitespace(content[@as(usize, @intCast(pos))])))) {
+                    if (((content[@as(usize, @intCast(pos))] < 32) or (content[@as(usize, @intCast(pos))] == 127))) {
+                        return null;
+                    }
                     if ((content[@as(usize, @intCast(pos))] == 40)) {
                         paren_depth = (paren_depth + 1);
                         if ((paren_depth > 32)) {
@@ -312,7 +344,7 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                             paren_depth = (paren_depth - 1);
                         }
                     }
-                    if (((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len))) {
+                    if ((((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len)) and helpers.isAsciiPunctuation(content[@as(usize, @intCast((pos + 1)))]))) {
                         pos = (pos + 2);
                     } else {
                         pos = (pos + 1);
@@ -350,6 +382,9 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                     if (((content[@as(usize, @intCast(pos))] == 92) and ((pos + 1) < content.len))) {
                         pos = (pos + 2);
                     } else {
+                        if (((close_char == 41) and (content[@as(usize, @intCast(pos))] == 40))) {
+                            return null;
+                        }
                         pos = (pos + 1);
                     }
                 }
@@ -542,7 +577,10 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
                         tail_ok = false;
                     } else {
                         while ((((cur < content.len) and (content[@as(usize, @intCast(cur))] != 62)) and (content[@as(usize, @intCast(cur))] != 10))) {
-                            if (((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len))) {
+                            if ((content[@as(usize, @intCast(cur))] == 60)) {
+                                break;
+                            }
+                            if ((((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len)) and helpers.isAsciiPunctuation(content[@as(usize, @intCast((cur + 1)))]))) {
                                 cur = (cur + 2);
                             } else {
                                 cur = (cur + 1);
@@ -566,8 +604,16 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
                     var paren_depth: u32 = 0;
                     _ = &paren_depth;
                     while (((cur < content.len) and (!helpers.isWhitespace(content[@as(usize, @intCast(cur))])))) {
+                        if (((content[@as(usize, @intCast(cur))] < 32) or (content[@as(usize, @intCast(cur))] == 127))) {
+                            tail_ok = false;
+                            break;
+                        }
                         if ((content[@as(usize, @intCast(cur))] == 40)) {
                             paren_depth = (paren_depth + 1);
+                            if ((paren_depth > 32)) {
+                                tail_ok = false;
+                                break;
+                            }
                         } else {
                             if ((content[@as(usize, @intCast(cur))] == 41)) {
                                 if ((paren_depth == 0)) {
@@ -576,13 +622,13 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
                                 paren_depth = (paren_depth - 1);
                             }
                         }
-                        if (((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len))) {
+                        if ((((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len)) and helpers.isAsciiPunctuation(content[@as(usize, @intCast((cur + 1)))]))) {
                             cur = (cur + 2);
                         } else {
                             cur = (cur + 1);
                         }
                     }
-                    if ((cur >= content.len)) {
+                    if ((tail_ok and (cur >= content.len))) {
                         if ((cache_is_full_end and ((cache_base + bare_start) < p.link_cache_no_rparen_after))) {
                             p.link_cache_no_rparen_after = (cache_base + bare_start);
                         }
@@ -604,24 +650,31 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize) Bracke
                                 if (((content[@as(usize, @intCast(cur))] == 92) and ((cur + 1) < content.len))) {
                                     cur = (cur + 2);
                                 } else {
+                                    if (((close_ch == 41) and (content[@as(usize, @intCast(cur))] == 40))) {
+                                        tail_ok = false;
+                                        break;
+                                    }
                                     cur = (cur + 1);
                                 }
                             }
-                            if ((cur >= content.len)) {
-                                if (cache_is_full_end) {
-                                    if (((close_ch == 41) and ((cache_base + title_start) < p.link_cache_no_rparen_after))) {
-                                        p.link_cache_no_rparen_after = (cache_base + title_start);
-                                    }
-                                    if (((close_ch == 34) and ((cache_base + title_start) < p.link_cache_no_dquote_after))) {
-                                        p.link_cache_no_dquote_after = (cache_base + title_start);
-                                    }
-                                    if (((close_ch == 39) and ((cache_base + title_start) < p.link_cache_no_squote_after))) {
-                                        p.link_cache_no_squote_after = (cache_base + title_start);
-                                    }
-                                }
-                                tail_ok = false;
+                            if ((!tail_ok)) {
                             } else {
-                                cur = (cur + 1);
+                                if ((cur >= content.len)) {
+                                    if (cache_is_full_end) {
+                                        if (((close_ch == 41) and ((cache_base + title_start) < p.link_cache_no_rparen_after))) {
+                                            p.link_cache_no_rparen_after = (cache_base + title_start);
+                                        }
+                                        if (((close_ch == 34) and ((cache_base + title_start) < p.link_cache_no_dquote_after))) {
+                                            p.link_cache_no_dquote_after = (cache_base + title_start);
+                                        }
+                                        if (((close_ch == 39) and ((cache_base + title_start) < p.link_cache_no_squote_after))) {
+                                            p.link_cache_no_squote_after = (cache_base + title_start);
+                                        }
+                                    }
+                                    tail_ok = false;
+                                } else {
+                                    cur = (cur + 1);
+                                }
                             }
                         }
                     }
@@ -791,6 +844,13 @@ pub fn renderRefLink(p: *Parser, label_content: []const u8, ref_def: RefDef, is_
         }
 }
 
+pub fn isEmailLocalChar(c: u8) bool {
+        return (helpers.isAlphaNum(c) or (switch (c) {
+'.', '!', '#', '$', '%', '&', '\'', '*', '+', '/', '=', '?', '^', '_', '`', '{', '|', '}', '~', '-' => true,
+else => false,
+}));
+}
+
 pub fn findAutolink(p: *const Parser, content: []const u8, start: usize) ?AutolinkResult {
         _ = &p;
         if (((start + 1) >= content.len)) {
@@ -800,54 +860,60 @@ pub fn findAutolink(p: *const Parser, content: []const u8, start: usize) ?Autoli
         if (helpers.isAlpha(content[@as(usize, @intCast(pos))])) {
             var scheme_end = pos;
             _ = &scheme_end;
-            while (((scheme_end < content.len) and (((helpers.isAlphaNum(content[@as(usize, @intCast(scheme_end))]) or (content[@as(usize, @intCast(scheme_end))] == 43)) or (content[@as(usize, @intCast(scheme_end))] == 45)) or (content[@as(usize, @intCast(scheme_end))] == 46)))) {
+            while ((((scheme_end < content.len) and ((scheme_end - pos) <= 32)) and (((helpers.isAlphaNum(content[@as(usize, @intCast(scheme_end))]) or (content[@as(usize, @intCast(scheme_end))] == 43)) or (content[@as(usize, @intCast(scheme_end))] == 45)) or (content[@as(usize, @intCast(scheme_end))] == 46)))) {
                 scheme_end = (scheme_end + 1);
             }
             const scheme_len = (scheme_end - pos);
             if (((((scheme_len >= 2) and (scheme_len <= 32)) and (scheme_end < content.len)) and (content[@as(usize, @intCast(scheme_end))] == 58))) {
                 var uri_end = (scheme_end + 1);
                 _ = &uri_end;
-                while ((((uri_end < content.len) and (content[@as(usize, @intCast(uri_end))] != 62)) and (!helpers.isWhitespace(content[@as(usize, @intCast(uri_end))])))) {
+                while ((uri_end < content.len)) {
+                    const uc = content[@as(usize, @intCast(uri_end))];
+                    if (((((uc <= 32) or (uc == 127)) or (uc == 60)) or (uc == 62))) {
+                        break;
+                    }
                     uri_end = (uri_end + 1);
                 }
                 if (((uri_end < content.len) and (content[@as(usize, @intCast(uri_end))] == 62))) {
                     return .{ .end_pos = (uri_end + 1), .is_email = false };
                 }
             }
-            var email_pos = pos;
-            _ = &email_pos;
-            while (((email_pos < content.len) and ((((helpers.isAlphaNum(content[@as(usize, @intCast(email_pos))]) or (content[@as(usize, @intCast(email_pos))] == 46)) or (content[@as(usize, @intCast(email_pos))] == 45)) or (content[@as(usize, @intCast(email_pos))] == 95)) or (content[@as(usize, @intCast(email_pos))] == 43)))) {
+        }
+        var email_pos = pos;
+        _ = &email_pos;
+        while (((email_pos < content.len) and isEmailLocalChar(content[@as(usize, @intCast(email_pos))]))) {
+            email_pos = (email_pos + 1);
+        }
+        if ((((email_pos < content.len) and (content[@as(usize, @intCast(email_pos))] == 64)) and (email_pos > pos))) {
+            email_pos = (email_pos + 1);
+            const domain_start = email_pos;
+            var label_len: u32 = 0;
+            _ = &label_len;
+            var valid_domain = true;
+            _ = &valid_domain;
+            while (((email_pos < content.len) and ((helpers.isAlphaNum(content[@as(usize, @intCast(email_pos))]) or (content[@as(usize, @intCast(email_pos))] == 46)) or (content[@as(usize, @intCast(email_pos))] == 45)))) {
+                const dc = content[@as(usize, @intCast(email_pos))];
+                if ((dc == 46)) {
+                    if (((label_len == 0) or (content[@as(usize, @intCast((email_pos - 1)))] == 45))) {
+                        valid_domain = false;
+                        break;
+                    }
+                    label_len = 0;
+                } else {
+                    if (((dc == 45) and (label_len == 0))) {
+                        valid_domain = false;
+                        break;
+                    }
+                    label_len = (label_len + 1);
+                    if ((label_len > 63)) {
+                        valid_domain = false;
+                        break;
+                    }
+                }
                 email_pos = (email_pos + 1);
             }
-            if ((((email_pos < content.len) and (content[@as(usize, @intCast(email_pos))] == 64)) and (email_pos > pos))) {
-                email_pos = (email_pos + 1);
-                const domain_start = email_pos;
-                var label_len: u32 = 0;
-                _ = &label_len;
-                var dot_count: u32 = 0;
-                _ = &dot_count;
-                var valid_domain = true;
-                _ = &valid_domain;
-                while (((email_pos < content.len) and ((helpers.isAlphaNum(content[@as(usize, @intCast(email_pos))]) or (content[@as(usize, @intCast(email_pos))] == 46)) or (content[@as(usize, @intCast(email_pos))] == 45)))) {
-                    if ((content[@as(usize, @intCast(email_pos))] == 46)) {
-                        if ((label_len == 0)) {
-                            valid_domain = false;
-                            break;
-                        }
-                        label_len = 0;
-                        dot_count = (dot_count + 1);
-                    } else {
-                        label_len = (label_len + 1);
-                        if ((label_len > 63)) {
-                            valid_domain = false;
-                            break;
-                        }
-                    }
-                    email_pos = (email_pos + 1);
-                }
-                if (((((((valid_domain and (email_pos < content.len)) and (content[@as(usize, @intCast(email_pos))] == 62)) and (email_pos > domain_start)) and (label_len > 0)) and (dot_count > 0)) and helpers.isAlphaNum(content[@as(usize, @intCast((email_pos - 1)))]))) {
-                    return .{ .end_pos = (email_pos + 1), .is_email = true };
-                }
+            if ((((((valid_domain and (email_pos < content.len)) and (content[@as(usize, @intCast(email_pos))] == 62)) and (email_pos > domain_start)) and (label_len > 0)) and helpers.isAlphaNum(content[@as(usize, @intCast((email_pos - 1)))]))) {
+                return .{ .end_pos = (email_pos + 1), .is_email = true };
             }
         }
         return null;

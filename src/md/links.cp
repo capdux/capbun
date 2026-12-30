@@ -161,11 +161,11 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
             if (use_cache && cache_base + pos >= p.link_cache_no_rangle_after) return null;
             let angle_valid = true;
             while (pos < content.len && content[pos] != '>') {
-                if (content[pos] == '\n' || content[pos] == '\r') {
+                if (content[pos] == '\n' || content[pos] == '\r' || content[pos] == '<') {
                     angle_valid = false;
                     break;
                 }
-                if (content[pos] == '\\' && pos + 1 < content.len) {
+                if (content[pos] == '\\' && pos + 1 < content.len && helpers.isAsciiPunctuation(content[pos + 1])) {
                     pos += 2;
                 } else {
                     pos += 1;
@@ -185,6 +185,7 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
             let paren_depth: u32 = 0;
             const bare_start = pos;
             while (pos < content.len && !helpers.isWhitespace(content[pos])) {
+                if (content[pos] < 0x20 || content[pos] == 0x7F) return null;
                 if (content[pos] == '(') {
                     paren_depth += 1;
                     if (paren_depth > 32) return null;
@@ -192,7 +193,7 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                     if (paren_depth == 0) break;
                     paren_depth -= 1;
                 }
-                if (content[pos] == '\\' && pos + 1 < content.len) {
+                if (content[pos] == '\\' && pos + 1 < content.len && helpers.isAsciiPunctuation(content[pos + 1])) {
                     pos += 2;
                 } else {
                     pos += 1;
@@ -225,6 +226,7 @@ pub fn processLink(p: *Parser, content: []const u8, start: usize, base_off: u32,
                 if (content[pos] == '\\' && pos + 1 < content.len) {
                     pos += 2;
                 } else {
+                    if (close_char == ')' && content[pos] == '(') return null;
                     pos += 1;
                 }
             }
@@ -405,7 +407,8 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize): Brack
                     tail_ok = false;
                 } else {
                     while (cur < content.len && content[cur] != '>' && content[cur] != '\n') {
-                        if (content[cur] == '\\' && cur + 1 < content.len) {
+                        if (content[cur] == '<') break;
+                        if (content[cur] == '\\' && cur + 1 < content.len && helpers.isAsciiPunctuation(content[cur + 1])) {
                             cur += 2;
                         } else {
                             cur += 1;
@@ -424,19 +427,27 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize): Brack
                 const bare_start = cur;
                 let paren_depth: u32 = 0;
                 while (cur < content.len && !helpers.isWhitespace(content[cur])) {
+                    if (content[cur] < 0x20 || content[cur] == 0x7F) {
+                        tail_ok = false;
+                        break;
+                    }
                     if (content[cur] == '(') {
                         paren_depth += 1;
+                        if (paren_depth > 32) {
+                            tail_ok = false;
+                            break;
+                        }
                     } else if (content[cur] == ')') {
                         if (paren_depth == 0) break;
                         paren_depth -= 1;
                     }
-                    if (content[cur] == '\\' && cur + 1 < content.len) {
+                    if (content[cur] == '\\' && cur + 1 < content.len && helpers.isAsciiPunctuation(content[cur + 1])) {
                         cur += 2;
                     } else {
                         cur += 1;
                     }
                 }
-                if (cur >= content.len) {
+                if (tail_ok && cur >= content.len) {
                     if (cache_is_full_end && cache_base + bare_start < p.link_cache_no_rparen_after) p.link_cache_no_rparen_after = cache_base + bare_start;
                     tail_ok = false;
                 }
@@ -459,10 +470,16 @@ pub fn tryMatchBracketLink(p: *Parser, content: []const u8, start: usize): Brack
                             if (content[cur] == '\\' && cur + 1 < content.len) {
                                 cur += 2;
                             } else {
+                                if (close_ch == ')' && content[cur] == '(') {
+                                    tail_ok = false;
+                                    break;
+                                }
                                 cur += 1;
                             }
                         }
-                        if (cur >= content.len) {
+                        if (!tail_ok) {
+                            // unescaped '(' in ()-delimited title
+                        } else if (cur >= content.len) {
                             if (cache_is_full_end) {
                                 if (close_ch == ')' && cache_base + title_start < p.link_cache_no_rparen_after) p.link_cache_no_rparen_after = cache_base + title_start;
                                 if (close_ch == '"' && cache_base + title_start < p.link_cache_no_dquote_after) p.link_cache_no_dquote_after = cache_base + title_start;
@@ -642,73 +659,81 @@ pub fn renderRefLink(p: *Parser, label_content: []const u8, ref_def: RefDef, is_
     }
 }
 
+fn isEmailLocalChar(c: u8): bool {
+    return helpers.isAlphaNum(c) || switch (c) {
+        '.', '!', '#', '$', '%', '&', '\'', '*', '+', '/', '=', '?', '^', '_', '`', '{', '|', '}', '~', '-' => true,
+        else => false,
+    };
+}
+
 pub fn findAutolink(p: &Parser, content: []const u8, start: usize): AutolinkResult? {
     * = p;
     if (start + 1 >= content.len) return null;
 
     const pos = start + 1;
 
-    // Check for URI autolink: scheme://...
+    // Check for URI autolink: scheme:...
     if (helpers.isAlpha(content[pos])) {
         let scheme_end = pos;
-        while (scheme_end < content.len && (helpers.isAlphaNum(content[scheme_end]) ||
+        while (scheme_end < content.len && scheme_end - pos <= 32 && (helpers.isAlphaNum(content[scheme_end]) ||
             content[scheme_end] == '+' || content[scheme_end] == '-' || content[scheme_end] == '.'))
         {
             scheme_end += 1;
         }
         const scheme_len = scheme_end - pos;
         if (scheme_len >= 2 && scheme_len <= 32 && scheme_end < content.len && content[scheme_end] == ':') {
-            // URI autolink
+            // URI autolink: reject ASCII control chars (0x00..=0x1F, 0x7F), space (0x20), '<', and '>'
             let uri_end = scheme_end + 1;
-            while (uri_end < content.len && content[uri_end] != '>' && !helpers.isWhitespace(content[uri_end])) {
+            while (uri_end < content.len) {
+                const uc = content[uri_end];
+                if (uc <= 0x20 || uc == 0x7F || uc == '<' || uc == '>') break;
                 uri_end += 1;
             }
             if (uri_end < content.len && content[uri_end] == '>') {
                 return { end_pos: uri_end + 1, is_email: false };
             }
         }
+    }
 
-        // Check for email autolink
-        let email_pos = pos;
-        // username part
+    // Check for email autolink (CommonMark §6.10)
+    let email_pos = pos;
+    while (email_pos < content.len && isEmailLocalChar(content[email_pos])) {
+        email_pos += 1;
+    }
+    if (email_pos < content.len && content[email_pos] == '@' && email_pos > pos) {
+        email_pos += 1;
+        // Domain: 1+ labels separated by '.', each 1-63 chars, [a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?
+        const domain_start = email_pos;
+        let label_len: u32 = 0;
+        let valid_domain = true;
         while (email_pos < content.len && (helpers.isAlphaNum(content[email_pos]) ||
-            content[email_pos] == '.' || content[email_pos] == '-' ||
-            content[email_pos] == '_' || content[email_pos] == '+'))
+            content[email_pos] == '.' || content[email_pos] == '-'))
         {
+            const dc = content[email_pos];
+            if (dc == '.') {
+                if (label_len == 0 || content[email_pos - 1] == '-') {
+                    valid_domain = false;
+                    break;
+                }
+                label_len = 0;
+            } else {
+                if (dc == '-' && label_len == 0) {
+                    valid_domain = false;
+                    break;
+                }
+                label_len += 1;
+                if (label_len > 63) {
+                    valid_domain = false;
+                    break;
+                }
+            }
             email_pos += 1;
         }
-        if (email_pos < content.len && content[email_pos] == '@' && email_pos > pos) {
-            email_pos += 1;
-            // domain part: labels separated by '.', each 1-63 chars, alphanumeric || hyphen
-            const domain_start = email_pos;
-            let label_len: u32 = 0;
-            let dot_count: u32 = 0;
-            let valid_domain = true;
-            while (email_pos < content.len && (helpers.isAlphaNum(content[email_pos]) ||
-                content[email_pos] == '.' || content[email_pos] == '-'))
-            {
-                if (content[email_pos] == '.') {
-                    if (label_len == 0) {
-                        valid_domain = false;
-                        break;
-                    }
-                    label_len = 0;
-                    dot_count += 1;
-                } else {
-                    label_len += 1;
-                    if (label_len > 63) {
-                        valid_domain = false;
-                        break;
-                    }
-                }
-                email_pos += 1;
-            }
-            if (valid_domain && email_pos < content.len && content[email_pos] == '>' &&
-                email_pos > domain_start && label_len > 0 && dot_count > 0 &&
-                helpers.isAlphaNum(content[email_pos - 1]))
-            {
-                return { end_pos: email_pos + 1, is_email: true };
-            }
+        if (valid_domain && email_pos < content.len && content[email_pos] == '>' &&
+            email_pos > domain_start && label_len > 0 &&
+            helpers.isAlphaNum(content[email_pos - 1]))
+        {
+            return { end_pos: email_pos + 1, is_email: true };
         }
     }
 

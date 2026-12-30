@@ -455,10 +455,10 @@ extern "c" fn uws_loop_date_header_timer_update(loop: *Loop) callconv(.c) void;
 
 extern "c" fn uws_loop_flush(loop: *Loop) callconv(.c) void;
 
-extern "c" fn bun_free_loop_at_thread_exit() callconv(.c) void;
+extern "c" fn bun_clear_loop_at_thread_exit() callconv(.c) void;
 
 pub fn freeThreadLoop() void {
-        _ = bun_free_loop_at_thread_exit();
+        _ = bun_clear_loop_at_thread_exit();
 }
 
 pub fn LoopDeferHandler(comptime UserType: type, comptime deferCallback: anytype) type {

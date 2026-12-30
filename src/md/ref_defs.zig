@@ -385,7 +385,10 @@ pub fn parseRefDefDest(parser: *const Parser, text: []const u8, start: usize) ?P
             p = (p + 1);
             const dest_start = p;
             while ((((p < text.len) and (text[@as(usize, @intCast(p))] != 62)) and (text[@as(usize, @intCast(p))] != 10))) {
-                if (((text[@as(usize, @intCast(p))] == 92) and ((p + 1) < text.len))) {
+                if ((text[@as(usize, @intCast(p))] == 60)) {
+                    return null;
+                }
+                if ((((text[@as(usize, @intCast(p))] == 92) and ((p + 1) < text.len)) and helpers.isAsciiPunctuation(text[@as(usize, @intCast((p + 1)))]))) {
                     p = (p + 2);
                 } else {
                     p = (p + 1);
@@ -402,8 +405,14 @@ pub fn parseRefDefDest(parser: *const Parser, text: []const u8, start: usize) ?P
             var paren_depth: u32 = 0;
             _ = &paren_depth;
             while (((p < text.len) and (!helpers.isWhitespace(text[@as(usize, @intCast(p))])))) {
+                if (((text[@as(usize, @intCast(p))] < 32) or (text[@as(usize, @intCast(p))] == 127))) {
+                    return null;
+                }
                 if ((text[@as(usize, @intCast(p))] == 40)) {
                     paren_depth = (paren_depth + 1);
+                    if ((paren_depth > 32)) {
+                        return null;
+                    }
                 } else {
                     if ((text[@as(usize, @intCast(p))] == 41)) {
                         if ((paren_depth == 0)) {
@@ -412,7 +421,7 @@ pub fn parseRefDefDest(parser: *const Parser, text: []const u8, start: usize) ?P
                         paren_depth = (paren_depth - 1);
                     }
                 }
-                if (((text[@as(usize, @intCast(p))] == 92) and ((p + 1) < text.len))) {
+                if ((((text[@as(usize, @intCast(p))] == 92) and ((p + 1) < text.len)) and helpers.isAsciiPunctuation(text[@as(usize, @intCast((p + 1)))]))) {
                     p = (p + 2);
                 } else {
                     p = (p + 1);

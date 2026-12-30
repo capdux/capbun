@@ -739,7 +739,7 @@ pub fn resolveEmphasisDelimiters(p: *Parser) void {
                         oi = prev[@as(usize, @intCast(oi))];
                     }
                     if ((!found_match)) {
-                        openers_bottom[cp_cast_int(usize, slot)] = (closer_idx + 1);
+                        openers_bottom[cp_cast_int(usize, slot)] = closer_idx;
                         break;
                     }
                 }
@@ -815,7 +815,7 @@ pub fn findHtmlTag(p: *Parser, content: []const u8, start: usize) ?usize {
             }
             return null;
         }
-        if (((((c == 33) and ((pos + 1) < content.len)) and (content[@as(usize, @intCast((pos + 1)))] >= 65)) and (content[@as(usize, @intCast((pos + 1)))] <= 90))) {
+        if ((((c == 33) and ((pos + 1) < content.len)) and helpers.isAlpha(content[@as(usize, @intCast((pos + 1)))]))) {
             pos = (pos + 2);
             const scan_addr = (content_ptr + pos);
             if ((scan_addr >= p.html_cache_no_decl_after)) {

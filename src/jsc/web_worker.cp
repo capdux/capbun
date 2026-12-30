@@ -917,6 +917,7 @@ pub struct LiveWorkers {
             target_vm.deinit();
         }
         bun.deleteAllPoolsForThreadExit();
+        bun.uws.onThreadExit();
 
         // ---- 5. Post close task to parent ------------------------------------
         WebWorker__dispatchExit(cpp_worker, exit_code);

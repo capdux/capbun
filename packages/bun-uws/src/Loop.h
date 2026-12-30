@@ -127,8 +127,11 @@ public:
     }
 
     static void clearLoopAtThreadExit() {
-        if (getLazyLoop().cleanMe) {
-            getLazyLoop().loop->free();
+        auto &lazy = getLazyLoop();
+        if (lazy.loop && lazy.cleanMe) {
+            lazy.cleanMe = false;
+            lazy.loop->free();
+            lazy.loop = nullptr;
         }
     }
 

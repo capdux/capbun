@@ -156,9 +156,8 @@ pub fn isHtmlBlockStartCondition(p: &Parser, off: u32): u8 {
     if (p.text[off + 1] == '?')
         return 3;
 
-    // Type 4: <! followed by uppercase letter (declaration)
-    if (p.text[off + 1] == '!' && off + 2 < p.size &&
-        p.text[off + 2] >= 'A' && p.text[off + 2] <= 'Z')
+    // Type 4: <! followed by ASCII letter (declaration)
+    if (p.text[off + 1] == '!' && off + 2 < p.size && helpers.isAlpha(p.text[off + 2]))
         return 4;
 
     // Type 5: <![CDATA[
@@ -187,10 +186,14 @@ pub fn isHtmlBlockEndCondition(p: &Parser, off: u32, block_type: u8): bool {
     while (pos < p.size && !helpers.isNewline(p.text[pos])) {
         switch (block_type) {
             1 => {
-                // Type 1: </script>, </pre>, </style>, </textarea> (case insensitive)
+                // Type 1: </script>, </pre>, </style>, </textarea> (case insensitive, must have closing >)
                 if (p.text[pos] == '<' && pos + 1 < p.size && p.text[pos + 1] == '/') {
-                    if (p.matchHtmlTag(pos, "script") || p.matchHtmlTag(pos, "pre") ||
-                        p.matchHtmlTag(pos, "style") || p.matchHtmlTag(pos, "textarea"))
+                    const tag_len: u32 = if (pos + 2 + 6 < p.size && helpers.asciiCaseEql(p.text[pos + 2 .. pos + 8], "script")) 6
+                        else if (pos + 2 + 3 < p.size && helpers.asciiCaseEql(p.text[pos + 2 .. pos + 5], "pre")) 3
+                        else if (pos + 2 + 5 < p.size && helpers.asciiCaseEql(p.text[pos + 2 .. pos + 7], "style")) 5
+                        else if (pos + 2 + 8 < p.size && helpers.asciiCaseEql(p.text[pos + 2 .. pos + 10], "textarea")) 8
+                        else 0;
+                    if (tag_len > 0 && p.text[pos + 2 + tag_len] == '>')
                         return true;
                 }
             },

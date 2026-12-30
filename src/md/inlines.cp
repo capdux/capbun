@@ -661,7 +661,7 @@ pub fn resolveEmphasisDelimiters(p: *Parser) {
                     oi = prev[oi];
                 }
                 if (!found_match) {
-                    openers_bottom[slot] = closer_idx + 1;
+                    openers_bottom[slot] = closer_idx;
                     break;
                 }
             }
@@ -738,8 +738,8 @@ pub fn findHtmlTag(p: *Parser, content: []const u8, start: usize): usize? {
         return null;
     }
 
-    // HTML declaration: <! followed by uppercase letter, ended by >
-    if (c == '!' && pos + 1 < content.len && content[pos + 1] >= 'A' && content[pos + 1] <= 'Z') {
+    // HTML declaration: <! followed by ASCII letter, ended by >
+    if (c == '!' && pos + 1 < content.len && helpers.isAlpha(content[pos + 1])) {
         pos += 2;
         const scan_addr = content_ptr + pos;
         if (scan_addr >= p.html_cache_no_decl_after) return null;

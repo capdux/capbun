@@ -298,7 +298,7 @@ pub fn isHtmlBlockStartCondition(p: *const Parser, off: u32) u8 {
         if ((p.text[@as(usize, @intCast((off + 1)))] == 63)) {
             return 3;
         }
-        if (((((p.text[@as(usize, @intCast((off + 1)))] == 33) and ((off + 2) < p.size)) and (p.text[@as(usize, @intCast((off + 2)))] >= 65)) and (p.text[@as(usize, @intCast((off + 2)))] <= 90))) {
+        if ((((p.text[@as(usize, @intCast((off + 1)))] == 33) and ((off + 2) < p.size)) and helpers.isAlpha(p.text[@as(usize, @intCast((off + 2)))]))) {
             return 4;
         }
         if (((((off + 1) + CDATA_OPEN.len) <= p.size) and std.mem.eql(u8, p.text[(off + 1)..((off + 1) + CDATA_OPEN.len)], CDATA_OPEN))) {
@@ -323,7 +323,8 @@ pub fn isHtmlBlockEndCondition(p: *const Parser, off: u32, block_type: u8) bool 
             switch (block_type) {
 1 => {
 if ((((p.text[@as(usize, @intCast(pos))] == 60) and ((pos + 1) < p.size)) and (p.text[@as(usize, @intCast((pos + 1)))] == 47))) {
-                if ((((p.matchHtmlTag(pos, "script") or p.matchHtmlTag(pos, "pre")) or p.matchHtmlTag(pos, "style")) or p.matchHtmlTag(pos, "textarea"))) {
+                const tag_len: u32 = (if (((((pos + 2) + 6) < p.size) and helpers.asciiCaseEql(p.text[(pos + 2)..(pos + 8)], "script"))) @as(u32, 6) else (if (((((pos + 2) + 3) < p.size) and helpers.asciiCaseEql(p.text[(pos + 2)..(pos + 5)], "pre"))) @as(u32, 3) else (if (((((pos + 2) + 5) < p.size) and helpers.asciiCaseEql(p.text[(pos + 2)..(pos + 7)], "style"))) @as(u32, 5) else (if (((((pos + 2) + 8) < p.size) and helpers.asciiCaseEql(p.text[(pos + 2)..(pos + 10)], "textarea"))) @as(u32, 8) else 0))));
+                if (((tag_len > 0) and (p.text[@as(usize, @intCast(((pos + 2) + tag_len)))] == 62))) {
                     return true;
                 }
             }

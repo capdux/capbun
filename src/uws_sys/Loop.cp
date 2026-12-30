@@ -43,12 +43,12 @@ pub type OptLoopVoidCb = LoopVoidCbFn?;
     fn uws_res_clear_corked_socket(loop: *Loop);
     fn uws_loop_date_header_timer_update(loop: *Loop);
     fn uws_loop_flush(loop: *Loop);
-    fn bun_free_loop_at_thread_exit();
+    fn bun_clear_loop_at_thread_exit();
 }
 
 /// Frees this thread's uws loop. Call after everything registered on it is gone.
 pub fn freeThreadLoop() {
-    bun_free_loop_at_thread_exit();
+    bun_clear_loop_at_thread_exit();
 }
 
 export struct LoopHandler {
