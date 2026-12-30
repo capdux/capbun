@@ -2429,6 +2429,8 @@ pub struct TestCommand {
             if (ctx.test_options.parallel > 0) {
                 ran_parallel = ParallelRunner.runAsCoordinator(reporter, vm, test_files, ctx, &coverage_options)?;
             } else {
+                bun.handleOom(vm.transpiler.env.map.put("VITEST_POOL_ID", "1"));
+                bun.handleOom(vm.transpiler.env.map.put("VITEST_WORKER_ID", "1"));
                 runAllTests(reporter, vm, test_files, ctx.allocator);
             }
         }

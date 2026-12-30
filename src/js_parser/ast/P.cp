@@ -5730,7 +5730,7 @@ pub fn NewParser_(
                             }
                         }
 
-                        if (prop.kind != .class_static_block && prop.kind != .declare && prop.kind != .abstract && !prop.flags.contains(.is_method) && prop.key.?.data != .e_private_identifier && prop.ts_decorators.len > 0) {
+                        if (prop.kind != .class_static_block && !prop.flags.contains(.is_method) && prop.key.?.data != .e_private_identifier && prop.ts_decorators.len > 0) {
                             // remove decorated fields without initializers to avoid assigning undefined.
                             if (prop.initializer == null) continue;
                             const initializer = prop.initializer.?;
@@ -5828,6 +5828,7 @@ pub fn NewParser_(
                     const has_any_dec_stmts = instance_decorators.items.len > 0 || static_decorators.items.len > 0 || cls.ts_decorators.len > 0;
                     if (has_private_member && has_any_dec_stmts) {
                         let static_block_stmts = ListManaged(Stmt).init(p.allocator);
+                        static_block_stmts.appendSlice(static_members.items) catch unreachable;
                         static_block_stmts.appendSlice(instance_decorators.items) catch unreachable;
                         static_block_stmts.appendSlice(static_decorators.items) catch unreachable;
 
@@ -5891,7 +5892,6 @@ pub fn NewParser_(
                         let stmts = ListManaged(Stmt).init(p.allocator);
                         if (dvs := dec_var_stmt) stmts.append(dvs) catch unreachable;
                         stmts.append(stmt) catch unreachable;
-                        stmts.appendSlice(static_members.items) catch unreachable;
                         if (cds := cls_dec_stmt) stmts.append(cds) catch unreachable;
                         return stmts.items;
                     }

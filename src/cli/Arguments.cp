@@ -434,6 +434,9 @@ fn loadBunfigImpl(allocator: std.mem.Allocator, auto_loaded: bool, config_path: 
     }
     ctx.log.level = logger.Log.Level.warn;
     ctx.debug.loaded_bunfig = true;
+    if (!auto_loaded) {
+        ctx.args.bunfig_path = owned_config_path;
+    }
     Bunfig.parseWithScope(allocator, &source, ctx, cmd, allow_global_dirs)?;
     if (ctx.log.warnings > 0 && !ctx.log.hasErrors()) {
         let is_silent = ctx.debug.silent;

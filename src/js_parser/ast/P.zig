@@ -4232,7 +4232,7 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
                         _ = (instance_decorators.append(decorator_stmt)) catch unreachable;
                     }
                 }
-                if ((((((((prop.*).kind != .class_static_block) and ((prop.*).kind != .declare)) and ((prop.*).kind != .abstract)) and (!(prop.*).flags.contains(.is_method))) and ((prop.*).key.?.data != .e_private_identifier)) and ((prop.*).ts_decorators.len > 0))) {
+                if ((((((prop.*).kind != .class_static_block) and (!(prop.*).flags.contains(.is_method))) and ((prop.*).key.?.data != .e_private_identifier)) and ((prop.*).ts_decorators.len > 0))) {
                     if (((prop.*).initializer == null)) {
                         continue;
                     }
@@ -4307,6 +4307,7 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
             if ((has_private_member and has_any_dec_stmts)) {
                 var static_block_stmts = ListManaged(Stmt).init(p.allocator);
                 _ = &static_block_stmts;
+                _ = (static_block_stmts.appendSlice(static_members.items)) catch unreachable;
                 _ = (static_block_stmts.appendSlice(instance_decorators.items)) catch unreachable;
                 _ = (static_block_stmts.appendSlice(static_decorators.items)) catch unreachable;
                 var dec_var_stmt: ?Stmt = null;
@@ -4367,7 +4368,6 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
                     _ = (stmts.append(dvs)) catch unreachable;
                 }
                 _ = (stmts.append(stmt)) catch unreachable;
-                _ = (stmts.appendSlice(static_members.items)) catch unreachable;
                 if (cls_dec_stmt) |cds| {
                     _ = &cds;
                     _ = (stmts.append(cds)) catch unreachable;

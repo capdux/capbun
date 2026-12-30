@@ -205,6 +205,8 @@ pub fn runAsCoordinator(
         // tests can rely on the variable whenever --parallel is passed.
         bun.handleOom(vm.transpiler.env.map.put("JEST_WORKER_ID", "1"));
         bun.handleOom(vm.transpiler.env.map.put("BUN_TEST_WORKER_ID", "1"));
+        bun.handleOom(vm.transpiler.env.map.put("VITEST_POOL_ID", "1"));
+        bun.handleOom(vm.transpiler.env.map.put("VITEST_WORKER_ID", "1"));
         TestCommand.runAllTests(reporter, vm, files, allocator);
         return false;
     }
@@ -250,6 +252,8 @@ pub fn runAsCoordinator(
         const id = std.fmt.allocPrint(arena_alloc, "{d}", .{i_env + 1})?;
         bun.handleOom(vm.transpiler.env.map.put("JEST_WORKER_ID", id));
         bun.handleOom(vm.transpiler.env.map.put("BUN_TEST_WORKER_ID", id));
+        bun.handleOom(vm.transpiler.env.map.put("VITEST_POOL_ID", id));
+        bun.handleOom(vm.transpiler.env.map.put("VITEST_WORKER_ID", id));
         envps[i_env] = vm.transpiler.env.map.createNullDelimitedEnvMap(arena_alloc)?;
     }
     const argv = buildWorkerArgv(arena_alloc, ctx)?;
@@ -481,6 +485,10 @@ fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context): !@Fiel
     }
     if (opts.coverage.enabled) {
         argv.append(arena_alloc, "--coverage")?;
+    }
+    if (ctx.args.bunfig_path.len > 0) {
+        argv.append(arena_alloc, "--config")?;
+        argv.append(arena_alloc, dupeZPtr(arena_alloc, ctx.args.bunfig_path)?)?;
     }
 
     argv.append(arena_alloc, null)?;

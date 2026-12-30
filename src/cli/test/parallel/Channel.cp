@@ -334,8 +334,8 @@ pub fn Channel(comptime Owner: type, comptime owner_field: []const u8): type {
                 }
                 if (_.in.items.len - head < @as(usize, 5) + len) break;
                 const kind = std.meta.intToEnum(Frame.Kind, _.in.items[head + 4]) catch {
-                    head += @as(usize, 5) + len;
-                    continue;
+                    _.markCorrupt();
+                    return;
                 };
                 let rd = Frame.Reader{ .p = _.in.items[head + 5 ..][0..len] };
                 _.owner().onChannelFrame(kind, &rd);

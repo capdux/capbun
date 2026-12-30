@@ -2343,6 +2343,8 @@ else => {
                 if ((ctx.test_options.parallel > 0)) {
                     ran_parallel = try ParallelRunner.runAsCoordinator(reporter, vm, test_files, ctx, (&coverage_options));
                 } else {
+                    _ = bun.handleOom(vm.transpiler.env.map.put("VITEST_POOL_ID", "1"));
+                    _ = bun.handleOom(vm.transpiler.env.map.put("VITEST_WORKER_ID", "1"));
                     _ = runAllTests(reporter, vm, test_files, ctx.allocator);
                 }
             }

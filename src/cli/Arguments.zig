@@ -309,6 +309,9 @@ return unreadableConfig(auto_loaded, e, config_path);
         }
         ctx.log.level = logger.Log.Level.warn;
         ctx.debug.loaded_bunfig = true;
+        if ((!auto_loaded)) {
+            ctx.args.bunfig_path = owned_config_path;
+        }
         _ = try Bunfig.parseWithScope(allocator, (&source), ctx, cmd, allow_global_dirs);
         if (((ctx.log.warnings > 0) and (!ctx.log.hasErrors()))) {
             var is_silent = ctx.debug.silent;
