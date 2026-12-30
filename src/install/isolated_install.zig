@@ -1884,7 +1884,10 @@ _ = try stack.append(manager.allocator, .{ .id = dep.entry_id, .dep_idx = 0, .ha
                     _ = rename_path.appendFmt(".old_{s}_modules", .{ basename });
                     if (sys.renameat(FD.cwd(), workspace_node_modules.sliceZ(), FD.cwd(), rename_path.sliceZ()).unwrap()) |_| {} else |__ce_14| { _ = &__ce_14;  }
                 }
+                _ = rename_path.append(Store.modules_dir_name);
                 if (std.posix.unlinkat(FD.cwd().cast(), rename_path.sliceZ(), std.posix.AT.REMOVEDIR)) |_| {} else |__ce_15| { _ = &__ce_15;  }
+                _ = rename_path.undo(1);
+                if (std.posix.unlinkat(FD.cwd().cast(), rename_path.sliceZ(), std.posix.AT.REMOVEDIR)) |_| {} else |__ce_16| { _ = &__ce_16;  }
             }
             break :is_new_bun_modules true;
         }
@@ -2265,7 +2268,7 @@ else => sys.directoryExistsAt(cache_dir, pkg_cache_dir_subpath.sliceZ()).unwrapO
                                 continue;
                             }
                             if ((patch_log.warnings > 0)) {
-                                if (patch_log.print(Output.errorWriter())) |_| {} else |__ce_19| { _ = &__ce_19;  }
+                                if (patch_log.print(Output.errorWriter())) |_| {} else |__ce_20| { _ = &__ce_20;  }
                             }
                             _ = patch_log.deinit();
                         }

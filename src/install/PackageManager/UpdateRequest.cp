@@ -111,7 +111,7 @@ pub static fn parseWithError(
     // remove
     for (positional of positionals) {
         let input: []u8 = unsafe { bun.handleOom(bun.default_allocator.dupe(u8, std.mem.trim(u8, positional, " \n\r\t"))) };
-        {
+        if (bun.Environment.isWindows || !std.fs.path.isAbsolute(input)) {
             // Replacing "\\\\" (2 bytes) with "/" (1 byte) never grows the string, so a
             // buffer of `input.len` bytes is always sufficient. Previously this was a
             // fixed `[2048]u8` stack array which overflowed for longer positionals.

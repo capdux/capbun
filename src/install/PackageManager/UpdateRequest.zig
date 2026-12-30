@@ -146,7 +146,7 @@ pub fn parseWithError(allocator: std.mem.Allocator, pm: ?*PackageManager, log: *
 
 });
             _ = &input;
-            {
+            if ((bun.Environment.isWindows or (!std.fs.path.isAbsolute(input)))) {
                 const temp = (blk_u_2: {
                 break :blk_u_2 bun.handleOom(bun.default_allocator.alloc(u8, input.len));
 

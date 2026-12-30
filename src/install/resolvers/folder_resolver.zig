@@ -347,7 +347,7 @@ pub fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: [
         var effective_path: []const u8 = non_normalized_path;
         _ = &effective_path;
         if (comptime (!bun.Environment.isWindows)) {
-            if ((((strings.indexOfChar(non_normalized_path, 92) != null) and (strings.indexOfChar(non_normalized_path, 0) == null)) and (non_normalized_path.len <= slash_buf.len))) {
+            if (((((!std.fs.path.isAbsolute(non_normalized_path)) and (strings.indexOfChar(non_normalized_path, 92) != null)) and (strings.indexOfChar(non_normalized_path, 0) == null)) and (non_normalized_path.len <= slash_buf.len))) {
                 var i: usize = 0;
                 _ = &i;
                 while ((i < non_normalized_path.len)) : (i = (i + 1)) {
@@ -563,6 +563,19 @@ pub fn readPackageJSONFromDisk(manager: *PackageManager, abs: stringZ, version: 
                         package.name_hash = ext.hash;
                     }
                     package.resolution = Resolution{ .tag = .symlink, .value = Resolution.Value{ .symlink = string_builder.append(String, resolver.folder_path) } };
+                }
+            }
+            if ((if (@typeInfo(@TypeOf(package)) == .@"enum" or @typeInfo(@TypeOf(package)) == .@"union") @tagName(package) else if (@typeInfo(@TypeOf(package)) == .pointer and @typeInfo(@TypeOf(package)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(package)).pointer.child) == .@"union")) @tagName(package.*) else package.name).isEmpty()) {
+                const dir = ((std.fs.path.dirname(abs)) orelse (@as([]const u8, "")));
+                const fallback_name = std.fs.path.basename(dir);
+                if ((fallback_name.len > 0)) {
+                    var string_builder = manager.lockfile.stringBuilder();
+                    _ = &string_builder;
+                    _ = string_builder.count(fallback_name);
+                    _ = try string_builder.allocate();
+                    const ext = string_builder.append(Semver.ExternalString, fallback_name);
+                    package.name = (if (@typeInfo(@TypeOf(ext)) == .@"enum") @intFromEnum(ext) else ext.value);
+                    package.name_hash = ext.hash;
                 }
             }
         }

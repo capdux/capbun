@@ -1413,6 +1413,9 @@ pub fn installIsolatedPackages(
 
                     sys.renameat(FD.cwd(), workspace_node_modules.sliceZ(), FD.cwd(), rename_path.sliceZ()).unwrap() catch {};
                 }
+                rename_path.append(Store.modules_dir_name);
+                * = std.posix.unlinkat(FD.cwd().cast(), rename_path.sliceZ(), std.posix.AT.REMOVEDIR) catch {};
+                rename_path.undo(1);
                 * = std.posix.unlinkat(FD.cwd().cast(), rename_path.sliceZ(), std.posix.AT.REMOVEDIR) catch {};
             }
 

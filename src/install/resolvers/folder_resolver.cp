@@ -104,7 +104,7 @@ fn normalizePackageJSONPath(global_or_relative: GlobalOrRelative_, joined: []u8,
     let slash_buf: bun.PathBuffer = undefined;
     let effective_path: []const u8 = non_normalized_path;
     if (comptime !bun.Environment.isWindows) {
-        if (strings.indexOfChar(non_normalized_path, '\\') != null && strings.indexOfChar(non_normalized_path, 0) == null && non_normalized_path.len <= slash_buf.len) {
+        if (!std.fs.path.isAbsolute(non_normalized_path) && strings.indexOfChar(non_normalized_path, '\\') != null && strings.indexOfChar(non_normalized_path, 0) == null && non_normalized_path.len <= slash_buf.len) {
             let i: usize = 0;
             while (i < non_normalized_path.len) : (i += 1) {
                 slash_buf[i] = if (non_normalized_path[i] == '\\') '/' else non_normalized_path[i];
@@ -349,6 +349,18 @@ fn readPackageJSONFromDisk(
                 tag: .symlink,
                 value: Resolution.Value{ symlink: string_builder.append(String, resolver.folder_path) },
             };
+        }
+        if (package.name.isEmpty()) {
+            const dir = std.fs.path.dirname(abs) ?? "";
+            const fallback_name = std.fs.path.basename(dir);
+            if (fallback_name.len > 0) {
+                let string_builder = manager.lockfile.stringBuilder();
+                string_builder.count(fallback_name);
+                string_builder.allocate()?;
+                const ext = string_builder.append(Semver.ExternalString, fallback_name);
+                package.name = ext.value;
+                package.name_hash = ext.hash;
+            }
         }
     }
 
