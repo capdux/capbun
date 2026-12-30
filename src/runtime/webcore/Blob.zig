@@ -2525,8 +2525,6 @@ pub fn getSize(self: *Blob, _: *JSGlobalObject) JSValue {
                     const clamped_offset = @min(store_size, self.offset);
                     const available = (store_size - clamped_offset);
                     const resolved_size = Blob.windowSize(self.size, available);
-                    self.offset = clamped_offset;
-                    self.size = resolved_size;
                     return JSValue.jsNumber(resolved_size);
                 }
                 if ((((store.data.file.seekable) orelse (false)) and (store.data.file.max_size == Blob.max_size))) {

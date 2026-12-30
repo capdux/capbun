@@ -786,6 +786,16 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
       }
       return length;
     },
+    pauseReads() {
+      if (!socket.destroyed && socket.readable && !socket[kUpgraded]) {
+        socket.pause();
+      }
+    },
+    resumeReads() {
+      if (!socket.destroyed && socket.readable && !socket[kUpgraded]) {
+        socket.resume();
+      }
+    },
     abort() {
       this.aborted = true;
       this.flags |= NodeHTTPResponseFlags.closed_or_completed;
@@ -916,7 +926,7 @@ function attachExternalSocketParser(
         req._readableState.readingMore = false;
         req._consuming = true;
       }
-      if (socket.readable) {
+      if (socket.readable && !socket[kPipelineBackpressurePaused]) {
         socket[kPausedByReadStop] = false;
         socket.resume();
       }
@@ -1010,12 +1020,20 @@ function attachExternalSocketParser(
         if (externalPipelineQueue.length > 0 && !socket._httpMessage && !socket.destroyed) {
           const next = externalPipelineQueue.shift();
           activateExternalRequest(next.req, next.res, next.shouldKeepAlive);
-        } else if (externalSocketEnded && !socket._httpMessage && externalPipelineQueue.length === 0 && !socket.destroyed && !socket.writableEnded) {
-          socket.end();
+        } else {
+          if (socket[kPipelineBackpressurePaused] && !socket._httpMessage && !socket.destroyed && !socket[kUpgraded]) {
+            socket[kPipelineBackpressurePaused] = false;
+            socket[kPipelineQueuedBytes] = 0;
+            if (socket.readable) socket.resume();
+          }
+          if (externalSocketEnded && !socket._httpMessage && externalPipelineQueue.length === 0 && !socket.destroyed && !socket.writableEnded) {
+            socket.end();
+          }
         }
       };
       const handle = res[kHandle];
       if (handle) {
+        socket[kActiveResponseHandle] = handle;
         handle.onfinished = function () {
           finishRequestTrack();
           if (!res._closed) {
@@ -1077,7 +1095,7 @@ function attachExternalSocketParser(
       if (socket[kPausedByReadStop] || pausedInRequestListener) {
         socket[kPausedByReadStop] = false;
         pausedInRequestListener = false;
-        if (socket.readable && !socket.destroyed && !socket[kUpgraded]) socket.resume();
+        if (socket.readable && !socket.destroyed && !socket[kUpgraded] && !socket[kPipelineBackpressurePaused]) socket.resume();
       }
       if (parser._headers.length) {
         if (typeof stream._addHeaderLines === "function") {
@@ -1150,6 +1168,8 @@ function attachExternalSocketParser(
   function onClose() {
     if (closed) return;
     closed = true;
+    socket[kPipelineQueuedBytes] = 0;
+    socket[kPipelineBackpressurePaused] = false;
     if (externalPipelineQueue.length > 0) {
       const err = $ERR_STREAM_DESTROYED("write");
       const activeRes = socket._httpMessage;
@@ -1254,7 +1274,8 @@ Server.prototype.emit = function (event, socket) {
     !socket[kUpgraded] &&
     socket.parser &&
     !socket[kRequest] &&
-    !socket[kPausedByReadStop]
+    !socket[kPausedByReadStop] &&
+    !socket[kPipelineBackpressurePaused]
   ) {
     socket.resume();
   }
@@ -3503,7 +3524,7 @@ ServerResponse.prototype.detachSocket = function (socket) {
       clearNodeHTTPPipelineQueue(socket);
     } else if (socket[kPipelineQueue]?.length > 0) {
       process.nextTick(drainNodeHTTPPipeline, socket);
-    } else if (!socket.destroyed && !socket[kHandle]?.upgraded) {
+    } else if (!socket.destroyed && !socket[kHandle]?.upgraded && !socket[kUpgraded]) {
       while (socket.writableCorked > 0) {
         socket.uncork();
       }

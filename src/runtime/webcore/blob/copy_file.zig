@@ -340,7 +340,7 @@ pub fn doOpenFile(self: *CopyFile, which: IOWhich) !void {
             var path_buf1: bun.PathBuffer = undefined;
             _ = &path_buf1;
             const open_source_flags = (O.CLOEXEC | O.RDONLY);
-            const open_destination_flags = (((O.CLOEXEC | O.CREAT) | O.WRONLY) | O.TRUNC);
+            const open_destination_flags = ((O.CLOEXEC | O.CREAT) | O.WRONLY);
             if (((which == .both) or (which == .source))) {
                 self.source_fd = (switch (sys.open(self.source_file_store.pathlike.path.sliceZ((&path_buf1)), open_source_flags, 0)) {
 .result => |result| (switch (result.makeLibUVOwnedForSyscall(.open, .close_on_fail)) {
@@ -684,6 +684,35 @@ _ = self.doClose();
                 self.system_error = unsupported_directory_error;
                 _ = self.doClose();
                 return;
+            }
+            const dest_stat_opt: ?bun.Stat = (switch (sys.fstat(self.destination_fd)) {
+.result => |result| result,
+.err => null,
+});
+            if (dest_stat_opt) |dest_stat| {
+                _ = &dest_stat;
+                const is_same_reg_file = (((posix.S.ISREG(stat.mode) and posix.S.ISREG(dest_stat.mode)) and (stat.dev == dest_stat.dev)) and (stat.ino == dest_stat.ino));
+                if (is_same_reg_file) {
+                    const src_size: SizeType = (if ((stat.size > 0)) @intCast(stat.size) else 0);
+                    if (((self.offset == 0) and ((self.max_length == Blob.max_size) or (self.max_length >= src_size)))) {
+                        self.read_len = src_size;
+                        _ = self.doClose();
+                        return;
+                    }
+                } else {
+                    if (((self.destination_file_store.pathlike == .path) and posix.S.ISREG(dest_stat.mode))) {
+                        switch (sys.ftruncate(self.destination_fd, 0)) {
+.err => |e| {
+self.system_error = e.toSystemError();
+                        _ = self.doClose();
+                        return;
+},
+.result => {
+
+},
+}
+                    }
+                }
             }
             if (((stat.size != 0) and posix.S.ISREG(stat.mode))) {
                 const file_size: SizeType = (if ((stat.size > 0)) @intCast(stat.size) else 0);
@@ -1376,7 +1405,7 @@ pub fn readWriteLoopCapped(src_fd: FD, dest_fd: FD, cap: SizeType, total: *u64) 
         var remaining: SizeType = cap;
         _ = &remaining;
         while ((remaining > 0)) {
-            const want = (if (comptime @typeInfo(@TypeOf(@min((if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(buf.len)) == .int or @typeInfo(@TypeOf(buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(buf.len)) else @as(SizeType, buf.len)), remaining))) == .@"enum") cp_cast_int(usize, @intFromEnum(@min((if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(buf.len)) == .int or @typeInfo(@TypeOf(buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(buf.len)) else @as(SizeType, buf.len)), remaining))) else if (comptime @typeInfo(@TypeOf(@min((if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(buf.len)) == .int or @typeInfo(@TypeOf(buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(buf.len)) else @as(SizeType, buf.len)), remaining))) == .pointer and @typeInfo(@TypeOf(@min((if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(buf.len)) == .int or @typeInfo(@TypeOf(buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(buf.len)) else @as(SizeType, buf.len)), remaining))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@min((if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(buf.len)) == .int or @typeInfo(@TypeOf(buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(buf.len)) else @as(SizeType, buf.len)), remaining))) else cp_cast_int(usize, @min((if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(buf.len)) == .int or @typeInfo(@TypeOf(buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(buf.len)) else @as(SizeType, buf.len)), remaining)));
+            const want = (if (comptime @typeInfo(@TypeOf(@min((if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(buf.len)) == .int or @typeInfo(@TypeOf(buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(buf.len)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(buf.len)) else cp_cast_int(SizeType, buf.len)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, buf.len) else @as(SizeType, buf.len)), remaining))) == .@"enum") cp_cast_int(usize, @intFromEnum(@min((if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(buf.len)) == .int or @typeInfo(@TypeOf(buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(buf.len)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(buf.len)) else cp_cast_int(SizeType, buf.len)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, buf.len) else @as(SizeType, buf.len)), remaining))) else if (comptime @typeInfo(@TypeOf(@min((if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(buf.len)) == .int or @typeInfo(@TypeOf(buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(buf.len)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(buf.len)) else cp_cast_int(SizeType, buf.len)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, buf.len) else @as(SizeType, buf.len)), remaining))) == .pointer and @typeInfo(@TypeOf(@min((if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(buf.len)) == .int or @typeInfo(@TypeOf(buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(buf.len)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(buf.len)) else cp_cast_int(SizeType, buf.len)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, buf.len) else @as(SizeType, buf.len)), remaining))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@min((if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(buf.len)) == .int or @typeInfo(@TypeOf(buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(buf.len)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(buf.len)) else cp_cast_int(SizeType, buf.len)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, buf.len) else @as(SizeType, buf.len)), remaining))) else cp_cast_int(usize, @min((if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(buf.len)) == .int or @typeInfo(@TypeOf(buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(buf.len)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(buf.len)) else cp_cast_int(SizeType, buf.len)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, buf.len) else @as(SizeType, buf.len)), remaining)));
             const amt = (switch (sys.read(src_fd, buf[0..want])) {
 .result => |n| n,
 .err => |err| {

@@ -3550,8 +3550,6 @@ pub struct BlobExternalSharedDescriptor {
                     const clamped_offset = @min(store_size, _.offset);
                     const available = store_size - clamped_offset;
                     const resolved_size = Blob.windowSize(_.size, available);
-                    _.offset = clamped_offset;
-                    _.size = resolved_size;
                     return JSValue.jsNumber(resolved_size);
                 }
                 if ((store.data.file.seekable ?? false) && store.data.file.max_size == Blob.max_size) {

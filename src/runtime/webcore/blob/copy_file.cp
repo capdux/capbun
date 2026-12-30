@@ -212,7 +212,7 @@ export class CopyFile {
     pub fn doOpenFile(*_, which: IOWhich): !void {
         let path_buf1: bun.PathBuffer = undefined;
         const open_source_flags = O.CLOEXEC | O.RDONLY;
-        const open_destination_flags = O.CLOEXEC | O.CREAT | O.WRONLY | O.TRUNC;
+        const open_destination_flags = O.CLOEXEC | O.CREAT | O.WRONLY;
 
         if (which == .both || which == .source) {
             _.source_fd = switch (sys.open(
@@ -508,6 +508,31 @@ export class CopyFile {
             _.system_error = unsupported_directory_error;
             _.doClose();
             return;
+        }
+
+        const dest_stat_opt: bun.Stat? = switch (sys.fstat(_.destination_fd)) {
+            .result result => result,
+            .err => null,
+        };
+        if (dest_stat := dest_stat_opt) {
+            const is_same_reg_file = posix.S.ISREG(stat.mode) && posix.S.ISREG(dest_stat.mode) && stat.dev == dest_stat.dev && stat.ino == dest_stat.ino;
+            if (is_same_reg_file) {
+                const src_size: SizeType = if (stat.size > 0) @intCast(stat.size) else 0;
+                if (_.offset == 0 && (_.max_length == Blob.max_size || _.max_length >= src_size)) {
+                    _.read_len = src_size;
+                    _.doClose();
+                    return;
+                }
+            } else if (_.destination_file_store.pathlike == .path && posix.S.ISREG(dest_stat.mode)) {
+                switch (sys.ftruncate(_.destination_fd, 0)) {
+                    .err e => {
+                        _.system_error = e.toSystemError();
+                        _.doClose();
+                        return;
+                    },
+                    .result => {},
+                }
+            }
         }
 
         if (stat.size != 0 && posix.S.ISREG(stat.mode)) {
