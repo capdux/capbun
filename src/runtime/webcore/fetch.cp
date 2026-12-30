@@ -1286,43 +1286,63 @@ fn fetchImpl(
                 break;
             }
             if (proxy_arg.isObject()) {
-                if (proxy_url_arg := proxy_arg.get(globalThis, "url")?) {
-                    if (!proxy_url_arg.isUndefinedOrNull()) {
-                        if (proxy_url_arg.isString() && proxy_url_arg.getLength(globalThis)? > 0) {
-                            has_explicit_proxy = true;
-                            let href = DerefGuard<String>{ val: jsc.URL.hrefFromJS(proxy_url_arg, globalThis)? };
-                            if (href.val.tag == .Dead) {
-                                let err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy URL is invalid", .{});
-                                return JSPromise.rejectedPromise(globalThis, err).toJS();
-                            }
-                            let buffer = std.fmt.allocPrint(allocator, "{s}{f}", .{ url_proxy_buffer, href.val })?;
-                            url = ZigURL.parse(buffer[0..url.href.len]);
-                            if (url.isFile()) {
-                                url_type = URLType.file;
-                            } else if (url.isBlob()) {
-                                url_type = URLType.blob;
-                            }
-                            proxy = ZigURL.parse(buffer[url.href.len..]);
-                            unsafe { allocator.free(url_proxy_buffer); }
-                            url_proxy_buffer = buffer;
-
-                            if (headers_value := proxy_arg.get(globalThis, "headers")?) {
-                                if (!headers_value.isUndefinedOrNull()) {
-                                    if (fetch_hdrs := FetchHeaders.castAsInit(globalThis, headers_value)?) {
-                                        proxy_headers.val = Headers.fromFetchHeaders(globalThis, fetch_hdrs, allocator, .{})?;
-                                    } else if (fetch_hdrs := FetchHeaders.createFromJS(globalThis, headers_value)?) {
-                                        const _fh_guard = DerefGuard<*FetchHeaders>{ val: fetch_hdrs };
-                                        proxy_headers.val = Headers.fromFetchHeaders(globalThis, fetch_hdrs, allocator, .{})?;
-                                    }
-                                }
-                            }
-                            const respect_no_proxy = proxy_arg.getBooleanStrict(globalThis, "respectNoProxy")? ?? true;
-                            if (!respect_no_proxy) bypass_pool = true;
-                            break;
-                        } else {
-                            let err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy.url must be a non-empty string", .{});
+                const proxy_url_arg = proxy_arg.get(globalThis, "url")?;
+                if (proxy_url_arg == null || proxy_url_arg.?.isUndefinedOrNull()) {
+                    let href = DerefGuard<String>{ val: jsc.URL.hrefFromJS(proxy_arg, globalThis)? };
+                    if (href.val.tag != .Dead) {
+                        has_explicit_proxy = true;
+                        let buffer = std.fmt.allocPrint(allocator, "{s}{f}", .{ url_proxy_buffer, href.val })?;
+                        url = ZigURL.parse(buffer[0..url.href.len]);
+                        if (url.isFile()) {
+                            url_type = URLType.file;
+                        } else if (url.isBlob()) {
+                            url_type = URLType.blob;
+                        }
+                        proxy = ZigURL.parse(buffer[url.href.len..]);
+                        unsafe { allocator.free(url_proxy_buffer); }
+                        url_proxy_buffer = buffer;
+                        break;
+                    }
+                } else {
+                    const pua = proxy_url_arg.?;
+                    if (pua.isString() || pua.isObject()) {
+                        if (pua.isString() && pua.getLength(globalThis)? == 0) {
+                            let err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy URL is invalid", .{});
                             return JSPromise.rejectedPromise(globalThis, err).toJS();
                         }
+                        let href = DerefGuard<String>{ val: jsc.URL.hrefFromJS(pua, globalThis)? };
+                        if (href.val.tag == .Dead) {
+                            let err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy URL is invalid", .{});
+                            return JSPromise.rejectedPromise(globalThis, err).toJS();
+                        }
+                        has_explicit_proxy = true;
+                        let buffer = std.fmt.allocPrint(allocator, "{s}{f}", .{ url_proxy_buffer, href.val })?;
+                        url = ZigURL.parse(buffer[0..url.href.len]);
+                        if (url.isFile()) {
+                            url_type = URLType.file;
+                        } else if (url.isBlob()) {
+                            url_type = URLType.blob;
+                        }
+                        proxy = ZigURL.parse(buffer[url.href.len..]);
+                        unsafe { allocator.free(url_proxy_buffer); }
+                        url_proxy_buffer = buffer;
+
+                        if (headers_value := proxy_arg.get(globalThis, "headers")?) {
+                            if (!headers_value.isUndefinedOrNull()) {
+                                if (fetch_hdrs := FetchHeaders.castAsInit(globalThis, headers_value)?) {
+                                    proxy_headers.val = Headers.fromFetchHeaders(globalThis, fetch_hdrs, allocator, .{})?;
+                                } else if (fetch_hdrs := FetchHeaders.createFromJS(globalThis, headers_value)?) {
+                                    const _fh_guard = DerefGuard<*FetchHeaders>{ val: fetch_hdrs };
+                                    proxy_headers.val = Headers.fromFetchHeaders(globalThis, fetch_hdrs, allocator, .{})?;
+                                }
+                            }
+                        }
+                        const respect_no_proxy = proxy_arg.getBooleanStrict(globalThis, "respectNoProxy")? ?? true;
+                        if (!respect_no_proxy) bypass_pool = true;
+                        break;
+                    } else {
+                        let err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy URL is invalid", .{});
+                        return JSPromise.rejectedPromise(globalThis, err).toJS();
                     }
                 }
             }

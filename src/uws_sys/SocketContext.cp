@@ -120,6 +120,9 @@ export @extern @value class BunSocketContextOptions {
         feedArr(&h, _.key, _.key_count);
         feedArr(&h, _.cert, _.cert_count);
         feedArr(&h, _.ca, _.ca_count);
+        if (_.ca == null || _.ca_count == 0) {
+            h.update(BunSocketContextOptions.defaultCaStoreDigest());
+        }
         h.update(std.mem.asBytes(&_.secure_options));
         h.update(std.mem.asBytes(&_.reject_unauthorized));
         h.update(std.mem.asBytes(&_.request_cert));

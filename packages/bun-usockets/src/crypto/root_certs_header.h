@@ -16,6 +16,8 @@ STACK_OF(X509) *us_get_root_system_cert_instances();
 
 CPPDECL X509_STORE *us_get_default_ca_store();
 CPPDECL X509_STORE *us_get_shared_default_ca_store();
+CPPDECL void us_set_default_ca_certificates(const char *const *certs, const size_t *lens, size_t count, int has_override);
+CPPDECL const uint8_t *us_get_default_ca_store_digest();
 
 // blocked_spkis.cpp
 // After X509_verify_cert: X509_V_OK, or the error of a chain that holds a blocked public key.

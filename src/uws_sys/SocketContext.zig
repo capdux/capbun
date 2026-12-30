@@ -220,6 +220,9 @@ pub fn digest(self: BunSocketContextOptions) [32]u8 {
             _ = BunSocketContextOptions.feedArr((&h), self.key, self.key_count);
             _ = BunSocketContextOptions.feedArr((&h), self.cert, self.cert_count);
             _ = BunSocketContextOptions.feedArr((&h), self.ca, self.ca_count);
+            if (((self.ca == null) or (self.ca_count == 0))) {
+                _ = h.update(BunSocketContextOptions.defaultCaStoreDigest());
+            }
             _ = h.update(std.mem.asBytes((&self.secure_options)));
             _ = h.update(std.mem.asBytes((&self.reject_unauthorized)));
             _ = h.update(std.mem.asBytes((&self.request_cert)));

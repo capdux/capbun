@@ -349,7 +349,31 @@ static void add_pem_bytes_to_store(void *ctx, const unsigned char *data, size_t 
   ERR_clear_error();
 }
 
-extern "C" X509_STORE *us_get_default_ca_store() {
+static std::mutex g_default_ca_mutex;
+static bool g_has_default_ca_override = false;
+static X509_STORE *g_shared_default_ca_store = nullptr;
+static uint8_t g_default_ca_digest[SHA256_DIGEST_LENGTH] = {0};
+
+static X509_STORE *us_build_default_ca_store_unlocked() {
+  if (g_has_default_ca_override && g_shared_default_ca_store) {
+    X509_STORE *copy = X509_STORE_new();
+    if (!copy) return NULL;
+    STACK_OF(X509_OBJECT) *objs = X509_STORE_get0_objects(g_shared_default_ca_store);
+    if (objs) {
+      for (size_t i = 0; i < sk_X509_OBJECT_num(objs); i++) {
+        X509_OBJECT *obj = sk_X509_OBJECT_value(objs, i);
+        if (obj && X509_OBJECT_get_type(obj) == X509_LU_X509) {
+          X509 *cert = X509_OBJECT_get0_X509(obj);
+          if (cert) {
+            X509_up_ref(cert);
+            X509_STORE_add_cert(copy, cert);
+          }
+        }
+      }
+    }
+    return copy;
+  }
+
   X509_STORE *store = X509_STORE_new();
   if (store == NULL) {
     return NULL;
@@ -409,6 +433,11 @@ extern "C" X509_STORE *us_get_default_ca_store() {
   return store;
 }
 
+extern "C" X509_STORE *us_get_default_ca_store() {
+  std::lock_guard<std::mutex> lock(g_default_ca_mutex);
+  return us_build_default_ca_store_unlocked();
+}
+
 // Process-wide immutable default store. Safe to share across SSL_CTXs that
 // don't add per-config CAs (the user-`ca` path in build_raw still calls
 // us_get_default_ca_store() to get a fresh, mutable copy). This makes the
@@ -416,11 +445,54 @@ extern "C" X509_STORE *us_get_default_ca_store() {
 // is what kept Bun.connect({tls:true}) under the node-tls-server.test.ts
 // 100ms cold-path budget in debug+ASAN.
 extern "C" X509_STORE *us_get_shared_default_ca_store() {
-  static X509_STORE *shared = nullptr;
-  static std::once_flag once;
-  std::call_once(once, []() { shared = us_get_default_ca_store(); });
-  if (shared) X509_STORE_up_ref(shared);
-  return shared;
+  std::lock_guard<std::mutex> lock(g_default_ca_mutex);
+  if (!g_shared_default_ca_store) {
+    g_shared_default_ca_store = us_build_default_ca_store_unlocked();
+  }
+  if (g_shared_default_ca_store) X509_STORE_up_ref(g_shared_default_ca_store);
+  return g_shared_default_ca_store;
+}
+
+extern "C" void us_set_default_ca_certificates(const char *const *certs, const size_t *lens, size_t count, int has_override) {
+  if (!has_override) {
+    std::lock_guard<std::mutex> lock(g_default_ca_mutex);
+    g_has_default_ca_override = false;
+    if (g_shared_default_ca_store) {
+      X509_STORE_free(g_shared_default_ca_store);
+      g_shared_default_ca_store = nullptr;
+    }
+    memset(g_default_ca_digest, 0, sizeof(g_default_ca_digest));
+    return;
+  }
+
+  X509_STORE *store = X509_STORE_new();
+  if (!store) return;
+
+  SHA256_CTX sha;
+  SHA256_Init(&sha);
+  const uint8_t tag = 1;
+  SHA256_Update(&sha, &tag, 1);
+  SHA256_Update(&sha, &count, sizeof(count));
+  for (size_t i = 0; i < count; i++) {
+    if (!certs[i] || lens[i] == 0) continue;
+    SHA256_Update(&sha, &lens[i], sizeof(lens[i]));
+    SHA256_Update(&sha, certs[i], lens[i]);
+    add_pem_bytes_to_store(store, reinterpret_cast<const unsigned char*>(certs[i]), lens[i], false, 0, 0);
+  }
+  uint8_t digest[SHA256_DIGEST_LENGTH];
+  SHA256_Final(digest, &sha);
+
+  std::lock_guard<std::mutex> lock(g_default_ca_mutex);
+  if (g_shared_default_ca_store) {
+    X509_STORE_free(g_shared_default_ca_store);
+  }
+  g_shared_default_ca_store = store;
+  g_has_default_ca_override = true;
+  memcpy(g_default_ca_digest, digest, sizeof(g_default_ca_digest));
+}
+
+extern "C" const uint8_t *us_get_default_ca_store_digest() {
+  return g_default_ca_digest;
 }
 
 extern "C" const char *us_get_default_ciphers() {

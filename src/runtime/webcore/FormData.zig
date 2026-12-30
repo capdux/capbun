@@ -228,35 +228,78 @@ pub fn onEntry(self: *_MultipartWrapper, name: Semver.String, field: _Field, buf
                 blob_guard.val.is_jsdom_file = true;
                 var filename = jsc.ZigString.initUTF8(filename_str);
                 _ = &filename;
-                const content_type: []const u8 = brk: {
-                if ((!field.content_type.isEmpty())) {
-                    break :brk field.content_type.slice(buf);
-                }
-                if ((filename_str.len > 0)) {
-                    const extension = std.fs.path.extension(filename_str);
-                    if ((extension.len > 0)) {
-                        if (http.MimeType.byExtensionNoDefault(extension[1..extension.len])) |mime| {
-                            _ = &mime;
-                            break :brk (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
+                const raw_ct = field.content_type.slice(buf);
+                var was_set = false;
+                _ = &was_set;
+                var is_allocated = false;
+                _ = &is_allocated;
+                var content_type: []const u8 = "";
+                _ = &content_type;
+                if ((raw_ct.len > 0)) {
+                    const parsed = ((http.MimeType.serializeMimeType(default_allocator, raw_ct)) catch null);
+                    if (parsed) |p| {
+                        _ = &p;
+                        const essence_end = ((std.mem.indexOfScalar(u8, p, 59)) orelse (p.len));
+                        const essence = p[0..essence_end];
+                        if (((((((std.mem.eql(u8, essence, "application/javascript") or std.mem.eql(u8, essence, "application/x-javascript")) or std.mem.eql(u8, essence, "application/ecmascript")) or std.mem.eql(u8, essence, "application/x-ecmascript")) or std.mem.eql(u8, essence, "text/x-javascript")) or std.mem.eql(u8, essence, "text/ecmascript")) or std.mem.eql(u8, essence, "text/x-ecmascript"))) {
+                            _ = default_allocator.free(p);
+                            content_type = "text/javascript;charset=utf-8";
+                            was_set = true;
+                            is_allocated = false;
+                        } else {
+                            if (std.mem.eql(u8, essence, "application/octet-stream")) {
+                                _ = default_allocator.free(p);
+                                content_type = "application/octet-stream";
+                                if ((filename_str.len > 0)) {
+                                    const extension = std.fs.path.extension(filename_str);
+                                    if ((extension.len > 0)) {
+                                        if (http.MimeType.byExtensionNoDefault(extension[1..extension.len])) |mime| {
+                                            _ = &mime;
+                                            content_type = (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
+                                        }
+                                    }
+                                }
+                                if (std.mem.eql(u8, content_type, "application/octet-stream")) {
+                                    if (http.MimeType.sniff(value_str)) |mime| {
+                                        _ = &mime;
+                                        content_type = (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
+                                    }
+                                }
+                                was_set = false;
+                                is_allocated = false;
+                            } else {
+                                for (cp_mut_slice(&p)) |*ch| {
+                                    _ = &ch;
+                                    (ch.*) = std.ascii.toLower((ch.*));
+                                }
+                                content_type = p;
+                                was_set = true;
+                                is_allocated = true;
+                            }
                         }
                     }
                 }
-                if (http.MimeType.sniff(value_str)) |mime| {
-                    _ = &mime;
-                    break :brk (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
-                }
-                break :brk "";
-};
-                if ((content_type.len > 0)) {
-                    if ((!field.content_type.isEmpty())) {
-                        blob_guard.val.content_type_allocated = true;
-                        blob_guard.val.content_type = (blk_catch_1: { break :blk_catch_1 ((dupeBytesManaged(default_allocator, content_type)) catch |__ce_1| { _ = &__ce_1; @panic("failed to allocate memory for blob content type"); }); });
-                        blob_guard.val.content_type_was_set = true;
-                    } else {
-                        blob_guard.val.content_type = content_type;
-                        blob_guard.val.content_type_was_set = false;
-                        blob_guard.val.content_type_allocated = false;
+                if ((content_type.len == 0)) {
+                    if ((filename_str.len > 0)) {
+                        const extension = std.fs.path.extension(filename_str);
+                        if ((extension.len > 0)) {
+                            if (http.MimeType.byExtensionNoDefault(extension[1..extension.len])) |mime| {
+                                _ = &mime;
+                                content_type = (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
+                            }
+                        }
                     }
+                    if ((content_type.len == 0)) {
+                        if (http.MimeType.sniff(value_str)) |mime| {
+                            _ = &mime;
+                            content_type = (if (@typeInfo(@TypeOf(mime)) == .@"enum") @intFromEnum(mime) else mime.value);
+                        }
+                    }
+                }
+                if ((content_type.len > 0)) {
+                    blob_guard.val.content_type = content_type;
+                    blob_guard.val.content_type_was_set = was_set;
+                    blob_guard.val.content_type_allocated = is_allocated;
                 }
                 if ((!self.form.appendBlob(self.globalThis, (&key), (&blob_guard.val), (&filename)))) {
                     return self.globalThis.throwOutOfMemory();
@@ -322,8 +365,8 @@ return toJSFromMultipartData(globalThis, input, boundary);
 pub fn fromMultipartData(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSValue {
             _ = jsc.markBinding(@src());
             const args_ = callframe.arguments_old(2);
-            const args = (blk_u_0: {
-            break :blk_u_0 args_.ptr[0..2];
+            const args = (blk_u_1: {
+            break :blk_u_1 args_.ptr[0..2];
 
 });
             const input_value = args[0];
@@ -562,8 +605,8 @@ pub fn dupeBytesManaged(allocator: Allocator, bytes: []const u8) ![]u8 {
 }
 
 pub fn freeBytesManaged(allocator: Allocator, bytes: []const u8) void {
-        var owned = std.array_list.Managed(u8).fromOwnedSlice(allocator, (blk_u_2: {
-        break :blk_u_2 @constCast(bytes);
+        var owned = std.array_list.Managed(u8).fromOwnedSlice(allocator, (blk_u_3: {
+        break :blk_u_3 @constCast(bytes);
 
 }));
         _ = &owned;

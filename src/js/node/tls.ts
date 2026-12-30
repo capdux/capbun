@@ -16,6 +16,7 @@ const getExtraCACertificates = $newCppFunction("NodeTLS.cpp", "getExtraCACertifi
 const maybeWarnAboutExtraCACerts = $newCppFunction("NodeTLS.cpp", "loadExtraCACertificates", 0);
 const getSystemCACertificates = $newCppFunction("NodeTLS.cpp", "getSystemCACertificates", 1);
 const validateCACertificate = $newCppFunction("NodeTLS.cpp", "validateCACertificate", 1);
+const setNativeDefaultCACertificates = $newCppFunction("NodeTLS.cpp", "setDefaultCACertificates", 1);
 const canonicalizeIP = $newCppFunction("NodeTLS.cpp", "Bun__canonicalizeIP", 1);
 const domainToASCIIPure = $newCppFunction("NodeURL.cpp", "jsDomainToASCIIPure", 1);
 
@@ -1689,6 +1690,7 @@ function getCACertificates(type = "default") {
 function setDefaultCACertificates(certs) {
   if (certs === undefined) {
     defaultCACertificatesOverride = undefined;
+    setNativeDefaultCACertificates(undefined);
     return;
   }
   validateArray(certs, "certs");
@@ -1698,11 +1700,13 @@ function setDefaultCACertificates(certs) {
   }
   if (certs === defaultCACertificates) {
     defaultCACertificatesOverride = undefined;
+    setNativeDefaultCACertificates(undefined);
     return;
   }
   const copy = certs.slice();
   ObjectFreeze(copy);
   defaultCACertificatesOverride = copy;
+  setNativeDefaultCACertificates(copy);
 }
 
 function tlsCipherFilter(a: string) {

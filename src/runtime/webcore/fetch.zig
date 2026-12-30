@@ -1726,63 +1726,91 @@ pub fn fetchImpl(comptime allow_get_body: bool, globalThis: *JSGlobalObject, cal
                     break;
                 }
                 if (proxy_arg.isObject()) {
-                    if (try proxy_arg.get(globalThis, "url")) |proxy_url_arg| {
-                        _ = &proxy_url_arg;
-                        if ((!proxy_url_arg.isUndefinedOrNull())) {
-                            if ((proxy_url_arg.isString() and (try proxy_url_arg.getLength(globalThis) > 0))) {
-                                has_explicit_proxy = true;
-                                var href = DerefGuard(String){ .val = try jsc.URL.hrefFromJS(proxy_url_arg, globalThis) };
-                                _ = &href;
-                                var __href_moved = false; _ = &__href_moved;
-                                defer if (!__href_moved) { __href_moved = true; const __T = @TypeOf(href); if (@typeInfo(__T) == .optional) { if (href) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { href.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = href; _drop_val.__cp_deinit(); } };
-                                if ((href.val.tag == .Dead)) {
-                                    var err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy URL is invalid", .{});
-                                    _ = &err;
-                                    return JSPromise.rejectedPromise(globalThis, err).toJS();
-                                }
-                                var buffer = try std.fmt.allocPrint(allocator, "{s}{f}", .{ url_proxy_buffer, href.val });
-                                _ = &buffer;
-                                url = ZigURL.parse(buffer[0..url.href.len]);
-                                if (url.isFile()) {
-                                    url_type = URLType.file;
-                                } else {
-                                    if (url.isBlob()) {
-                                        url_type = URLType.blob;
-                                    }
-                                }
-                                proxy = ZigURL.parse(buffer[url.href.len..]);
-                                {
-                                    _ = allocator.free(url_proxy_buffer);
-                                }
-                                url_proxy_buffer = buffer;
-                                if (try proxy_arg.get(globalThis, "headers")) |headers_value| {
-                                    _ = &headers_value;
-                                    if ((!headers_value.isUndefinedOrNull())) {
-                                        if (try FetchHeaders.castAsInit(globalThis, headers_value)) |fetch_hdrs| {
-                                            _ = &fetch_hdrs;
-                                            proxy_headers.val = try Headers.fromFetchHeaders(globalThis, fetch_hdrs, allocator, .{});
-                                        } else {
-                                            if (try FetchHeaders.createFromJS(globalThis, headers_value)) |fetch_hdrs| {
-                                                _ = &fetch_hdrs;
-                                                var _fh_guard = DerefGuard(*FetchHeaders){ .val = fetch_hdrs };
-                                                _ = &_fh_guard;
-                                                var ___fh_guard_moved = false; _ = &___fh_guard_moved;
-                                                defer if (!___fh_guard_moved) { ___fh_guard_moved = true; const __T = @TypeOf(_fh_guard); if (@typeInfo(__T) == .optional) { if (_fh_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _fh_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _fh_guard; _drop_val.__cp_deinit(); } };
-                                                proxy_headers.val = try Headers.fromFetchHeaders(globalThis, fetch_hdrs, allocator, .{});
-                                            }
-                                        }
-                                    }
-                                }
-                                const respect_no_proxy = ((try proxy_arg.getBooleanStrict(globalThis, "respectNoProxy")) orelse (true));
-                                if ((!respect_no_proxy)) {
-                                    bypass_pool = true;
-                                }
-                                break;
+                    const proxy_url_arg = try proxy_arg.get(globalThis, "url");
+                    if (((proxy_url_arg == null) or proxy_url_arg.?.isUndefinedOrNull())) {
+                        var href = DerefGuard(String){ .val = try jsc.URL.hrefFromJS(proxy_arg, globalThis) };
+                        _ = &href;
+                        var __href_moved = false; _ = &__href_moved;
+                        defer if (!__href_moved) { __href_moved = true; const __T = @TypeOf(href); if (@typeInfo(__T) == .optional) { if (href) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { href.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = href; _drop_val.__cp_deinit(); } };
+                        if ((href.val.tag != .Dead)) {
+                            has_explicit_proxy = true;
+                            var buffer = try std.fmt.allocPrint(allocator, "{s}{f}", .{ url_proxy_buffer, href.val });
+                            _ = &buffer;
+                            url = ZigURL.parse(buffer[0..url.href.len]);
+                            if (url.isFile()) {
+                                url_type = URLType.file;
                             } else {
-                                var err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy.url must be a non-empty string", .{});
+                                if (url.isBlob()) {
+                                    url_type = URLType.blob;
+                                }
+                            }
+                            proxy = ZigURL.parse(buffer[url.href.len..]);
+                            {
+                                _ = allocator.free(url_proxy_buffer);
+                            }
+                            url_proxy_buffer = buffer;
+                            break;
+                        }
+                    } else {
+                        const pua = proxy_url_arg.?;
+                        if ((pua.isString() or pua.isObject())) {
+                            if ((pua.isString() and (try pua.getLength(globalThis) == 0))) {
+                                var err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy URL is invalid", .{});
                                 _ = &err;
                                 return JSPromise.rejectedPromise(globalThis, err).toJS();
                             }
+                            var href = DerefGuard(String){ .val = try jsc.URL.hrefFromJS(pua, globalThis) };
+                            _ = &href;
+                            var __href_moved = false; _ = &__href_moved;
+                            defer if (!__href_moved) { __href_moved = true; const __T = @TypeOf(href); if (@typeInfo(__T) == .optional) { if (href) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { href.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = href; _drop_val.__cp_deinit(); } };
+                            if ((href.val.tag == .Dead)) {
+                                var err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy URL is invalid", .{});
+                                _ = &err;
+                                return JSPromise.rejectedPromise(globalThis, err).toJS();
+                            }
+                            has_explicit_proxy = true;
+                            var buffer = try std.fmt.allocPrint(allocator, "{s}{f}", .{ url_proxy_buffer, href.val });
+                            _ = &buffer;
+                            url = ZigURL.parse(buffer[0..url.href.len]);
+                            if (url.isFile()) {
+                                url_type = URLType.file;
+                            } else {
+                                if (url.isBlob()) {
+                                    url_type = URLType.blob;
+                                }
+                            }
+                            proxy = ZigURL.parse(buffer[url.href.len..]);
+                            {
+                                _ = allocator.free(url_proxy_buffer);
+                            }
+                            url_proxy_buffer = buffer;
+                            if (try proxy_arg.get(globalThis, "headers")) |headers_value| {
+                                _ = &headers_value;
+                                if ((!headers_value.isUndefinedOrNull())) {
+                                    if (try FetchHeaders.castAsInit(globalThis, headers_value)) |fetch_hdrs| {
+                                        _ = &fetch_hdrs;
+                                        proxy_headers.val = try Headers.fromFetchHeaders(globalThis, fetch_hdrs, allocator, .{});
+                                    } else {
+                                        if (try FetchHeaders.createFromJS(globalThis, headers_value)) |fetch_hdrs| {
+                                            _ = &fetch_hdrs;
+                                            var _fh_guard = DerefGuard(*FetchHeaders){ .val = fetch_hdrs };
+                                            _ = &_fh_guard;
+                                            var ___fh_guard_moved = false; _ = &___fh_guard_moved;
+                                            defer if (!___fh_guard_moved) { ___fh_guard_moved = true; const __T = @TypeOf(_fh_guard); if (@typeInfo(__T) == .optional) { if (_fh_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _fh_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _fh_guard; _drop_val.__cp_deinit(); } };
+                                            proxy_headers.val = try Headers.fromFetchHeaders(globalThis, fetch_hdrs, allocator, .{});
+                                        }
+                                    }
+                                }
+                            }
+                            const respect_no_proxy = ((try proxy_arg.getBooleanStrict(globalThis, "respectNoProxy")) orelse (true));
+                            if ((!respect_no_proxy)) {
+                                bypass_pool = true;
+                            }
+                            break;
+                        } else {
+                            var err = globalThis.toTypeError(.INVALID_ARG_VALUE, "fetch() proxy URL is invalid", .{});
+                            _ = &err;
+                            return JSPromise.rejectedPromise(globalThis, err).toJS();
                         }
                     }
                 }

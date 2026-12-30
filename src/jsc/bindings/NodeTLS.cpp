@@ -191,6 +191,46 @@ JSC_DEFINE_HOST_FUNCTION(setDefaultCiphers, (JSC::JSGlobalObject * globalObject,
     return Bun__setTLSDefaultCiphers(globalObject, callFrame);
 }
 
+JSC_DEFINE_HOST_FUNCTION(setDefaultCACertificates, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSC::JSValue arg = callFrame->argument(0);
+    if (arg.isUndefined()) {
+        us_set_default_ca_certificates(nullptr, nullptr, 0, 0);
+        return JSValue::encode(jsUndefined());
+    }
+    auto* arr = dynamicDowncast<JSC::JSArray>(arg);
+    if (!arr) {
+        us_set_default_ca_certificates(nullptr, nullptr, 0, 0);
+        return JSValue::encode(jsUndefined());
+    }
+    unsigned len = arr->length();
+    std::vector<std::string> owned;
+    std::vector<const char*> ptrs;
+    std::vector<size_t> sizes;
+    owned.reserve(len);
+    ptrs.reserve(len);
+    sizes.reserve(len);
+    for (unsigned i = 0; i < len; i++) {
+        JSC::JSValue item = arr->getIndex(globalObject, i);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (auto* view = dynamicDowncast<JSC::JSArrayBufferView>(item)) {
+            ptrs.push_back(reinterpret_cast<const char*>(view->vector()));
+            sizes.push_back(view->byteLength());
+        } else {
+            auto s = item.toWTFString(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            auto utf8 = WTF::makeUTF8CString(s);
+            owned.emplace_back(utf8.legacyCStringPointer(), utf8.length());
+            ptrs.push_back(owned.back().data());
+            sizes.push_back(owned.back().size());
+        }
+    }
+    us_set_default_ca_certificates(ptrs.data(), sizes.data(), ptrs.size(), 1);
+    return JSValue::encode(jsUndefined());
+}
+
 // (hash: ArrayBufferView, maxNotBefore?: number, maxNotAfter?: number) => void, where hash is the SHA-256 of a DER SubjectPublicKeyInfo.
 JSC_DEFINE_HOST_FUNCTION(addBlockedSPKIForTesting, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
 {
