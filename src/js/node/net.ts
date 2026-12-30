@@ -724,8 +724,10 @@ const ServerHandlers: SocketHandler<NetSocket> = {
       : { allowHalfOpen: self.allowHalfOpen };
     const _socket = new SClass(socketOpts) as NetSocket | TLSSocket;
     _socket.isServer = true;
-    _socket._requestCert = requestCert;
-    _socket._rejectUnauthorized = rejectUnauthorized;
+    if (typeof _socket[bunTlsSymbol] === "function") {
+      _socket._requestCert = requestCert;
+      _socket._rejectUnauthorized = rejectUnauthorized;
+    }
 
     _socket[kAttach](this.localPort, socket);
 
@@ -1776,7 +1778,9 @@ Socket.prototype.connect = function connect(...args) {
       });
       return this;
     }
-    this.servername = options.servername;
+    if (typeof this[bunTlsSymbol] === "function") {
+      this.servername = options.servername;
+    }
     if (host !== undefined) {
       this._host = host;
     }
@@ -3688,8 +3692,10 @@ function listenInCluster(
             : { allowHalfOpen: server.allowHalfOpen };
           const socket = new SClass(socketOpts) as NetSocket | TLSSocket;
           socket.isServer = true;
-          socket._requestCert = requestCert;
-          socket._rejectUnauthorized = rejectUnauthorized;
+          if (typeof socket[bunTlsSymbol] === "function") {
+            socket._requestCert = requestCert;
+            socket._rejectUnauthorized = rejectUnauthorized;
+          }
           socket[kAttach](0, clientHandle);
           server._connections++;
           socket.server = server;

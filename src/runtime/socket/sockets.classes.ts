@@ -102,6 +102,9 @@ function generate(ssl) {
       bytesWritten: {
         getter: "getBytesWritten",
       },
+      writeQueueSize: {
+        getter: "getWriteQueueSize",
+      },
       fd: {
         getter: "getFD",
       },

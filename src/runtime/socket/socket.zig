@@ -3232,6 +3232,10 @@ pub fn getBytesWritten(self: *@This(), _: *jsc.JSGlobalObject) JSValue {
             return jsc.JSValue.jsNumber((self.bytes_written + self.buffered_data_for_node_net.len));
     }
 
+pub fn getWriteQueueSize(self: *@This(), _: *jsc.JSGlobalObject) JSValue {
+            return jsc.JSValue.jsNumber(self.buffered_data_for_node_net.len);
+    }
+
 pub fn upgradeTLS(self: *@This(), globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
             _ = jsc.markBinding(@src());
             const args = callframe.arguments_old(1);

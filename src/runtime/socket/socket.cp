@@ -2309,6 +2309,10 @@ pub fn NewSocket(comptime ssl: bool): type {
         pub fn getBytesWritten(*_, _: *jsc.JSGlobalObject): JSValue {
             return jsc.JSValue.jsNumber(_.bytes_written + _.buffered_data_for_node_net.len);
         }
+
+        pub fn getWriteQueueSize(*_, _: *jsc.JSGlobalObject): JSValue {
+            return jsc.JSValue.jsNumber(_.buffered_data_for_node_net.len);
+        }
         pub fn upgradeTLS(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
             jsc.markBinding(@src());
             const args = callframe.arguments_old(1);
