@@ -374,17 +374,19 @@ pub fn isTableUnderline(p: *Parser, off: u32): TableUnderlineResult {
         if (has_right_colon) pos += 1;
         if (has_left_colon || has_right_colon) had_colon = true;
 
+        // Reject delimiter rows exceeding TABLE_MAXCOLCOUNT (128, md4c parity)
+        if (col_count >= types.TABLE_MAXCOLCOUNT)
+            return { is_underline: false, col_count: 0 };
+
         // Determine alignment
-        if (col_count < types.TABLE_MAXCOLCOUNT) {
-            p.table_alignments[col_count] = if (has_left_colon && has_right_colon)
-                .center
-            else if (has_left_colon)
-                .left
-            else if (has_right_colon)
-                .right
-            else
-                .default;
-        }
+        p.table_alignments[col_count] = if (has_left_colon && has_right_colon)
+            .center
+        else if (has_left_colon)
+            .left
+        else if (has_right_colon)
+            .right
+        else
+            .default;
 
         col_count += 1;
 

@@ -533,9 +533,10 @@ pub fn isTableUnderline(p: *Parser, off: u32) TableUnderlineResult {
             if ((has_left_colon or has_right_colon)) {
                 had_colon = true;
             }
-            if ((col_count < types.TABLE_MAXCOLCOUNT)) {
-                p.table_alignments[cp_cast_int(usize, col_count)] = (if ((has_left_colon and has_right_colon)) .center else (if (has_left_colon) .left else (if (has_right_colon) .right else .default)));
+            if ((col_count >= types.TABLE_MAXCOLCOUNT)) {
+                return .{ .is_underline = false, .col_count = 0 };
             }
+            p.table_alignments[cp_cast_int(usize, col_count)] = (if ((has_left_colon and has_right_colon)) .center else (if (has_left_colon) .left else (if (has_right_colon) .right else .default)));
             col_count = (col_count + 1);
             while (((pos < p.size) and helpers.isBlank(p.text[@as(usize, @intCast(pos))]))) {
                 pos = (pos + 1);
