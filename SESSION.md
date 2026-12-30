@@ -4497,3 +4497,5 @@
 - W800: jpeg-golden FROZEN_DEP->FULL PASS (12/0), jpeg-rules-smoothing FROZEN_DEP->FULL PASS (26/0, PASS 2,744), bunshell 470/33->484/19 (+14, mv /dev/full 5s->18ms), coverage 34/9->38/5 (+4, s.cjs/s.cts 4/4).
 
 - W801: node-http-transfer-encoding 152/36->166/22 (+14, 100% trailer CR/Content-Length/addTrailers), event_loop LinearFifo writableWithSize wrap-around fix, Task.cp shutdown termination check.
+
+- W802: http-te 166/22->173/15 (+7, 5/5 Content-Length reason + 2/2 chunked, trailing comma), fetch-abort-stream-body 92/5->95/2 (+3, GC cycle leak + fully-buffered abort + Serve after-start stderr).

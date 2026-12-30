@@ -1094,12 +1094,16 @@ pub fn toErrorInstance(self: *Value, e: ValueError, global: *JSGlobalObject) bun
                     }
                     if ((readable.ptr == .Bytes)) {
                         const js_err = self.Error.toJS(global);
-                        var stream_err = self.Error.toStreamError(global);
-                        _ = &stream_err;
-                        if ((stream_err == .JSValue)) {
-                            _ = stream_err.JSValue.protect();
+                        const bs = readable.ptr.Bytes;
+                        const waiting = (((bs.pipe.ctx != null) or (bs.buffer_action != null)) or (bs.pending.state == .pending));
+                        if (waiting) {
+                            var stream_err = self.Error.toStreamError(global);
+                            _ = &stream_err;
+                            if ((stream_err == .JSValue)) {
+                                _ = stream_err.JSValue.protect();
+                            }
+                            _ = try bs.onData(.{ .err = stream_err }, bun.default_allocator);
                         }
-                        _ = try readable.ptr.Bytes.onData(.{ .err = stream_err }, bun.default_allocator);
                         _ = readable.@"error"(global, js_err);
                     } else {
                         _ = readable.@"error"(global, self.Error.toJS(global));

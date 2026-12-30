@@ -1049,14 +1049,18 @@ pub union(enum) Value {
                 }
                 if (readable.ptr == .Bytes) {
                     const js_err = _.Error.toJS(global);
-                    let stream_err = _.Error.toStreamError(global);
-                    if (stream_err == .JSValue) {
-                        stream_err.JSValue.protect();
+                    const bs = readable.ptr.Bytes;
+                    const waiting = bs.pipe.ctx != null || bs.buffer_action != null || bs.pending.state == .pending;
+                    if (waiting) {
+                        let stream_err = _.Error.toStreamError(global);
+                        if (stream_err == .JSValue) {
+                            stream_err.JSValue.protect();
+                        }
+                        bs.onData(
+                            { err: stream_err },
+                            bun.default_allocator,
+                        )?;
                     }
-                    readable.ptr.Bytes.onData(
-                        { err: stream_err },
-                        bun.default_allocator,
-                    )?;
                     readable.@"error"(global, js_err);
                 } else {
                     readable.@"error"(global, _.Error.toJS(global));

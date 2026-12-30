@@ -70,6 +70,10 @@ namespace uWS
         HTTP_PARSER_ERROR_INVALID_URL = 12,
         HTTP_PARSER_ERROR_STRICT = 13,
         HTTP_PARSER_ERROR_LF_EXPECTED = 14,
+        HTTP_PARSER_ERROR_EMPTY_CONTENT_LENGTH = 15,
+        HTTP_PARSER_ERROR_CONTENT_LENGTH_INVALID_CHAR = 16,
+        HTTP_PARSER_ERROR_CONTENT_LENGTH_OVERFLOW = 17,
+        HTTP_PARSER_ERROR_DUPLICATE_CONTENT_LENGTH = 18,
     };
 
 
@@ -351,6 +355,9 @@ namespace uWS
                         if (pos < value.length() && value[pos] == ',') {
                             trailingEmpty = true;
                             te.chunked = false;
+                            if (sawChunked) {
+                                te.chunkedNotLast = true;
+                            }
                             pos++;
                         }
                     }
@@ -1357,12 +1364,12 @@ namespace uWS
                         sawContentLength = true;
                         if (contentLengthString.data() == nullptr) {
                             if (h->value.length() == 0) {
-                                return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_CONTENT_LENGTH);
+                                return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_EMPTY_CONTENT_LENGTH);
                             }
                             contentLengthString = h->value;
                         } else if (h->value.length() != contentLengthString.length() ||
                                    strncmp(h->value.data(), contentLengthString.data(), contentLengthString.length())) {
-                            return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_CONTENT_LENGTH);
+                            return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_DUPLICATE_CONTENT_LENGTH);
                         }
                     } else if (sawContentLength && HttpRequest::equalsLowercase(h->key, "transfer-encoding")) {
                         sawTEAfterCL = true;
@@ -1424,7 +1431,12 @@ namespace uWS
                  * Content-Length value must never reach a flag bit. UINT64_MAX (parse error) is
                  * also caught by this since UINT64_MAX > STATE_SIZE_MASK. */
                 if (remainingStreamingBytes > STATE_SIZE_MASK) [[unlikely]] {
-                    return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_INVALID_CONTENT_LENGTH);
+                    for (char c : contentLengthString) {
+                        if (c < '0' || c > '9') {
+                            return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_CONTENT_LENGTH_INVALID_CHAR);
+                        }
+                    }
+                    return HttpParserResult::error(HTTP_ERROR_400_BAD_REQUEST, HTTP_PARSER_ERROR_CONTENT_LENGTH_OVERFLOW);
                 }
             }
 

@@ -2204,6 +2204,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                                 const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
                                                 server.vm.runErrorHandler(js_err, &exception_list);
                                             } else {
+                                                server.vm.runErrorHandler(js_err, null);
                                             }
                                         }
                                     }
@@ -2361,6 +2362,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                                 }
                             }
                             server.vm.runErrorHandler(js_err, null);
+                        } else {
+                            server.vm.runErrorHandler(js_err, null);
                         }
                     }
                     if (js_res[1] == .Strong) {
@@ -2436,6 +2439,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                             let exception_list: std.array_list.Managed(Api.JsException) = std.array_list.Managed(Api.JsException).init(_.allocator);
                             const _guard_ex = DeinitGuard<@TypeOf(&exception_list)>{ val: &exception_list };
                             server.vm.runErrorHandler(js_err, &exception_list);
+                        } else {
+                            server.vm.runErrorHandler(js_err, null);
                         }
                     }
                     if (js_res[1] == .Strong) {

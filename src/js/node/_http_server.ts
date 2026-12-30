@@ -1867,6 +1867,10 @@ enum HttpParserError {
   HTTP_PARSER_ERROR_INVALID_URL = 12,
   HTTP_PARSER_ERROR_STRICT = 13,
   HTTP_PARSER_ERROR_LF_EXPECTED = 14,
+  HTTP_PARSER_ERROR_EMPTY_CONTENT_LENGTH = 15,
+  HTTP_PARSER_ERROR_CONTENT_LENGTH_INVALID_CHAR = 16,
+  HTTP_PARSER_ERROR_CONTENT_LENGTH_OVERFLOW = 17,
+  HTTP_PARSER_ERROR_DUPLICATE_CONTENT_LENGTH = 18,
 }
 function checkServerBlockList(server: Server, socketHandle): boolean {
   if (!server.blockList) return false;
@@ -1905,6 +1909,22 @@ function onServerClientError(ssl: boolean, socket: unknown, errorCode: number, r
   switch (errorCode) {
     case HttpParserError.HTTP_PARSER_ERROR_INVALID_CONTENT_LENGTH:
       err = $HPE_INVALID_CONTENT_LENGTH("Parse Error");
+      break;
+    case HttpParserError.HTTP_PARSER_ERROR_EMPTY_CONTENT_LENGTH:
+      err = $HPE_INVALID_CONTENT_LENGTH("Parse Error: Empty Content-Length");
+      err.reason = "Empty Content-Length";
+      break;
+    case HttpParserError.HTTP_PARSER_ERROR_CONTENT_LENGTH_INVALID_CHAR:
+      err = $HPE_INVALID_CONTENT_LENGTH("Parse Error: Invalid character in Content-Length");
+      err.reason = "Invalid character in Content-Length";
+      break;
+    case HttpParserError.HTTP_PARSER_ERROR_CONTENT_LENGTH_OVERFLOW:
+      err = $HPE_INVALID_CONTENT_LENGTH("Parse Error: Content-Length overflow");
+      err.reason = "Content-Length overflow";
+      break;
+    case HttpParserError.HTTP_PARSER_ERROR_DUPLICATE_CONTENT_LENGTH:
+      err = $HPE_UNEXPECTED_CONTENT_LENGTH("Parse Error: Duplicate Content-Length");
+      err.reason = "Duplicate Content-Length";
       break;
     case HttpParserError.HTTP_PARSER_ERROR_TRAILER_CONTENT_LENGTH:
       err = $HPE_INVALID_CONTENT_LENGTH("Parse Error");

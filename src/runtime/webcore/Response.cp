@@ -234,10 +234,22 @@ pub struct BodyAbortListener {
         const global = listener.global;
         const body_val = response.getBodyValue();
         if (body_val.* != .Used && body_val.* != .Error && body_val.* != .Null && body_val.* != .Empty) {
+            let gc_stream: jsc.WebCore.ReadableStream? = null;
+            if (body_val.* == .Locked && body_val.Locked.readable.get(global) == null) {
+                gc_stream = response.getBodyReadableStream(global);
+            }
             const err_val = Body.Value.ValueError{ JSValue: jsc.Strong.Optional.create(reason, global) };
             response.getBodyValue().toErrorInstance(err_val, global) catch e => {
                 * = global.takeException(e);
             };
+            if (readable := gc_stream) {
+                const disturbed = readable.isDisturbed(global);
+                readable.@"error"(global, reason);
+                if (disturbed && response.getBodyValue().* == .Error) {
+                    response.getBodyValue().Error.deinit();
+                    response.getBodyValue().* = .Used;
+                }
+            }
         }
     }
 }

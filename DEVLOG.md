@@ -3903,3 +3903,5 @@
 - W800: +2 FULL PASS (2,744, FROZEN_DEP 16->14), +18 subtests across bunshell & coverage.
 
 - W801: +14 subtests in http-te (166/22, 11s), fixed process-wide LinearFifo wrap-around ConcurrentTask drop.
+
+- W802: +10 subtests across http-te (173/15) and fetch-abort-stream-body (95/2).

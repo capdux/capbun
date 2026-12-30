@@ -311,8 +311,22 @@ pub fn onAbort(listener: *BodyAbortListener, reason: JSValue) void {
             const global = listener.global;
             const body_val = response.getBodyValue();
             if (((((body_val.* != .Used) and (body_val.* != .Error)) and (body_val.* != .Null)) and (body_val.* != .Empty))) {
+                var gc_stream: ?jsc.WebCore.ReadableStream = null;
+                _ = &gc_stream;
+                if (((body_val.* == .Locked) and (body_val.Locked.readable.get(global) == null))) {
+                    gc_stream = response.getBodyReadableStream(global);
+                }
                 const err_val = Body.Value.ValueError{ .JSValue = jsc.Strong.Optional.create(reason, global) };
                 if (response.getBodyValue().toErrorInstance(err_val, global)) |_| {} else |e| { _ = &e; _ = global.takeException(e); }
+                if (gc_stream) |readable| {
+                    _ = &readable;
+                    const disturbed = readable.isDisturbed(global);
+                    _ = readable.@"error"(global, reason);
+                    if ((disturbed and ((response.getBodyValue()).* == .Error))) {
+                        _ = response.getBodyValue().Error.deinit();
+                        (response.getBodyValue()).* = .Used;
+                    }
+                }
             }
     }
 };
