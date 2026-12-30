@@ -144,8 +144,10 @@ RefPtr<CryptoKeyRSA> CryptoKeyRSA::create(CryptoAlgorithmIdentifier identifier, 
     }
 
     auto pkey = EvpPKeyPtr(EVP_PKEY_new());
-    if (!pkey)
+    if (!pkey) {
+        ERR_clear_error();
         return nullptr;
+    }
 
     if (EVP_PKEY_set1_RSA(pkey.get(), rsa.get()) != 1)
         return nullptr;
@@ -208,6 +210,7 @@ void CryptoKeyRSA::generatePair(CryptoAlgorithmIdentifier algorithm, CryptoAlgor
     auto exponent = convertToBigNumber(publicExponent);
     auto privateRSA = RSAPtr(RSA_new());
     if (!exponent || RSA_generate_key_ex(privateRSA.get(), modulusLength, exponent.get(), nullptr) <= 0) {
+        ERR_clear_error();
         failureCallback();
         return;
     }
@@ -242,8 +245,10 @@ RefPtr<CryptoKeyRSA> CryptoKeyRSA::importSpki(CryptoAlgorithmIdentifier identifi
 
     // We use d2i_PUBKEY() to import a public key.
     auto pkey = EvpPKeyPtr(d2i_PUBKEY(nullptr, &ptr, keyData.size()));
-    if (!pkey)
+    if (!pkey) {
+        ERR_clear_error();
         return nullptr;
+    }
     if (EVP_PKEY_id(pkey.get()) != EVP_PKEY_RSA) {
         if (keyTypeMismatch)
             *keyTypeMismatch = true;
@@ -264,8 +269,10 @@ RefPtr<CryptoKeyRSA> CryptoKeyRSA::importPkcs8(CryptoAlgorithmIdentifier identif
         return nullptr;
 
     auto pkey = EvpPKeyPtr(EVP_PKCS82PKEY(p8inf.get()));
-    if (!pkey)
+    if (!pkey) {
+        ERR_clear_error();
         return nullptr;
+    }
     if (EVP_PKEY_id(pkey.get()) != EVP_PKEY_RSA) {
         if (keyTypeMismatch)
             *keyTypeMismatch = true;

@@ -309,7 +309,7 @@ JSValue createCryptoError(JSC::JSGlobalObject* globalObject, ThrowScope& scope, 
 
     // Format OpenSSL error message if err is provided
     char message_buffer[128] = { 0 };
-    if (err != 0 || message == nullptr) {
+    if (message == nullptr) {
         ERR_error_string_n(err, message_buffer, sizeof(message_buffer));
         message = message_buffer;
     }
@@ -325,8 +325,9 @@ JSValue createCryptoError(JSC::JSGlobalObject* globalObject, ThrowScope& scope, 
     errorObject->put(errorObject, globalObject, Identifier::fromString(vm, "message"_s), jsString(vm, errorMessage), messageSlot);
     RETURN_IF_EXCEPTION(scope, {});
 
+    if (err == 0)
+        err = ERR_peek_error();
     ncrypto::CryptoErrorList errorStack;
-    errorStack.capture();
 
     // If there's an OpenSSL error code, decorate the error object with additional info
     if (err != 0) {
@@ -421,7 +422,7 @@ JSValue createCryptoError(JSC::JSGlobalObject* globalObject, ThrowScope& scope, 
         RETURN_IF_EXCEPTION(scope, {});
         const size_t stackSize = errorStack.size();
         for (size_t i = 0; i < stackSize; i++) {
-            WTF::String error = errorStack.pop_back().value();
+            WTF::String error = errorStack.pop_front().value();
             arr->putDirectIndex(globalObject, i, jsString(vm, error));
         }
         errorObject->put(errorObject, globalObject, Identifier::fromString(vm, "opensslErrorStack"_s), arr, stackSlot);

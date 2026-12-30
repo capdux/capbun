@@ -53,6 +53,7 @@ void RsaKeyPairJob::createAndSchedule(JSGlobalObject* globalObject, RsaKeyPairJo
 
 ncrypto::EVPKeyCtxPointer RsaKeyPairJobCtx::setup()
 {
+    ncrypto::ClearErrorOnReturn clearError;
     ncrypto::EVPKeyCtxPointer ctx = ncrypto::EVPKeyCtxPointer::NewFromID(m_variant == RsaKeyVariant::RSA_PSS ? EVP_PKEY_RSA_PSS : EVP_PKEY_RSA);
     if (!ctx || !ctx.initForKeygen() || !ctx.setRsaKeygenBits(m_modulusLength)) {
         m_opensslError = ERR_get_error();

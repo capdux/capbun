@@ -108,13 +108,17 @@ static std::optional<Vector<uint8_t>> cryptDecrypt(const Vector<uint8_t>& key, c
         return std::nullopt;
 
     // Provide the message to be decrypted, and obtain the plaintext output
-    if (1 != EVP_DecryptUpdate(ctx.get(), plainText.begin(), &len, cipherText.begin(), cipherSize))
+    if (1 != EVP_DecryptUpdate(ctx.get(), plainText.begin(), &len, cipherText.begin(), cipherSize)) {
+        ERR_clear_error();
         return std::nullopt;
+    }
     plainTextLen = len;
 
     // Finalize the decryption. Further plaintext bytes may be written at this stage
-    if (1 != EVP_DecryptFinal_ex(ctx.get(), plainText.begin() + len, &len))
+    if (1 != EVP_DecryptFinal_ex(ctx.get(), plainText.begin() + len, &len)) {
+        ERR_clear_error();
         return std::nullopt;
+    }
     plainTextLen += len;
 
     plainText.shrink(plainTextLen);

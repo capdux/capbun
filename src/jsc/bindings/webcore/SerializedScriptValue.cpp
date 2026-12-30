@@ -2071,7 +2071,12 @@ private:
 
                     BIO* bio = BIO_new(BIO_s_mem());
 
-                    PEM_write_bio_PUBKEY(bio, pkey);
+                    if (!PEM_write_bio_PUBKEY(bio, pkey)) {
+                        ERR_clear_error();
+                        BIO_free(bio);
+                        code = SerializationReturnCode::DataCloneError;
+                        return true;
+                    }
 
                     const uint8_t* pemData = nullptr;
                     uint64_t pemSize = 0;
@@ -2088,7 +2093,12 @@ private:
 
                     BIO* bio = BIO_new(BIO_s_mem());
 
-                    PEM_write_bio_PrivateKey(bio, pkey, nullptr, nullptr, 0, nullptr, nullptr);
+                    if (!PEM_write_bio_PrivateKey(bio, pkey, nullptr, nullptr, 0, nullptr, nullptr)) {
+                        ERR_clear_error();
+                        BIO_free(bio);
+                        code = SerializationReturnCode::DataCloneError;
+                        return true;
+                    }
 
                     const uint8_t* pemData = nullptr;
                     uint64_t pemSize = 0;

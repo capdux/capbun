@@ -156,6 +156,7 @@ std::optional<DhKeyPairJobCtx> DhKeyPairJobCtx::fromJS(JSGlobalObject* globalObj
         if (JSArrayBufferView* view = dynamicDowncast<JSArrayBufferView>(primeValue)) {
             prime = ncrypto::BignumPointer(reinterpret_cast<const uint8_t*>(view->vector()), view->byteLength());
             if (!prime) [[unlikely]] {
+                ERR_clear_error();
                 ERR::OUT_OF_RANGE(scope, globalObject, "prime is too big"_s);
                 return std::nullopt;
             }
@@ -165,6 +166,7 @@ std::optional<DhKeyPairJobCtx> DhKeyPairJobCtx::fromJS(JSGlobalObject* globalObj
             auto impl = buffer->impl();
             prime = ncrypto::BignumPointer(reinterpret_cast<const uint8_t*>(impl->data()), impl->byteLength());
             if (!prime) [[unlikely]] {
+                ERR_clear_error();
                 ERR::OUT_OF_RANGE(scope, globalObject, "prime is too big"_s);
                 return std::nullopt;
             }

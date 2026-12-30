@@ -66,8 +66,10 @@ std::optional<Vector<uint8_t>> marshalEVPKey(EVP_PKEY* key, bool isPublic)
     auto cleanup = WTF::makeScopeExit([&] { CBB_cleanup(&cbb); });
     if (!key || !CBB_init(&cbb, 0))
         return std::nullopt;
-    if (isPublic ? !EVP_marshal_public_key(&cbb, key) : !EVP_marshal_private_key(&cbb, key))
+    if (isPublic ? !EVP_marshal_public_key(&cbb, key) : !EVP_marshal_private_key(&cbb, key)) {
+        ERR_clear_error();
         return std::nullopt;
+    }
     return Vector<uint8_t>(std::span { CBB_data(&cbb), CBB_len(&cbb) });
 }
 
