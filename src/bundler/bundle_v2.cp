@@ -846,6 +846,7 @@ pub struct BundleV2 {
                 const key_loader = keyLoaderForPath(&path_primary, record_for_loader.loader, &transpiler.options.loaders);
                 if (is_html_entrypoint) {
                     record_for_loader.loader = loader;
+                    record_for_loader.kind = .html_manifest;
                     let out_source_index: Index = Index.invalid;
                     if (existing_id := _.pathToSourceIndexMap(target).get(path_primary.text)) {
                         out_source_index = Index.init(existing_id);
@@ -1092,6 +1093,7 @@ pub struct BundleV2 {
 
         if (is_html_entrypoint) {
             record_for_loader.loader = loader;
+            record_for_loader.kind = .html_manifest;
             if (existing_id := _.pathToSourceIndexMap(target).get(path.text)) {
                 out_source_index = Index.init(existing_id);
             } else {
@@ -2791,6 +2793,9 @@ pub struct BundleV2 {
                             const import_record: *ImportRecord = &source_import_records.slice()[resolve.import_record.import_record_index];
                             import_record.source_index = source_index;
                             import_record.path = bundle.graph.input_files.items(.source)[source_index.get()].path;
+                            if (resolved_html_entrypoint) {
+                                import_record.kind = .html_manifest;
+                            }
                             const newly_scheduled_4 = bun.handleOom(barrel_imports.onAsyncImportRecordResolved(bundle, resolve.import_record.importer_source_index, resolve.import_record.import_record_index, source_index.get()));
                             if (newly_scheduled_4 > 0) bundle.graph.pending_items += @as(u32, @intCast(newly_scheduled_4));
                         }
@@ -3725,6 +3730,9 @@ pub struct BundleV2 {
                         import_record.source_index = .init(id);
                         continue;
                     }
+                    if (is_html_entrypoint) {
+                        import_record.kind = .html_manifest;
+                    }
 
                     const resolve_key = if (kl := key_loader)
                         bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}", [ path_primary.text, @tagName(kl) ]))
@@ -4052,6 +4060,9 @@ pub struct BundleV2 {
                     import_record.source_index = .init(id);
                 }
                 continue;
+            }
+            if (is_html_entrypoint) {
+                import_record.kind = .html_manifest;
             }
 
             const resolve_key = if (kl := key_loader)

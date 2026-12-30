@@ -694,8 +694,191 @@ _ = self.doClose();
                 const is_same_reg_file = (((posix.S.ISREG(stat.mode) and posix.S.ISREG(dest_stat.mode)) and (stat.dev == dest_stat.dev)) and (stat.ino == dest_stat.ino));
                 if (is_same_reg_file) {
                     const src_size: SizeType = (if ((stat.size > 0)) @intCast(stat.size) else 0);
-                    if (((self.offset == 0) and ((self.max_length == Blob.max_size) or (self.max_length >= src_size)))) {
-                        self.read_len = src_size;
+                    const available: SizeType = (if ((src_size > self.offset)) (src_size - self.offset) else 0);
+                    const copy_len: SizeType = @min(available, self.max_length);
+                    if ((self.destination_file_store.pathlike == .path)) {
+                        if ((copy_len == 0)) {
+                            switch (sys.ftruncate(self.destination_fd, 0)) {
+.err => |e| {
+self.system_error = e.toSystemError();
+                            _ = self.doClose();
+                            return;
+},
+.result => {
+
+},
+}
+                            self.read_len = 0;
+                            _ = self.doClose();
+                            return;
+                        }
+                        if ((self.offset == 0)) {
+                            if ((copy_len < src_size)) {
+                                switch (sys.ftruncate(self.destination_fd, @intCast(copy_len))) {
+.err => |e| {
+self.system_error = e.toSystemError();
+                                _ = self.doClose();
+                                return;
+},
+.result => {
+
+},
+}
+                            }
+                            self.read_len = copy_len;
+                            _ = self.doClose();
+                            return;
+                        }
+                        var copy_buf: [65536]u8 = undefined;
+                        _ = &copy_buf;
+                        var remaining = copy_len;
+                        _ = &remaining;
+                        var src_pos = self.offset;
+                        _ = &src_pos;
+                        var dst_pos: SizeType = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(0)) else cp_cast_int(SizeType, 0)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, 0) else @as(SizeType, 0));
+                        _ = &dst_pos;
+                        while ((remaining > 0)) {
+                            const want: usize = @intCast(@min(remaining, (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(copy_buf.len)) == .int or @typeInfo(@TypeOf(copy_buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(copy_buf.len)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(copy_buf.len)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(copy_buf.len)) else if (comptime @typeInfo(@TypeOf(copy_buf.len)) == .pointer and @typeInfo(@TypeOf(copy_buf.len)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(copy_buf.len)) else cp_cast_int(SizeType, copy_buf.len)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, copy_buf.len) else @as(SizeType, copy_buf.len))));
+                            const n = (switch (sys.pread(self.source_fd, copy_buf[0..want], @intCast(src_pos))) {
+.result => |r| r,
+.err => |e| {
+self.system_error = e.toSystemError();
+                            _ = self.doClose();
+                            return;
+},
+});
+                            if ((n == 0)) {
+                                break;
+                            }
+                            var written: usize = 0;
+                            _ = &written;
+                            while ((written < n)) {
+                                const w = (switch (sys.pwrite(self.destination_fd, copy_buf[written..n], @intCast((dst_pos + (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(written)) == .int or @typeInfo(@TypeOf(written)) == .comptime_int)) @as(SizeType, @enumFromInt(written)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(written)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(written)) else if (comptime @typeInfo(@TypeOf(written)) == .pointer and @typeInfo(@TypeOf(written)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(written)) else cp_cast_int(SizeType, written)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, written) else @as(SizeType, written)))))) {
+.result => |r| r,
+.err => |e| {
+self.system_error = e.toSystemError();
+                                _ = self.doClose();
+                                return;
+},
+});
+                                if ((w == 0)) {
+                                    break;
+                                }
+                                written = (written + w);
+                            }
+                            src_pos = (src_pos + (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(n)) == .int or @typeInfo(@TypeOf(n)) == .comptime_int)) @as(SizeType, @enumFromInt(n)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(n)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(n)) else if (comptime @typeInfo(@TypeOf(n)) == .pointer and @typeInfo(@TypeOf(n)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(n)) else cp_cast_int(SizeType, n)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, n) else @as(SizeType, n)));
+                            dst_pos = (dst_pos + (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(n)) == .int or @typeInfo(@TypeOf(n)) == .comptime_int)) @as(SizeType, @enumFromInt(n)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(n)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(n)) else if (comptime @typeInfo(@TypeOf(n)) == .pointer and @typeInfo(@TypeOf(n)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(n)) else cp_cast_int(SizeType, n)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, n) else @as(SizeType, n)));
+                            remaining = (remaining - (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(n)) == .int or @typeInfo(@TypeOf(n)) == .comptime_int)) @as(SizeType, @enumFromInt(n)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(n)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(n)) else if (comptime @typeInfo(@TypeOf(n)) == .pointer and @typeInfo(@TypeOf(n)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(n)) else cp_cast_int(SizeType, n)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, n) else @as(SizeType, n)));
+                        }
+                        switch (sys.ftruncate(self.destination_fd, @intCast(dst_pos))) {
+.err => |e| {
+self.system_error = e.toSystemError();
+                        _ = self.doClose();
+                        return;
+},
+.result => {
+
+},
+}
+                        self.read_len = dst_pos;
+                        _ = self.doClose();
+                        return;
+                    } else {
+                        if ((copy_len == 0)) {
+                            self.read_len = 0;
+                            _ = self.doClose();
+                            return;
+                        }
+                        var is_append = false;
+                        _ = &is_append;
+                        if (Environment.isLinux) {
+                            const fl = std.os.linux.fcntl(self.destination_fd.cast(), std.os.linux.F.GETFL, (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(usize, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(0)) else cp_cast_int(usize, 0)));
+                            is_append = ((fl & O.APPEND) != 0);
+                        }
+                        const dst_start: SizeType = (if (is_append) src_size else blk: {
+                        const cur = posix.system.lseek(self.destination_fd.cast(), 0, posix.SEEK.CUR);
+                        break :blk (if ((cur > 0)) @intCast(cur) else (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(0)) else cp_cast_int(SizeType, 0)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, 0) else @as(SizeType, 0)));
+});
+                        var copy_buf: [65536]u8 = undefined;
+                        _ = &copy_buf;
+                        if ((((!is_append) and (dst_start > self.offset)) and (dst_start < (self.offset + copy_len)))) {
+                            var remaining = copy_len;
+                            _ = &remaining;
+                            while ((remaining > 0)) {
+                                const want: usize = @intCast(@min(remaining, (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(copy_buf.len)) == .int or @typeInfo(@TypeOf(copy_buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(copy_buf.len)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(copy_buf.len)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(copy_buf.len)) else if (comptime @typeInfo(@TypeOf(copy_buf.len)) == .pointer and @typeInfo(@TypeOf(copy_buf.len)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(copy_buf.len)) else cp_cast_int(SizeType, copy_buf.len)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, copy_buf.len) else @as(SizeType, copy_buf.len))));
+                                const chunk_src = ((self.offset + remaining) - (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(want)) == .int or @typeInfo(@TypeOf(want)) == .comptime_int)) @as(SizeType, @enumFromInt(want)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(want)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(want)) else if (comptime @typeInfo(@TypeOf(want)) == .pointer and @typeInfo(@TypeOf(want)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(want)) else cp_cast_int(SizeType, want)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, want) else @as(SizeType, want)));
+                                const chunk_dst = ((dst_start + remaining) - (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(want)) == .int or @typeInfo(@TypeOf(want)) == .comptime_int)) @as(SizeType, @enumFromInt(want)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(want)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(want)) else if (comptime @typeInfo(@TypeOf(want)) == .pointer and @typeInfo(@TypeOf(want)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(want)) else cp_cast_int(SizeType, want)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, want) else @as(SizeType, want)));
+                                const n = (switch (sys.pread(self.source_fd, copy_buf[0..want], @intCast(chunk_src))) {
+.result => |r| r,
+.err => |e| {
+self.system_error = e.toSystemError();
+                                _ = self.doClose();
+                                return;
+},
+});
+                                if ((n == 0)) {
+                                    break;
+                                }
+                                var written: usize = 0;
+                                _ = &written;
+                                while ((written < n)) {
+                                    const w = (switch (sys.pwrite(self.destination_fd, copy_buf[written..n], @intCast((chunk_dst + (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(written)) == .int or @typeInfo(@TypeOf(written)) == .comptime_int)) @as(SizeType, @enumFromInt(written)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(written)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(written)) else if (comptime @typeInfo(@TypeOf(written)) == .pointer and @typeInfo(@TypeOf(written)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(written)) else cp_cast_int(SizeType, written)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, written) else @as(SizeType, written)))))) {
+.result => |r| r,
+.err => |e| {
+self.system_error = e.toSystemError();
+                                    _ = self.doClose();
+                                    return;
+},
+});
+                                    if ((w == 0)) {
+                                        break;
+                                    }
+                                    written = (written + w);
+                                }
+                                remaining = (remaining - (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(n)) == .int or @typeInfo(@TypeOf(n)) == .comptime_int)) @as(SizeType, @enumFromInt(n)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(n)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(n)) else if (comptime @typeInfo(@TypeOf(n)) == .pointer and @typeInfo(@TypeOf(n)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(n)) else cp_cast_int(SizeType, n)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, n) else @as(SizeType, n)));
+                            }
+                        } else {
+                            var remaining = copy_len;
+                            _ = &remaining;
+                            var src_pos = self.offset;
+                            _ = &src_pos;
+                            var dst_pos = dst_start;
+                            _ = &dst_pos;
+                            while ((remaining > 0)) {
+                                const want: usize = @intCast(@min(remaining, (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(copy_buf.len)) == .int or @typeInfo(@TypeOf(copy_buf.len)) == .comptime_int)) @as(SizeType, @enumFromInt(copy_buf.len)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(copy_buf.len)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(copy_buf.len)) else if (comptime @typeInfo(@TypeOf(copy_buf.len)) == .pointer and @typeInfo(@TypeOf(copy_buf.len)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(copy_buf.len)) else cp_cast_int(SizeType, copy_buf.len)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, copy_buf.len) else @as(SizeType, copy_buf.len))));
+                                const n = (switch (sys.pread(self.source_fd, copy_buf[0..want], @intCast(src_pos))) {
+.result => |r| r,
+.err => |e| {
+self.system_error = e.toSystemError();
+                                _ = self.doClose();
+                                return;
+},
+});
+                                if ((n == 0)) {
+                                    break;
+                                }
+                                var written: usize = 0;
+                                _ = &written;
+                                while ((written < n)) {
+                                    const w = (switch (sys.pwrite(self.destination_fd, copy_buf[written..n], @intCast((dst_pos + (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(written)) == .int or @typeInfo(@TypeOf(written)) == .comptime_int)) @as(SizeType, @enumFromInt(written)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(written)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(written)) else if (comptime @typeInfo(@TypeOf(written)) == .pointer and @typeInfo(@TypeOf(written)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(written)) else cp_cast_int(SizeType, written)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, written) else @as(SizeType, written)))))) {
+.result => |r| r,
+.err => |e| {
+self.system_error = e.toSystemError();
+                                    _ = self.doClose();
+                                    return;
+},
+});
+                                    if ((w == 0)) {
+                                        break;
+                                    }
+                                    written = (written + w);
+                                }
+                                src_pos = (src_pos + (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(n)) == .int or @typeInfo(@TypeOf(n)) == .comptime_int)) @as(SizeType, @enumFromInt(n)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(n)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(n)) else if (comptime @typeInfo(@TypeOf(n)) == .pointer and @typeInfo(@TypeOf(n)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(n)) else cp_cast_int(SizeType, n)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, n) else @as(SizeType, n)));
+                                dst_pos = (dst_pos + (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(n)) == .int or @typeInfo(@TypeOf(n)) == .comptime_int)) @as(SizeType, @enumFromInt(n)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(n)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(n)) else if (comptime @typeInfo(@TypeOf(n)) == .pointer and @typeInfo(@TypeOf(n)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(n)) else cp_cast_int(SizeType, n)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, n) else @as(SizeType, n)));
+                                remaining = (remaining - (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(n)) == .int or @typeInfo(@TypeOf(n)) == .comptime_int)) @as(SizeType, @enumFromInt(n)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(n)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(n)) else if (comptime @typeInfo(@TypeOf(n)) == .pointer and @typeInfo(@TypeOf(n)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(n)) else cp_cast_int(SizeType, n)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, n) else @as(SizeType, n)));
+                            }
+                        }
+                        self.read_len = copy_len;
                         _ = self.doClose();
                         return;
                     }

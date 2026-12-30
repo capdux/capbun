@@ -3087,13 +3087,17 @@ class ServerHttp2Stream extends Http2Stream {
     if (headers[HTTP2_HEADER_SCHEME] === undefined) {
       defaults[HTTP2_HEADER_SCHEME] = parentRequestHeaders?.[HTTP2_HEADER_SCHEME] || this.scheme;
     }
-    if (headers[HTTP2_HEADER_AUTHORITY] === undefined && parentRequestHeaders) {
-      defaults[HTTP2_HEADER_AUTHORITY] = parentRequestHeaders[HTTP2_HEADER_AUTHORITY];
+    if (getAuthority(headers) === undefined && parentRequestHeaders) {
+      const authority = getAuthority(parentRequestHeaders);
+      if (authority !== undefined) {
+        defaults[HTTP2_HEADER_AUTHORITY] = authority;
+      }
     }
     const materializedPush: Record<string, any> = Object.create(null);
     const mergedPush = { ...defaults, ...headers };
     for (const k in mergedPush) {
       const v = mergedPush[k];
+      if (v === undefined) continue;
       materializedPush[k] = $isArray(v) ? v.map(x => String(x)) : String(v);
     }
     headers = materializedPush;

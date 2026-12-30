@@ -518,8 +518,166 @@ export class CopyFile {
             const is_same_reg_file = posix.S.ISREG(stat.mode) && posix.S.ISREG(dest_stat.mode) && stat.dev == dest_stat.dev && stat.ino == dest_stat.ino;
             if (is_same_reg_file) {
                 const src_size: SizeType = if (stat.size > 0) @intCast(stat.size) else 0;
-                if (_.offset == 0 && (_.max_length == Blob.max_size || _.max_length >= src_size)) {
-                    _.read_len = src_size;
+                const available: SizeType = if (src_size > _.offset) src_size - _.offset else 0;
+                const copy_len: SizeType = @min(available, _.max_length);
+                if (_.destination_file_store.pathlike == .path) {
+                    if (copy_len == 0) {
+                        switch (sys.ftruncate(_.destination_fd, 0)) {
+                            .err e => {
+                                _.system_error = e.toSystemError();
+                                _.doClose();
+                                return;
+                            },
+                            .result => {},
+                        }
+                        _.read_len = 0;
+                        _.doClose();
+                        return;
+                    }
+                    if (_.offset == 0) {
+                        if (copy_len < src_size) {
+                            switch (sys.ftruncate(_.destination_fd, @intCast(copy_len))) {
+                                .err e => {
+                                    _.system_error = e.toSystemError();
+                                    _.doClose();
+                                    return;
+                                },
+                                .result => {},
+                            }
+                        }
+                        _.read_len = copy_len;
+                        _.doClose();
+                        return;
+                    }
+                    // Copy forward from _.offset -> 0 (safe since dst_off 0 < src_off _.offset), then truncate.
+                    let copy_buf: [65536]u8 = undefined;
+                    let remaining = copy_len;
+                    let src_pos = _.offset;
+                    let dst_pos: SizeType = @as(SizeType, 0);
+                    while (remaining > 0) {
+                        const want: usize = @intCast(@min(remaining, @as(SizeType, copy_buf.len)));
+                        const n = switch (sys.pread(_.source_fd, copy_buf[0..want], @intCast(src_pos))) {
+                            .result r => r,
+                            .err e => {
+                                _.system_error = e.toSystemError();
+                                _.doClose();
+                                return;
+                            },
+                        };
+                        if (n == 0) break;
+                        let written: usize = 0;
+                        while (written < n) {
+                            const w = switch (sys.pwrite(_.destination_fd, copy_buf[written..n], @intCast(dst_pos + @as(SizeType, written)))) {
+                                .result r => r,
+                                .err e => {
+                                    _.system_error = e.toSystemError();
+                                    _.doClose();
+                                    return;
+                                },
+                            };
+                            if (w == 0) break;
+                            written += w;
+                        }
+                        src_pos += @as(SizeType, n);
+                        dst_pos += @as(SizeType, n);
+                        remaining -= @as(SizeType, n);
+                    }
+                    switch (sys.ftruncate(_.destination_fd, @intCast(dst_pos))) {
+                        .err e => {
+                            _.system_error = e.toSystemError();
+                            _.doClose();
+                            return;
+                        },
+                        .result => {},
+                    }
+                    _.read_len = dst_pos;
+                    _.doClose();
+                    return;
+                } else {
+                    // Destination is a user-provided .fd: never truncate, handle overlap safely.
+                    if (copy_len == 0) {
+                        _.read_len = 0;
+                        _.doClose();
+                        return;
+                    }
+                    let is_append = false;
+                    if (Environment.isLinux) {
+                        const fl = std.os.linux.fcntl(_.destination_fd.cast(), std.os.linux.F.GETFL, @as(usize, 0));
+                        is_append = (fl & O.APPEND) != 0;
+                    }
+                    const dst_start: SizeType = if (is_append)
+                        src_size
+                    else blk: {
+                        const cur = posix.system.lseek(_.destination_fd.cast(), 0, posix.SEEK.CUR);
+                        break :blk if (cur > 0) @intCast(cur) else @as(SizeType, 0);
+                    };
+                    let copy_buf: [65536]u8 = undefined;
+                    if (!is_append && dst_start > _.offset && dst_start < _.offset + copy_len) {
+                        // Overlapping with dst > src: copy backward.
+                        let remaining = copy_len;
+                        while (remaining > 0) {
+                            const want: usize = @intCast(@min(remaining, @as(SizeType, copy_buf.len)));
+                            const chunk_src = _.offset + remaining - @as(SizeType, want);
+                            const chunk_dst = dst_start + remaining - @as(SizeType, want);
+                            const n = switch (sys.pread(_.source_fd, copy_buf[0..want], @intCast(chunk_src))) {
+                                .result r => r,
+                                .err e => {
+                                    _.system_error = e.toSystemError();
+                                    _.doClose();
+                                    return;
+                                },
+                            };
+                            if (n == 0) break;
+                            let written: usize = 0;
+                            while (written < n) {
+                                const w = switch (sys.pwrite(_.destination_fd, copy_buf[written..n], @intCast(chunk_dst + @as(SizeType, written)))) {
+                                    .result r => r,
+                                    .err e => {
+                                        _.system_error = e.toSystemError();
+                                        _.doClose();
+                                        return;
+                                    },
+                                };
+                                if (w == 0) break;
+                                written += w;
+                            }
+                            remaining -= @as(SizeType, n);
+                        }
+                    } else {
+                        // Non-overlapping, dst <= src, or O_APPEND: copy forward capped to copy_len.
+                        let remaining = copy_len;
+                        let src_pos = _.offset;
+                        let dst_pos = dst_start;
+                        while (remaining > 0) {
+                            const want: usize = @intCast(@min(remaining, @as(SizeType, copy_buf.len)));
+                            const n = switch (sys.pread(_.source_fd, copy_buf[0..want], @intCast(src_pos))) {
+                                .result r => r,
+                                .err e => {
+                                    _.system_error = e.toSystemError();
+                                    _.doClose();
+                                    return;
+                                },
+                            };
+                            if (n == 0) break;
+                            let written: usize = 0;
+                            while (written < n) {
+                                const w = switch (sys.pwrite(_.destination_fd, copy_buf[written..n], @intCast(dst_pos + @as(SizeType, written)))) {
+                                    .result r => r,
+                                    .err e => {
+                                        _.system_error = e.toSystemError();
+                                        _.doClose();
+                                        return;
+                                    },
+                                };
+                                if (w == 0) break;
+                                written += w;
+                            }
+                            src_pos += @as(SizeType, n);
+                            dst_pos += @as(SizeType, n);
+                            remaining -= @as(SizeType, n);
+                        }
+                    }
+                    _.read_len = copy_len;
                     _.doClose();
                     return;
                 }
