@@ -299,6 +299,17 @@ pub fn @"error"(self: ReadableStream, globalThis: *JSGlobalObject, reason: jsc.J
         _ = self.done(globalThis);
 }
 
+pub fn errorJSOnly(self: ReadableStream, globalThis: *JSGlobalObject, reason: jsc.JSValue) void {
+        _ = jsc.markBinding(@src());
+        _ = ReadableStream__error(self.value, globalThis, reason);
+        _ = self.done(globalThis);
+}
+
+pub fn isTransferred(self: ReadableStream) bool {
+        _ = jsc.markBinding(@src());
+        return ReadableStream__isTransferred(self.value);
+}
+
 pub fn abort(self: ReadableStream, globalThis: *JSGlobalObject) void {
         _ = jsc.markBinding(@src());
         _ = self.cancel(globalThis);
@@ -739,6 +750,8 @@ extern "c" fn ReadableStream__cancel(stream: JSValue, globalObject: *JSGlobalObj
 extern "c" fn ReadableStream__cancelWithReason(stream: JSValue, globalObject: *JSGlobalObject, reason: JSValue) callconv(.c) void;
 
 extern "c" fn ReadableStream__error(stream: JSValue, globalObject: *JSGlobalObject, reason: JSValue) callconv(.c) void;
+
+extern "c" fn ReadableStream__isTransferred(stream: JSValue) callconv(.c) bool;
 
 extern "c" fn ReadableStream__abort(stream: JSValue, globalObject: *JSGlobalObject) callconv(.c) void;
 

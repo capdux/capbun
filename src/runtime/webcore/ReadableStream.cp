@@ -80,6 +80,7 @@ type OpaqueOpt = *!?;
     fn ReadableStream__cancel(stream: JSValue, globalObject: *JSGlobalObject);
     fn ReadableStream__cancelWithReason(stream: JSValue, globalObject: *JSGlobalObject, reason: JSValue);
     fn ReadableStream__error(stream: JSValue, globalObject: *JSGlobalObject, reason: JSValue);
+    fn ReadableStream__isTransferred(stream: JSValue): bool;
     fn ReadableStream__abort(stream: JSValue, globalObject: *JSGlobalObject);
     fn ReadableStream__detach(stream: JSValue, globalObject: *JSGlobalObject);
     fn ReadableStream__tryLockNative(stream: JSValue, globalObject: *JSGlobalObject): bool;
@@ -271,6 +272,17 @@ fn @"error"(globalThis: *JSGlobalObject, reason: jsc.JSValue) {
         _.ptr.File.errorNativeConsumer(globalThis, reason);
     }
     _.done(globalThis);
+}
+
+fn errorJSOnly(globalThis: *JSGlobalObject, reason: jsc.JSValue) {
+    jsc.markBinding(@src());
+    ReadableStream__error(_.value, globalThis, reason);
+    _.done(globalThis);
+}
+
+fn isTransferred(): bool {
+    jsc.markBinding(@src());
+    return ReadableStream__isTransferred(_.value);
 }
 
 fn abort(globalThis: *JSGlobalObject) {

@@ -280,7 +280,7 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionTransferToNativeReadableStream, (JSGlobalObje
     auto start = readableStream->getDirect(vm, builtinNames.startPrivateName());
     if (start.isEmpty() || start.isUndefined())
         return JSValue::encode(jsUndefined());
-    auto bunNativePtr = readableStream->getDirect(vm, builtinNames.bunNativePtrPrivateName());
+    auto bunNativePtr = readableStream->nativePtr();
     if (bunNativePtr.isEmpty() || !bunNativePtr.isObject())
         return JSValue::encode(jsUndefined());
     readableStream->setTransferred();
@@ -440,6 +440,14 @@ extern "C" void ReadableStream__cancelWithReason(JSC::EncodedJSValue possibleRea
         if (auto* promise = dynamicDowncast<JSC::JSPromise>(*result))
             promise->markAsHandled();
     }
+}
+
+extern "C" bool ReadableStream__isTransferred(JSC::EncodedJSValue possibleReadableStream)
+{
+    auto* readableStream = dynamicDowncast<WebCore::JSReadableStream>(JSC::JSValue::decode(possibleReadableStream));
+    if (!readableStream) [[unlikely]]
+        return false;
+    return readableStream->isNativeTypeTransferred();
 }
 
 extern "C" void ReadableStream__error(JSC::EncodedJSValue possibleReadableStream, Zig::GlobalObject* globalObject, JSC::EncodedJSValue encodedReason)

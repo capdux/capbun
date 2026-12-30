@@ -364,6 +364,7 @@ export class FetchTasklet {
     is_waiting_body: bool = false;
     is_waiting_abort: bool = false;
     is_waiting_request_stream_start: bool = false;
+    abort_had_waiting_consumer: bool? = null;
     mutex: Mutex;
     tracker: jsc.Debugger.AsyncTaskTracker;
     ref_count: AtomicValue(u32) = AtomicValue(u32).init(1);
@@ -536,12 +537,14 @@ export class FetchTasklet {
         if (!success) {
             _guard_buf.active = false;
             let flushed_bytes = false;
+            let was_waiting = _.abort_had_waiting_consumer ?? true;
             if (_.scheduled_response_buffer.list.items.len > 0) {
                 const bs_opt_err: (*jsc.WebCore.ByteStream)? = if (readable := _.getReadableStream(globalThis))
                     (if (readable.ptr == .Bytes) readable.ptr.Bytes else null)
                 else
                     _.byte_stream_ptr;
                 if (bs := bs_opt_err) {
+                    was_waiting = _.abort_had_waiting_consumer ?? (bs.pipe.ctx != null || bs.buffer_action != null || bs.pending.state == .pending);
                     const chunk = _.scheduled_response_buffer.list.items;
                     bs.onData(
                         .{
@@ -592,16 +595,28 @@ export class FetchTasklet {
                         let bs = readable.ptr.Bytes;
                         bs.has_received_last_chunk = true;
                         bs.clearPendingErr();
-                        js_err.protect();
-                        bs.pending_err = .{ .JSValue = js_err };
+                        if (was_waiting) {
+                            js_err.protect();
+                            bs.pending_err = .{ .JSValue = js_err };
+                        } else {
+                            bs.pending_err = .{ .AbortReason = .UserAbort };
+                        }
                         _.clearStreamCancelHandler();
                     } else {
                         if (readable.ptr == .Bytes) {
-                            js_err.protect();
-                            readable.ptr.Bytes.onData(.{ .err = .{ .JSValue = js_err } }, default_allocator) catch e => { js_err.unprotect(); return e; };
+                            if (was_waiting) {
+                                js_err.protect();
+                                readable.ptr.Bytes.onData(.{ .err = .{ .JSValue = js_err } }, default_allocator) catch e => { js_err.unprotect(); return e; };
+                            } else {
+                                readable.ptr.Bytes.onData(.{ .err = .{ .AbortReason = .UserAbort } }, default_allocator) catch {};
+                            }
                         }
                         _.clearStreamCancelHandler();
-                        readable.@"error"(globalThis, js_err);
+                        if (readable.ptr == .Bytes) {
+                            readable.errorJSOnly(globalThis, js_err);
+                        } else {
+                            readable.@"error"(globalThis, js_err);
+                        }
                     }
                 }
             } else _.clearStreamCancelHandler();
@@ -611,7 +626,12 @@ export class FetchTasklet {
             }
             if (response := _.getCurrentResponse()) {
                 _guard_err.active = false;
-                response.getBodyValue().toErrorInstance(err, globalThis)?;
+                if (_.abort_had_waiting_consumer == false) {
+                    err.deinit();
+                    response.getBodyValue().toErrorInstance(.{ .AbortReason = .UserAbort }, globalThis)?;
+                } else {
+                    response.getBodyValue().toErrorInstance(err, globalThis)?;
+                }
             }
             // Cancel the request-body sink last: closing the sink signal fires
             // the controller's onClose synchronously, which can re-enter the
@@ -1593,6 +1613,18 @@ export class FetchTasklet {
     pub fn abortListener(*_, reason: JSValue) {
         log("abortListener", .{});
         reason.ensureStillAlive();
+        if (readable := _.getReadableStream(_.global_this)) {
+            if (readable.isTransferred() && readable.ptr == .Bytes) {
+                const bs = readable.ptr.Bytes;
+                _.abort_had_waiting_consumer = bs.pipe.ctx != null || bs.buffer_action != null || bs.pending.state == .pending;
+            } else {
+                _.abort_had_waiting_consumer = null;
+            }
+        } else if (bs := _.byte_stream_ptr) {
+            _.abort_had_waiting_consumer = bs.pipe.ctx != null || bs.buffer_action != null || bs.pending.state == .pending;
+        } else {
+            _.abort_had_waiting_consumer = null;
+        }
         _.abort_reason.set(_.global_this, reason);
         _.abortTask();
         if (sink := _.sink) {
