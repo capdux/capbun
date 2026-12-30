@@ -217,9 +217,17 @@ const OutgoingMessagePrototype = {
   _headerNames: undefined,
   appendHeader(name, value) {
     validateString(name, "name");
+    const lower = name.toLowerCase();
     var headers = (this[headersSymbol] ??= new Headers());
     headers.append(name, value);
-    (this[rawHeaderNamesSymbol] ??= Object.create(null))[name.toLowerCase()] = name;
+    (this[rawHeaderNamesSymbol] ??= Object.create(null))[lower] = name;
+    const deferred = this[kDeferredHeaders];
+    if (deferred && lower in deferred) {
+      const prev = deferred[lower].value;
+      const prevArr = $isJSArray(prev) ? prev : [prev];
+      const nextArr = $isJSArray(value) ? value : [value];
+      deferred[lower].value = [...prevArr, ...nextArr];
+    }
     return this;
   },
 

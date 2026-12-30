@@ -1186,13 +1186,32 @@ function ClientRequest(input, options, cb) {
     }
 
     const ownCreateConnection = typeof options.createConnection === "function" ? options.createConnection : undefined;
-    const isBuiltInHttps = !!this[kAgent]?.createConnection?.[kBuiltInHttpsCreateConnection];
+    const agentForCustom = this[kAgent];
+    const isBuiltInHttps = !!agentForCustom?.createConnection?.[kBuiltInHttpsCreateConnection];
     const hasCustomCheckServerIdentity = typeof this[kTls]?.checkServerIdentity === "function";
+    const isNonGlobalAgent =
+      !!agentForCustom &&
+      agentForCustom !== globalAgent &&
+      !(isBuiltInHttps && agentForCustom === httpsModule().globalAgent);
+    const hasExternalFreeListener =
+      isNonGlobalAgent &&
+      !isBuiltInHttps &&
+      typeof agentForCustom.listenerCount === "function" &&
+      agentForCustom.listenerCount("free") > 1;
+    const hasAgentFreeSocket =
+      isNonGlobalAgent &&
+      !isBuiltInHttps &&
+      !!agentForCustom.freeSockets &&
+      typeof agentForCustom.getName === "function" &&
+      Array.isArray(agentForCustom.freeSockets[agentForCustom.getName(reqOptions)]) &&
+      agentForCustom.freeSockets[agentForCustom.getName(reqOptions)].length > 0;
     const customCreateConnection =
       !!ownCreateConnection ||
-      (typeof this[kAgent]?.createConnection === "function" &&
-        this[kAgent].createConnection !== Agent.prototype.createConnection &&
-        (!isBuiltInHttps || !!this[kAgent]?.[kProxyConfig] || hasCustomCheckServerIdentity));
+      (typeof agentForCustom?.createConnection === "function" &&
+        agentForCustom.createConnection !== Agent.prototype.createConnection &&
+        (!isBuiltInHttps || !!agentForCustom?.[kProxyConfig] || hasCustomCheckServerIdentity)) ||
+      hasExternalFreeListener ||
+      hasAgentFreeSocket;
 
     if (customCreateConnection) {
       const agent = this[kAgent];

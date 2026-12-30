@@ -689,6 +689,14 @@ pub struct PackageManagerCommand {
             PackageManagerCommand.handleLoadLockfileErrors(load_lockfile, pm);
             const lockfile = load_lockfile.ok.lockfile;
 
+            if (lockfile.packages.len > 0) {
+                pm.loadRootLifecycleScripts(lockfile.packages.slice().get(0));
+                if (root_scripts := pm.root_lifecycle_scripts) {
+                    root_scripts.appendToLockfile(lockfile);
+                }
+            }
+            lockfile.meta_hash = lockfile.generateMetaHash(false, lockfile.packages.len) catch lockfile.meta_hash;
+
             lockfile.saveToDisk(&load_lockfile, &pm.options);
             Global.exit(0);
         } else if (strings.eqlComptime(subcommand, "version")) {

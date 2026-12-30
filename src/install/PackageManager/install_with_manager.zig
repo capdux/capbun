@@ -1064,7 +1064,7 @@ else => false,
         const packages_len_before_install = manager.lockfile.packages.len;
         if ((manager.options.enable.frozen_lockfile and (load_result != .not_found))) {
             _ = frozen_lockfile: {
-            if (load_result.loadedFromTextLockfile()) {
+            if ((load_result.loadedFromTextLockfile() or ((load_result == .ok) and (load_result.ok.migrated != .none)))) {
                 if (((!manager.summary.overrides_changed) and bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator)))) {
                     break :frozen_lockfile;
                 }

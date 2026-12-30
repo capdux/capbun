@@ -3030,12 +3030,10 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
     callback = undefined;
   }
 
-  if (chunk !== undefined) {
-    if (chunk === null) {
-      throw $ERR_STREAM_NULL_VALUES();
-    } else if (typeof chunk !== "string" && !isUint8Array(chunk)) {
-      throw $ERR_INVALID_ARG_TYPE("chunk", ["string", "Buffer", "Uint8Array"], chunk);
-    }
+  if (chunk === null) {
+    chunk = undefined;
+  } else if (chunk !== undefined && typeof chunk !== "string" && !isUint8Array(chunk)) {
+    throw $ERR_INVALID_ARG_TYPE("chunk", ["string", "Buffer", "Uint8Array"], chunk);
   }
 
   if (this.destroyed && (!this.finished || (chunk !== undefined && chunk !== ""))) {
@@ -3442,9 +3440,13 @@ ServerResponse.prototype.detachSocket = function (socket) {
 };
 
 function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isSocketNew, canUseInternalAssignSocket, connectHead?) {
-  const isQueued = Boolean(socket._httpMessage || socket[kPipelineQueue]?.length > 0);
+  const prevMsg = socket._httpMessage;
+  const prevHandle = socket[kActiveResponseHandle];
+  const prevMsgFinished = Boolean(
+    prevMsg && (prevMsg.finished || prevMsg._closed || (prevHandle?.flags & NodeHTTPResponseFlags.closed_or_completed)),
+  );
+  const isQueued = Boolean((prevMsg && !prevMsgFinished) || socket[kPipelineQueue]?.length > 0);
   if (!isQueued) {
-    const prevHandle = socket[kActiveResponseHandle];
     if (
       socket[kNeedsPipelineReset] ||
       (prevHandle && prevHandle !== handle && !(prevHandle.flags & NodeHTTPResponseFlags.closed_or_completed))
@@ -3918,6 +3920,9 @@ ServerResponse.prototype.destroy = function (err?: Error) {
   this.destroyed = true;
   this.errored = err ?? null;
   const socket = this.socket;
+  if (handle) {
+    handle.abort();
+  }
   if (socket && !socket.destroyed) {
     socket.destroy(err);
     const hasAssignedCloseHandler =
@@ -3928,9 +3933,6 @@ ServerResponse.prototype.destroy = function (err?: Error) {
     }
   } else if (!this._closed) {
     process.nextTick(emitCloseNT, this);
-  }
-  if (handle) {
-    handle.abort();
   }
   return this;
 };

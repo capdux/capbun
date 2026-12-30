@@ -718,6 +718,14 @@ pub fn exec(ctx: Command.Context) !void {
                                                                     }
                                                                     _ = PackageManagerCommand.handleLoadLockfileErrors(load_lockfile, pm);
                                                                     const lockfile = load_lockfile.ok.lockfile;
+                                                                    if ((lockfile.packages.len > 0)) {
+                                                                        _ = pm.loadRootLifecycleScripts(lockfile.packages.slice().get(0));
+                                                                        if (pm.root_lifecycle_scripts) |root_scripts| {
+                                                                            _ = &root_scripts;
+                                                                            _ = root_scripts.appendToLockfile(lockfile);
+                                                                        }
+                                                                    }
+                                                                    lockfile.meta_hash = (blk_catch_21: { break :blk_catch_21 ((lockfile.generateMetaHash(false, lockfile.packages.len)) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 lockfile.meta_hash; }); });
                                                                     _ = lockfile.saveToDisk((&load_lockfile), (&pm.options));
                                                                     _ = Global.exit(0);
                                                                 } else {
@@ -843,8 +851,8 @@ pub fn printNodeModulesFolderStructure(directory: *const NodeModulesFolder, dire
             } else {
                 var cwd_buf: bun.PathBuffer = undefined;
                 _ = &cwd_buf;
-                const path = (blk_catch_21: { break :blk_catch_21 ((bun.getcwd((&cwd_buf))) catch |__ce_21| { _ = &__ce_21; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
-                break :blk_catch_21 Global.exit(1); }); });
+                const path = (blk_catch_22: { break :blk_catch_22 ((bun.getcwd((&cwd_buf))) catch |__ce_22| { _ = &__ce_22; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
+                break :blk_catch_22 Global.exit(1); }); });
                 _ = Output.println("{s} node_modules", .{ path });
             }
         }
