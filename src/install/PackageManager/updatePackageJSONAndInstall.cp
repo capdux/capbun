@@ -93,11 +93,14 @@ pub struct MoreInstructions {
                 // Unfortunately really difficult to do this in one line on PowerShell.
                 writer.print("{f}", .{ path})?;
             },
-            .bash => {
-                writer.print("export PATH=\"{f}:$PATH\"", .{ path})?;
-            },
-            .zsh => {
-                writer.print("export PATH=\"{f}:$PATH\"", .{ path})?;
+            .bash, .zsh => {
+                writer.print(
+                    "export PATH=\"{f}:$PATH\"",
+                    .{ bun.fmt.fmtPath(u8, _.folder, {
+                        escape_backslashes: true,
+                        path_sep: if (Environment.isWindows) .windows else .any,
+                    }) },
+                )?;
             },
             .fish => {
                 // Regular quotes will do here.

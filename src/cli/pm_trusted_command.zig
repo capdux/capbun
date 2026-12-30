@@ -443,6 +443,32 @@ pub fn exec(ctx: Command.Context, pm: *PackageManager, args: [][:0]u8) !void {
                 _ = printErrorZeroUntrustedDependenciesFound(trust_all, packages_to_trust.items);
                 _ = Global.crash();
             }
+            if (pm.options.dry_run) {
+                var total_scripts: usize = 0;
+                _ = &total_scripts;
+                var total_packages: usize = 0;
+                _ = &total_packages;
+                _ = Output.print("\n", .{});
+                var iter = std.mem.reverseIterator(scripts_at_depth.values());
+                _ = &iter;
+                while (iter.next()) |entry| {
+                    for (entry.items) |info| {
+                        _ = &info;
+                        const resolution = (&pm.lockfile.packages.items(.resolution)[@as(usize, @intCast(info.package_id))]);
+                        _ = info.scripts_list.printScripts(resolution, buf, .untrusted);
+                        _ = Output.print("\n", .{});
+                        total_packages = (total_packages + 1);
+                        total_scripts = (total_scripts + info.scripts_list.total);
+                    }
+                }
+                _ = Output.print("dry run: would run {d} script{s} across {d} package{s}\n", .{ total_scripts, (if ((total_scripts > 1)) "s" else ""), total_packages, (if ((total_packages > 1)) "s" else "") });
+                _ = Output.print("dry run: would add to trustedDependencies:\n", .{});
+                for (cp_iter_slice(package_names_to_add.keys())) |name| {
+                    _ = &name;
+                    _ = Output.print(" - {s}\n", .{ name });
+                }
+                return;
+            }
             var root_node: *Progress.Node = undefined;
             _ = &root_node;
             var scripts_node: Progress.Node = undefined;

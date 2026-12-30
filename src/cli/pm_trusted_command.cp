@@ -376,6 +376,33 @@ pub struct TrustCommand {
             Global.crash();
         }
 
+        if (pm.options.dry_run) {
+            let total_scripts: usize = 0;
+            let total_packages: usize = 0;
+            Output.print("\n", .{});
+            let iter = std.mem.reverseIterator(scripts_at_depth.values());
+            while (entry := iter.next()) {
+                for (info of entry.items) {
+                    const resolution = &pm.lockfile.packages.items(.resolution)[info.package_id];
+                    info.scripts_list.printScripts(resolution, buf, .untrusted);
+                    Output.print("\n", .{});
+                    total_packages += 1;
+                    total_scripts += info.scripts_list.total;
+                }
+            }
+            Output.print("dry run: would run {d} script{s} across {d} package{s}\n", .{
+                total_scripts,
+                if (total_scripts > 1) "s" else "",
+                total_packages,
+                if (total_packages > 1) "s" else "",
+            });
+            Output.print("dry run: would add to trustedDependencies:\n", .{});
+            for (name of package_names_to_add.keys()) {
+                Output.print(" - {s}\n", .{ name });
+            }
+            return;
+        }
+
         let root_node: *Progress.Node = undefined;
         let scripts_node: Progress.Node = undefined;
         let progress = &pm.progress;

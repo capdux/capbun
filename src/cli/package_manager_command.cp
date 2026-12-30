@@ -453,7 +453,7 @@ pub struct PackageManagerCommand {
                         if (e == error.FileNotFound) {
                             break :brk null;
                         } else {
-                            Output.prettyErrorln("{s} getting cache directory", .{ @errorName(e) });
+                            Output.errGeneric("could not get the cache directory: {s}", .{ if (e == error.NameTooLong) "ENAMETOOLONG" else @errorName(e) });
                             Global.crash();
                         }
                     };
@@ -564,7 +564,7 @@ pub struct PackageManagerCommand {
             let dir: bun.PathBuffer = undefined;
             let fd = pm.getCacheDirectory();
             const outpath = bun.getFdPath(.fromStdDir(fd), &dir) catch e => {
-                Output.prettyErrorln("{s} getting cache directory", .{ @errorName(e) });
+                Output.errGeneric("could not get the cache directory: {s}", .{ if (e == error.NameTooLong) "ENAMETOOLONG" else @errorName(e) });
                 Global.crash();
             };
             Output.writer().writeAll(outpath) catch {};

@@ -159,11 +159,8 @@ pub fn format(self: MoreInstructions, writer: *std.Io.Writer) !void {
 .unknown => {
 _ = try writer.print("{f}", .{ path });
 },
-.bash => {
-_ = try writer.print("export PATH=\"{f}:$PATH\"", .{ path });
-},
-.zsh => {
-_ = try writer.print("export PATH=\"{f}:$PATH\"", .{ path });
+.bash, .zsh => {
+_ = try writer.print("export PATH=\"{f}:$PATH\"", .{ bun.fmt.fmtPath(u8, self.folder, .{ .escape_backslashes = true, .path_sep = (if (Environment.isWindows) .windows else .any) }) });
 },
 .fish => {
 _ = try writer.print("fish_add_path {f}", .{ bun.fmt.quote(self.folder) });

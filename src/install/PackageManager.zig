@@ -1115,6 +1115,10 @@ else => false,
                 }
             } else {
                 if ((e == error.AccessDenied)) {
+                    if ((need_write and (subcommand == .pm))) {
+                        _ = Output.err("EACCES", "Permission denied: could not open \"{s}\" for writing", .{ package_json_path });
+                        _ = Global.crash();
+                    }
                     _ = Output.err("EACCES", "Permission denied while opening \"{s}\"", .{ package_json_path });
                     if (need_write) {
                         _ = Output.note("package.json must be writable to add packages", .{});

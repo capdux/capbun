@@ -798,6 +798,12 @@ fn isSharedDirectory(dir: []const u8): bool {
                             break;
                         }
                     } else if (e == error.AccessDenied) {
+                        if (need_write && subcommand == .pm) {
+                            Output.err("EACCES", "Permission denied: could not open \"{s}\" for writing", .{
+                                package_json_path,
+                            });
+                            Global.crash();
+                        }
                         Output.err("EACCES", "Permission denied while opening \"{s}\"", .{
                             package_json_path,
                         });

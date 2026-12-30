@@ -488,7 +488,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                         if ((e == error.FileNotFound)) {
                                                             break :brk null;
                                                         } else {
-                                                            _ = Output.prettyErrorln("{s} getting cache directory", .{ @errorName(e) });
+                                                            _ = Output.errGeneric("could not get the cache directory: {s}", .{ (if ((e == error.NameTooLong)) "ENAMETOOLONG" else @errorName(e)) });
                                                             _ = Global.crash();
                                                         }
 }; }); });
@@ -600,7 +600,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                 _ = &dir;
                                                 var fd = pm.getCacheDirectory();
                                                 _ = &fd;
-                                                const outpath = (blk_catch_18: { break :blk_catch_18 ((bun.getFdPath(.fromStdDir(fd), (&dir))) catch |e| { _ = &e; _ = Output.prettyErrorln("{s} getting cache directory", .{ @errorName(e) });
+                                                const outpath = (blk_catch_18: { break :blk_catch_18 ((bun.getFdPath(.fromStdDir(fd), (&dir))) catch |e| { _ = &e; _ = Output.errGeneric("could not get the cache directory: {s}", .{ (if ((e == error.NameTooLong)) "ENAMETOOLONG" else @errorName(e)) });
                                                 break :blk_catch_18 Global.crash(); }); });
                                                 if (Output.writer().writeAll(outpath)) |_| {} else |__ce_19| { _ = &__ce_19;  }
                                                 _ = Global.exit(0);
