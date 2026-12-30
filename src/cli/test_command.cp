@@ -2819,42 +2819,41 @@ pub struct TestCommand {
                 reporter.summary().files += 1;
             }
 
+            let failed_to_load = false;
             switch (promise.status()) {
                 .rejected => {
+                    failed_to_load = true;
                     vm.global.clearPendingModuleMocks();
                     JSMock__undoModuleMocksOfTestFile(vm.global, true);
                     vm.unhandledRejection(vm.global, promise.result(vm.global.vm()), promise.toJS());
                     reporter.summary().fail += 1;
-
-                    if (reporter.jest.bail == reporter.summary().fail) {
-                        reporter.printSummary();
-                        Output.prettyError("\nBailed out after {d} failure{s}<r>\n", .{ reporter.jest.bail, if (reporter.jest.bail == 1) "" else "s" });
-                        reporter.writeJUnitReportIfNeeded();
-                        if (reporter.jest.test_options.update_timings) {
-                            reporter.writeTimingsIfNeeded(reporter.jest.test_options.shard != null);
+                    if (!reporter.reporters.dots && !reporter.reporters.only_failures) {
+                        if (Output.enable_ansi_colors_stderr) {
+                            bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, comptime Output.prettyFmt("<r><red>(fail)<r> <b>", true)));
+                            bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
+                            bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, comptime Output.prettyFmt("<r>\n", true)));
+                        } else {
+                            bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "(fail) "));
+                            bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
+                            bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "\n"));
                         }
-
-                        vm.exit_handler.exit_code = 1;
-                        if (shouldDrainEventLoop(reporter.jest.has_node_test)) vm.runWithAPILock(jsc.VirtualMachine, vm, drainEventLoopAndExitHooks);
-                        vm.is_shutting_down = true;
-                        vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
                     }
-
-                    return;
                 },
                 else => {},
             }
 
-            vm.eventLoop().tick();
-            while (vm.global.hasPendingModuleMocks()) {
-                if (vm.jsc_vm.executionForbidden()) break;
+            if (!failed_to_load) {
                 vm.eventLoop().tick();
-                if (vm.global.hasPendingModuleMocks()) {
-                    vm.eventLoop().autoTick();
+                while (vm.global.hasPendingModuleMocks()) {
+                    if (vm.jsc_vm.executionForbidden()) break;
+                    vm.eventLoop().tick();
+                    if (vm.global.hasPendingModuleMocks()) {
+                        vm.eventLoop().autoTick();
+                    }
                 }
+                JSMock__clearPendingVitestPatches(vm.global);
+                vm.global.clearPendingModuleMocks();
             }
-            JSMock__clearPendingVitestPatches(vm.global);
-            vm.global.clearPendingModuleMocks();
 
             blk: {
 
@@ -2867,6 +2866,9 @@ pub struct TestCommand {
                 let buntest_strong = buntest_opt.?;
                 const _guard_buntest = DeinitGuard<@TypeOf(buntest_strong)>{ ptr: &buntest_strong };
                 const buntest = buntest_strong.get();
+                if (failed_to_load) {
+                    buntest.collection.root_scope.failed = true;
+                }
 
                 // Automatically execute bun_test tests
                 if (buntest.result_queue.readableLength() == 0) {
@@ -2915,6 +2917,23 @@ pub struct TestCommand {
                 // need tracking to remain enabled and populated until then.
                 vm.auto_killer.clear();
                 vm.auto_killer.disable();
+            }
+
+            if (failed_to_load) {
+                if (reporter.jest.bail == reporter.summary().fail) {
+                    reporter.printSummary();
+                    Output.prettyError("\nBailed out after {d} failure{s}<r>\n", .{ reporter.jest.bail, if (reporter.jest.bail == 1) "" else "s" });
+                    reporter.writeJUnitReportIfNeeded();
+                    if (reporter.jest.test_options.update_timings) {
+                        reporter.writeTimingsIfNeeded(reporter.jest.test_options.shard != null);
+                    }
+
+                    vm.exit_handler.exit_code = 1;
+                    if (shouldDrainEventLoop(reporter.jest.has_node_test)) vm.runWithAPILock(jsc.VirtualMachine, vm, drainEventLoopAndExitHooks);
+                    vm.is_shutting_down = true;
+                    vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
+                }
+                return;
             }
         }
     }
