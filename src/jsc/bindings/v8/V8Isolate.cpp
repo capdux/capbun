@@ -1,5 +1,6 @@
 #include "V8Isolate.h"
 #include "V8HandleScope.h"
+#include "V8Value.h"
 #include "shim/GlobalInternals.h"
 #include "ZigGlobalObject.h"
 #include "real_v8.h"
@@ -53,6 +54,13 @@ Isolate::Isolate(shim::GlobalInternals* globalInternals)
 HandleScope* Isolate::currentHandleScope()
 {
     return m_globalInternals->currentHandleScope();
+}
+
+Local<Value> Isolate::ThrowException(Local<Value> exception)
+{
+    auto scope = DECLARE_THROW_SCOPE(m_globalObject->vm());
+    JSC::throwException(m_globalObject, scope, exception->localToJSValue());
+    return exception;
 }
 
 } // namespace v8

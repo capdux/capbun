@@ -1,4 +1,5 @@
 #include "CryptoPrimes.h"
+#include <wtf/Scope.h>
 #include "ErrorCode.h"
 #include "helpers.h"
 #include "CryptoUtil.h"
@@ -19,16 +20,26 @@ CheckPrimeJobCtx::~CheckPrimeJobCtx()
 {
 }
 
+static thread_local JSC::VM* s_prime_vm = nullptr;
+
+static bool primeProgressCallback(int32_t, int32_t)
+{
+    if (s_prime_vm && s_prime_vm->hasTerminationRequest())
+        return false;
+    return true;
+}
+
 extern "C" void Bun__CheckPrimeJobCtx__runTask(CheckPrimeJobCtx* ctx, JSGlobalObject* lexicalGlobalObject)
 {
     ctx->runTask(lexicalGlobalObject);
 }
 void CheckPrimeJobCtx::runTask(JSGlobalObject* lexicalGlobalObject)
 {
-    auto res = m_candidate.isPrime(m_checks, [](int32_t a, int32_t b) -> bool {
-        // TODO(dylan-conway): ideally we check for !vm->isShuttingDown() here
-        return true;
-    });
+    auto* prev = s_prime_vm;
+    s_prime_vm = lexicalGlobalObject ? &lexicalGlobalObject->vm() : nullptr;
+    auto restore = WTF::makeScopeExit([&] { s_prime_vm = prev; });
+
+    auto res = m_candidate.isPrime(m_checks, primeProgressCallback);
 
     m_result = res != 0;
 }
@@ -113,10 +124,10 @@ JSC_DEFINE_HOST_FUNCTION(jsCheckPrimeSync, (JSC::JSGlobalObject * lexicalGlobalO
         }
     }
 
-    auto res = candidate.isPrime(checks, [](int32_t a, int32_t b) -> bool {
-        // TODO(dylan-conway): ideally we check for !vm->isShuttingDown() here
-        return true;
-    });
+    auto* prev = s_prime_vm;
+    s_prime_vm = &vm;
+    auto restore = WTF::makeScopeExit([&] { s_prime_vm = prev; });
+    auto res = candidate.isPrime(checks, primeProgressCallback);
 
     return JSValue::encode(jsBoolean(res != 0));
 }
@@ -200,10 +211,10 @@ void GeneratePrimeJobCtx::runTask(JSGlobalObject* lexicalGlobalObject)
         m_error = ERR_PACK(ERR_LIB_BN, BN_R_BITS_TOO_SMALL);
         return;
     }
-    m_prime.generate({ .bits = m_size, .safe = m_safe, .add = m_add, .rem = m_rem }, [](int32_t a, int32_t b) -> bool {
-        // TODO(dylan-conway): ideally we check for !vm->isShuttingDown() here
-        return true;
-    });
+    auto* prev = s_prime_vm;
+    s_prime_vm = lexicalGlobalObject ? &lexicalGlobalObject->vm() : nullptr;
+    auto restore = WTF::makeScopeExit([&] { s_prime_vm = prev; });
+    m_prime.generate({ .bits = m_size, .safe = m_safe, .add = m_add, .rem = m_rem }, primeProgressCallback);
 }
 
 extern "C" void Bun__GeneratePrimeJobCtx__runFromJS(GeneratePrimeJobCtx* ctx, JSGlobalObject* lexicalGlobalObject, EncodedJSValue callback)
@@ -523,10 +534,12 @@ JSC_DEFINE_HOST_FUNCTION(jsGeneratePrimeSync, (JSC::JSGlobalObject * lexicalGlob
         return ERR::CRYPTO_OPERATION_FAILED(scope, lexicalGlobalObject, "could not generate prime"_s);
     }
 
-    if (!prime.generate({ .bits = size, .safe = safe, .add = add, .rem = rem }, [](int32_t a, int32_t b) -> bool {
-            // TODO(dylan-conway): ideally we check for !vm->isShuttingDown() here
-            return true;
-        })) {
+    auto* prev = s_prime_vm;
+    s_prime_vm = &vm;
+    auto restore = WTF::makeScopeExit([&] { s_prime_vm = prev; });
+    if (!prime.generate({ .bits = size, .safe = safe, .add = add, .rem = rem }, primeProgressCallback)) {
+        if (vm.hasTerminationRequest())
+            return {};
         throwCryptoError(lexicalGlobalObject, scope, ERR_get_error(), "could not generate prime"_s);
         return {};
     }

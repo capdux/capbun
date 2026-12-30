@@ -598,7 +598,10 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
     globalObject->m_pendingNapiModuleAndExports[0].set(vm, globalObject, strongModule.get());
     globalObject->m_pendingNapiModuleAndExports[1].clear();
     callCountAtStart = 0;
+    bool pushedDlOpenAction = false;
     auto restorePending = WTF::makeScopeExit([&] {
+        if (pushedDlOpenAction)
+            CrashHandler__setDlOpenAction(nullptr);
         globalObject->m_pendingNapiModules = WTF::move(savedNapiModules);
         globalObject->m_pendingV8Modules = WTF::move(savedV8Modules);
         globalObject->napiModuleRegisterCallCount = savedCallCount;
@@ -638,8 +641,8 @@ JSC_DEFINE_HOST_FUNCTION(Process_functionDlopen, (JSC::JSGlobalObject * globalOb
     }
 #endif
     CrashHandler__setDlOpenAction(utf8.legacyCStringPointer());
+    pushedDlOpenAction = true;
     void* handle = dlopen(utf8.legacyCStringPointer(), RTLD_LAZY);
-    CrashHandler__setDlOpenAction(nullptr);
 
     tryToDeleteIfNecessary();
 #endif

@@ -7,6 +7,7 @@ namespace v8 {
 
 class HandleScope;
 class Context;
+class Value;
 
 namespace shim {
 class GlobalInternals;
@@ -38,6 +39,7 @@ public:
     JSC::VM& vm() { return globalObject()->vm(); }
     shim::GlobalInternals* globalInternals() { return m_globalInternals; }
     HandleScope* currentHandleScope();
+    BUN_EXPORT Local<Value> ThrowException(Local<Value> exception);
 
     TaggedPointer* undefinedSlot() { return &m_roots[Isolate::kUndefinedValueRootIndex]; }
 

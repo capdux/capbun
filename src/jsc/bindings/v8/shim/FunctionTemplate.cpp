@@ -109,5 +109,56 @@ JSC::EncodedJSValue FunctionTemplate::functionCall(JSC::JSGlobalObject* globalOb
     }
 }
 
+JSC::EncodedJSValue FunctionTemplate::functionConstruct(JSC::JSGlobalObject* globalObject, JSC::CallFrame* callFrame)
+{
+    auto* callee = dynamicDowncast<Function>(callFrame->jsCallee());
+    auto* functionTemplate = callee->functionTemplate();
+    auto* isolate = uncheckedDowncast<Zig::GlobalObject>(globalObject)->V8GlobalInternals()->isolate();
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSC::JSObject* receiver = JSC::constructEmptyObject(globalObject);
+    JSC::JSValue prototype = callee->get(globalObject, vm.propertyNames->prototype);
+    RETURN_IF_EXCEPTION(scope, {});
+    if (prototype.isObject()) {
+        receiver->setPrototypeDirect(vm, prototype);
+    }
+
+    WTF::Vector<TaggedPointer, 8> args(callFrame->argumentCount() + 1);
+    HandleScope hs(isolate);
+
+    Local<Object> thisObject = hs.createLocal<Object>(vm, receiver);
+    args[0] = thisObject.tagged();
+
+    for (size_t i = 0; i < callFrame->argumentCount(); i++) {
+        Local<Value> argValue = hs.createLocal<Value>(vm, callFrame->argument(i));
+        args[i + 1] = argValue.tagged();
+    }
+
+    Local<Value> target = hs.createLocal<Value>(vm, callee);
+
+    ImplicitArgs implicit_args = {
+        .unused = nullptr,
+        .isolate = isolate,
+        .context = reinterpret_cast<void*>(globalObject),
+        .return_value = TaggedPointer(),
+        .target = target.tagged(),
+        .new_target = nullptr,
+    };
+
+    FunctionCallbackInfo<Value> info(&implicit_args, args.begin() + 1, callFrame->argumentCount());
+    functionTemplate->m_callback(info);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    if (!implicit_args.return_value.isEmpty()) {
+        Local<Data> local_ret(&implicit_args.return_value);
+        JSC::JSValue result = local_ret->localToJSValue();
+        if (result.isObject()) {
+            return JSValue::encode(result);
+        }
+    }
+    return JSValue::encode(receiver);
+}
+
 } // namespace shim
 } // namespace v8
