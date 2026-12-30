@@ -364,7 +364,7 @@ JSValue createCryptoError(JSC::JSGlobalObject* globalObject, ThrowScope& scope, 
             // Build "ERR_OSSL_<LIB>_THIS_ERROR" like Node's error::Decorate (crypto_util.cc);
             // the SSL library drops the OSSL_ prefix. BoringSSL reason strings are already
             // underscore-separated macro names, so only uppercasing is needed here.
-            String upperReason = reasonString.convertToASCIIUppercase();
+            String upperReason = makeStringByReplacingAll(reasonString.convertToASCIIUppercase(), ' ', '_');
 
             int errLib = ERR_GET_LIB(err);
             ASCIILiteral lib = ""_s;

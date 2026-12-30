@@ -107,7 +107,7 @@ JSC_DEFINE_HOST_FUNCTION(constructDiffieHellman, (JSC::JSGlobalObject * globalOb
 
         if (generator < 2) {
             ERR_put_error(ERR_LIB_DH, 0, DH_R_BAD_GENERATOR, __FILE__, __LINE__);
-            throwCryptoError(globalObject, scope, ERR_get_error(), "Invalid generator"_s);
+            throwCryptoError(globalObject, scope, ERR_get_error());
             return {};
         }
 
@@ -139,13 +139,14 @@ JSC_DEFINE_HOST_FUNCTION(constructDiffieHellman, (JSC::JSGlobalObject * globalOb
             RETURN_IF_EXCEPTION(scope, {});
             if (generator < 2) {
                 ERR_put_error(ERR_LIB_DH, 0, DH_R_BAD_GENERATOR, __FILE__, __LINE__);
-                throwCryptoError(globalObject, scope, ERR_get_error(), "Invalid generator"_s);
+                throwCryptoError(globalObject, scope, ERR_get_error());
                 return {};
             }
             bn_g = ncrypto::BignumPointer::New();
             if (!bn_g.setWord(generator)) {
                 ERR_put_error(ERR_LIB_DH, 0, DH_R_BAD_GENERATOR, __FILE__, __LINE__);
-                throwCryptoError(globalObject, scope, ERR_get_error(), "Invalid generator"_s);
+                throwCryptoError(globalObject, scope, ERR_get_error());
+                return {};
             }
         } else {
             auto generatorView = getArrayBufferOrView2(globalObject, scope, generatorValue, "generator"_s, genEncodingValue);
@@ -167,7 +168,7 @@ JSC_DEFINE_HOST_FUNCTION(constructDiffieHellman, (JSC::JSGlobalObject * globalOb
             auto generatorWord = bn_g.getWord();
             if (generatorWord.has_value() && *generatorWord < 2) {
                 ERR_put_error(ERR_LIB_DH, 0, DH_R_BAD_GENERATOR, __FILE__, __LINE__);
-                throwCryptoError(globalObject, scope, ERR_get_error(), "Invalid generator"_s);
+                throwCryptoError(globalObject, scope, ERR_get_error());
                 return {};
             }
         }

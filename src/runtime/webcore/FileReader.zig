@@ -603,6 +603,9 @@ pub fn setFlowing(self: *FileReader, flag: bool) void {
         if ((self.flowing == flag)) {
             return;
         }
+        if (((!flag) and (self.pending.state == .pending))) {
+            return;
+        }
         self.flowing = flag;
         if (flag) {
             _ = self.reader.unpause();

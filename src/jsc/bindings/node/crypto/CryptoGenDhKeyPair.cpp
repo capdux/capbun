@@ -18,11 +18,7 @@ void DhKeyPairJobCtx::deinit()
 
 extern "C" void Bun__DhKeyPairJobCtx__runTask(DhKeyPairJobCtx* ctx, JSGlobalObject* globalObject)
 {
-    ncrypto::EVPKeyCtxPointer keyCtx = ctx->setup();
-    if (!keyCtx) {
-        return;
-    }
-    ctx->runTask(globalObject, keyCtx);
+    ctx->runDhTask();
 }
 
 extern "C" void Bun__DhKeyPairJobCtx__runFromJS(DhKeyPairJobCtx* ctx, JSGlobalObject* globalObject, EncodedJSValue callback)
@@ -48,6 +44,40 @@ void DhKeyPairJob::createAndSchedule(JSGlobalObject* globalObject, DhKeyPairJobC
 {
     DhKeyPairJobCtx* ctxCopy = new DhKeyPairJobCtx(WTF::move(ctx));
     Bun__DhKeyPairJob__createAndSchedule(globalObject, ctxCopy, JSValue::encode(callback));
+}
+
+void DhKeyPairJobCtx::runDhTask()
+{
+    ncrypto::DHPointer dh;
+    if (auto* group = std::get_if<ncrypto::DHPointer>(&m_prime)) {
+        dh = WTF::move(*group);
+    } else if (auto* primeFixedValue = std::get_if<ncrypto::BignumPointer>(&m_prime)) {
+        auto prime = primeFixedValue->clone();
+        auto bnG = ncrypto::BignumPointer::New();
+        if (!prime || !bnG || !bnG.setWord(m_generator)) {
+            m_opensslError = ERR_get_error();
+            ERR_clear_error();
+            return;
+        }
+        dh = ncrypto::DHPointer::New(WTF::move(prime), WTF::move(bnG));
+    } else if (auto* primeLength = std::get_if<int>(&m_prime)) {
+        dh = ncrypto::DHPointer::New(static_cast<size_t>(*primeLength), m_generator);
+    }
+
+    if (!dh || !DH_generate_key(dh.get())) {
+        m_opensslError = ERR_get_error();
+        ERR_clear_error();
+        return;
+    }
+
+    ncrypto::EVPKeyPointer key = ncrypto::EVPKeyPointer::NewDH(WTF::move(dh));
+    if (!key) {
+        m_opensslError = ERR_get_error();
+        ERR_clear_error();
+        return;
+    }
+
+    m_keyObj = KeyObject::create(CryptoKeyType::Private, WTF::move(key));
 }
 
 ncrypto::EVPKeyCtxPointer DhKeyPairJobCtx::setup()

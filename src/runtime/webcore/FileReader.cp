@@ -708,6 +708,9 @@ pub union(enum) Lazy {
         if (_.flowing == flag) {
             return;
         }
+        if (!flag && _.pending.state == .pending) {
+            return;
+        }
 
         _.flowing = flag;
 

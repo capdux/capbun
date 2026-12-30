@@ -15,6 +15,7 @@ const getBundledRootCertificates = $newCppFunction("NodeTLS.cpp", "getBundledRoo
 const getExtraCACertificates = $newCppFunction("NodeTLS.cpp", "getExtraCACertificates", 1);
 const maybeWarnAboutExtraCACerts = $newCppFunction("NodeTLS.cpp", "loadExtraCACertificates", 0);
 const getSystemCACertificates = $newCppFunction("NodeTLS.cpp", "getSystemCACertificates", 1);
+const validateCACertificate = $newCppFunction("NodeTLS.cpp", "validateCACertificate", 1);
 const canonicalizeIP = $newCppFunction("NodeTLS.cpp", "Bun__canonicalizeIP", 1);
 const domainToASCIIPure = $newCppFunction("NodeURL.cpp", "jsDomainToASCIIPure", 1);
 
@@ -1658,6 +1659,9 @@ function setDefaultCACertificates(certs) {
   }
   validateArray(certs, "certs");
   throwOnInvalidTLSArray("certs", certs);
+  for (let i = 0; i < certs.length; i++) {
+    validateCACertificate(certs[i]);
+  }
   if (certs === defaultCACertificates) {
     defaultCACertificatesOverride = undefined;
     return;

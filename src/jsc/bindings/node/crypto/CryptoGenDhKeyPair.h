@@ -13,6 +13,7 @@ public:
     DhKeyPairJobCtx(ncrypto::DHPointer&& group, const KeyEncodingConfig& config)
         : KeyPairJobCtx(config.publicKeyEncoding, config.privateKeyEncoding)
         , m_prime(WTF::move(group))
+        , m_generator(0)
     {
     }
 
@@ -30,10 +31,11 @@ public:
     }
 
     void deinit();
+    void runDhTask();
     ncrypto::EVPKeyCtxPointer setup();
     static std::optional<DhKeyPairJobCtx> fromJS(JSC::JSGlobalObject* globalObject, JSC::ThrowScope& scope, const JSC::GCOwnedDataScope<WTF::StringView>& typeView, JSC::JSValue optionsValue, const KeyEncodingConfig& config);
 
-    WTF::Variant<ncrypto::BignumPointer, int> m_prime;
+    WTF::Variant<ncrypto::DHPointer, ncrypto::BignumPointer, int> m_prime;
     uint32_t m_generator;
 };
 

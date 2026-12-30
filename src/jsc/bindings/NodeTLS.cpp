@@ -14,6 +14,7 @@
 #include "openssl/pkcs12.h"
 #include "openssl/pem.h"
 #include "openssl/err.h"
+#include "CryptoUtil.h"
 #include "../../packages/bun-usockets/src/crypto/root_certs_header.h"
 
 namespace Bun {
@@ -312,6 +313,34 @@ JSC_DEFINE_HOST_FUNCTION(parsePFX, (JSC::JSGlobalObject * globalObject, JSC::Cal
     }
 
     return JSValue::encode(result);
+}
+
+JSC_DEFINE_HOST_FUNCTION(validateCACertificate, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
+{
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    ERR_clear_error();
+
+    auto pem = callFrame->argument(0).toWTFString(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+    auto utf8 = WTF::makeUTF8CString(pem);
+
+    BIO* bio = BIO_new_mem_buf(utf8.legacyCStringPointer(), utf8.length());
+    if (!bio) {
+        throwOutOfMemoryError(globalObject, scope);
+        return {};
+    }
+
+    X509* cert = PEM_read_bio_X509_AUX(bio, nullptr, [](char*, int, int, void*) -> int { return 0; }, nullptr);
+    BIO_free(bio);
+    if (!cert) {
+        uint32_t err = ERR_peek_last_error();
+        ERR_clear_error();
+        throwCryptoError(globalObject, scope, err);
+        return {};
+    }
+    X509_free(cert);
+    return JSValue::encode(jsUndefined());
 }
 
 } // namespace Bun
