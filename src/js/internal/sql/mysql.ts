@@ -255,6 +255,7 @@ class PooledMySQLConnection {
     options: Bun.SQL.__internal.DefinedPostgresOrMySQLOptions,
     onConnected: (err: Error | null, connection: $ZigGeneratedClasses.MySQLConnection) => void,
     onClose: (err: Error | null) => void,
+    isClosed?: () => boolean,
   ): Promise<$ZigGeneratedClasses.MySQLConnection | null> {
     const ownOptions = { __proto__: null, ...options } as unknown as typeof options;
     const {
@@ -305,7 +306,7 @@ class PooledMySQLConnection {
         password = await password;
       }
 
-      if (this.state === PooledConnectionState.closed || this.adapter.closed) {
+      if (isClosed?.()) {
         return null;
       }
 
@@ -431,7 +432,7 @@ class PooledMySQLConnection {
           this.connection?.close();
         }
       } else {
-        this.adapter.release(this, true, established);
+        this.adapter.release(this, true);
       }
     }
   }
@@ -463,6 +464,8 @@ class PooledMySQLConnection {
     if (this.retryTimer !== null) {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
+      this.#finishClose(err);
+    } else if (this.connection === null && this.state === PooledConnectionState.pending) {
       this.#finishClose(err);
     }
   }
@@ -531,6 +534,7 @@ class PooledMySQLConnection {
       this.connectionInfo,
       this.#onConnected.bind(this),
       this.#onClose.bind(this),
+      () => this.state === PooledConnectionState.closed || this.adapter.closed,
     );
     if (this.onFinish && this.connection && this.state === PooledConnectionState.pending) {
       this.connection.close();

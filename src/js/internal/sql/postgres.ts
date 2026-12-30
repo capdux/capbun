@@ -497,6 +497,7 @@ class PooledPostgresConnection {
     onClose: (err: Error | null) => void,
     login: { saslprep: boolean; otherPassword?: boolean },
     addressInfo: Bun.SQL.__internal.DefinedPostgresOrMySQLOptions = options,
+    isClosed?: () => boolean,
   ): Promise<$ZigGeneratedClasses.PostgresSQLConnection | null> {
     const ownOptions = { __proto__: null, ...options } as unknown as typeof options;
     const {
@@ -545,6 +546,10 @@ class PooledPostgresConnection {
 
       if (password && $isPromise(password)) {
         password = await password;
+      }
+
+      if (isClosed?.()) {
+        return null;
       }
 
       const rawPassword = String(password || "");
@@ -726,6 +731,8 @@ class PooledPostgresConnection {
       clearTimeout(this.retryTimer);
       this.retryTimer = null;
       this.#finishClose(err);
+    } else if (this.connection === null && this.state === PooledConnectionState.pending) {
+      this.#finishClose(err);
     }
   }
 
@@ -803,6 +810,8 @@ class PooledPostgresConnection {
       this.#onConnected.bind(this),
       this.#onClose.bind(this),
       this,
+      this.connectionInfo,
+      () => this.state === PooledConnectionState.closed || this.adapter.closed,
     );
     if (this.onFinish && this.connection && this.state === PooledConnectionState.pending) {
       this.connection.close();
@@ -1696,8 +1705,10 @@ class PostgresAdapter
               promises.push(promise);
               if (connection.retryTimer !== null) {
                 connection.cancelRetry(this.connectionClosedError());
+              } else if (connection.connection) {
+                connection.connection.close();
               } else {
-                connection.connection?.close();
+                connection.cancelRetry(this.connectionClosedError());
               }
             }
             break;
