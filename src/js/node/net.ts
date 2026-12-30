@@ -234,6 +234,8 @@ function deliverOnread(self: any) {
 const kUpgradeServerTLS = Symbol.for("::bunUpgradeServerTLS::");
 const kUpgradeClientTLS = Symbol.for("::bunUpgradeClientTLS::");
 const kStandaloneWrap = Symbol.for("::bunStandaloneWrap::");
+const kVerifyError = Symbol.for("::bunTLSVerifyError::");
+let netClientSocketChannel;
 const kHasHTTP2 = Symbol.for("::bunhttp2socketbound::");
 
 function endNT(self, callback, err) {
@@ -509,18 +511,22 @@ const SocketHandlers: SocketHandler = {
       }
     }
     if (verifyError) {
+      if (self[kVerifyError] !== undefined) self[kVerifyError] = verifyError;
       self.authorized = false;
-      self.authorizationError = verifyError.code || verifyError.message;
+      if (!self[kStandaloneWrap]) {
+        self.authorizationError = verifyError.code || verifyError.message;
+      }
       if (self._rejectUnauthorized) {
         socket.terminate?.();
         self.destroy(verifyError);
         return;
       }
     } else {
+      if (self[kVerifyError] !== undefined) self[kVerifyError] = null;
       self.authorized = true;
     }
     try {
-      self.emit("secureConnect");
+      if (!self[kStandaloneWrap]) self.emit("secureConnect");
       self.emit("secure", self);
     } catch (e) {
       globalReportError(e);
@@ -1163,18 +1169,22 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
       }
     }
     if (verifyError) {
+      if (self[kVerifyError] !== undefined) self[kVerifyError] = verifyError;
       self.authorized = false;
-      self.authorizationError = verifyError.code || verifyError.message;
+      if (!self[kStandaloneWrap]) {
+        self.authorizationError = verifyError.code || verifyError.message;
+      }
       if (self._rejectUnauthorized) {
         socket.terminate?.();
         self.destroy(verifyError);
         return;
       }
     } else {
+      if (self[kVerifyError] !== undefined) self[kVerifyError] = null;
       self.authorized = true;
     }
     try {
-      self.emit("secureConnect");
+      if (!self[kStandaloneWrap]) self.emit("secureConnect");
       self.emit("secure", self);
     } catch (e) {
       globalReportError(e);
@@ -1466,7 +1476,9 @@ function Socket(options?) {
     if (signal.aborted) {
       process.nextTick(destroyNT, this, $makeAbortError(undefined, { cause: signal.reason }));
     } else {
-      signal.addEventListener("abort", destroyWhenAborted.bind(this));
+      const onAborted = destroyWhenAborted.bind(this);
+      signal.addEventListener("abort", onAborted, { once: true });
+      this.once("close", () => signal.removeEventListener("abort", onAborted));
     }
   }
   if (opts.blockList) {
@@ -2493,11 +2505,23 @@ function createConnection(...args) {
   const options = normalized[0];
   const socket = new Socket(options);
 
+  if (!netClientSocketChannel) {
+    netClientSocketChannel = require("node:diagnostics_channel").channel("net.client.socket");
+  }
+  if (netClientSocketChannel.hasSubscribers) {
+    netClientSocketChannel.publish({ socket });
+  }
+
   if (options.timeout) {
     socket.setTimeout(options.timeout);
   }
 
-  return socket.connect(normalized);
+  try {
+    return socket.connect(normalized);
+  } catch (err) {
+    socket.destroy();
+    throw err;
+  }
 }
 
 function lookupAndConnect(self, options) {

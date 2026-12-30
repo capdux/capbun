@@ -246,8 +246,10 @@ function parseCertString() {
   throwNotImplemented("Not implemented");
 }
 
-const rejectUnauthorizedDefault =
-  process.env.NODE_TLS_REJECT_UNAUTHORIZED !== "0" && process.env.NODE_TLS_REJECT_UNAUTHORIZED !== "false";
+function getRejectUnauthorizedDefault() {
+  const v = process.env.NODE_TLS_REJECT_UNAUTHORIZED;
+  return v !== "0" && v !== "false";
+}
 
 function unfqdn(host) {
   return RegExpPrototypeSymbolReplace.$call(/[.]$/, host, "");
@@ -651,6 +653,8 @@ const buntls = Symbol.for("::buntls::");
 const kUpgradeServerTLS = Symbol.for("::bunUpgradeServerTLS::");
 const kUpgradeClientTLS = Symbol.for("::bunUpgradeClientTLS::");
 const kStandaloneWrap = Symbol.for("::bunStandaloneWrap::");
+const kVerifyError = Symbol.for("::bunTLSVerifyError::");
+let netClientSocketChannel;
 const kerrorEmitted = Symbol.for("::buntlsErrorEmitted::");
 const khandshakeTimer = Symbol.for("::buntlsHandshakeTimer::");
 const kOrigServername = Symbol("kOrigServername");
@@ -663,7 +667,9 @@ function TLSSocket(socket?, options?) {
   this.alpnProtocol = null;
   this.ALPNCallback = undefined;
   this._secureEstablished = false;
-  this._rejectUnauthorized = rejectUnauthorizedDefault;
+  this._rejectUnauthorized = getRejectUnauthorizedDefault();
+  this[kVerifyError] = null;
+  this.ssl = { verifyError: () => this[kVerifyError] ?? null };
   this._securePending = true;
   this._newSessionPending = undefined;
   this._controlReleased = false;
@@ -977,7 +983,7 @@ function TLSSocket(socket?, options?) {
     } else {
       this._rejectUnauthorized = ObjectPrototypeHasOwnProperty.$call(options, "rejectUnauthorized")
         ? options.rejectUnauthorized !== false
-        : rejectUnauthorizedDefault;
+        : getRejectUnauthorizedDefault();
       this[kStandaloneWrap] = true;
       this[kUpgradeClientTLS](socket, options.servername, this[kcheckServerIdentity]);
     }
@@ -1575,8 +1581,19 @@ function connect(...args) {
   }
 
   const tlssock = new TLSSocket(options);
+  if (!netClientSocketChannel) {
+    netClientSocketChannel = require("node:diagnostics_channel").channel("net.client.socket");
+  }
+  if (netClientSocketChannel.hasSubscribers) {
+    netClientSocketChannel.publish({ socket: tlssock });
+  }
   tlssock._releaseControl();
-  return tlssock.connect(normal);
+  try {
+    return tlssock.connect(normal);
+  } catch (err) {
+    tlssock.destroy();
+    throw err;
+  }
 }
 
 function getCiphers() {
