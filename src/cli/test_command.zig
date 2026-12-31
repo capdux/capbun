@@ -2998,7 +2998,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         }
         const carrier = build_command.readCarrierIdentity(null);
         const aot_cwd: []const u8 = (if ((FileSystem.instance.top_level_dir.len > 0)) FileSystem.instance.top_level_dir else ".");
-        const fwd = build_command.AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = false, .compile_in_place = true, .aot_allow_code_from_disk = (!ctx.bundler_options.aot_refuse_code_from_disk), .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .cwd = aot_cwd, .preloads = ctx.preloads, .runs_tests = true, .entry_points_run_again = (ctx.test_options.repeat_count > 1), .runs_in_several_realms = ctx.test_options.isolate, .test_files = tf_slices.items };
+        const fwd = build_command.AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = false, .compile_in_place = true, .aot_allow_code_from_disk = ctx.bundler_options.aot_allow_code_from_disk, .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .cwd = aot_cwd, .preloads = ctx.preloads, .runs_tests = true, .entry_points_run_again = (ctx.test_options.repeat_count > 1), .runs_in_several_realms = ctx.test_options.isolate, .test_files = tf_slices.items };
         const debug_aot = (bun.getenvZ("BUN_DEBUG_AOT") != null);
         var wire = (blk_catch_69: { break :blk_catch_69 ((build_command.emitProgramVia4Stage(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd)) catch |__ce_69| { _ = &__ce_69; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test wire program build failed", .{});
         _ = Output.flush();
@@ -3034,8 +3034,10 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         _ = Output.flush();
         break :blk_catch_70 Global.exit(1); }); });
         _ = &res;
+        var __res_moved = false; _ = &__res_moved;
+        defer if (!__res_moved) { __res_moved = true; const __T = @TypeOf(res); if (@typeInfo(__T) == .optional) { if (res) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { res.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = res; _drop_val.__cp_deinit(); } };
         defer {
-        _ = res.__cp_deinit();
+        _ = (blk: { if (!__res_moved) { __res_moved = true; res.__cp_deinit(); } break :blk {}; });
         }
         const img_opt = res.image();
         const internal_err = res.internalErrorsBytes();

@@ -2986,7 +2986,7 @@ fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString): noret
         compile_function_source: ctx.bundler_options.compile_function_source,
         compile_runtime: false,
         compile_in_place: true,
-        aot_allow_code_from_disk: !ctx.bundler_options.aot_refuse_code_from_disk,
+        aot_allow_code_from_disk: ctx.bundler_options.aot_allow_code_from_disk,
         aot_huge_heap: ctx.bundler_options.aot_huge_heap,
         cwd: aot_cwd,
         preloads: ctx.preloads,

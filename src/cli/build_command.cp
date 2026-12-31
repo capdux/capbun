@@ -1433,7 +1433,8 @@ fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points: []c
     aot_raw.admits_inspector = fwd.compile_inspector;
     aot_raw.runs_in_place = fwd.compile_in_place;
     aot_raw.obfuscates = fwd.obfuscate;
-    aot_raw.loads_code_from_disk = fwd.aot_allow_code_from_disk;
+    aot_raw.loads_code_from_disk = fwd.aot_allow_code_from_disk || fwd.runs_tests;
+    aot_raw.only_tests_load_code_from_disk = fwd.runs_tests && !fwd.aot_allow_code_from_disk;
     aot_raw.records_order = fwd.aot_record_order;
     aot_raw.emits_symbols = fwd.aot_symbols;
     aot_raw.omits_builtin_modules = !fwd.builtin_modules;

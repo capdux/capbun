@@ -3103,6 +3103,9 @@ pub fn parsePostfixTail(self: *@This(), init_obj: u32) anyerror!u32 {
                         obj = try self.emitElemGet(obj, idx);
                         continue;
                     }
+                    if ((self.peek() == 60)) {
+                        _ = self.trySkipCallTypeArgs();
+                    }
                     if ((self.peek() == 40)) {
                         self.pos = (self.pos + 1);
                         var ca = try self.parseCallArgsEx();
@@ -3149,6 +3152,9 @@ pub fn parsePostfixTail(self: *@This(), init_obj: u32) anyerror!u32 {
                     last_key = wire_records.NONE;
                     obj = try self.emitElemGet(obj, idx);
                     continue;
+                }
+                if (((!saw_newline) and (self.peek() == 60))) {
+                    _ = self.trySkipCallTypeArgs();
                 }
                 if ((self.peek() == 40)) {
                     self.pos = (self.pos + 1);
@@ -3217,7 +3223,7 @@ pub fn trySkipCallTypeArgs(self: *@This()) void {
                             return;
                         }
                     } else {
-                        if ((((ch == 59) or (ch == 123)) or (ch == 125))) {
+                        if (((((ch == 59) or (ch == 123)) or (ch == 125)) or (ch == 41))) {
                             self.pos = saved;
                             return;
                         } else {
@@ -5712,6 +5718,7 @@ pub fn parseForOfBody(self: *@This(), outer_len: usize, iter_name: []const u8, p
                 var iter_obj: u32 = wire_records.NONE;
                 _ = &iter_obj;
                 if (is_for_await) {
+                    arr_val = try self.emitAwait(arr_val);
                     const async_sym = try self.emitPropGet(sym_ctor, try self.internPropKey("asyncIterator"));
                     const async_fn = try self.emitElemGet(arr_val, async_sym);
                     const null_v = try self.emitNull();
@@ -7749,7 +7756,7 @@ pub fn hoistFunctionDecl(self: *@This(), is_async: bool) !void {
             const fn_id = @as(u32, @intCast((1 + self.functions.items.len)));
             const params_first = self.declared_type_count;
             self.declared_type_count = (self.declared_type_count + param_count);
-            _ = try self.functions.append(FuncDef{ .name = name, .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = false, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false, .ctor_fields_start = 0, .ctor_fields_count = 0, .is_async = (is_async and (!is_gen)), .is_generator = is_gen });
+            _ = try self.functions.append(FuncDef{ .name = name, .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = false, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false, .ctor_fields_start = 0, .ctor_fields_count = 0, .is_async = is_async, .is_generator = is_gen });
             if (((name.len > 0) and (!self.function_map.contains(name)))) {
                 _ = try self.function_map.put(self.allocator, name, (self.functions.items.len - 1));
             }
@@ -8635,7 +8642,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 self.functions.items[@as(usize, @intCast(fi))].code_count = fn_code_count;
                 self.functions.items[@as(usize, @intCast(fi))].block_count = self.block_count;
                 self.functions.items[@as(usize, @intCast(fi))].value_count = self.next_val;
-                if ((self.cur_fn_has_await and (!self.functions.items[@as(usize, @intCast(fi))].is_generator))) {
+                if (self.cur_fn_has_await) {
                     self.functions.items[@as(usize, @intCast(fi))].is_async = true;
                 }
                 if (((body_end >= body_pos) and (body_end <= self.source.len))) {

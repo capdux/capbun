@@ -2787,6 +2787,9 @@ pub const LoweredModule = struct {
                     obj = _.emitElemGet(obj, idx)?;
                     continue;
                 }
+                if (_.peek() == '<') {
+                    _.trySkipCallTypeArgs();
+                }
                 if (_.peek() == '(') {
                     _.pos += 1;
                     let ca = _.parseCallArgsEx()?;
@@ -2826,6 +2829,9 @@ pub const LoweredModule = struct {
                 last_key = wire_records.NONE;
                 obj = _.emitElemGet(obj, idx)?;
                 continue;
+            }
+            if (!saw_newline && _.peek() == '<') {
+                _.trySkipCallTypeArgs();
             }
             if (_.peek() == '(') {
                 _.pos += 1;
@@ -2884,7 +2890,7 @@ pub const LoweredModule = struct {
                     _.pos = saved;
                     return;
                 }
-            } else if (ch == ';' || ch == '{' || ch == '}') {
+            } else if (ch == ';' || ch == '{' || ch == '}' || ch == ')') {
                 _.pos = saved;
                 return;
             } else {
@@ -5057,6 +5063,7 @@ pub const LoweredModule = struct {
             const empty_args: [0]u32 = undefined;
             let iter_obj: u32 = wire_records.NONE;
             if (is_for_await) {
+                arr_val = _.emitAwait(arr_val)?;
                 const async_sym = _.emitPropGet(sym_ctor, _.internPropKey("asyncIterator")?)?;
                 const async_fn = _.emitElemGet(arr_val, async_sym)?;
                 const null_v = _.emitNull()?;
@@ -6961,7 +6968,7 @@ pub const LoweredModule = struct {
             is_default_derived_ctor: false,
             ctor_fields_start: 0,
             ctor_fields_count: 0,
-            is_async: is_async && !is_gen,
+            is_async: is_async,
             is_generator: is_gen,
         })?;
         if (name.len > 0 && !_.function_map.contains(name)) {
@@ -7777,7 +7784,7 @@ pub const LoweredModule = struct {
             _.functions.items[fi].code_count = fn_code_count;
             _.functions.items[fi].block_count = _.block_count;
             _.functions.items[fi].value_count = _.next_val;
-            if (_.cur_fn_has_await && !_.functions.items[fi].is_generator) {
+            if (_.cur_fn_has_await) {
                 _.functions.items[fi].is_async = true;
             }
             if (body_end >= body_pos && body_end <= _.source.len) {
