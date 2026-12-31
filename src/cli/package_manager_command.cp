@@ -492,20 +492,19 @@ pub struct PackageManagerCommand {
     static fn printHash(ctx: Command.Context, file: File)! {
         @branchHint(.cold);
 
-        const cli_args = PackageManager.CommandLineArguments.parse(ctx.allocator, .pm)?;
-        const init_res = PackageManager.init(ctx, cli_args, PackageManager.Subcommand.pm)?;
-        let pm = init_res[0];
-        const cwd = init_res[1];
-        const _cwd_guard = FreeGuard<u8>{ allocator: ctx.allocator, slice: cwd };
-
         const bytes = file.readToEnd(ctx.allocator).unwrap() catch e => {
             Output.err(e, "failed to read lockfile", .{});
             Global.crash();
         };
 
-        const load_lockfile = pm.lockfile.loadFromBytes(pm, bytes, ctx.allocator, ctx.log);
+        * = Fs.FileSystem.init(null)?;
+        let lockfile = unsafe { ctx.allocator.create(Lockfile) }?;
+        const load_lockfile = Lockfile.loadFromBytes(lockfile, null, bytes, ctx.allocator, ctx.log);
 
-        PackageManagerCommand.handleLoadLockfileErrors(load_lockfile, pm);
+        if (load_lockfile == .err) {
+            Output.errGeneric("failed to parse lockfile: {s}", .{ @errorName(load_lockfile.err.value) });
+            Global.exit(1);
+        }
 
         Output.flush();
         Output.disableBuffering();

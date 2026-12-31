@@ -574,19 +574,19 @@ pub fn handleLoadLockfileErrorsFor(load_lockfile: Lockfile.LoadResult, pm: *Pack
 
 pub fn printHash(ctx: Command.Context, file: File) !void {
             @branchHint(.cold);
-            const cli_args = try PackageManager.CommandLineArguments.parse(ctx.allocator, .pm);
-            const init_res = try PackageManager.init(ctx, cli_args, PackageManager.Subcommand.pm);
-            var pm = init_res[0];
-            _ = &pm;
-            const cwd = init_res[1];
-            var _cwd_guard = FreeGuard(u8){ .allocator = ctx.allocator, .slice = cwd };
-            _ = &_cwd_guard;
-            var ___cwd_guard_moved = false; _ = &___cwd_guard_moved;
-            defer if (!___cwd_guard_moved) { ___cwd_guard_moved = true; const __T = @TypeOf(_cwd_guard); if (@typeInfo(__T) == .optional) { if (_cwd_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _cwd_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _cwd_guard; _drop_val.__cp_deinit(); } };
             const bytes = (blk_catch_28: { break :blk_catch_28 ((file.readToEnd(ctx.allocator).unwrap()) catch |e| { _ = &e; _ = Output.err(e, "failed to read lockfile", .{});
             break :blk_catch_28 Global.crash(); }); });
-            const load_lockfile = pm.lockfile.loadFromBytes(pm, bytes, ctx.allocator, ctx.log);
-            _ = PackageManagerCommand.handleLoadLockfileErrors(load_lockfile, pm);
+            _ = try Fs.FileSystem.init(null);
+            var lockfile = try (blk_u_2: {
+            break :blk_u_2 ctx.allocator.create(Lockfile);
+
+});
+            _ = &lockfile;
+            const load_lockfile = Lockfile.loadFromBytes(lockfile, null, bytes, ctx.allocator, ctx.log);
+            if ((load_lockfile == .err)) {
+                _ = Output.errGeneric("failed to parse lockfile: {s}", .{ @errorName((if (@typeInfo(@TypeOf(load_lockfile.err)) == .@"enum") @intFromEnum(load_lockfile.err) else load_lockfile.err.value)) });
+                _ = Global.exit(1);
+            }
             _ = Output.flush();
             _ = Output.disableBuffering();
             _ = try Output.writer().print("{f}", .{ load_lockfile.ok.lockfile.fmtMetaHash() });
