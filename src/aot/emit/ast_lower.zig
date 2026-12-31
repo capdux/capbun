@@ -2473,7 +2473,7 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                 }
             }
             if ((ctor_fn_id == wire_records.NONE)) {
-                const cname = (if ((class_name.len > 0)) class_name else "<class>");
+                const cname = (if ((class_name.len > 0)) class_name else "");
                 const name_sid = try self.internString(cname);
                 ctor_fn_id = @as(u32, @intCast((1 + self.functions.items.len)));
                 const params_first = self.declared_type_count;
@@ -8857,6 +8857,21 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                                 self.functions.items[@as(usize, @intCast(fi))].has_rest = true;
                                 _ = self.skipWsAndComments();
                             }
+                            var is_param_prop = false;
+                            _ = &is_param_prop;
+                            while ((!self.atEnd())) {
+                                const mp_saved = self.pos;
+                                const mod_kw = self.readIdent();
+                                if (((((std.mem.eql(u8, mod_kw, "public") or std.mem.eql(u8, mod_kw, "private")) or std.mem.eql(u8, mod_kw, "protected")) or std.mem.eql(u8, mod_kw, "readonly")) or std.mem.eql(u8, mod_kw, "override"))) {
+                                    _ = self.skipWsAndComments();
+                                    if (isIdentStart(self.peek())) {
+                                        is_param_prop = true;
+                                        continue;
+                                    }
+                                }
+                                self.pos = mp_saved;
+                                break;
+                            }
                             const pname = self.readIdent();
                             var pid: u32 = wire_records.NONE;
                             _ = &pid;
@@ -8864,6 +8879,9 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                                 pid = self.addBlockParam(fn_entry);
                                 added_params = (added_params + 1);
                                 _ = try self.setLocal(pname, pid);
+                                if ((is_param_prop and (self.current_this_val != wire_records.NONE))) {
+                                    _ = try self.emitPropSet(self.current_this_val, try self.internPropKey(pname), 0, pid);
+                                }
                             } else {
                                 if (((self.peek() == 91) or (self.peek() == 123))) {
                                     const open_ch = self.peek();

@@ -2217,7 +2217,7 @@ pub const LoweredModule = struct {
         }
 
         if (ctor_fn_id == wire_records.NONE) {
-            const cname = if (class_name.len > 0) class_name else "<class>";
+            const cname = if (class_name.len > 0) class_name else "";
             const name_sid = _.internString(cname)?;
             ctor_fn_id = @as(u32, @intCast(1 + _.functions.items.len));
             const params_first = _.declared_type_count;
@@ -7952,12 +7952,29 @@ pub const LoweredModule = struct {
                         _.functions.items[fi].has_rest = true;
                         _.skipWsAndComments();
                     }
+                    let is_param_prop = false;
+                    while (!_.atEnd()) {
+                        const mp_saved = _.pos;
+                        const mod_kw = _.readIdent();
+                        if (std.mem.eql(u8, mod_kw, "public") || std.mem.eql(u8, mod_kw, "private") || std.mem.eql(u8, mod_kw, "protected") || std.mem.eql(u8, mod_kw, "readonly") || std.mem.eql(u8, mod_kw, "override")) {
+                            _.skipWsAndComments();
+                            if (isIdentStart(_.peek())) {
+                                is_param_prop = true;
+                                continue;
+                            }
+                        }
+                        _.pos = mp_saved;
+                        break;
+                    }
                     const pname = _.readIdent();
                     let pid: u32 = wire_records.NONE;
                     if (pname.len > 0) {
                         pid = _.addBlockParam(fn_entry);
                         added_params += 1;
                         _.setLocal(pname, pid)?;
+                        if (is_param_prop && _.current_this_val != wire_records.NONE) {
+                            * = _.emitPropSet(_.current_this_val, _.internPropKey(pname)?, 0, pid)?;
+                        }
                     } else if (_.peek() == '[' || _.peek() == '{') {
                         const open_ch = _.peek();
                         const close_ch: u8 = if (open_ch == '[') ']' else '}';
