@@ -247,7 +247,7 @@ pub fn displayProtocol(self: *const URL) []const u8 {
     }
 
 pub inline fn isHTTPS(self: *const URL) bool {
-            return strings.eqlComptime(self.protocol, "https");
+            return strings.eqlCaseInsensitiveASCII(self.protocol, "https", true);
     }
 
 pub inline fn isS3(self: *const URL) bool {
@@ -255,7 +255,7 @@ pub inline fn isS3(self: *const URL) bool {
     }
 
 pub inline fn isHTTP(self: *const URL) bool {
-            return strings.eqlComptime(self.protocol, "http");
+            return strings.eqlCaseInsensitiveASCII(self.protocol, "http", true);
     }
 
 pub fn displayHostname(self: *const URL) []const u8 {
@@ -285,7 +285,7 @@ else => null,
     }
 
 pub fn hasHTTPLikeProtocol(self: *const URL) bool {
-            return (strings.eqlComptime(self.protocol, "http") or strings.eqlComptime(self.protocol, "https"));
+            return (strings.eqlCaseInsensitiveASCII(self.protocol, "http", true) or strings.eqlCaseInsensitiveASCII(self.protocol, "https", true));
     }
 
 pub fn getPort(self: *const URL) ?u16 {
@@ -587,7 +587,7 @@ pub fn parseHost(url: *URL, str: []const u8) ?u31 {
             url.host = "";
             url.hostname = "";
             url.port = "";
-            const is_special = (((((strings.eqlComptime(url.protocol, "http") or strings.eqlComptime(url.protocol, "https")) or strings.eqlComptime(url.protocol, "ws")) or strings.eqlComptime(url.protocol, "wss")) or strings.eqlComptime(url.protocol, "ftp")) or strings.eqlComptime(url.protocol, "file"));
+            const is_special = (((((strings.eqlCaseInsensitiveASCII(url.protocol, "http", true) or strings.eqlCaseInsensitiveASCII(url.protocol, "https", true)) or strings.eqlCaseInsensitiveASCII(url.protocol, "ws", true)) or strings.eqlCaseInsensitiveASCII(url.protocol, "wss", true)) or strings.eqlCaseInsensitiveASCII(url.protocol, "ftp", true)) or strings.eqlCaseInsensitiveASCII(url.protocol, "file", true));
             if (((str.len > 0) and (str[0] == 91))) {
                 i = 1;
                 var ipv6_i: ?u31 = null;

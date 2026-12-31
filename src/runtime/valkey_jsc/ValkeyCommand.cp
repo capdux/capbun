@@ -64,7 +64,8 @@ const cursor_commands = bun.ComptimeStringMap(void, .{
     pub return_as_buffer: bool = false,
     pub subscription_request: bool = false,
     pub return_cursor_as_string: bool = false,
-    pub _padding: u3 = 0,
+    pub is_resubscribe: bool = false,
+    pub _padding: u2 = 0,
 
     pub fn check(command: *const ValkeyCommand): Meta {
         return Meta{
@@ -73,6 +74,7 @@ const cursor_commands = bun.ComptimeStringMap(void, .{
             return_as_buffer: _.return_as_buffer,
             subscription_request: _.subscription_request || not_allowed_autopipeline_commands.has(command.command),
             return_cursor_as_string: _.return_cursor_as_string || cursor_commands.has(command.command),
+            is_resubscribe: _.is_resubscribe,
             _padding: _._padding,
         };
     }
@@ -116,11 +118,13 @@ pub struct Entry {
     pub serialized_data: []u8,
     pub meta: Meta = {},
     pub promise: Promise,
+    pub resubscribe_channel: ([]const u8)? = null,
 
     pub const Queue = bun.LinearFifo(Entry, .Dynamic);
 
     pub fn deinit(*_, allocator: std.mem.Allocator) {
         allocator.free(_.serialized_data);
+        if (ch := _.resubscribe_channel) allocator.free(ch);
     }
 
     pub static fn create(
@@ -128,10 +132,15 @@ pub struct Entry {
         command: *const ValkeyCommand,
         promise: Promise,
     ): !Entry {
+        const ch_dup: ([]const u8)? = if (ch := command.resubscribe_channel)
+            allocator.dupe(u8, ch)?
+        else
+            null;
         return Entry{
             serialized_data: (command.serialize(allocator))?,
             meta: command.meta,
             promise: promise,
+            resubscribe_channel: ch_dup,
         };
     }
 }
@@ -139,6 +148,7 @@ pub struct Entry {
 pub struct PromisePair {
     pub meta: Meta,
     pub promise: Promise,
+    pub resubscribe_channel: ([]const u8)? = null,
 
     pub const Queue = bun.LinearFifo(PromisePair, .Dynamic);
 
@@ -153,6 +163,7 @@ pub struct PromisePair {
     command: []const u8,
     args: Args,
     meta: Meta = {},
+    resubscribe_channel: ([]const u8)? = null,
 
     pub fn write(writer: anytype): ! {
         (writer.print("*{d}\r\n", .{1 + _.args.len()}))?;

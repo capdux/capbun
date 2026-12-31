@@ -536,7 +536,8 @@ pub fn onAutoFlush(self: *ValkeyClient) bool {
                 if ((!(command.*).meta.supports_auto_pipelining)) {
                     break;
                 }
-                if (self.in_flight.writeItem(.{ .meta = (command.*).meta, .promise = (command.*).promise })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                if (self.in_flight.writeItem(.{ .meta = (command.*).meta, .promise = (command.*).promise, .resubscribe_channel = (command.*).resubscribe_channel })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                (command.*).resubscribe_channel = null;
                 total = (total + 1);
                 total_bytelength = (total_bytelength + (command.*).serialized_data.len);
             }
@@ -1065,6 +1066,44 @@ const globalThis: *jsc.JSGlobalObject = (blk_u_16: {
                 break :blk_u_16 self.globalObject();
 
 });
+                if (pair_maybe) |*p| {
+                    _ = &p;
+                    if ((p.*).meta.is_resubscribe) {
+                        const loop = self.vm.eventLoop();
+                        _ = loop.enter();
+                        defer {
+                        _ = loop.exit();
+                        }
+                        const ch = (((p.*).resubscribe_channel) orelse (@as([]const u8, "")));
+                        defer {
+                        if ((p.*).resubscribe_channel) |owned| {
+                            _ = &owned;
+                            _ = self.allocator.free(owned);
+                        }
+                        }
+                        if ((p.*).promise.promise.resolve(globalThis, .js_undefined)) |_| {} else |__ce_13| { _ = &__ce_13;  }
+                        var msg_list = std.array_list.Managed(u8).init(self.allocator);
+                        _ = &msg_list;
+                        defer {
+                        _ = msg_list.deinit();
+                        }
+                        if (msg_list.writer().print("Redis refused to subscribe to \"{s}\" again: \"", .{ ch })) |_| {} else |__ce_14| { _ = &__ce_14;  }
+                        for (cp_iter_slice(err_str)) |c| {
+                            _ = &c;
+                            if ((c == 39)) {
+                                if (msg_list.appendSlice("\\'")) |_| {} else |__ce_15| { _ = &__ce_15;  }
+                            } else {
+                                if (msg_list.append(c)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+                            }
+                        }
+                        if (msg_list.append(34)) |_| {} else |__ce_17| { _ = &__ce_17;  }
+                        const warning_js = (blk_catch_18: { break :blk_catch_18 ((bun.String.createUTF8ForJS(globalThis, msg_list.items)) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 .js_undefined; }); });
+                        const warning_type_js = (blk_catch_19: { break :blk_catch_19 ((bun.String.createAtomIfPossible("Warning").toJS(globalThis)) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 .js_undefined; }); });
+                        const code_js = (blk_catch_20: { break :blk_catch_20 ((bun.String.createAtomIfPossible("ERR_REDIS_SERVER_ERROR").toJS(globalThis)) catch |__ce_20| { _ = &__ce_20; break :blk_catch_20 .js_undefined; }); });
+                        if (globalThis.emitWarning(warning_js, warning_type_js, code_js, .js_undefined)) |_| {} else |__ce_21| { _ = &__ce_21;  }
+                        return;
+                    }
+                }
                 const err_val = protocol.valkeyErrorToJS(globalThis, err_str, protocol.RedisError.ServerError);
                 if (pair_maybe) |*p| {
                     _ = &p;
@@ -1072,6 +1111,10 @@ const globalThis: *jsc.JSGlobalObject = (blk_u_16: {
                     _ = loop.enter();
                     defer {
                     _ = loop.exit();
+                    }
+                    if ((p.*).resubscribe_channel) |owned| {
+                        _ = &owned;
+                        _ = self.allocator.free(owned);
                     }
                     _ = try (p.*).rejectCommand(globalThis, err_val);
                 }
@@ -1111,7 +1154,7 @@ else => {
             _ = loop.exit();
             }
             if ((effective_value.* == .Error)) {
-                _ = try promise_ptr.reject(globalThis, (blk_catch_13: { break :blk_catch_13 ((effective_value.toJS(globalThis)) catch |e| { _ = &e; break :blk_catch_13 globalThis.takeError(e); }); }));
+                _ = try promise_ptr.reject(globalThis, (blk_catch_22: { break :blk_catch_22 ((effective_value.toJS(globalThis)) catch |e| { _ = &e; break :blk_catch_22 globalThis.takeError(e); }); }));
             } else {
                 _ = try promise_ptr.resolve(globalThis, effective_value);
             }
@@ -1191,7 +1234,7 @@ pub fn drain(self: *ValkeyClient) bool {
             const offline_cmd = ((self.queue.readItem()) orelse {
             return false;
 });
-            if (self.in_flight.writeItem(.{ .meta = offline_cmd.meta, .promise = offline_cmd.promise })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+            if (self.in_flight.writeItem(.{ .meta = offline_cmd.meta, .promise = offline_cmd.promise, .resubscribe_channel = offline_cmd.resubscribe_channel })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             const data = offline_cmd.serialized_data;
             if ((self.connectionReady() and (self.write_buffer.remaining().len == 0))) {
                 var data_guard = FreeGuard(u8){ .allocator = self.allocator, .slice = data };
@@ -1234,14 +1277,15 @@ pub fn enqueue(self: *ValkeyClient, command: *const Command, promise: *Command.P
             }
             switch (self.status) {
 .connecting, .connected => {
-if (command.write(self.writer())) |_| {} else |__ce_18| { _ = &__ce_18; _ = try promise.reject(self.globalObject(), self.globalObject().createOutOfMemoryError());
+if (command.write(self.writer())) |_| {} else |__ce_27| { _ = &__ce_27; _ = try promise.reject(self.globalObject(), self.globalObject().createOutOfMemoryError());
             return; }
 },
 else => {
 _ = unreachable;
 },
 }
-            const cmd_pair = Command.PromisePair{ .meta = command.meta, .promise = promise.* };
+            const ch_dup: ?[]const u8 = (if (command.resubscribe_channel) |ch| ((self.allocator.dupe(u8, ch)) catch null) else null);
+            const cmd_pair = Command.PromisePair{ .meta = command.meta, .promise = promise.*, .resubscribe_channel = ch_dup };
             _ = try self.in_flight.writeItem(cmd_pair);
             _ = self.flushData();
     }
@@ -1365,8 +1409,8 @@ pub fn dupeBytesWith(alloc: std.mem.Allocator, src: []const u8) ![]u8 {
 
 pub fn freeConstBytes(alloc: std.mem.Allocator, slice: []const u8) void {
         if ((slice.len > 0)) {
-            var buf = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_17: {
-            break :blk_u_17 @constCast(slice);
+            var buf = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_18: {
+            break :blk_u_18 @constCast(slice);
 
 }));
             _ = &buf;

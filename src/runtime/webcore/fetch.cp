@@ -1843,7 +1843,7 @@ fn fetchImpl(
 
             const opened_fd = switch (opened_fd_res) {
                 .@"err" e => {
-                    let sys_err = e.toSystemError();
+                    let sys_err = e.withPathLike(body.store().?.data.file.pathlike).toSystemError();
                     const rejected_value = JSPromise.rejectedPromise(globalThis, sys_err.toTypeErrorInstance(globalThis)).toJS();
                     body.detach();
                     return rejected_value;
@@ -1851,13 +1851,31 @@ fn fetchImpl(
                 .result fd => fd,
             };
 
+            const stat_opt: bun.Stat? = switch (bun.sys.fstat(opened_fd)) {
+                .result result => result,
+                .@"err" => null,
+            };
+
+            if (Environment.isLinux) {
+                if (stat := stat_opt) {
+                    if (bun.S.ISFIFO(stat.mode)) {
+                        const max_size: usize? = if (body.AnyBlob.Blob.size != Blob.max_size) body.AnyBlob.Blob.size else null;
+                        const fifo_stream_js = jsc.WebCore.ReadableStream.fromPipeFD(globalThis, opened_fd, max_size)?;
+                        const fifo_stream_opt = jsc.WebCore.ReadableStream.fromJS(fifo_stream_js, globalThis)?;
+                        if (stream := fifo_stream_opt) {
+                            let old = body;
+                            defer old.detach();
+                            body = .{ .ReadableStream = jsc.WebCore.ReadableStream.Strong.init(stream, globalThis) };
+                            http_body = body;
+                            break :prepare_body;
+                        }
+                    }
+                }
+            }
+
             if (proxy == null && compress == null && bun.http.SendFile.isEligible(url)) {
                 use_sendfile: {
-                    const stat: bun.Stat = switch (bun.sys.fstat(opened_fd)) {
-                        .result result => result,
-                        // bail out for any reason
-                        .@"err" => break :use_sendfile,
-                    };
+                    const stat: bun.Stat = stat_opt ?? break :use_sendfile;
 
                     if (Environment.isMac) {
                         // macOS only supports regular files for sendfile()

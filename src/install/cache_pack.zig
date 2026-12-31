@@ -172,6 +172,12 @@ pub const DeferredLink = struct {
     target: []u8,
 };
 
+pub const StagedPkg = struct {
+    entry_name: []u8,
+    stage_rel: []u8,
+    tag: PackTag,
+};
+
 const string = []const u8;
 const Environment = bun.Environment;
 const Global = bun.Global;
@@ -339,36 +345,48 @@ pub fn isNpmEntryVersion(s: []const u8) bool {
         }
         rest = ((withoutHex16(rest, 45, false)) orelse { return false; });
         rest = ((withoutHex16(rest, 43, true)) orelse { return false; });
-        if ((std.mem.indexOf(u8, rest, "@@") != null)) {
-            if (std.mem.indexOf(u8, rest, "@@@")) |idx| {
-                _ = &idx;
-                const after = rest[(idx + 3)..];
-                var dlen: usize = 0;
-                _ = &dlen;
-                while (((dlen < after.len) and isAsciiDigit(after[@as(usize, @intCast(dlen))]))) : (dlen = (dlen + 1)) {
-                }
-                if ((dlen == 0)) {
-                    return false;
-                }
-                const tail = after[dlen..];
-                if ((tail.len == 0)) {
-                    return true;
-                }
-                if ((((tail.len > 2) and (tail[0] == 64)) and (tail[1] == 64))) {
-                    const host = tail[2..];
-                    if ((host.len == 0)) {
-                        return false;
-                    }
-                    for (cp_iter_slice(host)) |ch| {
-                        _ = &ch;
-                        if (((ch == 64) or (ch == 47))) {
-                            return false;
-                        }
-                    }
-                    return true;
-                }
+        if ((std.mem.startsWith(u8, rest, "@@") and (!std.mem.startsWith(u8, rest, "@@@")))) {
+            const after_host_prefix = rest[2..];
+            const end_idx = ((std.mem.indexOf(u8, after_host_prefix, "@@@")) orelse { return false; });
+            const host = after_host_prefix[0..end_idx];
+            if ((host.len == 0)) {
                 return false;
             }
+            for (cp_iter_slice(host)) |ch| {
+                _ = &ch;
+                if (((ch == 64) or (ch == 47))) {
+                    return false;
+                }
+            }
+            rest = after_host_prefix[end_idx..];
+        }
+        if ((!std.mem.startsWith(u8, rest, "@@@"))) {
+            return false;
+        }
+        const after = rest[3..];
+        var dlen: usize = 0;
+        _ = &dlen;
+        while (((dlen < after.len) and isAsciiDigit(after[@as(usize, @intCast(dlen))]))) : (dlen = (dlen + 1)) {
+        }
+        if ((dlen == 0)) {
+            return false;
+        }
+        const tail = after[dlen..];
+        if ((tail.len == 0)) {
+            return true;
+        }
+        if ((((tail.len > 2) and (tail[0] == 64)) and (tail[1] == 64))) {
+            const host = tail[2..];
+            if ((host.len == 0)) {
+                return false;
+            }
+            for (cp_iter_slice(host)) |ch| {
+                _ = &ch;
+                if (((ch == 64) or (ch == 47))) {
+                    return false;
+                }
+            }
+            return true;
         }
         return false;
 }
@@ -381,6 +399,9 @@ pub fn isSafeLockfilePackageName(name: []const u8) bool {
             return false;
         }
         if ((std.mem.indexOfScalar(u8, name, 92) != null)) {
+            return false;
+        }
+        if ((std.mem.indexOfScalar(u8, name, 58) != null)) {
             return false;
         }
         if ((std.mem.indexOf(u8, name, "..") != null)) {
@@ -410,6 +431,9 @@ pub fn isNpmEntryPackageName(name: []const u8) bool {
 
 pub fn isSafeResolvedTag(tag: []const u8) bool {
         if (((tag.len == 0) or (tag.len > 255))) {
+            return false;
+        }
+        if ((tag[0] == 45)) {
             return false;
         }
         if ((strings.eqlComptime(tag, ".") or strings.eqlComptime(tag, ".."))) {
@@ -462,7 +486,7 @@ pub fn entryTag(name: []const u8) ?PackTag {
         }
         if (std.mem.startsWith(u8, name, "@G@")) {
             const id = name[3..];
-            if ((!isSafeResolvedTag(id))) {
+            if (((!isSafeResolvedTag(id)) or (std.mem.indexOfScalar(u8, id, 64) != null))) {
                 return null;
             }
             return .git;
@@ -524,6 +548,22 @@ pub fn readRecordHeader(r: *PackReader, path_buf: []u8) !RecordHeader {
             return error.TruncatedPack;
         }
         return RecordHeader{ .kind = kind, .path_len = path_len, .mode = mode, .size = size };
+}
+
+pub fn packErrMsg(e: anyerror) []const u8 {
+        return (switch (e) {
+error.TruncatedPack => "truncated pack file",
+error.PathTooLong => "path is too long",
+error.UnsafeSymlink => "cache entry has symlink that may point outside it",
+error.UnsafeEntryPath => "cache entry path cannot be packed",
+error.FileChanged => "file changed while packing",
+error.FileNotFound => "ENOENT",
+error.PathAlreadyExists => "EEXIST",
+error.IsDir => "EISDIR",
+error.NotDir => "ENOTDIR",
+error.InvalidUtf8 => "EILSEQ",
+else => @errorName(e),
+});
 }
 
 pub fn failPack(is_unpack: bool, msg: []const u8) noreturn {
@@ -738,54 +778,55 @@ pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8
         _ = allocator.free(io_buf);
         }
         if ((!dry_run)) {
-            const tmp_path = (blk_catch_10: { break :blk_catch_10 ((std.fmt.allocPrint(allocator, "{s}.tmp.{d}", .{ dest_path, bun.c.getpid() })) catch |e| { _ = &e; break :blk_catch_10 failPack(false, @errorName(e)); }); });
+            if (ensureParentDirs(std.fs.cwd(), dest_path)) |_| {} else |__ce_10| { _ = &__ce_10;  }
+            const tmp_path = (blk_catch_11: { break :blk_catch_11 ((std.fmt.allocPrint(allocator, "{s}.tmp.{d}", .{ dest_path, bun.c.getpid() })) catch |e| { _ = &e; break :blk_catch_11 failPack(false, packErrMsg(e)); }); });
             defer {
             _ = allocator.free(tmp_path);
             }
-            var out_file = (blk_catch_11: { break :blk_catch_11 ((std.fs.cwd().createFile(tmp_path, .{ .truncate = true })) catch |e| { _ = &e; break :blk_catch_11 failPack(false, @errorName(e)); }); });
+            var out_file = (blk_catch_12: { break :blk_catch_12 ((std.fs.cwd().createFile(tmp_path, .{ .truncate = true })) catch |e| { _ = &e; break :blk_catch_12 failPack(false, packErrMsg(e)); }); });
             _ = &out_file;
             var pw = PackWriter{ .file = out_file, .pos = 0, .hasher = Wyhash.init(0) };
             _ = &pw;
             if (pw.writeAllRaw(MAGIC)) |_| {} else |e| { _ = &e; _ = out_file.close();
-            if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_13| { _ = &__ce_13;  }
-            _ = failPack(false, @errorName(e)); }
+            if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_14| { _ = &__ce_14;  }
+            _ = failPack(false, packErrMsg(e)); }
             for (entries.items) |entry_name| {
                 _ = &entry_name;
                 if (pw.writeHeader(KIND_PACKAGE, entry_name, 0, 0)) |_| {} else |e| { _ = &e; _ = out_file.close();
-                if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_15| { _ = &__ce_15;  }
-                _ = failPack(false, @errorName(e)); }
+                if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+                _ = failPack(false, packErrMsg(e)); }
                 const body_start = pw.pos;
                 pw.hasher = Wyhash.init(0);
                 _ = pw.hasher.update(entry_name);
-                var pkg_dir = (blk_catch_16: { break :blk_catch_16 ((cache_dir.openDir(entry_name, .{ .iterate = true })) catch |e| { _ = &e; _ = out_file.close();
-                if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_17| { _ = &__ce_17;  }
-                break :blk_catch_16 failPack(false, @errorName(e)); }); });
+                var pkg_dir = (blk_catch_17: { break :blk_catch_17 ((cache_dir.openDir(entry_name, .{ .iterate = true })) catch |e| { _ = &e; _ = out_file.close();
+                if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_18| { _ = &__ce_18;  }
+                break :blk_catch_17 failPack(false, packErrMsg(e)); }); });
                 _ = &pkg_dir;
                 if (packDirRecursive(allocator, (&pw), pkg_dir, "", io_buf, (&file_count), (&total_bytes), false)) |_| {} else |e| { _ = &e; _ = pkg_dir.close();
                 _ = out_file.close();
-                if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_19| { _ = &__ce_19;  }
-                _ = failPack(false, @errorName(e)); }
+                if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_20| { _ = &__ce_20;  }
+                _ = failPack(false, packErrMsg(e)); }
                 _ = pkg_dir.close();
                 if (pw.writeHeader(KIND_CHECKSUM, "", 0, 8)) |_| {} else |e| { _ = &e; _ = out_file.close();
-                if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_21| { _ = &__ce_21;  }
-                _ = failPack(false, @errorName(e)); }
+                if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_22| { _ = &__ce_22;  }
+                _ = failPack(false, packErrMsg(e)); }
                 const checksum = pw.hasher.final();
                 var csum_buf: [8]u8 = undefined;
                 _ = &csum_buf;
                 _ = std.mem.writeInt(u64, (&csum_buf), checksum, .little);
                 if (pw.writeAllRaw((&csum_buf))) |_| {} else |e| { _ = &e; _ = out_file.close();
-                if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_23| { _ = &__ce_23;  }
-                _ = failPack(false, @errorName(e)); }
+                if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_24| { _ = &__ce_24;  }
+                _ = failPack(false, packErrMsg(e)); }
                 if (pw.patchU64((body_start - 8), (pw.pos - body_start))) |_| {} else |e| { _ = &e; _ = out_file.close();
-                if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_25| { _ = &__ce_25;  }
-                _ = failPack(false, @errorName(e)); }
+                if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_26| { _ = &__ce_26;  }
+                _ = failPack(false, packErrMsg(e)); }
             }
             if (pw.writeHeader(KIND_END, "", 0, 0)) |_| {} else |e| { _ = &e; _ = out_file.close();
-            if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_27| { _ = &__ce_27;  }
-            _ = failPack(false, @errorName(e)); }
+            if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_28| { _ = &__ce_28;  }
+            _ = failPack(false, packErrMsg(e)); }
             _ = out_file.close();
-            if (std.fs.cwd().rename(tmp_path, dest_path)) |_| {} else |e| { _ = &e; if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_29| { _ = &__ce_29;  }
-            _ = failPack(false, @errorName(e)); }
+            if (std.fs.cwd().rename(tmp_path, dest_path)) |_| {} else |e| { _ = &e; if (std.fs.cwd().deleteFile(tmp_path)) |_| {} else |__ce_30| { _ = &__ce_30;  }
+            _ = failPack(false, packErrMsg(e)); }
         } else {
             var dummy_file: std.fs.File = undefined;
             _ = &dummy_file;
@@ -793,14 +834,14 @@ pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8
             _ = &pw;
             for (entries.items) |entry_name| {
                 _ = &entry_name;
-                var pkg_dir = (blk_catch_30: { break :blk_catch_30 ((cache_dir.openDir(entry_name, .{ .iterate = true })) catch |__ce_30| { _ = &__ce_30; continue; }); });
+                var pkg_dir = (blk_catch_31: { break :blk_catch_31 ((cache_dir.openDir(entry_name, .{ .iterate = true })) catch |__ce_31| { _ = &__ce_31; continue; }); });
                 _ = &pkg_dir;
-                if (packDirRecursive(allocator, (&pw), pkg_dir, "", io_buf, (&file_count), (&total_bytes), true)) |_| {} else |__ce_31| { _ = &__ce_31;  }
+                if (packDirRecursive(allocator, (&pw), pkg_dir, "", io_buf, (&file_count), (&total_bytes), true)) |_| {} else |__ce_32| { _ = &__ce_32;  }
                 _ = pkg_dir.close();
             }
         }
         if ((missing_count > 0)) {
-            _ = Output.errGeneric("warn: skipping {d} package{s} not in cache (run bun install first)", .{ missing_count, (if ((missing_count == 1)) "" else "s") });
+            _ = Output.warn("skipping {d} package{s} not in cache (run bun install first)", .{ missing_count, (if ((missing_count == 1)) "" else "s") });
         }
         const verb: []const u8 = (if (dry_run) "Would pack" else "Packed");
         const dur_ms = @divTrunc((std.time.nanoTimestamp() - start_ns), 1000000);
@@ -828,7 +869,7 @@ pub fn createIndexLinkForNpm(cache_dir: std.fs.Dir, entry_name: []const u8) void
         if (((pkg_name.len == 0) or (idx_name.len == 0))) {
             return;
         }
-        var idx_dir = (blk_catch_32: { break :blk_catch_32 ((cache_dir.makeOpenPath(pkg_name, .{})) catch |__ce_32| { _ = &__ce_32; return; }); });
+        var idx_dir = (blk_catch_33: { break :blk_catch_33 ((cache_dir.makeOpenPath(pkg_name, .{})) catch |__ce_33| { _ = &__ce_33; return; }); });
         _ = &idx_dir;
         defer {
         _ = idx_dir.close();
@@ -836,29 +877,33 @@ pub fn createIndexLinkForNpm(cache_dir: std.fs.Dir, entry_name: []const u8) void
         const is_scoped = (std.mem.indexOfScalar(u8, pkg_name, 47) != null);
         var target_buf: bun.PathBuffer = undefined;
         _ = &target_buf;
-        const target = (blk_catch_33: { break :blk_catch_33 ((std.fmt.bufPrint((&target_buf), "{s}{s}", .{ (if (is_scoped) "../../" else "../"), entry_name })) catch |__ce_33| { _ = &__ce_33; return; }); });
-        if (idx_dir.symLink(target, idx_name, .{ .is_directory = true })) |_| {} else |__ce_34| { _ = &__ce_34;  }
+        const target = (blk_catch_34: { break :blk_catch_34 ((std.fmt.bufPrint((&target_buf), "{s}{s}", .{ (if (is_scoped) "../../" else "../"), entry_name })) catch |__ce_34| { _ = &__ce_34; return; }); });
+        if (idx_dir.symLink(target, idx_name, .{ .is_directory = true })) |_| {} else |__ce_35| { _ = &__ce_35;  }
+}
+
+pub fn cleanupStage(cache_dir: std.fs.Dir, stage_root: []const u8) void {
+        if (cache_dir.deleteTree(stage_root)) |_| {} else |__ce_36| { _ = &__ce_36;  }
 }
 
 pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u8, dry_run: bool) void {
         const start_ns = std.time.nanoTimestamp();
-        var in_file = (blk_catch_35: { break :blk_catch_35 ((std.fs.cwd().openFile(src_path, .{})) catch |e| { _ = &e; break :blk_catch_35 failPack(true, @errorName(e)); }); });
+        var in_file = (blk_catch_37: { break :blk_catch_37 ((std.fs.cwd().openFile(src_path, .{})) catch |e| { _ = &e; break :blk_catch_37 failPack(true, packErrMsg(e)); }); });
         _ = &in_file;
         defer {
         _ = in_file.close();
         }
-        const st = (blk_catch_36: { break :blk_catch_36 ((in_file.stat()) catch |e| { _ = &e; break :blk_catch_36 failPack(true, @errorName(e)); }); });
+        const st = (blk_catch_38: { break :blk_catch_38 ((in_file.stat()) catch |e| { _ = &e; break :blk_catch_38 failPack(true, packErrMsg(e)); }); });
         var pr = PackReader{ .file = in_file, .len = st.size, .pos = 0, .record = 0, .hasher = Wyhash.init(0) };
         _ = &pr;
         var magic_buf: [16]u8 = undefined;
         _ = &magic_buf;
-        if (pr.readExact((&magic_buf), false)) |_| {} else |__ce_37| { _ = &__ce_37; _ = failPack(true, "not a bun cache pack"); }
+        if (pr.readExact((&magic_buf), false)) |_| {} else |__ce_39| { _ = &__ce_39; _ = failPack(true, "not a bun cache pack"); }
         if ((!std.mem.eql(u8, (&magic_buf), MAGIC))) {
             _ = failPack(true, "not a bun cache pack");
         }
         const cache_dir = pm.getCacheDirectory();
         const cache_info = PackageManager.fetchCacheDirectoryPath(pm.env, (&pm.options));
-        var io_buf = (blk_catch_38: { break :blk_catch_38 ((allocator.alloc(u8, IO_BUFFER_LEN)) catch |e| { _ = &e; break :blk_catch_38 failPack(true, @errorName(e)); }); });
+        var io_buf = (blk_catch_40: { break :blk_catch_40 ((allocator.alloc(u8, IO_BUFFER_LEN)) catch |e| { _ = &e; break :blk_catch_40 failPack(true, packErrMsg(e)); }); });
         _ = &io_buf;
         defer {
         _ = allocator.free(io_buf);
@@ -873,6 +918,24 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
             _ = allocator.free(p);
         }
         }
+        var stage_root_buf: bun.PathBuffer = undefined;
+        _ = &stage_root_buf;
+        const stage_root = (blk_catch_41: { break :blk_catch_41 ((std.fmt.bufPrint((&stage_root_buf), ".unpack-tmp-{d}", .{ bun.c.getpid() })) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 failPack(true, "path is too long"); }); });
+        var staged = std.array_list.Managed(StagedPkg).init(allocator);
+        _ = &staged;
+        defer {
+        {
+            for (staged.items) |sp| {
+                _ = &sp;
+                _ = allocator.free(sp.entry_name);
+                _ = allocator.free(sp.stage_rel);
+            }
+            _ = staged.deinit();
+            if ((!dry_run)) {
+                _ = cleanupStage(cache_dir, stage_root);
+            }
+        }
+        }
         var total_pkgs: usize = 0;
         _ = &total_pkgs;
         var new_pkgs: usize = 0;
@@ -882,52 +945,105 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
         var total_bytes: u64 = 0;
         _ = &total_bytes;
         while (true) {
-            const hdr = (blk_catch_39: { break :blk_catch_39 ((readRecordHeader((&pr), (&path_buf))) catch |e| { _ = &e; break :blk_catch_39 @as(RecordHeader, failPackRecord(true, @errorName(e), pr.record, "")); }); });
+            const hdr = (blk_catch_42: { break :blk_catch_42 ((readRecordHeader((&pr), (&path_buf))) catch |e| { _ = &e; if ((!dry_run)) {
+                _ = cleanupStage(cache_dir, stage_root);
+            }
+            break :blk_catch_42 @as(RecordHeader, failPackRecord(true, packErrMsg(e), pr.record, "")); }); });
             if ((hdr.kind == KIND_END)) {
-                if ((((hdr.path_len != 0) or (hdr.mode != 0)) or (hdr.size != 0))) {
+                if ((hdr.mode != 0)) {
+                    if ((!dry_run)) {
+                        _ = cleanupStage(cache_dir, stage_root);
+                    }
                     _ = failPackRecord(true, "malformed record", pr.record, "");
                 }
-                if ((pr.pos != pr.len)) {
+                if ((((hdr.path_len != 0) or (hdr.size != 0)) or (pr.pos != pr.len))) {
+                    if ((!dry_run)) {
+                        _ = cleanupStage(cache_dir, stage_root);
+                    }
                     _ = failPack(true, "trailing bytes after pack");
                 }
                 break;
             }
             if ((hdr.kind != KIND_PACKAGE)) {
+                if ((!dry_run)) {
+                    _ = cleanupStage(cache_dir, stage_root);
+                }
                 _ = failPackRecord(true, "record outside of a package", pr.record, path_buf[0..hdr.path_len]);
             }
+            if ((hdr.mode != 0)) {
+                if ((!dry_run)) {
+                    _ = cleanupStage(cache_dir, stage_root);
+                }
+                _ = failPackRecord(true, "malformed record", pr.record, path_buf[0..hdr.path_len]);
+            }
             const entry_name_tmp = path_buf[0..hdr.path_len];
-            const tag = ((entryTag(entry_name_tmp)) orelse (failPackRecord(true, "invalid cache entry name", pr.record, entry_name_tmp)));
+            const tag = ((entryTag(entry_name_tmp)) orelse {
+            if ((!dry_run)) {
+                _ = cleanupStage(cache_dir, stage_root);
+            }
+            _ = failPackRecord(true, "invalid cache entry name", pr.record, entry_name_tmp);
+});
             if (prev_name) |p| {
                 _ = &p;
                 if ((std.mem.order(u8, entry_name_tmp, p) != .gt)) {
+                    if ((!dry_run)) {
+                        _ = cleanupStage(cache_dir, stage_root);
+                    }
                     _ = failPackRecord(true, "packages out of order", pr.record, entry_name_tmp);
                 }
                 _ = allocator.free(p);
             }
-            const entry_name_owned = (blk_catch_40: { break :blk_catch_40 ((allocator.dupe(u8, entry_name_tmp)) catch |e| { _ = &e; break :blk_catch_40 failPack(true, @errorName(e)); }); });
+            const entry_name_owned = (blk_catch_43: { break :blk_catch_43 ((allocator.dupe(u8, entry_name_tmp)) catch |e| { _ = &e; break :blk_catch_43 failPack(true, packErrMsg(e)); }); });
             prev_name = entry_name_owned;
             const entry_name: []const u8 = entry_name_owned;
             const pkg_end = (pr.pos + hdr.size);
             total_pkgs = (total_pkgs + 1);
             if (isEntryCompleteAt(cache_dir, entry_name, tag)) {
                 cached_pkgs = (cached_pkgs + 1);
-                if (pr.skip(hdr.size)) |_| {} else |__ce_41| { _ = &__ce_41; _ = failPackRecord(true, "truncated pack file", pr.record, entry_name); }
+                if (pr.skip(hdr.size)) |_| {} else |__ce_44| { _ = &__ce_44; if ((!dry_run)) {
+                    _ = cleanupStage(cache_dir, stage_root);
+                }
+                _ = failPackRecord(true, "truncated pack file", pr.record, entry_name); }
                 continue;
             }
             new_pkgs = (new_pkgs + 1);
             var stage_rel_buf: bun.PathBuffer = undefined;
             _ = &stage_rel_buf;
-            const stage_rel = (blk_catch_42: { break :blk_catch_42 ((std.fmt.bufPrint((&stage_rel_buf), ".unpack-{d}-{d}", .{ bun.c.getpid(), new_pkgs })) catch |__ce_42| { _ = &__ce_42; break :blk_catch_42 failPack(true, "path is too long"); }); });
+            const stage_rel = (blk_catch_45: { break :blk_catch_45 ((std.fmt.bufPrint((&stage_rel_buf), "{s}/{d}", .{ stage_root, new_pkgs })) catch |__ce_45| { _ = &__ce_45; break :blk_catch_45 failPack(true, "path is too long"); }); });
             var stage_dir_opt: ?std.fs.Dir = null;
             _ = &stage_dir_opt;
             if ((!dry_run)) {
-                if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_43| { _ = &__ce_43;  }
-                stage_dir_opt = (blk_catch_44: { break :blk_catch_44 ((cache_dir.makeOpenPath(stage_rel, .{ .iterate = true })) catch |e| { _ = &e; break :blk_catch_44 failPack(true, @errorName(e)); }); });
+                stage_dir_opt = (blk_catch_46: { break :blk_catch_46 ((cache_dir.makeOpenPath(stage_rel, .{ .iterate = true })) catch |e| { _ = &e; _ = cleanupStage(cache_dir, stage_root);
+                break :blk_catch_46 failPack(true, packErrMsg(e)); }); });
             }
             pr.hasher = Wyhash.init(0);
             _ = pr.hasher.update(entry_name);
             var saw_checksum = false;
             _ = &saw_checksum;
+            var saw_package_json = false;
+            _ = &saw_package_json;
+            var saw_bun_tag = false;
+            _ = &saw_bun_tag;
+            var seen_dirs = std.StringHashMap(void).init(allocator);
+            _ = &seen_dirs;
+            var seen_entries = std.StringHashMap(void).init(allocator);
+            _ = &seen_entries;
+            defer {
+            {
+                var dit = seen_dirs.keyIterator();
+                _ = &dit;
+                while (dit.next()) |k| {
+                    _ = allocator.free(k.*);
+                }
+                _ = seen_dirs.deinit();
+                var eit = seen_entries.keyIterator();
+                _ = &eit;
+                while (eit.next()) |k| {
+                    _ = allocator.free(k.*);
+                }
+                _ = seen_entries.deinit();
+            }
+            }
             var links = std.array_list.Managed(DeferredLink).init(allocator);
             _ = &links;
             defer {
@@ -941,17 +1057,21 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
             }
             }
             while ((pr.pos < pkg_end)) {
-                const inner = (blk_catch_45: { break :blk_catch_45 ((readRecordHeader((&pr), (&path_buf))) catch |e| { _ = &e; if (stage_dir_opt) |*sd| {
+                const inner = (blk_catch_47: { break :blk_catch_47 ((readRecordHeader((&pr), (&path_buf))) catch |e| { _ = &e; if (stage_dir_opt) |*sd| {
                     _ = &sd;
                     _ = (sd.*).close();
-                    if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_46| { _ = &__ce_46;  }
                 }
-                break :blk_catch_45 @as(RecordHeader, failPackRecord(true, @errorName(e), pr.record, entry_name)); }); });
+                if ((!dry_run)) {
+                    _ = cleanupStage(cache_dir, stage_root);
+                }
+                break :blk_catch_47 @as(RecordHeader, failPackRecord(true, packErrMsg(e), pr.record, entry_name)); }); });
                 if ((inner.size > (pkg_end -| pr.pos))) {
                     if (stage_dir_opt) |*sd| {
                         _ = &sd;
                         _ = (sd.*).close();
-                        if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_47| { _ = &__ce_47;  }
+                    }
+                    if ((!dry_run)) {
+                        _ = cleanupStage(cache_dir, stage_root);
                     }
                     _ = failPackRecord(true, "record runs past end of package", pr.record, path_buf[0..inner.path_len]);
                 }
@@ -961,20 +1081,31 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
                         if (stage_dir_opt) |*sd| {
                             _ = &sd;
                             _ = (sd.*).close();
-                            if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_48| { _ = &__ce_48;  }
+                        }
+                        if ((!dry_run)) {
+                            _ = cleanupStage(cache_dir, stage_root);
                         }
                         _ = failPackRecord(true, "malformed checksum record", pr.record, "");
                     }
                     const computed = pr.hasher.final();
                     var stored_buf: [8]u8 = undefined;
                     _ = &stored_buf;
-                    if (pr.readExact((&stored_buf), false)) |_| {} else |__ce_49| { _ = &__ce_49; _ = failPackRecord(true, "truncated pack file", pr.record, ""); }
+                    if (pr.readExact((&stored_buf), false)) |_| {} else |__ce_48| { _ = &__ce_48; if (stage_dir_opt) |*sd| {
+                        _ = &sd;
+                        _ = (sd.*).close();
+                    }
+                    if ((!dry_run)) {
+                        _ = cleanupStage(cache_dir, stage_root);
+                    }
+                    _ = failPackRecord(true, "truncated pack file", pr.record, ""); }
                     const stored = std.mem.readInt(u64, (&stored_buf), .little);
                     if ((stored != computed)) {
                         if (stage_dir_opt) |*sd| {
                             _ = &sd;
                             _ = (sd.*).close();
-                            if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_50| { _ = &__ce_50;  }
+                        }
+                        if ((!dry_run)) {
+                            _ = cleanupStage(cache_dir, stage_root);
                         }
                         _ = failPackRecord(true, "checksum mismatch", pr.record, entry_name);
                     }
@@ -985,54 +1116,103 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
                     if (stage_dir_opt) |*sd| {
                         _ = &sd;
                         _ = (sd.*).close();
-                        if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_51| { _ = &__ce_51;  }
+                    }
+                    if ((!dry_run)) {
+                        _ = cleanupStage(cache_dir, stage_root);
                     }
                     _ = failPackRecord(true, "unsafe path", pr.record, rel);
                 }
+                if (seen_entries.contains(rel)) {
+                    if (stage_dir_opt) |*sd| {
+                        _ = &sd;
+                        _ = (sd.*).close();
+                    }
+                    if ((!dry_run)) {
+                        _ = cleanupStage(cache_dir, stage_root);
+                    }
+                    const msg = (if ((inner.kind == KIND_SYMLINK)) "symlink collides with another entry" else "duplicate path in package");
+                    _ = failPackRecord(true, msg, pr.record, rel);
+                }
+                if (std.mem.lastIndexOfScalar(u8, rel, 47)) |slash| {
+                    _ = &slash;
+                    if ((!seen_dirs.contains(rel[0..slash]))) {
+                        if (stage_dir_opt) |*sd| {
+                            _ = &sd;
+                            _ = (sd.*).close();
+                        }
+                        if ((!dry_run)) {
+                            _ = cleanupStage(cache_dir, stage_root);
+                        }
+                        _ = failPackRecord(true, "path before its parent directory", pr.record, rel);
+                    }
+                }
+                const rel_key = (blk_catch_49: { break :blk_catch_49 ((allocator.dupe(u8, rel)) catch |e| { _ = &e; break :blk_catch_49 failPack(true, packErrMsg(e)); }); });
+                if (seen_entries.put(rel_key, undefined)) |_| {} else |e| { _ = &e; _ = failPack(true, packErrMsg(e)); }
                 if ((inner.kind == KIND_DIRECTORY)) {
                     if ((inner.size != 0)) {
                         if (stage_dir_opt) |*sd| {
                             _ = &sd;
                             _ = (sd.*).close();
-                            if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_52| { _ = &__ce_52;  }
+                        }
+                        if ((!dry_run)) {
+                            _ = cleanupStage(cache_dir, stage_root);
                         }
                         _ = failPackRecord(true, "directory record with contents", pr.record, rel);
                     }
+                    const dir_key = (blk_catch_51: { break :blk_catch_51 ((allocator.dupe(u8, rel)) catch |e| { _ = &e; break :blk_catch_51 failPack(true, packErrMsg(e)); }); });
+                    if (seen_dirs.put(dir_key, undefined)) |_| {} else |e| { _ = &e; _ = failPack(true, packErrMsg(e)); }
                     if (stage_dir_opt) |*sd| {
                         _ = &sd;
                         if ((sd.*).makePath(rel)) |_| {} else |e| { _ = &e; _ = (sd.*).close();
-                        if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_54| { _ = &__ce_54;  }
-                        _ = failPackRecord(true, @errorName(e), pr.record, rel); }
+                        _ = cleanupStage(cache_dir, stage_root);
+                        _ = failPackRecord(true, packErrMsg(e), pr.record, rel); }
                     }
                 } else {
                     if ((inner.kind == KIND_FILE)) {
+                        if (strings.eqlComptime(rel, "package.json")) {
+                            saw_package_json = true;
+                        }
+                        if (strings.eqlComptime(rel, ".bun-tag")) {
+                            saw_bun_tag = true;
+                        }
                         total_bytes = (total_bytes + inner.size);
                         var out_f_opt: ?std.fs.File = null;
                         _ = &out_f_opt;
                         if (stage_dir_opt) |*sd| {
                             _ = &sd;
                             if (ensureParentDirs((sd.*), rel)) |_| {} else |e| { _ = &e; _ = (sd.*).close();
-                            if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_56| { _ = &__ce_56;  }
-                            _ = failPackRecord(true, @errorName(e), pr.record, rel); }
+                            _ = cleanupStage(cache_dir, stage_root);
+                            _ = failPackRecord(true, packErrMsg(e), pr.record, rel); }
                             const mode: std.posix.mode_t = @intCast(((inner.mode & 493) | 384));
-                            out_f_opt = (blk_catch_57: { break :blk_catch_57 (((sd.*).createFile(rel, .{ .truncate = true, .mode = mode })) catch |e| { _ = &e; _ = (sd.*).close();
-                            if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_58| { _ = &__ce_58;  }
-                            break :blk_catch_57 failPackRecord(true, @errorName(e), pr.record, rel); }); });
+                            out_f_opt = (blk_catch_55: { break :blk_catch_55 (((sd.*).createFile(rel, .{ .truncate = true, .mode = mode })) catch |e| { _ = &e; _ = (sd.*).close();
+                            _ = cleanupStage(cache_dir, stage_root);
+                            break :blk_catch_55 failPackRecord(true, packErrMsg(e), pr.record, rel); }); });
                         }
                         var remaining = inner.size;
                         _ = &remaining;
                         while ((remaining > 0)) {
                             const want: usize = @intCast(@min(remaining, io_buf.len));
-                            if (pr.readExact(io_buf[0..want], true)) |_| {} else |__ce_59| { _ = &__ce_59; _ = failPackRecord(true, "truncated pack file", pr.record, rel); }
+                            if (pr.readExact(io_buf[0..want], true)) |_| {} else |__ce_56| { _ = &__ce_56; if (out_f_opt) |*of| {
+                                _ = &of;
+                                _ = (of.*).close();
+                            }
+                            if (stage_dir_opt) |*sd| {
+                                _ = &sd;
+                                _ = (sd.*).close();
+                            }
+                            if ((!dry_run)) {
+                                _ = cleanupStage(cache_dir, stage_root);
+                            }
+                            _ = failPackRecord(true, "truncated pack file", pr.record, rel); }
                             if (out_f_opt) |*of| {
                                 _ = &of;
                                 if ((of.*).writeAll(io_buf[0..want])) |_| {} else |e| { _ = &e; _ = (of.*).close();
                                 if (stage_dir_opt) |*sd| {
                                     _ = &sd;
                                     _ = (sd.*).close();
-                                    if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_61| { _ = &__ce_61;  }
                                 }
-                                _ = failPackRecord(true, @errorName(e), pr.record, rel); }
+                                _ = cleanupStage(cache_dir, stage_root);
+                                _ = failPackRecord(true, packErrMsg(e), pr.record, rel); }
                             }
                             remaining = (remaining - want);
                         }
@@ -1046,29 +1226,42 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
                                 if (stage_dir_opt) |*sd| {
                                     _ = &sd;
                                     _ = (sd.*).close();
-                                    if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_62| { _ = &__ce_62;  }
+                                }
+                                if ((!dry_run)) {
+                                    _ = cleanupStage(cache_dir, stage_root);
                                 }
                                 _ = failPackRecord(true, "symlink target is too long", pr.record, rel);
                             }
-                            const target_buf = (blk_catch_63: { break :blk_catch_63 ((allocator.alloc(u8, @intCast(inner.size))) catch |e| { _ = &e; break :blk_catch_63 failPack(true, @errorName(e)); }); });
-                            if (pr.readExact(target_buf, true)) |_| {} else |__ce_64| { _ = &__ce_64; _ = allocator.free(target_buf);
+                            const target_buf = (blk_catch_58: { break :blk_catch_58 ((allocator.alloc(u8, @intCast(inner.size))) catch |e| { _ = &e; break :blk_catch_58 failPack(true, packErrMsg(e)); }); });
+                            if (pr.readExact(target_buf, true)) |_| {} else |__ce_59| { _ = &__ce_59; _ = allocator.free(target_buf);
+                            if (stage_dir_opt) |*sd| {
+                                _ = &sd;
+                                _ = (sd.*).close();
+                            }
+                            if ((!dry_run)) {
+                                _ = cleanupStage(cache_dir, stage_root);
+                            }
                             _ = failPackRecord(true, "truncated pack file", pr.record, rel); }
                             if ((!isSafeSymlinkTarget(rel, target_buf))) {
                                 _ = allocator.free(target_buf);
                                 if (stage_dir_opt) |*sd| {
                                     _ = &sd;
                                     _ = (sd.*).close();
-                                    if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_65| { _ = &__ce_65;  }
+                                }
+                                if ((!dry_run)) {
+                                    _ = cleanupStage(cache_dir, stage_root);
                                 }
                                 _ = failPackRecord(true, "unsafe symlink target", pr.record, rel);
                             }
-                            const rel_dup = (blk_catch_66: { break :blk_catch_66 ((allocator.dupe(u8, rel)) catch |e| { _ = &e; break :blk_catch_66 failPack(true, @errorName(e)); }); });
-                            if (links.append(DeferredLink{ .rel = rel_dup, .target = target_buf })) |_| {} else |e| { _ = &e; _ = failPack(true, @errorName(e)); }
+                            const rel_dup = (blk_catch_60: { break :blk_catch_60 ((allocator.dupe(u8, rel)) catch |e| { _ = &e; break :blk_catch_60 failPack(true, packErrMsg(e)); }); });
+                            if (links.append(DeferredLink{ .rel = rel_dup, .target = target_buf })) |_| {} else |e| { _ = &e; _ = failPack(true, packErrMsg(e)); }
                         } else {
                             if (stage_dir_opt) |*sd| {
                                 _ = &sd;
                                 _ = (sd.*).close();
-                                if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_68| { _ = &__ce_68;  }
+                            }
+                            if ((!dry_run)) {
+                                _ = cleanupStage(cache_dir, stage_root);
                             }
                             _ = failPackRecord(true, "unknown kind of record", pr.record, rel);
                         }
@@ -1079,32 +1272,72 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
                 if (stage_dir_opt) |*sd| {
                     _ = &sd;
                     _ = (sd.*).close();
-                    if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_69| { _ = &__ce_69;  }
+                }
+                if ((!dry_run)) {
+                    _ = cleanupStage(cache_dir, stage_root);
                 }
                 _ = failPackRecord(true, "package is incomplete", pr.record, entry_name);
+            }
+            if (((tag == .npm) and (!saw_package_json))) {
+                if (stage_dir_opt) |*sd| {
+                    _ = &sd;
+                    _ = (sd.*).close();
+                }
+                if ((!dry_run)) {
+                    _ = cleanupStage(cache_dir, stage_root);
+                }
+                _ = failPackRecord(true, "npm package is missing package.json", pr.record, entry_name);
+            }
+            if (((tag == .git) and (!saw_bun_tag))) {
+                if (stage_dir_opt) |*sd| {
+                    _ = &sd;
+                    _ = (sd.*).close();
+                }
+                if ((!dry_run)) {
+                    _ = cleanupStage(cache_dir, stage_root);
+                }
+                _ = failPackRecord(true, "git package is missing .bun-tag", pr.record, entry_name);
             }
             if (stage_dir_opt) |*sd| {
                 _ = &sd;
                 for (links.items) |lk| {
                     _ = &lk;
-                    if (ensureParentDirs((sd.*), lk.rel)) |_| {} else |__ce_70| { _ = &__ce_70;  }
+                    if (ensureParentDirs((sd.*), lk.rel)) |_| {} else |__ce_62| { _ = &__ce_62;  }
                     if ((sd.*).symLink(lk.target, lk.rel, .{})) |_| {} else |e| { _ = &e; _ = (sd.*).close();
-                    if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_72| { _ = &__ce_72;  }
-                    _ = failPackRecord(true, @errorName(e), pr.record, lk.rel); }
+                    _ = cleanupStage(cache_dir, stage_root);
+                    const msg = (if ((e == error.PathAlreadyExists)) "symlink collides with another entry" else packErrMsg(e));
+                    _ = failPackRecord(true, msg, pr.record, lk.rel); }
                 }
                 _ = (sd.*).close();
-                if (std.mem.lastIndexOfScalar(u8, entry_name, 47)) |slash| {
-                    _ = &slash;
-                    if (cache_dir.makePath(entry_name[0..slash])) |_| {} else |__ce_73| { _ = &__ce_73;  }
-                }
-                if (cache_dir.deleteTree(entry_name)) |_| {} else |__ce_74| { _ = &__ce_74;  }
-                if (cache_dir.rename(stage_rel, entry_name)) |_| {} else |e| { _ = &e; if (cache_dir.deleteTree(stage_rel)) |_| {} else |__ce_76| { _ = &__ce_76;  }
-                _ = failPack(true, @errorName(e)); }
-                if ((tag == .npm)) {
-                    _ = createIndexLinkForNpm(cache_dir, entry_name);
-                }
+                const en_dup = (blk_catch_64: { break :blk_catch_64 ((allocator.dupe(u8, entry_name)) catch |e| { _ = &e; break :blk_catch_64 failPack(true, packErrMsg(e)); }); });
+                const sr_dup = (blk_catch_65: { break :blk_catch_65 ((allocator.dupe(u8, stage_rel)) catch |e| { _ = &e; break :blk_catch_65 failPack(true, packErrMsg(e)); }); });
+                if (staged.append(StagedPkg{ .entry_name = en_dup, .stage_rel = sr_dup, .tag = tag })) |_| {} else |e| { _ = &e; _ = failPack(true, packErrMsg(e)); }
             }
             _ = &cache_info;
+        }
+        if ((!dry_run)) {
+            for (staged.items) |sp| {
+                _ = &sp;
+                if (std.mem.lastIndexOfScalar(u8, sp.entry_name, 47)) |slash| {
+                    _ = &slash;
+                    if (cache_dir.makePath(sp.entry_name[0..slash])) |_| {} else |__ce_67| { _ = &__ce_67;  }
+                }
+                if (((cache_dir.openDir(sp.entry_name, .{})) catch null)) |existing| {
+                    _ = &existing;
+                    var ex_mut = existing;
+                    _ = &ex_mut;
+                    _ = ex_mut.close();
+                    continue;
+                }
+                if (cache_dir.rename(sp.stage_rel, sp.entry_name)) |_| {} else |e| { _ = &e; if (((e != error.PathAlreadyExists) and (e != error.DirNotEmpty))) {
+                    _ = cleanupStage(cache_dir, stage_root);
+                    _ = failPack(true, packErrMsg(e));
+                } }
+                if ((sp.tag == .npm)) {
+                    _ = createIndexLinkForNpm(cache_dir, sp.entry_name);
+                }
+            }
+            _ = cleanupStage(cache_dir, stage_root);
         }
         const verb: []const u8 = (if (dry_run) "Would unpack" else "Unpacked");
         const dur_ms = @divTrunc((std.time.nanoTimestamp() - start_ns), 1000000);

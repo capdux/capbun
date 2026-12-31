@@ -493,6 +493,46 @@ static fn fromPipe(
     return source.toReadableStream(globalThis);
 }
 
+static fn fromPipeFD(
+    globalThis: *JSGlobalObject,
+    fd: bun.FD,
+    max_size: usize?,
+): bun.JSError!jsc.JSValue {
+    jsc.markBinding(@src());
+    if (Environment.isPosix) {
+        * = bun.sys.setNonblocking(fd);
+    }
+    let source = webcore.FileReader.Source.new({
+        globalThis: globalThis,
+        context: {
+            fd: fd,
+            max_size: max_size ?? Blob.max_size,
+            lazy: .none,
+            event_loop: jsc.EventLoopHandle.init(globalThis.bunVM().eventLoop()),
+        },
+    });
+    source.context.reader.setParent(&source.context);
+    source.context.reader.flags.nonblocking = true;
+    source.context.reader.flags.pollable = true;
+    switch (source.context.reader.start(fd, true)) {
+        .@"err" e => {
+            source.context.fd = .invalid;
+            fd.close();
+            source.deinit();
+            return globalThis.throwValue(e.toSystemError().toTypeErrorInstance(globalThis));
+        },
+        .result => {},
+    }
+    if (Environment.isPosix) {
+        if (source.context.reader.flags.pollable && !source.context.reader.isDone()) {
+            source.context.waiting_for_onReaderDone = true;
+            * = source.incrementCount();
+        }
+    }
+
+    return source.toReadableStream(globalThis);
+}
+
 static fn empty(globalThis: *JSGlobalObject): bun.JSError!jsc.JSValue {
     jsc.markBinding(@src());
     return bun.cpp.ReadableStream__empty(globalThis);

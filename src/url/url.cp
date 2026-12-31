@@ -124,7 +124,7 @@ export struct URL {
     }
 
     pub inline fn isHTTPS(_: *const URL): bool {
-        return strings.eqlComptime(_.protocol, "https");
+        return strings.eqlCaseInsensitiveASCII(_.protocol, "https", true);
     }
 
     pub inline fn isS3(_: *const URL): bool {
@@ -132,7 +132,7 @@ export struct URL {
     }
 
     pub inline fn isHTTP(_: *const URL): bool {
-        return strings.eqlComptime(_.protocol, "http");
+        return strings.eqlCaseInsensitiveASCII(_.protocol, "http", true);
     }
 
     pub fn displayHostname(_: *const URL): string {
@@ -162,7 +162,8 @@ export struct URL {
     }
 
     fn hasHTTPLikeProtocol(_: *const URL): bool {
-        return strings.eqlComptime(_.protocol, "http") || strings.eqlComptime(_.protocol, "https");
+        return strings.eqlCaseInsensitiveASCII(_.protocol, "http", true) ||
+            strings.eqlCaseInsensitiveASCII(_.protocol, "https", true);
     }
 
     pub fn getPort(_: *const URL): u16? {
@@ -460,12 +461,12 @@ export struct URL {
         url.hostname = "";
         url.port = "";
 
-        const is_special = strings.eqlComptime(url.protocol, "http") ||
-            strings.eqlComptime(url.protocol, "https") ||
-            strings.eqlComptime(url.protocol, "ws") ||
-            strings.eqlComptime(url.protocol, "wss") ||
-            strings.eqlComptime(url.protocol, "ftp") ||
-            strings.eqlComptime(url.protocol, "file");
+        const is_special = strings.eqlCaseInsensitiveASCII(url.protocol, "http", true) ||
+            strings.eqlCaseInsensitiveASCII(url.protocol, "https", true) ||
+            strings.eqlCaseInsensitiveASCII(url.protocol, "ws", true) ||
+            strings.eqlCaseInsensitiveASCII(url.protocol, "wss", true) ||
+            strings.eqlCaseInsensitiveASCII(url.protocol, "ftp", true) ||
+            strings.eqlCaseInsensitiveASCII(url.protocol, "file", true);
 
         // if starts with "[" so its IPV6
         if (str.len > 0 && str[0] == '[') {

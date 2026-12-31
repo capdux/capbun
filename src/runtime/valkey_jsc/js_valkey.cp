@@ -250,20 +250,25 @@ pub struct SubscriptionCtx {
     }
 
     pub fn resubscribe(*_, globalObject: *jsc.JSGlobalObject, this_value: JSValue) {
-        const count = _.subscribed_channels.count();
-        if (count == 0) return;
+        const keys = _.subscribed_channels.keys();
+        if (keys.len == 0) return;
 
-        const command: Command = Command{
-            command: "SUBSCRIBE",
-            args: .{ .raw = _.subscribed_channels.keys() },
-            meta: .{
-                .subscription_request = true,
-            },
-        };
         const send_fn = JSValkeyClient.send;
-        * = send_fn(_.parent(), globalObject, this_value, &command) catch {
-            return;
-        };
+        for (k of keys) {
+            const single: [1][]const u8 = [k];
+            const command: Command = Command{
+                command: "SUBSCRIBE",
+                args: .{ .raw = single[0..1] },
+                meta: .{
+                    .subscription_request = true,
+                    .is_resubscribe = true,
+                },
+                resubscribe_channel: k,
+            };
+            * = send_fn(_.parent(), globalObject, this_value, &command) catch {
+                return;
+            };
+        }
     }
 
     fn parent(*_): *JSValkeyClient {
@@ -1170,7 +1175,11 @@ pub struct JSValkeyClient {
             if (on_connect := js.onconnectGetCached(this_value)) {
                 const js_value = this_value;
                 js_value.ensureStillAlive();
-                globalObject.queueMicrotask(on_connect, &[js_value, hello_value]);
+                * = on_connect.call(
+                    globalObject,
+                    js_value,
+                    &[hello_value],
+                ) catch e => globalObject.reportActiveExceptionAsUnhandled(e);
             }
 
             if (promise := js.connectionPromiseGetCached(this_value)) {
@@ -1186,7 +1195,7 @@ pub struct JSValkeyClient {
                 _.client.flags.connection_promise_returns_client = false;
             }
 
-            if (_.isSubscriber()) {
+            if (_.client.status == .connected && _.isSubscriber()) {
                 _._subscription_ctx.resubscribe(globalObject, this_value);
             }
             _.resetConnectionTimeout();

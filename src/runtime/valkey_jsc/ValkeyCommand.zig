@@ -116,10 +116,11 @@ pub const Meta = packed struct(u8) {
     return_as_buffer: bool = false,
     subscription_request: bool = false,
     return_cursor_as_string: bool = false,
-    _padding: u3 = 0,
+    is_resubscribe: bool = false,
+    _padding: u2 = 0,
 
 pub fn check(self: Meta, command: *const ValkeyCommand) Meta {
-            return Meta{ .return_as_bool = self.return_as_bool, .supports_auto_pipelining = (!not_allowed_autopipeline_commands.has(command.command)), .return_as_buffer = self.return_as_buffer, .subscription_request = (self.subscription_request or not_allowed_autopipeline_commands.has(command.command)), .return_cursor_as_string = (self.return_cursor_as_string or cursor_commands.has(command.command)), ._padding = self._padding };
+            return Meta{ .return_as_bool = self.return_as_bool, .supports_auto_pipelining = (!not_allowed_autopipeline_commands.has(command.command)), .return_as_buffer = self.return_as_buffer, .subscription_request = (self.subscription_request or not_allowed_autopipeline_commands.has(command.command)), .return_cursor_as_string = (self.return_cursor_as_string or cursor_commands.has(command.command)), .is_resubscribe = self.is_resubscribe, ._padding = self._padding };
     }
 };
 
@@ -152,13 +153,19 @@ pub const Entry = struct {
     serialized_data: []u8,
     meta: Meta = .{},
     promise: Promise,
+    resubscribe_channel: ?[]const u8 = null,
 
 pub fn deinit(self: *Entry, allocator: std.mem.Allocator) void {
             _ = allocator.free(self.serialized_data);
+            if (self.resubscribe_channel) |ch| {
+                _ = &ch;
+                _ = allocator.free(ch);
+            }
     }
 
 pub fn create(allocator: std.mem.Allocator, command: *const ValkeyCommand, promise: Promise) !Entry {
-            return Entry{ .serialized_data = try command.serialize(allocator), .meta = command.meta, .promise = promise };
+            const ch_dup: ?[]const u8 = (if (command.resubscribe_channel) |ch| try allocator.dupe(u8, ch) else null);
+            return Entry{ .serialized_data = try command.serialize(allocator), .meta = command.meta, .promise = promise, .resubscribe_channel = ch_dup };
     }
     pub const Queue = bun.LinearFifo(Entry, .Dynamic);
 };
@@ -166,6 +173,7 @@ pub fn create(allocator: std.mem.Allocator, command: *const ValkeyCommand, promi
 pub const PromisePair = struct {
     meta: Meta,
     promise: Promise,
+    resubscribe_channel: ?[]const u8 = null,
 
 pub fn rejectCommand(self: *PromisePair, globalObject: *jsc.JSGlobalObject, jsvalue: jsc.JSValue) !void {
             _ = try self.promise.reject(globalObject, jsvalue);
@@ -178,6 +186,7 @@ pub const ValkeyCommand = @This();
 command: []const u8,
 args: Args,
 meta: Meta = .{},
+resubscribe_channel: ?[]const u8 = null,
 
 pub fn write(self: ValkeyCommand, writer: anytype) !void {
         _ = try writer.print("*{d}\r\n", .{ (1 + self.args.len()) });

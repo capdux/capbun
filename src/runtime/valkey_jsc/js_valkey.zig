@@ -400,18 +400,22 @@ pub fn clearSubscribedChannels(self: *SubscriptionCtx) void {
     }
 
 pub fn resubscribe(self: *SubscriptionCtx, globalObject: *jsc.JSGlobalObject, this_value: JSValue) void {
-            const count = self.subscribed_channels.count();
-            if ((count == 0)) {
+            const keys = self.subscribed_channels.keys();
+            if ((keys.len == 0)) {
                 return;
             }
-            const command: Command = Command{ .command = "SUBSCRIBE", .args = .{ .raw = self.subscribed_channels.keys() }, .meta = .{ .subscription_request = true } };
             const send_fn = JSValkeyClient.send;
-            if (send_fn(self.parent(), globalObject, this_value, (&command))) |_| {} else |__ce_5| { _ = &__ce_5; return; }
+            for (cp_iter_slice(keys)) |k| {
+                _ = &k;
+                const single: [1][]const u8 = [1][]const u8{ k };
+                const command: Command = Command{ .command = "SUBSCRIBE", .args = .{ .raw = single[0..1] }, .meta = .{ .subscription_request = true, .is_resubscribe = true }, .resubscribe_channel = k };
+                if (send_fn(self.parent(), globalObject, this_value, (&command))) |_| {} else |__ce_5| { _ = &__ce_5; return; }
+            }
     }
 
 pub fn parent(self: *SubscriptionCtx) *JSValkeyClient {
-            return (blk_u_2: {
-            break :blk_u_2 @alignCast(@fieldParentPtr("_subscription_ctx", self));
+            return (blk_u_3: {
+            break :blk_u_3 @alignCast(@fieldParentPtr("_subscription_ctx", self));
 
 });
     }
@@ -859,13 +863,13 @@ pub fn addSubscription(self: *JSValkeyClient) void {
     }
 
 pub fn removeSubscription(self: *JSValkeyClient) void {
-            _ = debug("removeSubscription: entering, has subscriptions: {}", .{ (blk_catch_9: { break :blk_catch_9 ((self._subscription_ctx.hasSubscriptions(self.globalObject)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 false; }); }) });
+            _ = debug("removeSubscription: entering, has subscriptions: {}", .{ (blk_catch_9: { break :blk_catch_9 ((self._subscription_ctx.hasSubscriptions(self.globalObject)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 @as(bool, false); }); }) });
             _ = self.ref();
             var _deref_guard = DerefGuard(*JSValkeyClient){ .val = self };
             _ = &_deref_guard;
             var ___deref_guard_moved = false; _ = &___deref_guard_moved;
             defer if (!___deref_guard_moved) { ___deref_guard_moved = true; const __T = @TypeOf(_deref_guard); if (@typeInfo(__T) == .optional) { if (_deref_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _deref_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _deref_guard; _drop_val.__cp_deinit(); } };
-            if ((!(blk_catch_10: { break :blk_catch_10 ((self._subscription_ctx.hasSubscriptions(self.globalObject)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 false; }); }))) {
+            if ((!(blk_catch_10: { break :blk_catch_10 ((self._subscription_ctx.hasSubscriptions(self.globalObject)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 @as(bool, false); }); }))) {
                 self.client.flags.enable_offline_queue = self._subscription_ctx.original_enable_offline_queue;
                 self.client.flags.enable_auto_pipelining = self._subscription_ctx.original_enable_auto_pipelining;
                 self._subscription_ctx.is_subscriber = false;
@@ -1118,7 +1122,7 @@ pub fn onValkeyConnect(self: *JSValkeyClient, value: *protocol.RESPValue) bun.JS
                     _ = &on_connect;
                     const js_value = this_value;
                     _ = js_value.ensureStillAlive();
-                    _ = globalObject.queueMicrotask(on_connect, (&.{ js_value, hello_value }));
+                    if (on_connect.call(globalObject, js_value, (&.{ hello_value }))) |_| {} else |e| { _ = &e; _ = globalObject.reportActiveExceptionAsUnhandled(e); }
                 }
                 if (js.connectionPromiseGetCached(this_value)) |promise| {
                     _ = &promise;
@@ -1133,7 +1137,7 @@ pub fn onValkeyConnect(self: *JSValkeyClient, value: *protocol.RESPValue) bun.JS
                     }
                     self.client.flags.connection_promise_returns_client = false;
                 }
-                if (self.isSubscriber()) {
+                if (((self.client.status == .connected) and self.isSubscriber())) {
                     _ = self._subscription_ctx.resubscribe(globalObject, this_value);
                 }
                 _ = self.resetConnectionTimeout();
@@ -1186,13 +1190,13 @@ pub fn onValkeyMessage(self: *JSValkeyClient, value: []protocol.RESPValue) void 
                 _ = debug("Message array has insufficient elements: {}", .{ value.len });
                 return;
             }
-            const channel_value = (blk_catch_19: { break :blk_catch_19 ((value[0].toJS(globalObject)) catch |e| { _ = &e; _ = debug("Failed to convert channel to JS", .{});
+            const channel_value = (blk_catch_20: { break :blk_catch_20 ((value[0].toJS(globalObject)) catch |e| { _ = &e; _ = debug("Failed to convert channel to JS", .{});
             _ = globalObject.reportActiveExceptionAsUnhandled(e);
             return; }); });
-            const message_value = (blk_catch_20: { break :blk_catch_20 ((value[1].toJS(globalObject)) catch |e| { _ = &e; _ = debug("Failed to convert message to JS", .{});
+            const message_value = (blk_catch_21: { break :blk_catch_21 ((value[1].toJS(globalObject)) catch |e| { _ = &e; _ = debug("Failed to convert message to JS", .{});
             _ = globalObject.reportActiveExceptionAsUnhandled(e);
             return; }); });
-            if (self._subscription_ctx.invokeCallbacks(globalObject, channel_value, (&.{ message_value, channel_value }))) |_| {} else |__ce_21| { _ = &__ce_21; return; }
+            if (self._subscription_ctx.invokeCallbacks(globalObject, channel_value, (&.{ message_value, channel_value }))) |_| {} else |__ce_22| { _ = &__ce_22; return; }
             _ = self.client.onWritable();
             _ = self.updatePollRef();
     }
@@ -1277,7 +1281,7 @@ pub fn failWithJSValue(self: *JSValkeyClient, value: JSValue) void {
                 if (js.connectionPromiseGetCached(this_value)) |promise| {
                     _ = &promise;
                     _ = js.connectionPromiseSetCached(this_value, globalObject, .zero);
-                    if ((promise.asPromise()).?.reject(globalObject, value)) |_| {} else |__ce_23| { _ = &__ce_23;  }
+                    if ((promise.asPromise()).?.reject(globalObject, value)) |_| {} else |__ce_24| { _ = &__ce_24;  }
                 }
             }
             if (js.oncloseGetCached(this_value)) |on_close| {
@@ -1428,7 +1432,7 @@ pub fn deinit(self: *JSValkeyClient) void {
 
 pub fn updatePollRef(self: *JSValkeyClient) void {
             const has_pending_commands = self.client.hasAnyPendingCommands();
-            const has_subscriptions = ((self.client.status != .disconnected) and (blk_catch_26: { break :blk_catch_26 ((self._subscription_ctx.hasSubscriptions(self.globalObject)) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 false; }); }));
+            const has_subscriptions = ((self.client.status != .disconnected) and (blk_catch_27: { break :blk_catch_27 ((self._subscription_ctx.hasSubscriptions(self.globalObject)) catch |__ce_27| { _ = &__ce_27; break :blk_catch_27 @as(bool, false); }); }));
             const has_activity = ((has_pending_commands or has_subscriptions) or self.client.flags.is_reconnecting);
             if ((has_activity or (self.client.status == .connecting))) {
                 _ = self.poll_ref.ref(self.client.vm);

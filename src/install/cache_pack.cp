@@ -134,24 +134,30 @@ fn isNpmEntryVersion(s: []const u8): bool {
     }
     rest = withoutHex16(rest, '-', false) ?? return false;
     rest = withoutHex16(rest, '+', true) ?? return false;
-    if (std.mem.indexOf(u8, rest, "@@") != null) {
-        if (idx := std.mem.indexOf(u8, rest, "@@@")) {
-            const after = rest[idx + 3 ..];
-            let dlen: usize = 0;
-            while (dlen < after.len && isAsciiDigit(after[dlen])) : (dlen += 1) {}
-            if (dlen == 0) return false;
-            const tail = after[dlen..];
-            if (tail.len == 0) return true;
-            if (tail.len > 2 && tail[0] == '@' && tail[1] == '@') {
-                const host = tail[2..];
-                if (host.len == 0) return false;
-                for (ch of host) {
-                    if (ch == '@' || ch == '/') return false;
-                }
-                return true;
-            }
-            return false;
+    if (std.mem.startsWith(u8, rest, "@@") && !std.mem.startsWith(u8, rest, "@@@")) {
+        const after_host_prefix = rest[2..];
+        const end_idx = std.mem.indexOf(u8, after_host_prefix, "@@@") ?? return false;
+        const host = after_host_prefix[0..end_idx];
+        if (host.len == 0) return false;
+        for (ch of host) {
+            if (ch == '@' || ch == '/') return false;
         }
+        rest = after_host_prefix[end_idx..];
+    }
+    if (!std.mem.startsWith(u8, rest, "@@@")) return false;
+    const after = rest[3..];
+    let dlen: usize = 0;
+    while (dlen < after.len && isAsciiDigit(after[dlen])) : (dlen += 1) {}
+    if (dlen == 0) return false;
+    const tail = after[dlen..];
+    if (tail.len == 0) return true;
+    if (tail.len > 2 && tail[0] == '@' && tail[1] == '@') {
+        const host = tail[2..];
+        if (host.len == 0) return false;
+        for (ch of host) {
+            if (ch == '@' || ch == '/') return false;
+        }
+        return true;
     }
     return false;
 }
@@ -160,6 +166,7 @@ fn isSafeLockfilePackageName(name: []const u8): bool {
     if (name.len == 0 || name.len > 214) return false;
     if (Dependency.containsControlCharacter(name)) return false;
     if (std.mem.indexOfScalar(u8, name, '\\') != null) return false;
+    if (std.mem.indexOfScalar(u8, name, ':') != null) return false;
     if (std.mem.indexOf(u8, name, "..") != null) return false;
     return true;
 }
@@ -177,6 +184,7 @@ fn isNpmEntryPackageName(name: []const u8): bool {
 
 fn isSafeResolvedTag(tag: []const u8): bool {
     if (tag.len == 0 || tag.len > 255) return false;
+    if (tag[0] == '-') return false;
     if (strings.eqlComptime(tag, ".") || strings.eqlComptime(tag, "..")) return false;
     for (ch of tag) {
         if (!isAsciiGraphic(ch) || ch == '/' || ch == '\\') return false;
@@ -209,7 +217,7 @@ fn entryTag(name: []const u8): PackTag? {
     }
     if (std.mem.startsWith(u8, name, "@G@")) {
         const id = name[3..];
-        if (!isSafeResolvedTag(id)) return null;
+        if (!isSafeResolvedTag(id) || std.mem.indexOfScalar(u8, id, '@') != null) return null;
         return .git;
     }
     const search_start: usize = if (name[0] == '@') 1 else 0;
@@ -328,6 +336,22 @@ fn readRecordHeader(r: *PackReader, path_buf: []u8): !RecordHeader {
         path_len: path_len,
         mode: mode,
         size: size,
+    };
+}
+
+fn packErrMsg(e: anyerror): []const u8 {
+    return switch (e) {
+        error.TruncatedPack => "truncated pack file",
+        error.PathTooLong => "path is too long",
+        error.UnsafeSymlink => "cache entry has symlink that may point outside it",
+        error.UnsafeEntryPath => "cache entry path cannot be packed",
+        error.FileChanged => "file changed while packing",
+        error.FileNotFound => "ENOENT",
+        error.PathAlreadyExists => "EEXIST",
+        error.IsDir => "EISDIR",
+        error.NotDir => "ENOTDIR",
+        error.InvalidUtf8 => "EILSEQ",
+        else => @errorName(e),
     };
 }
 
@@ -517,9 +541,10 @@ pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8
     defer allocator.free(io_buf);
 
     if (!dry_run) {
-        const tmp_path = std.fmt.allocPrint(allocator, "{s}.tmp.{d}", .{ dest_path, bun.c.getpid() }) catch e => failPack(false, @errorName(e));
+        ensureParentDirs(std.fs.cwd(), dest_path) catch {};
+        const tmp_path = std.fmt.allocPrint(allocator, "{s}.tmp.{d}", .{ dest_path, bun.c.getpid() }) catch e => failPack(false, packErrMsg(e));
         defer allocator.free(tmp_path);
-        let out_file = std.fs.cwd().createFile(tmp_path, .{ .truncate = true }) catch e => failPack(false, @errorName(e));
+        let out_file = std.fs.cwd().createFile(tmp_path, .{ .truncate = true }) catch e => failPack(false, packErrMsg(e));
         let pw = PackWriter{
             file: out_file,
             pos: 0,
@@ -528,14 +553,14 @@ pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8
         pw.writeAllRaw(MAGIC) catch e => {
             out_file.close();
             std.fs.cwd().deleteFile(tmp_path) catch {};
-            failPack(false, @errorName(e));
+            failPack(false, packErrMsg(e));
         };
 
         for (entry_name of entries.items) {
             pw.writeHeader(KIND_PACKAGE, entry_name, 0, 0) catch e => {
                 out_file.close();
                 std.fs.cwd().deleteFile(tmp_path) catch {};
-                failPack(false, @errorName(e));
+                failPack(false, packErrMsg(e));
             };
             const body_start = pw.pos;
             pw.hasher = Wyhash.init(0);
@@ -544,20 +569,20 @@ pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8
             let pkg_dir = cache_dir.openDir(entry_name, .{ .iterate = true }) catch e => {
                 out_file.close();
                 std.fs.cwd().deleteFile(tmp_path) catch {};
-                failPack(false, @errorName(e));
+                failPack(false, packErrMsg(e));
             };
             packDirRecursive(allocator, &pw, pkg_dir, "", io_buf, &file_count, &total_bytes, false) catch e => {
                 pkg_dir.close();
                 out_file.close();
                 std.fs.cwd().deleteFile(tmp_path) catch {};
-                failPack(false, @errorName(e));
+                failPack(false, packErrMsg(e));
             };
             pkg_dir.close();
 
             pw.writeHeader(KIND_CHECKSUM, "", 0, 8) catch e => {
                 out_file.close();
                 std.fs.cwd().deleteFile(tmp_path) catch {};
-                failPack(false, @errorName(e));
+                failPack(false, packErrMsg(e));
             };
             const checksum = pw.hasher.final();
             let csum_buf: [8]u8 = undefined;
@@ -565,24 +590,24 @@ pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8
             pw.writeAllRaw(&csum_buf) catch e => {
                 out_file.close();
                 std.fs.cwd().deleteFile(tmp_path) catch {};
-                failPack(false, @errorName(e));
+                failPack(false, packErrMsg(e));
             };
             pw.patchU64(body_start - 8, pw.pos - body_start) catch e => {
                 out_file.close();
                 std.fs.cwd().deleteFile(tmp_path) catch {};
-                failPack(false, @errorName(e));
+                failPack(false, packErrMsg(e));
             };
         }
 
         pw.writeHeader(KIND_END, "", 0, 0) catch e => {
             out_file.close();
             std.fs.cwd().deleteFile(tmp_path) catch {};
-            failPack(false, @errorName(e));
+            failPack(false, packErrMsg(e));
         };
         out_file.close();
         std.fs.cwd().rename(tmp_path, dest_path) catch e => {
             std.fs.cwd().deleteFile(tmp_path) catch {};
-            failPack(false, @errorName(e));
+            failPack(false, packErrMsg(e));
         };
     } else {
         let dummy_file: std.fs.File = undefined;
@@ -595,7 +620,7 @@ pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8
     }
 
     if (missing_count > 0) {
-        Output.errGeneric("warn: skipping {d} package{s} not in cache (run bun install first)", .{
+        Output.warn("skipping {d} package{s} not in cache (run bun install first)", .{
             missing_count,
             if (missing_count == 1) "" else "s",
         });
@@ -644,11 +669,21 @@ fn createIndexLinkForNpm(cache_dir: std.fs.Dir, entry_name: []const u8) {
     idx_dir.symLink(target, idx_name, .{ .is_directory = true }) catch {};
 }
 
+struct StagedPkg {
+    entry_name: []u8,
+    stage_rel: []u8,
+    tag: PackTag,
+}
+
+fn cleanupStage(cache_dir: std.fs.Dir, stage_root: []const u8) {
+    cache_dir.deleteTree(stage_root) catch {};
+}
+
 pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u8, dry_run: bool) {
     const start_ns = std.time.nanoTimestamp();
-    let in_file = std.fs.cwd().openFile(src_path, .{}) catch e => failPack(true, @errorName(e));
+    let in_file = std.fs.cwd().openFile(src_path, .{}) catch e => failPack(true, packErrMsg(e));
     defer in_file.close();
-    const st = in_file.stat() catch e => failPack(true, @errorName(e));
+    const st = in_file.stat() catch e => failPack(true, packErrMsg(e));
 
     let pr = PackReader{
         file: in_file,
@@ -665,11 +700,23 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
 
     const cache_dir = pm.getCacheDirectory();
     const cache_info = PackageManager.fetchCacheDirectoryPath(pm.env, &pm.options);
-    let io_buf = allocator.alloc(u8, IO_BUFFER_LEN) catch e => failPack(true, @errorName(e));
+    let io_buf = allocator.alloc(u8, IO_BUFFER_LEN) catch e => failPack(true, packErrMsg(e));
     defer allocator.free(io_buf);
     let path_buf: [4096]u8 = undefined;
     let prev_name: ([]u8)? = null;
     defer if (p := prev_name) allocator.free(p);
+
+    let stage_root_buf: bun.PathBuffer = undefined;
+    const stage_root = std.fmt.bufPrint(&stage_root_buf, ".unpack-tmp-{d}", .{bun.c.getpid()}) catch failPack(true, "path is too long");
+    let staged = std.array_list.Managed(StagedPkg).init(allocator);
+    defer {
+        for (sp of staged.items) {
+            allocator.free(sp.entry_name);
+            allocator.free(sp.stage_rel);
+        }
+        staged.deinit();
+        if (!dry_run) cleanupStage(cache_dir, stage_root);
+    }
 
     let total_pkgs: usize = 0;
     let new_pkgs: usize = 0;
@@ -677,28 +724,42 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
     let total_bytes: u64 = 0;
 
     while (true) {
-        const hdr = readRecordHeader(&pr, &path_buf) catch e => failPackRecord(true, @errorName(e), pr.record, "");
+        const hdr = readRecordHeader(&pr, &path_buf) catch e => {
+            if (!dry_run) cleanupStage(cache_dir, stage_root);
+            failPackRecord(true, packErrMsg(e), pr.record, "");
+        };
         if (hdr.kind == KIND_END) {
-            if (hdr.path_len != 0 || hdr.mode != 0 || hdr.size != 0) {
+            if (hdr.mode != 0) {
+                if (!dry_run) cleanupStage(cache_dir, stage_root);
                 failPackRecord(true, "malformed record", pr.record, "");
             }
-            if (pr.pos != pr.len) {
+            if (hdr.path_len != 0 || hdr.size != 0 || pr.pos != pr.len) {
+                if (!dry_run) cleanupStage(cache_dir, stage_root);
                 failPack(true, "trailing bytes after pack");
             }
             break;
         }
         if (hdr.kind != KIND_PACKAGE) {
+            if (!dry_run) cleanupStage(cache_dir, stage_root);
             failPackRecord(true, "record outside of a package", pr.record, path_buf[0..hdr.path_len]);
         }
+        if (hdr.mode != 0) {
+            if (!dry_run) cleanupStage(cache_dir, stage_root);
+            failPackRecord(true, "malformed record", pr.record, path_buf[0..hdr.path_len]);
+        }
         const entry_name_tmp = path_buf[0..hdr.path_len];
-        const tag = entryTag(entry_name_tmp) ?? failPackRecord(true, "invalid cache entry name", pr.record, entry_name_tmp);
+        const tag = entryTag(entry_name_tmp) ?? {
+            if (!dry_run) cleanupStage(cache_dir, stage_root);
+            failPackRecord(true, "invalid cache entry name", pr.record, entry_name_tmp);
+        };
         if (p := prev_name) {
             if (std.mem.order(u8, entry_name_tmp, p) != .gt) {
+                if (!dry_run) cleanupStage(cache_dir, stage_root);
                 failPackRecord(true, "packages out of order", pr.record, entry_name_tmp);
             }
             allocator.free(p);
         }
-        const entry_name_owned = allocator.dupe(u8, entry_name_tmp) catch e => failPack(true, @errorName(e));
+        const entry_name_owned = allocator.dupe(u8, entry_name_tmp) catch e => failPack(true, packErrMsg(e));
         prev_name = entry_name_owned;
         const entry_name: []const u8 = entry_name_owned;
         const pkg_end = pr.pos + hdr.size;
@@ -706,22 +767,39 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
 
         if (isEntryCompleteAt(cache_dir, entry_name, tag)) {
             cached_pkgs += 1;
-            pr.skip(hdr.size) catch failPackRecord(true, "truncated pack file", pr.record, entry_name);
+            pr.skip(hdr.size) catch {
+                if (!dry_run) cleanupStage(cache_dir, stage_root);
+                failPackRecord(true, "truncated pack file", pr.record, entry_name);
+            };
             continue;
         }
 
         new_pkgs += 1;
         let stage_rel_buf: bun.PathBuffer = undefined;
-        const stage_rel = std.fmt.bufPrint(&stage_rel_buf, ".unpack-{d}-{d}", .{ bun.c.getpid(), new_pkgs }) catch failPack(true, "path is too long");
+        const stage_rel = std.fmt.bufPrint(&stage_rel_buf, "{s}/{d}", .{ stage_root, new_pkgs }) catch failPack(true, "path is too long");
         let stage_dir_opt: std.fs.Dir? = null;
         if (!dry_run) {
-            cache_dir.deleteTree(stage_rel) catch {};
-            stage_dir_opt = cache_dir.makeOpenPath(stage_rel, .{ .iterate = true }) catch e => failPack(true, @errorName(e));
+            stage_dir_opt = cache_dir.makeOpenPath(stage_rel, .{ .iterate = true }) catch e => {
+                cleanupStage(cache_dir, stage_root);
+                failPack(true, packErrMsg(e));
+            };
         }
 
         pr.hasher = Wyhash.init(0);
         pr.hasher.update(entry_name);
         let saw_checksum = false;
+        let saw_package_json = false;
+        let saw_bun_tag = false;
+        let seen_dirs = std.StringHashMap(void).init(allocator);
+        let seen_entries = std.StringHashMap(void).init(allocator);
+        defer {
+            let dit = seen_dirs.keyIterator();
+            while (k := dit.next()) allocator.free(k.*);
+            seen_dirs.deinit();
+            let eit = seen_entries.keyIterator();
+            while (k := eit.next()) allocator.free(k.*);
+            seen_entries.deinit();
+        }
         let links = std.array_list.Managed(DeferredLink).init(allocator);
         defer {
             for (lk of links.items) {
@@ -733,83 +811,153 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
 
         while (pr.pos < pkg_end) {
             const inner = readRecordHeader(&pr, &path_buf) catch e => {
-                if (*sd := stage_dir_opt) { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; }
-                failPackRecord(true, @errorName(e), pr.record, entry_name);
+                if (*sd := stage_dir_opt) sd.close();
+                if (!dry_run) cleanupStage(cache_dir, stage_root);
+                failPackRecord(true, packErrMsg(e), pr.record, entry_name);
             };
             if (inner.size > pkg_end -| pr.pos) {
-                if (*sd := stage_dir_opt) { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; }
+                if (*sd := stage_dir_opt) sd.close();
+                if (!dry_run) cleanupStage(cache_dir, stage_root);
                 failPackRecord(true, "record runs past end of package", pr.record, path_buf[0..inner.path_len]);
             }
             const rel = path_buf[0..inner.path_len];
             if (inner.kind == KIND_CHECKSUM) {
                 if (rel.len != 0 || inner.size != 8 || pkg_end - pr.pos != 8) {
-                    if (*sd := stage_dir_opt) { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; }
+                    if (*sd := stage_dir_opt) sd.close();
+                    if (!dry_run) cleanupStage(cache_dir, stage_root);
                     failPackRecord(true, "malformed checksum record", pr.record, "");
                 }
                 const computed = pr.hasher.final();
                 let stored_buf: [8]u8 = undefined;
-                pr.readExact(&stored_buf, false) catch failPackRecord(true, "truncated pack file", pr.record, "");
+                pr.readExact(&stored_buf, false) catch {
+                    if (*sd := stage_dir_opt) sd.close();
+                    if (!dry_run) cleanupStage(cache_dir, stage_root);
+                    failPackRecord(true, "truncated pack file", pr.record, "");
+                };
                 const stored = std.mem.readInt(u64, &stored_buf, .little);
                 if (stored != computed) {
-                    if (*sd := stage_dir_opt) { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; }
+                    if (*sd := stage_dir_opt) sd.close();
+                    if (!dry_run) cleanupStage(cache_dir, stage_root);
                     failPackRecord(true, "checksum mismatch", pr.record, entry_name);
                 }
                 saw_checksum = true;
                 break;
             }
             if (!isSafeRelativePath(rel)) {
-                if (*sd := stage_dir_opt) { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; }
+                if (*sd := stage_dir_opt) sd.close();
+                if (!dry_run) cleanupStage(cache_dir, stage_root);
                 failPackRecord(true, "unsafe path", pr.record, rel);
             }
+            if (seen_entries.contains(rel)) {
+                if (*sd := stage_dir_opt) sd.close();
+                if (!dry_run) cleanupStage(cache_dir, stage_root);
+                const msg = if (inner.kind == KIND_SYMLINK) "symlink collides with another entry" else "duplicate path in package";
+                failPackRecord(true, msg, pr.record, rel);
+            }
+            if (slash := std.mem.lastIndexOfScalar(u8, rel, '/')) {
+                if (!seen_dirs.contains(rel[0..slash])) {
+                    if (*sd := stage_dir_opt) sd.close();
+                    if (!dry_run) cleanupStage(cache_dir, stage_root);
+                    failPackRecord(true, "path before its parent directory", pr.record, rel);
+                }
+            }
+            const rel_key = allocator.dupe(u8, rel) catch e => failPack(true, packErrMsg(e));
+            seen_entries.put(rel_key, undefined) catch e => failPack(true, packErrMsg(e));
             if (inner.kind == KIND_DIRECTORY) {
                 if (inner.size != 0) {
-                    if (*sd := stage_dir_opt) { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; }
+                    if (*sd := stage_dir_opt) sd.close();
+                    if (!dry_run) cleanupStage(cache_dir, stage_root);
                     failPackRecord(true, "directory record with contents", pr.record, rel);
                 }
+                const dir_key = allocator.dupe(u8, rel) catch e => failPack(true, packErrMsg(e));
+                seen_dirs.put(dir_key, undefined) catch e => failPack(true, packErrMsg(e));
                 if (*sd := stage_dir_opt) {
-                    sd.makePath(rel) catch e => { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; failPackRecord(true, @errorName(e), pr.record, rel); };
+                    sd.makePath(rel) catch e => {
+                        sd.close();
+                        cleanupStage(cache_dir, stage_root);
+                        failPackRecord(true, packErrMsg(e), pr.record, rel);
+                    };
                 }
             } else if (inner.kind == KIND_FILE) {
+                if (strings.eqlComptime(rel, "package.json")) saw_package_json = true;
+                if (strings.eqlComptime(rel, ".bun-tag")) saw_bun_tag = true;
                 total_bytes += inner.size;
                 let out_f_opt: std.fs.File? = null;
                 if (*sd := stage_dir_opt) {
-                    ensureParentDirs(sd, rel) catch e => { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; failPackRecord(true, @errorName(e), pr.record, rel); };
+                    ensureParentDirs(sd, rel) catch e => {
+                        sd.close();
+                        cleanupStage(cache_dir, stage_root);
+                        failPackRecord(true, packErrMsg(e), pr.record, rel);
+                    };
                     const mode: std.posix.mode_t = @intCast((inner.mode & 0o755) | 0o600);
-                    out_f_opt = sd.createFile(rel, .{ .truncate = true, .mode = mode }) catch e => { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; failPackRecord(true, @errorName(e), pr.record, rel); };
+                    out_f_opt = sd.createFile(rel, .{ .truncate = true, .mode = mode }) catch e => {
+                        sd.close();
+                        cleanupStage(cache_dir, stage_root);
+                        failPackRecord(true, packErrMsg(e), pr.record, rel);
+                    };
                 }
                 let remaining = inner.size;
                 while (remaining > 0) {
                     const want: usize = @intCast(@min(remaining, io_buf.len));
-                    pr.readExact(io_buf[0..want], true) catch failPackRecord(true, "truncated pack file", pr.record, rel);
+                    pr.readExact(io_buf[0..want], true) catch {
+                        if (*of := out_f_opt) of.close();
+                        if (*sd := stage_dir_opt) sd.close();
+                        if (!dry_run) cleanupStage(cache_dir, stage_root);
+                        failPackRecord(true, "truncated pack file", pr.record, rel);
+                    };
                     if (*of := out_f_opt) {
-                        of.writeAll(io_buf[0..want]) catch e => { of.close(); if (*sd := stage_dir_opt) { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; } failPackRecord(true, @errorName(e), pr.record, rel); };
+                        of.writeAll(io_buf[0..want]) catch e => {
+                            of.close();
+                            if (*sd := stage_dir_opt) sd.close();
+                            cleanupStage(cache_dir, stage_root);
+                            failPackRecord(true, packErrMsg(e), pr.record, rel);
+                        };
                     }
                     remaining -= want;
                 }
                 if (*of := out_f_opt) of.close();
             } else if (inner.kind == KIND_SYMLINK) {
                 if (inner.size > MAX_PACK_PATH_LEN) {
-                    if (*sd := stage_dir_opt) { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; }
+                    if (*sd := stage_dir_opt) sd.close();
+                    if (!dry_run) cleanupStage(cache_dir, stage_root);
                     failPackRecord(true, "symlink target is too long", pr.record, rel);
                 }
-                const target_buf = allocator.alloc(u8, @intCast(inner.size)) catch e => failPack(true, @errorName(e));
-                pr.readExact(target_buf, true) catch { allocator.free(target_buf); failPackRecord(true, "truncated pack file", pr.record, rel); };
+                const target_buf = allocator.alloc(u8, @intCast(inner.size)) catch e => failPack(true, packErrMsg(e));
+                pr.readExact(target_buf, true) catch {
+                    allocator.free(target_buf);
+                    if (*sd := stage_dir_opt) sd.close();
+                    if (!dry_run) cleanupStage(cache_dir, stage_root);
+                    failPackRecord(true, "truncated pack file", pr.record, rel);
+                };
                 if (!isSafeSymlinkTarget(rel, target_buf)) {
                     allocator.free(target_buf);
-                    if (*sd := stage_dir_opt) { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; }
+                    if (*sd := stage_dir_opt) sd.close();
+                    if (!dry_run) cleanupStage(cache_dir, stage_root);
                     failPackRecord(true, "unsafe symlink target", pr.record, rel);
                 }
-                const rel_dup = allocator.dupe(u8, rel) catch e => failPack(true, @errorName(e));
-                links.append(DeferredLink{ rel: rel_dup, target: target_buf }) catch e => failPack(true, @errorName(e));
+                const rel_dup = allocator.dupe(u8, rel) catch e => failPack(true, packErrMsg(e));
+                links.append(DeferredLink{ rel: rel_dup, target: target_buf }) catch e => failPack(true, packErrMsg(e));
             } else {
-                if (*sd := stage_dir_opt) { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; }
+                if (*sd := stage_dir_opt) sd.close();
+                if (!dry_run) cleanupStage(cache_dir, stage_root);
                 failPackRecord(true, "unknown kind of record", pr.record, rel);
             }
         }
 
         if (!saw_checksum) {
-            if (*sd := stage_dir_opt) { sd.close(); cache_dir.deleteTree(stage_rel) catch {}; }
+            if (*sd := stage_dir_opt) sd.close();
+            if (!dry_run) cleanupStage(cache_dir, stage_root);
             failPackRecord(true, "package is incomplete", pr.record, entry_name);
+        }
+        if (tag == .npm && !saw_package_json) {
+            if (*sd := stage_dir_opt) sd.close();
+            if (!dry_run) cleanupStage(cache_dir, stage_root);
+            failPackRecord(true, "npm package is missing package.json", pr.record, entry_name);
+        }
+        if (tag == .git && !saw_bun_tag) {
+            if (*sd := stage_dir_opt) sd.close();
+            if (!dry_run) cleanupStage(cache_dir, stage_root);
+            failPackRecord(true, "git package is missing .bun-tag", pr.record, entry_name);
         }
 
         if (*sd := stage_dir_opt) {
@@ -817,24 +965,42 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
                 ensureParentDirs(sd, lk.rel) catch {};
                 sd.symLink(lk.target, lk.rel, .{}) catch e => {
                     sd.close();
-                    cache_dir.deleteTree(stage_rel) catch {};
-                    failPackRecord(true, @errorName(e), pr.record, lk.rel);
+                    cleanupStage(cache_dir, stage_root);
+                    const msg = if (e == error.PathAlreadyExists) "symlink collides with another entry" else packErrMsg(e);
+                    failPackRecord(true, msg, pr.record, lk.rel);
                 };
             }
             sd.close();
-            if (slash := std.mem.lastIndexOfScalar(u8, entry_name, '/')) {
-                cache_dir.makePath(entry_name[0..slash]) catch {};
-            }
-            cache_dir.deleteTree(entry_name) catch {};
-            cache_dir.rename(stage_rel, entry_name) catch e => {
-                cache_dir.deleteTree(stage_rel) catch {};
-                failPack(true, @errorName(e));
-            };
-            if (tag == .npm) {
-                createIndexLinkForNpm(cache_dir, entry_name);
-            }
+            const en_dup = allocator.dupe(u8, entry_name) catch e => failPack(true, packErrMsg(e));
+            const sr_dup = allocator.dupe(u8, stage_rel) catch e => failPack(true, packErrMsg(e));
+            staged.append(StagedPkg{ entry_name: en_dup, stage_rel: sr_dup, tag: tag }) catch e => failPack(true, packErrMsg(e));
         }
         * = cache_info;
+    }
+
+    // Phase 2: Entire pack verified! Commit all staged packages atomically.
+    if (!dry_run) {
+        for (sp of staged.items) {
+            if (slash := std.mem.lastIndexOfScalar(u8, sp.entry_name, '/')) {
+                cache_dir.makePath(sp.entry_name[0..slash]) catch {};
+            }
+            // Don't touch an existing directory (complete or not).
+            if (existing := cache_dir.openDir(sp.entry_name, .{}) catch null) {
+                let ex_mut = existing;
+                ex_mut.close();
+                continue;
+            }
+            cache_dir.rename(sp.stage_rel, sp.entry_name) catch e => {
+                if (e != error.PathAlreadyExists && e != error.DirNotEmpty) {
+                    cleanupStage(cache_dir, stage_root);
+                    failPack(true, packErrMsg(e));
+                }
+            };
+            if (sp.tag == .npm) {
+                createIndexLinkForNpm(cache_dir, sp.entry_name);
+            }
+        }
+        cleanupStage(cache_dir, stage_root);
     }
 
     const verb: []const u8 = if (dry_run) "Would unpack" else "Unpacked";

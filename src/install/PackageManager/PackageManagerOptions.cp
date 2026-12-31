@@ -679,6 +679,15 @@ pub union(enum) PatchFeatures {
                 }
             }
 
+            if (dry_run := config.dry_run) {
+                if (dry_run) {
+                    _.do.install_packages = false;
+                    _.dry_run = true;
+                    _.do.write_package_json = false;
+                    _.do.save_lockfile = false;
+                }
+            }
+
             if (save_text_lockfile := config.save_text_lockfile) {
                 _.save_text_lockfile = save_text_lockfile;
             }

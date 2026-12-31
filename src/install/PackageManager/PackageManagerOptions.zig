@@ -760,6 +760,15 @@ self.ca = (&.{ ca_str });
                     self.enable.frozen_lockfile = true;
                 }
             }
+            if (config.dry_run) |dry_run| {
+                _ = &dry_run;
+                if (dry_run) {
+                    self.do.install_packages = false;
+                    self.dry_run = true;
+                    self.do.write_package_json = false;
+                    self.do.save_lockfile = false;
+                }
+            }
             if (config.save_text_lockfile) |save_text_lockfile| {
                 _ = &save_text_lockfile;
                 self.save_text_lockfile = save_text_lockfile;

@@ -464,7 +464,9 @@ pub struct ValkeyClient {
                 _.in_flight.writeItem(.{
                     .meta = command.meta,
                     .promise = command.promise,
+                    .resubscribe_channel = command.resubscribe_channel,
                 }) catch e => bun.handleOom(e);
+                command.resubscribe_channel = null;
 
                 total += 1;
                 total_bytelength += command.serialized_data.len;
@@ -1101,11 +1103,38 @@ pub struct ValkeyClient {
             switch (effective_value.*) {
                 .Error err_str => {
                     const globalThis: *jsc.JSGlobalObject! = unsafe { _.globalObject() };
+                    if (*p := pair_maybe) {
+                        if (p.meta.is_resubscribe) {
+                            const loop = _.vm.eventLoop();
+                            loop.enter();
+                            defer loop.exit();
+                            const ch = p.resubscribe_channel ?? "";
+                            defer if (owned := p.resubscribe_channel) _.allocator.free(owned);
+                            p.promise.promise.resolve(globalThis, .js_undefined) catch {};
+                            let msg_list = std.array_list.Managed(u8).init(_.allocator);
+                            defer msg_list.deinit();
+                            msg_list.writer().print("Redis refused to subscribe to \"{s}\" again: \"", .{ch}) catch {};
+                            for (c of err_str) {
+                                if (c == '\'') {
+                                    msg_list.appendSlice("\\'") catch {};
+                                } else {
+                                    msg_list.append(c) catch {};
+                                }
+                            }
+                            msg_list.append('"') catch {};
+                            const warning_js = bun.String.createUTF8ForJS(globalThis, msg_list.items) catch .js_undefined;
+                            const warning_type_js = bun.String.createAtomIfPossible("Warning").toJS(globalThis) catch .js_undefined;
+                            const code_js = bun.String.createAtomIfPossible("ERR_REDIS_SERVER_ERROR").toJS(globalThis) catch .js_undefined;
+                            globalThis.emitWarning(warning_js, warning_type_js, code_js, .js_undefined) catch {};
+                            return;
+                        }
+                    }
                     const err_val = protocol.valkeyErrorToJS(globalThis, err_str, protocol.RedisError.ServerError);
                     if (*p := pair_maybe) {
                         const loop = _.vm.eventLoop();
                         loop.enter();
                         defer loop.exit();
+                        if (owned := p.resubscribe_channel) _.allocator.free(owned);
                         p.rejectCommand(globalThis, err_val)?;
                     }
                     _.failWithJSValue(globalThis, err_val)?;
@@ -1271,6 +1300,7 @@ pub struct ValkeyClient {
         _.in_flight.writeItem(.{
             .meta = offline_cmd.meta,
             .promise = offline_cmd.promise,
+            .resubscribe_channel = offline_cmd.resubscribe_channel,
         }) catch e => bun.handleOom(e);
         const data = offline_cmd.serialized_data;
 
@@ -1346,9 +1376,14 @@ pub struct ValkeyClient {
             else => unreachable,
         }
 
+        const ch_dup: ([]const u8)? = if (ch := command.resubscribe_channel)
+            _.allocator.dupe(u8, ch) catch null
+        else
+            null;
         const cmd_pair = Command.PromisePair{
             .meta = command.meta,
             .promise = promise.*,
+            .resubscribe_channel = ch_dup,
         };
 
         // Add to queue with command type
