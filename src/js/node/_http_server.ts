@@ -1040,6 +1040,20 @@ function attachExternalSocketParser(
           }
         };
       }
+      queuedReq.once("close", () => {
+        if (
+          !queuedReq.complete &&
+          (socket[kPausedByReadStop] || pausedInRequestListener) &&
+          !socket.destroyed &&
+          socket.readable &&
+          !socket[kUpgraded] &&
+          !socket[kPipelineBackpressurePaused]
+        ) {
+          socket[kPausedByReadStop] = false;
+          pausedInRequestListener = false;
+          socket.resume();
+        }
+      });
       res.assignSocket(socket);
       res.once("close", finishRequestTrack);
       res.once("finish", () => {
