@@ -5843,7 +5843,55 @@ pub fn parseFor(self: *@This()) anyerror!void {
                     }
                     self.pos = (self.pos + 1);
                 }
+                _ = self.matchByte(59);
                 return;
+            }
+            if (self.peekKeyword("type")) {
+                const saved_type = self.pos;
+                _ = self.readIdent();
+                _ = self.skipWsAndComments();
+                if (isIdentStart(self.peek())) {
+                    var depth: usize = 0;
+                    _ = &depth;
+                    while ((self.pos < self.source.len)) {
+                        const ch = self.source[@as(usize, @intCast(self.pos))];
+                        if ((((ch == 34) or (ch == 39)) or (ch == 96))) {
+                            const q = ch;
+                            self.pos = (self.pos + 1);
+                            while ((self.pos < self.source.len)) {
+                                const sc = self.source[@as(usize, @intCast(self.pos))];
+                                self.pos = (self.pos + 1);
+                                if (((sc == 92) and (self.pos < self.source.len))) {
+                                    self.pos = (self.pos + 1);
+                                } else {
+                                    if ((sc == q)) {
+                                        break;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        if ((((ch == 123) or (ch == 40)) or (ch == 91))) {
+                            depth = (depth + 1);
+                            self.pos = (self.pos + 1);
+                            continue;
+                        }
+                        if ((((ch == 125) or (ch == 41)) or (ch == 93))) {
+                            if ((depth > 0)) {
+                                depth = (depth - 1);
+                            }
+                            self.pos = (self.pos + 1);
+                            continue;
+                        }
+                        if (((ch == 59) and (depth == 0))) {
+                            self.pos = (self.pos + 1);
+                            break;
+                        }
+                        self.pos = (self.pos + 1);
+                    }
+                    return;
+                }
+                self.pos = saved_type;
             }
             if (self.peekKeyword("declare")) {
                 const saved_decl = self.pos;
@@ -6778,7 +6826,55 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                     }
                     self.pos = (self.pos + 1);
                 }
+                _ = self.matchByte(59);
                 return;
+            }
+            if (self.peekKeyword("type")) {
+                const saved_type = self.pos;
+                _ = self.readIdent();
+                _ = self.skipWsAndComments();
+                if (isIdentStart(self.peek())) {
+                    var depth: usize = 0;
+                    _ = &depth;
+                    while ((self.pos < self.source.len)) {
+                        const ch = self.source[@as(usize, @intCast(self.pos))];
+                        if ((((ch == 34) or (ch == 39)) or (ch == 96))) {
+                            const q = ch;
+                            self.pos = (self.pos + 1);
+                            while ((self.pos < self.source.len)) {
+                                const sc = self.source[@as(usize, @intCast(self.pos))];
+                                self.pos = (self.pos + 1);
+                                if (((sc == 92) and (self.pos < self.source.len))) {
+                                    self.pos = (self.pos + 1);
+                                } else {
+                                    if ((sc == q)) {
+                                        break;
+                                    }
+                                }
+                            }
+                            continue;
+                        }
+                        if ((((ch == 123) or (ch == 40)) or (ch == 91))) {
+                            depth = (depth + 1);
+                            self.pos = (self.pos + 1);
+                            continue;
+                        }
+                        if ((((ch == 125) or (ch == 41)) or (ch == 93))) {
+                            if ((depth > 0)) {
+                                depth = (depth - 1);
+                            }
+                            self.pos = (self.pos + 1);
+                            continue;
+                        }
+                        if (((ch == 59) and (depth == 0))) {
+                            self.pos = (self.pos + 1);
+                            break;
+                        }
+                        self.pos = (self.pos + 1);
+                    }
+                    return;
+                }
+                self.pos = saved_type;
             }
             if (self.peekKeyword("declare")) {
                 const saved_decl = self.pos;
@@ -6973,6 +7069,37 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                     _ = try self.emitExportProp("default", def_val);
                     _ = self.matchByte(59);
                     return;
+                }
+                if (self.peekKeyword("type")) {
+                    const saved_et = self.pos;
+                    _ = self.readIdent();
+                    _ = self.skipWsAndComments();
+                    if (((self.peek() == 123) or (self.peek() == 42))) {
+                        var depth: usize = 0;
+                        _ = &depth;
+                        while ((self.pos < self.source.len)) {
+                            const ch = self.source[@as(usize, @intCast(self.pos))];
+                            if ((ch == 123)) {
+                                depth = (depth + 1);
+                                self.pos = (self.pos + 1);
+                                continue;
+                            }
+                            if ((ch == 125)) {
+                                if ((depth > 0)) {
+                                    depth = (depth - 1);
+                                }
+                                self.pos = (self.pos + 1);
+                                continue;
+                            }
+                            if (((ch == 59) and (depth == 0))) {
+                                self.pos = (self.pos + 1);
+                                break;
+                            }
+                            self.pos = (self.pos + 1);
+                        }
+                        return;
+                    }
+                    self.pos = saved_et;
                 }
                 if (((self.peek() == 123) or (self.peek() == 42))) {
                     var is_star = false;

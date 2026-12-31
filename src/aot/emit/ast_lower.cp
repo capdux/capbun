@@ -5180,7 +5180,50 @@ pub const LoweredModule = struct {
                 }
                 _.pos += 1;
             }
+            * = _.matchByte(';');
             return;
+        }
+        if (_.peekKeyword("type")) {
+            const saved_type = _.pos;
+            * = _.readIdent();
+            _.skipWsAndComments();
+            if (isIdentStart(_.peek())) {
+                let depth: usize = 0;
+                while (_.pos < _.source.len) {
+                    const ch = _.source[_.pos];
+                    if (ch == '"' || ch == '\'' || ch == '`') {
+                        const q = ch;
+                        _.pos += 1;
+                        while (_.pos < _.source.len) {
+                            const sc = _.source[_.pos];
+                            _.pos += 1;
+                            if (sc == '\\' && _.pos < _.source.len) {
+                                _.pos += 1;
+                            } else if (sc == q) {
+                                break;
+                            }
+                        }
+                        continue;
+                    }
+                    if (ch == '{' || ch == '(' || ch == '[') {
+                        depth += 1;
+                        _.pos += 1;
+                        continue;
+                    }
+                    if (ch == '}' || ch == ')' || ch == ']') {
+                        if (depth > 0) depth -= 1;
+                        _.pos += 1;
+                        continue;
+                    }
+                    if (ch == ';' && depth == 0) {
+                        _.pos += 1;
+                        break;
+                    }
+                    _.pos += 1;
+                }
+                return;
+            }
+            _.pos = saved_type;
         }
         if (_.peekKeyword("declare")) {
             const saved_decl = _.pos;
@@ -6052,7 +6095,50 @@ pub const LoweredModule = struct {
                 }
                 _.pos += 1;
             }
+            * = _.matchByte(';');
             return;
+        }
+        if (_.peekKeyword("type")) {
+            const saved_type = _.pos;
+            * = _.readIdent();
+            _.skipWsAndComments();
+            if (isIdentStart(_.peek())) {
+                let depth: usize = 0;
+                while (_.pos < _.source.len) {
+                    const ch = _.source[_.pos];
+                    if (ch == '"' || ch == '\'' || ch == '`') {
+                        const q = ch;
+                        _.pos += 1;
+                        while (_.pos < _.source.len) {
+                            const sc = _.source[_.pos];
+                            _.pos += 1;
+                            if (sc == '\\' && _.pos < _.source.len) {
+                                _.pos += 1;
+                            } else if (sc == q) {
+                                break;
+                            }
+                        }
+                        continue;
+                    }
+                    if (ch == '{' || ch == '(' || ch == '[') {
+                        depth += 1;
+                        _.pos += 1;
+                        continue;
+                    }
+                    if (ch == '}' || ch == ')' || ch == ']') {
+                        if (depth > 0) depth -= 1;
+                        _.pos += 1;
+                        continue;
+                    }
+                    if (ch == ';' && depth == 0) {
+                        _.pos += 1;
+                        break;
+                    }
+                    _.pos += 1;
+                }
+                return;
+            }
+            _.pos = saved_type;
         }
         if (_.peekKeyword("declare")) {
             const saved_decl = _.pos;
@@ -6247,6 +6333,34 @@ pub const LoweredModule = struct {
                 _.emitExportProp("default", def_val)?;
                 * = _.matchByte(';');
                 return;
+            }
+            if (_.peekKeyword("type")) {
+                const saved_et = _.pos;
+                * = _.readIdent();
+                _.skipWsAndComments();
+                if (_.peek() == '{' || _.peek() == '*') {
+                    let depth: usize = 0;
+                    while (_.pos < _.source.len) {
+                        const ch = _.source[_.pos];
+                        if (ch == '{') {
+                            depth += 1;
+                            _.pos += 1;
+                            continue;
+                        }
+                        if (ch == '}') {
+                            if (depth > 0) depth -= 1;
+                            _.pos += 1;
+                            continue;
+                        }
+                        if (ch == ';' && depth == 0) {
+                            _.pos += 1;
+                            break;
+                        }
+                        _.pos += 1;
+                    }
+                    return;
+                }
+                _.pos = saved_et;
             }
             if (_.peek() == '{' || _.peek() == '*') {
                 let is_star = false;
