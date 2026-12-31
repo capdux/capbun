@@ -30,6 +30,7 @@ pub const Stream = struct {
     content_length: u64? = null,
     recv_body_bytes: u64 = 0,
     opened_after_goaway: bool = false,
+    replenish_queued: bool = false,
 
     static fn init(initial_send: u32, initial_recv: u32): Stream {
         return Stream{
@@ -206,6 +207,7 @@ pub struct Connection {
 
     enc_buf: std.array_list.Managed(u8),
     replenish_buf: std.array_list.Managed(ReplenishItem),
+    replenish_order: std.array_list.Managed(u32),
     evict_buf: std.array_list.Managed(u32),
 
     preface_received: usize = 0,
@@ -236,6 +238,7 @@ pub struct Connection {
             header_block: std.array_list.Managed(u8).init(allocator),
             enc_buf: std.array_list.Managed(u8).init(allocator),
             replenish_buf: std.array_list.Managed(ReplenishItem).init(allocator),
+            replenish_order: std.array_list.Managed(u32).init(allocator),
             evict_buf: std.array_list.Managed(u32).init(allocator),
         };
     }
@@ -246,6 +249,7 @@ pub struct Connection {
         _.header_block.deinit();
         _.enc_buf.deinit();
         _.replenish_buf.deinit();
+        _.replenish_order.deinit();
         _.evict_buf.deinit();
         _.pending_local_window_acks.deinit();
     }
@@ -417,15 +421,28 @@ pub struct Connection {
             }
         }
         _.replenish_buf.clearRetainingCapacity();
-        let it = _.streams.iterator();
-        while (entry := it.next()) {
-            if (entry.value_ptr.state != .Closed && entry.value_ptr.recv_window.needsUpdate() && sink.sinkIsStreamReading(entry.key_ptr.*)) {
-                const inc = entry.value_ptr.recv_window.takeUpdate();
-                if (inc > 0) {
-                    _.replenish_buf.append(ReplenishItem{ id: entry.key_ptr.*, inc: inc }) catch {};
+        let write_idx: usize = 0;
+        for (id of _.replenish_order.items) {
+            if (s := _.streams.getPtr(id)) {
+                if (s.state == .Closed) {
+                    s.replenish_queued = false;
+                } else if (s.recv_window.needsUpdate()) {
+                    if (sink.sinkIsStreamReading(id)) {
+                        s.replenish_queued = false;
+                        const inc = s.recv_window.takeUpdate();
+                        if (inc > 0) {
+                            _.replenish_buf.append(ReplenishItem{ id: id, inc: inc }) catch {};
+                        }
+                    } else {
+                        _.replenish_order.items[write_idx] = id;
+                        write_idx += 1;
+                    }
+                } else {
+                    s.replenish_queued = false;
                 }
             }
         }
+        _.replenish_order.items.len = write_idx;
         for (item of _.replenish_buf.items) {
             _.sendWindowUpdate(sink, item.id, item.inc);
         }
@@ -446,6 +463,7 @@ pub struct Connection {
         let inc: u32 = 0;
         if (s := _.streams.getPtr(stream_id)) {
             if (s.state != .Closed && s.recv_window.needsUpdate() && sink.sinkIsStreamReading(stream_id)) {
+                s.replenish_queued = false;
                 inc = s.recv_window.takeUpdate();
             }
         }
@@ -1075,6 +1093,12 @@ pub struct Connection {
                     discard = true;
                 } else {
                     st.recv_window.onData(@as(i64, hdr.length));
+                    if (!st.replenish_queued && st.recv_window.needsUpdate()) {
+                        st.replenish_queued = true;
+                        _.replenish_order.append(hdr.stream_id) catch {
+                            st.replenish_queued = false;
+                        };
+                    }
                     if (st.recv_window.isOverflowedWith(recv_limit)) {
                         _.sendRstStream(sink, hdr.stream_id, .FlowControlError);
                         st.state = .Closed;
@@ -1185,6 +1209,12 @@ pub struct Connection {
                 decision = DataDecision{ rst: .StreamClosed };
             } else {
                 s.recv_window.onData(consumed);
+                if (!s.replenish_queued && s.recv_window.needsUpdate()) {
+                    s.replenish_queued = true;
+                    _.replenish_order.append(hdr.stream_id) catch {
+                        s.replenish_queued = false;
+                    };
+                }
                 if (s.recv_window.isOverflowedWith(recv_limit)) {
                     decision = DataDecision{ rst: .FlowControlError };
                 } else {

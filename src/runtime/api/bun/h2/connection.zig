@@ -135,6 +135,7 @@ pub const Connection = struct {
     header_disposition: BlockDisposition = .Deliver,
     enc_buf: std.array_list.Managed(u8),
     replenish_buf: std.array_list.Managed(ReplenishItem),
+    replenish_order: std.array_list.Managed(u32),
     evict_buf: std.array_list.Managed(u32),
     preface_received: usize = 0,
     last_stream_id: u32 = 0,
@@ -150,7 +151,7 @@ pub const Connection = struct {
     max_outbound_ack: u32 = 1000,
 
 pub fn init(allocator: Allocator, is_server: bool, local: Settings) Connection {
-            return Connection{ .allocator = allocator, .is_server = is_server, .local_settings = local, .remote_settings = Settings.initDefault(), .pending_local_window_acks = std.array_list.Managed(u32).init(allocator), .send_window = SendWindow.initDefault(), .recv_window = RecvWindow.initDefault(), .hpack_coder = hpack.Coder.init(local.header_table_size), .streams = std.AutoHashMap(u32, Stream).init(allocator), .header_block = std.array_list.Managed(u8).init(allocator), .enc_buf = std.array_list.Managed(u8).init(allocator), .replenish_buf = std.array_list.Managed(ReplenishItem).init(allocator), .evict_buf = std.array_list.Managed(u32).init(allocator) };
+            return Connection{ .allocator = allocator, .is_server = is_server, .local_settings = local, .remote_settings = Settings.initDefault(), .pending_local_window_acks = std.array_list.Managed(u32).init(allocator), .send_window = SendWindow.initDefault(), .recv_window = RecvWindow.initDefault(), .hpack_coder = hpack.Coder.init(local.header_table_size), .streams = std.AutoHashMap(u32, Stream).init(allocator), .header_block = std.array_list.Managed(u8).init(allocator), .enc_buf = std.array_list.Managed(u8).init(allocator), .replenish_buf = std.array_list.Managed(ReplenishItem).init(allocator), .replenish_order = std.array_list.Managed(u32).init(allocator), .evict_buf = std.array_list.Managed(u32).init(allocator) };
     }
 
 pub fn deinit(self: *Connection) void {
@@ -159,6 +160,7 @@ pub fn deinit(self: *Connection) void {
             _ = self.header_block.deinit();
             _ = self.enc_buf.deinit();
             _ = self.replenish_buf.deinit();
+            _ = self.replenish_order.deinit();
             _ = self.evict_buf.deinit();
             _ = self.pending_local_window_acks.deinit();
     }
@@ -335,16 +337,33 @@ pub fn replenishWindows(self: *Connection, sink: anytype) void {
                 }
             }
             _ = self.replenish_buf.clearRetainingCapacity();
-            var it = self.streams.iterator();
-            _ = &it;
-            while (it.next()) |entry| {
-                if ((((entry.value_ptr.state != .Closed) and entry.value_ptr.recv_window.needsUpdate()) and sink.sinkIsStreamReading(entry.key_ptr.*))) {
-                    const inc = entry.value_ptr.recv_window.takeUpdate();
-                    if ((inc > 0)) {
-                        if (self.replenish_buf.append(ReplenishItem{ .id = entry.key_ptr.*, .inc = inc })) |_| {} else |__ce_2| { _ = &__ce_2;  }
+            var write_idx: usize = 0;
+            _ = &write_idx;
+            for (self.replenish_order.items) |id| {
+                _ = &id;
+                if (self.streams.getPtr(id)) |s| {
+                    _ = &s;
+                    if ((s.state == .Closed)) {
+                        s.replenish_queued = false;
+                    } else {
+                        if (s.recv_window.needsUpdate()) {
+                            if (sink.sinkIsStreamReading(id)) {
+                                s.replenish_queued = false;
+                                const inc = s.recv_window.takeUpdate();
+                                if ((inc > 0)) {
+                                    if (self.replenish_buf.append(ReplenishItem{ .id = id, .inc = inc })) |_| {} else |__ce_2| { _ = &__ce_2;  }
+                                }
+                            } else {
+                                self.replenish_order.items[cp_cast_int(usize, write_idx)] = id;
+                                write_idx = (write_idx + 1);
+                            }
+                        } else {
+                            s.replenish_queued = false;
+                        }
                     }
                 }
             }
+            self.replenish_order.items.len = write_idx;
             for (self.replenish_buf.items) |item| {
                 _ = &item;
                 _ = self.sendWindowUpdate(sink, item.id, item.inc);
@@ -369,6 +388,7 @@ pub fn replenishStream(self: *Connection, sink: anytype, stream_id: u32) void {
             if (self.streams.getPtr(stream_id)) |s| {
                 _ = &s;
                 if ((((s.state != .Closed) and s.recv_window.needsUpdate()) and sink.sinkIsStreamReading(stream_id))) {
+                    s.replenish_queued = false;
                     inc = s.recv_window.takeUpdate();
                 }
             }
@@ -634,7 +654,7 @@ pub fn handleHeaders(self: *Connection, sink: anytype, hdr: FrameHeader, payload
             const send_init = self.remote_settings.initial_window_size;
             const recv_init = self.local_settings.initial_window_size;
             const is_new = (!self.streams.contains(hdr.stream_id));
-            if (((is_new and self.is_server) and ((blk_mod_2: { const __ml_2 = hdr.stream_id; const __mr_2 = 2; const __mT_2 = @TypeOf(__ml_2); break :blk_mod_2 if (comptime (@typeInfo(__mT_2) == .int and @typeInfo(__mT_2).int.signedness == .signed) or @typeInfo(__mT_2) == .float) @rem(__ml_2, __mr_2) else (__ml_2 % __mr_2); }) == 0))) {
+            if (((is_new and self.is_server) and ((blk_mod_3: { const __ml_3 = hdr.stream_id; const __mr_3 = 2; const __mT_3 = @TypeOf(__ml_3); break :blk_mod_3 if (comptime (@typeInfo(__mT_3) == .int and @typeInfo(__mT_3).int.signedness == .signed) or @typeInfo(__mT_3) == .float) @rem(__ml_3, __mr_3) else (__ml_3 % __mr_3); }) == 0))) {
                 _ = self.sendGoAway(sink, .ProtocolError, "invalid stream id for HEADERS");
                 return true;
             }
@@ -1058,6 +1078,10 @@ pub fn beginStreamedData(self: *Connection, sink: anytype, hdr: FrameHeader, rem
                         discard = true;
                     } else {
                         _ = st.recv_window.onData((if (comptime @typeInfo(@TypeOf(hdr.length)) == .@"enum") cp_cast_int(i64, @intFromEnum(hdr.length)) else if (comptime @typeInfo(@TypeOf(hdr.length)) == .pointer and @typeInfo(@TypeOf(hdr.length)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(hdr.length)) else cp_cast_int(i64, hdr.length)));
+                        if (((!st.replenish_queued) and st.recv_window.needsUpdate())) {
+                            st.replenish_queued = true;
+                            if (self.replenish_order.append(hdr.stream_id)) |_| {} else |__ce_11| { _ = &__ce_11; st.replenish_queued = false; }
+                        }
                         if (st.recv_window.isOverflowedWith(recv_limit)) {
                             _ = self.sendRstStream(sink, hdr.stream_id, .FlowControlError);
                             st.state = .Closed;
@@ -1152,7 +1176,7 @@ pub fn handleData(self: *Connection, sink: anytype, hdr: FrameHeader, payload: [
                 var s = Stream.init(send_init, recv_init);
                 _ = &s;
                 s.state = .Open;
-                if (self.streams.put(hdr.stream_id, s)) |_| {} else |__ce_12| { _ = &__ce_12;  }
+                if (self.streams.put(hdr.stream_id, s)) |_| {} else |__ce_13| { _ = &__ce_13;  }
             }
             if (self.isClosedStream(sink, hdr.stream_id)) {
                 return false;
@@ -1166,6 +1190,10 @@ pub fn handleData(self: *Connection, sink: anytype, hdr: FrameHeader, payload: [
                     decision = DataDecision{ .rst = .StreamClosed };
                 } else {
                     _ = s.recv_window.onData(consumed);
+                    if (((!s.replenish_queued) and s.recv_window.needsUpdate())) {
+                        s.replenish_queued = true;
+                        if (self.replenish_order.append(hdr.stream_id)) |_| {} else |__ce_14| { _ = &__ce_14; s.replenish_queued = false; }
+                    }
                     if (s.recv_window.isOverflowedWith(recv_limit)) {
                         decision = DataDecision{ .rst = .FlowControlError };
                     } else {
@@ -1260,7 +1288,7 @@ pub fn handleRstStream(self: *Connection, sink: anytype, hdr: FrameHeader, paylo
                 var s = Stream.init(send_init, recv_init);
                 _ = &s;
                 s.state = .Closed;
-                if (self.streams.put(hdr.stream_id, s)) |_| {} else |__ce_14| { _ = &__ce_14;  }
+                if (self.streams.put(hdr.stream_id, s)) |_| {} else |__ce_16| { _ = &__ce_16;  }
                 on_idle = false;
             }
             if ((on_idle and self.hasExisted(sink, hdr.stream_id))) {
@@ -1321,7 +1349,7 @@ pub fn handlePushPromise(self: *Connection, sink: anytype, hdr: FrameHeader, pay
             var entry = Stream.init(send_init, recv_init);
             _ = &entry;
             entry.state = .ReservedRemote;
-            if (self.streams.put(promised, entry)) |_| {} else |__ce_15| { _ = &__ce_15; _ = self.sendGoAway(sink, .InternalError, "out of memory");
+            if (self.streams.put(promised, entry)) |_| {} else |__ce_17| { _ = &__ce_17; _ = self.sendGoAway(sink, .InternalError, "out of memory");
             return true; }
             self.last_promised_stream_id = promised;
             if ((promised > self.last_stream_id)) {
@@ -1329,7 +1357,7 @@ pub fn handlePushPromise(self: *Connection, sink: anytype, hdr: FrameHeader, pay
             }
             const end_headers = wire.flags.has(hdr.flags, wire.flags.END_HEADERS);
             _ = self.header_block.clearRetainingCapacity();
-            if (self.header_block.appendSlice(payload[off..end])) |_| {} else |__ce_16| { _ = &__ce_16; _ = self.sendGoAway(sink, .InternalError, "out of memory");
+            if (self.header_block.appendSlice(payload[off..end])) |_| {} else |__ce_18| { _ = &__ce_18; _ = self.sendGoAway(sink, .InternalError, "out of memory");
             return true; }
             self.header_end_stream = false;
             self.header_flags = 0;
@@ -1374,15 +1402,15 @@ pub fn beginHeaderBlock(self: *Connection) void {
             _ = &tmp;
             const n = self.hpack_coder.takePendingSizeUpdate((&tmp), 0);
             if ((n > 0)) {
-                if (self.enc_buf.appendSlice(tmp[0..n])) |_| {} else |__ce_17| { _ = &__ce_17;  }
+                if (self.enc_buf.appendSlice(tmp[0..n])) |_| {} else |__ce_19| { _ = &__ce_19;  }
             }
     }
 
 pub fn encodeHeader(self: *Connection, name: []const u8, value: []const u8, never_index: bool) bool {
             const old = self.enc_buf.items.len;
             const need = (((old + name.len) + value.len) + 16);
-            if (self.enc_buf.resize(need)) |_| {} else |__ce_18| { _ = &__ce_18; return false; }
-            const n = (blk_catch_19: { break :blk_catch_19 ((self.hpack_coder.encode(name, value, never_index, self.enc_buf.items, old)) catch |__ce_19| { _ = &__ce_19; _ = self.enc_buf.shrinkRetainingCapacity(old);
+            if (self.enc_buf.resize(need)) |_| {} else |__ce_20| { _ = &__ce_20; return false; }
+            const n = (blk_catch_21: { break :blk_catch_21 ((self.hpack_coder.encode(name, value, never_index, self.enc_buf.items, old)) catch |__ce_21| { _ = &__ce_21; _ = self.enc_buf.shrinkRetainingCapacity(old);
             return false; }); });
             _ = self.enc_buf.shrinkRetainingCapacity((old + n));
             return true;
@@ -1413,7 +1441,7 @@ pub fn sendHeaderBlock(self: *Connection, sink: anytype, stream_id: u32, end_str
             _ = self.enc_buf.clearRetainingCapacity();
             const send_init = self.remote_settings.initial_window_size;
             const recv_init = self.local_settings.initial_window_size;
-            const gop = (blk_catch_20: { break :blk_catch_20 ((self.streams.getOrPut(stream_id)) catch |__ce_20| { _ = &__ce_20; return; }); });
+            const gop = (blk_catch_22: { break :blk_catch_22 ((self.streams.getOrPut(stream_id)) catch |__ce_22| { _ = &__ce_22; return; }); });
             if ((!gop.found_existing)) {
                 gop.value_ptr.* = Stream.init(send_init, recv_init);
                 gop.value_ptr.opened_after_goaway = sink.sinkGoAwaySent();
@@ -1493,7 +1521,7 @@ pub fn sendPushPromise(self: *Connection, sink: anytype, parent_id: u32, promise
             }
             var first_ok = true;
             _ = &first_ok;
-            if (first.ensureTotalCapacity((4 + first_len))) |_| {} else |__ce_23| { _ = &__ce_23; first_ok = false; }
+            if (first.ensureTotalCapacity((4 + first_len))) |_| {} else |__ce_25| { _ = &__ce_25; first_ok = false; }
             if (first_ok) {
                 var pid_buf: [4]u8 = undefined;
                 _ = &pid_buf;
@@ -1514,7 +1542,7 @@ pub fn sendPushPromise(self: *Connection, sink: anytype, parent_id: u32, promise
             _ = self.enc_buf.clearRetainingCapacity();
             const send_init = self.remote_settings.initial_window_size;
             const recv_init = self.local_settings.initial_window_size;
-            const gop = (blk_catch_24: { break :blk_catch_24 ((self.streams.getOrPut(promised_id)) catch |__ce_24| { _ = &__ce_24; return; }); });
+            const gop = (blk_catch_26: { break :blk_catch_26 ((self.streams.getOrPut(promised_id)) catch |__ce_26| { _ = &__ce_26; return; }); });
             if ((!gop.found_existing)) {
                 gop.value_ptr.* = Stream.init(send_init, recv_init);
                 gop.value_ptr.opened_after_goaway = sink.sinkGoAwaySent();
@@ -1545,6 +1573,7 @@ pub const Stream = struct {
     content_length: ?u64 = null,
     recv_body_bytes: u64 = 0,
     opened_after_goaway: bool = false,
+    replenish_queued: bool = false,
 
 pub fn init(initial_send: u32, initial_recv: u32) Stream {
             return Stream{ .state = .Idle, .send_window = SendWindow.init(initial_send), .recv_window = RecvWindow.init(initial_recv) };
