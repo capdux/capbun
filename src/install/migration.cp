@@ -151,6 +151,9 @@ pub fn detectAndLoadOtherLockfile(
             Output.printElapsed(@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms);
             Output.prettyError(" ", .{});
             Output.prettyErrorln("<d>migrated lockfile from <r><green>yarn.lock<r>", .{});
+            if (manager.options.enable.frozen_lockfile) {
+                Output.prettyErrorln("note: lockfile is frozen, migration from yarn.lock not written to bun.lock and package.json; run 'bun install' and commit the result", .{});
+            }
             Output.flush();
         }
 

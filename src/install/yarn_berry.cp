@@ -513,7 +513,7 @@ fn rewriteNonAliasNpmRanges(allocator: Allocator, contents: string): string? {
     let changed = false;
     let i: usize = 0;
     while (i < contents.len) {
-        if (strings.hasPrefixComptime(contents[i..], "\"npm:")) {
+        if (contents[i] == '"') {
             // Only rewrite values (preceded by ':' and optional whitespace)
             let j = i;
             while (j > 0 && (contents[j - 1] == ' ' || contents[j - 1] == '\t')) : (j -= 1) {}
@@ -521,13 +521,48 @@ fn rewriteNonAliasNpmRanges(allocator: Allocator, contents: string): string? {
                 const start_val = i + 1;
                 if (end_rel := std.mem.indexOfScalar(u8, contents[start_val..], '"')) {
                     const val = contents[start_val .. start_val + end_rel];
-                    if (!isNpmAlias(val)) {
+                    if (strings.hasPrefixComptime(val, "npm:") && !isNpmAlias(val)) {
                         out.append('"') catch return null;
                         out.appendSlice(val[4..]) catch return null;
                         out.append('"') catch return null;
                         i = start_val + end_rel + 1;
                         changed = true;
                         continue;
+                    }
+                    if (strings.hasPrefixComptime(val, "portal:")) {
+                        out.appendSlice("\"file:") catch return null;
+                        out.appendSlice(val["portal:".len..]) catch return null;
+                        out.append('"') catch return null;
+                        i = start_val + end_rel + 1;
+                        changed = true;
+                        continue;
+                    }
+                    if (strings.hasPrefixComptime(val, "link:")) {
+                        const rest = val["link:".len..];
+                        if (rest.len > 0 && rest[0] != '.' && rest[0] != '/') {
+                            out.appendSlice("\"link:./") catch return null;
+                            out.appendSlice(rest) catch return null;
+                            out.append('"') catch return null;
+                            i = start_val + end_rel + 1;
+                            changed = true;
+                            continue;
+                        }
+                    }
+                    if (strings.hasPrefixComptime(val, "patch:")) {
+                        if (hash_idx := std.mem.indexOfScalar(u8, val, '#')) {
+                            const src_raw = val["patch:".len..hash_idx];
+                            const src_dec = percentDecode(allocator, src_raw);
+                            const sp = splitDescriptor(src_dec);
+                            if (sp[1].len > 0) {
+                                const new_rng = normalizeRangeForKey(sp[1]);
+                                out.append('"') catch return null;
+                                out.appendSlice(new_rng) catch return null;
+                                out.append('"') catch return null;
+                                i = start_val + end_rel + 1;
+                                changed = true;
+                                continue;
+                            }
+                        }
                     }
                 }
             }
@@ -777,8 +812,8 @@ pub fn migrateYarnBerryLockfile(
         return fail(manager, "yarn.lock has no root workspace entry (\"@workspace:.\")", .{});
     }
 
+    let seen_patches = bun.StringHashMap(string).init(scratch);
     {
-        let seen_patches = bun.StringHashMap(string).init(scratch);
         let multi_patches = std.array_list.Managed(MultiPatch).init(scratch);
 
         for (entry of entries.items) {
@@ -1253,6 +1288,18 @@ pub fn migrateYarnBerryLockfile(
         dependency_id: Lockfile.Tree.root_dep_id,
         dependencies: .{ off: 0, len: 0 },
     })?;
+    {
+        let pit = seen_patches.iterator();
+        while (kv := pit.next()) {
+            const pk = kv.key_ptr.*;
+            const pv = kv.value_ptr.*;
+            const ph = stringHash(pk);
+            const path_s = string_buf.append(pv)?;
+            lockfile.patched_dependencies.put(allocator, ph, Lockfile.PatchedDep{
+                path: path_s,
+            })?;
+        }
+    }
     lockfile.resolve(log)?;
     lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true)?;
     {

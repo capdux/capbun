@@ -743,7 +743,7 @@ pub fn rewriteNonAliasNpmRanges(allocator: Allocator, contents: []const u8) ?[]c
         var i: usize = 0;
         _ = &i;
         while ((i < contents.len)) {
-            if (strings.hasPrefixComptime(contents[i..], "\"npm:")) {
+            if ((contents[@as(usize, @intCast(i))] == 34)) {
                 var j = i;
                 _ = &j;
                 while (((j > 0) and ((contents[@as(usize, @intCast((j - 1)))] == 32) or (contents[@as(usize, @intCast((j - 1)))] == 9)))) : (j = (j - 1)) {
@@ -753,7 +753,7 @@ pub fn rewriteNonAliasNpmRanges(allocator: Allocator, contents: []const u8) ?[]c
                     if (std.mem.indexOfScalar(u8, contents[start_val..], 34)) |end_rel| {
                         _ = &end_rel;
                         const val = contents[start_val..(start_val + end_rel)];
-                        if ((!isNpmAlias(val))) {
+                        if ((strings.hasPrefixComptime(val, "npm:") and (!isNpmAlias(val)))) {
                             if (out.append(34)) |_| {} else |__ce_4| { _ = &__ce_4; return null; }
                             if (out.appendSlice(val[4..])) |_| {} else |__ce_5| { _ = &__ce_5; return null; }
                             if (out.append(34)) |_| {} else |__ce_6| { _ = &__ce_6; return null; }
@@ -761,10 +761,46 @@ pub fn rewriteNonAliasNpmRanges(allocator: Allocator, contents: []const u8) ?[]c
                             changed = true;
                             continue;
                         }
+                        if (strings.hasPrefixComptime(val, "portal:")) {
+                            if (out.appendSlice("\"file:")) |_| {} else |__ce_7| { _ = &__ce_7; return null; }
+                            if (out.appendSlice(val["portal:".len..])) |_| {} else |__ce_8| { _ = &__ce_8; return null; }
+                            if (out.append(34)) |_| {} else |__ce_9| { _ = &__ce_9; return null; }
+                            i = ((start_val + end_rel) + 1);
+                            changed = true;
+                            continue;
+                        }
+                        if (strings.hasPrefixComptime(val, "link:")) {
+                            const rest = val["link:".len..];
+                            if ((((rest.len > 0) and (rest[0] != 46)) and (rest[0] != 47))) {
+                                if (out.appendSlice("\"link:./")) |_| {} else |__ce_10| { _ = &__ce_10; return null; }
+                                if (out.appendSlice(rest)) |_| {} else |__ce_11| { _ = &__ce_11; return null; }
+                                if (out.append(34)) |_| {} else |__ce_12| { _ = &__ce_12; return null; }
+                                i = ((start_val + end_rel) + 1);
+                                changed = true;
+                                continue;
+                            }
+                        }
+                        if (strings.hasPrefixComptime(val, "patch:")) {
+                            if (std.mem.indexOfScalar(u8, val, 35)) |hash_idx| {
+                                _ = &hash_idx;
+                                const src_raw = val["patch:".len..hash_idx];
+                                const src_dec = percentDecode(allocator, src_raw);
+                                const sp = splitDescriptor(src_dec);
+                                if ((sp[1].len > 0)) {
+                                    const new_rng = normalizeRangeForKey(sp[1]);
+                                    if (out.append(34)) |_| {} else |__ce_13| { _ = &__ce_13; return null; }
+                                    if (out.appendSlice(new_rng)) |_| {} else |__ce_14| { _ = &__ce_14; return null; }
+                                    if (out.append(34)) |_| {} else |__ce_15| { _ = &__ce_15; return null; }
+                                    i = ((start_val + end_rel) + 1);
+                                    changed = true;
+                                    continue;
+                                }
+                            }
+                        }
                     }
                 }
             }
-            if (out.append(contents[@as(usize, @intCast(i))])) |_| {} else |__ce_7| { _ = &__ce_7; return null; }
+            if (out.append(contents[@as(usize, @intCast(i))])) |_| {} else |__ce_16| { _ = &__ce_16; return null; }
             i = (i + 1);
         }
         if ((!changed)) {
@@ -1047,9 +1083,9 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         if ((!has_root_workspace)) {
             return fail(manager, "yarn.lock has no root workspace entry (\"@workspace:.\")", .{});
         }
+        var seen_patches = bun.StringHashMap(string).init(scratch);
+        _ = &seen_patches;
         {
-            var seen_patches = bun.StringHashMap(string).init(scratch);
-            _ = &seen_patches;
             var multi_patches = std.array_list.Managed(MultiPatch).init(scratch);
             _ = &multi_patches;
             for (entries.items) |entry| {
@@ -1181,7 +1217,7 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         var yarn_scope_registries = bun.StringHashMap(string).init(scratch);
         _ = &yarn_scope_registries;
         {
-            var pkg_fd = (blk_catch_8: { break :blk_catch_8 ((bun.sys.File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap()) catch |__ce_8| { _ = &__ce_8; return error.InvalidPackageJSON; }); });
+            var pkg_fd = (blk_catch_17: { break :blk_catch_17 ((bun.sys.File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap()) catch |__ce_17| { _ = &__ce_17; return error.InvalidPackageJSON; }); });
             _ = &pkg_fd;
             var _guard_fd = CloseGuard(@TypeOf(pkg_fd)){ .target = (blk_u_13: {
             break :blk_u_13 (&pkg_fd);
@@ -1190,16 +1226,16 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
             _ = &_guard_fd;
             var ___guard_fd_moved = false; _ = &___guard_fd_moved;
             defer if (!___guard_fd_moved) { ___guard_fd_moved = true; const __T = @TypeOf(_guard_fd); if (@typeInfo(__T) == .optional) { if (_guard_fd) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_fd.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_fd; _drop_val.__cp_deinit(); } };
-            const contents = (blk_catch_9: { break :blk_catch_9 ((pkg_fd.readToEnd(scratch).unwrap()) catch |__ce_9| { _ = &__ce_9; return error.InvalidPackageJSON; }); });
+            const contents = (blk_catch_18: { break :blk_catch_18 ((pkg_fd.readToEnd(scratch).unwrap()) catch |__ce_18| { _ = &__ce_18; return error.InvalidPackageJSON; }); });
             var path_buf: bun.PathBuffer = undefined;
             _ = &path_buf;
-            const pkg_path = (blk_catch_10: { break :blk_catch_10 ((bun.getFdPath(pkg_fd.handle, (&path_buf))) catch |__ce_10| { _ = &__ce_10; return error.InvalidPackageJSON; }); });
+            const pkg_path = (blk_catch_19: { break :blk_catch_19 ((bun.getFdPath(pkg_fd.handle, (&path_buf))) catch |__ce_19| { _ = &__ce_19; return error.InvalidPackageJSON; }); });
             const source = logger.Source.initPathString(pkg_path, contents);
-            const parsed = (blk_catch_11: { break :blk_catch_11 ((JSON.parsePackageJSONUTF8WithOpts((&source), log, scratch, .{ .is_json = true, .allow_comments = true, .allow_trailing_commas = true, .guess_indentation = true })) catch |__ce_11| { _ = &__ce_11; return error.InvalidPackageJSON; }); });
+            const parsed = (blk_catch_20: { break :blk_catch_20 ((JSON.parsePackageJSONUTF8WithOpts((&source), log, scratch, .{ .is_json = true, .allow_comments = true, .allow_trailing_commas = true, .guess_indentation = true })) catch |__ce_20| { _ = &__ce_20; return error.InvalidPackageJSON; }); });
             if (parsed.root.asProperty("name")) |np| {
                 _ = &np;
                 if ((np.expr.data == .e_string)) {
-                    root_name = (blk_catch_12: { break :blk_catch_12 ((np.expr.data.e_string.string(scratch)) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 ""; }); });
+                    root_name = (blk_catch_21: { break :blk_catch_21 ((np.expr.data.e_string.string(scratch)) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 ""; }); });
                 }
             }
             if (rewriteNonAliasNpmRanges(allocator, contents)) |rewritten| {
@@ -1216,8 +1252,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                     if ((sec.expr.data == .e_object)) {
                         for (cp_iter_slice(sec.expr.data.e_object.properties.slice())) |prop| {
                             _ = &prop;
-                            const k = (((blk_oc_13: { const __o_13 = prop.key; const __R_13 = CpOptType(@TypeOf(cp_opt_unwrap(__o_13).asString(scratch))); if (cp_opt_is_null(__o_13)) break :blk_oc_13 @as(__R_13, null); break :blk_oc_13 @as(__R_13, cp_opt_unwrap(__o_13).asString(scratch)); })) orelse continue);
-                            const v = (((blk_oc_14: { const __o_14 = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value); const __R_14 = CpOptType(@TypeOf(cp_opt_unwrap(__o_14).asString(scratch))); if (cp_opt_is_null(__o_14)) break :blk_oc_14 @as(__R_14, null); break :blk_oc_14 @as(__R_14, cp_opt_unwrap(__o_14).asString(scratch)); })) orelse continue);
+                            const k = (((blk_oc_22: { const __o_22 = prop.key; const __R_22 = CpOptType(@TypeOf(cp_opt_unwrap(__o_22).asString(scratch))); if (cp_opt_is_null(__o_22)) break :blk_oc_22 @as(__R_22, null); break :blk_oc_22 @as(__R_22, cp_opt_unwrap(__o_22).asString(scratch)); })) orelse continue);
+                            const v = (((blk_oc_23: { const __o_23 = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value); const __R_23 = CpOptType(@TypeOf(cp_opt_unwrap(__o_23).asString(scratch))); if (cp_opt_is_null(__o_23)) break :blk_oc_23 @as(__R_23, null); break :blk_oc_23 @as(__R_23, cp_opt_unwrap(__o_23).asString(scratch)); })) orelse continue);
                             _ = try root_deps.append(BerryDep{ .name = k, .range = v, .kind = section_kinds[@as(usize, @intCast(si))] });
                         }
                     }
@@ -1228,8 +1264,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                 if ((res_sec.expr.data == .e_object)) {
                     for (cp_iter_slice(res_sec.expr.data.e_object.properties.slice())) |prop| {
                         _ = &prop;
-                        const k = (((blk_oc_15: { const __o_15 = prop.key; const __R_15 = CpOptType(@TypeOf(cp_opt_unwrap(__o_15).asString(scratch))); if (cp_opt_is_null(__o_15)) break :blk_oc_15 @as(__R_15, null); break :blk_oc_15 @as(__R_15, cp_opt_unwrap(__o_15).asString(scratch)); })) orelse continue);
-                        const v = (((blk_oc_16: { const __o_16 = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value); const __R_16 = CpOptType(@TypeOf(cp_opt_unwrap(__o_16).asString(scratch))); if (cp_opt_is_null(__o_16)) break :blk_oc_16 @as(__R_16, null); break :blk_oc_16 @as(__R_16, cp_opt_unwrap(__o_16).asString(scratch)); })) orelse continue);
+                        const k = (((blk_oc_24: { const __o_24 = prop.key; const __R_24 = CpOptType(@TypeOf(cp_opt_unwrap(__o_24).asString(scratch))); if (cp_opt_is_null(__o_24)) break :blk_oc_24 @as(__R_24, null); break :blk_oc_24 @as(__R_24, cp_opt_unwrap(__o_24).asString(scratch)); })) orelse continue);
+                        const v = (((blk_oc_25: { const __o_25 = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value); const __R_25 = CpOptType(@TypeOf(cp_opt_unwrap(__o_25).asString(scratch))); if (cp_opt_is_null(__o_25)) break :blk_oc_25 @as(__R_25, null); break :blk_oc_25 @as(__R_25, cp_opt_unwrap(__o_25).asString(scratch)); })) orelse continue);
                         _ = try resolutions_map.put(try normalizeResolutionKey(scratch, k), normalizeRangeForKey(v));
                     }
                 }
@@ -1280,7 +1316,7 @@ else => null,
             _ = &_guard_rc;
             var ___guard_rc_moved = false; _ = &___guard_rc_moved;
             defer if (!___guard_rc_moved) { ___guard_rc_moved = true; const __T = @TypeOf(_guard_rc); if (@typeInfo(__T) == .optional) { if (_guard_rc) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_rc.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_rc; _drop_val.__cp_deinit(); } };
-            const rc_data = (blk_catch_17: { break :blk_catch_17 ((rc_fd.readToEnd(scratch).unwrap()) catch |__ce_17| { _ = &__ce_17; return fail(manager, "could not read {s}", .{ rc_filename }); }); });
+            const rc_data = (blk_catch_26: { break :blk_catch_26 ((rc_fd.readToEnd(scratch).unwrap()) catch |__ce_26| { _ = &__ce_26; return fail(manager, "could not read {s}", .{ rc_filename }); }); });
             _ = try parseYarnRc(manager, scratch, rc_data, rc_filename, (&catalog_map), (&reg_state), (&yarn_scope_registries), true, true);
         } else {
             if ((rc_open == .err)) {
@@ -1299,7 +1335,7 @@ else => null,
                 _ = &cur_opt;
                 while (cur_opt) |cur| {
                     const p_parts: [2][]const u8 = [2][]const u8{ cur, rc_filename };
-                    const rc_path = (blk_catch_19: { break :blk_catch_19 ((std.fs.path.joinZ(scratch, (&p_parts))) catch |__ce_19| { _ = &__ce_19; break; }); });
+                    const rc_path = (blk_catch_28: { break :blk_catch_28 ((std.fs.path.joinZ(scratch, (&p_parts))) catch |__ce_28| { _ = &__ce_28; break; }); });
                     const parent_open = bun.sys.File.openat(.cwd(), rc_path, bun.O.RDONLY, 0);
                     if ((parent_open == .result)) {
                         var p_fd = parent_open.result;
@@ -1328,7 +1364,7 @@ else => null,
                 _ = &home_dir;
                 if ((home_dir.len > 0)) {
                     const h_parts: [2][]const u8 = [2][]const u8{ home_dir, rc_filename };
-                    const home_rc = (blk_catch_21: { break :blk_catch_21 ((std.fs.path.joinZ(scratch, (&h_parts))) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 ""; }); });
+                    const home_rc = (blk_catch_30: { break :blk_catch_30 ((std.fs.path.joinZ(scratch, (&h_parts))) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 ""; }); });
                     if ((home_rc.len > 0)) {
                         const home_open = bun.sys.File.openat(.cwd(), home_rc, bun.O.RDONLY, 0);
                         if ((home_open == .result)) {
@@ -1540,6 +1576,17 @@ else => null,
             pkg_res[cp_cast_int(usize, entry.package_id)] = .{ .off = off, .len = count };
         }
         _ = try lockfile.buffers.trees.append(allocator, Lockfile.Tree{ .id = 0, .parent = Lockfile.Tree.invalid_id, .dependency_id = Lockfile.Tree.root_dep_id, .dependencies = .{ .off = 0, .len = 0 } });
+        {
+            var pit = seen_patches.iterator();
+            _ = &pit;
+            while (pit.next()) |kv| {
+                const pk = kv.key_ptr.*;
+                const pv = kv.value_ptr.*;
+                const ph = stringHash(pk);
+                const path_s = try string_buf.append(pv);
+                _ = try lockfile.patched_dependencies.put(allocator, ph, Lockfile.PatchedDep{ .path = path_s });
+            }
+        }
         _ = try lockfile.resolve(log);
         _ = try lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true);
         {
