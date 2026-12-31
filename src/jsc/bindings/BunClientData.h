@@ -72,6 +72,7 @@ public:
     JSC::IsoHeapCellType m_heapCellTypeForNapiHandleScopeImpl;
     JSC::IsoHeapCellType m_heapCellTypeForBakeGlobalObject;
     JSC::IsoHeapCellType m_heapCellTypeForNativePromiseContext;
+    JSC::IsoHeapCellType m_heapCellTypeForJSModuleGraph;
     JSC::IsoHeapCellType m_heapCellTypeForStrongRootBlock;
     // JSC::IsoHeapCellType m_heapCellTypeForGeneratedClass;
 

@@ -928,7 +928,7 @@ pub struct Build {
             discards_first_visits: false,
             check_order: .Default,
             takes_first_texts: false,
-            only_tests_load_code_from_disk: false,
+            only_tests_load_code_from_disk: unsafe { aot_ptr.only_tests_load_code_from_disk },
             loads_code_from_disk: unsafe { aot_ptr.loads_code_from_disk },
             admits_inspector: unsafe { aot_ptr.admits_inspector },
             explain: explains,

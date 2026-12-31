@@ -98,6 +98,10 @@ extern "C" bool Bun__VirtualMachine__scriptAllowed(void* /* BunVM */);
 extern "C" uv_loop_t* Bun__ZigGlobalObject__uvLoop(void* /* BunVM */);
 #endif
 
+namespace Bun {
+struct ModuleGraphState;
+}
+
 namespace Zig {
 
 class JSCStackTrace;
@@ -612,6 +616,7 @@ public:
     V(public, LazyClassStructure, m_NodeVMSyntheticModuleClassStructure)                                     \
     V(public, LazyClassStructure, m_JSX509CertificateClassStructure)                                         \
     V(public, LazyClassStructure, m_JSWebViewClassStructure)                                                 \
+    V(public, LazyClassStructure, m_JSModuleGraphClassStructure)                                             \
     V(public, LazyClassStructure, m_JSSignClassStructure)                                                    \
     V(public, LazyClassStructure, m_JSVerifyClassStructure)                                                  \
     V(public, LazyClassStructure, m_JSDiffieHellmanClassStructure)                                           \
@@ -763,6 +768,7 @@ public:
 
     BunPlugin::OnLoad onLoadPlugins {};
     BunPlugin::OnResolve onResolvePlugins {};
+    std::unique_ptr<Bun::ModuleGraphState> m_moduleGraphs;
 
     // This increases the cache hit rate for JSC::VM's SourceProvider cache
     // It also avoids an extra allocation for the SourceProvider

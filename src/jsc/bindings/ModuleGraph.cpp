@@ -1,0 +1,785 @@
+#include "root.h"
+#include "ModuleGraph.h"
+
+#include "BunClientData.h"
+#include "ErrorCode.h"
+#include "ZigGlobalObject.h"
+
+#include <JavaScriptCore/CallData.h>
+#include <JavaScriptCore/CodeBlock.h>
+#include <JavaScriptCore/IdentifierInlines.h>
+#include <JavaScriptCore/InternalFieldTuple.h>
+#include <JavaScriptCore/JSCInlines.h>
+#include <JavaScriptCore/JSCast.h>
+#include <JavaScriptCore/JSLexicalEnvironment.h>
+#include <JavaScriptCore/JSMap.h>
+#include <JavaScriptCore/JSMapInlines.h>
+#include <JavaScriptCore/JSModuleLoader.h>
+#include <JavaScriptCore/JSObject.h>
+#include <JavaScriptCore/JSPromise.h>
+#include <JavaScriptCore/JSString.h>
+#include <JavaScriptCore/ModuleProgramExecutable.h>
+#include <JavaScriptCore/ObjectConstructor.h>
+#include <JavaScriptCore/PropertyNameArray.h>
+#include <JavaScriptCore/SourceOrigin.h>
+#include <JavaScriptCore/SymbolTable.h>
+#include <wtf/text/StringBuilder.h>
+
+namespace Bun {
+
+using namespace JSC;
+
+static constexpr auto s_moduleGraphFrameKey = "__bun_module_graph__"_s;
+
+static ModuleGraphState& ensureModuleGraphState(Zig::GlobalObject* globalObject)
+{
+    if (!globalObject->m_moduleGraphs) {
+        globalObject->m_moduleGraphs = makeUnique<ModuleGraphState>(globalObject->vm());
+    }
+    return *globalObject->m_moduleGraphs;
+}
+
+static JSValue currentAsyncContext(Zig::GlobalObject* globalObject)
+{
+    if (auto* data = globalObject->m_asyncContextData.get()) {
+        JSValue val = data->getInternalField(0);
+        return val.isEmpty() ? jsUndefined() : val;
+    }
+    return jsUndefined();
+}
+
+static void setCurrentAsyncContext(Zig::GlobalObject* globalObject, JSValue value)
+{
+    if (auto* data = globalObject->m_asyncContextData.get()) {
+        data->putInternalField(globalObject->vm(), 0, value.isEmpty() ? jsUndefined() : value);
+    }
+}
+
+static JSObject* findModuleGraphFrameInContext(VM& vm, JSValue asyncContext)
+{
+    JSValue cur = asyncContext;
+    while (cur.isObject()) {
+        JSObject* frame = cur.getObject();
+        PropertySlot storageSlot(frame, PropertySlot::InternalMethodType::Get);
+        if (JSObject::getOwnPropertySlot(frame, frame->globalObject(), Identifier::fromString(vm, "storage"_s), storageSlot)) {
+            JSValue storageVal = storageSlot.getValue(frame->globalObject(), Identifier::fromString(vm, "storage"_s));
+            if (storageVal.isObject()) {
+                JSObject* storageObj = storageVal.getObject();
+                if (dynamicDowncast<JSModuleGraph>(storageObj)) {
+                    return frame;
+                }
+            }
+        }
+        PropertySlot prevSlot(frame, PropertySlot::InternalMethodType::Get);
+        if (!JSObject::getOwnPropertySlot(frame, frame->globalObject(), Identifier::fromString(vm, "prev"_s), prevSlot)) {
+            break;
+        }
+        cur = prevSlot.getValue(frame->globalObject(), Identifier::fromString(vm, "prev"_s));
+    }
+    return nullptr;
+}
+
+static JSModuleGraph* graphFromFrame(VM& vm, JSObject* frame)
+{
+    if (!frame) return nullptr;
+    JSValue storageVal = frame->getDirect(vm, Identifier::fromString(vm, "storage"_s));
+    if (storageVal.isObject()) {
+        return dynamicDowncast<JSModuleGraph>(storageVal.getObject());
+    }
+    return nullptr;
+}
+
+static JSModuleGraph* lookupGraphByLoader(Zig::GlobalObject* globalObject, JSModuleLoader* loader)
+{
+    if (!loader || loader == globalObject->moduleLoader()) {
+        return nullptr;
+    }
+    if (!globalObject->m_moduleGraphs) {
+        return nullptr;
+    }
+    if (auto* tf = globalObject->m_moduleGraphs->testFile.get()) {
+        if (tf->loader() == loader) {
+            return tf;
+        }
+    }
+    for (auto& g : globalObject->m_moduleGraphs->finishedTestFiles) {
+        if (g && g->loader() == loader) {
+            return g.get();
+        }
+    }
+    return nullptr;
+}
+
+const ClassInfo JSModuleGraph::s_info = {
+    "ModuleGraph"_s,
+    &Base::s_info,
+    nullptr,
+    nullptr,
+    CREATE_METHOD_TABLE(JSModuleGraph)
+};
+
+JSModuleGraph::JSModuleGraph(
+    VM& vm,
+    Structure* structure,
+    Ref<WebCore::ScriptExecutionContext>&& context,
+    JSModuleLoader* loader,
+    unsigned overlayShape,
+    JSObject* onError,
+    JSModuleGraph* maker)
+    : Base(vm, structure)
+    , m_context(WTF::move(context))
+    , m_loader(loader, WriteBarrierEarlyInit)
+    , m_onError(onError, WriteBarrierEarlyInit)
+    , m_maker(maker, WriteBarrierEarlyInit)
+    , m_overlayShape(overlayShape)
+{
+}
+
+void JSModuleGraph::finishCreation(VM& vm, JSGlobalObject* globalObject)
+{
+    Base::finishCreation(vm);
+    m_requireMap.set(vm, this, JSMap::create(vm, globalObject->mapStructure()));
+}
+
+void JSModuleGraph::destroy(JSCell* cell)
+{
+    static_cast<JSModuleGraph*>(cell)->~JSModuleGraph();
+}
+
+template<typename CellType, SubspaceAccess mode>
+GCClient::IsoSubspace* JSModuleGraph::subspaceFor(VM& vm)
+{
+    if constexpr (mode == SubspaceAccess::Concurrently)
+        return nullptr;
+    return WebCore::subspaceForImpl<JSModuleGraph, WebCore::UseCustomHeapCellType::Yes>(
+        vm,
+        [](auto& spaces) { return spaces.m_clientSubspaceForJSModuleGraph.get(); },
+        [](auto& spaces, auto&& space) { spaces.m_clientSubspaceForJSModuleGraph = std::forward<decltype(space)>(space); },
+        [](auto& spaces) { return spaces.m_subspaceForJSModuleGraph.get(); },
+        [](auto& spaces, auto&& space) { spaces.m_subspaceForJSModuleGraph = std::forward<decltype(space)>(space); },
+        [](auto& server) -> JSC::HeapCellType& { return server.m_heapCellTypeForJSModuleGraph; });
+}
+
+template<typename Visitor>
+void JSModuleGraph::visitChildrenImpl(JSCell* cell, Visitor& visitor)
+{
+    auto* thisObject = uncheckedDowncast<JSModuleGraph>(cell);
+    ASSERT_GC_OBJECT_INHERITS(thisObject, info());
+    Base::visitChildren(thisObject, visitor);
+    visitor.append(thisObject->m_loader);
+    visitor.append(thisObject->m_requireMap);
+    visitor.append(thisObject->m_requireCache);
+    visitor.append(thisObject->m_onError);
+    visitor.append(thisObject->m_maker);
+    visitor.append(thisObject->m_mainPath);
+    Locker locker { thisObject->cellLock() };
+    for (auto* cb : thisObject->m_commonJSWrappers) {
+        visitor.appendUnbarriered(cb);
+    }
+    for (auto& pair : thisObject->m_moduleExecutables) {
+        visitor.appendUnbarriered(pair.first);
+    }
+}
+
+DEFINE_VISIT_CHILDREN(JSModuleGraph);
+
+JSModuleGraph* JSModuleGraph::create(
+    VM& vm,
+    Zig::GlobalObject* globalObject,
+    Structure* structure,
+    JSModuleLoader* loader,
+    unsigned overlayShape,
+    JSObject* onError,
+    JSModuleGraph* maker)
+{
+    auto context = adoptRef(*new WebCore::ScriptExecutionContext(&vm, globalObject));
+    auto* graph = new (NotNull, allocateCell<JSModuleGraph>(vm)) JSModuleGraph(
+        vm,
+        structure,
+        WTF::move(context),
+        loader,
+        overlayShape,
+        onError,
+        maker);
+    graph->finishCreation(vm, globalObject);
+    return graph;
+}
+
+Structure* JSModuleGraph::createStructure(VM& vm, JSGlobalObject* globalObject, JSValue prototype)
+{
+    return Structure::create(vm, globalObject, prototype, TypeInfo(ObjectType, StructureFlags), info());
+}
+
+JSLexicalEnvironment* JSModuleGraph::overlay() const
+{
+    if (!m_loader) return nullptr;
+    return dynamicDowncast<JSLexicalEnvironment>(m_loader->moduleScope());
+}
+
+void JSModuleGraph::keepCommonJSWrapper(VM&, CodeBlock* codeBlock)
+{
+    if (!codeBlock) return;
+    Locker locker { cellLock() };
+    m_commonJSWrappers.add(codeBlock);
+}
+
+void JSModuleGraph::keepModuleExecutable(VM&, ModuleProgramExecutable* exec, WTF::UniquedStringImpl* key)
+{
+    if (!exec) return;
+    Locker locker { cellLock() };
+    m_moduleExecutables.append({ exec, key });
+}
+
+void JSModuleGraph::clearRegistry()
+{
+    // Module executables are released when disposed.
+    Locker locker { cellLock() };
+    m_commonJSWrappers.clear();
+    m_moduleExecutables.clear();
+}
+
+void JSModuleGraph::clearRequireCache(Zig::GlobalObject* globalObject)
+{
+    auto& vm = globalObject->vm();
+    if (auto* map = m_requireMap.get()) {
+        map->clear(globalObject);
+    }
+    m_requireCache.clear();
+}
+
+void JSModuleGraph::dispose(Zig::GlobalObject* globalObject)
+{
+    if (disposed()) return;
+    clearRegistry();
+    clearRequireCache(globalObject);
+    m_context->stopActiveDOMObjects();
+}
+
+JSPromise* JSModuleGraph::import(Zig::GlobalObject* globalObject, JSValue specifier, bool mayBecomeMain)
+{
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    if (disposed()) {
+        auto* promise = JSPromise::create(vm, globalObject->promiseStructure());
+        ERR::INVALID_STATE(scope, globalObject, "ModuleGraph has been disposed"_s);
+        if (scope.exception()) {
+            promise->rejectWithCaughtException(vm, scope);
+        }
+        return promise;
+    }
+
+    JSString* keyStr = specifier.toString(globalObject);
+    RETURN_IF_EXCEPTION(scope, nullptr);
+
+    if (mayBecomeMain && !m_mainPath) {
+        m_mainPath.set(vm, this, keyStr);
+    }
+
+    ModuleGraphContextScope ctxScope(globalObject, this);
+    SourceOrigin referrer;
+    RELEASE_AND_RETURN(scope, m_loader->importModule(globalObject, keyStr, jsUndefined(), referrer));
+}
+
+// ── Host functions ───────────────────────────────────────────────────────────────────
+
+JSC_DEFINE_HOST_FUNCTION(jsFunctionIsFrameOfStoppedModuleGraph, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    if (callFrame->argumentCount() < 1) return JSValue::encode(jsBoolean(false));
+    JSValue val = callFrame->argument(0);
+    if (!val.isObject()) return JSValue::encode(jsBoolean(false));
+    auto* graph = dynamicDowncast<JSModuleGraph>(val.getObject());
+    if (!graph) {
+        auto& vm = globalObject->vm();
+        graph = graphFromFrame(vm, val.getObject());
+    }
+    return JSValue::encode(jsBoolean(graph && graph->disposed()));
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsFunctionModuleGraphOfFrame, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    if (callFrame->argumentCount() < 1) return JSValue::encode(jsUndefined());
+    JSValue val = callFrame->argument(0);
+    if (!val.isObject()) return JSValue::encode(jsUndefined());
+    auto& vm = globalObject->vm();
+    if (auto* graph = graphFromFrame(vm, val.getObject())) {
+        return JSValue::encode(graph);
+    }
+    return JSValue::encode(jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsFunctionModuleGraphFrameOfFrame, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    if (callFrame->argumentCount() < 1) return JSValue::encode(jsUndefined());
+    JSValue val = callFrame->argument(0);
+    if (!val.isObject()) return JSValue::encode(jsUndefined());
+    auto& vm = globalObject->vm();
+    if (auto* frame = findModuleGraphFrameInContext(vm, val)) {
+        return JSValue::encode(frame);
+    }
+    return JSValue::encode(jsUndefined());
+}
+
+// ── JS prototype & constructor ───────────────────────────────────────────────────────
+
+JSC_DEFINE_HOST_FUNCTION(jsModuleGraphPrototypeFuncImport, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto* thisGraph = dynamicDowncast<JSModuleGraph>(callFrame->thisValue());
+    if (!thisGraph) {
+        return throwVMTypeError(globalObject, scope, "Expected ModuleGraph"_s);
+    }
+    if (callFrame->argumentCount() < 1) {
+        return throwVMTypeError(globalObject, scope, "ModuleGraph.import requires a specifier"_s);
+    }
+    auto* zigGlobal = uncheckedDowncast<Zig::GlobalObject>(globalObject);
+    JSPromise* promise = thisGraph->import(zigGlobal, callFrame->argument(0), true);
+    RETURN_IF_EXCEPTION(scope, {});
+    return JSValue::encode(promise);
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsModuleGraphPrototypeFuncRun, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto* thisGraph = dynamicDowncast<JSModuleGraph>(callFrame->thisValue());
+    if (!thisGraph) {
+        return throwVMTypeError(globalObject, scope, "Expected ModuleGraph"_s);
+    }
+    if (thisGraph->disposed()) {
+        return ERR::INVALID_STATE(scope, globalObject, "ModuleGraph has been disposed"_s);
+    }
+    if (callFrame->argumentCount() < 1) {
+        return throwVMTypeError(globalObject, scope, "ModuleGraph.run requires a function"_s);
+    }
+    JSValue fnVal = callFrame->argument(0);
+    auto callData = JSC::getCallData(fnVal);
+    if (callData.type == CallData::Type::None) {
+        return throwVMTypeError(globalObject, scope, "ModuleGraph.run requires a callable argument"_s);
+    }
+    MarkedArgumentBuffer args;
+    for (size_t i = 1; i < callFrame->argumentCount(); ++i) {
+        args.append(callFrame->argument(i));
+    }
+    auto* zigGlobal = uncheckedDowncast<Zig::GlobalObject>(globalObject);
+    ModuleGraphContextScope ctxScope(zigGlobal, thisGraph);
+    JSValue result = JSC::call(globalObject, fnVal, callData, jsUndefined(), args);
+    RETURN_IF_EXCEPTION(scope, {});
+    return JSValue::encode(result);
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsModuleGraphPrototypeFuncDispose, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto* thisGraph = dynamicDowncast<JSModuleGraph>(callFrame->thisValue());
+    if (!thisGraph) {
+        return throwVMTypeError(globalObject, scope, "Expected ModuleGraph"_s);
+    }
+    thisGraph->dispose(uncheckedDowncast<Zig::GlobalObject>(globalObject));
+    return JSValue::encode(jsUndefined());
+}
+
+extern const HashTableValue JSModuleGraphPrototypeTableValues[] = {
+    { "import"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsModuleGraphPrototypeFuncImport, 1 } },
+    { "run"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsModuleGraphPrototypeFuncRun, 1 } },
+    { "dispose"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsModuleGraphPrototypeFuncDispose, 0 } },
+};
+
+static const JSC::HashTable JSModuleGraphPrototypeTable = { 3, 7, false, nullptr, JSModuleGraphPrototypeTableValues, nullptr };
+
+class JSModuleGraphPrototype final : public JSNonFinalObject {
+public:
+    using Base = JSNonFinalObject;
+    static constexpr unsigned StructureFlags = Base::StructureFlags;
+    DECLARE_INFO;
+
+    template<typename, SubspaceAccess>
+    static GCClient::IsoSubspace* subspaceFor(VM& vm) { return &vm.plainObjectSpace(); }
+
+    static JSModuleGraphPrototype* create(VM& vm, JSGlobalObject* globalObject, Structure* structure)
+    {
+        auto* proto = new (NotNull, allocateCell<JSModuleGraphPrototype>(vm)) JSModuleGraphPrototype(vm, structure);
+        proto->finishCreation(vm, globalObject);
+        return proto;
+    }
+
+    static Structure* createStructure(VM& vm, JSGlobalObject* globalObject, JSValue prototype)
+    {
+        return Structure::create(vm, globalObject, prototype, TypeInfo(ObjectType, StructureFlags), info());
+    }
+
+private:
+    JSModuleGraphPrototype(VM& vm, Structure* structure)
+        : Base(vm, structure)
+    {
+    }
+
+    void finishCreation(VM& vm, JSGlobalObject* globalObject)
+    {
+        Base::finishCreation(vm);
+        reifyStaticProperties(vm, info(), JSModuleGraphPrototypeTable, *this);
+        putDirectWithoutTransition(vm, vm.propertyNames->toStringTagSymbol, jsNontrivialString(vm, "ModuleGraph"_s), PropertyAttribute::ReadOnly | PropertyAttribute::DontEnum);
+        putDirect(vm, vm.propertyNames->disposeSymbol, JSFunction::create(vm, globalObject, 0, "[Symbol.dispose]"_s, jsModuleGraphPrototypeFuncDispose, ImplementationVisibility::Public));
+    }
+};
+
+const ClassInfo JSModuleGraphPrototype::s_info = { "ModuleGraph"_s, &Base::s_info, &JSModuleGraphPrototypeTable, nullptr, CREATE_METHOD_TABLE(JSModuleGraphPrototype) };
+
+JSC_DEFINE_CUSTOM_GETTER(jsModuleGraphConstructorCurrent, (JSGlobalObject* globalObject, EncodedJSValue, PropertyName))
+{
+    auto* zigGlobal = uncheckedDowncast<Zig::GlobalObject>(globalObject);
+    if (auto* g = currentModuleGraph(zigGlobal)) {
+        return JSValue::encode(g);
+    }
+    return JSValue::encode(jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(callJSModuleGraph, (JSGlobalObject* globalObject, CallFrame*))
+{
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    return throwVMTypeError(globalObject, scope, "Class constructor ModuleGraph cannot be invoked without 'new'"_s);
+}
+
+JSC_DEFINE_HOST_FUNCTION(constructJSModuleGraph, (JSGlobalObject* globalObject, CallFrame* callFrame))
+{
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto* zigGlobal = uncheckedDowncast<Zig::GlobalObject>(globalObject);
+
+    JSObject* globalsObj = nullptr;
+    JSObject* onErrorObj = nullptr;
+
+    if (callFrame->argumentCount() >= 1 && !callFrame->argument(0).isUndefined()) {
+        JSValue optsVal = callFrame->argument(0);
+        if (!optsVal.isObject()) {
+            return throwVMTypeError(globalObject, scope, "ModuleGraph options must be an object"_s);
+        }
+        JSObject* opts = optsVal.getObject();
+        JSValue globalsVal = opts->get(globalObject, Identifier::fromString(vm, "globals"_s));
+        RETURN_IF_EXCEPTION(scope, {});
+        if (!globalsVal.isUndefined()) {
+            if (!globalsVal.isObject()) {
+                return throwVMTypeError(globalObject, scope, "ModuleGraph options.globals must be an object"_s);
+            }
+            globalsObj = globalsVal.getObject();
+        }
+        JSValue onErrorVal = opts->get(globalObject, Identifier::fromString(vm, "onError"_s));
+        RETURN_IF_EXCEPTION(scope, {});
+        if (!onErrorVal.isUndefined()) {
+            if (!onErrorVal.isCallable()) {
+                return throwVMTypeError(globalObject, scope, "ModuleGraph options.onError must be a function"_s);
+            }
+            onErrorObj = onErrorVal.getObject();
+        }
+    }
+
+    auto& state = ensureModuleGraphState(zigGlobal);
+    JSScope* moduleScope = zigGlobal->globalLexicalEnvironment();
+    unsigned overlayShape = 1;
+
+    if (globalsObj) {
+        PropertyNameArrayBuilder propNames(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude);
+        JSObject::getOwnPropertyNames(globalsObj, globalObject, propNames, DontEnumPropertiesMode::Exclude);
+        RETURN_IF_EXCEPTION(scope, {});
+
+        if (propNames.size() > 0) {
+            Vector<Identifier> sortedIds;
+            sortedIds.reserveInitialCapacity(propNames.size());
+            for (const auto& id : propNames) {
+                sortedIds.append(id);
+            }
+            std::sort(sortedIds.begin(), sortedIds.end(), [](const Identifier& a, const Identifier& b) {
+                return WTF::codePointCompareLessThan(a.string(), b.string());
+            });
+
+            StringBuilder keyBuilder;
+            for (size_t i = 0; i < sortedIds.size(); ++i) {
+                if (i > 0) keyBuilder.append('\0');
+                keyBuilder.append(sortedIds[i].string());
+            }
+            String shapeKey = keyBuilder.toString();
+
+            auto shapeIt = state.overlayShapes.find(shapeKey);
+            if (shapeIt != state.overlayShapes.end()) {
+                overlayShape = shapeIt->value;
+            } else {
+                overlayShape = state.overlayShapes.size() + 2;
+                state.overlayShapes.set(shapeKey, overlayShape);
+            }
+
+            SymbolTable* symTable = state.overlaySymbolTables.get(shapeKey);
+            if (!symTable) {
+                symTable = SymbolTable::create(vm);
+                for (const auto& id : sortedIds) {
+                    SymbolTableEntry entry(VarOffset(symTable->takeNextScopeOffset(NoLockingNecessary)));
+                    symTable->set(NoLockingNecessary, id.impl(), WTF::move(entry));
+                }
+                state.overlaySymbolTables.set(shapeKey, symTable);
+            }
+
+            auto* env = JSLexicalEnvironment::create(vm, zigGlobal, zigGlobal->globalLexicalEnvironment(), symTable, jsUndefined());
+            for (size_t i = 0; i < sortedIds.size(); ++i) {
+                JSValue v = globalsObj->get(globalObject, sortedIds[i]);
+                RETURN_IF_EXCEPTION(scope, {});
+                env->variableAt(ScopeOffset(i)).set(vm, env, v);
+            }
+            moduleScope = env;
+        }
+    }
+
+    auto* loader = JSModuleLoader::create(zigGlobal, vm, moduleScope);
+    auto* structure = zigGlobal->m_JSModuleGraphClassStructure.get(zigGlobal);
+    auto* maker = currentModuleGraph(zigGlobal);
+    auto* graph = JSModuleGraph::create(vm, zigGlobal, structure, loader, overlayShape, onErrorObj, maker);
+    return JSValue::encode(graph);
+}
+
+class JSModuleGraphConstructor final : public InternalFunction {
+public:
+    using Base = InternalFunction;
+    static constexpr unsigned StructureFlags = Base::StructureFlags;
+    DECLARE_INFO;
+
+    template<typename, SubspaceAccess>
+    static GCClient::IsoSubspace* subspaceFor(VM& vm) { return &vm.internalFunctionSpace(); }
+
+    static JSModuleGraphConstructor* create(VM& vm, JSGlobalObject* globalObject, Structure* structure, JSObject* prototype)
+    {
+        auto* ctor = new (NotNull, allocateCell<JSModuleGraphConstructor>(vm)) JSModuleGraphConstructor(vm, structure);
+        ctor->finishCreation(vm, globalObject, prototype);
+        return ctor;
+    }
+
+    static Structure* createStructure(VM& vm, JSGlobalObject* globalObject, JSValue prototype)
+    {
+        return Structure::create(vm, globalObject, prototype, TypeInfo(InternalFunctionType, StructureFlags), info());
+    }
+
+private:
+    JSModuleGraphConstructor(VM& vm, Structure* structure)
+        : Base(vm, structure, callJSModuleGraph, constructJSModuleGraph)
+    {
+    }
+
+    void finishCreation(VM& vm, JSGlobalObject* globalObject, JSObject* prototype)
+    {
+        Base::finishCreation(vm, 0, "ModuleGraph"_s, PropertyAdditionMode::WithStructureTransition);
+        putDirectWithoutTransition(vm, vm.propertyNames->prototype, prototype, PropertyAttribute::DontEnum | PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly);
+        putDirectCustomAccessor(vm, Identifier::fromString(vm, "current"_s), CustomGetterSetter::create(vm, jsModuleGraphConstructorCurrent, nullptr), PropertyAttribute::ReadOnly | PropertyAttribute::DontDelete | PropertyAttribute::CustomAccessor);
+    }
+};
+
+const ClassInfo JSModuleGraphConstructor::s_info = { "Function"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(JSModuleGraphConstructor) };
+
+void initJSModuleGraphClassStructure(LazyClassStructure::Initializer& init)
+{
+    auto* protoStructure = JSModuleGraphPrototype::createStructure(init.vm, init.global, init.global->objectPrototype());
+    auto* prototype = JSModuleGraphPrototype::create(init.vm, init.global, protoStructure);
+    auto* structure = JSModuleGraph::createStructure(init.vm, init.global, prototype);
+    auto* ctorStructure = JSModuleGraphConstructor::createStructure(init.vm, init.global, init.global->functionPrototype());
+    auto* constructor = JSModuleGraphConstructor::create(init.vm, init.global, ctorStructure, prototype);
+    prototype->putDirectWithoutTransition(init.vm, init.vm.propertyNames->constructor, constructor, static_cast<unsigned>(PropertyAttribute::DontEnum));
+    init.setPrototype(prototype);
+    init.setStructure(structure);
+    init.setConstructor(constructor);
+}
+
+Structure* createModuleGraphFrameStructure(VM& vm, JSGlobalObject* globalObject)
+{
+    return globalObject->structureCache().emptyObjectStructureForPrototype(globalObject, globalObject->objectPrototype(), 3);
+}
+
+JSObject* createAsyncContextFrame(Zig::GlobalObject* globalObject, JSObject* storage, JSValue previous)
+{
+    auto& vm = JSC::getVM(globalObject);
+    JSObject* frame = constructEmptyObject(globalObject, globalObject->objectPrototype(), 3);
+    frame->putDirect(vm, Identifier::fromString(vm, "storage"_s), storage);
+    frame->putDirect(vm, Identifier::fromString(vm, "value"_s), jsUndefined());
+    frame->putDirect(vm, Identifier::fromString(vm, "prev"_s), previous);
+    return frame;
+}
+
+// ── Which graph ──────────────────────────────────────────────────────────────────────
+
+JSModuleGraph* moduleGraphOfLoader(JSGlobalObject* globalObject, JSModuleLoader* loader)
+{
+    auto* zigGlobal = dynamicDowncast<Zig::GlobalObject>(globalObject);
+    if (!zigGlobal) return nullptr;
+    return lookupGraphByLoader(zigGlobal, loader);
+}
+
+JSModuleGraph* moduleGraphRejecting(Zig::GlobalObject* globalObject)
+{
+    return currentModuleGraph(globalObject);
+}
+
+JSModuleGraph* currentModuleGraph(Zig::GlobalObject* globalObject)
+{
+    if (!globalObject) return nullptr;
+    auto& vm = globalObject->vm();
+    JSObject* frame = findModuleGraphFrameInContext(vm, currentAsyncContext(globalObject));
+    return graphFromFrame(vm, frame);
+}
+
+JSModuleGraph* moduleGraphForFunction(JSObject*)
+{
+    return nullptr;
+}
+
+JSObject* currentModuleGraphFrame(Zig::GlobalObject* globalObject)
+{
+    if (!globalObject) return nullptr;
+    return findModuleGraphFrameInContext(globalObject->vm(), currentAsyncContext(globalObject));
+}
+
+// ── What a graph's require() and import() use ────────────────────────────────────────
+
+JSMap* requireMapOf(Zig::GlobalObject* g, JSModuleGraph* graph)
+{
+    if (graph) return graph->requireMap();
+    return static_cast<JSMap*>(g->requireMap());
+}
+
+Zig::BunPlugin::OnLoad::KeysOfFileURLs& keysOfFileURLsOf(Zig::GlobalObject* g, JSModuleGraph* graph)
+{
+    if (graph) return graph->keysOfFileURLs;
+    return g->onLoadPlugins.keysOfFileURLs;
+}
+
+Zig::BunPlugin::OnLoad::AnswersForImports& answersForImportsOf(Zig::GlobalObject* g, JSModuleGraph* graph)
+{
+    if (graph) return graph->answersForImports;
+    return g->onLoadPlugins.answersForImports;
+}
+
+void forgetAnswerForImport(Zig::GlobalObject* g, JSModuleGraph* graph, const String& key)
+{
+    auto& answers = answersForImportsOf(g, graph);
+    answers.remove(key);
+}
+
+void forgetAnswerOfEvaluatedModule(Zig::GlobalObject* g, JSModuleGraph* graph, const String& key)
+{
+    auto& answers = answersForImportsOf(g, graph);
+    answers.remove(key);
+}
+
+void throwIfModuleGraphDisposed(JSGlobalObject* globalObject, ThrowScope& scope, JSModuleGraph* graph)
+{
+    if (graph && graph->disposed()) {
+        ERR::INVALID_STATE(scope, globalObject, "ModuleGraph has been disposed"_s);
+    }
+}
+
+JSModuleLoader* moduleLoaderOf(JSGlobalObject* globalObject, ThrowScope& scope, JSModuleGraph* graph)
+{
+    if (graph) {
+        if (graph->disposed()) {
+            ERR::INVALID_STATE(scope, globalObject, "ModuleGraph has been disposed"_s);
+            return nullptr;
+        }
+        return graph->loader();
+    }
+    return globalObject->moduleLoader();
+}
+
+// ── bun test --isolate=modules ───────────────────────────────────────────────────────
+
+JSModuleGraph* testFileModuleGraph(Zig::GlobalObject* globalObject)
+{
+    if (!globalObject || !globalObject->m_moduleGraphs) return nullptr;
+    return globalObject->m_moduleGraphs->testFile.get();
+}
+
+JSModuleLoader* testFileModuleLoader(Zig::GlobalObject* globalObject)
+{
+    if (auto* g = testFileModuleGraph(globalObject)) {
+        return g->loader();
+    }
+    return globalObject->moduleLoader();
+}
+
+JSMap* testFileRequireMap(Zig::GlobalObject* globalObject)
+{
+    if (auto* g = testFileModuleGraph(globalObject)) {
+        return g->requireMap();
+    }
+    return static_cast<JSMap*>(globalObject->requireMap());
+}
+
+// ── Context scopes ───────────────────────────────────────────────────────────────────
+
+ErrorHandlerContextScope::ErrorHandlerContextScope(Zig::GlobalObject* globalObject, JSModuleGraph* owner)
+    : m_globalObject(globalObject)
+    , m_previous(currentAsyncContext(globalObject))
+    , m_previousEntered(0)
+{
+    if (owner) {
+        JSObject* frame = createAsyncContextFrame(globalObject, owner, m_previous);
+        setCurrentAsyncContext(globalObject, frame);
+    }
+}
+
+ErrorHandlerContextScope::~ErrorHandlerContextScope()
+{
+    if (m_globalObject) {
+        setCurrentAsyncContext(m_globalObject, m_previous);
+    }
+}
+
+ModuleGraphContextScope::ModuleGraphContextScope(Zig::GlobalObject* globalObject, JSModuleGraph* graph)
+    : m_globalObject(nullptr)
+    , m_previous(jsUndefined())
+{
+    if (!globalObject || !graph) return;
+    if (currentModuleGraph(globalObject) == graph) return;
+    m_globalObject = globalObject;
+    m_previous = currentAsyncContext(globalObject);
+    JSObject* frame = createAsyncContextFrame(globalObject, graph, m_previous);
+    setCurrentAsyncContext(globalObject, frame);
+}
+
+ModuleGraphContextScope::ModuleGraphContextScope(Zig::GlobalObject* globalObject)
+    : m_globalObject(globalObject)
+    , m_previous(currentAsyncContext(globalObject))
+{
+    if (globalObject) {
+        setCurrentAsyncContext(globalObject, jsUndefined());
+    }
+}
+
+ModuleGraphContextScope::~ModuleGraphContextScope()
+{
+    if (m_globalObject) {
+        setCurrentAsyncContext(m_globalObject, m_previous);
+    }
+}
+
+bool shouldDropCallbackOfStoppedModuleGraph(Zig::GlobalObject* globalObject, JSValue asyncContext)
+{
+    if (!globalObject) return false;
+    auto& vm = globalObject->vm();
+    JSObject* frame = findModuleGraphFrameInContext(vm, asyncContext);
+    JSModuleGraph* graph = graphFromFrame(vm, frame);
+    return graph && graph->disposed();
+}
+
+JSValue asyncContextWithoutModuleGraphs(Zig::GlobalObject*, JSValue asyncContext)
+{
+    return asyncContext;
+}
+
+void noteEnteredFromEventLoop(Zig::GlobalObject*, JSValue)
+{
+}
+
+JSValue moduleGraphAsyncContextAtEventLoop(Zig::GlobalObject* globalObject)
+{
+    if (!globalObject || !globalObject->m_moduleGraphs) return jsUndefined();
+    JSValue val = globalObject->m_moduleGraphs->enteredFromEventLoop.get();
+    return val.isEmpty() ? jsUndefined() : val;
+}
+
+} // namespace Bun

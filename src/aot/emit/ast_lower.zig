@@ -270,6 +270,7 @@ pub const LoweredModule = struct {
     runs_tests: bool,
     mod_exports_val: u32,
     mod_exports_slot_pk: u32,
+    test_globals_slot_pk: u32,
     import_ns_counter: u32,
     pending_label: []const u8,
     cjs_module_val: u32,
@@ -292,7 +293,7 @@ pub const LoweredModule = struct {
     __cp_dropped: bool = false,
 
 pub fn init(allocator: std.mem.Allocator, source: []const u8) LoweredModule {
-            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .string_map = .empty, .prop_keys = std.array_list.Managed(u32).init(allocator), .prop_key_map = .empty, .function_map = .empty, .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .capture_names = std.array_list.Managed([]const u8).init(allocator), .capture_boxed = std.array_list.Managed(bool).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .cur_gen_buf = wire_records.NONE, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48))), .dep_paths = std.array_list.Managed([]u8).init(allocator), .in_export = false, .runs_tests = false, .mod_exports_val = wire_records.NONE, .mod_exports_slot_pk = wire_records.NONE, .import_ns_counter = 0, .pending_label = "", .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
+            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .string_map = .empty, .prop_keys = std.array_list.Managed(u32).init(allocator), .prop_key_map = .empty, .function_map = .empty, .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .capture_names = std.array_list.Managed([]const u8).init(allocator), .capture_boxed = std.array_list.Managed(bool).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .cur_gen_buf = wire_records.NONE, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48))), .dep_paths = std.array_list.Managed([]u8).init(allocator), .in_export = false, .runs_tests = false, .mod_exports_val = wire_records.NONE, .mod_exports_slot_pk = wire_records.NONE, .test_globals_slot_pk = wire_records.NONE, .import_ns_counter = 0, .pending_label = "", .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
     }
 
 pub fn __cp_deinit(self: *@This()) void {
@@ -3593,6 +3594,12 @@ pub fn getOrGlobal(self: *@This(), name: []const u8) !u32 {
                 }
                 return self.emitNewClosure(self.functions.items[@as(usize, @intCast(fidx))].fn_id);
             }
+            if (((self.runs_tests and (self.test_globals_slot_pk != wire_records.NONE)) and isTestRunnerGlobal(name))) {
+                const g_tg = try self.emitGlobalThis();
+                const tg_ns = try self.emitPropGet(g_tg, self.test_globals_slot_pk);
+                const tg_pk = try self.internPropKey(name);
+                return self.emitPropGet(tg_ns, tg_pk);
+            }
             const g = try self.emitGlobalThis();
             const pk = try self.internPropKey(name);
             return self.emitPropGet(g, pk);
@@ -4712,6 +4719,10 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                         while ((scan < self.source.len)) {
                             while (((scan < self.source.len) and ((((self.source[@as(usize, @intCast(scan))] == 32) or (self.source[@as(usize, @intCast(scan))] == 9)) or (self.source[@as(usize, @intCast(scan))] == 13)) or (self.source[@as(usize, @intCast(scan))] == 10)))) : (scan = (scan + 1)) {
                             }
+                            if ((((scan < self.source.len) and (self.source[@as(usize, @intCast(scan))] == 33)) and (((scan + 1) >= self.source.len) or (self.source[@as(usize, @intCast((scan + 1)))] != 61)))) {
+                                scan = (scan + 1);
+                                continue;
+                            }
                             if ((((scan < self.source.len) and (self.source[@as(usize, @intCast(scan))] == 46)) and (((scan + 1) >= self.source.len) or (self.source[@as(usize, @intCast((scan + 1)))] != 46)))) {
                                 scan = (scan + 1);
                                 while (((scan < self.source.len) and ((((self.source[@as(usize, @intCast(scan))] == 32) or (self.source[@as(usize, @intCast(scan))] == 9)) or (self.source[@as(usize, @intCast(scan))] == 13)) or (self.source[@as(usize, @intCast(scan))] == 10)))) : (scan = (scan + 1)) {
@@ -4760,6 +4771,10 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                             _ = &si;
                             while (((si + 1) < seg_count)) : (si = (si + 1)) {
                                 _ = self.skipWsAndComments();
+                                while (((self.peek() == 33) and (self.peekAt(1) != 61))) {
+                                    self.pos = (self.pos + 1);
+                                    _ = self.skipWsAndComments();
+                                }
                                 if ((self.peek() == 46)) {
                                     self.pos = (self.pos + 1);
                                     const sp = self.readIdent();
@@ -4780,6 +4795,10 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                                 }
                             }
                             _ = self.skipWsAndComments();
+                            while (((self.peek() == 33) and (self.peekAt(1) != 61))) {
+                                self.pos = (self.pos + 1);
+                                _ = self.skipWsAndComments();
+                            }
                             var last_is_elem = false;
                             _ = &last_is_elem;
                             var last_key: u32 = 0;
@@ -8544,6 +8563,15 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             self.cjs_module_val = cjs_mod_obj;
             _ = try self.bindModuleVar("exports", exports_obj);
             _ = try self.bindModuleVar("module", cjs_mod_obj);
+            if ((self.runs_tests and sourceMentionsTestRunnerGlobal(self.source))) {
+                const tg_mod_obj = try self.emitAwait(try self.emitImportDynamic(try self.emitString("bun:test"), wire_records.NONE));
+                var tg_slot_buf: [64]u8 = undefined;
+                _ = &tg_slot_buf;
+                const tg_slot_name = (blk_catch_9: { break :blk_catch_9 ((std.fmt.bufPrint(tg_slot_buf[0..], "__bun_aot_tg_{s}", .{ self.mod_hash[0..] })) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 "__bun_aot_tg"; }); });
+                const tg_slot_pk = try self.internPropKey(tg_slot_name);
+                self.test_globals_slot_pk = tg_slot_pk;
+                _ = try self.emitPropSet(g_init, tg_slot_pk, 0, tg_mod_obj);
+            }
             var hfi: usize = 0;
             _ = &hfi;
             while ((hfi < init_fi)) : (hfi = (hfi + 1)) {
@@ -8552,7 +8580,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 }
                 var fn_slot_buf: [64]u8 = undefined;
                 _ = &fn_slot_buf;
-                const fn_slot_name = (blk_catch_9: { break :blk_catch_9 ((std.fmt.bufPrint(fn_slot_buf[0..], "__bun_aot_fn_{s}_{d}", .{ self.mod_hash[0..], self.functions.items[@as(usize, @intCast(hfi))].fn_id })) catch |__ce_9| { _ = &__ce_9; continue; }); });
+                const fn_slot_name = (blk_catch_10: { break :blk_catch_10 ((std.fmt.bufPrint(fn_slot_buf[0..], "__bun_aot_fn_{s}_{d}", .{ self.mod_hash[0..], self.functions.items[@as(usize, @intCast(hfi))].fn_id })) catch |__ce_10| { _ = &__ce_10; continue; }); });
                 const fn_slot_pk = try self.internPropKey(fn_slot_name);
                 self.functions.items[@as(usize, @intCast(hfi))].slot_pk = fn_slot_pk;
                 const cls_val = try self.emitClosureForFn(self.functions.items[@as(usize, @intCast(hfi))].fn_id, false);
@@ -9104,6 +9132,14 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
     }
 };
 var empty_source_buf: [0]u8 = undefined;
+
+pub fn isTestRunnerGlobal(name: []const u8) bool {
+        return ((((((((((((((((((std.mem.eql(u8, name, "test") or std.mem.eql(u8, name, "it")) or std.mem.eql(u8, name, "describe")) or std.mem.eql(u8, name, "expect")) or std.mem.eql(u8, name, "beforeAll")) or std.mem.eql(u8, name, "beforeEach")) or std.mem.eql(u8, name, "afterEach")) or std.mem.eql(u8, name, "afterAll")) or std.mem.eql(u8, name, "jest")) or std.mem.eql(u8, name, "vi")) or std.mem.eql(u8, name, "xit")) or std.mem.eql(u8, name, "xtest")) or std.mem.eql(u8, name, "xdescribe")) or std.mem.eql(u8, name, "onTestFinished")) or std.mem.eql(u8, name, "aroundEach")) or std.mem.eql(u8, name, "aroundAll")) or std.mem.eql(u8, name, "suite")) or std.mem.eql(u8, name, "vitest")) or std.mem.eql(u8, name, "onTestFailed"));
+}
+
+pub fn sourceMentionsTestRunnerGlobal(src: []const u8) bool {
+        return (((((((((((((((((((((std.mem.indexOf(u8, src, "beforeAll") != null) or (std.mem.indexOf(u8, src, "beforeEach") != null)) or (std.mem.indexOf(u8, src, "afterAll") != null)) or (std.mem.indexOf(u8, src, "afterEach") != null)) or (std.mem.indexOf(u8, src, "describe") != null)) or (std.mem.indexOf(u8, src, "expect") != null)) or (std.mem.indexOf(u8, src, "test(") != null)) or (std.mem.indexOf(u8, src, "test.") != null)) or (std.mem.indexOf(u8, src, "it(") != null)) or (std.mem.indexOf(u8, src, "it.") != null)) or (std.mem.indexOf(u8, src, "jest.") != null)) or (std.mem.indexOf(u8, src, "vi.") != null)) or (std.mem.indexOf(u8, src, "xtest") != null)) or (std.mem.indexOf(u8, src, "xit(") != null)) or (std.mem.indexOf(u8, src, "xdescribe") != null)) or (std.mem.indexOf(u8, src, "onTestFinished") != null)) or (std.mem.indexOf(u8, src, "onTestFailed") != null)) or (std.mem.indexOf(u8, src, "aroundEach") != null)) or (std.mem.indexOf(u8, src, "aroundAll") != null)) or (std.mem.indexOf(u8, src, "suite(") != null)) or (std.mem.indexOf(u8, src, "vitest") != null));
+}
 
 pub fn remapValue(val_remap: []const u32, old_v: u32) u32 {
         if (((old_v != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(old_v)) == .@"enum") cp_cast_int(usize, @intFromEnum(old_v)) else if (comptime @typeInfo(@TypeOf(old_v)) == .pointer and @typeInfo(@TypeOf(old_v)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(old_v)) else cp_cast_int(usize, old_v)) < val_remap.len))) {

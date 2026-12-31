@@ -101,6 +101,7 @@ static JSValue constructCookieObject(VM& vm, JSObject* bunObject);
 static JSValue constructCookieMapObject(VM& vm, JSObject* bunObject);
 static JSValue constructSecretsObject(VM& vm, JSObject* bunObject);
 static JSValue constructWebViewObject(VM& vm, JSObject* bunObject);
+static JSValue constructModuleGraphObject(VM& vm, JSObject* bunObject);
 
 static JSC_DEFINE_CUSTOM_GETTER(constructEnvObject, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::EncodedJSValue thisEncoded, PropertyName propertyName))
 {
@@ -1114,6 +1115,7 @@ JSC_DEFINE_HOST_FUNCTION(functionFileURLToPath, (JSC::JSGlobalObject * globalObj
     unsafe                                         BunObject_lazyPropCb_wrap_unsafe                                    DontDelete|PropertyCallback
     version                                        constructBunVersion                                                 ReadOnly|DontDelete|PropertyCallback
     WebView                                        constructWebViewObject                                              ReadOnly|DontDelete|PropertyCallback
+    ModuleGraph                                    constructModuleGraphObject                                          ReadOnly|DontDelete|PropertyCallback
     which                                          BunObject_callback_which                                            DontDelete|Function 1
     RedisClient                                    BunObject_lazyPropCb_wrap_ValkeyClient                              DontDelete|PropertyCallback
     redis                                          BunObject_lazyPropCb_wrap_valkey                                    DontDelete|PropertyCallback
@@ -1244,6 +1246,12 @@ static JSValue constructWebViewObject(VM& vm, JSObject* bunObject)
 {
     auto* zigGlobalObject = uncheckedDowncast<Zig::GlobalObject>(bunObject->globalObject());
     return zigGlobalObject->m_JSWebViewClassStructure.constructor(zigGlobalObject);
+}
+
+static JSValue constructModuleGraphObject(VM& vm, JSObject* bunObject)
+{
+    auto* zigGlobalObject = uncheckedDowncast<Zig::GlobalObject>(bunObject->globalObject());
+    return zigGlobalObject->m_JSModuleGraphClassStructure.constructor(zigGlobalObject);
 }
 
 JSC::JSObject* createBunObject(VM& vm, JSObject* globalObject)

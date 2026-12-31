@@ -980,15 +980,18 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             const load_aot = load_stage.AotOptions{ .thread_count = (if ((blk_u_47: {
             break :blk_u_47 aot_ptr.thread_count;
 
-})) |tc_val| (if ((tc_val > 0)) (if (comptime @typeInfo(@TypeOf(tc_val)) == .@"enum") cp_cast_int(usize, @intFromEnum(tc_val)) else if (comptime @typeInfo(@TypeOf(tc_val)) == .pointer and @typeInfo(@TypeOf(tc_val)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(tc_val)) else cp_cast_int(usize, tc_val)) else null) else null), .runs_in_place = runs_in_place, .runs_tests = runs_tests, .checks_only = checks_only, .looks_for_type_errors = false, .dependency_type_errors = .NotChecked, .discards_first_visits = false, .check_order = .Default, .takes_first_texts = false, .only_tests_load_code_from_disk = false, .loads_code_from_disk = (blk_u_48: {
-            break :blk_u_48 aot_ptr.loads_code_from_disk;
+})) |tc_val| (if ((tc_val > 0)) (if (comptime @typeInfo(@TypeOf(tc_val)) == .@"enum") cp_cast_int(usize, @intFromEnum(tc_val)) else if (comptime @typeInfo(@TypeOf(tc_val)) == .pointer and @typeInfo(@TypeOf(tc_val)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(tc_val)) else cp_cast_int(usize, tc_val)) else null) else null), .runs_in_place = runs_in_place, .runs_tests = runs_tests, .checks_only = checks_only, .looks_for_type_errors = false, .dependency_type_errors = .NotChecked, .discards_first_visits = false, .check_order = .Default, .takes_first_texts = false, .only_tests_load_code_from_disk = (blk_u_48: {
+            break :blk_u_48 aot_ptr.only_tests_load_code_from_disk;
 
-}), .admits_inspector = (blk_u_49: {
-            break :blk_u_49 aot_ptr.admits_inspector;
+}), .loads_code_from_disk = (blk_u_49: {
+            break :blk_u_49 aot_ptr.loads_code_from_disk;
+
+}), .admits_inspector = (blk_u_50: {
+            break :blk_u_50 aot_ptr.admits_inspector;
 
 }), .explain = explains };
-            const load_opts = load_stage.LoadOptions{ .omits_builtin_modules = (blk_u_50: {
-            break :blk_u_50 self.options.load.omits_builtin_modules;
+            const load_opts = load_stage.LoadOptions{ .omits_builtin_modules = (blk_u_51: {
+            break :blk_u_51 self.options.load.omits_builtin_modules;
 
 }), .runs_tests_flag = runs_tests, .project_root = proj_root, .external_packages = ext_pkgs.items };
             const load_build_opts = load_stage.BuildOptions{ .aot = load_aot, .load = load_opts, .code = load_stage.CodeOptions.bun_run(root_dir), .entry_points = all_paths.items, .root_directory = root_dir };
@@ -1028,11 +1031,11 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             }
             _ = self.clock.start(.BindModules);
             const bind_output: bind_stage.CompiledOutput = (if (self.hands_code_over_beside_program) .WithRuntime else .ProgramFile);
-            const bind_opts = bind_stage.BuildOptions{ .runs_tests_flag = runs_tests, .runs_in_place = runs_in_place, .admits_inspector = (blk_u_51: {
-            break :blk_u_51 aot_ptr.admits_inspector;
+            const bind_opts = bind_stage.BuildOptions{ .runs_tests_flag = runs_tests, .runs_in_place = runs_in_place, .admits_inspector = (blk_u_52: {
+            break :blk_u_52 aot_ptr.admits_inspector;
 
-}), .isolates_code_from_disk = (blk_u_52: {
-            break :blk_u_52 aot_ptr.isolates_code_from_disk;
+}), .isolates_code_from_disk = (blk_u_53: {
+            break :blk_u_53 aot_ptr.isolates_code_from_disk;
 
 }), .counts_executions = false, .output = bind_output, .explain = explains, .project_root = proj_root, .root_directory = root_dir, .entry_point_count = all_paths.items.len };
             var bind_provider = bind_stage.SourceProvider.init(self.allocator);
@@ -1070,17 +1073,17 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                     embeds_fn_src = (p.len_val > 0);
                 }
             }
-            const lower_opts = lower_stage.BuildOptions{ .runs_tests = runs_tests, .react_compiler = .Disabled, .dependency_type_errors = .NotChecked, .type_errors_warn = false, .erases_types = true, .embeds_function_source = embeds_fn_src, .reads_back_what_it_writes = (blk_u_53: {
-            break :blk_u_53 self.options.readsBackWhatItWrites();
+            const lower_opts = lower_stage.BuildOptions{ .runs_tests = runs_tests, .react_compiler = .Disabled, .dependency_type_errors = .NotChecked, .type_errors_warn = false, .erases_types = true, .embeds_function_source = embeds_fn_src, .reads_back_what_it_writes = (blk_u_54: {
+            break :blk_u_54 self.options.readsBackWhatItWrites();
 
-}), .minifies_identifiers = (blk_u_54: {
-            break :blk_u_54 self.options.minifies_identifiers;
+}), .minifies_identifiers = (blk_u_55: {
+            break :blk_u_55 self.options.minifies_identifiers;
 
-}), .minifies_whitespace = (blk_u_55: {
-            break :blk_u_55 self.options.minifies_whitespace;
+}), .minifies_whitespace = (blk_u_56: {
+            break :blk_u_56 self.options.minifies_whitespace;
 
-}), .hides_names = false, .obfuscates = false, .counts_executions = false, .lowers_small_files_in_parts = false, .explains_causes = (explains != 0), .has_explicit_thread_count = ((((blk_u_56: {
-            break :blk_u_56 aot_ptr.thread_count;
+}), .hides_names = false, .obfuscates = false, .counts_executions = false, .lowers_small_files_in_parts = false, .explains_causes = (explains != 0), .has_explicit_thread_count = ((((blk_u_57: {
+            break :blk_u_57 aot_ptr.thread_count;
 
 })) orelse (0)) > 0), .threads = self.threads, .logs_stages = false };
             var lower_build = lower_stage.BuildStage.init(self.allocator, lower_opts);
@@ -1107,8 +1110,8 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 if (self.unreached_runtime_files.append(urf)) |_| {} else |__ce_26| { _ = &__ce_26;  }
             }
             _ = self.clock.start(.LinkAndEmit);
-            const link_opts = link_stage.LinkBuildOptions{ .explain_mask = explains, .runs_tests = runs_tests, .runs_in_place = runs_in_place, .lists_modules = (blk_u_58: {
-            break :blk_u_58 self.options.lists_modules;
+            const link_opts = link_stage.LinkBuildOptions{ .explain_mask = explains, .runs_tests = runs_tests, .runs_in_place = runs_in_place, .lists_modules = (blk_u_59: {
+            break :blk_u_59 self.options.lists_modules;
 
 }), .hands_code_over_beside_program = self.hands_code_over_beside_program, .stays_in_compiled_files = self.stays_in_compiled_files };
             var link_state = link_stage.LinkStageState.init(self.allocator, link_opts);
@@ -1133,8 +1136,8 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             const empty_added: [0]link_stage.AddedNameEntry = undefined;
             const empty_used: [0]link_stage.BuiltinId = undefined;
             const empty_fixed: [0]link_stage.BuiltinId = undefined;
-            const link_contents = link_stage.LinkLoadedContents{ .replaced_builtins = (blk_u_60: {
-            break :blk_u_60 self.options.load.replaced_builtins.items;
+            const link_contents = link_stage.LinkLoadedContents{ .replaced_builtins = (blk_u_61: {
+            break :blk_u_61 self.options.load.replaced_builtins.items;
 
 }), .fixed_builtins = empty_fixed[0..0], .any_file_may_become_main_module = load_host.may_any_file_become_main_flag, .method_that_hands_out_global_object_may_come_out = false, .gives_node_module_loader = false, .names_added_to_builtins = empty_added[0..0], .base_used_at_start = empty_used[0..0] };
             if (link_state.populate_program_metadata((&link_program), (&link_contents))) |_| {} else |e| { _ = &e; var msg = std.array_list.Managed(u8).init(self.allocator);
@@ -1223,8 +1226,8 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 }
                 if (output.program.opened_names.append(OpenedNameEntry{ .holder_wire = on.holder.to_wire(), .name = on_name })) |_| {} else |__ce_54| { _ = &__ce_54;  }
             }
-            const ep_names = (blk_u_63: {
-            break :blk_u_63 self.options.paths.entry_point_names.items;
+            const ep_names = (blk_u_64: {
+            break :blk_u_64 self.options.paths.entry_point_names.items;
 
 });
             var idx: usize = 0;
@@ -1297,8 +1300,8 @@ pub fn fillFunctionSources(allocator: std.mem.Allocator, program: *Program, text
         {
             var index: usize = 0;
             _ = &index;
-            const __end_64 = program.modules.items.len;
-            while (index < __end_64) : (index += 1) {
+            const __end_65 = program.modules.items.len;
+            while (index < __end_65) : (index += 1) {
                 const len = texts.functionSourceLen(index);
                 if ((len > 0)) {
                     _ = program.modules.items[@as(usize, @intCast(index))].function_source.clearRetainingCapacity();
@@ -1343,8 +1346,8 @@ pub fn collectPathsOfModulesWithoutBodies(allocator: std.mem.Allocator, program:
         {
             var index: usize = 0;
             _ = &index;
-            const __end_67 = program.modules.items.len;
-            while (index < __end_67) : (index += 1) {
+            const __end_68 = program.modules.items.len;
+            while (index < __end_68) : (index += 1) {
                 if ((program.modules.items[@as(usize, @intCast(index))].body_fn == null)) {
                     var p = std.array_list.Managed(u8).init(allocator);
                     _ = &p;
@@ -1366,8 +1369,8 @@ pub fn describeMissingLibraryModules(allocator: std.mem.Allocator, missing_modul
         {
             var i: usize = 0;
             _ = &i;
-            const __end_68 = missing_module_indices.len;
-            while (i < __end_68) : (i += 1) {
+            const __end_69 = missing_module_indices.len;
+            while (i < __end_69) : (i += 1) {
                 if ((i > 0)) {
                     _ = try out.appendSlice(", ");
                 }
@@ -2674,25 +2677,25 @@ pub fn linkProgram(allocator: std.mem.Allocator, options: *const Options, log: *
         const prog = output.program;
         output.program = Program.init(allocator);
         _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
-        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_86: { __summary_moved = true; break :blk_mv_86 (blk: { __summary_moved = true; break :blk summary; }); }) } };
+        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_87: { __summary_moved = true; break :blk_mv_87 (blk: { __summary_moved = true; break :blk summary; }); }) } };
 }
 
 pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log) CompileOutcome {
         _ = &log;
-        const request = EngineRequest{ .options = (blk_u_87: {
-        break :blk_u_87 options.aot;
+        const request = EngineRequest{ .options = (blk_u_88: {
+        break :blk_u_88 options.aot;
 
-}), .identity = (blk_u_88: {
-        break :blk_u_88 options.executable_identity;
+}), .identity = (blk_u_89: {
+        break :blk_u_89 options.executable_identity;
 
-}), .image_form = (blk_u_89: {
-        break :blk_u_89 options.image_form;
+}), .image_form = (blk_u_90: {
+        break :blk_u_90 options.image_form;
 
-}), .thread_count = (blk_u_90: {
-        break :blk_u_90 options.threadCount();
+}), .thread_count = (blk_u_91: {
+        break :blk_u_91 options.threadCount();
 
-}), .lists_inlined_strings = (blk_u_91: {
-        break :blk_u_91 options.lists_modules;
+}), .lists_inlined_strings = (blk_u_92: {
+        break :blk_u_92 options.lists_modules;
 
 }) };
         var engine_options = (blk_catch_67: { break :blk_catch_67 ((EngineOptions.create(allocator, request)) catch |__ce_67| { _ = &__ce_67; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
@@ -2704,8 +2707,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__build_moved) { __build_moved = true; build.__cp_deinit(); } break :blk {}; });
         }
-        const aot_ptr = (blk_u_92: {
-        break :blk_u_92 options.aot;
+        const aot_ptr = (blk_u_93: {
+        break :blk_u_93 options.aot;
 
 });
         var hands_beside = true;
@@ -2742,8 +2745,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__bytes_moved) { __bytes_moved = true; bytes.__cp_deinit(); } break :blk {}; });
         }
-        if ((blk_u_94: {
-        break :blk_u_94 aot_ptr.checks_only;
+        if ((blk_u_95: {
+        break :blk_u_95 aot_ptr.checks_only;
 
 })) {
             _ = engine_options.checkOnly();
@@ -2764,8 +2767,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) };
         }
-        var eng = (blk_catch_70: { break :blk_catch_70 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_96: {
-        break :blk_u_96 (&engine_options.record);
+        var eng = (blk_catch_70: { break :blk_catch_70 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_97: {
+        break :blk_u_97 (&engine_options.record);
 
 }), "")) catch |__ce_70| { _ = &__ce_70; var msg = std.array_list.Managed(u8).init(allocator);
         _ = &msg;
@@ -2817,7 +2820,7 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             if (imps.append(imp)) |_| {} else |__ce_75| { _ = &__ce_75;  }
         }
         _ = build.importers.clearRetainingCapacity();
-        var comp = Compilation{ .engine = (blk_mv_99: { __eng_moved = true; break :blk_mv_99 (blk: { __eng_moved = true; break :blk eng; }); }), .summary = (blk_mv_100: { __summary_moved = true; break :blk_mv_100 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_101: { __workers_moved = true; break :blk_mv_101 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
+        var comp = Compilation{ .engine = (blk_mv_100: { __eng_moved = true; break :blk_mv_100 (blk: { __eng_moved = true; break :blk eng; }); }), .summary = (blk_mv_101: { __summary_moved = true; break :blk_mv_101 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_102: { __workers_moved = true; break :blk_mv_102 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
         _ = &comp;
         var __comp_moved = false; _ = &__comp_moved;
         defer if (!__comp_moved) { __comp_moved = true; const __T = @TypeOf(comp); if (@typeInfo(__T) == .optional) { if (comp) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { comp.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = comp; _drop_val.__cp_deinit(); } };
@@ -2825,5 +2828,5 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__comp_moved) { __comp_moved = true; comp.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = is_internal, .statistics = stats_copy, .has_compilation = true } };
         }
-        return CompileOutcome{ .Ok = (blk_mv_102: { __comp_moved = true; break :blk_mv_102 (blk: { __comp_moved = true; break :blk comp; }); }) };
+        return CompileOutcome{ .Ok = (blk_mv_103: { __comp_moved = true; break :blk_mv_103 (blk: { __comp_moved = true; break :blk comp; }); }) };
 }

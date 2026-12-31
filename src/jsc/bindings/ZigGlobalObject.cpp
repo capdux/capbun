@@ -68,6 +68,7 @@
 #include "BunObject.h"
 #include "GeneratedBunObject.h"
 #include "BunPlugin.h"
+#include "ModuleGraph.h"
 #include "BunProcess.h"
 #include "BunSecureContextCache.h"
 #include "NodeV8.h"
@@ -2297,6 +2298,10 @@ void GlobalObject::finishCreation(VM& vm)
 
     m_JSWebViewClassStructure.initLater([](LazyClassStructure::Initializer& init) {
         Bun::setupJSWebViewClassStructure(init);
+    });
+
+    m_JSModuleGraphClassStructure.initLater([](LazyClassStructure::Initializer& init) {
+        Bun::initJSModuleGraphClassStructure(init);
     });
 
     m_JSSignClassStructure.initLater(

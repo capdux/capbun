@@ -34,6 +34,52 @@ pub const CallArgs = struct {
     }
 };
 
+fn isTestRunnerGlobal(name: []const u8): bool {
+    return std.mem.eql(u8, name, "test")
+        || std.mem.eql(u8, name, "it")
+        || std.mem.eql(u8, name, "describe")
+        || std.mem.eql(u8, name, "expect")
+        || std.mem.eql(u8, name, "beforeAll")
+        || std.mem.eql(u8, name, "beforeEach")
+        || std.mem.eql(u8, name, "afterEach")
+        || std.mem.eql(u8, name, "afterAll")
+        || std.mem.eql(u8, name, "jest")
+        || std.mem.eql(u8, name, "vi")
+        || std.mem.eql(u8, name, "xit")
+        || std.mem.eql(u8, name, "xtest")
+        || std.mem.eql(u8, name, "xdescribe")
+        || std.mem.eql(u8, name, "onTestFinished")
+        || std.mem.eql(u8, name, "aroundEach")
+        || std.mem.eql(u8, name, "aroundAll")
+        || std.mem.eql(u8, name, "suite")
+        || std.mem.eql(u8, name, "vitest")
+        || std.mem.eql(u8, name, "onTestFailed");
+}
+
+fn sourceMentionsTestRunnerGlobal(src: []const u8): bool {
+    return std.mem.indexOf(u8, src, "beforeAll") != null
+        || std.mem.indexOf(u8, src, "beforeEach") != null
+        || std.mem.indexOf(u8, src, "afterAll") != null
+        || std.mem.indexOf(u8, src, "afterEach") != null
+        || std.mem.indexOf(u8, src, "describe") != null
+        || std.mem.indexOf(u8, src, "expect") != null
+        || std.mem.indexOf(u8, src, "test(") != null
+        || std.mem.indexOf(u8, src, "test.") != null
+        || std.mem.indexOf(u8, src, "it(") != null
+        || std.mem.indexOf(u8, src, "it.") != null
+        || std.mem.indexOf(u8, src, "jest.") != null
+        || std.mem.indexOf(u8, src, "vi.") != null
+        || std.mem.indexOf(u8, src, "xtest") != null
+        || std.mem.indexOf(u8, src, "xit(") != null
+        || std.mem.indexOf(u8, src, "xdescribe") != null
+        || std.mem.indexOf(u8, src, "onTestFinished") != null
+        || std.mem.indexOf(u8, src, "onTestFailed") != null
+        || std.mem.indexOf(u8, src, "aroundEach") != null
+        || std.mem.indexOf(u8, src, "aroundAll") != null
+        || std.mem.indexOf(u8, src, "suite(") != null
+        || std.mem.indexOf(u8, src, "vitest") != null;
+}
+
 pub const FuncDef = struct {
     name: []const u8,
     name_str_id: u32,
@@ -209,6 +255,7 @@ pub const LoweredModule = struct {
     runs_tests: bool,
     mod_exports_val: u32,
     mod_exports_slot_pk: u32,
+    test_globals_slot_pk: u32,
     import_ns_counter: u32,
     pending_label: []const u8,
     cjs_module_val: u32,
@@ -267,6 +314,7 @@ pub const LoweredModule = struct {
             runs_tests: false,
             mod_exports_val: wire_records.NONE,
             mod_exports_slot_pk: wire_records.NONE,
+            test_globals_slot_pk: wire_records.NONE,
             import_ns_counter: 0,
             pending_label: "",
             cjs_module_val: wire_records.NONE,
@@ -3221,6 +3269,12 @@ pub const LoweredModule = struct {
             }
             return _.emitNewClosure(_.functions.items[fidx].fn_id);
         }
+        if (_.runs_tests && _.test_globals_slot_pk != wire_records.NONE && isTestRunnerGlobal(name)) {
+            const g_tg = _.emitGlobalThis()?;
+            const tg_ns = _.emitPropGet(g_tg, _.test_globals_slot_pk)?;
+            const tg_pk = _.internPropKey(name)?;
+            return _.emitPropGet(tg_ns, tg_pk);
+        }
         const g = _.emitGlobalThis()?;
         const pk = _.internPropKey(name)?;
         return _.emitPropGet(g, pk);
@@ -4151,6 +4205,10 @@ pub const LoweredModule = struct {
                     let seg_count: usize = 0;
                     while (scan < _.source.len) {
                         while (scan < _.source.len && (_.source[scan] == ' ' || _.source[scan] == '\t' || _.source[scan] == '\r' || _.source[scan] == '\n')) : (scan += 1) {}
+                        if (scan < _.source.len && _.source[scan] == '!' && (scan + 1 >= _.source.len || _.source[scan + 1] != '=')) {
+                            scan += 1;
+                            continue;
+                        }
                         if (scan < _.source.len && _.source[scan] == '.' && (scan + 1 >= _.source.len || _.source[scan + 1] != '.')) {
                             scan += 1;
                             while (scan < _.source.len && (_.source[scan] == ' ' || _.source[scan] == '\t' || _.source[scan] == '\r' || _.source[scan] == '\n')) : (scan += 1) {}
@@ -4189,6 +4247,10 @@ pub const LoweredModule = struct {
                         let si: usize = 0;
                         while (si + 1 < seg_count) : (si += 1) {
                             _.skipWsAndComments();
+                            while (_.peek() == '!' && _.peekAt(1) != '=') {
+                                _.pos += 1;
+                                _.skipWsAndComments();
+                            }
                             if (_.peek() == '.') {
                                 _.pos += 1;
                                 const sp = _.readIdent();
@@ -4207,6 +4269,10 @@ pub const LoweredModule = struct {
                             }
                         }
                         _.skipWsAndComments();
+                        while (_.peek() == '!' && _.peekAt(1) != '=') {
+                            _.pos += 1;
+                            _.skipWsAndComments();
+                        }
                         let last_is_elem = false;
                         let last_key: u32 = 0;
                         if (_.peek() == '.') {
@@ -7677,6 +7743,15 @@ pub const LoweredModule = struct {
         _.cjs_module_val = cjs_mod_obj;
         _.bindModuleVar("exports", exports_obj)?;
         _.bindModuleVar("module", cjs_mod_obj)?;
+
+        if (_.runs_tests && sourceMentionsTestRunnerGlobal(_.source)) {
+            const tg_mod_obj = _.emitAwait(_.emitImportDynamic(_.emitString("bun:test")?, wire_records.NONE)?)?;
+            let tg_slot_buf: [64]u8 = undefined;
+            const tg_slot_name = std.fmt.bufPrint(tg_slot_buf[0..], "__bun_aot_tg_{s}", .{_.mod_hash[0..]}) catch "__bun_aot_tg";
+            const tg_slot_pk = _.internPropKey(tg_slot_name)?;
+            _.test_globals_slot_pk = tg_slot_pk;
+            * = _.emitPropSet(g_init, tg_slot_pk, 0, tg_mod_obj)?;
+        }
 
         // Materialize each top-level hoisted function closure once into its own module slot
         // so identity checks (`a === a`) and property definitions (`Object.defineProperty(fn, ...)`)
