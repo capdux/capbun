@@ -173,7 +173,10 @@ pub const LoweredModule = struct {
     allocator: std.mem.Allocator,
     bytes: std.array_list.Managed(u8),
     strings: std.array_list.Managed(StringEntry),
+    string_map: std.AutoHashMapUnmanaged(u64, u32),
     prop_keys: std.array_list.Managed(u32),
+    prop_key_map: std.AutoHashMapUnmanaged(u32, u32),
+    function_map: std.StringHashMapUnmanaged(usize),
     code: std.array_list.Managed(u32),
     blocks: std.array_list.Managed(IRBlock),
     locals: std.array_list.Managed(LocalBinding),
@@ -227,7 +230,10 @@ pub const LoweredModule = struct {
             allocator: allocator,
             bytes: std.array_list.Managed(u8).init(allocator),
             strings: std.array_list.Managed(StringEntry).init(allocator),
+            string_map: .empty,
             prop_keys: std.array_list.Managed(u32).init(allocator),
+            prop_key_map: .empty,
+            function_map: .empty,
             code: std.array_list.Managed(u32).init(allocator),
             blocks: std.array_list.Managed(IRBlock).init(allocator),
             locals: std.array_list.Managed(LocalBinding).init(allocator),
@@ -286,7 +292,10 @@ pub const LoweredModule = struct {
         _.blocks.deinit();
         _.bytes.deinit();
         _.strings.deinit();
+        _.string_map.deinit(_.allocator);
         _.prop_keys.deinit();
+        _.prop_key_map.deinit(_.allocator);
+        _.function_map.deinit(_.allocator);
         _.code.deinit();
         _.locals.deinit();
         _.module_bindings.deinit();
@@ -367,10 +376,16 @@ pub const LoweredModule = struct {
     }
 
     fn internString(*_, text: []const u8): u32! {
-        let i: usize = 0;
-        while (i < _.strings.items.len) : (i += 1) {
-            if (std.mem.eql(u8, _.stringSlice(@as(u32, @intCast(i))), text)) {
-                return @as(u32, @intCast(i));
+        const h = std.hash.Wyhash.hash(0, text);
+        if (existing := _.string_map.get(h)) {
+            if (std.mem.eql(u8, _.stringSlice(existing), text)) {
+                return existing;
+            }
+            let i: usize = 0;
+            while (i < _.strings.items.len) : (i += 1) {
+                if (std.mem.eql(u8, _.stringSlice(@as(u32, @intCast(i))), text)) {
+                    return @as(u32, @intCast(i));
+                }
             }
         }
         const offset = @as(u32, @intCast(_.bytes.items.len));
@@ -383,6 +398,9 @@ pub const LoweredModule = struct {
             name_class: _.classifyNameClass(text),
             builtin_name: builtin_id,
         })?;
+        if (!_.string_map.contains(h)) {
+            _.string_map.put(_.allocator, h, sid)?;
+        }
         return sid;
     }
 
@@ -392,14 +410,12 @@ pub const LoweredModule = struct {
 
     fn internPropKey(*_, name: []const u8): u32! {
         const sid = _.internString(name)?;
-        let i: usize = 0;
-        while (i < _.prop_keys.items.len) : (i += 1) {
-            if (_.prop_keys.items[i] == sid) {
-                return @as(u32, @intCast(i));
-            }
+        if (existing := _.prop_key_map.get(sid)) {
+            return existing;
         }
         const pk_id = @as(u32, @intCast(_.prop_keys.items.len));
         _.prop_keys.append(sid)?;
+        _.prop_key_map.put(_.allocator, sid, pk_id)?;
         return pk_id;
     }
 
@@ -1010,13 +1026,7 @@ pub const LoweredModule = struct {
     }
 
     fn findFunction(name: []const u8): usize? {
-        let i: usize = 0;
-        while (i < _.functions.items.len) : (i += 1) {
-            if (std.mem.eql(u8, _.functions.items[i].name, name)) {
-                return i;
-            }
-        }
-        return null;
+        return _.function_map.get(name);
     }
 
     fn findLocalIdx(name: []const u8): usize? {
@@ -6594,6 +6604,9 @@ pub const LoweredModule = struct {
             ctor_fields_count: 0,
             is_async: is_async,
         })?;
+        if (name.len > 0 && !_.function_map.contains(name)) {
+            _.function_map.put(_.allocator, name, _.functions.items.len - 1)?;
+        }
     }
 
     fn clearBlocks(*_) {

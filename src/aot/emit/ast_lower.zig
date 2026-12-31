@@ -234,7 +234,10 @@ pub const LoweredModule = struct {
     allocator: std.mem.Allocator,
     bytes: std.array_list.Managed(u8),
     strings: std.array_list.Managed(StringEntry),
+    string_map: std.AutoHashMapUnmanaged(u64, u32),
     prop_keys: std.array_list.Managed(u32),
+    prop_key_map: std.AutoHashMapUnmanaged(u32, u32),
+    function_map: std.StringHashMapUnmanaged(usize),
     code: std.array_list.Managed(u32),
     blocks: std.array_list.Managed(IRBlock),
     locals: std.array_list.Managed(LocalBinding),
@@ -285,7 +288,7 @@ pub const LoweredModule = struct {
     __cp_dropped: bool = false,
 
 pub fn init(allocator: std.mem.Allocator, source: []const u8) LoweredModule {
-            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .prop_keys = std.array_list.Managed(u32).init(allocator), .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .capture_names = std.array_list.Managed([]const u8).init(allocator), .capture_boxed = std.array_list.Managed(bool).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48))), .dep_paths = std.array_list.Managed([]u8).init(allocator), .in_export = false, .runs_tests = false, .mod_exports_val = wire_records.NONE, .mod_exports_slot_pk = wire_records.NONE, .import_ns_counter = 0, .pending_label = "", .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
+            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .string_map = .empty, .prop_keys = std.array_list.Managed(u32).init(allocator), .prop_key_map = .empty, .function_map = .empty, .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .capture_names = std.array_list.Managed([]const u8).init(allocator), .capture_boxed = std.array_list.Managed(bool).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48))), .dep_paths = std.array_list.Managed([]u8).init(allocator), .in_export = false, .runs_tests = false, .mod_exports_val = wire_records.NONE, .mod_exports_slot_pk = wire_records.NONE, .import_ns_counter = 0, .pending_label = "", .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
     }
 
 pub fn __cp_deinit(self: *@This()) void {
@@ -299,7 +302,10 @@ pub fn __cp_deinit(self: *@This()) void {
             _ = self.blocks.deinit();
             _ = self.bytes.deinit();
             _ = self.strings.deinit();
+            _ = self.string_map.deinit(self.allocator);
             _ = self.prop_keys.deinit();
+            _ = self.prop_key_map.deinit(self.allocator);
+            _ = self.function_map.deinit(self.allocator);
             _ = self.code.deinit();
             _ = self.locals.deinit();
             _ = self.module_bindings.deinit();
@@ -406,11 +412,18 @@ pub fn classifyNameClass(self: @This(), text: []const u8) u32 {
     }
 
 pub fn internString(self: *@This(), text: []const u8) !u32 {
-            var i: usize = 0;
-            _ = &i;
-            while ((i < self.strings.items.len)) : (i = (i + 1)) {
-                if (std.mem.eql(u8, self.stringSlice(@as(u32, @intCast(i))), text)) {
-                    return @as(u32, @intCast(i));
+            const h = std.hash.Wyhash.hash(0, text);
+            if (self.string_map.get(h)) |existing| {
+                _ = &existing;
+                if (std.mem.eql(u8, self.stringSlice(existing), text)) {
+                    return existing;
+                }
+                var i: usize = 0;
+                _ = &i;
+                while ((i < self.strings.items.len)) : (i = (i + 1)) {
+                    if (std.mem.eql(u8, self.stringSlice(@as(u32, @intCast(i))), text)) {
+                        return @as(u32, @intCast(i));
+                    }
                 }
             }
             const offset = @as(u32, @intCast(self.bytes.items.len));
@@ -418,6 +431,9 @@ pub fn internString(self: *@This(), text: []const u8) !u32 {
             const sid = @as(u32, @intCast(self.strings.items.len));
             const builtin_id = lookupBuiltinName(text);
             _ = try self.strings.append(StringEntry{ .offset = offset, .len = @as(u32, @intCast(text.len)), .name_class = self.classifyNameClass(text), .builtin_name = builtin_id });
+            if ((!self.string_map.contains(h))) {
+                _ = try self.string_map.put(self.allocator, h, sid);
+            }
             return sid;
     }
 
@@ -427,15 +443,13 @@ pub fn internOwnedString(self: *@This(), text: []const u8) !u32 {
 
 pub fn internPropKey(self: *@This(), name: []const u8) !u32 {
             const sid = try self.internString(name);
-            var i: usize = 0;
-            _ = &i;
-            while ((i < self.prop_keys.items.len)) : (i = (i + 1)) {
-                if ((self.prop_keys.items[@as(usize, @intCast(i))] == sid)) {
-                    return @as(u32, @intCast(i));
-                }
+            if (self.prop_key_map.get(sid)) |existing| {
+                _ = &existing;
+                return existing;
             }
             const pk_id = @as(u32, @intCast(self.prop_keys.items.len));
             _ = try self.prop_keys.append(sid);
+            _ = try self.prop_key_map.put(self.allocator, sid, pk_id);
             return pk_id;
     }
 
@@ -1084,14 +1098,7 @@ pub fn emitAwait(self: *@This(), val: u32) !u32 {
     }
 
 pub fn findFunction(self: @This(), name: []const u8) ?usize {
-            var i: usize = 0;
-            _ = &i;
-            while ((i < self.functions.items.len)) : (i = (i + 1)) {
-                if (std.mem.eql(u8, (if (@typeInfo(@TypeOf(self.functions.items[@as(usize, @intCast(i))])) == .@"enum" or @typeInfo(@TypeOf(self.functions.items[@as(usize, @intCast(i))])) == .@"union") @tagName(self.functions.items[@as(usize, @intCast(i))]) else if (@typeInfo(@TypeOf(self.functions.items[@as(usize, @intCast(i))])) == .pointer and @typeInfo(@TypeOf(self.functions.items[@as(usize, @intCast(i))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.functions.items[@as(usize, @intCast(i))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.functions.items[@as(usize, @intCast(i))])).pointer.child) == .@"union")) @tagName(self.functions.items[@as(usize, @intCast(i))].*) else self.functions.items[@as(usize, @intCast(i))].name), name)) {
-                    return i;
-                }
-            }
-            return null;
+            return self.function_map.get(name);
     }
 
 pub fn findLocalIdx(self: @This(), name: []const u8) ?usize {
@@ -7343,6 +7350,9 @@ pub fn hoistFunctionDecl(self: *@This(), is_async: bool) !void {
             const params_first = self.declared_type_count;
             self.declared_type_count = (self.declared_type_count + param_count);
             _ = try self.functions.append(FuncDef{ .name = name, .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = false, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false, .ctor_fields_start = 0, .ctor_fields_count = 0, .is_async = is_async });
+            if (((name.len > 0) and (!self.function_map.contains(name)))) {
+                _ = try self.function_map.put(self.allocator, name, (self.functions.items.len - 1));
+            }
     }
 
 pub fn clearBlocks(self: *@This()) void {
