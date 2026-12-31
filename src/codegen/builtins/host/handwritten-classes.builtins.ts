@@ -75,7 +75,7 @@ const codecStream = (name: string) =>
 export default b.declarations(
   b.class("%BunRequest%", {
     extends: "Request",
-    instanceCppClass: generatedClass("BunRequest", "BunRequest"),
+    instanceCppClass: b.cppClass("Bun::JSBunRequest", "JSBunRequest.h"),
     prototypeCppExpression: prototypeOfGeneratedClass("BunRequest"),
     instanceStructureCppExpression: structureOfGeneratedClass("BunRequest"),
     hasConstructor: false,
@@ -185,9 +185,9 @@ export default b.declarations(
     },
   }),
 
-  webCoreClass("Headers", generatedClass("Headers", "FetchHeaders"), lockedNativeValue("Headers")),
-  webCoreClass("URL", generatedClass("URL", "DOMURL"), lockedNativeValue("URL")),
-  webCoreClass("URLSearchParams", generatedClass("URLSearchParams", "DOMURL"), lockedNativeValue("URLSearchParams")),
+  webCoreClass("Headers", b.cppClass("WebCore::JSFetchHeaders", "JSFetchHeaders.h"), lockedNativeValue("Headers")),
+  webCoreClass("URL", b.cppClass("WebCore::JSDOMURL", "JSDOMURL.h"), lockedNativeValue("URL")),
+  webCoreClass("URLSearchParams", b.cppClass("WebCore::JSURLSearchParams", "JSURLSearchParams.h"), lockedNativeValue("URLSearchParams")),
   b.class("EventTarget", {
     instanceCppClass: b.cppClass("WebCore::JSEventTarget", "JSEventTarget.h"),
     construct: {
@@ -242,7 +242,7 @@ export default b.declarations(
   constructorOnly("CryptoKey"),
   constructorOnly("Bun.Cookie"),
   b.class("Bun.CookieMap", {
-    instanceCppClass: generatedClass("CookieMap", "Cookie"),
+    instanceCppClass: b.cppClass("WebCore::JSCookieMap", "JSCookieMap.h"),
     ...lockedNativeValue("CookieMap"),
   }),
 

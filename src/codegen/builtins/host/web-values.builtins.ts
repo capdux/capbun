@@ -615,7 +615,7 @@ export default b.declarations(
   }),
 
   b.class("TextEncoder", {
-    instanceCppClass: generatedClass("TextEncoder", "TextEncoder"),
+    instanceCppClass: b.cppClass("WebCore::JSTextEncoder", "JSTextEncoder.h"),
     types: [b.viewType("TextEncoder")],
     call: { returns: b.never, capability: "heap", throws: true, implementation: b.hostCall },
     construct: { returns: b.instance("TextEncoder").fresh, capability: "heap", implementation: b.hostCall },
