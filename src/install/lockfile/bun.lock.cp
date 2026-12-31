@@ -507,15 +507,19 @@ pub struct Stringifier {
                     const dep = &deps_buf[dep_id];
                     const dep_name = dep.name.slice(buf);
                     if (has_prev && strings.eqlLong(prev_dep_name, dep_name, true)) continue;
-                    if (res.tag == .workspace && dep_idx + 1 < tree_deps_sort_buf.items.len) {
-                        const next_dep_id = tree_deps_sort_buf.items[dep_idx + 1];
-                        const next_pkg_id = resolution_buf[next_dep_id];
-                        if (next_pkg_id != invalid_package_id &&
-                            pkg_resolutions[next_pkg_id].tag != .workspace &&
-                            strings.eqlLong(dep_name, deps_buf[next_dep_id].name.slice(buf), true))
-                        {
-                            continue;
+                    if (res.tag == .workspace) {
+                        let skip_ws = false;
+                        let next_idx = dep_idx + 1;
+                        while (next_idx < tree_deps_sort_buf.items.len) : (next_idx += 1) {
+                            const next_dep_id = tree_deps_sort_buf.items[next_idx];
+                            if (!strings.eqlLong(dep_name, deps_buf[next_dep_id].name.slice(buf), true)) break;
+                            const next_pkg_id = resolution_buf[next_dep_id];
+                            if (next_pkg_id != invalid_package_id && pkg_resolutions[next_pkg_id].tag != .workspace) {
+                                skip_ws = true;
+                                break;
+                            }
                         }
+                        if (skip_ws) continue;
                     }
                     prev_dep_name = dep_name;
                     has_prev = true;
@@ -2268,7 +2272,7 @@ pub fn parseIntoBinaryLockfile(
             }
 
             const entry = pkg_map.getOrPut(pkg_path)?;
-            if (entry.found_existing) {
+            if (entry.found_existing && !(lockfile.packages.items(.resolution)[entry.value_ptr.*].tag == .workspace && pkg.resolution.tag != .workspace)) {
                 log.addError(source, key.loc, "Duplicate package path")?;
                 return error.InvalidPackageKey;
             }

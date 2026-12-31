@@ -605,10 +605,23 @@ _ = continue;
                             if ((has_prev and strings.eqlLong(prev_dep_name, dep_name, true))) {
                                 continue;
                             }
-                            if (((res.tag == .workspace) and ((dep_idx + 1) < tree_deps_sort_buf.items.len))) {
-                                const next_dep_id = tree_deps_sort_buf.items[@as(usize, @intCast((dep_idx + 1)))];
-                                const next_pkg_id = resolution_buf[@as(usize, @intCast(next_dep_id))];
-                                if ((((next_pkg_id != invalid_package_id) and (pkg_resolutions[@as(usize, @intCast(next_pkg_id))].tag != .workspace)) and strings.eqlLong(dep_name, (if (@typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])) == .@"enum" or @typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])) == .@"union") @tagName(deps_buf[@as(usize, @intCast(next_dep_id))]) else if (@typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])) == .pointer and @typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])).pointer.child) == .@"union")) @tagName(deps_buf[@as(usize, @intCast(next_dep_id))].*) else deps_buf[@as(usize, @intCast(next_dep_id))].name).slice(buf), true))) {
+                            if ((res.tag == .workspace)) {
+                                var skip_ws = false;
+                                _ = &skip_ws;
+                                var next_idx = (dep_idx + 1);
+                                _ = &next_idx;
+                                while ((next_idx < tree_deps_sort_buf.items.len)) : (next_idx = (next_idx + 1)) {
+                                    const next_dep_id = tree_deps_sort_buf.items[@as(usize, @intCast(next_idx))];
+                                    if ((!strings.eqlLong(dep_name, (if (@typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])) == .@"enum" or @typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])) == .@"union") @tagName(deps_buf[@as(usize, @intCast(next_dep_id))]) else if (@typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])) == .pointer and @typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(deps_buf[@as(usize, @intCast(next_dep_id))])).pointer.child) == .@"union")) @tagName(deps_buf[@as(usize, @intCast(next_dep_id))].*) else deps_buf[@as(usize, @intCast(next_dep_id))].name).slice(buf), true))) {
+                                        break;
+                                    }
+                                    const next_pkg_id = resolution_buf[@as(usize, @intCast(next_dep_id))];
+                                    if (((next_pkg_id != invalid_package_id) and (pkg_resolutions[@as(usize, @intCast(next_pkg_id))].tag != .workspace))) {
+                                        skip_ws = true;
+                                        break;
+                                    }
+                                }
+                                if (skip_ws) {
                                     continue;
                                 }
                             }
@@ -1259,8 +1272,8 @@ else => {
                 const selector = (blk_catch_4: { break :blk_catch_4 ((override_selector.parseSelector(name_str)) catch |__ce_4| { _ = &__ce_4; _ = try log.addError(source, key.loc, "Invalid override selector");
                 return error.InvalidOverridesObject; }); });
                 if (value.isString()) {
-                    const target_hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name));
-                    const target_name = try string_buf.appendWithHash((if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name), target_hash);
+                    const target_hash = String.Builder.stringHash(selector.target.name);
+                    const target_name = try string_buf.appendWithHash(selector.target.name, target_hash);
                     const version_str = (value.asString(allocator)).?;
                     const version_hash = String.Builder.stringHash(version_str);
                     const version = try string_buf.appendWithHash(version_str, version_hash);
@@ -1279,8 +1292,8 @@ else => {
                     _ = &parent_range;
                     if (selector.parent) |parent| {
                         _ = &parent;
-                        parent_hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(parent)) == .@"enum" or @typeInfo(@TypeOf(parent)) == .@"union") @tagName(parent) else if (@typeInfo(@TypeOf(parent)) == .pointer and @typeInfo(@TypeOf(parent)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"union")) @tagName(parent.*) else parent.name));
-                        parent_name = try string_buf.appendWithHash((if (@typeInfo(@TypeOf(parent)) == .@"enum" or @typeInfo(@TypeOf(parent)) == .@"union") @tagName(parent) else if (@typeInfo(@TypeOf(parent)) == .pointer and @typeInfo(@TypeOf(parent)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"union")) @tagName(parent.*) else parent.name), parent_hash.?);
+                        parent_hash = String.Builder.stringHash(parent.name);
+                        parent_name = try string_buf.appendWithHash(parent.name, parent_hash.?);
                         if ((parent.range.len > 0)) {
                             parent_range = try string_buf.append(parent.range);
                         }
@@ -1309,8 +1322,8 @@ else => {
                                 return error.InvalidOverridesObject; }); });
                                 child_sel = override_selector.Selector{ .parent = selector.target, .target = target_seg };
                             }
-                            const target_hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(child_sel.target)) == .@"enum" or @typeInfo(@TypeOf(child_sel.target)) == .@"union") @tagName(child_sel.target) else if (@typeInfo(@TypeOf(child_sel.target)) == .pointer and @typeInfo(@TypeOf(child_sel.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(child_sel.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(child_sel.target)).pointer.child) == .@"union")) @tagName(child_sel.target.*) else child_sel.target.name));
-                            const target_name = try string_buf.appendWithHash((if (@typeInfo(@TypeOf(child_sel.target)) == .@"enum" or @typeInfo(@TypeOf(child_sel.target)) == .@"union") @tagName(child_sel.target) else if (@typeInfo(@TypeOf(child_sel.target)) == .pointer and @typeInfo(@TypeOf(child_sel.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(child_sel.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(child_sel.target)).pointer.child) == .@"union")) @tagName(child_sel.target.*) else child_sel.target.name), target_hash);
+                            const target_hash = String.Builder.stringHash(child_sel.target.name);
+                            const target_name = try string_buf.appendWithHash(child_sel.target.name, target_hash);
                             const version_str = (cval.asString(allocator)).?;
                             const version_hash = String.Builder.stringHash(version_str);
                             const version = try string_buf.appendWithHash(version_str, version_hash);
@@ -1329,8 +1342,8 @@ else => {
                             _ = &parent_range;
                             if (child_sel.parent) |parent| {
                                 _ = &parent;
-                                parent_hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(parent)) == .@"enum" or @typeInfo(@TypeOf(parent)) == .@"union") @tagName(parent) else if (@typeInfo(@TypeOf(parent)) == .pointer and @typeInfo(@TypeOf(parent)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"union")) @tagName(parent.*) else parent.name));
-                                parent_name = try string_buf.appendWithHash((if (@typeInfo(@TypeOf(parent)) == .@"enum" or @typeInfo(@TypeOf(parent)) == .@"union") @tagName(parent) else if (@typeInfo(@TypeOf(parent)) == .pointer and @typeInfo(@TypeOf(parent)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"union")) @tagName(parent.*) else parent.name), parent_hash.?);
+                                parent_hash = String.Builder.stringHash(parent.name);
+                                parent_name = try string_buf.appendWithHash(parent.name, parent_hash.?);
                                 if ((parent.range.len > 0)) {
                                     parent_range = try string_buf.append(parent.range);
                                 }
@@ -1917,7 +1930,7 @@ else => {
                     }
                 }
                 const entry = try pkg_map.getOrPut(pkg_path);
-                if (entry.found_existing) {
+                if ((entry.found_existing and (!((lockfile.packages.items(.resolution)[@as(usize, @intCast(entry.value_ptr.*))].tag == .workspace) and (pkg.resolution.tag != .workspace))))) {
                     _ = try log.addError(source, key.loc, "Duplicate package path");
                     return error.InvalidPackageKey;
                 }
