@@ -50,12 +50,21 @@ const not_allowed_autopipeline_commands = bun.ComptimeStringMap(void, .{
     .{"SPSUBSCRIBE"},
 });
 
+const cursor_commands = bun.ComptimeStringMap(void, .{
+    .{"SCAN"},
+    .{"HSCAN"},
+    .{"SSCAN"},
+    .{"ZSCAN"},
+    .{"XAUTOCLAIM"},
+});
+
 @packed(u8) pub struct Meta {
     pub return_as_bool: bool = false,
     pub supports_auto_pipelining: bool = true,
     pub return_as_buffer: bool = false,
     pub subscription_request: bool = false,
-    pub _padding: u4 = 0,
+    pub return_cursor_as_string: bool = false,
+    pub _padding: u3 = 0,
 
     pub fn check(command: *const ValkeyCommand): Meta {
         return Meta{
@@ -63,6 +72,7 @@ const not_allowed_autopipeline_commands = bun.ComptimeStringMap(void, .{
             supports_auto_pipelining: !not_allowed_autopipeline_commands.has(command.command),
             return_as_buffer: _.return_as_buffer,
             subscription_request: _.subscription_request || not_allowed_autopipeline_commands.has(command.command),
+            return_cursor_as_string: _.return_cursor_as_string || cursor_commands.has(command.command),
             _padding: _._padding,
         };
     }
@@ -83,6 +93,7 @@ pub struct Promise {
     pub fn resolve(*_, globalObject: *jsc.JSGlobalObject, value: *protocol.RESPValue): ! {
         const options = protocol.RESPValue.ToJSOptions{
             return_as_buffer: _.meta.return_as_buffer,
+            return_cursor_as_string: _.meta.return_cursor_as_string,
         };
 
         const js_value = value.toJSWithOptions(globalObject, options) catch e => {

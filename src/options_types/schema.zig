@@ -2675,22 +2675,33 @@ pub fn hasCredentials(self: NpmRegistry) bool {
             return ((((self.token.len > 0) or (self.auth.len > 0)) or (self.username.len > 0)) or (self.password.len > 0));
     }
 
+pub fn decodeOrRaw(allocator: std.mem.Allocator, raw: []const u8) OOM![]const u8 {
+            var out: []const u8 = raw;
+            _ = &out;
+            const decoded = (blk_catch_3: { break :blk_catch_3 ((PercentEncoding.decodeAlloc(allocator, raw)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                return error.OutOfMemory;
+            }
+            return out; }); });
+            out = decoded;
+            return out;
+    }
+
 pub fn fromUrl(allocator: std.mem.Allocator, str: []const u8) OOM!NpmRegistry {
             const url = bun.URL.parse(str);
             var registry = NpmRegistry{  };
             _ = &registry;
             if (((url.username.len > 0) and (url.password.len > 0))) {
-                registry.username = (blk_catch_3: { break :blk_catch_3 ((PercentEncoding.decodeAlloc(allocator, url.username)) catch |e| { _ = &e; break :blk_catch_3 (__sw_blk_5: { const __disc_5 = e; _ = &__disc_5; if ((!cp_has_ok_val(__disc_5) and !cp_is_null_val(__disc_5))) { const __err_v_5 = cp_unwrap_err_val(__disc_5); _ = &__err_v_5; if (cp_match_tag(__err_v_5, .OutOfMemory)) {  return error.OutOfMemory; } } {  break :__sw_blk_5 cp_val(url.username); }  unreachable; }); }); });
-                registry.password = (blk_catch_4: { break :blk_catch_4 ((PercentEncoding.decodeAlloc(allocator, url.password)) catch |e| { _ = &e; break :blk_catch_4 (__sw_blk_6: { const __disc_6 = e; _ = &__disc_6; if ((!cp_has_ok_val(__disc_6) and !cp_is_null_val(__disc_6))) { const __err_v_6 = cp_unwrap_err_val(__disc_6); _ = &__err_v_6; if (cp_match_tag(__err_v_6, .OutOfMemory)) {  return error.OutOfMemory; } } {  break :__sw_blk_6 cp_val(url.password); }  unreachable; }); }); });
+                registry.username = try decodeOrRaw(allocator, url.username);
+                registry.password = try decodeOrRaw(allocator, url.password);
             } else {
                 if ((url.username.len > 0)) {
-                    const username = (blk_catch_5: { break :blk_catch_5 ((PercentEncoding.decodeAlloc(allocator, url.username)) catch |e| { _ = &e; break :blk_catch_5 (__sw_blk_7: { const __disc_7 = e; _ = &__disc_7; if ((!cp_has_ok_val(__disc_7) and !cp_is_null_val(__disc_7))) { const __err_v_7 = cp_unwrap_err_val(__disc_7); _ = &__err_v_7; if (cp_match_tag(__err_v_7, .OutOfMemory)) {  return error.OutOfMemory; } } {  break :__sw_blk_7 cp_val(url.username); }  unreachable; }); }); });
+                    const username = try decodeOrRaw(allocator, url.username);
                     if ((std.mem.indexOfAny(u8, username, "\r\n\x00") != null)) {
                         registry.username = username;
                     } else {
                         const user = try std.fmt.allocPrint(allocator, "{s}:", .{ username });
-                        var auth_buf = try (blk_u_8: {
-                        break :blk_u_8 allocator.alloc(u8, bun.base64.encodeLen(user));
+                        var auth_buf = try (blk_u_5: {
+                        break :blk_u_5 allocator.alloc(u8, bun.base64.encodeLen(user));
 
 });
                         _ = &auth_buf;
@@ -2699,7 +2710,7 @@ pub fn fromUrl(allocator: std.mem.Allocator, str: []const u8) OOM!NpmRegistry {
                     }
                 } else {
                     if ((url.password.len > 0)) {
-                        registry.token = (blk_catch_6: { break :blk_catch_6 ((PercentEncoding.decodeAlloc(allocator, url.password)) catch |e| { _ = &e; break :blk_catch_6 (__sw_blk_9: { const __disc_9 = e; _ = &__disc_9; if ((!cp_has_ok_val(__disc_9) and !cp_is_null_val(__disc_9))) { const __err_v_9 = cp_unwrap_err_val(__disc_9); _ = &__err_v_9; if (cp_match_tag(__err_v_9, .OutOfMemory)) {  return error.OutOfMemory; } } {  break :__sw_blk_9 cp_val(url.password); }  unreachable; }); }); });
+                        registry.token = try decodeOrRaw(allocator, url.password);
                     } else {
                         registry.url = url.href;
                         return registry;
@@ -2716,8 +2727,8 @@ pub fn fromUrl(allocator: std.mem.Allocator, str: []const u8) OOM!NpmRegistry {
     }
 
 pub fn dupe(self: *const NpmRegistry, allocator: std.mem.Allocator) NpmRegistry {
-            var buf = bun.handleOom((blk_u_10: {
-            break :blk_u_10 allocator.alloc(u8, (((((self.url.len + self.username.len) + self.password.len) + self.token.len) + self.email.len) + self.auth.len));
+            var buf = bun.handleOom((blk_u_6: {
+            break :blk_u_6 allocator.alloc(u8, (((((self.url.len + self.username.len) + self.password.len) + self.token.len) + self.email.len) + self.auth.len));
 
 }));
             _ = &buf;
@@ -2780,6 +2791,7 @@ pub const BunInstall = struct {
     lockfile_path: ?[]const u8 = null,
     save_lockfile_path: ?[]const u8 = null,
     cache_directory: ?[]const u8 = null,
+    global_cache_directory: ?[]const u8 = null,
     dry_run: ?bool = null,
     force: ?bool = null,
     save_dev: ?bool = null,

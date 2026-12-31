@@ -670,7 +670,7 @@ pub struct PackageManagerCommand {
                     }
 
                     const dry_run = pm.options.dry_run;
-                    const cache_info = PackageManager.fetchCacheDirectoryPath(pm.env, &pm.options);
+                    const cache_info = PackageManager.fetchUserCacheDirectoryPath(pm.env, &pm.options);
                     let dir_buf: bun.PathBuffer = undefined;
                     let cache_dir_opt: std.fs.Dir? = std.fs.openDirAbsolute(cache_info.path, .{ .iterate = true }) catch e => brk: {
                         if (e == error.FileNotFound) {
@@ -785,7 +785,7 @@ pub struct PackageManagerCommand {
                         PackageManagerCommand.printUnexpectedCacheArg(pm.options.positionals[2]);
                     }
                     const dry_run = pm.options.dry_run;
-                    const cache_info = PackageManager.fetchCacheDirectoryPath(pm.env, &pm.options);
+                    const cache_info = PackageManager.fetchUserCacheDirectoryPath(pm.env, &pm.options);
                     let dir_buf: bun.PathBuffer = undefined;
                     let cache_dir_opt: std.fs.Dir? = std.fs.openDirAbsolute(cache_info.path, .{ .iterate = true }) catch null;
                     const outpath = if (cache_dir := cache_dir_opt)

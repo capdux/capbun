@@ -104,6 +104,7 @@ pub fn __cp_deinit(self: *@This()) void {
 
 pub const ToJSOptions = struct {
     return_as_buffer: bool = false,
+    return_cursor_as_string: bool = false,
 };
 
 const JSStringRef = ?*anyopaque;
@@ -153,7 +154,8 @@ pub fn isValidObjectKey(key: *const RESPValue) bool {
 .VerbatimString => |verb| std.unicode.utf8ValidateSlice(verb.content),
 .BigNumber => |bytes| std.unicode.utf8ValidateSlice(bytes),
 .Error => |bytes| std.unicode.utf8ValidateSlice(bytes),
-else => true,
+.Integer, .Double, .Boolean, .Null => true,
+else => false,
 });
 }
 
@@ -213,7 +215,12 @@ var js_array = try jsc.JSValue.createEmptyArray(globalObject, array.len);
         var i: usize = 0;
         _ = &i;
         while ((i < array.len)) {
-            const js_item = try respValueToJSWithOptions((&array[@as(usize, @intCast(i))]), globalObject, options);
+            var item_options = ToJSOptions{ .return_as_buffer = options.return_as_buffer };
+            _ = &item_options;
+            if (((i == 0) and options.return_cursor_as_string)) {
+                item_options.return_as_buffer = false;
+            }
+            const js_item = try respValueToJSWithOptions((&array[@as(usize, @intCast(i))]), globalObject, item_options);
             _ = try js_array.putIndex(globalObject, @intCast(i), js_item);
             i = (i + 1);
         }

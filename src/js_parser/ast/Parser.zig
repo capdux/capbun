@@ -1140,10 +1140,28 @@ const uses_any_import_statements = brk: {
                 const parts_len = parts.items.len;
                 parts.items.len = (parts.items.len + (before.items.len + after.items.len));
                 if ((before.items.len > 0)) {
-                    if ((parts_len > 0)) {
-                        _ = bun.copy(js_ast.Part, parts.items[before.items.len..][0..parts_len], parts.items[0..parts_len]);
+                    var directive_end: usize = 0;
+                    _ = &directive_end;
+                    while ((directive_end < parts_len)) : (directive_end = (directive_end + 1)) {
+                        const part_stmts = parts.items[@as(usize, @intCast(directive_end))].stmts;
+                        var all_directives = (part_stmts.len > 0);
+                        _ = &all_directives;
+                        for (cp_iter_slice(part_stmts)) |s| {
+                            _ = &s;
+                            if ((s.data != .s_directive)) {
+                                all_directives = false;
+                                break;
+                            }
+                        }
+                        if ((!all_directives)) {
+                            break;
+                        }
                     }
-                    _ = bun.copy(js_ast.Part, parts.items[0..before.items.len], before.items);
+                    const tail_len = (parts_len - directive_end);
+                    if ((tail_len > 0)) {
+                        _ = bun.copy(js_ast.Part, parts.items[(directive_end + before.items.len)..][0..tail_len], parts.items[directive_end..parts_len]);
+                    }
+                    _ = bun.copy(js_ast.Part, parts.items[directive_end..][0..before.items.len], before.items);
                 }
                 if ((after.items.len > 0)) {
                     _ = bun.copy(js_ast.Part, parts.items[(parts_len + before.items.len)..][0..after.items.len], after.items);

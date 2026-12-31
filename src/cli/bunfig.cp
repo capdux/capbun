@@ -871,6 +871,9 @@ pub struct BunfigParser {
                                 } else {
                                     install.cache_directory = value;
                                 }
+                                if (_.allow_global_dirs) {
+                                    install.global_cache_directory = install.cache_directory;
+                                }
                                 break :load;
                             }
 
@@ -901,6 +904,9 @@ pub struct BunfigParser {
                                             }
                                         } else {
                                             install.cache_directory = value;
+                                        }
+                                        if (_.allow_global_dirs) {
+                                            install.global_cache_directory = install.cache_directory;
                                         }
                                     }
                                 }

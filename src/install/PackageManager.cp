@@ -2193,6 +2193,7 @@ pub const cachedTarballFolderName = directories.cachedTarballFolderName;
 pub const cachedTarballFolderNamePrint = directories.cachedTarballFolderNamePrint;
 pub const computeCacheDirAndSubpath = directories.computeCacheDirAndSubpath;
 pub const fetchCacheDirectoryPath = directories.fetchCacheDirectoryPath;
+pub const fetchUserCacheDirectoryPath = directories.fetchUserCacheDirectoryPath;
 pub const getCacheDirectory = directories.getCacheDirectory;
 pub const tryGetCacheDirectory = directories.tryGetCacheDirectory;
 pub const getCacheDirectoryAndAbsPath = directories.getCacheDirectoryAndAbsPath;

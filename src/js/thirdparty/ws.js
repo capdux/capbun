@@ -791,8 +791,14 @@ function abortHandshakeOrEmitwsClientError(server, req, response, socket, code, 
     Error.captureStackTrace(err, abortHandshakeOrEmitwsClientError);
 
     server.emit("wsClientError", err, socket, req);
-  } else {
+  } else if (response && !response.writableEnded) {
     abortHandshake(response, code, message);
+  } else if (socket && !socket.destroyed) {
+    const statusText = code === 400 ? "Bad Request" : code === 401 ? "Unauthorized" : code === 405 ? "Method Not Allowed" : code === 503 ? "Service Unavailable" : "";
+    const body = message || statusText;
+    socket.end(
+      `HTTP/1.1 ${code} ${statusText}\r\nConnection: close\r\nContent-Type: text/plain\r\nContent-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`,
+    );
   }
 }
 
@@ -1463,6 +1469,7 @@ class WebSocketServer extends EventEmitter {
    * @public
    */
   handleUpgrade(req, socket, head, cb) {
+    if (socket.destroyed) return;
     // socket is actually fake so we use internal http_res
     const response = socket._httpMessage || socket[kHandle] || socket[kBunInternals];
 
@@ -1477,7 +1484,7 @@ class WebSocketServer extends EventEmitter {
       return;
     }
 
-    if (req.headers.upgrade.toLowerCase() !== "websocket") {
+    if (req.headers.upgrade?.toLowerCase() !== "websocket") {
       const message = "Invalid Upgrade header";
       abortHandshakeOrEmitwsClientError(this, req, response, socket, 400, message);
       return;
@@ -1548,8 +1555,9 @@ class WebSocketServer extends EventEmitter {
 
       if (this.options.verifyClient.length === 2) {
         this.options.verifyClient(info, (verified, code, message, headers) => {
+          if (socket.destroyed) return;
           if (!verified) {
-            return abortHandshake(response, code || 401, message, headers);
+            return abortHandshakeOrEmitwsClientError(this, req, response, socket, code || 401, message || "");
           }
 
           this.completeUpgrade(extensions, key, protocols, req, socket, head, cb);

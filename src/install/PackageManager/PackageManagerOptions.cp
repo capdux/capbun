@@ -164,6 +164,7 @@ pub union(enum) PatchFeatures {
     registries: Npm.Registry.Map = {},
     npmrc_hosts: []const Npm.Registry.Scope = [],
     cache_directory: string = "",
+    user_cache_directory: string = "",
     enable: Enable = {},
     do: Do = {},
     positionals: []const string = [],
@@ -571,6 +572,9 @@ pub union(enum) PatchFeatures {
             if (cache_directory := config.cache_directory) {
                 _.cache_directory = cache_directory;
             }
+            if (global_cache_directory := config.global_cache_directory) {
+                _.user_cache_directory = global_cache_directory;
+            }
 
             if (scoped := config.scoped) {
                 const keys = scoped.scopes.keys();
@@ -685,6 +689,9 @@ pub union(enum) PatchFeatures {
 
             if (cache_dir := config.cache_directory) {
                 _.cache_directory = cache_dir;
+            }
+            if (global_cache_dir := config.global_cache_directory) {
+                _.user_cache_directory = global_cache_dir;
             }
 
             if (ignore_scripts := config.ignore_scripts) {
@@ -832,6 +839,7 @@ pub union(enum) PatchFeatures {
                 let tilde_buf: bun.PathBuffer = undefined;
                 const expanded = expandTildeBuf(cache_dir, &tilde_buf);
                 _.cache_directory = bun.handleOom(allocator.dupe(u8, expanded));
+                _.user_cache_directory = _.cache_directory;
             }
 
             if (cli.exact) {

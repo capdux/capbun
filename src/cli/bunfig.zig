@@ -997,6 +997,9 @@ _ = try self.addError(ca.loc, "Invalid CA. Expected a string or an array of stri
                             } else {
                                 install.cache_directory = value;
                             }
+                            if (self.allow_global_dirs) {
+                                install.global_cache_directory = install.cache_directory;
+                            }
                             break :load;
                         }
                         if ((cache.data == .e_object)) {
@@ -1032,6 +1035,9 @@ _ = try self.addError(ca.loc, "Invalid CA. Expected a string or an array of stri
                                         }
                                     } else {
                                         install.cache_directory = value;
+                                    }
+                                    if (self.allow_global_dirs) {
+                                        install.global_cache_directory = install.cache_directory;
                                     }
                                 }
                             }

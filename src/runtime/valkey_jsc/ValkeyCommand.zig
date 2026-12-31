@@ -115,10 +115,11 @@ pub const Meta = packed struct(u8) {
     supports_auto_pipelining: bool = true,
     return_as_buffer: bool = false,
     subscription_request: bool = false,
-    _padding: u4 = 0,
+    return_cursor_as_string: bool = false,
+    _padding: u3 = 0,
 
 pub fn check(self: Meta, command: *const ValkeyCommand) Meta {
-            return Meta{ .return_as_bool = self.return_as_bool, .supports_auto_pipelining = (!not_allowed_autopipeline_commands.has(command.command)), .return_as_buffer = self.return_as_buffer, .subscription_request = (self.subscription_request or not_allowed_autopipeline_commands.has(command.command)), ._padding = self._padding };
+            return Meta{ .return_as_bool = self.return_as_bool, .supports_auto_pipelining = (!not_allowed_autopipeline_commands.has(command.command)), .return_as_buffer = self.return_as_buffer, .subscription_request = (self.subscription_request or not_allowed_autopipeline_commands.has(command.command)), .return_cursor_as_string = (self.return_cursor_as_string or cursor_commands.has(command.command)), ._padding = self._padding };
     }
 };
 
@@ -132,7 +133,7 @@ pub fn create(globalObject: *jsc.JSGlobalObject, meta: Meta) Promise {
     }
 
 pub fn resolve(self: *Promise, globalObject: *jsc.JSGlobalObject, value: *protocol.RESPValue) !void {
-            const options = protocol.RESPValue.ToJSOptions{ .return_as_buffer = self.meta.return_as_buffer };
+            const options = protocol.RESPValue.ToJSOptions{ .return_as_buffer = self.meta.return_as_buffer, .return_cursor_as_string = self.meta.return_cursor_as_string };
             const js_value = (blk_catch_0: { break :blk_catch_0 ((value.toJSWithOptions(globalObject, options)) catch |e| { _ = &e; _ = try self.reject(globalObject, globalObject.takeError(e));
             return; }); });
             _ = try self.promise.resolve(globalObject, js_value);
@@ -243,3 +244,4 @@ const jsc = bun.jsc;
 const node = bun.api.node;
 const Slice = jsc.ZigString.Slice;
 const not_allowed_autopipeline_commands = bun.ComptimeStringMap(void, .{ .{ "AUTH" }, .{ "INFO" }, .{ "QUIT" }, .{ "EXEC" }, .{ "MULTI" }, .{ "WATCH" }, .{ "SCRIPT" }, .{ "SELECT" }, .{ "CLUSTER" }, .{ "DISCARD" }, .{ "UNWATCH" }, .{ "PIPELINE" }, .{ "SUBSCRIBE" }, .{ "PSUBSCRIBE" }, .{ "UNSUBSCRIBE" }, .{ "PUNSUBSCRIBE" }, .{ "SSUBSCRIBE" }, .{ "SUNSUBSCRIBE" }, .{ "SPSUBSCRIBE" } });
+const cursor_commands = bun.ComptimeStringMap(void, .{ .{ "SCAN" }, .{ "HSCAN" }, .{ "SSCAN" }, .{ "ZSCAN" }, .{ "XAUTOCLAIM" } });

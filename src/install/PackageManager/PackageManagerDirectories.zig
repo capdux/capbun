@@ -327,6 +327,14 @@ pub noinline fn tryEnsureCacheDirectory(manager: *PackageManager) anyerror!std.f
 }
 
 pub fn fetchCacheDirectoryPath(env: *DotEnv.Loader, options: ?*const Options) CacheDir {
+        return fetchCacheDirectoryPathImpl(env, options, false);
+}
+
+pub fn fetchUserCacheDirectoryPath(env: *DotEnv.Loader, options: ?*const Options) CacheDir {
+        return fetchCacheDirectoryPathImpl(env, options, true);
+}
+
+pub fn fetchCacheDirectoryPathImpl(env: *DotEnv.Loader, options: ?*const Options, user_only: bool) CacheDir {
         var tilde_buf: bun.PathBuffer = undefined;
         _ = &tilde_buf;
         if (env.get("BUN_INSTALL_CACHE_DIR")) |dir| {
@@ -338,8 +346,9 @@ pub fn fetchCacheDirectoryPath(env: *DotEnv.Loader, options: ?*const Options) Ca
         }
         if (options) |opts| {
             _ = &opts;
-            if ((opts.cache_directory.len > 0)) {
-                const expanded = Options.expandTildeBuf(opts.cache_directory, (&tilde_buf));
+            const cfg_dir = (if (user_only) opts.user_cache_directory else opts.cache_directory);
+            if ((cfg_dir.len > 0)) {
+                const expanded = Options.expandTildeBuf(cfg_dir, (&tilde_buf));
                 return CacheDir{ .path = bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, (&.{ expanded }), .auto), .is_node_modules = false };
             }
         }

@@ -232,6 +232,7 @@ scope: Npm.Registry.Scope = undefined,
 registries: Npm.Registry.Map = .{},
 npmrc_hosts: []const Npm.Registry.Scope = &.{},
 cache_directory: []const u8 = "",
+user_cache_directory: []const u8 = "",
 enable: Enable = .{},
 do: Do = .{},
 positionals: []const []const u8 = &.{},
@@ -649,6 +650,10 @@ pub fn load(self: *Options, allocator: std.mem.Allocator, log: *logger.Log, env:
                 _ = &cache_directory;
                 self.cache_directory = cache_directory;
             }
+            if (config.global_cache_directory) |global_cache_directory| {
+                _ = &global_cache_directory;
+                self.user_cache_directory = global_cache_directory;
+            }
             if (config.scoped) |scoped| {
                 _ = &scoped;
                 const keys = scoped.scopes.keys();
@@ -766,6 +771,10 @@ self.ca = (&.{ ca_str });
             if (config.cache_directory) |cache_dir| {
                 _ = &cache_dir;
                 self.cache_directory = cache_dir;
+            }
+            if (config.global_cache_directory) |global_cache_dir| {
+                _ = &global_cache_dir;
+                self.user_cache_directory = global_cache_dir;
             }
             if (config.ignore_scripts) |ignore_scripts| {
                 _ = &ignore_scripts;
@@ -897,6 +906,7 @@ self.ca = (&.{ ca_str });
                 _ = &tilde_buf;
                 const expanded = Options.expandTildeBuf(cache_dir, (&tilde_buf));
                 self.cache_directory = bun.handleOom(allocator.dupe(u8, expanded));
+                self.user_cache_directory = self.cache_directory;
             }
             if (cli.exact) {
                 self.enable.exact_versions = true;

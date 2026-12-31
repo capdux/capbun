@@ -2278,24 +2278,25 @@ pub struct NpmRegistry {
         return _.token.len > 0 || _.auth.len > 0 || _.username.len > 0 || _.password.len > 0;
     }
 
+    static fn decodeOrRaw(allocator: std.mem.Allocator, raw: []const u8): []const u8 ! OOM {
+        let out: []const u8 = raw;
+        const decoded = PercentEncoding.decodeAlloc(allocator, raw) catch |e| {
+            if (e == error.OutOfMemory) return error.OutOfMemory;
+            return out;
+        };
+        out = decoded;
+        return out;
+    }
+
     pub static fn fromUrl(allocator: std.mem.Allocator, str: []const u8): NpmRegistry ! OOM {
         const url = bun.URL.parse(str);
         let registry = NpmRegistry{};
 
         if (url.username.len > 0 && url.password.len > 0) {
-            registry.username = PercentEncoding.decodeAlloc(allocator, url.username) catch |e| switch (e) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => url.username,
-            };
-            registry.password = PercentEncoding.decodeAlloc(allocator, url.password) catch |e| switch (e) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => url.password,
-            };
+            registry.username = decodeOrRaw(allocator, url.username)?;
+            registry.password = decodeOrRaw(allocator, url.password)?;
         } else if (url.username.len > 0) {
-            const username = PercentEncoding.decodeAlloc(allocator, url.username) catch |e| switch (e) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => url.username,
-            };
+            const username = decodeOrRaw(allocator, url.username)?;
             if (std.mem.indexOfAny(u8, username, "\r\n\x00") != null) {
                 registry.username = username;
             } else {
@@ -2305,10 +2306,7 @@ pub struct NpmRegistry {
                 registry.auth = auth_buf[0..len];
             }
         } else if (url.password.len > 0) {
-            registry.token = PercentEncoding.decodeAlloc(allocator, url.password) catch |e| switch (e) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => url.password,
-            };
+            registry.token = decodeOrRaw(allocator, url.password)?;
         } else {
             registry.url = url.href;
             return registry;
@@ -2402,6 +2400,7 @@ pub struct BunInstall {
     lockfile_path: ([]const u8)? = null,
     save_lockfile_path: ([]const u8)? = null,
     cache_directory: ([]const u8)? = null,
+    global_cache_directory: ([]const u8)? = null,
     dry_run: bool? = null,
     force: bool? = null,
     save_dev: bool? = null,

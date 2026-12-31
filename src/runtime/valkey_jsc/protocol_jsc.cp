@@ -63,7 +63,8 @@ fn isValidObjectKey(key: *const RESPValue): bool {
         .VerbatimString verb => std.unicode.utf8ValidateSlice(verb.content),
         .BigNumber bytes => std.unicode.utf8ValidateSlice(bytes),
         .Error bytes => std.unicode.utf8ValidateSlice(bytes),
-        else => true,
+        .Integer, .Double, .Boolean, .Null => true,
+        else => false,
     };
 }
 
@@ -73,6 +74,7 @@ pub fn respValueToJS(resp_val: *RESPValue, globalObject: *jsc.JSGlobalObject): b
 
 pub struct ToJSOptions {
     pub return_as_buffer: bool = false,
+    pub return_cursor_as_string: bool = false,
 }
 
 fn valkeyStrToJSValue(globalObject: *jsc.JSGlobalObject, str: *[]const u8, options: *const ToJSOptions): bun.JSError!jsc.JSValue {
@@ -107,7 +109,11 @@ pub fn respValueToJSWithOptions(resp_val: *RESPValue, globalObject: *jsc.JSGloba
             let js_array = (jsc.JSValue.createEmptyArray(globalObject, array.len))?;
             let i: usize = 0;
             while (i < array.len) {
-                const js_item = (respValueToJSWithOptions(&array[i], globalObject, options))?;
+                let item_options = ToJSOptions{ return_as_buffer: options.return_as_buffer };
+                if (i == 0 && options.return_cursor_as_string) {
+                    item_options.return_as_buffer = false;
+                }
+                const js_item = (respValueToJSWithOptions(&array[i], globalObject, item_options))?;
                 (js_array.putIndex(globalObject, @intCast(i), js_item))?;
                 i += 1;
             }
