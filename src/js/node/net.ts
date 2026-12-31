@@ -239,6 +239,7 @@ const kStandaloneWrap = Symbol.for("::bunStandaloneWrap::");
 const kVerifyError = Symbol.for("::bunTLSVerifyError::");
 let netClientSocketChannel;
 const kHasHTTP2 = Symbol.for("::bunhttp2socketbound::");
+const kIsNodeHTTPServerSocket = Symbol.for("bun.kIsNodeHTTPServerSocket");
 
 function endNT(self, callback, err) {
   self._handle?.shutdown?.();
@@ -1645,7 +1646,8 @@ function isStreamLike(socket) {
 
 function linkUpgraded(self, connection) {
   const isSocket = connection instanceof Socket;
-  const isHTTPServerSocket = isSocket && !connection.connecting && connection._handle === undefined;
+  const isHTTPServerSocket =
+    isSocket && !connection.connecting && (Boolean(connection[kIsNodeHTTPServerSocket]) || connection._handle === undefined);
   self[kupgraded] = connection;
   self._parent = isSocket ? connection : null;
   destroyWhenUpgradedCloses(self, connection);
@@ -1864,7 +1866,9 @@ Socket.prototype.connect = function connect(...args) {
       }
       if (connection) {
         const isHTTPServerSocket =
-          connection instanceof Socket && !connection.connecting && connection._handle === undefined;
+          connection instanceof Socket &&
+          !connection.connecting &&
+          (Boolean(connection[kIsNodeHTTPServerSocket]) || connection._handle === undefined);
         if (
           typeof connection !== "object" ||
           !(connection instanceof Socket) ||

@@ -4,7 +4,7 @@ const { Duplex, Stream } = require("node:stream");
 const net = require("node:net");
 const OriginalNetSocket = net.Socket;
 const kSocketCtor = Symbol("kSocketCtor");
-const kIsNodeHTTPServerSocket = Symbol("kIsNodeHTTPServerSocket");
+const kIsNodeHTTPServerSocket = Symbol.for("bun.kIsNodeHTTPServerSocket");
 const customSocketProtoCache = new WeakMap<object, object>();
 const {
   _checkInvalidHeaderChar: checkInvalidHeaderChar,
@@ -2195,6 +2195,16 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
   [kPendingCallback] = null;
   [kCloseHandled] = false;
   [kClosingHandle];
+
+  get _handle() {
+    const socket = this;
+    if (!socket[kHandle]) return null;
+    return {
+      get writeQueueSize() {
+        return socket._httpMessage?.[kHandle]?.bufferedAmount ?? socket[kHandle]?.response?.bufferedAmount ?? 0;
+      },
+    };
+  }
 
   get parser() {
     return (this[kParser] ??= { incoming: this[kRequest] ?? null });

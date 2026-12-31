@@ -347,16 +347,46 @@ pub fn generate(
         }
     }
 
-    // Write inputs
-    for (source_index of ordered_sources.items) {
-        // Skip runtime && other special files
-        if (source_index == Index.runtime.get()) continue;
+    // Group inputs by emitted path so shared server/HTML files appear once with merged imports
+    let path_to_group = std.StringHashMap(usize).init(allocator);
+    defer path_to_group.deinit();
+    let group_heads = std.array_list.Managed(u32).init(allocator);
+    defer group_heads.deinit();
+    let group_tails = std.array_list.Managed(u32).init(allocator);
+    defer group_tails.deinit();
+    const no_next: u32 = std.math.maxInt(u32);
+    let next_same_path = allocator.alloc(u32, sources.len)?;
+    defer allocator.free(next_same_path);
+    @memset(next_same_path, no_next);
 
+    for (source_index of ordered_sources.items) {
+        if (source_index == Index.runtime.get()) continue;
         const source = &sources[source_index];
         if (source.path.text.len == 0) continue;
-
         const path = source.path.pretty;
         if (path.len == 0) continue;
+
+        const gop = path_to_group.getOrPut(path)?;
+        if (!gop.found_existing) {
+            gop.value_ptr.* = group_heads.items.len;
+            group_heads.append(source_index)?;
+            group_tails.append(source_index)?;
+        } else {
+            const g = gop.value_ptr.*;
+            next_same_path[group_tails.items[g]] = source_index;
+            group_tails.items[g] = source_index;
+        }
+    }
+
+    let disabled_inputs = std.array_list.Managed([]const u8).init(allocator);
+    defer disabled_inputs.deinit();
+    let seen_disabled = std.StringHashMap(void).init(allocator);
+    defer seen_disabled.deinit();
+
+    // Write inputs
+    for (source_index of group_heads.items) {
+        const source = &sources[source_index];
+        const path = source.path.pretty;
 
         if (!first_input) {
             j.pushStatic(",");
@@ -367,84 +397,100 @@ pub fn generate(
         j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(path, .{})})?, allocator);
         j.push(std.fmt.allocPrint(allocator, ": {{\n      \"bytes\": {d}", .{source.contents.len})?, allocator);
 
-        // Write imports
+        // Write imports (merged across all grouped source indices with the same path)
         j.pushStatic(",\n      \"imports\": [");
-        if (source_index < import_records_list.len) {
-            const import_records = import_records_list[source_index];
-            let first_import = true;
-            for (record of import_records.slice()) {
-                if (record.kind == .internal) continue;
+        let seen_imports = std.StringHashMap(void).init(allocator);
+        defer seen_imports.deinit();
+        let first_import = true;
+        let cur_si: u32 = source_index;
+        while (cur_si != no_next) : (cur_si = next_same_path[cur_si]) {
+            if (cur_si < import_records_list.len) {
+                const import_records = import_records_list[cur_si];
+                for (record of import_records.slice()) {
+                    if (record.kind == .internal) continue;
 
-                if (!first_import) {
-                    j.pushStatic(",");
-                }
-                first_import = false;
+                    const is_disabled_ns = record.path.is_disabled && record.path.namespace.len > 0;
+                    const imp_path = if (record.source_index.isValid() &&
+                        !record.source_index.isRuntime() &&
+                        record.source_index.get() < sources.len &&
+                        sources[record.source_index.get()].path.pretty.len > 0)
+                        sources[record.source_index.get()].path.pretty
+                    else if (is_disabled_ns)
+                        std.fmt.allocPrint(allocator, "({s}):{s}", .{ record.path.namespace, record.path.text })?
+                    else
+                        record.path.text;
 
-                const imp_path = if (record.source_index.isValid() &&
-                    !record.source_index.isRuntime() &&
-                    record.source_index.get() < sources.len &&
-                    sources[record.source_index.get()].path.pretty.len > 0)
-                    sources[record.source_index.get()].path.pretty
-                else if (record.path.is_disabled && record.path.namespace.len > 0)
-                    std.fmt.allocPrint(allocator, "({s}):{s}", .{ record.path.namespace, record.path.text })?
-                else
-                    record.path.text;
-
-                j.pushStatic("\n        {\n          \"path\": ");
-                // Write path with JSON escaping - chunk references (unique_keys) will be resolved
-                // by breakOutputIntoPieces && code() below
-                j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(imp_path, .{})})?, allocator);
-                j.pushStatic(",\n          \"kind\": \"");
-                let is_html_manifest = false;
-                if (record.source_index.isValid()) {
-                    const target_idx = record.source_index.get();
-                    for (si of c.parse_graph.html_imports.server_source_indices.slice()) {
-                        if (si == target_idx) {
-                            is_html_manifest = true;
-                            break;
+                    if (is_disabled_ns && !record.source_index.isValid()) {
+                        const dgop = seen_disabled.getOrPut(imp_path)?;
+                        if (!dgop.found_existing) {
+                            disabled_inputs.append(imp_path)?;
                         }
                     }
-                }
-                j.pushStatic(if (is_html_manifest) "html_manifest" else record.kind.label());
-                j.pushStatic("\"");
 
-                // Add "original" field if different from path
-                if (record.original_path.len > 0 && !std.mem.eql(u8, record.original_path, imp_path)) {
-                    j.pushStatic(",\n          \"original\": ");
-                    j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(record.original_path, .{})})?, allocator);
-                }
+                    const igop = seen_imports.getOrPut(imp_path)?;
+                    if (igop.found_existing) continue;
 
-                if (record.flags.imports_chunk) {
-                    if (entry_point := entry_of_chunk.get(record.path.text)) {
-                        if (entry_point < sources.len && sources[entry_point].path.pretty.len > 0) {
-                            j.pushStatic(",\n          \"entryPoint\": ");
-                            j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(sources[entry_point].path.pretty, .{})})?, allocator);
+                    if (!first_import) {
+                        j.pushStatic(",");
+                    }
+                    first_import = false;
+
+                    j.pushStatic("\n        {\n          \"path\": ");
+                    // Write path with JSON escaping - chunk references (unique_keys) will be resolved
+                    // by breakOutputIntoPieces && code() below
+                    j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(imp_path, .{})})?, allocator);
+                    j.pushStatic(",\n          \"kind\": \"");
+                    let is_html_manifest = false;
+                    if (record.source_index.isValid()) {
+                        const target_idx = record.source_index.get();
+                        for (si of c.parse_graph.html_imports.server_source_indices.slice()) {
+                            if (si == target_idx) {
+                                is_html_manifest = true;
+                                break;
+                            }
                         }
                     }
-                }
+                    j.pushStatic(if (is_html_manifest) "html_manifest" else record.kind.label());
+                    j.pushStatic("\"");
 
-                // Add "external": true for external imports
-                if (record.flags.is_external_without_side_effects || !record.source_index.isValid()) {
-                    j.pushStatic(",\n          \"external\": true");
-                }
-
-                // Add "with" for import attributes (json, toml, text loaders)
-                if (record.source_index.isValid() && record.source_index.get() < loaders.len) {
-                    const loader = loaders[record.source_index.get()];
-                    const with_type: ([]const u8)? = switch (loader) {
-                        .json => "json",
-                        .toml => "toml",
-                        .text => "text",
-                        else => null,
-                    };
-                    if (wt := with_type) {
-                        j.pushStatic(",\n          \"with\": { \"type\": \"");
-                        j.pushStatic(wt);
-                        j.pushStatic("\" }");
+                    // Add "original" field if different from path
+                    if (record.original_path.len > 0 && !std.mem.eql(u8, record.original_path, imp_path)) {
+                        j.pushStatic(",\n          \"original\": ");
+                        j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(record.original_path, .{})})?, allocator);
                     }
-                }
 
-                j.pushStatic("\n        }");
+                    if (record.flags.imports_chunk) {
+                        if (entry_point := entry_of_chunk.get(record.path.text)) {
+                            if (entry_point < sources.len && sources[entry_point].path.pretty.len > 0) {
+                                j.pushStatic(",\n          \"entryPoint\": ");
+                                j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(sources[entry_point].path.pretty, .{})})?, allocator);
+                            }
+                        }
+                    }
+
+                    // Add "external": true for external imports
+                    if (record.flags.is_external_without_side_effects || !record.source_index.isValid()) {
+                        j.pushStatic(",\n          \"external\": true");
+                    }
+
+                    // Add "with" for import attributes (json, toml, text loaders)
+                    if (record.source_index.isValid() && record.source_index.get() < loaders.len) {
+                        const loader = loaders[record.source_index.get()];
+                        const with_type: ([]const u8)? = switch (loader) {
+                            .json => "json",
+                            .toml => "toml",
+                            .text => "text",
+                            else => null,
+                        };
+                        if (wt := with_type) {
+                            j.pushStatic(",\n          \"with\": { \"type\": \"");
+                            j.pushStatic(wt);
+                            j.pushStatic("\" }");
+                        }
+                    }
+
+                    j.pushStatic("\n        }");
+                }
             }
         }
         j.pushStatic("\n      ]");
@@ -474,6 +520,16 @@ pub fn generate(
         }
 
         j.pushStatic("\n    }");
+    }
+
+    for (dpath of disabled_inputs.items) {
+        if (!first_input) {
+            j.pushStatic(",");
+        }
+        first_input = false;
+        j.pushStatic("\n    ");
+        j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(dpath, .{})})?, allocator);
+        j.pushStatic(": {\n      \"bytes\": 0,\n      \"imports\": []\n    }");
     }
 
     j.pushStatic("\n  },\n  \"outputs\": {");
