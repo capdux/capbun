@@ -7423,7 +7423,24 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                         const spec_v = try self.emitString(spec);
                         const mod_obj = try self.emitRequireDynamic(spec_v);
                         if ((def_local.len > 0)) {
-                            _ = try self.bindModuleVar(def_local, mod_obj);
+                            var ns_key = std.array_list.Managed(u8).init(self.allocator);
+                            _ = &ns_key;
+                            defer {
+                            _ = ns_key.deinit();
+                            }
+                            _ = try ns_key.appendSlice("__bun_aot_imp_");
+                            _ = try ns_key.appendSlice(self.mod_hash[0..16]);
+                            _ = try ns_key.append(95);
+                            var cnt_buf: [16]u8 = undefined;
+                            _ = &cnt_buf;
+                            const cnt_s = (blk_catch_7: { break :blk_catch_7 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 "0"; }); });
+                            self.import_ns_counter = (self.import_ns_counter + 1);
+                            _ = try ns_key.appendSlice(cnt_s);
+                            const ns_slot_pk = try self.internPropKey(ns_key.items);
+                            const g_imp = try self.emitGlobalThis();
+                            _ = try self.emitPropSet(g_imp, ns_slot_pk, 0, mod_obj);
+                            const def_pk = try self.internPropKey("default");
+                            _ = try self.bindImportLive(def_local, ns_slot_pk, def_pk, true);
                         }
                         if ((ns_local.len > 0)) {
                             _ = try self.bindModuleVar(ns_local, mod_obj);
@@ -7448,7 +7465,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                             _ = try ns_key.append(95);
                             var cnt_buf: [16]u8 = undefined;
                             _ = &cnt_buf;
-                            const cnt_s = (blk_catch_7: { break :blk_catch_7 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 "0"; }); });
+                            const cnt_s = (blk_catch_8: { break :blk_catch_8 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 "0"; }); });
                             self.import_ns_counter = (self.import_ns_counter + 1);
                             _ = try ns_key.appendSlice(cnt_s);
                             const ns_slot_pk = try self.internPropKey(ns_key.items);

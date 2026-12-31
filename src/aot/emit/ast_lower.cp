@@ -6643,7 +6643,20 @@ pub const LoweredModule = struct {
                     const spec_v = _.emitString(spec)?;
                     const mod_obj = _.emitRequireDynamic(spec_v)?;
                     if (def_local.len > 0) {
-                        _.bindModuleVar(def_local, mod_obj)?;
+                        let ns_key = std.array_list.Managed(u8).init(_.allocator);
+                        defer ns_key.deinit();
+                        ns_key.appendSlice("__bun_aot_imp_")?;
+                        ns_key.appendSlice(_.mod_hash[0..16])?;
+                        ns_key.append('_')?;
+                        let cnt_buf: [16]u8 = undefined;
+                        const cnt_s = std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{_.import_ns_counter}) catch "0";
+                        _.import_ns_counter += 1;
+                        ns_key.appendSlice(cnt_s)?;
+                        const ns_slot_pk = _.internPropKey(ns_key.items)?;
+                        const g_imp = _.emitGlobalThis()?;
+                        * = _.emitPropSet(g_imp, ns_slot_pk, 0, mod_obj)?;
+                        const def_pk = _.internPropKey("default")?;
+                        _.bindImportLive(def_local, ns_slot_pk, def_pk, true)?;
                     }
                     if (ns_local.len > 0) {
                         _.bindModuleVar(ns_local, mod_obj)?;
