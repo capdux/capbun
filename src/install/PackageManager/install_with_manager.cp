@@ -308,6 +308,9 @@ pub fn installWithManager(
                 manager.lockfile.package_extension_tarball_urls.deinit(manager.lockfile.allocator);
                 manager.lockfile.package_extension_tarball_urls = lockfile.package_extension_tarball_urls;
                 lockfile.package_extension_tarball_urls = {};
+                manager.lockfile.package_extensions.deinit(manager.lockfile.allocator);
+                manager.lockfile.package_extensions = lockfile.package_extensions;
+                lockfile.package_extensions = {};
                 const mapping = unsafe { manager.lockfile.allocator.alloc(PackageID, maybe_root.dependencies.len) }?;
                 @memset(mapping, invalid_package_id);
 

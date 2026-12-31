@@ -1038,6 +1038,7 @@ pub fn fromNPM(pm: *PackageManager, allocator: Allocator, lockfile: *Lockfile, l
             _ = &total_dependencies_count;
             var bin_extern_strings_count: u32 = 0;
             _ = &bin_extern_strings_count;
+            const ext_deps_opt = lockfile.package_extensions.entries.get(manifest.name());
             {
                 _ = string_builder.count(manifest.name());
                 _ = version.count(manifest.string_buf, @TypeOf((&string_builder)), (&string_builder));
@@ -1057,6 +1058,15 @@ pub fn fromNPM(pm: *PackageManager, allocator: Allocator, lockfile: *Lockfile, l
                         k_i = (k_i + 1);
                         _ = string_builder.count(key.slice(manifest.string_buf));
                         _ = string_builder.count(ver.slice(manifest.string_buf));
+                    }
+                }
+                if (ext_deps_opt) |ext_deps| {
+                    _ = &ext_deps;
+                    for (ext_deps.items) |ext| {
+                        _ = &ext;
+                        total_dependencies_count = (total_dependencies_count + 1);
+                        _ = string_builder.count((if (@typeInfo(@TypeOf(ext)) == .@"enum" or @typeInfo(@TypeOf(ext)) == .@"union") @tagName(ext) else if (@typeInfo(@TypeOf(ext)) == .pointer and @typeInfo(@TypeOf(ext)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"union")) @tagName(ext.*) else ext.name));
+                        _ = string_builder.count(ext.specifier);
                     }
                 }
                 bin_extern_strings_count = package_version.bin.count(manifest.string_buf, manifest.extern_strings_bin_entries, @TypeOf((&string_builder)), (&string_builder));
@@ -1162,6 +1172,31 @@ pub fn fromNPM(pm: *PackageManager, allocator: Allocator, lockfile: *Lockfile, l
                             }
                         }
                         dependencies[cp_cast_int(usize, total_dependencies_count)] = dependency;
+                        total_dependencies_count = (total_dependencies_count + 1);
+                    }
+                }
+                if (ext_deps_opt) |ext_deps| {
+                    _ = &ext_deps;
+                    for (ext_deps.items) |ext| {
+                        _ = &ext;
+                        var exists = false;
+                        _ = &exists;
+                        var di: usize = 0;
+                        _ = &di;
+                        while ((di < total_dependencies_count)) : (di = (di + 1)) {
+                            if ((dependencies[@as(usize, @intCast(di))].name_hash == ext.name_hash)) {
+                                exists = true;
+                                break;
+                            }
+                        }
+                        if (exists) {
+                            continue;
+                        }
+                        const ext_name: ExternalString = string_builder.appendWithHash(ExternalString, (if (@typeInfo(@TypeOf(ext)) == .@"enum" or @typeInfo(@TypeOf(ext)) == .@"union") @tagName(ext) else if (@typeInfo(@TypeOf(ext)) == .pointer and @typeInfo(@TypeOf(ext)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"union")) @tagName(ext.*) else ext.name), ext.name_hash);
+                        const ext_ver = string_builder.append(String, ext.specifier);
+                        const ext_sliced = ext_ver.sliced(lockfile.buffers.string_bytes.items);
+                        const empty_version: Dependency.Version = .{};
+                        dependencies[cp_cast_int(usize, total_dependencies_count)] = Dependency{ .name = (if (@typeInfo(@TypeOf(ext_name)) == .@"enum") @intFromEnum(ext_name) else ext_name.value), .name_hash = ext_name.hash, .behavior = ext.behavior, .version = ((Dependency.parse(allocator, (if (@typeInfo(@TypeOf(ext_name)) == .@"enum") @intFromEnum(ext_name) else ext_name.value), ext_name.hash, ext_sliced.slice, (&ext_sliced), log, null)) orelse (empty_version)) };
                         total_dependencies_count = (total_dependencies_count + 1);
                     }
                 }
@@ -1440,8 +1475,8 @@ else => {
                         }
                         return null;
                     } else {
-                        var notes = try (blk_u_13: {
-                        break :blk_u_13 allocator.alloc(logger.Data, 1);
+                        var notes = try (blk_u_15: {
+                        break :blk_u_15 allocator.alloc(logger.Data, 1);
 
 });
                         _ = &notes;
@@ -1720,8 +1755,8 @@ if (log.addErrorFmt(source, q.loc, allocator, "trustedDependencies expects an ar
             if (comptime Environment.allow_assert) {
                 _ = assert((lockfile.buffers.dependencies.items.len == lockfile.buffers.resolutions.items.len));
             }
-            const package_dependencies = (blk_u_19: {
-            break :blk_u_19 lockfile.buffers.dependencies.items.ptr[off..total_len];
+            const package_dependencies = (blk_u_21: {
+            break :blk_u_21 lockfile.buffers.dependencies.items.ptr[off..total_len];
 
 });
             _ = name: {
@@ -1933,8 +1968,8 @@ else => {
                             break :count i;
 };
                             const notes = notes: {
-                            var notes = try (blk_u_25: {
-                            break :blk_u_25 allocator.alloc(logger.Data, num_notes);
+                            var notes = try (blk_u_27: {
+                            break :blk_u_27 allocator.alloc(logger.Data, num_notes);
 
 });
                             _ = &notes;
@@ -1952,8 +1987,8 @@ else => {
                                     continue;
                                 }
                                 if (strings.eqlLong((if (@typeInfo(@TypeOf(value)) == .@"enum" or @typeInfo(@TypeOf(value)) == .@"union") @tagName(value) else if (@typeInfo(@TypeOf(value)) == .pointer and @typeInfo(@TypeOf(value)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(value)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(value)).pointer.child) == .@"union")) @tagName(value.*) else value.name), (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), true)) {
-                                    const note_abs_path = bun.handleOom((blk_u_27: {
-                                    break :blk_u_27 allocator.dupeZ(u8, Path.joinAbsStringZ(cwd, .{ note_path, "package.json" }, .auto));
+                                    const note_abs_path = bun.handleOom((blk_u_29: {
+                                    break :blk_u_29 allocator.dupeZ(u8, Path.joinAbsStringZ(cwd, .{ note_path, "package.json" }, .auto));
 
 }));
                                     const note_src = (blk_catch_14: { break :blk_catch_14 ((bun.sys.File.toSource(note_abs_path, allocator, .{}).unwrap()) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 logger.Source.initEmptyFile(note_abs_path); }); });
@@ -2072,14 +2107,24 @@ _ = unreachable;
                     _ = &ext_expr;
                     if ((ext_expr.data == .e_object)) {
                         const dep_fields: [4][]const u8 = [4][]const u8{ "dependencies", "optionalDependencies", "peerDependencies", "devDependencies" };
+                        const dep_behaviors: [4]Behavior = [4]Behavior{ .{ .prod = true }, .{ .optional = true }, .{ .peer = true }, .{ .dev = true } };
                         for (cp_iter_slice(ext_expr.data.e_object.properties.slice())) |ext_prop| {
                             _ = &ext_prop;
                             const ext_val = (((if (@typeInfo(@TypeOf(ext_prop)) == .@"enum") @intFromEnum(ext_prop) else ext_prop.value)) orelse continue);
                             if ((ext_val.data != .e_object)) {
                                 continue;
                             }
+                            const ext_key_expr = ((ext_prop.key) orelse continue);
+                            const ext_key_raw = ((ext_key_expr.asString(allocator)) orelse continue);
+                            if ((ext_key_raw.len == 0)) {
+                                continue;
+                            }
+                            var fi: usize = 0;
+                            _ = &fi;
                             for (cp_iter_slice(dep_fields)) |field_name| {
                                 _ = &field_name;
+                                const behavior = dep_behaviors[@as(usize, @intCast(fi))];
+                                fi = (fi + 1);
                                 const deps_expr = ((ext_val.get(field_name)) orelse continue);
                                 if ((deps_expr.data != .e_object)) {
                                     continue;
@@ -2089,12 +2134,39 @@ _ = unreachable;
                                     const spec_expr = (((if (@typeInfo(@TypeOf(dep_prop)) == .@"enum") @intFromEnum(dep_prop) else dep_prop.value)) orelse continue);
                                     const raw = ((spec_expr.asString(allocator)) orelse continue);
                                     const trimmed = std.mem.trim(u8, raw, (&std.ascii.whitespace));
+                                    const dep_key_expr = ((dep_prop.key) orelse continue);
+                                    const dep_name_raw = ((dep_key_expr.asString(allocator)) orelse continue);
+                                    if (((dep_name_raw.len > 0) and (trimmed.len > 0))) {
+                                        const gop = try lockfile.package_extensions.entries.getOrPut(lockfile.allocator, ext_key_raw);
+                                        if ((!gop.found_existing)) {
+                                            gop.key_ptr.* = try (blk_u_34: {
+                                            break :blk_u_34 lockfile.allocator.dupe(u8, ext_key_raw);
+
+});
+                                            gop.value_ptr.* = .{};
+                                        }
+                                        const duped_name = try (blk_u_35: {
+                                        break :blk_u_35 lockfile.allocator.dupe(u8, dep_name_raw);
+
+});
+                                        const duped_spec = try (blk_u_36: {
+                                        break :blk_u_36 lockfile.allocator.dupe(u8, trimmed);
+
+});
+                                        if (gop.value_ptr.append(lockfile.allocator, .{ .name = duped_name, .name_hash = String.Builder.stringHash(dep_name_raw), .specifier = duped_spec, .behavior = behavior })) |_| {} else |e| { _ = &e; {
+                                            _ = lockfile.allocator.free(duped_name);
+                                        }
+                                        {
+                                            _ = lockfile.allocator.free(duped_spec);
+                                        }
+                                        return e; }
+                                    }
                                     if (((!strings.hasPrefixComptime(trimmed, "http://")) and (!strings.hasPrefixComptime(trimmed, "https://")))) {
                                         continue;
                                     }
                                     if ((!lockfile.package_extension_tarball_urls.contains(trimmed))) {
-                                        const duped = try (blk_u_32: {
-                                        break :blk_u_32 lockfile.allocator.dupe(u8, trimmed);
+                                        const duped = try (blk_u_37: {
+                                        break :blk_u_37 lockfile.allocator.dupe(u8, trimmed);
 
 });
                                         if (lockfile.package_extension_tarball_urls.put(lockfile.allocator, duped, undefined)) |_| {} else |e| { _ = &e; {

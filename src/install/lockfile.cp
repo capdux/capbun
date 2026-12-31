@@ -83,6 +83,30 @@ const SlicedString = Semver.SlicedString;
 const String = Semver.String;
 
 const Install = bun.install;
+
+pub struct PackageExtensionDep {
+    name: []const u8,
+    name_hash: PackageNameHash,
+    specifier: []const u8,
+    behavior: Dependency.Behavior,
+}
+
+pub struct PackageExtensionMap {
+    entries: std.StringHashMapUnmanaged(std.ArrayListUnmanaged(PackageExtensionDep)) = {},
+
+    pub fn deinit(*_, allocator: Allocator) {
+        let it = _.entries.iterator();
+        while (entry := it.next()) {
+            for (dep of entry.value_ptr.items) {
+                unsafe { allocator.free(dep.name); }
+                unsafe { allocator.free(dep.specifier); }
+            }
+            entry.value_ptr.deinit(allocator);
+            unsafe { allocator.free(entry.key_ptr.*); }
+        }
+        _.entries.deinit(allocator);
+    }
+}
 const DependencyID = Install.DependencyID;
 const ExternalSlice = Install.ExternalSlice;
 const Features = Install.Features;
@@ -862,6 +886,7 @@ patched_dependencies: PatchedDependenciesMap = {},
 overrides: OverrideMap = {},
 catalogs: CatalogMap = {},
 package_extension_tarball_urls: std.StringHashMapUnmanaged(void) = {},
+package_extensions: PackageExtensionMap = {},
 
 saved_config_version: bun.ConfigVersion?,
 
@@ -1039,6 +1064,7 @@ pub static fn loadFromBytes(client: *Lockfile, pm: (*PackageManager)?, buf: []u8
     client.overrides = {};
     client.catalogs = {};
     client.package_extension_tarball_urls = {};
+    client.package_extensions = {};
     client.patched_dependencies = {};
 
     const load_result = Lockfile.Serializer.load(client, &stream, allocator, log, pm) catch e => {
@@ -1667,6 +1693,10 @@ pub fn cleanWithLogger(
     new_lf.scripts = old_scripts;
     new_lf.meta_hash = old.meta_hash;
     new_lf.text_lockfile_version = old.text_lockfile_version;
+    new_lf.package_extension_tarball_urls = old.package_extension_tarball_urls;
+    old.package_extension_tarball_urls = {};
+    new_lf.package_extensions = old.package_extensions;
+    old.package_extensions = {};
 
     {
         let builder = new_lf.stringBuilder();
@@ -2071,6 +2101,7 @@ pub static fn initEmpty(client: *Lockfile, allocator: Allocator) {
         overrides: {},
         catalogs: {},
         package_extension_tarball_urls: {},
+        package_extensions: {},
         meta_hash: zero_hash,
         saved_config_version: null,
     };
@@ -2313,6 +2344,7 @@ pub static fn deinit(client: *Lockfile) {
         unsafe { client.allocator.free(k.*); }
     }
     client.package_extension_tarball_urls.deinit(client.allocator);
+    client.package_extensions.deinit(client.allocator);
 }
 
 
