@@ -767,7 +767,7 @@ pub fn onClose(
                 },
                 else => {},
             }
-        } else if (client.state.content_length == null && client.state.response_stage == .body) {
+        } else if (client.state.content_length == null && client.state.response_stage == .body && client.flags.upgrade_state != .upgraded) {
             client.state.flags.received_last_chunk = true;
             if (client.signals.isReceivePaused() && (client.state.decompressor.hasPendingOutput() || client.state.compressed_body.list.items.len > 0)) {
                 return;
@@ -2593,6 +2593,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             }
 
             const MAX_RESPONSE_HEADER_BUFFER: usize = 1024 * 1024;
+            let flush_upgrade_stream = false;
             while (true) {
                 if (to_read.len >= 5 && std.mem.eql(u8, to_read[0..5], "0\r\n\r\n")) {
                     to_read = to_read[5..];
@@ -2653,7 +2654,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     if (upgraded := _.signals.upgraded) {
                         upgraded.store(true, .monotonic);
                     }
-                    _.flushStream(is_ssl, socket);
+                    flush_upgrade_stream = true;
                     break;
                 }
 
@@ -2721,6 +2722,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 if (_.signals.get(.header_progress)) {
                     _.progressUpdate(is_ssl, ctx, socket);
                 }
+                if (flush_upgrade_stream) {
+                    _.flushStream(is_ssl, socket);
+                }
                 return;
             }
 
@@ -2756,8 +2760,11 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             if (_.signals.get(.header_progress)) {
                 _.progressUpdate(is_ssl, ctx, socket);
-                return;
             }
+            if (flush_upgrade_stream) {
+                _.flushStream(is_ssl, socket);
+            }
+            return;
         }
 
         pub fn onData(

@@ -765,6 +765,24 @@ pub fn handleWriting(self: *@This(), buffer: *[BUFFER_SIZE]u8) void {
             if ((read > 0)) {
                 _ = self.triggerWannaWriteCallback(buffer[0..read]);
             }
+            if (self.ssl) |ssl| {
+                _ = &ssl;
+                if (BoringSSL.SSL_get_wbio(ssl)) |output| {
+                    _ = &output;
+                    var buf_mem: ?*BoringSSL.BUF_MEM = null;
+                    _ = &buf_mem;
+                    if ((BoringSSL.BIO_get_mem_ptr(output, (&buf_mem)) > 0)) {
+                        if (buf_mem) |buf| {
+                            _ = &buf;
+                            if (((buf.length == 0) and (buf.max > BUFFER_SIZE))) {
+                                _ = BoringSSL.OPENSSL_free(buf.data);
+                                buf.data = null;
+                                buf.max = 0;
+                            }
+                        }
+                    }
+                }
+            }
     }
 
 pub fn isInTraffic(self: @This()) bool {

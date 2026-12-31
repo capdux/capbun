@@ -371,7 +371,7 @@ export @root @value struct ProxyTunnel {
                         },
                         * => {},
                     }
-                } else if (client.state.content_length == null && client.state.response_stage == .body) {
+                } else if (client.state.content_length == null && client.state.response_stage == .body && client.flags.upgrade_state != .upgraded) {
                     client.state.flags.received_last_chunk = true;
                     if (client.state.encoding.isCompressed() && (client.state.compressed_body.list.items.len > 0 || client.state.decompressor != .none)) {
                         const max_out = if (client.signals.isBoundedDecode()) bun.http.Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);

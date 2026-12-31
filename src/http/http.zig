@@ -1935,6 +1935,8 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
             needs_move = false;
         }
         const MAX_RESPONSE_HEADER_BUFFER: usize = (1024 * 1024);
+        var flush_upgrade_stream = false;
+        _ = &flush_upgrade_stream;
         while (true) {
             if (((to_read.len >= 5) and std.mem.eql(u8, to_read[0..5], "0\r\n\r\n"))) {
                 to_read = to_read[5..];
@@ -1989,7 +1991,7 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
                     _ = &upgraded;
                     _ = upgraded.store(true, .monotonic);
                 }
-                _ = self.flushStream(is_ssl, socket);
+                flush_upgrade_stream = true;
                 break;
             }
             if (((response.status_code >= 100) and (response.status_code < 200))) {
@@ -2046,6 +2048,9 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
             if (self.signals.get(.header_progress)) {
                 _ = self.progressUpdate(is_ssl, ctx, socket);
             }
+            if (flush_upgrade_stream) {
+                _ = self.flushStream(is_ssl, socket);
+            }
             return;
         }
         if ((self.state.response_stage == .body)) {
@@ -2076,8 +2081,11 @@ pub fn handleOnDataHeaders(self: *HTTPClient, comptime is_ssl: bool, incoming_da
         }
         if (self.signals.get(.header_progress)) {
             _ = self.progressUpdate(is_ssl, ctx, socket);
-            return;
         }
+        if (flush_upgrade_stream) {
+            _ = self.flushStream(is_ssl, socket);
+        }
+        return;
 }
 
 pub fn onData(self: *HTTPClient, comptime is_ssl: bool, incoming_data: []const u8, ctx: *NewHTTPContext(is_ssl), socket: NewHTTPContext(is_ssl).HTTPSocket) void {
@@ -3686,7 +3694,7 @@ else => {
 },
 }
             } else {
-                if (((client.state.content_length == null) and (client.state.response_stage == .body))) {
+                if ((((client.state.content_length == null) and (client.state.response_stage == .body)) and (client.flags.upgrade_state != .upgraded))) {
                     client.state.flags.received_last_chunk = true;
                     if ((client.signals.isReceivePaused() and (client.state.decompressor.hasPendingOutput() or (client.state.compressed_body.list.items.len > 0)))) {
                         return;

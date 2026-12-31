@@ -503,7 +503,7 @@ else => {
 },
 }
                 } else {
-                    if (((client.state.content_length == null) and (client.state.response_stage == .body))) {
+                    if ((((client.state.content_length == null) and (client.state.response_stage == .body)) and (client.flags.upgrade_state != .upgraded))) {
                         client.state.flags.received_last_chunk = true;
                         if ((client.state.encoding.isCompressed() and ((client.state.compressed_body.list.items.len > 0) or (client.state.decompressor != .none)))) {
                             const max_out = (if (client.signals.isBoundedDecode()) bun.http.Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));

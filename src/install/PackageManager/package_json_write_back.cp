@@ -450,11 +450,11 @@ struct ChangedRow {
     old_ovr_hash: u64? = null,
 }
 
-fn effectiveOverrideHash(
+fn effectiveOverrideVersion(
     manager: *PackageManager,
     target_id: u32,
     dep: *const Dependency,
-): u64? {
+): Dependency.Version? {
     if (!manager.lockfile.overrides.hasAny()) return null;
     if (dep.behavior.isWorkspace()) return null;
     const lockfile = manager.lockfile;
@@ -484,7 +484,7 @@ fn effectiveOverrideHash(
         &dep.version.value.npm.version
     else
         null;
-    const ovr = lockfile.overrides.getScoped(
+    return lockfile.overrides.getScoped(
         manager.allocator,
         buf,
         parent_name_hash,
@@ -493,7 +493,16 @@ fn effectiveOverrideHash(
         target_version,
         target_query,
         dep.version,
-    ) ?? return null;
+    );
+}
+
+fn effectiveOverrideHash(
+    manager: *PackageManager,
+    target_id: u32,
+    dep: *const Dependency,
+): u64? {
+    const ovr = effectiveOverrideVersion(manager, target_id, dep) ?? return null;
+    const buf = manager.lockfile.buffers.string_bytes.items;
     return bun.Semver.String.Builder.stringHash(ovr.literal.slice(buf));
 }
 
@@ -571,6 +580,27 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson): bo
                         si: si,
                         old_ovr_hash: effectiveOverrideHash(manager, target_id, &row_deps[ti]),
                     }) catch bun.outOfMemory();
+                } else if (manager.lockfile.overrides.hasAny()) {
+                    const dep_id: u32 = row.off + @as(u32, @intCast(ti));
+                    const res_id = manager.lockfile.buffers.resolutions.items[dep_id];
+                    if (res_id != invalid_package_id && res_id < manager.lockfile.packages.len) {
+                        if (ovr := effectiveOverrideVersion(manager, target_id, &row_deps[ti])) {
+                            const pres = manager.lockfile.packages.items(.resolution)[res_id];
+                            if (ovr.tag == .npm && pres.tag == .npm && !ovr.value.npm.version.satisfies(pres.value.npm.version, lbuf, lbuf)) {
+                                let already_queued = false;
+                                for (queued_id of re_enqueue_ids.items) {
+                                    if (queued_id == dep_id) {
+                                        already_queued = true;
+                                        break;
+                                    }
+                                }
+                                if (!already_queued) {
+                                    manager.lockfile.buffers.resolutions.items[dep_id] = invalid_package_id;
+                                    re_enqueue_ids.append(dep_id) catch bun.outOfMemory();
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

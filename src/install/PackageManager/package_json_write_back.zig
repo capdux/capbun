@@ -566,7 +566,7 @@ pub fn targetPackageIds(allocator: Allocator, lockfile: *const Lockfile, edited:
         return ids;
 }
 
-pub fn effectiveOverrideHash(manager: *PackageManager, target_id: u32, dep: *const Dependency) ?u64 {
+pub fn effectiveOverrideVersion(manager: *PackageManager, target_id: u32, dep: *const Dependency) ?Dependency.Version {
         if ((!manager.lockfile.overrides.hasAny())) {
             return null;
         }
@@ -593,7 +593,12 @@ pub fn effectiveOverrideHash(manager: *PackageManager, target_id: u32, dep: *con
         }
         const target_version: ?bun.Semver.Version = (if ((dep.version.tag == .npm)) (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.getExactVersion() else null);
         const target_query: ?*const bun.Semver.Query.Group = (if ((dep.version.tag == .npm)) (&dep.version.value.npm.version) else null);
-        const ovr = ((lockfile.overrides.getScoped(manager.allocator, buf, parent_name_hash, parent_version, lookup_hash, target_version, target_query, dep.version)) orelse { return null; });
+        return lockfile.overrides.getScoped(manager.allocator, buf, parent_name_hash, parent_version, lookup_hash, target_version, target_query, dep.version);
+}
+
+pub fn effectiveOverrideHash(manager: *PackageManager, target_id: u32, dep: *const Dependency) ?u64 {
+        const ovr = ((effectiveOverrideVersion(manager, target_id, dep)) orelse { return null; });
+        const buf = manager.lockfile.buffers.string_bytes.items;
         return bun.Semver.String.Builder.stringHash(ovr.literal.slice(buf));
 }
 
@@ -686,6 +691,32 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
                     _ = claimed.set(ti);
                     if ((!std.mem.eql(u8, row_deps[@as(usize, @intCast(ti))].version.literal.slice(lbuf), s.version.literal.slice(sbuf)))) {
                         if (changed.append(ChangedRow{ .ti = ti, .si = si, .old_ovr_hash = effectiveOverrideHash(manager, target_id, (&row_deps[@as(usize, @intCast(ti))])) })) |_| {} else |__ce_14| { _ = &__ce_14; _ = bun.outOfMemory(); }
+                    } else {
+                        if (manager.lockfile.overrides.hasAny()) {
+                            const dep_id: u32 = (row.off + @as(u32, @intCast(ti)));
+                            const res_id = manager.lockfile.buffers.resolutions.items[@as(usize, @intCast(dep_id))];
+                            if (((res_id != invalid_package_id) and (res_id < manager.lockfile.packages.len))) {
+                                if (effectiveOverrideVersion(manager, target_id, (&row_deps[@as(usize, @intCast(ti))]))) |ovr| {
+                                    _ = &ovr;
+                                    const pres = manager.lockfile.packages.items(.resolution)[@as(usize, @intCast(res_id))];
+                                    if ((((ovr.tag == .npm) and (pres.tag == .npm)) and (!(if (@typeInfo(@TypeOf(ovr)) == .@"enum") @intFromEnum(ovr) else ovr.value).npm.version.satisfies((if (@typeInfo(@TypeOf(pres)) == .@"enum") @intFromEnum(pres) else pres.value).npm.version, lbuf, lbuf)))) {
+                                        var already_queued = false;
+                                        _ = &already_queued;
+                                        for (re_enqueue_ids.items) |queued_id| {
+                                            _ = &queued_id;
+                                            if ((queued_id == dep_id)) {
+                                                already_queued = true;
+                                                break;
+                                            }
+                                        }
+                                        if ((!already_queued)) {
+                                            manager.lockfile.buffers.resolutions.items[cp_cast_int(usize, dep_id)] = invalid_package_id;
+                                            if (re_enqueue_ids.append(dep_id)) |_| {} else |__ce_15| { _ = &__ce_15; _ = bun.outOfMemory(); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -723,7 +754,7 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
                     const new_ovr_hash = effectiveOverrideHash(manager, target_id, (&deps_items[@as(usize, @intCast(dep_id))]));
                     if ((c.old_ovr_hash != new_ovr_hash)) {
                         manager.lockfile.buffers.resolutions.items[cp_cast_int(usize, dep_id)] = invalid_package_id;
-                        if (re_enqueue_ids.append(dep_id)) |_| {} else |__ce_15| { _ = &__ce_15; _ = bun.outOfMemory(); }
+                        if (re_enqueue_ids.append(dep_id)) |_| {} else |__ce_16| { _ = &__ce_16; _ = bun.outOfMemory(); }
                     }
                 }
             }
@@ -751,7 +782,7 @@ pub fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson)
             for (re_enqueue_ids.items) |dep_id| {
                 _ = &dep_id;
                 const dep = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
-                if (manager.enqueueDependencyWithMain(dep_id, (&dep), invalid_package_id, false)) |_| {} else |__ce_16| { _ = &__ce_16;  }
+                if (manager.enqueueDependencyWithMain(dep_id, (&dep), invalid_package_id, false)) |_| {} else |__ce_17| { _ = &__ce_17;  }
             }
         }
         return needs_reresolve;

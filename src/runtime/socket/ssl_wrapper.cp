@@ -642,6 +642,20 @@ pub fn SSLWrapper(comptime T: type): type {
             if (read > 0) {
                 _.triggerWannaWriteCallback(buffer[0..read]);
             }
+            if (ssl := _.ssl) {
+                if (output := BoringSSL.SSL_get_wbio(ssl)) {
+                    let buf_mem: (*BoringSSL.BUF_MEM)? = null;
+                    if (BoringSSL.BIO_get_mem_ptr(output, &buf_mem) > 0) {
+                        if (buf := buf_mem) {
+                            if (buf.length == 0 && buf.max > BUFFER_SIZE) {
+                                BoringSSL.OPENSSL_free(buf.data);
+                                buf.data = null;
+                                buf.max = 0;
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         /// Not re-entrant. A call made from inside a pass's callback (a write
