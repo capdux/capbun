@@ -847,7 +847,7 @@ pub struct LinkerContext {
                                 .{@tagName(loader)},
                             ) catch e => bun.handleOom(e);
                         },
-                        .css, .file, .toml, .wasm, .base64, .dataurl, .text, .bunsh => {},
+                        .css, .file, .copy, .empty, .toml, .wasm, .base64, .dataurl, .text, .bunsh => {},
                     }
                 }
             }

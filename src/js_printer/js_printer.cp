@@ -5011,6 +5011,8 @@ fn NewPrinter(
                         .html => p.printWhitespacer(ws(" with { type: \"html\" }")),
                         .md => p.printWhitespacer(ws(" with { type: \"md\" }")),
                         .xml => p.printWhitespacer(ws(" with { type: \"xml\" }")),
+                        .empty => {},
+                        .copy => p.printWhitespacer(ws(" with { type: \"file\" }")),
                     };
                     p.printSemicolonAfterStatement();
 
@@ -5040,6 +5042,7 @@ fn NewPrinter(
                                 .json5 => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("json5"))),
                                 .md => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("md"))),
                                 .xml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("xml"))),
+                                .empty, .copy => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("file"))),
                             }; }
                             bun.handleOom(mi.requestModule(irp_id, fetch_parameters));
 

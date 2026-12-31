@@ -457,7 +457,7 @@ pub fn call(self: RequireOrImportMetaCallback, id: u32, was_unwrapped_require: b
 
 pub fn init(comptime Type: type, comptime callback: *const fn (*Type, u32, bool) RequireOrImportMeta, ctx: *Type) RequireOrImportMetaCallback {
             return RequireOrImportMetaCallback{ .ctx = bun.cast(OpaquePtr, ctx), .callback = (blk_u_0: {
-            break :blk_u_0 @as(RequireOrImportMetaCallbackFn, @ptrCast(callback));
+            break :blk_u_0 @as(RequireOrImportMetaCallbackFn, @alignCast(@ptrCast(callback)));
 
 }) };
     }
@@ -5003,6 +5003,12 @@ _ = p.printWhitespacer(ws(" with { type: \"md\" }"));
 .xml => {
 _ = p.printWhitespacer(ws(" with { type: \"xml\" }"));
 },
+.empty => {
+
+},
+.copy => {
+_ = p.printWhitespacer(ws(" with { type: \"file\" }"));
+},
 }
                 }
             }
@@ -5038,6 +5044,7 @@ _ = p.printWhitespacer(ws(" with { type: \"xml\" }"));
 .json5 => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("json5"))),
 .md => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("md"))),
 .xml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("xml"))),
+.empty, .copy => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("file"))),
 });
                         }
                     }

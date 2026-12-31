@@ -835,7 +835,7 @@ pub struct BundleV2 {
                 const loader: Loader = brk: {
                     const resolved_loader = record_for_loader.loader ?? Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders) ?? options.Loader.file;
                     if (importer_loader == .html && record_for_loader.kind == .url && !resolved_loader.shouldCopyForBundling() &&
-                        !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html)
+                        !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html && resolved_loader != .empty)
                     {
                         break :brk Loader.file;
                     }
@@ -1081,7 +1081,7 @@ pub struct BundleV2 {
         const loader: Loader = brk: {
             const resolved_loader = record_for_loader.loader ?? path.loader(&transpiler.options.loaders) ?? options.Loader.file;
             if (importer_loader == .html && record_for_loader.kind == .url && !resolved_loader.shouldCopyForBundling() &&
-                !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html)
+                !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html && resolved_loader != .empty)
             {
                 break :brk Loader.file;
             }
@@ -2648,7 +2648,7 @@ pub struct BundleV2 {
                         null;
                     const loader: options.Loader = if (importer_loader == .html && resolve.import_record.kind == .url &&
                         !resolved_loader.shouldCopyForBundling() &&
-                        !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html)
+                        !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html && resolved_loader != .empty)
                         .file
                     else
                         resolved_loader;
@@ -3754,7 +3754,7 @@ pub struct BundleV2 {
                     const import_record_loader = brk: {
                         const resolved_loader = import_record.loader ?? Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders) ?? .file;
                         if (loader == .html && import_record.kind == .url && !resolved_loader.shouldCopyForBundling() &&
-                            !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html)
+                            !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html && resolved_loader != .empty)
                         {
                             break :brk Loader.file;
                         }
@@ -4085,7 +4085,7 @@ pub struct BundleV2 {
                 // so that `shouldCopyForBundling()` returns true and the asset is emitted.
                 // Only do this for HTML sources — CSS url() imports should retain their original behavior.
                 if (loader == .html && import_record.kind == .url && !resolved_loader.shouldCopyForBundling() &&
-                    !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html)
+                    !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html && resolved_loader != .empty)
                 {
                     break :brk Loader.file;
                 }

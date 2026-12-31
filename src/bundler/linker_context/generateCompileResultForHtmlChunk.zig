@@ -146,7 +146,7 @@ pub fn onTag(self: *HTMLLoader, element: *lol.Element, _: []const u8, url_attrib
                 if ((unique_key_for_additional_files.len > 0)) {
                     if (element.setAttribute(url_attribute, unique_key_for_additional_files)) |_| {} else |__ce_0| { _ = &__ce_0; _ = std.debug.panic("unexpected error from Element.setAttribute", .{}); }
                 } else {
-                    if (((import_record.path.is_disabled or loader.isJavaScriptLike()) or loader.isCSS())) {
+                    if ((((import_record.path.is_disabled or loader.isJavaScriptLike()) or loader.isCSS()) or (loader == .empty))) {
                         _ = element.remove();
                     } else {
                         if (element.setAttribute(url_attribute, import_record.path.pretty)) |_| {} else |__ce_1| { _ = &__ce_1; _ = std.debug.panic("unexpected error from Element.setAttribute", .{}); }
@@ -158,7 +158,7 @@ pub fn onTag(self: *HTMLLoader, element: *lol.Element, _: []const u8, url_attrib
                 _ = debug("Leaving import with invalid source index: {s}", .{ import_record.path.text });
                 return;
             }
-            if ((loader.isJavaScriptLike() or loader.isCSS())) {
+            if (((loader.isJavaScriptLike() or loader.isCSS()) or (loader == .empty))) {
                 _ = element.remove();
                 return;
             }

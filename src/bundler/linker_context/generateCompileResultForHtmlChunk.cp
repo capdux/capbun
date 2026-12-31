@@ -100,7 +100,7 @@ pub struct HTMLLoader {
                 element.setAttribute(url_attribute, unique_key_for_additional_files) catch {
                     std.debug.panic("unexpected error from Element.setAttribute", .{});
                 };
-            } else if (import_record.path.is_disabled || loader.isJavaScriptLike() || loader.isCSS()) {
+            } else if (import_record.path.is_disabled || loader.isJavaScriptLike() || loader.isCSS() || loader == .empty) {
                 element.remove();
             } else {
                 element.setAttribute(url_attribute, import_record.path.pretty) catch {
@@ -115,7 +115,7 @@ pub struct HTMLLoader {
             return;
         }
 
-        if (loader.isJavaScriptLike() || loader.isCSS()) {
+        if (loader.isJavaScriptLike() || loader.isCSS() || loader == .empty) {
             // Remove the original non-external tags
             element.remove();
             return;

@@ -324,6 +324,8 @@ pub const Loader = enum(u8) {
     json5 = 19,
     md = 20,
     xml = 21,
+    empty = 22,
+    copy = 23,
     pub fn get(__cp_s: []const u8) ?@This() { return @This().fromString(__cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return @This().fromString(__cp_s); }
@@ -356,7 +358,7 @@ else => false,
 
 pub fn shouldCopyForBundling(self: Loader) bool {
             return (switch (self) {
-.file, .napi, .sqlite, .sqlite_embedded, .wasm => true,
+.file, .copy, .napi, .sqlite, .sqlite_embedded, .wasm => true,
 .css => false,
 .html => false,
 else => false,
@@ -369,7 +371,7 @@ pub fn readsRawBytes(self: Loader) bool {
 
 pub fn handlesEmptyFile(self: Loader) bool {
             return (switch (self) {
-.wasm, .file, .text => true,
+.wasm, .file, .text, .empty, .copy => true,
 else => false,
 });
     }
@@ -457,6 +459,8 @@ pub fn toAPI(loader: Loader) api.Loader {
 .sqlite_embedded, .sqlite => .sqlite,
 .md => .md,
 .xml => .xml,
+.empty => .empty,
+.copy => .copy,
 });
     }
 
@@ -485,6 +489,8 @@ pub fn fromAPI(loader: api.Loader) Loader {
 .sqlite_embedded => .sqlite_embedded,
 .md => .md,
 .xml => .xml,
+.empty => .empty,
+.copy => .copy,
 else => .file,
 });
     }
@@ -594,9 +600,9 @@ pub fn fromMimeType(mime_type: bun.http.MimeType) Loader {
     
     pub const fromJS = options_jsc.loaderFromJS;
     
-    pub const names = bun.ComptimeStringMap(Loader, .{ .{ "js", .js }, .{ "mjs", .js }, .{ "cjs", .js }, .{ "cts", .ts }, .{ "mts", .ts }, .{ "jsx", .jsx }, .{ "ts", .ts }, .{ "tsx", .tsx }, .{ "css", .css }, .{ "file", .file }, .{ "json", .json }, .{ "jsonc", .jsonc }, .{ "toml", .toml }, .{ "yaml", .yaml }, .{ "json5", .json5 }, .{ "wasm", .wasm }, .{ "napi", .napi }, .{ "node", .napi }, .{ "dataurl", .dataurl }, .{ "base64", .base64 }, .{ "txt", .text }, .{ "text", .text }, .{ "sh", .bunsh }, .{ "sqlite", .sqlite }, .{ "sqlite_embedded", .sqlite_embedded }, .{ "html", .html }, .{ "md", .md }, .{ "markdown", .md }, .{ "xml", .xml } });
+    pub const names = bun.ComptimeStringMap(Loader, .{ .{ "js", .js }, .{ "mjs", .js }, .{ "cjs", .js }, .{ "cts", .ts }, .{ "mts", .ts }, .{ "jsx", .jsx }, .{ "ts", .ts }, .{ "tsx", .tsx }, .{ "css", .css }, .{ "file", .file }, .{ "json", .json }, .{ "jsonc", .jsonc }, .{ "toml", .toml }, .{ "yaml", .yaml }, .{ "json5", .json5 }, .{ "wasm", .wasm }, .{ "napi", .napi }, .{ "node", .napi }, .{ "dataurl", .dataurl }, .{ "base64", .base64 }, .{ "txt", .text }, .{ "text", .text }, .{ "sh", .bunsh }, .{ "sqlite", .sqlite }, .{ "sqlite_embedded", .sqlite_embedded }, .{ "html", .html }, .{ "md", .md }, .{ "markdown", .md }, .{ "xml", .xml }, .{ "empty", .empty }, .{ "copy", .copy } });
     
-    pub const api_names = bun.ComptimeStringMap(api.Loader, .{ .{ "js", .js }, .{ "mjs", .js }, .{ "cjs", .js }, .{ "cts", .ts }, .{ "mts", .ts }, .{ "jsx", .jsx }, .{ "ts", .ts }, .{ "tsx", .tsx }, .{ "css", .css }, .{ "file", .file }, .{ "json", .json }, .{ "jsonc", .json }, .{ "toml", .toml }, .{ "yaml", .yaml }, .{ "json5", .json5 }, .{ "wasm", .wasm }, .{ "node", .napi }, .{ "dataurl", .dataurl }, .{ "base64", .base64 }, .{ "txt", .text }, .{ "text", .text }, .{ "sh", .file }, .{ "sqlite", .sqlite }, .{ "html", .html }, .{ "md", .md }, .{ "markdown", .md }, .{ "xml", .xml } });
+    pub const api_names = bun.ComptimeStringMap(api.Loader, .{ .{ "js", .js }, .{ "mjs", .js }, .{ "cjs", .js }, .{ "cts", .ts }, .{ "mts", .ts }, .{ "jsx", .jsx }, .{ "ts", .ts }, .{ "tsx", .tsx }, .{ "css", .css }, .{ "file", .file }, .{ "json", .json }, .{ "jsonc", .json }, .{ "toml", .toml }, .{ "yaml", .yaml }, .{ "json5", .json5 }, .{ "wasm", .wasm }, .{ "node", .napi }, .{ "dataurl", .dataurl }, .{ "base64", .base64 }, .{ "txt", .text }, .{ "text", .text }, .{ "sh", .file }, .{ "sqlite", .sqlite }, .{ "html", .html }, .{ "md", .md }, .{ "markdown", .md }, .{ "xml", .xml }, .{ "empty", .empty }, .{ "copy", .copy } });
 };
 
 pub const SourceMapOption = enum {

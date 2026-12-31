@@ -1023,10 +1023,10 @@ _ = try e.addToLogger((&temp_log), source, allocator);
         ast.import_records = import_records;
         return ast;
 },
-.dataurl, .base64, .bunsh => {
+.dataurl, .base64, .bunsh, .empty => {
 return try getEmptyAST(log, transpiler, opts, allocator, source, E.String);
 },
-.file, .wasm => {
+.file, .wasm, .copy => {
 _ = bun.assert(loader.shouldCopyForBundling());
         const content_hash = ContentHasher.run(source.contents);
         const unique_key: []const u8 = (if ((transpiler.options.dev_server != null)) try std.fmt.allocPrint(allocator, (bun.bake.DevServer.asset_prefix ++ "/{s}{s}"), .{ (&std.fmt.bytesToHex(std.mem.asBytes((&content_hash)), .lower)), std.fs.path.extension(source.path.text) }) else try std.fmt.allocPrint(allocator, "{f}A{d:0>8}", .{ bun.fmt.hexIntLower(unique_key_prefix), source.index.get() }));

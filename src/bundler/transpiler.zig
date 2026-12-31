@@ -642,7 +642,7 @@ _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.
             output_file.size = result.code.len;
             output_file.value = .{ .buffer = .{ .allocator = alloc, .bytes = result.code } };
 },
-.html, .bunsh, .sqlite_embedded, .sqlite, .wasm, .file, .napi => {
+.html, .bunsh, .sqlite_embedded, .sqlite, .wasm, .file, .copy, .empty, .napi => {
 const hashed_name = try transpiler.linker.getHashedFilename(file_path, null);
             var pathname = (blk_u_4: {
             break :blk_u_4 try transpiler.allocator.alloc(u8, (hashed_name.len + (if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else if (@typeInfo(@TypeOf(file_path)) == .pointer and @typeInfo(@TypeOf(file_path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"union")) @tagName(file_path.*) else file_path.name).ext.len));

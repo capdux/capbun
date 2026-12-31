@@ -704,7 +704,7 @@ pub struct Transpiler {
                 output_file.value = .{ buffer: .{ allocator: alloc, bytes: result.code } };
             },
 
-            .html, .bunsh, .sqlite_embedded, .sqlite, .wasm, .file, .napi => {
+            .html, .bunsh, .sqlite_embedded, .sqlite, .wasm, .file, .copy, .empty, .napi => {
                 const hashed_name = transpiler.linker.getHashedFilename(file_path, null)?;
                 let pathname = unsafe { transpiler.allocator.alloc(u8, hashed_name.len + file_path.name.ext.len)? };
                 bun.copy(u8, pathname, hashed_name);

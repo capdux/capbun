@@ -859,6 +859,8 @@ pub enum Loader: u8 {
     json5 = 19,
     md = 20,
     xml = 21,
+    empty = 22,
+    copy = 23,
 
     pub const Optional = LoaderOptional;
 
@@ -890,6 +892,7 @@ pub enum Loader: u8 {
     pub fn shouldCopyForBundling(): bool {
         return switch (_) {
             .file,
+            .copy,
             .napi,
             .sqlite,
             .sqlite_embedded,
@@ -907,7 +910,7 @@ pub enum Loader: u8 {
 
     pub fn handlesEmptyFile(): bool {
         return switch (_) {
-            .wasm, .file, .text => true,
+            .wasm, .file, .text, .empty, .copy => true,
             else => false,
         };
     }
@@ -1012,6 +1015,8 @@ pub enum Loader: u8 {
         [ "md", .md  ],
         [ "markdown", .md  ],
         [ "xml", .xml  ],
+        [ "empty", .empty  ],
+        [ "copy", .copy  ],
     ]);
 
     pub const api_names = bun.ComptimeStringMap(api.Loader, [ 
@@ -1042,6 +1047,8 @@ pub enum Loader: u8 {
         [ "md", .md  ],
         [ "markdown", .md  ],
         [ "xml", .xml  ],
+        [ "empty", .empty  ],
+        [ "copy", .copy  ],
     ]);
 
     static fn fromString(slice_: string): Loader? {
@@ -1082,6 +1089,8 @@ pub enum Loader: u8 {
             .sqlite_embedded, .sqlite => .sqlite,
             .md => .md,
             .xml => .xml,
+            .empty => .empty,
+            .copy => .copy,
         };
     }
 
@@ -1110,6 +1119,8 @@ pub enum Loader: u8 {
             .sqlite_embedded => .sqlite_embedded,
             .md => .md,
             .xml => .xml,
+            .empty => .empty,
+            .copy => .copy,
             _ => .file,
         };
     }

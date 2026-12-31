@@ -812,7 +812,7 @@ pub fn scanCSSImports(self: *LinkerContext, file_source_index: u32, file_import_
 .jsx, .js, .ts, .tsx, .napi, .sqlite, .json, .jsonc, .json5, .yaml, .html, .sqlite_embedded, .md, .xml => {
 if (log.addErrorFmt(source, (record.*).range.loc, self.allocator(), "Cannot import a \".{s}\" file into a CSS file", .{ @tagName(loader) })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
 },
-.css, .file, .toml, .wasm, .base64, .dataurl, .text, .bunsh => {
+.css, .file, .copy, .empty, .toml, .wasm, .base64, .dataurl, .text, .bunsh => {
 
 },
 }
