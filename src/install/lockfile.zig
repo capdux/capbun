@@ -1621,6 +1621,8 @@ pub fn cleanWithLogger(self: *Lockfile, manager: *PackageManager, updates: []Pac
         old.package_extension_tarball_urls = .{};
         new_lf.package_extensions = old.package_extensions;
         old.package_extensions = .{};
+        new_lf.pending_package_json_writes = old.pending_package_json_writes;
+        old.pending_package_json_writes = .empty;
         if ((new_lf.package_extensions.applied.count() > 0)) {
             var present = std.StringHashMapUnmanaged(void){  };
             _ = &present;

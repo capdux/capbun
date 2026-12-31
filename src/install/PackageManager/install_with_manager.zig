@@ -420,6 +420,16 @@ loaded_package_count = manager.lockfile.packages.len;
                 }
             }
         }
+        if (((load_result == .ok) and (load_result.ok.migrated == .yarn))) {
+            for (manager.lockfile.pending_package_json_writes.items) |pw| {
+                _ = &pw;
+                if (std.mem.eql(u8, pw.rel_path, "package.json")) {
+                    const rw_source = bun.logger.Source.initPathString(root_package_json_path, pw.bytes);
+                    _ = manager.workspace_package_json_cache.getWithSource(manager.allocator, manager.log, (&rw_source), .{});
+                    break;
+                }
+            }
+        }
         _ = differ: {
         if (load_result.ok.lockfile.rootPackage()) |root_pkg| {
             _ = &root_pkg;
@@ -441,19 +451,19 @@ loaded_package_count = manager.lockfile.packages.len;
         _ = &maybe_root;
         const root_package_json_entry = (switch (manager.workspace_package_json_cache.getWithPath(manager.allocator, manager.log, root_package_json_path, .{})) {
 .entry => |entry| entry,
-.read_err => |e| blk_sw_arm_7: {
+.read_err => |e| blk_sw_arm_8: {
 if ((ctx.log.errors > 0)) {
             _ = try manager.log.print(Output.errorWriter());
         }
         _ = Output.err(e, "failed to read '{s}'", .{ root_package_json_path });
-        break :blk_sw_arm_7 Global.exit(1);
+        break :blk_sw_arm_8 Global.exit(1);
 },
-.parse_err => |e| blk_sw_arm_8: {
+.parse_err => |e| blk_sw_arm_9: {
 if ((ctx.log.errors > 0)) {
             _ = try manager.log.print(Output.errorWriter());
         }
         _ = Output.err(e, "failed to parse '{s}'", .{ root_package_json_path });
-        break :blk_sw_arm_8 Global.exit(1);
+        break :blk_sw_arm_9 Global.exit(1);
 },
 });
         const source_copy = root_package_json_entry.source;
@@ -470,8 +480,8 @@ if ((ctx.log.errors > 0)) {
         _ = manager.lockfile.package_extension_tarball_urls.deinit(manager.lockfile.allocator);
         manager.lockfile.package_extension_tarball_urls = lockfile.package_extension_tarball_urls;
         lockfile.package_extension_tarball_urls = .{};
-        const mapping = try (blk_u_9: {
-        break :blk_u_9 manager.lockfile.allocator.alloc(PackageID, maybe_root.dependencies.len);
+        const mapping = try (blk_u_10: {
+        break :blk_u_10 manager.lockfile.allocator.alloc(PackageID, maybe_root.dependencies.len);
 
 });
         _ = @memset(mapping, invalid_package_id);
@@ -539,12 +549,12 @@ if ((ctx.log.errors > 0)) {
                     const ak = ae.key_ptr.*;
                     for (ae.value_ptr.dependencies.items) |dn| {
                         _ = &dn;
-                        const pk_dup = (((blk_u_14: {
-                        break :blk_u_14 manager.allocator.dupe(u8, ak);
+                        const pk_dup = (((blk_u_15: {
+                        break :blk_u_15 manager.allocator.dupe(u8, ak);
 
 })) catch null);
-                        const dn_dup = (((blk_u_15: {
-                        break :blk_u_15 manager.allocator.dupe(u8, dn);
+                        const dn_dup = (((blk_u_16: {
+                        break :blk_u_16 manager.allocator.dupe(u8, dn);
 
 })) catch null);
                         if (((pk_dup != null) and (dn_dup != null))) {
@@ -567,12 +577,12 @@ if ((ctx.log.errors > 0)) {
                     }
                     for (ae.value_ptr.peer_dependencies.items) |dn| {
                         _ = &dn;
-                        const pk_dup = (((blk_u_17: {
-                        break :blk_u_17 manager.allocator.dupe(u8, ak);
+                        const pk_dup = (((blk_u_18: {
+                        break :blk_u_18 manager.allocator.dupe(u8, ak);
 
 })) catch null);
-                        const dn_dup = (((blk_u_18: {
-                        break :blk_u_18 manager.allocator.dupe(u8, dn);
+                        const dn_dup = (((blk_u_19: {
+                        break :blk_u_19 manager.allocator.dupe(u8, dn);
 
 })) catch null);
                         if (((pk_dup != null) and (dn_dup != null))) {
@@ -596,12 +606,12 @@ if ((ctx.log.errors > 0)) {
                     if ((((ae.value_ptr.dependencies.items.len == 0) and (ae.value_ptr.peer_dependencies.items.len == 0)) and (ae.value_ptr.optional_peers.items.len > 0))) {
                         for (ae.value_ptr.optional_peers.items) |dn| {
                             _ = &dn;
-                            const pk_dup = (((blk_u_20: {
-                            break :blk_u_20 manager.allocator.dupe(u8, ak);
+                            const pk_dup = (((blk_u_21: {
+                            break :blk_u_21 manager.allocator.dupe(u8, ak);
 
 })) catch null);
-                            const dn_dup = (((blk_u_21: {
-                            break :blk_u_21 manager.allocator.dupe(u8, dn);
+                            const dn_dup = (((blk_u_22: {
+                            break :blk_u_22 manager.allocator.dupe(u8, dn);
 
 })) catch null);
                             if (((pk_dup != null) and (dn_dup != null))) {
@@ -707,8 +717,8 @@ if ((ctx.log.errors > 0)) {
             if ((hashes_len == 0)) {
                 break :brk &.{};
             }
-            var all_name_hashes = try (blk_u_26: {
-            break :blk_u_26 bun.default_allocator.alloc(PackageNameHash, hashes_len);
+            var all_name_hashes = try (blk_u_27: {
+            break :blk_u_27 bun.default_allocator.alloc(PackageNameHash, hashes_len);
 
 });
             _ = &all_name_hashes;
@@ -769,8 +779,8 @@ if ((ctx.log.errors > 0)) {
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_29 = new_dependencies.len;
-                while (i < __end_29) : (i += 1) {
+                const __end_30 = new_dependencies.len;
+                while (i < __end_30) : (i += 1) {
                     const new_dep = new_dependencies[@as(usize, @intCast(i))];
                     dependencies[cp_cast_int(usize, i)] = try new_dep.clone(manager, lockfile.buffers.string_bytes.items, *Lockfile.StringBuilder, builder);
                     if ((mapping[@as(usize, @intCast(i))] != invalid_package_id)) {
@@ -850,8 +860,8 @@ if ((ctx.log.errors > 0)) {
                 {
                     var dependency_i: usize = 0;
                     _ = &dependency_i;
-                    const __end_31 = dependencies_len;
-                    while (dependency_i < __end_31) : (dependency_i += 1) {
+                    const __end_32 = dependencies_len;
+                    while (dependency_i < __end_32) : (dependency_i += 1) {
                         if (((dependency_i >= old_resolutions_list.off) and (dependency_i < (old_resolutions_list.off + old_resolutions_list.len)))) {
                             continue;
                         }
@@ -881,8 +891,8 @@ if ((ctx.log.errors > 0)) {
                 {
                     var dependency_i: usize = 0;
                     _ = &dependency_i;
-                    const __end_34 = dependencies_len;
-                    while (dependency_i < __end_34) : (dependency_i += 1) {
+                    const __end_35 = dependencies_len;
+                    while (dependency_i < __end_35) : (dependency_i += 1) {
                         if (((dependency_i >= old_resolutions_list.off) and (dependency_i < (old_resolutions_list.off + old_resolutions_list.len)))) {
                             continue;
                         }
@@ -989,8 +999,8 @@ if ((ctx.log.errors > 0)) {
                     {
                         var dependency_i: usize = 0;
                         _ = &dependency_i;
-                        const __end_37 = dependencies_len;
-                        while (dependency_i < __end_37) : (dependency_i += 1) {
+                        const __end_38 = dependencies_len;
+                        while (dependency_i < __end_38) : (dependency_i += 1) {
                             const dependency = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_i))];
                             if (std.mem.indexOfScalar(PackageNameHash, ext_nh.items, dependency.name_hash)) |_| {
                                 manager.lockfile.buffers.resolutions.items[cp_cast_int(usize, dependency_i)] = invalid_package_id;
@@ -1017,8 +1027,8 @@ if ((ctx.log.errors > 0)) {
                     {
                         var dependency_i: usize = 0;
                         _ = &dependency_i;
-                        const __end_40 = dependencies_len;
-                        while (dependency_i < __end_40) : (dependency_i += 1) {
+                        const __end_41 = dependencies_len;
+                        while (dependency_i < __end_41) : (dependency_i += 1) {
                             const dependency = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_i))];
                             if (std.mem.indexOfScalar(PackageNameHash, ext_nh.items, dependency.name_hash)) |_| {
                                 if (manager.enqueueDependencyWithMain(@as(u32, @intCast(dependency_i)), (&dependency), invalid_package_id, false)) |_| {} else |e| { _ = &e; _ = addDependencyError(manager, (&dependency), e); }
@@ -1032,8 +1042,8 @@ if ((ctx.log.errors > 0)) {
                 {
                     var _dep_id: usize = 0;
                     _ = &_dep_id;
-                    const __end_41 = dependencies_len;
-                    while (_dep_id < __end_41) : (_dep_id += 1) {
+                    const __end_42 = dependencies_len;
+                    while (_dep_id < __end_42) : (_dep_id += 1) {
                         const dep_id: DependencyID = @intCast(_dep_id);
                         const dep = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
                         var overridden_by_catalog = false;
@@ -1070,8 +1080,8 @@ if ((ctx.log.errors > 0)) {
                 {
                     var counter_i: i32 = 0;
                     _ = &counter_i;
-                    const __end_43 = changes;
-                    while (counter_i < __end_43) : (counter_i += 1) {
+                    const __end_44 = changes;
+                    while (counter_i < __end_44) : (counter_i += 1) {
                         if ((mapping[@as(usize, @intCast(counter_i))] == invalid_package_id)) {
                             const dependency_i = (@as(u32, @intCast(counter_i)) + off);
                             const dependency = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_i))];
@@ -1128,19 +1138,19 @@ else => {
             }
             const root_package_json_entry = (switch (manager.workspace_package_json_cache.getWithPath(manager.allocator, manager.log, root_package_json_path, .{})) {
 .entry => |entry| entry,
-.read_err => |e| blk_sw_arm_44: {
+.read_err => |e| blk_sw_arm_45: {
 if ((ctx.log.errors > 0)) {
                 _ = try manager.log.print(Output.errorWriter());
             }
             _ = Output.err(e, "failed to read '{s}'", .{ root_package_json_path });
-            break :blk_sw_arm_44 Global.exit(1);
+            break :blk_sw_arm_45 Global.exit(1);
 },
-.parse_err => |e| blk_sw_arm_45: {
+.parse_err => |e| blk_sw_arm_46: {
 if ((ctx.log.errors > 0)) {
                 _ = try manager.log.print(Output.errorWriter());
             }
             _ = Output.err(e, "failed to parse '{s}'", .{ root_package_json_path });
-            break :blk_sw_arm_45 Global.exit(1);
+            break :blk_sw_arm_46 Global.exit(1);
 },
 });
             const source_copy = root_package_json_entry.source;
@@ -1267,8 +1277,8 @@ if ((ctx.log.errors > 0)) {
                     {
                         var dep_i: usize = 0;
                         _ = &dep_i;
-                        const __end_47 = deps_items.len;
-                        while (dep_i < __end_47) : (dep_i += 1) {
+                        const __end_48 = deps_items.len;
+                        while (dep_i < __end_48) : (dep_i += 1) {
                             if ((res_items[@as(usize, @intCast(dep_i))] == invalid_package_id)) {
                                 const dep = deps_items[@as(usize, @intCast(dep_i))];
                                 if (((((!dep.behavior.isPeer()) and (!dep.behavior.optional)) and (!dep.behavior.isWorkspace())) and (dep.version.tag != .workspace))) {
@@ -1388,8 +1398,8 @@ else => false,
             {
                 var pkg_i: usize = 0;
                 _ = &pkg_i;
-                const __end_48 = resolutions.len;
-                while (pkg_i < __end_48) : (pkg_i += 1) {
+                const __end_49 = resolutions.len;
+                while (pkg_i < __end_49) : (pkg_i += 1) {
                     const resolution = resolutions[@as(usize, @intCast(pkg_i))];
                     const meta_item = metas[@as(usize, @intCast(pkg_i))];
                     const scripts = all_scripts[@as(usize, @intCast(pkg_i))];

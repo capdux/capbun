@@ -257,6 +257,15 @@ pub fn installWithManager(
                     }
                 }
             }
+            if (load_result == .ok && load_result.ok.migrated == .yarn) {
+                for (pw of manager.lockfile.pending_package_json_writes.items) {
+                    if (std.mem.eql(u8, pw.rel_path, "package.json")) {
+                        const rw_source = bun.logger.Source.initPathString(root_package_json_path, pw.bytes);
+                        * = manager.workspace_package_json_cache.getWithSource(manager.allocator, manager.log, &rw_source, {});
+                        break;
+                    }
+                }
+            }
             differ: {
                 if (root_pkg := load_result.ok.lockfile.rootPackage()) {
                     root = root_pkg;
