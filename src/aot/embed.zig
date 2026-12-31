@@ -170,13 +170,15 @@ extern "c" fn Bun__AOT__takePagesForTablesOfFirstThread() callconv(.c) void;
 
 extern "c" fn Bun__AOT__setVerbose(is_verbose: bool) callconv(.c) void;
 
-pub fn applyVerboseFromEnv() void {
+pub fn applyVerboseFromEnv(image_size: usize) void {
         if (bun.getenvZ("BUN_AOT_VERBOSE")) |val| {
             _ = &val;
             if ((std.mem.eql(u8, val, "1") or std.ascii.eqlIgnoreCase(val, "true"))) {
                 {
                     _ = Bun__AOT__setVerbose(true);
                 }
+                _ = Output.prettyErrorln("[aot] image: {d} bytes", .{ image_size });
+                _ = Output.flush();
             }
         }
 }
@@ -407,7 +409,7 @@ pub fn activateFromFd(fd: std.posix.fd_t, allows_code_from_disk: bool) bool {
         const identity = readSelfIdentity();
         var file_arg = AotImageFile{ .descriptor = @intCast(fd), .offset = 0 };
         _ = &file_arg;
-        _ = applyVerboseFromEnv();
+        _ = applyVerboseFromEnv(img_len);
         const verdict = (blk_u_6: {
         break :blk_u_6 Bun__AOT__useImage(AotFfiSlice{ .ptr = mapped.ptr, .len = img_len }, (&file_arg), (&identity[0]));
 
@@ -476,7 +478,7 @@ pub fn tryActivateFromGraph(graph_bytes: []const u8) bool {
             _ = Output.flush();
             _ = std.process.exit(1);
         }
-        _ = applyVerboseFromEnv();
+        _ = applyVerboseFromEnv(image.len);
         {
             _ = Bun__AOT__setCompiledProgramRunsInPlace(false);
             _ = Bun__AOT__setAllowsCodeFromDisk(Bun__AOT__loadsCodeOutsideImage(AotFfiSlice{ .ptr = image.ptr, .len = image.len }));
