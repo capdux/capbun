@@ -10208,6 +10208,9 @@ __attribute__((minsize)) static JSC::JSObject* generateSettledModuleMock(JSValue
         exportNames.append(name);
         exportValues.append(JSValue());
     }
+    std::sort(exportNames.begin(), exportNames.end(), [](const JSC::Identifier& a, const JSC::Identifier& b) {
+        return WTF::codePointCompareLessThan(a.string(), b.string());
+    });
     return mock;
 }
 
