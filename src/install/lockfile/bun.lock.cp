@@ -242,6 +242,13 @@ pub struct Stringifier {
             let tree_sort_buf = std.array_list.Managed(TreeSortCtx.Item).init(allocator);
             defer tree_sort_buf.deinit();
 
+            let found_package_extensions = std.StringHashMapUnmanaged(void){};
+            defer {
+                let fe_it = found_package_extensions.keyIterator();
+                while (kp := fe_it.next()) unsafe { allocator.free(kp.*); }
+                found_package_extensions.deinit(allocator);
+            }
+
             // find trusted and patched dependencies. also overrides
             while (node := pkgs_iter.next(undefined)) {
                 tree_sort_buf.append(.{
@@ -289,6 +296,22 @@ pub struct Stringifier {
                     if (trusted_dependencies := lockfile.trusted_dependencies) {
                         if (trusted_dependencies.contains(@truncate(dep.name_hash))) {
                             found_trusted_dependencies.put(dep.name_hash, dep.name)?;
+                        }
+                    }
+
+                    if (res.tag == .npm && lockfile.package_extensions.applied.count() > 0) {
+                        const str_slice = String.slice;
+                        const pk = std.fmt.allocPrint(allocator, "{s}@{f}", .{ str_slice(unsafe { &pkg_name }, buf), res.value.npm.version.fmt(buf) })?;
+                        if (lockfile.package_extensions.applied.contains(pk)) {
+                            if (!found_package_extensions.contains(pk)) {
+                                found_package_extensions.put(allocator, pk, undefined) catch {
+                                    unsafe { allocator.free(pk); }
+                                };
+                            } else {
+                                unsafe { allocator.free(pk); }
+                            }
+                        } else {
+                            unsafe { allocator.free(pk); }
                         }
                     }
                 }
@@ -419,19 +442,23 @@ pub struct Stringifier {
                 writer.writeAll("},\n")?;
             }
 
-            if (lockfile.package_extensions.applied.count() > 0) {
+            if (found_package_extensions.count() > 0) {
                 let any_ext = false;
-                for (rec of lockfile.package_extensions.applied.values()) {
-                    if (rec.dependencies.items.len > 0 || rec.peer_dependencies.items.len > 0 || rec.optional_peers.items.len > 0) {
-                        any_ext = true;
-                        break;
+                let fe_it = found_package_extensions.keyIterator();
+                while (kp := fe_it.next()) {
+                    if (rec := lockfile.package_extensions.applied.getPtr(kp.*)) {
+                        if (rec.dependencies.items.len > 0 || rec.peer_dependencies.items.len > 0 || rec.optional_peers.items.len > 0) {
+                            any_ext = true;
+                            break;
+                        }
                     }
                 }
                 if (any_ext) {
                     let ext_keys = std.ArrayListUnmanaged([]const u8){};
                     defer ext_keys.deinit(allocator);
-                    for (kp of lockfile.package_extensions.applied.keys()) {
-                        ext_keys.append(allocator, kp)?;
+                    let fe_it2 = found_package_extensions.keyIterator();
+                    while (kp := fe_it2.next()) {
+                        ext_keys.append(allocator, kp.*)?;
                     }
                     const empty_ext_sort_ctx: void = undefined;
                     std.sort.pdq([]const u8, ext_keys.items, empty_ext_sort_ctx, strings.cmpStringsAsc);

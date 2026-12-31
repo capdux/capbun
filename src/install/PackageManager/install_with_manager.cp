@@ -167,6 +167,16 @@ pub fn installWithManager(
     // this defaults to false
     // but we force allowing updates to the lockfile when you do bun add
     let had_any_diffs = false;
+    let ext_removed_pkg_keys = std.ArrayListUnmanaged([]const u8){};
+    defer {
+        for (s of ext_removed_pkg_keys.items) unsafe { manager.allocator.free(s); }
+        ext_removed_pkg_keys.deinit(manager.allocator);
+    }
+    let ext_removed_dep_names = std.ArrayListUnmanaged([]const u8){};
+    defer {
+        for (s of ext_removed_dep_names.items) unsafe { manager.allocator.free(s); }
+        ext_removed_dep_names.deinit(manager.allocator);
+    }
     let direct_deps_before = bun.install.update_transitive.DirectDependencies.init(manager.allocator);
     defer direct_deps_before.deinit();
     let loaded_package_count: usize = 0;
@@ -346,6 +356,28 @@ pub fn installWithManager(
                         let ait = old_applied.iterator();
                         while (ae := ait.next()) {
                             const ak = ae.key_ptr.*;
+                            for (dn of ae.value_ptr.dependencies.items) {
+                                const pk_dup = unsafe { manager.allocator.dupe(u8, ak) } catch null;
+                                const dn_dup = unsafe { manager.allocator.dupe(u8, dn) } catch null;
+                                if (pk_dup != null && dn_dup != null) {
+                                    ext_removed_pkg_keys.append(manager.allocator, pk_dup.?) catch {};
+                                    ext_removed_dep_names.append(manager.allocator, dn_dup.?) catch {};
+                                } else {
+                                    if (p := pk_dup) unsafe { manager.allocator.free(p); }
+                                    if (d := dn_dup) unsafe { manager.allocator.free(d); }
+                                }
+                            }
+                            for (dn of ae.value_ptr.peer_dependencies.items) {
+                                const pk_dup = unsafe { manager.allocator.dupe(u8, ak) } catch null;
+                                const dn_dup = unsafe { manager.allocator.dupe(u8, dn) } catch null;
+                                if (pk_dup != null && dn_dup != null) {
+                                    ext_removed_pkg_keys.append(manager.allocator, pk_dup.?) catch {};
+                                    ext_removed_dep_names.append(manager.allocator, dn_dup.?) catch {};
+                                } else {
+                                    if (p := pk_dup) unsafe { manager.allocator.free(p); }
+                                    if (d := dn_dup) unsafe { manager.allocator.free(d); }
+                                }
+                            }
                             const search_start: usize = if (ak.len > 0 && ak[0] == '@') 1 else 0;
                             const pkg_name_part = if (at_rel := strings.indexOfChar(ak[search_start..], '@'))
                                 ak[0 .. search_start + at_rel]
@@ -1299,6 +1331,55 @@ pub fn installWithManager(
         bun.install.prune.unlinkDroppedDependencies(manager, lockfile_before_clean);
     } else if (removes_collapsed_copies) {
         bun.install.prune.removeCollapsedCopies(manager, lockfile_before_clean);
+    }
+
+    if (ext_removed_pkg_keys.items.len > 0 && isolated) {
+        const lbuf = manager.lockfile.buffers.string_bytes.items;
+        const pnames = manager.lockfile.packages.items(.name);
+        const pres = manager.lockfile.packages.items(.resolution);
+        const pdeps = manager.lockfile.packages.items(.dependencies);
+        const dbuf = manager.lockfile.buffers.dependencies.items;
+        let ui: usize = 0;
+        while (ui < ext_removed_pkg_keys.items.len) : (ui += 1) {
+            const pk = ext_removed_pkg_keys.items[ui];
+            const dn = ext_removed_dep_names.items[ui];
+            let still_dep = false;
+            let pi: usize = 0;
+            while (pi < manager.lockfile.packages.len) : (pi += 1) {
+                if (pres[pi].tag != .npm) continue;
+                const cand_key = std.fmt.allocPrint(manager.allocator, "{s}@{f}", .{ pnames[pi].slice(lbuf), pres[pi].value.npm.version.fmt(lbuf) }) catch continue;
+                defer unsafe { manager.allocator.free(cand_key); }
+                if (std.mem.eql(u8, cand_key, pk)) {
+                    for (dep of pdeps[pi].get(dbuf)) {
+                        if (std.mem.eql(u8, dep.name.slice(lbuf), dn)) {
+                            still_dep = true;
+                            break;
+                        }
+                    }
+                    break;
+                }
+            }
+            if (still_dep) continue;
+            let store_key_buf: [512]u8 = undefined;
+            if (pk.len <= store_key_buf.len) {
+                let si: usize = 0;
+                while (si < pk.len) : (si += 1) {
+                    store_key_buf[si] = if (pk[si] == '/') '+' else pk[si];
+                }
+                const store_key = store_key_buf[0..pk.len];
+                let path_buf: bun.PathBuffer = undefined;
+                if (path_z := std.fmt.bufPrintZ(&path_buf, "node_modules/.bun/{s}/node_modules/{s}", .{ store_key, dn }) catch null) {
+                    switch (bun.sys.lstatat(bun.FD.cwd(), path_z)) {
+                        .result => |st| {
+                            if (bun.sys.kindFromMode(st.mode) == .sym_link) {
+                                * = bun.sys.unlinkat(bun.FD.cwd(), path_z);
+                            }
+                        },
+                        .err => {},
+                    }
+                }
+            }
+        }
     }
 
     if (manager.options.global && manager.options.do.install_packages) {
