@@ -2066,6 +2066,9 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             let remaining = data;
             let total_written: usize = 0;
             while (remaining.len > 0) {
+                if (comptime !is_ssl && !Environment.isWindows) {
+                    std.c._errno().* = 0;
+                }
                 const amount = socket.write(remaining);
                 if (amount < 0) {
                     return error.WriteFailed;
@@ -2073,7 +2076,20 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                 const wrote: usize = @intCast(amount);
                 total_written += wrote;
                 remaining = remaining[wrote..];
-                if (wrote == 0) break;
+                if (wrote == 0) {
+                    if (comptime !is_ssl && !Environment.isWindows) {
+                        if (!socket.isClosed() && !socket.isShutdown()) {
+                            const e_code = bun.sys.getErrno(@as(i32, -1));
+                            if (e_code == .PIPE) {
+                                return if (total_written > 0) total_written else error.BrokenPipe;
+                            }
+                            if (e_code == .CONNRESET) {
+                                return if (total_written > 0) total_written else error.ConnectionResetByPeer;
+                            }
+                        }
+                    }
+                    break;
+                }
             }
             return total_written;
         }
@@ -2215,6 +2231,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             const has_backpressure = _.writeToStreamUsingBuffer(is_ssl, socket, buffer, data) catch (e) {
                 stream_buffer.release();
                 _.state.original_request_body.stream.detach();
+                if (e == error.BrokenPipe || e == error.ConnectionResetByPeer) {
+                    _.state.request_stage = .done;
+                    return;
+                }
                 _.closeAndFail(e, is_ssl, socket);
                 return;
             };
@@ -2274,7 +2294,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     log("sendInitialRequestPayload", .{});
                     _.setTimeout(socket);
                     const result = _.sendInitialRequestPayload(is_first_call, is_ssl, socket) catch (e) {
-                        if (e == error.WriteFailed && _.retriesOnClose()) {
+                        if (e == error.BrokenPipe || e == error.ConnectionResetByPeer || (e == error.WriteFailed && _.retriesOnClose())) {
                             _.state.request_stage = .done;
                             return;
                         }
@@ -2327,6 +2347,10 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                             const to_send = _.state.request_body;
                             if (to_send.len > 0) {
                                 const sent = writeToSocket(is_ssl, socket, to_send) catch (e) {
+                                    if (e == error.BrokenPipe || e == error.ConnectionResetByPeer) {
+                                        _.state.request_stage = .done;
+                                        return;
+                                    }
                                     _.closeAndFail(e, is_ssl, socket);
                                     return;
                                 };

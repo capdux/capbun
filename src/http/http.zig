@@ -1429,6 +1429,9 @@ pub fn writeToSocket(self: HTTPClient, comptime is_ssl: bool, socket: NewHTTPCon
         var total_written: usize = 0;
         _ = &total_written;
         while ((remaining.len > 0)) {
+            if (comptime ((!is_ssl) and (!Environment.isWindows))) {
+                (std.c._errno()).* = 0;
+            }
             const amount = socket.write(remaining);
             if ((amount < 0)) {
                 return error.WriteFailed;
@@ -1437,6 +1440,17 @@ pub fn writeToSocket(self: HTTPClient, comptime is_ssl: bool, socket: NewHTTPCon
             total_written = (total_written + wrote);
             remaining = remaining[wrote..];
             if ((wrote == 0)) {
+                if (comptime ((!is_ssl) and (!Environment.isWindows))) {
+                    if (((!socket.isClosed()) and (!socket.isShutdown()))) {
+                        const e_code = bun.sys.getErrno((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-1)) else cp_cast_int(i32, -1)));
+                        if ((e_code == .PIPE)) {
+                            return (if ((total_written > 0)) total_written else error.BrokenPipe);
+                        }
+                        if ((e_code == .CONNRESET)) {
+                            return (if ((total_written > 0)) total_written else error.ConnectionResetByPeer);
+                        }
+                    }
+                }
                 break;
             }
         }
@@ -1584,6 +1598,10 @@ pub fn writeToStream(self: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCo
         }
         const has_backpressure = (blk_catch_15: { break :blk_catch_15 ((self.writeToStreamUsingBuffer(is_ssl, socket, buffer, data)) catch |e| { _ = &e; _ = stream_buffer.release();
         _ = self.state.original_request_body.stream.detach();
+        if (((e == error.BrokenPipe) or (e == error.ConnectionResetByPeer))) {
+            self.state.request_stage = .done;
+            return;
+        }
         _ = self.closeAndFail(e, is_ssl, socket);
         return; }); });
         if (has_backpressure) {
@@ -1639,7 +1657,7 @@ pub fn onWritable(self: *HTTPClient, comptime is_first_call: bool, comptime is_s
 .pending, .headers, .opened => {
 _ = log("sendInitialRequestPayload", .{});
         _ = self.setTimeout(socket);
-        const result = (blk_catch_16: { break :blk_catch_16 ((self.sendInitialRequestPayload(is_first_call, is_ssl, socket)) catch |e| { _ = &e; if (((e == error.WriteFailed) and self.retriesOnClose())) {
+        const result = (blk_catch_16: { break :blk_catch_16 ((self.sendInitialRequestPayload(is_first_call, is_ssl, socket)) catch |e| { _ = &e; if ((((e == error.BrokenPipe) or (e == error.ConnectionResetByPeer)) or ((e == error.WriteFailed) and self.retriesOnClose()))) {
             self.state.request_stage = .done;
             return;
         }
@@ -1683,7 +1701,11 @@ _ = log("send body", .{});
 .bytes => {
 const to_send = self.state.request_body;
         if ((to_send.len > 0)) {
-            const sent = (blk_catch_17: { break :blk_catch_17 ((self.writeToSocket(is_ssl, socket, to_send)) catch |e| { _ = &e; _ = self.closeAndFail(e, is_ssl, socket);
+            const sent = (blk_catch_17: { break :blk_catch_17 ((self.writeToSocket(is_ssl, socket, to_send)) catch |e| { _ = &e; if (((e == error.BrokenPipe) or (e == error.ConnectionResetByPeer))) {
+                self.state.request_stage = .done;
+                return;
+            }
+            _ = self.closeAndFail(e, is_ssl, socket);
             return; }); });
             self.state.request_sent_len = (self.state.request_sent_len + sent);
             self.state.request_body = self.state.request_body[sent..];
