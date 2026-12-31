@@ -1259,10 +1259,11 @@ pub fn subscribe(
             }
             const channel_val = channel_opt.?;
             if (!std.unicode.utf8ValidateSlice(channel_val.slice())) {
-                return globalObject.throwInvalidArguments("subscribe channel must be valid UTF-8", .{});
+                return globalObject.throwInvalidArguments("Expected channel to be a UTF-8 string", .{});
             }
+            const key_js = bun.String.createUTF8ForJS(globalObject, channel_val.slice())?;
             redis_channels.appendAssumeCapacity(channel_val);
-            validated_channel_args.appendAssumeCapacity(channel_arg);
+            validated_channel_args.appendAssumeCapacity(key_js);
         }
     } else {
         // It is a single string channel
@@ -1272,10 +1273,11 @@ pub fn subscribe(
         }
         const channel_val = channel_opt.?;
         if (!std.unicode.utf8ValidateSlice(channel_val.slice())) {
-            return globalObject.throwInvalidArguments("subscribe channel must be valid UTF-8", .{});
+            return globalObject.throwInvalidArguments("Expected channel to be a UTF-8 string", .{});
         }
+        const key_js = bun.String.createUTF8ForJS(globalObject, channel_val.slice())?;
         redis_channels.appendAssumeCapacity(channel_val);
-        validated_channel_args.appendAssumeCapacity(channel_or_many);
+        validated_channel_args.appendAssumeCapacity(key_js);
     }
 
     client.ensureDialing();

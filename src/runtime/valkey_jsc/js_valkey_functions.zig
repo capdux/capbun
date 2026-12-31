@@ -1530,10 +1530,11 @@ pub fn subscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, cal
                 }
                 const channel_val = channel_opt.?;
                 if ((!std.unicode.utf8ValidateSlice(channel_val.slice()))) {
-                    return globalObject.throwInvalidArguments("subscribe channel must be valid UTF-8", .{});
+                    return globalObject.throwInvalidArguments("Expected channel to be a UTF-8 string", .{});
                 }
+                const key_js = try bun.String.createUTF8ForJS(globalObject, channel_val.slice());
                 _ = redis_channels.appendAssumeCapacity(channel_val);
-                _ = validated_channel_args.appendAssumeCapacity(channel_arg);
+                _ = validated_channel_args.appendAssumeCapacity(key_js);
             }
         } else {
             const channel_opt = try fromJS(globalObject, channel_or_many);
@@ -1542,10 +1543,11 @@ pub fn subscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, cal
             }
             const channel_val = channel_opt.?;
             if ((!std.unicode.utf8ValidateSlice(channel_val.slice()))) {
-                return globalObject.throwInvalidArguments("subscribe channel must be valid UTF-8", .{});
+                return globalObject.throwInvalidArguments("Expected channel to be a UTF-8 string", .{});
             }
+            const key_js = try bun.String.createUTF8ForJS(globalObject, channel_val.slice());
             _ = redis_channels.appendAssumeCapacity(channel_val);
-            _ = validated_channel_args.appendAssumeCapacity(channel_or_many);
+            _ = validated_channel_args.appendAssumeCapacity(key_js);
         }
         _ = client.ensureDialing();
         if (client.client.sendRejection()) |msg| {

@@ -1858,7 +1858,7 @@ fn fetchImpl(
 
             if (Environment.isLinux) {
                 if (stat := stat_opt) {
-                    if (bun.S.ISFIFO(stat.mode)) {
+                    if (bun.S.ISFIFO(stat.mode) || (stat.mode & bun.S.IFMT) == bun.S.IFSOCK) {
                         const max_size: usize? = if (body.AnyBlob.Blob.size != Blob.max_size) body.AnyBlob.Blob.size else null;
                         const fifo_stream_js = jsc.WebCore.ReadableStream.fromPipeFD(globalThis, opened_fd, max_size)?;
                         const fifo_stream_opt = jsc.WebCore.ReadableStream.fromJS(fifo_stream_js, globalThis)?;

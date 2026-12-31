@@ -2373,7 +2373,7 @@ var sys_err = e.withPathLike((body.store()).?.data.file.pathlike).toSystemError(
             if (Environment.isLinux) {
                 if (stat_opt) |stat| {
                     _ = &stat;
-                    if (bun.S.ISFIFO(stat.mode)) {
+                    if ((bun.S.ISFIFO(stat.mode) or ((stat.mode & bun.S.IFMT) == bun.S.IFSOCK))) {
                         const max_size: ?usize = (if ((body.AnyBlob.Blob.size != Blob.max_size)) body.AnyBlob.Blob.size else null);
                         const fifo_stream_js = try jsc.WebCore.ReadableStream.fromPipeFD(globalThis, opened_fd, max_size);
                         const fifo_stream_opt = try jsc.WebCore.ReadableStream.fromJS(fifo_stream_js, globalThis);
