@@ -8164,7 +8164,7 @@ pub fn readEntrySource(allocator: std.mem.Allocator, entry_path: []const u8): []
     if (entry_path.len == 0) {
         return empty_source_buf[0..0];
     }
-    return std.fs.cwd().readFileAlloc(allocator, entry_path, 16 * 1024 * 1024) catch {
+    return std.fs.cwd().readFileAlloc(allocator, entry_path, 128 * 1024 * 1024) catch {
         return empty_source_buf[0..0];
     };
 }

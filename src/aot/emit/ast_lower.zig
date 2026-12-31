@@ -9092,7 +9092,7 @@ pub fn readEntrySource(allocator: std.mem.Allocator, entry_path: []const u8) []u
         if ((entry_path.len == 0)) {
             return empty_source_buf[0..0];
         }
-        return (blk_catch_0: { break :blk_catch_0 ((std.fs.cwd().readFileAlloc(allocator, entry_path, ((16 * 1024) * 1024))) catch |__ce_0| { _ = &__ce_0; return empty_source_buf[0..0]; }); });
+        return (blk_catch_0: { break :blk_catch_0 ((std.fs.cwd().readFileAlloc(allocator, entry_path, ((128 * 1024) * 1024))) catch |__ce_0| { _ = &__ce_0; return empty_source_buf[0..0]; }); });
 }
 
 pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, spec: []const u8) ?[]u8 {
