@@ -335,6 +335,10 @@ pub fn upsertRootDep(list: *std.array_list.Managed(BerryDep), name: []const u8, 
         _ = try list.append(BerryDep{ .name = name, .range = range, .kind = kind });
 }
 
+pub fn isRootWorkspace(entry: BerryEntry) bool {
+        return strings.endsWithComptime(entry.resolution, "@workspace:.");
+}
+
 pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageManager, allocator: Allocator, log: *logger.Log, data: []const u8, dir: bun.FD) !LoadResult {
         var entries = try parseBerryEntries(allocator, data);
         _ = &entries;
@@ -368,7 +372,7 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         _ = &total_deps;
         for (entries.items) |*entry| {
             _ = &entry;
-            if ((entry.*).is_workspace) {
+            if (isRootWorkspace((entry.*))) {
                 continue;
             }
             (entry.*).package_id = @as(PackageID, @truncate(next_id));
@@ -385,7 +389,7 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         _ = &has_root_workspace;
         for (entries.items) |entry| {
             _ = &entry;
-            if (strings.endsWithComptime(entry.resolution, "@workspace:.")) {
+            if (isRootWorkspace(entry)) {
                 has_root_workspace = true;
             }
             for (cp_iter_slice(entry.specs)) |spec| {
@@ -452,13 +456,20 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         _ = lockfile.packages.appendAssumeCapacity(Lockfile.Package{ .name = try string_buf.appendWithHash(root_name, root_hash), .name_hash = root_hash, .resolution = Resolution.init(.{ .root = undefined }), .dependencies = .{ .off = 0, .len = 0 }, .resolutions = .{ .off = 0, .len = 0 }, .@"meta" = .{ .id = 0, .origin = .local }, .bin = Bin.init(), .scripts = .{} });
         for (entries.items) |entry| {
             _ = &entry;
-            if ((entry.is_workspace or (entry.package_id == Install.invalid_package_id))) {
+            if ((isRootWorkspace(entry) or (entry.package_id == Install.invalid_package_id))) {
                 continue;
             }
             const res_parts = (if ((entry.resolution.len > 0)) splitDescriptor(entry.resolution) else splitDescriptor(entry.specs[0]));
             const name = res_parts[0];
-            const raw_version = (if ((entry.version.len > 0)) entry.version else res_parts[1]);
             const name_hash = stringHash(name);
+            if (entry.is_workspace) {
+                const ws_prefix: []const u8 = "@workspace:";
+                const ws_idx = ((std.mem.indexOf(u8, entry.resolution, ws_prefix)) orelse { return error.UnsupportedYarnLockfileVersion; });
+                const ws_path = entry.resolution[(ws_idx + ws_prefix.len)..];
+                _ = lockfile.packages.appendAssumeCapacity(Lockfile.Package{ .name = try string_buf.appendWithHash(name, name_hash), .name_hash = name_hash, .resolution = Resolution.init(.{ .workspace = try string_buf.append(ws_path) }), .dependencies = .{}, .resolutions = .{}, .@"meta" = .{ .id = entry.package_id, .origin = .local }, .bin = Bin.init(), .scripts = .{} });
+                continue;
+            }
+            const raw_version = (if ((entry.version.len > 0)) entry.version else res_parts[1]);
             const ver_str = try string_buf.append(raw_version);
             const parsed_ver = Semver.Version.parse(ver_str.sliced(lockfile.buffers.string_bytes.items));
             if ((!parsed_ver.valid)) {
@@ -488,7 +499,7 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         pkg_res[cp_cast_int(usize, 0)] = .{ .off = 0, .len = root_off };
         for (entries.items) |entry| {
             _ = &entry;
-            if ((entry.is_workspace or (entry.package_id == Install.invalid_package_id))) {
+            if ((isRootWorkspace(entry) or (entry.package_id == Install.invalid_package_id))) {
                 continue;
             }
             const off: u32 = @as(u32, @intCast(lockfile.buffers.dependencies.items.len));
@@ -517,6 +528,31 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         _ = try lockfile.buffers.trees.append(allocator, Lockfile.Tree{ .id = 0, .parent = Lockfile.Tree.invalid_id, .dependency_id = Lockfile.Tree.root_dep_id, .dependencies = .{ .off = 0, .len = 0 } });
         _ = try lockfile.resolve(log);
         _ = try lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true);
+        {
+            const pkgs = lockfile.packages.slice();
+            const pkg_names = pkgs.items(.name);
+            const pkg_name_hashes = pkgs.items(.name_hash);
+            var pkg_resolutions = pkgs.items(.resolution);
+            _ = &pkg_resolutions;
+            var pkg_i: usize = 0;
+            _ = &pkg_i;
+            while ((pkg_i < pkg_names.len)) : (pkg_i = (pkg_i + 1)) {
+                if ((pkg_resolutions[@as(usize, @intCast(pkg_i))].tag != .npm)) {
+                    continue;
+                }
+                if ((!(if (@typeInfo(@TypeOf(pkg_resolutions[@as(usize, @intCast(pkg_i))])) == .@"enum") @intFromEnum(pkg_resolutions[@as(usize, @intCast(pkg_i))]) else pkg_resolutions[@as(usize, @intCast(pkg_i))].value).npm.url.isEmpty())) {
+                    continue;
+                }
+                const manifest_opt = manager.manifests.byNameHash(manager, manager.scopeForPackageName(pkg_names[@as(usize, @intCast(pkg_i))].slice(lockfile.buffers.string_bytes.items)), pkg_name_hashes[@as(usize, @intCast(pkg_i))], .load_from_memory_fallback_to_disk, false);
+                const manifest = ((manifest_opt) orelse continue);
+                const pkg_opt = manifest.findByVersion((if (@typeInfo(@TypeOf(pkg_resolutions[@as(usize, @intCast(pkg_i))])) == .@"enum") @intFromEnum(pkg_resolutions[@as(usize, @intCast(pkg_i))]) else pkg_resolutions[@as(usize, @intCast(pkg_i))].value).npm.version);
+                const pkg = ((pkg_opt) orelse continue);
+                const tarball_url_raw = pkg.package.tarball_url.slice(manifest.string_buf);
+                if ((tarball_url_raw.len > 0)) {
+                    pkg_resolutions[@as(usize, @intCast(pkg_i))].value.npm.url = try string_buf.append(tarball_url_raw);
+                }
+            }
+        }
         if (Environment.allow_assert) {
             _ = try lockfile.verifyData();
         }

@@ -1158,12 +1158,12 @@ static fn parseWithTag(
             let is_alias = false;
             const name = brk: {
                 if (strings.hasPrefixComptime(input, "npm:")) {
-                    is_alias = true;
                     let str = input["npm:".len..];
                     let i: usize = @intFromBool(str.len > 0 && str[0] == '@');
 
                     while (i < str.len) : (i += 1) {
                         if (str[i] == '@') {
+                            is_alias = true;
                             input = str[i + 1 ..];
                             const sub_alias = sliced.sub(str[0..i]);
                             const val_fn = @TypeOf(sub_alias).value;
@@ -1171,6 +1171,13 @@ static fn parseWithTag(
                         }
                     }
 
+                    // Non-alias Yarn Berry protocol like "npm:^1.0.0", "npm:1.2.3", "npm:*"
+                    if (str.len > 0 && switch (str[0]) { '0'..='9', '^', '~', '>', '<', '=', '*' => true, else => false }) {
+                        input = str;
+                        break :brk alias;
+                    }
+
+                    is_alias = true;
                     input = str[i..];
 
                     const sub_alias = sliced.sub(str[0..i]);

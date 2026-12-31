@@ -1950,7 +1950,10 @@ pub static fn fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(client: *Loc
 
                     pkg_bin.* = pkg.package.bin.clone(manifest.string_buf, manifest.extern_strings_bin_entries, extern_strings_list.items, extern_strings, @TypeOf(&builder), &builder);
 
-                    // Update os/cpu/libc metadata if not already set
+                    // Update os/cpu/libc/integrity metadata if not already set
+                    if (!pkg_meta.integrity.tag.isSupported() && pkg.package.integrity.tag.isSupported()) {
+                        pkg_meta.integrity = pkg.package.integrity;
+                    }
                     if (pkg_meta.os == .all) {
                         pkg_meta.os = pkg.package.os;
                     }

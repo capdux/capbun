@@ -1793,6 +1793,9 @@ const manifest_opt = manager.manifests.byNameHash(manager, manager.scopeForPacka
                 extern_strings_list.items.len = (extern_strings_list.items.len + bin_extern_strings_count);
                 const extern_strings = extern_strings_list.items[(extern_strings_list.items.len - bin_extern_strings_count)..];
                 pkg_bin.* = pkg.package.bin.clone(manifest.string_buf, manifest.extern_strings_bin_entries, extern_strings_list.items, extern_strings, @TypeOf((&builder)), (&builder));
+                if (((!pkg_meta.integrity.tag.isSupported()) and pkg.package.integrity.tag.isSupported())) {
+                    pkg_meta.integrity = pkg.package.integrity;
+                }
                 if ((pkg_meta.os == .all)) {
                     pkg_meta.os = pkg.package.os;
                 }

@@ -218,6 +218,10 @@ fn upsertRootDep(list: *std.array_list.Managed(BerryDep), name: string, range: s
     list.append(BerryDep{ name: name, range: range, kind: kind })?;
 }
 
+fn isRootWorkspace(entry: BerryEntry): bool {
+    return strings.endsWithComptime(entry.resolution, "@workspace:.");
+}
+
 pub fn migrateYarnBerryLockfile(
     lockfile: *Lockfile,
     manager: *Install.PackageManager,
@@ -243,7 +247,7 @@ pub fn migrateYarnBerryLockfile(
     let next_id: u32 = 1;
     let total_deps: u32 = 0;
     for (*entry of entries.items) {
-        if (entry.is_workspace) continue;
+        if (isRootWorkspace(entry)) continue;
         entry.package_id = @as(PackageID, @truncate(next_id));
         next_id += 1;
         total_deps += @as(u32, @intCast(entry.deps.items.len + entry.peer_deps.items.len));
@@ -256,7 +260,7 @@ pub fn migrateYarnBerryLockfile(
 
     let has_root_workspace = false;
     for (entry of entries.items) {
-        if (strings.endsWithComptime(entry.resolution, "@workspace:.")) {
+        if (isRootWorkspace(entry)) {
             has_root_workspace = true;
         }
         for (spec of entry.specs) {
@@ -325,11 +329,27 @@ pub fn migrateYarnBerryLockfile(
     });
 
     for (entry of entries.items) {
-        if (entry.is_workspace || entry.package_id == Install.invalid_package_id) continue;
+        if (isRootWorkspace(entry) || entry.package_id == Install.invalid_package_id) continue;
         const res_parts = if (entry.resolution.len > 0) splitDescriptor(entry.resolution) else splitDescriptor(entry.specs[0]);
         const name = res_parts[0];
-        const raw_version = if (entry.version.len > 0) entry.version else res_parts[1];
         const name_hash = stringHash(name);
+        if (entry.is_workspace) {
+            const ws_prefix = "@workspace:";
+            const ws_idx = std.mem.indexOf(u8, entry.resolution, ws_prefix) ?? return error.UnsupportedYarnLockfileVersion;
+            const ws_path = entry.resolution[ws_idx + ws_prefix.len ..];
+            lockfile.packages.appendAssumeCapacity(Lockfile.Package{
+                name: string_buf.appendWithHash(name, name_hash)?,
+                name_hash: name_hash,
+                resolution: Resolution.init(.{ .workspace = string_buf.append(ws_path)? }),
+                dependencies: .{},
+                resolutions: .{},
+                @"meta": .{ id: entry.package_id, origin: .local },
+                bin: Bin.init(),
+                scripts: .{},
+            });
+            continue;
+        }
+        const raw_version = if (entry.version.len > 0) entry.version else res_parts[1];
         const ver_str = string_buf.append(raw_version)?;
         const parsed_ver = Semver.Version.parse(ver_str.sliced(lockfile.buffers.string_bytes.items));
         if (!parsed_ver.valid) return error.UnsupportedYarnLockfileVersion;
@@ -368,7 +388,7 @@ pub fn migrateYarnBerryLockfile(
     pkg_res[0] = .{ off: 0, len: root_off };
 
     for (entry of entries.items) {
-        if (entry.is_workspace || entry.package_id == Install.invalid_package_id) continue;
+        if (isRootWorkspace(entry) || entry.package_id == Install.invalid_package_id) continue;
         const off: u32 = @as(u32, @intCast(lockfile.buffers.dependencies.items.len));
         let count: u32 = 0;
         let lists: [2][]const BerryDep = [entry.deps.items, entry.peer_deps.items];
@@ -400,6 +420,31 @@ pub fn migrateYarnBerryLockfile(
     })?;
     lockfile.resolve(log)?;
     lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true)?;
+    {
+        const pkgs = lockfile.packages.slice();
+        const pkg_names = pkgs.items(.name);
+        const pkg_name_hashes = pkgs.items(.name_hash);
+        let pkg_resolutions = pkgs.items(.resolution);
+        let pkg_i: usize = 0;
+        while (pkg_i < pkg_names.len) : (pkg_i += 1) {
+            if (pkg_resolutions[pkg_i].tag != .npm) continue;
+            if (!pkg_resolutions[pkg_i].value.npm.url.isEmpty()) continue;
+            const manifest_opt = manager.manifests.byNameHash(
+                manager,
+                manager.scopeForPackageName(pkg_names[pkg_i].slice(lockfile.buffers.string_bytes.items)),
+                pkg_name_hashes[pkg_i],
+                .load_from_memory_fallback_to_disk,
+                false,
+            );
+            const manifest = manifest_opt ?? continue;
+            const pkg_opt = manifest.findByVersion(pkg_resolutions[pkg_i].value.npm.version);
+            const pkg = pkg_opt ?? continue;
+            const tarball_url_raw = pkg.package.tarball_url.slice(manifest.string_buf);
+            if (tarball_url_raw.len > 0) {
+                pkg_resolutions[pkg_i].value.npm.url = string_buf.append(tarball_url_raw)?;
+            }
+        }
+    }
     if (Environment.allow_assert) { lockfile.verifyData()?; }
     lockfile.meta_hash = lockfile.generateMetaHash(false, lockfile.packages.len)?;
 

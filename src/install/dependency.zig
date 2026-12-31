@@ -1087,19 +1087,27 @@ var input = dependency;
         _ = &is_alias;
         const name = brk: {
         if (strings.hasPrefixComptime(input, "npm:")) {
-            is_alias = true;
             var str = input["npm:".len..];
             _ = &str;
             var i: usize = @intFromBool(((str.len > 0) and (str[0] == 64)));
             _ = &i;
             while ((i < str.len)) : (i = (i + 1)) {
                 if ((str[@as(usize, @intCast(i))] == 64)) {
+                    is_alias = true;
                     input = str[(i + 1)..];
                     const sub_alias = sliced.sub(str[0..i]);
                     const val_fn = (if (@typeInfo(@TypeOf(@TypeOf(sub_alias))) == .@"enum") @intFromEnum(@TypeOf(sub_alias)) else @TypeOf(sub_alias).value);
                     break :brk val_fn(sub_alias);
                 }
             }
+            if (((str.len > 0) and (switch (str[0]) {
+48...57, '^', '~', '>', '<', '=', '*' => true,
+else => false,
+}))) {
+                input = str;
+                break :brk alias;
+            }
+            is_alias = true;
             input = str[i..];
             const sub_alias = sliced.sub(str[0..i]);
             const val_fn = (if (@typeInfo(@TypeOf(@TypeOf(sub_alias))) == .@"enum") @intFromEnum(@TypeOf(sub_alias)) else @TypeOf(sub_alias).value);
