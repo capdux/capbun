@@ -1,4 +1,5 @@
 #include "root.h"
+#include "BunRemovableFeatures.h"
 #include <JavaScriptCore/AOTRemovableFeature.h>
 
 #if ENABLE(WEBASSEMBLY)
@@ -34,8 +35,12 @@ extern "C" EncodedJSValue Bun__throwForRemovedFunction(JSGlobalObject*, uint16_t
     CRASH();
 }
 
-extern "C" const char* Bun__removableFeatureName(uint16_t)
+extern "C" const char* Bun__removableFeatureName(uint16_t index)
 {
+    for (const auto& entry : Bun::removableFeatureTexts) {
+        if (entry.index == index)
+            return entry.name;
+    }
     return nullptr;
 }
 
