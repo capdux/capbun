@@ -4512,8 +4512,12 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                                 if ((self.peek() == 46)) {
                                     self.pos = (self.pos + 1);
                                     const sp = self.readIdent();
-                                    const spk = try self.internPropKey(sp);
-                                    cur_obj = try self.emitPropGet(cur_obj, spk);
+                                    if ((((si == 0) and std.mem.eql(u8, name, "require")) and std.mem.eql(u8, sp, "cache"))) {
+                                        cur_obj = try self.emitBuiltin(wire_records.BUILTIN_MODULE_CACHE);
+                                    } else {
+                                        const spk = try self.internPropKey(sp);
+                                        cur_obj = try self.emitPropGet(cur_obj, spk);
+                                    }
                                 } else {
                                     if ((self.peek() == 91)) {
                                         self.pos = (self.pos + 1);
@@ -4604,6 +4608,47 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                                     _ = try self.emitPropSet(cur_obj, last_key, 0, next);
                                 }
                                 return next;
+                            }
+                            const is_chain_nullish = (((self.peek() == 63) and (self.peekAt(1) == 63)) and (self.peekAt(2) == 61));
+                            const is_chain_or = (((self.peek() == 124) and (self.peekAt(1) == 124)) and (self.peekAt(2) == 61));
+                            const is_chain_and = (((self.peek() == 38) and (self.peekAt(1) == 38)) and (self.peekAt(2) == 61));
+                            if (((is_chain_nullish or is_chain_or) or is_chain_and)) {
+                                self.pos = (self.pos + 3);
+                                const old = (if (last_is_elem) try self.emitElemGet(cur_obj, last_key) else try self.emitPropGet(cur_obj, last_key));
+                                const rhs_id = try self.createBlock();
+                                const merge_id = try self.createBlock();
+                                const res = self.addBlockParam(merge_id);
+                                const old_arg: [1]u32 = [1]u32{ old };
+                                if (is_chain_nullish) {
+                                    const null_val = try self.emitNull();
+                                    const is_null = try self.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, old, null_val);
+                                    const check_undef_id = try self.createBlock();
+                                    _ = try self.setBranch(self.cur_block, is_null, rhs_id, check_undef_id);
+                                    _ = self.setCurrentBlock(check_undef_id);
+                                    const undef_val = try self.emitUndefined();
+                                    const is_undef = try self.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, old, undef_val);
+                                    _ = try self.setBranch(self.cur_block, is_undef, rhs_id, merge_id);
+                                    _ = try self.setTarget1(self.cur_block, merge_id, old_arg[0..1]);
+                                } else {
+                                    if (is_chain_or) {
+                                        _ = try self.setBranch(self.cur_block, old, merge_id, rhs_id);
+                                        _ = try self.setTarget0(self.cur_block, merge_id, old_arg[0..1]);
+                                    } else {
+                                        _ = try self.setBranch(self.cur_block, old, rhs_id, merge_id);
+                                        _ = try self.setTarget1(self.cur_block, merge_id, old_arg[0..1]);
+                                    }
+                                }
+                                _ = self.setCurrentBlock(rhs_id);
+                                const rhs = try self.parseAssign();
+                                if (last_is_elem) {
+                                    _ = try self.emitElemSet(cur_obj, last_key, 0, rhs);
+                                } else {
+                                    _ = try self.emitPropSet(cur_obj, last_key, 0, rhs);
+                                }
+                                const rhs_arg: [1]u32 = [1]u32{ rhs };
+                                _ = try self.setJump(self.cur_block, merge_id, rhs_arg[0..1]);
+                                _ = self.setCurrentBlock(merge_id);
+                                return res;
                             }
                         }
                     }
@@ -6370,6 +6415,25 @@ pub fn parseTry(self: *@This()) anyerror!void {
                     if (self.matchByte(40)) {
                         const pe = self.readIdent();
                         _ = &pe;
+                        _ = self.skipWsAndComments();
+                        if (self.matchByte(58)) {
+                            var pd: usize = 0;
+                            _ = &pd;
+                            while ((!self.atEnd())) {
+                                const tc = self.peek();
+                                if ((tc == 40)) {
+                                    pd = (pd + 1);
+                                } else {
+                                    if ((tc == 41)) {
+                                        if ((pd == 0)) {
+                                            break;
+                                        }
+                                        pd = (pd - 1);
+                                    }
+                                }
+                                self.pos = (self.pos + 1);
+                            }
+                        }
                         _ = self.matchByte(41);
                     }
                     _ = self.skipWsAndComments();
@@ -7432,7 +7496,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                         _ = &ei;
                         while ((ei < exp_locals.items.len)) : (ei = (ei + 1)) {
                             const loc_name = exp_locals.items[@as(usize, @intCast(ei))];
-                            const lv = (if (try self.emitReadLocal(loc_name)) |l| l else (if (self.findModuleBinding(loc_name)) |slot_pk| try self.emitPropGet(try self.emitGlobalThis(), slot_pk) else (if (self.findFunction(loc_name)) |fidx| try self.emitNewClosure(self.functions.items[@as(usize, @intCast(fidx))].fn_id) else try self.emitPropGet(try self.emitGlobalThis(), try self.internPropKey(loc_name)))));
+                            const lv = (if (try self.emitReadLocal(loc_name)) |l| l else (if (self.findModuleBinding(loc_name)) |slot_pk| try self.emitPropGet(try self.emitGlobalThis(), slot_pk) else (if (self.findFunction(loc_name)) |fidx| (if ((self.functions.items[@as(usize, @intCast(fidx))].slot_pk != wire_records.NONE)) try self.emitPropGet(try self.emitGlobalThis(), self.functions.items[@as(usize, @intCast(fidx))].slot_pk) else try self.emitNewClosure(self.functions.items[@as(usize, @intCast(fidx))].fn_id)) else try self.emitPropGet(try self.emitGlobalThis(), try self.internPropKey(loc_name)))));
                             _ = try self.emitExportProp(exp_names.items[@as(usize, @intCast(ei))], lv);
                         }
                     }
@@ -7456,7 +7520,8 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                     if ((fn_name.len > 0)) {
                         if (self.findFunction(fn_name)) |fidx| {
                             _ = &fidx;
-                            const cls = try self.emitNewClosure(self.functions.items[@as(usize, @intCast(fidx))].fn_id);
+                            const f_slot_pk = self.functions.items[@as(usize, @intCast(fidx))].slot_pk;
+                            const cls = (if ((f_slot_pk != wire_records.NONE)) try self.emitPropGet(try self.emitGlobalThis(), f_slot_pk) else try self.emitNewClosure(self.functions.items[@as(usize, @intCast(fidx))].fn_id));
                             _ = try self.bindModuleVar(fn_name, cls);
                             _ = try self.emitExportProp(fn_name, cls);
                         }

@@ -4001,8 +4001,12 @@ pub const LoweredModule = struct {
                             if (_.peek() == '.') {
                                 _.pos += 1;
                                 const sp = _.readIdent();
-                                const spk = _.internPropKey(sp)?;
-                                cur_obj = _.emitPropGet(cur_obj, spk)?;
+                                if (si == 0 && std.mem.eql(u8, name, "require") && std.mem.eql(u8, sp, "cache")) {
+                                    cur_obj = _.emitBuiltin(wire_records.BUILTIN_MODULE_CACHE)?;
+                                } else {
+                                    const spk = _.internPropKey(sp)?;
+                                    cur_obj = _.emitPropGet(cur_obj, spk)?;
+                                }
                             } else if (_.peek() == '[') {
                                 _.pos += 1;
                                 const sidx = _.parseExpr()?;
@@ -4074,6 +4078,41 @@ pub const LoweredModule = struct {
                             const next = _.emitBinary(op, 0, old, rhs)?;
                             if (last_is_elem) { * = _.emitElemSet(cur_obj, last_key, 0, next)?; } else { * = _.emitPropSet(cur_obj, last_key, 0, next)?; }
                             return next;
+                        }
+                        const is_chain_nullish = _.peek() == '?' && _.peekAt(1) == '?' && _.peekAt(2) == '=';
+                        const is_chain_or = _.peek() == '|' && _.peekAt(1) == '|' && _.peekAt(2) == '=';
+                        const is_chain_and = _.peek() == '&' && _.peekAt(1) == '&' && _.peekAt(2) == '=';
+                        if (is_chain_nullish || is_chain_or || is_chain_and) {
+                            _.pos += 3;
+                            const old = if (last_is_elem) _.emitElemGet(cur_obj, last_key)? else _.emitPropGet(cur_obj, last_key)?;
+                            const rhs_id = _.createBlock()?;
+                            const merge_id = _.createBlock()?;
+                            const res = _.addBlockParam(merge_id);
+                            const old_arg: [1]u32 = [ old ];
+                            if (is_chain_nullish) {
+                                const null_val = _.emitNull()?;
+                                const is_null = _.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, old, null_val)?;
+                                const check_undef_id = _.createBlock()?;
+                                _.setBranch(_.cur_block, is_null, rhs_id, check_undef_id)?;
+                                _.setCurrentBlock(check_undef_id);
+                                const undef_val = _.emitUndefined()?;
+                                const is_undef = _.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, old, undef_val)?;
+                                _.setBranch(_.cur_block, is_undef, rhs_id, merge_id)?;
+                                _.setTarget1(_.cur_block, merge_id, old_arg[0..1])?;
+                            } else if (is_chain_or) {
+                                _.setBranch(_.cur_block, old, merge_id, rhs_id)?;
+                                _.setTarget0(_.cur_block, merge_id, old_arg[0..1])?;
+                            } else {
+                                _.setBranch(_.cur_block, old, rhs_id, merge_id)?;
+                                _.setTarget1(_.cur_block, merge_id, old_arg[0..1])?;
+                            }
+                            _.setCurrentBlock(rhs_id);
+                            const rhs = _.parseAssign()?;
+                            if (last_is_elem) { * = _.emitElemSet(cur_obj, last_key, 0, rhs)?; } else { * = _.emitPropSet(cur_obj, last_key, 0, rhs)?; }
+                            const rhs_arg: [1]u32 = [ rhs ];
+                            _.setJump(_.cur_block, merge_id, rhs_arg[0..1])?;
+                            _.setCurrentBlock(merge_id);
+                            return res;
                         }
                     }
                 }
@@ -5685,6 +5724,20 @@ pub const LoweredModule = struct {
                 if (_.matchByte('(')) {
                     const pe = _.readIdent();
                     * = pe;
+                    _.skipWsAndComments();
+                    if (_.matchByte(':')) {
+                        let pd: usize = 0;
+                        while (!_.atEnd()) {
+                            const tc = _.peek();
+                            if (tc == '(') {
+                                pd += 1;
+                            } else if (tc == ')') {
+                                if (pd == 0) break;
+                                pd -= 1;
+                            }
+                            _.pos += 1;
+                        }
+                    }
                     * = _.matchByte(')');
                 }
                 _.skipWsAndComments();
@@ -6669,7 +6722,10 @@ pub const LoweredModule = struct {
                         else if (slot_pk := _.findModuleBinding(loc_name))
                             _.emitPropGet(_.emitGlobalThis()?, slot_pk)?
                         else if (fidx := _.findFunction(loc_name))
-                            _.emitNewClosure(_.functions.items[fidx].fn_id)?
+                            if (_.functions.items[fidx].slot_pk != wire_records.NONE)
+                                _.emitPropGet(_.emitGlobalThis()?, _.functions.items[fidx].slot_pk)?
+                            else
+                                _.emitNewClosure(_.functions.items[fidx].fn_id)?
                         else
                             _.emitPropGet(_.emitGlobalThis()?, _.internPropKey(loc_name)?)?;
                         _.emitExportProp(exp_names.items[ei], lv)?;
@@ -6694,7 +6750,11 @@ pub const LoweredModule = struct {
                 _.pos = saved_fn;
                 if (fn_name.len > 0) {
                     if (fidx := _.findFunction(fn_name)) {
-                        const cls = _.emitNewClosure(_.functions.items[fidx].fn_id)?;
+                        const f_slot_pk = _.functions.items[fidx].slot_pk;
+                        const cls = if (f_slot_pk != wire_records.NONE)
+                            _.emitPropGet(_.emitGlobalThis()?, f_slot_pk)?
+                        else
+                            _.emitNewClosure(_.functions.items[fidx].fn_id)?;
                         _.bindModuleVar(fn_name, cls)?;
                         _.emitExportProp(fn_name, cls)?;
                     }
