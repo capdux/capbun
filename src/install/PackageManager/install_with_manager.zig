@@ -1181,8 +1181,9 @@ _ = fd.close();
         const did_meta_hash_change = ((!manager.options.enable.frozen_lockfile) and (if (load_result.loadedFromTextLockfile()) (!try manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator)) else try manager.lockfile.hasMetaHashChanged((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), @min(packages_len_before_install, manager.lockfile.packages.len))));
         var did_add_behavior_change = false;
         _ = &did_add_behavior_change;
-        if (((((manager.subcommand == .add) and (!did_meta_hash_change)) and (manager.lockfile.packages.len > 0)) and (lockfile_before_clean.packages.len > 0))) {
-            const before_deps = lockfile_before_clean.packages.items(.dependencies)[0].get(lockfile_before_clean.buffers.dependencies.items);
+        if ((((((manager.subcommand == .add) and (!did_meta_hash_change)) and (manager.lockfile.packages.len > 0)) and (direct_deps_before.owners.items.len > 0)) and (direct_deps_before.owners.items[0].owner == 0))) {
+            const before_owner = direct_deps_before.owners.items[0];
+            const before_deps = direct_deps_before.rows.items[before_owner.start..(before_owner.start + before_owner.len)];
             const after_deps = manager.lockfile.packages.items(.dependencies)[0].get(manager.lockfile.buffers.dependencies.items);
             if ((before_deps.len != after_deps.len)) {
                 did_add_behavior_change = true;
@@ -1197,7 +1198,7 @@ _ = fd.close();
                 }
             }
         }
-        const should_save_lockfile = (((load_result == .ok) and (((load_result.ok.format == .binary) and (save_format == .text)) and (!manager.options.enable.frozen_lockfile))) or ((manager.options.do.save_lockfile and (manager.options.local_package_features.dev_dependencies or (manager.subcommand == .add))) and (((((did_meta_hash_change or did_add_behavior_change) or (had_any_diffs and (manager.subcommand != .add))) or ((load_result == .ok) and (load_result.ok.serializer_result.packages_need_update or load_result.ok.serializer_result.migrated_from_lockb_v2))) or manager.lockfile.isEmpty()) or manager.options.enable.force_save_lockfile)));
+        const should_save_lockfile = (((load_result == .ok) and ((((load_result.ok.format == .binary) and (save_format == .text)) and (!manager.options.enable.frozen_lockfile)) and (!manager.options.dry_run))) or ((manager.options.do.save_lockfile and (manager.options.local_package_features.dev_dependencies or (manager.subcommand == .add))) and (((((did_meta_hash_change or did_add_behavior_change) or (had_any_diffs and (manager.subcommand != .add))) or ((load_result == .ok) and (load_result.ok.serializer_result.packages_need_update or load_result.ok.serializer_result.migrated_from_lockb_v2))) or manager.lockfile.isEmpty()) or manager.options.enable.force_save_lockfile)));
         if (should_save_lockfile) {
             if (((save_format == .binary) and load_result.loadedFromTextLockfile())) {
                 manager.lockfile.meta_hash = try manager.lockfile.generateMetaHash((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), @min(packages_len_before_install, manager.lockfile.packages.len));

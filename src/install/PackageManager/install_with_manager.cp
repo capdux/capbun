@@ -1131,8 +1131,9 @@ pub fn installWithManager(
             )?;
 
     let did_add_behavior_change = false;
-    if (manager.subcommand == .add && !did_meta_hash_change && manager.lockfile.packages.len > 0 && lockfile_before_clean.packages.len > 0) {
-        const before_deps = lockfile_before_clean.packages.items(.dependencies)[0].get(lockfile_before_clean.buffers.dependencies.items);
+    if (manager.subcommand == .add && !did_meta_hash_change && manager.lockfile.packages.len > 0 && direct_deps_before.owners.items.len > 0 && direct_deps_before.owners.items[0].owner == 0) {
+        const before_owner = direct_deps_before.owners.items[0];
+        const before_deps = direct_deps_before.rows.items[before_owner.start .. before_owner.start + before_owner.len];
         const after_deps = manager.lockfile.packages.items(.dependencies)[0].get(manager.lockfile.buffers.dependencies.items);
         if (before_deps.len != after_deps.len) {
             did_add_behavior_change = true;
@@ -1151,7 +1152,7 @@ pub fn installWithManager(
 
     // It's unnecessary work to re-save the lockfile if there are no changes
     const should_save_lockfile =
-        (load_result == .ok && (load_result.ok.format == .binary && save_format == .text && !manager.options.enable.frozen_lockfile)) ||
+        (load_result == .ok && (load_result.ok.format == .binary && save_format == .text && !manager.options.enable.frozen_lockfile && !manager.options.dry_run)) ||
 
         // check `save_lockfile` after checking if loaded from binary and save format is text
         // because `save_lockfile` is set to false for `--frozen-lockfile`
