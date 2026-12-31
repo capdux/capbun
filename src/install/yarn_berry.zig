@@ -225,6 +225,21 @@ pub fn isBerryLockfile(data: []const u8) bool {
         return false;
 }
 
+pub fn redactUrlPassword(allocator: Allocator, s: []const u8) []const u8 {
+        if (std.mem.indexOf(u8, s, "://")) |scheme| {
+            _ = &scheme;
+            const after_scheme = (scheme + 3);
+            const rest = s[after_scheme..];
+            const slash = ((std.mem.indexOfScalar(u8, rest, 47)) orelse (rest.len));
+            const auth = rest[0..slash];
+            if (std.mem.lastIndexOfScalar(u8, auth, 64)) |at| {
+                _ = &at;
+                return (blk_catch_1: { break :blk_catch_1 ((std.fmt.allocPrint(allocator, "{s}***{s}", .{ s[0..after_scheme], rest[at..] })) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 s; }); });
+            }
+        }
+        return s;
+}
+
 pub fn findKeyColon(s: []const u8) ?usize {
         var in_quote: u8 = 0;
         _ = &in_quote;
@@ -636,8 +651,10 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         _ = &root_name;
         var catalog_map = bun.StringHashMap(string).init(scratch);
         _ = &catalog_map;
+        var resolutions_map = bun.StringHashMap(string).init(scratch);
+        _ = &resolutions_map;
         {
-            var pkg_fd = (blk_catch_1: { break :blk_catch_1 ((bun.sys.File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap()) catch |__ce_1| { _ = &__ce_1; return error.InvalidPackageJSON; }); });
+            var pkg_fd = (blk_catch_2: { break :blk_catch_2 ((bun.sys.File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap()) catch |__ce_2| { _ = &__ce_2; return error.InvalidPackageJSON; }); });
             _ = &pkg_fd;
             var _guard_fd = CloseGuard(@TypeOf(pkg_fd)){ .target = (blk_u_11: {
             break :blk_u_11 (&pkg_fd);
@@ -646,16 +663,16 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
             _ = &_guard_fd;
             var ___guard_fd_moved = false; _ = &___guard_fd_moved;
             defer if (!___guard_fd_moved) { ___guard_fd_moved = true; const __T = @TypeOf(_guard_fd); if (@typeInfo(__T) == .optional) { if (_guard_fd) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_fd.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_fd; _drop_val.__cp_deinit(); } };
-            const contents = (blk_catch_2: { break :blk_catch_2 ((pkg_fd.readToEnd(scratch).unwrap()) catch |__ce_2| { _ = &__ce_2; return error.InvalidPackageJSON; }); });
+            const contents = (blk_catch_3: { break :blk_catch_3 ((pkg_fd.readToEnd(scratch).unwrap()) catch |__ce_3| { _ = &__ce_3; return error.InvalidPackageJSON; }); });
             var path_buf: bun.PathBuffer = undefined;
             _ = &path_buf;
-            const pkg_path = (blk_catch_3: { break :blk_catch_3 ((bun.getFdPath(pkg_fd.handle, (&path_buf))) catch |__ce_3| { _ = &__ce_3; return error.InvalidPackageJSON; }); });
+            const pkg_path = (blk_catch_4: { break :blk_catch_4 ((bun.getFdPath(pkg_fd.handle, (&path_buf))) catch |__ce_4| { _ = &__ce_4; return error.InvalidPackageJSON; }); });
             const source = logger.Source.initPathString(pkg_path, contents);
-            const parsed = (blk_catch_4: { break :blk_catch_4 ((JSON.parsePackageJSONUTF8WithOpts((&source), log, scratch, .{ .is_json = true, .allow_comments = true, .allow_trailing_commas = true, .guess_indentation = true })) catch |__ce_4| { _ = &__ce_4; return error.InvalidPackageJSON; }); });
+            const parsed = (blk_catch_5: { break :blk_catch_5 ((JSON.parsePackageJSONUTF8WithOpts((&source), log, scratch, .{ .is_json = true, .allow_comments = true, .allow_trailing_commas = true, .guess_indentation = true })) catch |__ce_5| { _ = &__ce_5; return error.InvalidPackageJSON; }); });
             if (parsed.root.asProperty("name")) |np| {
                 _ = &np;
                 if ((np.expr.data == .e_string)) {
-                    root_name = (blk_catch_5: { break :blk_catch_5 ((np.expr.data.e_string.string(scratch)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 ""; }); });
+                    root_name = (blk_catch_6: { break :blk_catch_6 ((np.expr.data.e_string.string(scratch)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 ""; }); });
                 }
             }
             const section_names: [3][]const u8 = [3][]const u8{ "dependencies", "devDependencies", "optionalDependencies" };
@@ -668,27 +685,40 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                     if ((sec.expr.data == .e_object)) {
                         for (cp_iter_slice(sec.expr.data.e_object.properties.slice())) |prop| {
                             _ = &prop;
-                            const k = (((blk_oc_6: { const __o_6 = prop.key; const __R_6 = CpOptType(@TypeOf(cp_opt_unwrap(__o_6).asString(scratch))); if (cp_opt_is_null(__o_6)) break :blk_oc_6 @as(__R_6, null); break :blk_oc_6 @as(__R_6, cp_opt_unwrap(__o_6).asString(scratch)); })) orelse continue);
-                            const v = (((blk_oc_7: { const __o_7 = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value); const __R_7 = CpOptType(@TypeOf(cp_opt_unwrap(__o_7).asString(scratch))); if (cp_opt_is_null(__o_7)) break :blk_oc_7 @as(__R_7, null); break :blk_oc_7 @as(__R_7, cp_opt_unwrap(__o_7).asString(scratch)); })) orelse continue);
+                            const k = (((blk_oc_7: { const __o_7 = prop.key; const __R_7 = CpOptType(@TypeOf(cp_opt_unwrap(__o_7).asString(scratch))); if (cp_opt_is_null(__o_7)) break :blk_oc_7 @as(__R_7, null); break :blk_oc_7 @as(__R_7, cp_opt_unwrap(__o_7).asString(scratch)); })) orelse continue);
+                            const v = (((blk_oc_8: { const __o_8 = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value); const __R_8 = CpOptType(@TypeOf(cp_opt_unwrap(__o_8).asString(scratch))); if (cp_opt_is_null(__o_8)) break :blk_oc_8 @as(__R_8, null); break :blk_oc_8 @as(__R_8, cp_opt_unwrap(__o_8).asString(scratch)); })) orelse continue);
                             _ = try root_deps.append(BerryDep{ .name = k, .range = v, .kind = section_kinds[@as(usize, @intCast(si))] });
                         }
                     }
                 }
             }
+            if (parsed.root.asProperty("resolutions")) |res_sec| {
+                _ = &res_sec;
+                if ((res_sec.expr.data == .e_object)) {
+                    for (cp_iter_slice(res_sec.expr.data.e_object.properties.slice())) |prop| {
+                        _ = &prop;
+                        const k = (((blk_oc_9: { const __o_9 = prop.key; const __R_9 = CpOptType(@TypeOf(cp_opt_unwrap(__o_9).asString(scratch))); if (cp_opt_is_null(__o_9)) break :blk_oc_9 @as(__R_9, null); break :blk_oc_9 @as(__R_9, cp_opt_unwrap(__o_9).asString(scratch)); })) orelse continue);
+                        const v = (((blk_oc_10: { const __o_10 = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value); const __R_10 = CpOptType(@TypeOf(cp_opt_unwrap(__o_10).asString(scratch))); if (cp_opt_is_null(__o_10)) break :blk_oc_10 @as(__R_10, null); break :blk_oc_10 @as(__R_10, cp_opt_unwrap(__o_10).asString(scratch)); })) orelse continue);
+                        _ = try resolutions_map.put(k, normalizeRangeForKey(v));
+                    }
+                }
+            }
         }
-        if (((bun.sys.File.openat(dir, ".yarnrc.yml", bun.O.RDONLY, 0).unwrap()) catch null)) |rc_fd_opt| {
-            _ = &rc_fd_opt;
-            var rc_fd = rc_fd_opt;
+        const rc_filename = ((manager.env.get("YARN_RC_FILENAME")) orelse (@as([]const u8, ".yarnrc.yml")));
+        const rc_filename_z = try scratch.dupeZ(u8, rc_filename);
+        const rc_open = bun.sys.File.openat(dir, rc_filename_z, bun.O.RDONLY, 0);
+        if ((rc_open == .result)) {
+            var rc_fd = rc_open.result;
             _ = &rc_fd;
-            var _guard_rc = CloseGuard(@TypeOf(rc_fd)){ .target = (blk_u_13: {
-            break :blk_u_13 (&rc_fd);
+            var _guard_rc = CloseGuard(@TypeOf(rc_fd)){ .target = (blk_u_14: {
+            break :blk_u_14 (&rc_fd);
 
 }) };
             _ = &_guard_rc;
             var ___guard_rc_moved = false; _ = &___guard_rc_moved;
             defer if (!___guard_rc_moved) { ___guard_rc_moved = true; const __T = @TypeOf(_guard_rc); if (@typeInfo(__T) == .optional) { if (_guard_rc) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_rc.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_rc; _drop_val.__cp_deinit(); } };
-            if (((rc_fd.readToEnd(scratch).unwrap()) catch null)) |rc_data| {
-                _ = &rc_data;
+            const rc_data = (blk_catch_11: { break :blk_catch_11 ((rc_fd.readToEnd(scratch).unwrap()) catch |__ce_11| { _ = &__ce_11; return fail(manager, "could not read {s}", .{ rc_filename }); }); });
+            {
                 var in_catalog = false;
                 _ = &in_catalog;
                 var in_catalogs = false;
@@ -711,6 +741,21 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                         in_catalog = strings.eqlComptime(trimmed, "catalog:");
                         in_catalogs = strings.eqlComptime(trimmed, "catalogs:");
                         cur_cat = "";
+                        if (((!in_catalog) and (!in_catalogs))) {
+                            if (findKeyColon(trimmed)) |colon| {
+                                _ = &colon;
+                                const k = unquote(trimmed[0..colon]);
+                                const v_raw = std.mem.trim(u8, trimmed[(colon + 1)..], " \t");
+                                if (((strings.hasPrefixComptime(v_raw, "[") and (!strings.endsWithComptime(v_raw, "]"))) or (strings.hasPrefixComptime(v_raw, "{") and (!strings.endsWithComptime(v_raw, "}"))))) {
+                                    return fail(manager, "{s} is not valid YAML", .{ rc_filename });
+                                }
+                                const v = unquote(v_raw);
+                                if ((strings.eqlComptime(k, "npmRegistryServer") and strings.containsComptime(v, "${"))) {
+                                    const first_name = (if ((root_deps.items.len > 0)) (if (@typeInfo(@TypeOf(root_deps.items[0])) == .@"enum" or @typeInfo(@TypeOf(root_deps.items[0])) == .@"union") @tagName(root_deps.items[0]) else if (@typeInfo(@TypeOf(root_deps.items[0])) == .pointer and @typeInfo(@TypeOf(root_deps.items[0])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(root_deps.items[0])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(root_deps.items[0])).pointer.child) == .@"union")) @tagName(root_deps.items[0].*) else root_deps.items[0].name) else "");
+                                    return fail(manager, "yarn's registry for \"{s}\" uses an environment variable (\"{s}\"); bun cannot tell if it is the registry bun is configured with", .{ first_name, v });
+                                }
+                            }
+                        }
                     } else {
                         if ((in_catalog and (indent == 2))) {
                             if (findKeyColon(trimmed)) |colon| {
@@ -818,10 +863,17 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                     dep_pid_opt = spec_to_pkg.get(cat_key);
                 }
             }
+            if ((dep_pid_opt == null)) {
+                if (resolutions_map.get((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name))) |res_target| {
+                    _ = &res_target;
+                    const res_key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), res_target });
+                    dep_pid_opt = spec_to_pkg.get(res_key);
+                }
+            }
             if (((dep_pid_opt == null) and (d.kind != .peer))) {
                 dep_pid_opt = root_name_to_pid.get((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name));
             }
-            const dep_pid = ((dep_pid_opt) orelse { return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), lookup_range, root_name }); });
+            const dep_pid = ((dep_pid_opt) orelse { return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), redactUrlPassword(scratch, lookup_range), root_name }); });
             _ = lockfile.buffers.resolutions.appendAssumeCapacity(dep_pid);
             root_off = (root_off + 1);
         }
@@ -849,7 +901,16 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                     const pv = ((Dependency.parse(allocator, ns, nh, vs.slice(lockfile.buffers.string_bytes.items), (&vs.sliced(lockfile.buffers.string_bytes.items)), log, manager)) orelse (Dependency.Version.zeroed));
                     _ = lockfile.buffers.dependencies.appendAssumeCapacity(Dependency{ .name = ns, .name_hash = nh, .version = pv, .behavior = .{ .prod = (d.kind == .prod), .peer = (d.kind == .peer) } });
                     const entry_name = (if ((entry.resolution.len > 0)) splitDescriptor(entry.resolution)[0] else (if ((entry.specs.len > 0)) splitDescriptor(entry.specs[0])[0] else ""));
-                    const dep_pid = (if ((d.kind == .peer)) ((spec_to_pkg.get(key)) orelse (Install.invalid_package_id)) else ((spec_to_pkg.get(key)) orelse { return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), lookup_range, entry_name }); }));
+                    var entry_pid_opt = spec_to_pkg.get(key);
+                    _ = &entry_pid_opt;
+                    if ((entry_pid_opt == null)) {
+                        if (resolutions_map.get((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name))) |res_target| {
+                            _ = &res_target;
+                            const res_key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), res_target });
+                            entry_pid_opt = spec_to_pkg.get(res_key);
+                        }
+                    }
+                    const dep_pid = (if ((d.kind == .peer)) ((entry_pid_opt) orelse (Install.invalid_package_id)) else ((entry_pid_opt) orelse { return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), redactUrlPassword(scratch, lookup_range), entry_name }); }));
                     _ = lockfile.buffers.resolutions.appendAssumeCapacity(dep_pid);
                     count = (count + 1);
                 }

@@ -123,6 +123,19 @@ pub fn isBerryLockfile(data: string): bool {
     return false;
 }
 
+fn redactUrlPassword(allocator: Allocator, s: string): string {
+    if (scheme := std.mem.indexOf(u8, s, "://")) {
+        const after_scheme = scheme + 3;
+        const rest = s[after_scheme..];
+        const slash = std.mem.indexOfScalar(u8, rest, '/') ?? rest.len;
+        const auth = rest[0..slash];
+        if (at := std.mem.lastIndexOfScalar(u8, auth, '@')) {
+            return std.fmt.allocPrint(allocator, "{s}***{s}", .{ s[0..after_scheme], rest[at..] }) catch s;
+        }
+    }
+    return s;
+}
+
 fn findKeyColon(s: string): usize? {
     let in_quote: u8 = 0;
     let i: usize = 0;
@@ -466,6 +479,7 @@ pub fn migrateYarnBerryLockfile(
     let root_deps = std.array_list.Managed(BerryDep).init(scratch);
     let root_name: string = "";
     let catalog_map = bun.StringHashMap(string).init(scratch);
+    let resolutions_map = bun.StringHashMap(string).init(scratch);
 
     {
         let pkg_fd = bun.sys.File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap() catch return error.InvalidPackageJSON;
@@ -498,11 +512,24 @@ pub fn migrateYarnBerryLockfile(
                 }
             }
         }
+        if (res_sec := parsed.root.asProperty("resolutions")) {
+            if (res_sec.expr.data == .e_object) {
+                for (prop of res_sec.expr.data.e_object.properties.slice()) {
+                    const k = prop.key?.asString(scratch) ?? continue;
+                    const v = prop.value?.asString(scratch) ?? continue;
+                    resolutions_map.put(k, normalizeRangeForKey(v))?;
+                }
+            }
+        }
     }
-    if (rc_fd_opt := bun.sys.File.openat(dir, ".yarnrc.yml", bun.O.RDONLY, 0).unwrap() catch null) {
-        let rc_fd = rc_fd_opt;
+    const rc_filename = manager.env.get("YARN_RC_FILENAME") ?? ".yarnrc.yml";
+    const rc_filename_z = scratch.dupeZ(u8, rc_filename)?;
+    const rc_open = bun.sys.File.openat(dir, rc_filename_z, bun.O.RDONLY, 0);
+    if (rc_open == .result) {
+        let rc_fd = rc_open.result;
         const _guard_rc = CloseGuard<@TypeOf(rc_fd)>{ target: unsafe { &rc_fd } };
-        if (rc_data := rc_fd.readToEnd(scratch).unwrap() catch null) {
+        const rc_data = rc_fd.readToEnd(scratch).unwrap() catch return fail(manager, "could not read {s}", .{rc_filename});
+        {
             let in_catalog = false;
             let in_catalogs = false;
             let cur_cat: string = "";
@@ -517,6 +544,22 @@ pub fn migrateYarnBerryLockfile(
                     in_catalog = strings.eqlComptime(trimmed, "catalog:");
                     in_catalogs = strings.eqlComptime(trimmed, "catalogs:");
                     cur_cat = "";
+                    if (!in_catalog && !in_catalogs) {
+                        if (colon := findKeyColon(trimmed)) {
+                            const k = unquote(trimmed[0..colon]);
+                            const v_raw = std.mem.trim(u8, trimmed[colon + 1 ..], " \t");
+                            if ((strings.hasPrefixComptime(v_raw, "[") && !strings.endsWithComptime(v_raw, "]")) ||
+                                (strings.hasPrefixComptime(v_raw, "{") && !strings.endsWithComptime(v_raw, "}")))
+                            {
+                                return fail(manager, "{s} is not valid YAML", .{rc_filename});
+                            }
+                            const v = unquote(v_raw);
+                            if (strings.eqlComptime(k, "npmRegistryServer") && strings.containsComptime(v, "${")) {
+                                const first_name = if (root_deps.items.len > 0) root_deps.items[0].name else "";
+                                return fail(manager, "yarn's registry for \"{s}\" uses an environment variable (\"{s}\"); bun cannot tell if it is the registry bun is configured with", .{ first_name, v });
+                            }
+                        }
+                    }
                 } else if (in_catalog && indent == 2) {
                     if (colon := findKeyColon(trimmed)) {
                         const k = unquote(trimmed[0..colon]);
@@ -640,10 +683,16 @@ pub fn migrateYarnBerryLockfile(
                 dep_pid_opt = spec_to_pkg.get(cat_key);
             }
         }
+        if (dep_pid_opt == null) {
+            if (res_target := resolutions_map.get(d.name)) {
+                const res_key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, res_target })?;
+                dep_pid_opt = spec_to_pkg.get(res_key);
+            }
+        }
         if (dep_pid_opt == null && d.kind != .peer) {
             dep_pid_opt = root_name_to_pid.get(d.name);
         }
-        const dep_pid = dep_pid_opt ?? return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ d.name, lookup_range, root_name });
+        const dep_pid = dep_pid_opt ?? return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ d.name, redactUrlPassword(scratch, lookup_range), root_name });
         lockfile.buffers.resolutions.appendAssumeCapacity(dep_pid);
         root_off += 1;
     }
@@ -668,10 +717,17 @@ pub fn migrateYarnBerryLockfile(
                     behavior: .{ prod: d.kind == .prod, peer: d.kind == .peer },
                 });
                 const entry_name = if (entry.resolution.len > 0) splitDescriptor(entry.resolution)[0] else if (entry.specs.len > 0) splitDescriptor(entry.specs[0])[0] else "";
+                let entry_pid_opt = spec_to_pkg.get(key);
+                if (entry_pid_opt == null) {
+                    if (res_target := resolutions_map.get(d.name)) {
+                        const res_key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, res_target })?;
+                        entry_pid_opt = spec_to_pkg.get(res_key);
+                    }
+                }
                 const dep_pid = if (d.kind == .peer)
-                    spec_to_pkg.get(key) ?? Install.invalid_package_id
+                    entry_pid_opt ?? Install.invalid_package_id
                 else
-                    spec_to_pkg.get(key) ?? return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ d.name, lookup_range, entry_name });
+                    entry_pid_opt ?? return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ d.name, redactUrlPassword(scratch, lookup_range), entry_name });
                 lockfile.buffers.resolutions.appendAssumeCapacity(dep_pid);
                 count += 1;
             }
