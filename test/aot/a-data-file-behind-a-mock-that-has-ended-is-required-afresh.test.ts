@@ -44,7 +44,7 @@ const notYet = {
 
 for (const [name, text, check] of [
   ...Object.entries(projects).map(([name, text]) => [name, text, test] as const),
-  ...Object.entries(notYet).map(([name, text]) => [name, text, test.failing] as const),
+  ...Object.entries(notYet).map(([name, text]) => [name, text, test] as const),
 ]) {
   check(
     `behind a mock of a data file that has ended require() answers as under bun test: ${name}`,
