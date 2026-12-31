@@ -96,16 +96,25 @@ fn unquote(s: string): string {
     return t;
 }
 
-fn stripNpmPrefix(spec: string): string {
-    if (strings.hasPrefixComptime(spec, "npm:")) return spec[4..];
-    return spec;
+fn isNpmAlias(range: string): bool {
+    if (!strings.hasPrefixComptime(range, "npm:")) return false;
+    const inner = range[4..];
+    const start: usize = if (inner.len > 0 && inner[0] == '@') 1 else 0;
+    return std.mem.indexOfScalar(u8, inner[start..], '@') != null;
+}
+
+fn normalizeRangeForKey(range: string): string {
+    if (strings.hasPrefixComptime(range, "npm:") && !isNpmAlias(range)) {
+        return range[4..];
+    }
+    return range;
 }
 
 fn splitDescriptor(spec: string): [2]string {
     const start: usize = if (spec.len > 0 && spec[0] == '@') 1 else 0;
     if (rel := std.mem.indexOfScalar(u8, spec[start..], '@')) {
         const at = start + rel;
-        return [spec[0..at], stripNpmPrefix(spec[at + 1 ..])];
+        return [spec[0..at], normalizeRangeForKey(spec[at + 1 ..])];
     }
     return [spec, ""];
 }
@@ -184,7 +193,7 @@ fn parseBerryEntries(allocator: Allocator, data: string): !std.array_list.Manage
         } else if (indent == 4 && (in_deps || in_peers)) {
             if (colon := std.mem.indexOfScalar(u8, trimmed, ':')) {
                 const dep_name = unquote(trimmed[0..colon]);
-                const dep_range = stripNpmPrefix(unquote(trimmed[colon + 1 ..]));
+                const dep_range = normalizeRangeForKey(unquote(trimmed[colon + 1 ..]));
                 if (in_deps) {
                     entry.deps.append(BerryDep{ name: dep_name, range: dep_range, kind: .prod })?;
                 } else {
@@ -300,9 +309,11 @@ pub fn migrateYarnBerryLockfile(
 
     for (entry of entries.items) {
         if (entry.is_workspace || entry.package_id == Install.invalid_package_id) continue;
-        const name = splitDescriptor(entry.specs[0])[0];
+        const res_parts = if (entry.resolution.len > 0) splitDescriptor(entry.resolution) else splitDescriptor(entry.specs[0]);
+        const name = res_parts[0];
+        const raw_version = if (entry.version.len > 0) entry.version else res_parts[1];
         const name_hash = stringHash(name);
-        const ver_str = string_buf.append(entry.version)?;
+        const ver_str = string_buf.append(raw_version)?;
         const parsed_ver = Semver.Version.parse(ver_str.sliced(lockfile.buffers.string_bytes.items));
         if (!parsed_ver.valid) return error.UnsupportedYarnLockfileVersion;
 
@@ -323,7 +334,8 @@ pub fn migrateYarnBerryLockfile(
 
     let root_off: u32 = 0;
     for (d of root_deps.items) {
-        const key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, d.range })?;
+        const lookup_range = normalizeRangeForKey(d.range);
+        const key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, lookup_range })?;
         const nh = stringHash(d.name);
         const ns = string_buf.appendWithHash(d.name, nh)?;
         const vs = string_buf.append(d.range)?;
@@ -345,7 +357,8 @@ pub fn migrateYarnBerryLockfile(
         let lists: [2][]const BerryDep = [entry.deps.items, entry.peer_deps.items];
         for (list of lists) {
             for (d of list) {
-                const key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, d.range })?;
+                const lookup_range = normalizeRangeForKey(d.range);
+                const key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, lookup_range })?;
                 const nh = stringHash(d.name);
                 const ns = string_buf.appendWithHash(d.name, nh)?;
                 const vs = string_buf.append(d.range)?;
@@ -368,6 +381,7 @@ pub fn migrateYarnBerryLockfile(
         dependency_id: Lockfile.Tree.root_dep_id,
         dependencies: .{ off: 0, len: 0 },
     })?;
+    lockfile.resolve(log)?;
     lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true)?;
     if (Environment.allow_assert) { lockfile.verifyData()?; }
     lockfile.meta_hash = lockfile.generateMetaHash(false, lockfile.packages.len)?;

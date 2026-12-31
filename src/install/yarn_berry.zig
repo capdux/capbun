@@ -190,11 +190,20 @@ pub fn unquote(s: []const u8) []const u8 {
         return t;
 }
 
-pub fn stripNpmPrefix(spec: []const u8) []const u8 {
-        if (strings.hasPrefixComptime(spec, "npm:")) {
-            return spec[4..];
+pub fn isNpmAlias(range: []const u8) bool {
+        if ((!strings.hasPrefixComptime(range, "npm:"))) {
+            return false;
         }
-        return spec;
+        const inner = range[4..];
+        const start: usize = (if (((inner.len > 0) and (inner[0] == 64))) @as(usize, 1) else 0);
+        return (std.mem.indexOfScalar(u8, inner[start..], 64) != null);
+}
+
+pub fn normalizeRangeForKey(range: []const u8) []const u8 {
+        if ((strings.hasPrefixComptime(range, "npm:") and (!isNpmAlias(range)))) {
+            return range[4..];
+        }
+        return range;
 }
 
 pub fn splitDescriptor(spec: []const u8) [2][]const u8 {
@@ -202,7 +211,7 @@ pub fn splitDescriptor(spec: []const u8) [2][]const u8 {
         if (std.mem.indexOfScalar(u8, spec[start..], 64)) |rel| {
             _ = &rel;
             const at = (start + rel);
-            return [2][]const u8{ spec[0..at], stripNpmPrefix(spec[(at + 1)..]) };
+            return [2][]const u8{ spec[0..at], normalizeRangeForKey(spec[(at + 1)..]) };
         }
         return [2][]const u8{ spec, "" };
 }
@@ -299,7 +308,7 @@ pub fn parseBerryEntries(allocator: Allocator, data: []const u8) !std.array_list
                     if (std.mem.indexOfScalar(u8, trimmed, 58)) |colon| {
                         _ = &colon;
                         const dep_name = unquote(trimmed[0..colon]);
-                        const dep_range = stripNpmPrefix(unquote(trimmed[(colon + 1)..]));
+                        const dep_range = normalizeRangeForKey(unquote(trimmed[(colon + 1)..]));
                         if (in_deps) {
                             _ = try entry.deps.append(BerryDep{ .name = dep_name, .range = dep_range, .kind = .prod });
                         } else {
@@ -427,9 +436,11 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
             if ((entry.is_workspace or (entry.package_id == Install.invalid_package_id))) {
                 continue;
             }
-            const name = splitDescriptor(entry.specs[0])[0];
+            const res_parts = (if ((entry.resolution.len > 0)) splitDescriptor(entry.resolution) else splitDescriptor(entry.specs[0]));
+            const name = res_parts[0];
+            const raw_version = (if ((entry.version.len > 0)) entry.version else res_parts[1]);
             const name_hash = stringHash(name);
-            const ver_str = try string_buf.append(entry.version);
+            const ver_str = try string_buf.append(raw_version);
             const parsed_ver = Semver.Version.parse(ver_str.sliced(lockfile.buffers.string_bytes.items));
             if ((!parsed_ver.valid)) {
                 return error.UnsupportedYarnLockfileVersion;
@@ -444,7 +455,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         _ = &root_off;
         for (root_deps.items) |d| {
             _ = &d;
-            const key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), d.range });
+            const lookup_range = normalizeRangeForKey(d.range);
+            const key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), lookup_range });
             const nh = stringHash((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name));
             const ns = try string_buf.appendWithHash((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), nh);
             const vs = try string_buf.append(d.range);
@@ -469,7 +481,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                 _ = &list;
                 for (cp_iter_slice(list)) |d| {
                     _ = &d;
-                    const key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), d.range });
+                    const lookup_range = normalizeRangeForKey(d.range);
+                    const key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), lookup_range });
                     const nh = stringHash((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name));
                     const ns = try string_buf.appendWithHash((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), nh);
                     const vs = try string_buf.append(d.range);
@@ -483,6 +496,7 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
             pkg_res[cp_cast_int(usize, entry.package_id)] = .{ .off = off, .len = count };
         }
         _ = try lockfile.buffers.trees.append(allocator, Lockfile.Tree{ .id = 0, .parent = Lockfile.Tree.invalid_id, .dependency_id = Lockfile.Tree.root_dep_id, .dependencies = .{ .off = 0, .len = 0 } });
+        _ = try lockfile.resolve(log);
         _ = try lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true);
         if (Environment.allow_assert) {
             _ = try lockfile.verifyData();
