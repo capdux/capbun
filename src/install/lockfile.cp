@@ -18,6 +18,11 @@ import StaticHashMapMod from "../collections/StaticHashMap.zig";
 import WhichMod from "../which/which.zig";
 import IdentityContextMod from "../collections/identity_context.zig";
 import RunCommandMod from "../cli/run_command.zig";
+
+pub struct PendingPackageJSONWrite {
+    rel_path: []const u8,
+    bytes: []const u8,
+}
 import TreePrinter from "./lockfile/printer/tree_printer.zig";
 import YarnPrinter from "./lockfile/printer/Yarn.zig";
 import LockfileJsonStringify from "./lockfile/lockfile_json_stringify_for_debugging.zig";
@@ -910,6 +915,7 @@ overrides: OverrideMap = {},
 catalogs: CatalogMap = {},
 package_extension_tarball_urls: std.StringHashMapUnmanaged(void) = {},
 package_extensions: PackageExtensionMap = {},
+pending_package_json_writes: std.ArrayListUnmanaged(PendingPackageJSONWrite) = .empty,
 
 saved_config_version: bun.ConfigVersion?,
 
@@ -2160,6 +2166,7 @@ pub static fn initEmpty(client: *Lockfile, allocator: Allocator) {
         catalogs: {},
         package_extension_tarball_urls: {},
         package_extensions: {},
+        pending_package_json_writes: .empty,
         meta_hash: zero_hash,
         saved_config_version: null,
     };

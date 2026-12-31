@@ -508,6 +508,40 @@ fn matchesWorkspacePatterns(patterns: []const string, ws_path: string): bool {
     return matched;
 }
 
+fn rewriteNonAliasNpmRanges(allocator: Allocator, contents: string): string? {
+    let out = std.array_list.Managed(u8).init(allocator);
+    let changed = false;
+    let i: usize = 0;
+    while (i < contents.len) {
+        if (strings.hasPrefixComptime(contents[i..], "\"npm:")) {
+            // Only rewrite values (preceded by ':' and optional whitespace)
+            let j = i;
+            while (j > 0 && (contents[j - 1] == ' ' || contents[j - 1] == '\t')) : (j -= 1) {}
+            if (j > 0 && contents[j - 1] == ':') {
+                const start_val = i + 1;
+                if (end_rel := std.mem.indexOfScalar(u8, contents[start_val..], '"')) {
+                    const val = contents[start_val .. start_val + end_rel];
+                    if (!isNpmAlias(val)) {
+                        out.append('"') catch return null;
+                        out.appendSlice(val[4..]) catch return null;
+                        out.append('"') catch return null;
+                        i = start_val + end_rel + 1;
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.append(contents[i]) catch return null;
+        i += 1;
+    }
+    if (!changed) {
+        out.deinit();
+        return null;
+    }
+    return out.items;
+}
+
 fn isRootWorkspace(entry: BerryEntry): bool {
     return strings.endsWithComptime(entry.resolution, "@workspace:.");
 }
@@ -848,6 +882,12 @@ pub fn migrateYarnBerryLockfile(
             if (np.expr.data == .e_string) {
                 root_name = np.expr.data.e_string.string(scratch) catch "";
             }
+        }
+        if (rewritten := rewriteNonAliasNpmRanges(allocator, contents)) {
+            lockfile.pending_package_json_writes.append(allocator, Lockfile.PendingPackageJSONWrite{
+                rel_path: "package.json",
+                bytes: rewritten,
+            })?;
         }
         const section_names: [3]string = ["dependencies", "devDependencies", "optionalDependencies"];
         const section_kinds: [3]DepKind = [.prod, .dev, .optional];

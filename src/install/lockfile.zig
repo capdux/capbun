@@ -184,6 +184,11 @@ pub const _PrinterFormat = enum {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
+pub const PendingPackageJSONWrite = struct {
+    rel_path: []const u8,
+    bytes: []const u8,
+};
+
 pub fn ClampGuard(comptime T: type) type {
     return struct {
         ptr: *T,
@@ -968,6 +973,7 @@ overrides: OverrideMap = .{},
 catalogs: CatalogMap = .{},
 package_extension_tarball_urls: std.StringHashMapUnmanaged(void) = .{},
 package_extensions: PackageExtensionMap = .{},
+pending_package_json_writes: std.ArrayListUnmanaged(PendingPackageJSONWrite) = .empty,
 saved_config_version: ?bun.ConfigVersion,
 
 pub fn isEmpty(client: *const Lockfile) bool {
@@ -1977,7 +1983,7 @@ pub inline fn strWithType(client: *const Lockfile, comptime Type: type, slicable
 }
 
 pub fn initEmpty(client: *Lockfile, allocator: Allocator) void {
-        client.* = .{ .format = Lockfile.FormatVersion.current, .packages = .{}, .buffers = .{}, .package_index = PackageIndex.Map.initContext(allocator, .{}), .string_pool = StringPool.init(allocator), .allocator = allocator, .scratch = Scratch.init(allocator), .scripts = .{}, .trusted_dependencies = null, .workspace_paths = .{}, .workspace_versions = .{}, .overrides = .{}, .catalogs = .{}, .package_extension_tarball_urls = .{}, .package_extensions = .{}, .meta_hash = zero_hash, .saved_config_version = null };
+        client.* = .{ .format = Lockfile.FormatVersion.current, .packages = .{}, .buffers = .{}, .package_index = PackageIndex.Map.initContext(allocator, .{}), .string_pool = StringPool.init(allocator), .allocator = allocator, .scratch = Scratch.init(allocator), .scripts = .{}, .trusted_dependencies = null, .workspace_paths = .{}, .workspace_versions = .{}, .overrides = .{}, .catalogs = .{}, .package_extension_tarball_urls = .{}, .package_extensions = .{}, .pending_package_json_writes = .empty, .meta_hash = zero_hash, .saved_config_version = null };
 }
 
 pub fn getPackageID(self: *Lockfile, name_hash: u64, version: ?Dependency.Version, resolution: *const Resolution) ?PackageID {

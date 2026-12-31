@@ -781,6 +781,30 @@ _ = Output.prettyErrorln("No packages! Deleted empty lockfile", .{});
             _ = save_node.activate();
             _ = manager.progress.refresh();
         }
+        for (manager.lockfile.pending_package_json_writes.items) |pw| {
+            _ = &pw;
+            const pw_path_z = bun.handleOom(manager.allocator.dupeZ(u8, pw.rel_path));
+            const pw_open = bun.sys.File.openat(FD.cwd(), pw_path_z, (bun.O.WRONLY | bun.O.TRUNC), 0);
+            if ((pw_open == .err)) {
+                _ = Output.err(pw_open.err, "failed to write {s}", .{ pw.rel_path });
+                _ = Global.exit(1);
+            }
+            var pw_fd = pw_open.result;
+            _ = &pw_fd;
+            defer {
+            _ = pw_fd.close();
+            }
+            switch (pw_fd.writeAll(pw.bytes)) {
+.result => {
+
+},
+.err => |e| {
+_ = Output.err(e, "failed to write {s}", .{ pw.rel_path });
+            _ = Global.exit(1);
+},
+}
+        }
+        _ = manager.lockfile.pending_package_json_writes.clearRetainingCapacity();
         _ = manager.lockfile.saveToDisk(load_result, (&manager.options));
         if (((save_format == .text) and load_result.loadedFromBinaryLockfile())) {
             _ = bun.sys.unlinkat(FD.cwd(), (comptime bun.OSPathLiteral("bun.lockb")));
