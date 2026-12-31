@@ -5802,6 +5802,49 @@ pub fn parseFor(self: *@This()) anyerror!void {
             }
             const outer_len = self.locals.items.len;
             _ = self.skipWsAndComments();
+            if (self.peekKeyword("interface")) {
+                var depth: usize = 0;
+                _ = &depth;
+                var saw_brace = false;
+                _ = &saw_brace;
+                while ((self.pos < self.source.len)) {
+                    const ch = self.source[@as(usize, @intCast(self.pos))];
+                    if ((((ch == 34) or (ch == 39)) or (ch == 96))) {
+                        const q = ch;
+                        self.pos = (self.pos + 1);
+                        while ((self.pos < self.source.len)) {
+                            const sc = self.source[@as(usize, @intCast(self.pos))];
+                            self.pos = (self.pos + 1);
+                            if (((sc == 92) and (self.pos < self.source.len))) {
+                                self.pos = (self.pos + 1);
+                            } else {
+                                if ((sc == q)) {
+                                    break;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    if ((ch == 123)) {
+                        saw_brace = true;
+                        depth = (depth + 1);
+                        self.pos = (self.pos + 1);
+                        continue;
+                    }
+                    if ((ch == 125)) {
+                        if ((depth > 0)) {
+                            depth = (depth - 1);
+                        }
+                        self.pos = (self.pos + 1);
+                        if ((saw_brace and (depth == 0))) {
+                            break;
+                        }
+                        continue;
+                    }
+                    self.pos = (self.pos + 1);
+                }
+                return;
+            }
             if (self.peekKeyword("declare")) {
                 const saved_decl = self.pos;
                 _ = self.readIdent();
@@ -6692,6 +6735,49 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                 const val = try self.parseExpr();
                 _ = self.matchByte(59);
                 _ = self.setThrow(self.cur_block, val);
+                return;
+            }
+            if (self.peekKeyword("interface")) {
+                var depth: usize = 0;
+                _ = &depth;
+                var saw_brace = false;
+                _ = &saw_brace;
+                while ((self.pos < self.source.len)) {
+                    const ch = self.source[@as(usize, @intCast(self.pos))];
+                    if ((((ch == 34) or (ch == 39)) or (ch == 96))) {
+                        const q = ch;
+                        self.pos = (self.pos + 1);
+                        while ((self.pos < self.source.len)) {
+                            const sc = self.source[@as(usize, @intCast(self.pos))];
+                            self.pos = (self.pos + 1);
+                            if (((sc == 92) and (self.pos < self.source.len))) {
+                                self.pos = (self.pos + 1);
+                            } else {
+                                if ((sc == q)) {
+                                    break;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+                    if ((ch == 123)) {
+                        saw_brace = true;
+                        depth = (depth + 1);
+                        self.pos = (self.pos + 1);
+                        continue;
+                    }
+                    if ((ch == 125)) {
+                        if ((depth > 0)) {
+                            depth = (depth - 1);
+                        }
+                        self.pos = (self.pos + 1);
+                        if ((saw_brace and (depth == 0))) {
+                            break;
+                        }
+                        continue;
+                    }
+                    self.pos = (self.pos + 1);
+                }
                 return;
             }
             if (self.peekKeyword("declare")) {

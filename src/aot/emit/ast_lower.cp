@@ -5147,6 +5147,41 @@ pub const LoweredModule = struct {
 
         const outer_len = _.locals.items.len;
         _.skipWsAndComments();
+        if (_.peekKeyword("interface")) {
+            let depth: usize = 0;
+            let saw_brace = false;
+            while (_.pos < _.source.len) {
+                const ch = _.source[_.pos];
+                if (ch == '"' || ch == '\'' || ch == '`') {
+                    const q = ch;
+                    _.pos += 1;
+                    while (_.pos < _.source.len) {
+                        const sc = _.source[_.pos];
+                        _.pos += 1;
+                        if (sc == '\\' && _.pos < _.source.len) {
+                            _.pos += 1;
+                        } else if (sc == q) {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                if (ch == '{') {
+                    saw_brace = true;
+                    depth += 1;
+                    _.pos += 1;
+                    continue;
+                }
+                if (ch == '}') {
+                    if (depth > 0) depth -= 1;
+                    _.pos += 1;
+                    if (saw_brace && depth == 0) break;
+                    continue;
+                }
+                _.pos += 1;
+            }
+            return;
+        }
         if (_.peekKeyword("declare")) {
             const saved_decl = _.pos;
             * = _.readIdent();
@@ -5984,6 +6019,41 @@ pub const LoweredModule = struct {
             return;
         }
 
+        if (_.peekKeyword("interface")) {
+            let depth: usize = 0;
+            let saw_brace = false;
+            while (_.pos < _.source.len) {
+                const ch = _.source[_.pos];
+                if (ch == '"' || ch == '\'' || ch == '`') {
+                    const q = ch;
+                    _.pos += 1;
+                    while (_.pos < _.source.len) {
+                        const sc = _.source[_.pos];
+                        _.pos += 1;
+                        if (sc == '\\' && _.pos < _.source.len) {
+                            _.pos += 1;
+                        } else if (sc == q) {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                if (ch == '{') {
+                    saw_brace = true;
+                    depth += 1;
+                    _.pos += 1;
+                    continue;
+                }
+                if (ch == '}') {
+                    if (depth > 0) depth -= 1;
+                    _.pos += 1;
+                    if (saw_brace && depth == 0) break;
+                    continue;
+                }
+                _.pos += 1;
+            }
+            return;
+        }
         if (_.peekKeyword("declare")) {
             const saved_decl = _.pos;
             * = _.readIdent();
