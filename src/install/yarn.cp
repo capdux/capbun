@@ -1119,10 +1119,6 @@ pub fn migrateYarnLockfile(
                 resolution = Resolution.init(.{
                     .remote_tarball = string_buf.append(resolved)?,
                 });
-            } else if (YarnLockEntry.isRemoteTarball(resolved) || strings.endsWithComptime(resolved, ".tgz")) {
-                resolution = Resolution.init(.{
-                    .remote_tarball = string_buf.append(resolved)?,
-                });
             } else {
                 const version_str = string_buf.append(entry.version)?;
                 const result = Semver.Version.parse(version_str.sliced(lockfile.buffers.string_bytes.items));

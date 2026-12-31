@@ -992,7 +992,10 @@ fn isSharedDirectory(dir: []const u8): bool {
     if (!cli.global) {
         let cfg_arg: string? = cli.config;
         let cfg_join_buf: bun.PathBuffer = undefined;
-        if (raw_cfg := cli.config) {
+        let cfg_tilde_buf: bun.PathBuffer = undefined;
+        if (raw_cfg_in := cli.config) {
+            const raw_cfg = Options.expandTildeBuf(raw_cfg_in, &cfg_tilde_buf);
+            cfg_arg = raw_cfg;
             if (raw_cfg.len > 0 && !std.fs.path.isAbsolute(raw_cfg)) {
                 let base_dir: string = invocation_cwd;
                 if (awd := ctx.args.absolute_working_dir) {

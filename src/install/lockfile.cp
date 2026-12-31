@@ -1612,7 +1612,7 @@ pub fn cleanWithLogger(
     // Prune packages that became unreachable after hoisting (e.g. moved peer-only packages).
     // Done before transferring old_trusted_dependencies / old_scripts / patched_dependencies
     // so deinit(mid_lf) cannot double-free them.
-    if (new_lf.packages.len > 0) {
+    if (!manager.options.enable.frozen_lockfile && new_lf.packages.len > 0) {
         let reached = reachable.packages(
             old.allocator,
             new_lf,

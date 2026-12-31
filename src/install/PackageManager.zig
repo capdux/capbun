@@ -1314,8 +1314,12 @@ else => null,
             _ = &cfg_arg;
             var cfg_join_buf: bun.PathBuffer = undefined;
             _ = &cfg_join_buf;
-            if (cli.config) |raw_cfg| {
-                _ = &raw_cfg;
+            var cfg_tilde_buf: bun.PathBuffer = undefined;
+            _ = &cfg_tilde_buf;
+            if (cli.config) |raw_cfg_in| {
+                _ = &raw_cfg_in;
+                const raw_cfg = Options.expandTildeBuf(raw_cfg_in, (&cfg_tilde_buf));
+                cfg_arg = raw_cfg;
                 if (((raw_cfg.len > 0) and (!std.fs.path.isAbsolute(raw_cfg)))) {
                     var base_dir: []const u8 = invocation_cwd;
                     _ = &base_dir;

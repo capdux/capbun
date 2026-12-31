@@ -1493,7 +1493,7 @@ pub fn cleanWithLogger(self: *Lockfile, manager: *PackageManager, updates: []Pac
             _ = try new_lf.workspace_paths.reIndex(z_allocator);
         }
         _ = try cloner.flush();
-        if ((new_lf.packages.len > 0)) {
+        if (((!manager.options.enable.frozen_lockfile) and (new_lf.packages.len > 0))) {
             var reached = try reachable.packages(old.allocator, new_lf, new_lf.buffers.resolutions.items, reachable.Options.all(0));
             _ = &reached;
             defer {

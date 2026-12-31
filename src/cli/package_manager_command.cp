@@ -162,8 +162,36 @@ pub struct PackageManagerCommand {
             }
         }
 
-        if (bi := bun_install) {
-            if (bi.len > 0 && PackageManagerCommand.isSameOrParentDir(dir, bi)) return "$BUN_INSTALL";
+        if (bi_raw := bun_install) {
+            if (bi_raw.len > 0) {
+                let bi_tilde_buf: bun.PathBuffer = undefined;
+                const bi_exp = PackageManager.Options.expandTildeBuf(bi_raw, &bi_tilde_buf);
+                let bi_abs = bi_exp;
+                let bi_join_buf: bun.PathBuffer = undefined;
+                if (!std.fs.path.isAbsolute(bi_exp) && cwd.len > 0) {
+                    const bi_parts: [1][]const u8 = [bi_exp];
+                    bi_abs = bun.path.joinAbsStringBuf(cwd, &bi_join_buf, &bi_parts, .auto);
+                }
+                if (PackageManagerCommand.isSameOrParentDir(dir, bi_abs)) return "$BUN_INSTALL";
+                if (comptime !Environment.isWindows) {
+                    if (std.mem.indexOfScalar(u8, bi_exp, '\\') != null && !bun.sys.exists(bi_abs)) {
+                        let bi_norm_buf: bun.PathBuffer = undefined;
+                        if (bi_exp.len <= bi_norm_buf.len) {
+                            let ni: usize = 0;
+                            while (ni < bi_exp.len) : (ni += 1) {
+                                bi_norm_buf[ni] = if (bi_exp[ni] == '\\') '/' else bi_exp[ni];
+                            }
+                            let bi_norm_abs: []const u8 = bi_norm_buf[0..bi_exp.len];
+                            let bi_norm_join_buf: bun.PathBuffer = undefined;
+                            if (!std.fs.path.isAbsolute(bi_norm_abs) && cwd.len > 0) {
+                                const bi_nparts: [1][]const u8 = [bi_norm_abs];
+                                bi_norm_abs = bun.path.joinAbsStringBuf(cwd, &bi_norm_join_buf, &bi_nparts, .auto);
+                            }
+                            if (PackageManagerCommand.isSameOrParentDir(dir, bi_norm_abs)) return "$BUN_INSTALL";
+                        }
+                    }
+                }
+            }
         }
 
         const project_dir = Fs.FileSystem.instance.top_level_dir;
@@ -1218,6 +1246,7 @@ pub struct PackageManagerCommand {
             if (pm.options.dry_run) {
                 Output.prettyln("dry run: would write bun.lock", .{});
             } else {
+                pm.options.config_version = load_lockfile.chooseConfigVersion()[0];
                 lockfile.saveToDisk(&load_lockfile, &pm.options);
             }
             Global.exit(0);

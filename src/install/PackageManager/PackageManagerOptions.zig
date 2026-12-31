@@ -304,10 +304,17 @@ pub fn expandTildeBuf(raw: []const u8, buf: *bun.PathBuffer) []const u8 {
             }
             _ = @memcpy(buf[0..home_trimmed.len], home_trimmed);
             buf[cp_cast_int(usize, home_trimmed.len)] = 47;
-            var i: usize = 0;
-            _ = &i;
-            while ((i < rest.len)) : (i = (i + 1)) {
-                buf[cp_cast_int(usize, ((home_trimmed.len + 1) + i))] = (if (((!bun.Environment.isWindows) and (rest[@as(usize, @intCast(i))] == 92))) 47 else rest[@as(usize, @intCast(i))]);
+            _ = @memcpy(buf[(home_trimmed.len + 1)..total], rest);
+            if (comptime (!bun.Environment.isWindows)) {
+                if (((std.mem.indexOfScalar(u8, rest, 92) != null) and (!bun.sys.exists(buf[0..total])))) {
+                    var i: usize = 0;
+                    _ = &i;
+                    while ((i < rest.len)) : (i = (i + 1)) {
+                        if ((buf[@as(usize, @intCast(((home_trimmed.len + 1) + i)))] == 92)) {
+                            buf[cp_cast_int(usize, ((home_trimmed.len + 1) + i))] = 47;
+                        }
+                    }
+                }
             }
             return buf[0..total];
         }

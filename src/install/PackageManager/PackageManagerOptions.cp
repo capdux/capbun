@@ -262,9 +262,14 @@ pub union(enum) PatchFeatures {
             if (total > buf.len) return raw;
             @memcpy(buf[0..home_trimmed.len], home_trimmed);
             buf[home_trimmed.len] = '/';
-            let i: usize = 0;
-            while (i < rest.len) : (i += 1) {
-                buf[home_trimmed.len + 1 + i] = if (!bun.Environment.isWindows && rest[i] == '\\') '/' else rest[i];
+            @memcpy(buf[home_trimmed.len + 1 .. total], rest);
+            if (comptime !bun.Environment.isWindows) {
+                if (std.mem.indexOfScalar(u8, rest, '\\') != null && !bun.sys.exists(buf[0..total])) {
+                    let i: usize = 0;
+                    while (i < rest.len) : (i += 1) {
+                        if (buf[home_trimmed.len + 1 + i] == '\\') buf[home_trimmed.len + 1 + i] = '/';
+                    }
+                }
             }
             return buf[0..total];
         }

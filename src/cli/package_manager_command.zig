@@ -213,10 +213,47 @@ pub fn protectedIn(dir: []const u8, bun_install: ?[]const u8, cwd: []const u8) ?
                     }
                 }
             }
-            if (bun_install) |bi| {
-                _ = &bi;
-                if (((bi.len > 0) and PackageManagerCommand.isSameOrParentDir(dir, bi))) {
-                    return "$BUN_INSTALL";
+            if (bun_install) |bi_raw| {
+                _ = &bi_raw;
+                if ((bi_raw.len > 0)) {
+                    var bi_tilde_buf: bun.PathBuffer = undefined;
+                    _ = &bi_tilde_buf;
+                    const bi_exp = PackageManager.Options.expandTildeBuf(bi_raw, (&bi_tilde_buf));
+                    var bi_abs = bi_exp;
+                    _ = &bi_abs;
+                    var bi_join_buf: bun.PathBuffer = undefined;
+                    _ = &bi_join_buf;
+                    if (((!std.fs.path.isAbsolute(bi_exp)) and (cwd.len > 0))) {
+                        const bi_parts: [1][]const u8 = [1][]const u8{ bi_exp };
+                        bi_abs = bun.path.joinAbsStringBuf(cwd, (&bi_join_buf), (&bi_parts), .auto);
+                    }
+                    if (PackageManagerCommand.isSameOrParentDir(dir, bi_abs)) {
+                        return "$BUN_INSTALL";
+                    }
+                    if (comptime (!Environment.isWindows)) {
+                        if (((std.mem.indexOfScalar(u8, bi_exp, 92) != null) and (!bun.sys.exists(bi_abs)))) {
+                            var bi_norm_buf: bun.PathBuffer = undefined;
+                            _ = &bi_norm_buf;
+                            if ((bi_exp.len <= bi_norm_buf.len)) {
+                                var ni: usize = 0;
+                                _ = &ni;
+                                while ((ni < bi_exp.len)) : (ni = (ni + 1)) {
+                                    bi_norm_buf[cp_cast_int(usize, ni)] = (if ((bi_exp[@as(usize, @intCast(ni))] == 92)) 47 else bi_exp[@as(usize, @intCast(ni))]);
+                                }
+                                var bi_norm_abs: []const u8 = bi_norm_buf[0..bi_exp.len];
+                                _ = &bi_norm_abs;
+                                var bi_norm_join_buf: bun.PathBuffer = undefined;
+                                _ = &bi_norm_join_buf;
+                                if (((!std.fs.path.isAbsolute(bi_norm_abs)) and (cwd.len > 0))) {
+                                    const bi_nparts: [1][]const u8 = [1][]const u8{ bi_norm_abs };
+                                    bi_norm_abs = bun.path.joinAbsStringBuf(cwd, (&bi_norm_join_buf), (&bi_nparts), .auto);
+                                }
+                                if (PackageManagerCommand.isSameOrParentDir(dir, bi_norm_abs)) {
+                                    return "$BUN_INSTALL";
+                                }
+                            }
+                        }
+                    }
                 }
             }
             const project_dir = Fs.FileSystem.instance.top_level_dir;
@@ -1290,6 +1327,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                                     if (pm.options.dry_run) {
                                                                         _ = Output.prettyln("dry run: would write bun.lock", .{});
                                                                     } else {
+                                                                        pm.options.config_version = load_lockfile.chooseConfigVersion()[0];
                                                                         _ = lockfile.saveToDisk((&load_lockfile), (&pm.options));
                                                                     }
                                                                     _ = Global.exit(0);

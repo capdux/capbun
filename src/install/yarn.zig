@@ -1372,20 +1372,16 @@ pub fn migrateYarnLockfile(lockfile: *Lockfile, manager: *Install.PackageManager
                             if (is_direct_url_dep) {
                                 resolution = Resolution.init(.{ .remote_tarball = try string_buf.append(resolved) });
                             } else {
-                                if ((YarnLockEntry.isRemoteTarball(resolved) or strings.endsWithComptime(resolved, ".tgz"))) {
-                                    resolution = Resolution.init(.{ .remote_tarball = try string_buf.append(resolved) });
-                                } else {
-                                    const version_str = try string_buf.append(entry.version);
-                                    const result = Semver.Version.parse(version_str.sliced(lockfile.buffers.string_bytes.items));
-                                    if (result.valid) {
-                                        const is_default_registry = (strings.hasPrefixComptime(resolved, "https://registry.yarnpkg.com/") or strings.hasPrefixComptime(resolved, "https://registry.npmjs.org/"));
-                                        var url = String{  };
-                                        _ = &url;
-                                        if ((!is_default_registry)) {
-                                            url = try string_buf.append(resolved);
-                                        }
-                                        resolution = Resolution.init(.{ .npm = .{ .url = url, .version = result.version.min() } });
+                                const version_str = try string_buf.append(entry.version);
+                                const result = Semver.Version.parse(version_str.sliced(lockfile.buffers.string_bytes.items));
+                                if (result.valid) {
+                                    const is_default_registry = (strings.hasPrefixComptime(resolved, "https://registry.yarnpkg.com/") or strings.hasPrefixComptime(resolved, "https://registry.npmjs.org/"));
+                                    var url = String{  };
+                                    _ = &url;
+                                    if ((!is_default_registry)) {
+                                        url = try string_buf.append(resolved);
                                     }
+                                    resolution = Resolution.init(.{ .npm = .{ .url = url, .version = result.version.min() } });
                                 }
                             }
                         }
