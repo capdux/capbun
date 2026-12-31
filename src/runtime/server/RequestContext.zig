@@ -915,8 +915,8 @@ pub fn renderMissingCorked(ctx: *RequestContext) void {
                     ctx.flags.has_written_status = true;
                     _ = resp.writeHeader("content-type", (if (@typeInfo(@TypeOf(MimeType.html)) == .@"enum") @intFromEnum(MimeType.html) else MimeType.html.value));
                     _ = resp.writeHeader("content-encoding", "gzip");
-                    _ = resp.writeHeaderInt("content-length", welcome_page_html_gz.len);
                     if ((ctx.method == .HEAD)) {
+                        _ = resp.writeHeaderInt("content-length", welcome_page_html_gz.len);
                         _ = resp.writeMark();
                         _ = ctx.endWithoutBody(ctx.shouldCloseConnection());
                     } else {
@@ -927,9 +927,9 @@ pub fn renderMissingCorked(ctx: *RequestContext) void {
                 const missing_content: []const u8 = "Welcome to Bun! To get started, return a Response object.";
                 _ = resp.writeStatus("200 OK");
                 _ = resp.writeHeader("content-type", (if (@typeInfo(@TypeOf(MimeType.text)) == .@"enum") @intFromEnum(MimeType.text) else MimeType.text.value));
-                _ = resp.writeHeaderInt("content-length", missing_content.len);
                 ctx.flags.has_written_status = true;
                 if ((ctx.method == .HEAD)) {
+                    _ = resp.writeHeaderInt("content-length", missing_content.len);
                     _ = resp.writeMark();
                     _ = ctx.endWithoutBody(ctx.shouldCloseConnection());
                 } else {
@@ -3262,7 +3262,19 @@ pub fn doRenderNullBodyStatusCorked(self: *@This()) void {
                                 defer {
                                 _ = cl_slice.deinit();
                                 }
-                                app_content_length = ((std.fmt.parseInt(u64, cl_slice.slice(), 10)) catch null);
+                                const s = cl_slice.slice();
+                                var all_digits = (s.len > 0);
+                                _ = &all_digits;
+                                for (cp_iter_slice(s)) |c| {
+                                    _ = &c;
+                                    if (((c < 48) or (c > 57))) {
+                                        all_digits = false;
+                                        break;
+                                    }
+                                }
+                                if (all_digits) {
+                                    app_content_length = ((std.fmt.parseInt(u64, s, 10)) catch null);
+                                }
                             }
                         }
                     }
@@ -3584,8 +3596,8 @@ pub fn renderMetadata(self: *@This()) void {
                 _ = &_guard_cookies;
                 var ___guard_cookies_moved = false; _ = &___guard_cookies_moved;
                 defer if (!___guard_cookies_moved) { ___guard_cookies_moved = true; const __T = @TypeOf(_guard_cookies); if (@typeInfo(__T) == .optional) { if (_guard_cookies) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_cookies.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_cookies; _drop_val.__cp_deinit(); } };
-                if (cookies.write(self.server.?.globalThis, resp_kind, (blk_u_9: {
-                break :blk_u_9 @ptrCast(self.resp.?);
+                if (cookies.write(self.server.?.globalThis, resp_kind, (blk_u_10: {
+                break :blk_u_10 @ptrCast(self.resp.?);
 
 }))) |_| {} else |__ce_21| { _ = &__ce_21; return; }
             }

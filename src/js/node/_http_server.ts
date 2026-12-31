@@ -591,6 +591,8 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
   let chunked = false;
   let drainCallback = null;
   let endWritePending = false;
+  let endWriteCbPending = false;
+  let closedWhileEndPending = false;
   let endCompleted = false;
 
   const completeEnd = handle => {
@@ -614,6 +616,23 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
   };
 
   let handleRef = null;
+  const onEndWrite = err => {
+    endWriteCbPending = false;
+    if (handleRef) handleRef.hasEndWriteCallback = false;
+    if (closedWhileEndPending) {
+      closedWhileEndPending = false;
+      const onendwriteerror = handleRef?.onendwriteerror;
+      if (onendwriteerror) {
+        handleRef.onendwriteerror = null;
+        onendwriteerror(err);
+      }
+      return;
+    }
+    if (handleRef && endWritePending && !endCompleted && (socket.writableLength ?? 0) === 0) {
+      endWritePending = false;
+      completeEnd(handleRef);
+    }
+  };
   const onSocketDrain = () => {
     const cb = drainCallback;
     drainCallback = null;
@@ -629,14 +648,34 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
     if (cb) cb(socket.errored ?? new ConnResetException("aborted"));
     if (handleRef && endWritePending) {
       endWritePending = false;
-      completeEnd(handleRef);
+      if (endWriteCbPending) {
+        closedWhileEndPending = true;
+        endCompleted = true;
+        handleRef.finished = true;
+        handleRef.flags |= NodeHTTPResponseFlags.closed_or_completed;
+        socket.removeListener("drain", onSocketDrain);
+        socket.removeListener("finish", onSocketDrain);
+        handleRef.onwritable = null;
+        const onfinished = handleRef.onfinished;
+        if (onfinished) {
+          handleRef.onfinished = null;
+          onfinished();
+        }
+        const onclosependingend = handleRef.onclosependingend;
+        if (onclosependingend) {
+          handleRef.onclosependingend = null;
+          onclosependingend();
+        }
+      } else {
+        completeEnd(handleRef);
+      }
     }
   };
   socket.on("drain", onSocketDrain);
   socket.once("finish", onSocketDrain);
   socket.once("close", onSocketClose);
 
-  function writeHeadToSocket(contentLength) {
+  function writeHeadToSocket(contentLength, onWrite) {
     if (headWritten) return true;
     headWritten = true;
     const statusCode = head?.statusCode ?? 200;
@@ -708,7 +747,7 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
       }
     }
     out += "\r\n";
-    return socket.write(out);
+    return onWrite ? socket.write(out, onWrite) : socket.write(out);
   }
 
   function toBuffer(chunk, encoding) {
@@ -717,7 +756,7 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
     return chunk;
   }
 
-  function writeBody(buf) {
+  function writeBody(buf, onWrite) {
     const length = buf ? (buf.byteLength ?? buf.length) : 0;
     let ok = !socket.writableNeedDrain;
     if (length) {
@@ -726,7 +765,7 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
         if (!socket.write(buf)) ok = false;
         if (!socket.write("\r\n")) ok = false;
       } else {
-        if (!socket.write(buf)) ok = false;
+        if (!(onWrite ? socket.write(buf, onWrite) : socket.write(buf))) ok = false;
       }
     }
     return { length, ok };
@@ -737,12 +776,15 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
     ended: false,
     finished: false,
     aborted: false,
+    hasEndWriteCallback: false,
     get bufferedAmount() {
       return this.finished || socket.destroyed ? 0 : (socket.writableLength ?? 0);
     },
     shouldKeepAlive,
     onfinished: null,
     onwritable: null,
+    onclosependingend: null,
+    onendwriteerror: null,
     cork(callback) {
       return callback();
     },
@@ -769,9 +811,27 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
       if (this.ended) return 0;
       const buf = toBuffer(chunk, encoding);
       const length = buf ? (buf.byteLength ?? buf.length) : 0;
-      const headOk = writeHeadToSocket(length);
-      const { ok } = writeBody(buf);
-      const termOk = chunked ? socket.write("0\r\n\r\n") : true;
+      const willWriteHead = !headWritten;
+      let attached = false;
+      const attachHead = !chunked && length === 0 && willWriteHead;
+      const attachBody = !chunked && length > 0;
+      const attachTerm = false; // computed after writeHeadToSocket determines `chunked`
+      if (attachHead || attachBody) {
+        endWriteCbPending = true;
+        this.hasEndWriteCallback = true;
+        attached = true;
+      }
+      const headOk = writeHeadToSocket(length, attachHead ? onEndWrite : undefined);
+      const { ok } = writeBody(buf, attachBody ? onEndWrite : undefined);
+      let termOk = true;
+      if (chunked) {
+        if (!attached) {
+          endWriteCbPending = true;
+          this.hasEndWriteCallback = true;
+          attached = true;
+        }
+        termOk = socket.write("0\r\n\r\n", onEndWrite);
+      }
       this.ended = true;
       if (!headOk || !ok || !termOk || socket.writableNeedDrain || (socket.writableLength ?? 0) > 0) {
         endWritePending = true;
@@ -779,6 +839,8 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
           socket.once("finish", onSocketDrain);
         }
       } else {
+        endWriteCbPending = false;
+        this.hasEndWriteCallback = false;
         completeEnd(this);
       }
       return length;
@@ -3341,7 +3403,23 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
       emitFinishAndClose(this, callback);
     };
     handle.onwritable = finishEnd;
-    if (socket) {
+    if (handle.hasEndWriteCallback) {
+      handle.onclosependingend = () => {
+        if (settled) return;
+        settled = true;
+        this[kPendingEndFinish] = false;
+        process.nextTick(emitCloseNT, this);
+      };
+      handle.onendwriteerror = err => {
+        if (callback) {
+          try {
+            callback(err);
+          } catch (e) {
+            this.emit("error", e);
+          }
+        }
+      };
+    } else if (socket) {
       socket.once("close", finishEnd);
     }
   } else {

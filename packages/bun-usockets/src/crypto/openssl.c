@@ -20,6 +20,9 @@
 #include "internal/internal.h"
 #include "libusockets.h"
 #include <string.h>
+#ifndef _WIN32
+#include <errno.h>
+#endif
 #include <stdatomic.h>
 #include <time.h>
 #include <openssl/x509v3.h>
@@ -395,8 +398,9 @@ static int ssl_spill_append(struct us_socket_t *s, const char *data, int length)
   return 1;
 }
 
-/* Returns 1 when spill is empty, 0 if bytes remain (still backpressured). */
-static int ssl_flush_spill(struct us_socket_t *s) {
+/* Returns 1 when spill is empty, 0 if bytes remain (still backpressured),
+ * or -1 on fatal peer disconnect write error (EPIPE / ECONNRESET). */
+static int ssl_flush_spill_status(struct us_socket_t *s) {
   if (!s->ssl_has_spill || !s->ssl || !s_ssl(s)) return 1;
   struct us_ssl_spill_t *sp = SSL_get_ex_data(s_ssl(s), us_ssl_spill_ex_idx);
   if (!sp || sp->offset >= sp->len) {
@@ -405,8 +409,16 @@ static int ssl_flush_spill(struct us_socket_t *s) {
   }
   while (sp->offset < sp->len) {
     int pending = sp->len - sp->offset;
+#ifndef _WIN32
+    errno = 0;
+#endif
     int written = us_socket_raw_write(s, sp->buf + sp->offset, pending);
-    if (written <= 0) return 0;
+    if (written <= 0) {
+#ifndef _WIN32
+      if (errno == EPIPE || errno == ECONNRESET) return -1;
+#endif
+      return 0;
+    }
     sp->offset += written;
     if (written < pending) return 0;
   }
@@ -414,6 +426,11 @@ static int ssl_flush_spill(struct us_socket_t *s) {
   sp->len = 0;
   s->ssl_has_spill = 0;
   return 1;
+}
+
+/* Returns 1 when spill is empty, 0 if bytes remain (still backpressured). */
+static int ssl_flush_spill(struct us_socket_t *s) {
+  return ssl_flush_spill_status(s) > 0;
 }
 
 static void ssl_discard_spill(struct us_socket_t *s) {
@@ -2127,8 +2144,15 @@ struct us_socket_t *us_internal_ssl_on_timeout(struct us_socket_t *s) {
 struct us_socket_t *us_internal_ssl_on_writable(struct us_socket_t *s) {
   ssl_set_loop_data(s);
   s->ssl_handshake_corked = 0;
-  if (s->ssl_has_spill && !ssl_flush_spill(s)) {
-    return s;
+  if (s->ssl_has_spill) {
+    int spill_status = ssl_flush_spill_status(s);
+    if (spill_status == 0) {
+      return s;
+    }
+    if (spill_status < 0) {
+      ssl_discard_spill(s);
+      return us_internal_socket_close_raw(s, LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET, NULL);
+    }
   }
   if (s->ssl_deferred_close) {
     int deferred_code = s->ssl_deferred_close_code;

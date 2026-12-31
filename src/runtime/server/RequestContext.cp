@@ -521,8 +521,8 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     ctx.flags.has_written_status = true;
                     resp.writeHeader("content-type", MimeType.html.value);
                     resp.writeHeader("content-encoding", "gzip");
-                    resp.writeHeaderInt("content-length", welcome_page_html_gz.len);
                     if (ctx.method == .HEAD) {
+                        resp.writeHeaderInt("content-length", welcome_page_html_gz.len);
                         resp.writeMark();
                         ctx.endWithoutBody(ctx.shouldCloseConnection());
                     } else {
@@ -533,9 +533,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 const missing_content = "Welcome to Bun! To get started, return a Response object.";
                 resp.writeStatus("200 OK");
                 resp.writeHeader("content-type", MimeType.text.value);
-                resp.writeHeaderInt("content-length", missing_content.len);
                 ctx.flags.has_written_status = true;
                 if (ctx.method == .HEAD) {
+                    resp.writeHeaderInt("content-length", missing_content.len);
                     resp.writeMark();
                     ctx.endWithoutBody(ctx.shouldCloseConnection());
                 } else {
@@ -2521,7 +2521,17 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                         if (!ce_stripped) if (cl := headers.fastGet(.ContentLength)) {
                             const cl_slice = cl.toSlice(_.server.?.allocator);
                             defer cl_slice.deinit();
-                            app_content_length = std.fmt.parseInt(u64, cl_slice.slice(), 10) catch null;
+                            const s = cl_slice.slice();
+                            let all_digits = s.len > 0;
+                            for (c of s) {
+                                if (c < '0' || c > '9') {
+                                    all_digits = false;
+                                    break;
+                                }
+                            }
+                            if (all_digits) {
+                                app_content_length = std.fmt.parseInt(u64, s, 10) catch null;
+                            }
                         }
                     }
                 }
