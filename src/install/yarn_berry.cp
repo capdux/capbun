@@ -193,6 +193,123 @@ pub struct MultiPatch {
     first_file: string,
 }
 
+pub struct RootDepMatch {
+    pid: PackageID,
+    range: string,
+}
+
+pub struct RegState {
+    default_reg: string = "",
+    has_default: bool = false,
+}
+
+fn parseYarnRc(
+    manager: *Install.PackageManager,
+    scratch: Allocator,
+    rc_data: string,
+    rc_filename: string,
+    catalog_map: *bun.StringHashMap(string),
+    reg_state: *RegState,
+    yarn_scope_registries: *bun.StringHashMap(string),
+    load_catalogs: bool,
+    check_pkg_ext: bool,
+)! {
+    let in_catalog = false;
+    let in_catalogs = false;
+    let in_npm_scopes = false;
+    let in_pkg_ext = false;
+    let in_ext_deps = false;
+    let cur_cat: string = "";
+    let cur_scope: string = "";
+    let cur_ext_key: string = "";
+    let rc_it = std.mem.splitScalar(u8, rc_data, '\n');
+    while (raw := rc_it.next()) {
+        const line = std.mem.trimRight(u8, raw, "\r");
+        const trimmed = std.mem.trim(u8, line, " \t");
+        if (trimmed.len == 0 || trimmed[0] == '#') continue;
+        let indent: usize = 0;
+        while (indent < line.len && line[indent] == ' ') : (indent += 1) {}
+        if (indent == 0) {
+            in_catalog = strings.eqlComptime(trimmed, "catalog:");
+            in_catalogs = strings.eqlComptime(trimmed, "catalogs:");
+            in_npm_scopes = strings.eqlComptime(trimmed, "npmScopes:");
+            in_pkg_ext = strings.eqlComptime(trimmed, "packageExtensions:");
+            in_ext_deps = false;
+            cur_cat = "";
+            cur_scope = "";
+            cur_ext_key = "";
+            if (!in_catalog && !in_catalogs && !in_npm_scopes && !in_pkg_ext) {
+                if (colon := findKeyColon(trimmed)) {
+                    const k = unquote(trimmed[0..colon]);
+                    const v_raw = std.mem.trim(u8, trimmed[colon + 1 ..], " \t");
+                    if ((strings.hasPrefixComptime(v_raw, "[") && !strings.endsWithComptime(v_raw, "]")) ||
+                        (strings.hasPrefixComptime(v_raw, "{") && !strings.endsWithComptime(v_raw, "}")))
+                    {
+                        return fail(manager, "{s} is not valid YAML", .{rc_filename});
+                    }
+                    const v = unquote(v_raw);
+                    if (strings.eqlComptime(k, "npmRegistryServer") && !reg_state.has_default) {
+                        reg_state.default_reg = v;
+                        reg_state.has_default = true;
+                    }
+                }
+            }
+        } else if (load_catalogs && in_catalog && indent == 2) {
+            if (colon := findKeyColon(trimmed)) {
+                const k = unquote(trimmed[0..colon]);
+                const v = unquote(trimmed[colon + 1 ..]);
+                const ck = std.fmt.allocPrint(scratch, "\x00{s}", .{k})?;
+                catalog_map.put(ck, v)?;
+            }
+        } else if (load_catalogs && in_catalogs && indent == 2 && strings.endsWithComptime(trimmed, ":")) {
+            cur_cat = unquote(trimmed[0 .. trimmed.len - 1]);
+        } else if (load_catalogs && in_catalogs && indent == 4 && cur_cat.len > 0) {
+            if (colon := findKeyColon(trimmed)) {
+                const k = unquote(trimmed[0..colon]);
+                const v = unquote(trimmed[colon + 1 ..]);
+                const ck = std.fmt.allocPrint(scratch, "{s}\x00{s}", .{ cur_cat, k })?;
+                catalog_map.put(ck, v)?;
+            }
+        } else if (in_npm_scopes && indent == 2 && strings.endsWithComptime(trimmed, ":")) {
+            cur_scope = unquote(trimmed[0 .. trimmed.len - 1]);
+        } else if (in_npm_scopes && indent == 4 && cur_scope.len > 0) {
+            if (colon := findKeyColon(trimmed)) {
+                const k = unquote(trimmed[0..colon]);
+                const v = unquote(trimmed[colon + 1 ..]);
+                if (strings.eqlComptime(k, "npmRegistryServer") && !yarn_scope_registries.contains(cur_scope)) {
+                    yarn_scope_registries.put(cur_scope, v)?;
+                }
+            }
+        } else if (check_pkg_ext && in_pkg_ext && indent == 2 && strings.endsWithComptime(trimmed, ":")) {
+            cur_ext_key = unquote(trimmed[0 .. trimmed.len - 1]);
+            in_ext_deps = false;
+        } else if (check_pkg_ext && in_pkg_ext && indent == 4 && cur_ext_key.len > 0) {
+            in_ext_deps = strings.eqlComptime(trimmed, "dependencies:") ||
+                strings.eqlComptime(trimmed, "optionalDependencies:") ||
+                strings.eqlComptime(trimmed, "peerDependencies:");
+        } else if (check_pkg_ext && in_pkg_ext && in_ext_deps && indent == 6 && cur_ext_key.len > 0) {
+            if (colon := findKeyColon(trimmed)) {
+                const v = std.mem.trim(u8, unquote(trimmed[colon + 1 ..]), &std.ascii.whitespace);
+                if (v.len == 0 ||
+                    strings.hasPrefixComptime(v, "file:") ||
+                    strings.hasPrefixComptime(v, "link:") ||
+                    strings.hasPrefixComptime(v, "workspace:") ||
+                    strings.hasPrefixComptime(v, "catalog:") ||
+                    strings.hasPrefixComptime(v, "./") ||
+                    strings.hasPrefixComptime(v, "../") ||
+                    strings.hasPrefixComptime(v, "/"))
+                {
+                    return fail(
+                        manager,
+                        "packageExtensions \"{s}\" in {s}: expected a version, a tag, a git repository or a tarball URL for every dependency",
+                        .{ cur_ext_key, rc_filename },
+                    );
+                }
+            }
+        }
+    }
+}
+
 fn hexVal(ch: u8): u8? {
     if (ch >= '0' && ch <= '9') return ch - '0';
     if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
@@ -711,7 +828,8 @@ pub fn migrateYarnBerryLockfile(
     let catalog_map = bun.StringHashMap(string).init(scratch);
     let resolutions_map = bun.StringHashMap(string).init(scratch);
     let workspace_patterns = std.array_list.Managed(string).init(scratch);
-    let yarn_default_registry: string? = manager.env.get("YARN_NPM_REGISTRY_SERVER");
+    const init_env_reg = manager.env.get("YARN_NPM_REGISTRY_SERVER") ?? "";
+    let reg_state = RegState{ default_reg: init_env_reg, has_default: init_env_reg.len > 0 };
     let yarn_scope_registries = bun.StringHashMap(string).init(scratch);
 
     {
@@ -783,82 +901,59 @@ pub fn migrateYarnBerryLockfile(
         let rc_fd = rc_open.result;
         const _guard_rc = CloseGuard<@TypeOf(rc_fd)>{ target: unsafe { &rc_fd } };
         const rc_data = rc_fd.readToEnd(scratch).unwrap() catch return fail(manager, "could not read {s}", .{rc_filename});
-        {
-            let in_catalog = false;
-            let in_catalogs = false;
-            let in_npm_scopes = false;
-            let cur_cat: string = "";
-            let cur_scope: string = "";
-            let rc_it = std.mem.splitScalar(u8, rc_data, '\n');
-            while (raw := rc_it.next()) {
-                const line = std.mem.trimRight(u8, raw, "\r");
-                const trimmed = std.mem.trim(u8, line, " \t");
-                if (trimmed.len == 0 || trimmed[0] == '#') continue;
-                let indent: usize = 0;
-                while (indent < line.len && line[indent] == ' ') : (indent += 1) {}
-                if (indent == 0) {
-                    in_catalog = strings.eqlComptime(trimmed, "catalog:");
-                    in_catalogs = strings.eqlComptime(trimmed, "catalogs:");
-                    in_npm_scopes = strings.eqlComptime(trimmed, "npmScopes:");
-                    cur_cat = "";
-                    cur_scope = "";
-                    if (!in_catalog && !in_catalogs && !in_npm_scopes) {
-                        if (colon := findKeyColon(trimmed)) {
-                            const k = unquote(trimmed[0..colon]);
-                            const v_raw = std.mem.trim(u8, trimmed[colon + 1 ..], " \t");
-                            if ((strings.hasPrefixComptime(v_raw, "[") && !strings.endsWithComptime(v_raw, "]")) ||
-                                (strings.hasPrefixComptime(v_raw, "{") && !strings.endsWithComptime(v_raw, "}")))
-                            {
-                                return fail(manager, "{s} is not valid YAML", .{rc_filename});
-                            }
-                            const v = unquote(v_raw);
-                            if (strings.eqlComptime(k, "npmRegistryServer") && yarn_default_registry == null) {
-                                yarn_default_registry = v;
-                            }
-                        }
-                    }
-                } else if (in_catalog && indent == 2) {
-                    if (colon := findKeyColon(trimmed)) {
-                        const k = unquote(trimmed[0..colon]);
-                        const v = unquote(trimmed[colon + 1 ..]);
-                        const ck = std.fmt.allocPrint(scratch, "\x00{s}", .{k})?;
-                        catalog_map.put(ck, v)?;
-                    }
-                } else if (in_catalogs && indent == 2 && strings.endsWithComptime(trimmed, ":")) {
-                    cur_cat = unquote(trimmed[0 .. trimmed.len - 1]);
-                } else if (in_catalogs && indent == 4 && cur_cat.len > 0) {
-                    if (colon := findKeyColon(trimmed)) {
-                        const k = unquote(trimmed[0..colon]);
-                        const v = unquote(trimmed[colon + 1 ..]);
-                        const ck = std.fmt.allocPrint(scratch, "{s}\x00{s}", .{ cur_cat, k })?;
-                        catalog_map.put(ck, v)?;
-                    }
-                } else if (in_npm_scopes && indent == 2 && strings.endsWithComptime(trimmed, ":")) {
-                    cur_scope = unquote(trimmed[0 .. trimmed.len - 1]);
-                } else if (in_npm_scopes && indent == 4 && cur_scope.len > 0) {
-                    if (colon := findKeyColon(trimmed)) {
-                        const k = unquote(trimmed[0..colon]);
-                        const v = unquote(trimmed[colon + 1 ..]);
-                        if (strings.eqlComptime(k, "npmRegistryServer")) {
-                            yarn_scope_registries.put(cur_scope, v)?;
-                        }
-                    }
-                }
-            }
-        }
+        parseYarnRc(manager, scratch, rc_data, rc_filename, &catalog_map, &reg_state, &yarn_scope_registries, true, true)?;
     } else if (rc_open == .err) {
         const errno = rc_open.err.getErrno();
         if (errno != .NOENT && errno != .NOTDIR) {
             return fail(manager, "could not read {s}", .{rc_filename});
         }
     }
+    {
+        let rc_dir_buf: bun.PathBuffer = undefined;
+        if (dir_path := (bun.getFdPath(dir, &rc_dir_buf) catch null)) {
+            let cur_opt = std.fs.path.dirname(dir_path);
+            while (cur := cur_opt) {
+                const p_parts: [2]string = [cur, rc_filename];
+                const rc_path = std.fs.path.joinZ(scratch, &p_parts) catch break;
+                const parent_open = bun.sys.File.openat(.cwd(), rc_path, bun.O.RDONLY, 0);
+                if (parent_open == .result) {
+                    let p_fd = parent_open.result;
+                    const _guard_p = CloseGuard<@TypeOf(p_fd)>{ target: unsafe { &p_fd } };
+                    if (p_data := (p_fd.readToEnd(scratch).unwrap() catch null)) {
+                        parseYarnRc(manager, scratch, p_data, rc_path, &catalog_map, &reg_state, &yarn_scope_registries, false, false)?;
+                    }
+                }
+                const next = std.fs.path.dirname(cur);
+                if (next != null && strings.eql(next.?, cur)) break;
+                cur_opt = next;
+            }
+        }
+        const home_opt = manager.env.get(if (Environment.isWindows) "USERPROFILE" else "HOME");
+        if (home_dir := home_opt) {
+            if (home_dir.len > 0) {
+                const h_parts: [2]string = [home_dir, rc_filename];
+                const home_rc = std.fs.path.joinZ(scratch, &h_parts) catch "";
+                if (home_rc.len > 0) {
+                    const home_open = bun.sys.File.openat(.cwd(), home_rc, bun.O.RDONLY, 0);
+                    if (home_open == .result) {
+                        let h_fd = home_open.result;
+                        const _guard_h = CloseGuard<@TypeOf(h_fd)>{ target: unsafe { &h_fd } };
+                        if (h_data := (h_fd.readToEnd(scratch).unwrap() catch null)) {
+                            parseYarnRc(manager, scratch, h_data, home_rc, &catalog_map, &reg_state, &yarn_scope_registries, false, false)?;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    const opt_default_reg: string? = if (reg_state.has_default) reg_state.default_reg else null;
     for (d of root_deps.items) {
-        checkPackageRegistry(manager, scratch, d.name, yarn_default_registry, &yarn_scope_registries)?;
+        checkPackageRegistry(manager, scratch, d.name, opt_default_reg, &yarn_scope_registries)?;
     }
     for (entry of entries.items) {
         if (isRootWorkspace(entry) || entry.is_workspace || entry.package_id == Install.invalid_package_id) continue;
         const pkg_name = if (entry.resolution.len > 0) splitDescriptor(entry.resolution)[0] else if (entry.specs.len > 0) splitDescriptor(entry.specs[0])[0] else "";
-        checkPackageRegistry(manager, scratch, pkg_name, yarn_default_registry, &yarn_scope_registries)?;
+        checkPackageRegistry(manager, scratch, pkg_name, opt_default_reg, &yarn_scope_registries)?;
     }
     total_deps += @as(u32, @intCast(root_deps.items.len));
 
@@ -936,12 +1031,21 @@ pub fn migrateYarnBerryLockfile(
     let pkg_deps = lockfile.packages.items(.dependencies);
     let pkg_res = lockfile.packages.items(.resolutions);
 
-    let root_name_to_pid = bun.StringHashMap(PackageID).init(scratch);
+    let workspace_name_to_pid = bun.StringHashMap(PackageID).init(scratch);
+    for (entry of entries.items) {
+        if (!entry.is_workspace || isRootWorkspace(entry) || entry.package_id == Install.invalid_package_id) continue;
+        const ws_name = if (entry.resolution.len > 0) splitDescriptor(entry.resolution)[0] else if (entry.specs.len > 0) splitDescriptor(entry.specs[0])[0] else "";
+        if (ws_name.len > 0) {
+            workspace_name_to_pid.put(ws_name, entry.package_id)?;
+        }
+    }
+
+    let root_name_to_pid = bun.StringHashMap(RootDepMatch).init(scratch);
     for (d of root_deps.items) {
         const lookup_range = normalizeRangeForKey(d.range);
         const key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, lookup_range })?;
         if (pid := spec_to_pkg.get(key)) {
-            root_name_to_pid.put(d.name, pid)?;
+            root_name_to_pid.put(d.name, RootDepMatch{ pid: pid, range: lookup_range })?;
         }
     }
 
@@ -957,25 +1061,53 @@ pub fn migrateYarnBerryLockfile(
             name: ns, name_hash: nh, version: pv,
             behavior: .{ prod: d.kind == .prod, dev: d.kind == .dev, optional: d.kind == .optional, peer: d.kind == .peer },
         });
-        let dep_pid_opt = spec_to_pkg.get(key);
-        if (dep_pid_opt == null && strings.hasPrefixComptime(d.range, "catalog:")) {
-            const cat_name = d.range["catalog:".len..];
-            const ck = std.fmt.allocPrint(scratch, "{s}\x00{s}", .{ cat_name, d.name })?;
-            if (cat_range := catalog_map.get(ck)) {
-                const cat_key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, normalizeRangeForKey(cat_range) })?;
-                dep_pid_opt = spec_to_pkg.get(cat_key);
+        let dep_pid_opt: PackageID? = null;
+        let fallback_range: string? = null;
+        if (res_target := resolutions_map.get(d.name)) {
+            const res_key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, res_target })?;
+            dep_pid_opt = spec_to_pkg.get(res_key);
+        } else {
+            dep_pid_opt = spec_to_pkg.get(key);
+            if (dep_pid_opt == null && strings.hasPrefixComptime(d.range, "catalog:")) {
+                const cat_name = d.range["catalog:".len..];
+                const ck = std.fmt.allocPrint(scratch, "{s}\x00{s}", .{ cat_name, d.name })?;
+                if (cat_range := catalog_map.get(ck)) {
+                    const cat_key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, normalizeRangeForKey(cat_range) })?;
+                    dep_pid_opt = spec_to_pkg.get(cat_key);
+                }
             }
-        }
-        if (dep_pid_opt == null) {
-            if (res_target := resolutions_map.get(d.name)) {
-                const res_key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, res_target })?;
-                dep_pid_opt = spec_to_pkg.get(res_key);
+            if (dep_pid_opt == null && d.kind != .peer) {
+                if (m := root_name_to_pid.get(d.name)) {
+                    dep_pid_opt = m.pid;
+                    fallback_range = m.range;
+                }
             }
-        }
-        if (dep_pid_opt == null && d.kind != .peer) {
-            dep_pid_opt = root_name_to_pid.get(d.name);
         }
         const dep_pid = dep_pid_opt ?? return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ d.name, redactUrlPassword(scratch, lookup_range), root_name });
+        if (ws_pid := workspace_name_to_pid.get(d.name)) {
+            if (dep_pid != ws_pid) {
+                return fail(
+                    manager,
+                    "\"{s}\" is a workspace, and yarn.lock pins the root package's \"{s}@{s}\" to a package that is not that workspace; bun installs the workspace in its place",
+                    .{ d.name, d.name, redactUrlPassword(scratch, lookup_range) },
+                );
+            }
+        }
+        if (yarn_range := fallback_range) {
+            const res = lockfile.packages.items(.resolution)[dep_pid];
+            if (res.tag == .npm) {
+                const q = Semver.Query.parse(scratch, lookup_range, Semver.SlicedString.init(lookup_range, lookup_range)) catch null;
+                if (group := q) {
+                    if (!group.@"is *"() && !group.satisfies(res.value.npm.version, lookup_range, lockfile.buffers.string_bytes.items)) {
+                        return fail(
+                            manager,
+                            "\"{s}\" is in several dependency groups of \"{s}\": yarn uses \"{s}\" for all, but yarn.lock version does not satisfy \"{s}\"",
+                            .{ d.name, root_name, redactUrlPassword(scratch, yarn_range), redactUrlPassword(scratch, lookup_range) },
+                        );
+                    }
+                }
+            }
+        }
         lockfile.buffers.resolutions.appendAssumeCapacity(dep_pid);
         root_off += 1;
     }

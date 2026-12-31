@@ -221,6 +221,16 @@ pub const MultiPatch = struct {
     first_file: []const u8,
 };
 
+pub const RootDepMatch = struct {
+    pid: PackageID,
+    range: []const u8,
+};
+
+pub const RegState = struct {
+    default_reg: []const u8 = "",
+    has_default: bool = false,
+};
+
 const string = []const u8;
 const Allocator = std.mem.Allocator;
 const String = Semver.String;
@@ -363,6 +373,121 @@ pub fn splitDescriptor(spec: []const u8) [2][]const u8 {
             return [2][]const u8{ spec[0..at], normalizeRangeForKey(spec[(at + 1)..]) };
         }
         return [2][]const u8{ spec, "" };
+}
+
+pub fn parseYarnRc(manager: *Install.PackageManager, scratch: Allocator, rc_data: []const u8, rc_filename: []const u8, catalog_map: *bun.StringHashMap(string), reg_state: *RegState, yarn_scope_registries: *bun.StringHashMap(string), load_catalogs: bool, check_pkg_ext: bool) !void {
+        var in_catalog = false;
+        _ = &in_catalog;
+        var in_catalogs = false;
+        _ = &in_catalogs;
+        var in_npm_scopes = false;
+        _ = &in_npm_scopes;
+        var in_pkg_ext = false;
+        _ = &in_pkg_ext;
+        var in_ext_deps = false;
+        _ = &in_ext_deps;
+        var cur_cat: []const u8 = "";
+        _ = &cur_cat;
+        var cur_scope: []const u8 = "";
+        _ = &cur_scope;
+        var cur_ext_key: []const u8 = "";
+        _ = &cur_ext_key;
+        var rc_it = std.mem.splitScalar(u8, rc_data, 10);
+        _ = &rc_it;
+        while (rc_it.next()) |raw| {
+            const line = std.mem.trimRight(u8, raw, "\r");
+            const trimmed = std.mem.trim(u8, line, " \t");
+            if (((trimmed.len == 0) or (trimmed[0] == 35))) {
+                continue;
+            }
+            var indent: usize = 0;
+            _ = &indent;
+            while (((indent < line.len) and (line[@as(usize, @intCast(indent))] == 32))) : (indent = (indent + 1)) {
+            }
+            if ((indent == 0)) {
+                in_catalog = strings.eqlComptime(trimmed, "catalog:");
+                in_catalogs = strings.eqlComptime(trimmed, "catalogs:");
+                in_npm_scopes = strings.eqlComptime(trimmed, "npmScopes:");
+                in_pkg_ext = strings.eqlComptime(trimmed, "packageExtensions:");
+                in_ext_deps = false;
+                cur_cat = "";
+                cur_scope = "";
+                cur_ext_key = "";
+                if (((((!in_catalog) and (!in_catalogs)) and (!in_npm_scopes)) and (!in_pkg_ext))) {
+                    if (findKeyColon(trimmed)) |colon| {
+                        _ = &colon;
+                        const k = unquote(trimmed[0..colon]);
+                        const v_raw = std.mem.trim(u8, trimmed[(colon + 1)..], " \t");
+                        if (((strings.hasPrefixComptime(v_raw, "[") and (!strings.endsWithComptime(v_raw, "]"))) or (strings.hasPrefixComptime(v_raw, "{") and (!strings.endsWithComptime(v_raw, "}"))))) {
+                            return fail(manager, "{s} is not valid YAML", .{ rc_filename });
+                        }
+                        const v = unquote(v_raw);
+                        if ((strings.eqlComptime(k, "npmRegistryServer") and (!reg_state.has_default))) {
+                            reg_state.default_reg = v;
+                            reg_state.has_default = true;
+                        }
+                    }
+                }
+            } else {
+                if (((load_catalogs and in_catalog) and (indent == 2))) {
+                    if (findKeyColon(trimmed)) |colon| {
+                        _ = &colon;
+                        const k = unquote(trimmed[0..colon]);
+                        const v = unquote(trimmed[(colon + 1)..]);
+                        const ck = try std.fmt.allocPrint(scratch, "\x00{s}", .{ k });
+                        _ = try catalog_map.put(ck, v);
+                    }
+                } else {
+                    if ((((load_catalogs and in_catalogs) and (indent == 2)) and strings.endsWithComptime(trimmed, ":"))) {
+                        cur_cat = unquote(trimmed[0..(trimmed.len - 1)]);
+                    } else {
+                        if ((((load_catalogs and in_catalogs) and (indent == 4)) and (cur_cat.len > 0))) {
+                            if (findKeyColon(trimmed)) |colon| {
+                                _ = &colon;
+                                const k = unquote(trimmed[0..colon]);
+                                const v = unquote(trimmed[(colon + 1)..]);
+                                const ck = try std.fmt.allocPrint(scratch, "{s}\x00{s}", .{ cur_cat, k });
+                                _ = try catalog_map.put(ck, v);
+                            }
+                        } else {
+                            if (((in_npm_scopes and (indent == 2)) and strings.endsWithComptime(trimmed, ":"))) {
+                                cur_scope = unquote(trimmed[0..(trimmed.len - 1)]);
+                            } else {
+                                if (((in_npm_scopes and (indent == 4)) and (cur_scope.len > 0))) {
+                                    if (findKeyColon(trimmed)) |colon| {
+                                        _ = &colon;
+                                        const k = unquote(trimmed[0..colon]);
+                                        const v = unquote(trimmed[(colon + 1)..]);
+                                        if ((strings.eqlComptime(k, "npmRegistryServer") and (!yarn_scope_registries.contains(cur_scope)))) {
+                                            _ = try yarn_scope_registries.put(cur_scope, v);
+                                        }
+                                    }
+                                } else {
+                                    if ((((check_pkg_ext and in_pkg_ext) and (indent == 2)) and strings.endsWithComptime(trimmed, ":"))) {
+                                        cur_ext_key = unquote(trimmed[0..(trimmed.len - 1)]);
+                                        in_ext_deps = false;
+                                    } else {
+                                        if ((((check_pkg_ext and in_pkg_ext) and (indent == 4)) and (cur_ext_key.len > 0))) {
+                                            in_ext_deps = ((strings.eqlComptime(trimmed, "dependencies:") or strings.eqlComptime(trimmed, "optionalDependencies:")) or strings.eqlComptime(trimmed, "peerDependencies:"));
+                                        } else {
+                                            if (((((check_pkg_ext and in_pkg_ext) and in_ext_deps) and (indent == 6)) and (cur_ext_key.len > 0))) {
+                                                if (findKeyColon(trimmed)) |colon| {
+                                                    _ = &colon;
+                                                    const v = std.mem.trim(u8, unquote(trimmed[(colon + 1)..]), (&std.ascii.whitespace));
+                                                    if (((((((((v.len == 0) or strings.hasPrefixComptime(v, "file:")) or strings.hasPrefixComptime(v, "link:")) or strings.hasPrefixComptime(v, "workspace:")) or strings.hasPrefixComptime(v, "catalog:")) or strings.hasPrefixComptime(v, "./")) or strings.hasPrefixComptime(v, "../")) or strings.hasPrefixComptime(v, "/"))) {
+                                                        return fail(manager, "packageExtensions \"{s}\" in {s}: expected a version, a tag, a git repository or a tarball URL for every dependency", .{ cur_ext_key, rc_filename });
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 }
 
 pub fn hexVal(ch: u8) ?u8 {
@@ -954,8 +1079,9 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         _ = &resolutions_map;
         var workspace_patterns = std.array_list.Managed(string).init(scratch);
         _ = &workspace_patterns;
-        var yarn_default_registry: ?[]const u8 = manager.env.get("YARN_NPM_REGISTRY_SERVER");
-        _ = &yarn_default_registry;
+        const init_env_reg = ((manager.env.get("YARN_NPM_REGISTRY_SERVER")) orelse (@as([]const u8, "")));
+        var reg_state = RegState{ .default_reg = init_env_reg, .has_default = (init_env_reg.len > 0) };
+        _ = &reg_state;
         var yarn_scope_registries = bun.StringHashMap(string).init(scratch);
         _ = &yarn_scope_registries;
         {
@@ -1055,91 +1181,7 @@ else => null,
             var ___guard_rc_moved = false; _ = &___guard_rc_moved;
             defer if (!___guard_rc_moved) { ___guard_rc_moved = true; const __T = @TypeOf(_guard_rc); if (@typeInfo(__T) == .optional) { if (_guard_rc) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_rc.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_rc; _drop_val.__cp_deinit(); } };
             const rc_data = (blk_catch_13: { break :blk_catch_13 ((rc_fd.readToEnd(scratch).unwrap()) catch |__ce_13| { _ = &__ce_13; return fail(manager, "could not read {s}", .{ rc_filename }); }); });
-            {
-                var in_catalog = false;
-                _ = &in_catalog;
-                var in_catalogs = false;
-                _ = &in_catalogs;
-                var in_npm_scopes = false;
-                _ = &in_npm_scopes;
-                var cur_cat: []const u8 = "";
-                _ = &cur_cat;
-                var cur_scope: []const u8 = "";
-                _ = &cur_scope;
-                var rc_it = std.mem.splitScalar(u8, rc_data, 10);
-                _ = &rc_it;
-                while (rc_it.next()) |raw| {
-                    const line = std.mem.trimRight(u8, raw, "\r");
-                    const trimmed = std.mem.trim(u8, line, " \t");
-                    if (((trimmed.len == 0) or (trimmed[0] == 35))) {
-                        continue;
-                    }
-                    var indent: usize = 0;
-                    _ = &indent;
-                    while (((indent < line.len) and (line[@as(usize, @intCast(indent))] == 32))) : (indent = (indent + 1)) {
-                    }
-                    if ((indent == 0)) {
-                        in_catalog = strings.eqlComptime(trimmed, "catalog:");
-                        in_catalogs = strings.eqlComptime(trimmed, "catalogs:");
-                        in_npm_scopes = strings.eqlComptime(trimmed, "npmScopes:");
-                        cur_cat = "";
-                        cur_scope = "";
-                        if ((((!in_catalog) and (!in_catalogs)) and (!in_npm_scopes))) {
-                            if (findKeyColon(trimmed)) |colon| {
-                                _ = &colon;
-                                const k = unquote(trimmed[0..colon]);
-                                const v_raw = std.mem.trim(u8, trimmed[(colon + 1)..], " \t");
-                                if (((strings.hasPrefixComptime(v_raw, "[") and (!strings.endsWithComptime(v_raw, "]"))) or (strings.hasPrefixComptime(v_raw, "{") and (!strings.endsWithComptime(v_raw, "}"))))) {
-                                    return fail(manager, "{s} is not valid YAML", .{ rc_filename });
-                                }
-                                const v = unquote(v_raw);
-                                if ((strings.eqlComptime(k, "npmRegistryServer") and (yarn_default_registry == null))) {
-                                    yarn_default_registry = v;
-                                }
-                            }
-                        }
-                    } else {
-                        if ((in_catalog and (indent == 2))) {
-                            if (findKeyColon(trimmed)) |colon| {
-                                _ = &colon;
-                                const k = unquote(trimmed[0..colon]);
-                                const v = unquote(trimmed[(colon + 1)..]);
-                                const ck = try std.fmt.allocPrint(scratch, "\x00{s}", .{ k });
-                                _ = try catalog_map.put(ck, v);
-                            }
-                        } else {
-                            if (((in_catalogs and (indent == 2)) and strings.endsWithComptime(trimmed, ":"))) {
-                                cur_cat = unquote(trimmed[0..(trimmed.len - 1)]);
-                            } else {
-                                if (((in_catalogs and (indent == 4)) and (cur_cat.len > 0))) {
-                                    if (findKeyColon(trimmed)) |colon| {
-                                        _ = &colon;
-                                        const k = unquote(trimmed[0..colon]);
-                                        const v = unquote(trimmed[(colon + 1)..]);
-                                        const ck = try std.fmt.allocPrint(scratch, "{s}\x00{s}", .{ cur_cat, k });
-                                        _ = try catalog_map.put(ck, v);
-                                    }
-                                } else {
-                                    if (((in_npm_scopes and (indent == 2)) and strings.endsWithComptime(trimmed, ":"))) {
-                                        cur_scope = unquote(trimmed[0..(trimmed.len - 1)]);
-                                    } else {
-                                        if (((in_npm_scopes and (indent == 4)) and (cur_scope.len > 0))) {
-                                            if (findKeyColon(trimmed)) |colon| {
-                                                _ = &colon;
-                                                const k = unquote(trimmed[0..colon]);
-                                                const v = unquote(trimmed[(colon + 1)..]);
-                                                if (strings.eqlComptime(k, "npmRegistryServer")) {
-                                                    _ = try yarn_scope_registries.put(cur_scope, v);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            _ = try parseYarnRc(manager, scratch, rc_data, rc_filename, (&catalog_map), (&reg_state), (&yarn_scope_registries), true, true);
         } else {
             if ((rc_open == .err)) {
                 const errno = rc_open.err.getErrno();
@@ -1148,9 +1190,70 @@ else => null,
                 }
             }
         }
+        {
+            var rc_dir_buf: bun.PathBuffer = undefined;
+            _ = &rc_dir_buf;
+            if (((bun.getFdPath(dir, (&rc_dir_buf))) catch null)) |dir_path| {
+                _ = &dir_path;
+                var cur_opt = std.fs.path.dirname(dir_path);
+                _ = &cur_opt;
+                while (cur_opt) |cur| {
+                    const p_parts: [2][]const u8 = [2][]const u8{ cur, rc_filename };
+                    const rc_path = (blk_catch_15: { break :blk_catch_15 ((std.fs.path.joinZ(scratch, (&p_parts))) catch |__ce_15| { _ = &__ce_15; break; }); });
+                    const parent_open = bun.sys.File.openat(.cwd(), rc_path, bun.O.RDONLY, 0);
+                    if ((parent_open == .result)) {
+                        var p_fd = parent_open.result;
+                        _ = &p_fd;
+                        var _guard_p = CloseGuard(@TypeOf(p_fd)){ .target = (blk_u_18: {
+                        break :blk_u_18 (&p_fd);
+
+}) };
+                        _ = &_guard_p;
+                        var ___guard_p_moved = false; _ = &___guard_p_moved;
+                        defer if (!___guard_p_moved) { ___guard_p_moved = true; const __T = @TypeOf(_guard_p); if (@typeInfo(__T) == .optional) { if (_guard_p) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_p.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_p; _drop_val.__cp_deinit(); } };
+                        if (((p_fd.readToEnd(scratch).unwrap()) catch null)) |p_data| {
+                            _ = &p_data;
+                            _ = try parseYarnRc(manager, scratch, p_data, rc_path, (&catalog_map), (&reg_state), (&yarn_scope_registries), false, false);
+                        }
+                    }
+                    const next = std.fs.path.dirname(cur);
+                    if (((next != null) and strings.eql(next.?, cur))) {
+                        break;
+                    }
+                    cur_opt = next;
+                }
+            }
+            const home_opt = manager.env.get((if (Environment.isWindows) "USERPROFILE" else "HOME"));
+            if (home_opt) |home_dir| {
+                _ = &home_dir;
+                if ((home_dir.len > 0)) {
+                    const h_parts: [2][]const u8 = [2][]const u8{ home_dir, rc_filename };
+                    const home_rc = (blk_catch_17: { break :blk_catch_17 ((std.fs.path.joinZ(scratch, (&h_parts))) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 ""; }); });
+                    if ((home_rc.len > 0)) {
+                        const home_open = bun.sys.File.openat(.cwd(), home_rc, bun.O.RDONLY, 0);
+                        if ((home_open == .result)) {
+                            var h_fd = home_open.result;
+                            _ = &h_fd;
+                            var _guard_h = CloseGuard(@TypeOf(h_fd)){ .target = (blk_u_19: {
+                            break :blk_u_19 (&h_fd);
+
+}) };
+                            _ = &_guard_h;
+                            var ___guard_h_moved = false; _ = &___guard_h_moved;
+                            defer if (!___guard_h_moved) { ___guard_h_moved = true; const __T = @TypeOf(_guard_h); if (@typeInfo(__T) == .optional) { if (_guard_h) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_h.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_h; _drop_val.__cp_deinit(); } };
+                            if (((h_fd.readToEnd(scratch).unwrap()) catch null)) |h_data| {
+                                _ = &h_data;
+                                _ = try parseYarnRc(manager, scratch, h_data, home_rc, (&catalog_map), (&reg_state), (&yarn_scope_registries), false, false);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        const opt_default_reg: ?[]const u8 = (if (reg_state.has_default) reg_state.default_reg else null);
         for (root_deps.items) |d| {
             _ = &d;
-            _ = try checkPackageRegistry(manager, scratch, (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), yarn_default_registry, (&yarn_scope_registries));
+            _ = try checkPackageRegistry(manager, scratch, (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), opt_default_reg, (&yarn_scope_registries));
         }
         for (entries.items) |entry| {
             _ = &entry;
@@ -1158,7 +1261,7 @@ else => null,
                 continue;
             }
             const pkg_name = (if ((entry.resolution.len > 0)) splitDescriptor(entry.resolution)[0] else (if ((entry.specs.len > 0)) splitDescriptor(entry.specs[0])[0] else ""));
-            _ = try checkPackageRegistry(manager, scratch, pkg_name, yarn_default_registry, (&yarn_scope_registries));
+            _ = try checkPackageRegistry(manager, scratch, pkg_name, opt_default_reg, (&yarn_scope_registries));
         }
         total_deps = (total_deps + @as(u32, @intCast(root_deps.items.len)));
         _ = try lockfile.packages.ensureTotalCapacity(allocator, next_id);
@@ -1209,7 +1312,19 @@ else => null,
         _ = &pkg_deps;
         var pkg_res = lockfile.packages.items(.resolutions);
         _ = &pkg_res;
-        var root_name_to_pid = bun.StringHashMap(PackageID).init(scratch);
+        var workspace_name_to_pid = bun.StringHashMap(PackageID).init(scratch);
+        _ = &workspace_name_to_pid;
+        for (entries.items) |entry| {
+            _ = &entry;
+            if ((((!entry.is_workspace) or isRootWorkspace(entry)) or (entry.package_id == Install.invalid_package_id))) {
+                continue;
+            }
+            const ws_name = (if ((entry.resolution.len > 0)) splitDescriptor(entry.resolution)[0] else (if ((entry.specs.len > 0)) splitDescriptor(entry.specs[0])[0] else ""));
+            if ((ws_name.len > 0)) {
+                _ = try workspace_name_to_pid.put(ws_name, entry.package_id);
+            }
+        }
+        var root_name_to_pid = bun.StringHashMap(RootDepMatch).init(scratch);
         _ = &root_name_to_pid;
         for (root_deps.items) |d| {
             _ = &d;
@@ -1217,7 +1332,7 @@ else => null,
             const key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), lookup_range });
             if (spec_to_pkg.get(key)) |pid| {
                 _ = &pid;
-                _ = try root_name_to_pid.put((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), pid);
+                _ = try root_name_to_pid.put((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), RootDepMatch{ .pid = pid, .range = lookup_range });
             }
         }
         var root_off: u32 = 0;
@@ -1231,28 +1346,53 @@ else => null,
             const vs = try string_buf.append(lookup_range);
             const pv = ((Dependency.parse(allocator, ns, nh, vs.slice(lockfile.buffers.string_bytes.items), (&vs.sliced(lockfile.buffers.string_bytes.items)), log, manager)) orelse (Dependency.Version.zeroed));
             _ = lockfile.buffers.dependencies.appendAssumeCapacity(Dependency{ .name = ns, .name_hash = nh, .version = pv, .behavior = .{ .prod = (d.kind == .prod), .dev = (d.kind == .dev), .optional = (d.kind == .optional), .peer = (d.kind == .peer) } });
-            var dep_pid_opt = spec_to_pkg.get(key);
+            var dep_pid_opt: ?PackageID = null;
             _ = &dep_pid_opt;
-            if (((dep_pid_opt == null) and strings.hasPrefixComptime(d.range, "catalog:"))) {
-                const cat_name = d.range["catalog:".len..];
-                const ck = try std.fmt.allocPrint(scratch, "{s}\x00{s}", .{ cat_name, (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name) });
-                if (catalog_map.get(ck)) |cat_range| {
-                    _ = &cat_range;
-                    const cat_key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), normalizeRangeForKey(cat_range) });
-                    dep_pid_opt = spec_to_pkg.get(cat_key);
+            var fallback_range: ?[]const u8 = null;
+            _ = &fallback_range;
+            if (resolutions_map.get((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name))) |res_target| {
+                _ = &res_target;
+                const res_key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), res_target });
+                dep_pid_opt = spec_to_pkg.get(res_key);
+            } else {
+                dep_pid_opt = spec_to_pkg.get(key);
+                if (((dep_pid_opt == null) and strings.hasPrefixComptime(d.range, "catalog:"))) {
+                    const cat_name = d.range["catalog:".len..];
+                    const ck = try std.fmt.allocPrint(scratch, "{s}\x00{s}", .{ cat_name, (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name) });
+                    if (catalog_map.get(ck)) |cat_range| {
+                        _ = &cat_range;
+                        const cat_key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), normalizeRangeForKey(cat_range) });
+                        dep_pid_opt = spec_to_pkg.get(cat_key);
+                    }
                 }
-            }
-            if ((dep_pid_opt == null)) {
-                if (resolutions_map.get((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name))) |res_target| {
-                    _ = &res_target;
-                    const res_key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), res_target });
-                    dep_pid_opt = spec_to_pkg.get(res_key);
+                if (((dep_pid_opt == null) and (d.kind != .peer))) {
+                    if (root_name_to_pid.get((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name))) |m| {
+                        _ = &m;
+                        dep_pid_opt = m.pid;
+                        fallback_range = m.range;
+                    }
                 }
-            }
-            if (((dep_pid_opt == null) and (d.kind != .peer))) {
-                dep_pid_opt = root_name_to_pid.get((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name));
             }
             const dep_pid = ((dep_pid_opt) orelse { return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), redactUrlPassword(scratch, lookup_range), root_name }); });
+            if (workspace_name_to_pid.get((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name))) |ws_pid| {
+                _ = &ws_pid;
+                if ((dep_pid != ws_pid)) {
+                    return fail(manager, "\"{s}\" is a workspace, and yarn.lock pins the root package's \"{s}@{s}\" to a package that is not that workspace; bun installs the workspace in its place", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), redactUrlPassword(scratch, lookup_range) });
+                }
+            }
+            if (fallback_range) |yarn_range| {
+                _ = &yarn_range;
+                const res = lockfile.packages.items(.resolution)[@as(usize, @intCast(dep_pid))];
+                if ((res.tag == .npm)) {
+                    const q = ((Semver.Query.parse(scratch, lookup_range, Semver.SlicedString.init(lookup_range, lookup_range))) catch null);
+                    if (q) |group| {
+                        _ = &group;
+                        if (((!group.@"is *"()) and (!group.satisfies((if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.version, lookup_range, lockfile.buffers.string_bytes.items)))) {
+                            return fail(manager, "\"{s}\" is in several dependency groups of \"{s}\": yarn uses \"{s}\" for all, but yarn.lock version does not satisfy \"{s}\"", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), root_name, redactUrlPassword(scratch, yarn_range), redactUrlPassword(scratch, lookup_range) });
+                        }
+                    }
+                }
+            }
             _ = lockfile.buffers.resolutions.appendAssumeCapacity(dep_pid);
             root_off = (root_off + 1);
         }
