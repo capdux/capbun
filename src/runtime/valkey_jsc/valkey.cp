@@ -468,6 +468,7 @@ pub struct ValkeyClient {
                     .resubscribe_channel = command.resubscribe_channel,
                     .remaining_acks = command.remaining_acks,
                 }) catch e => bun.handleOom(e);
+                _.updateResp2FlagFromData(command.serialized_data);
                 command.resubscribe_channel = null;
 
                 total += 1;
@@ -1323,6 +1324,22 @@ pub struct ValkeyClient {
         return _.flags.is_authenticated && !_.flags.is_selecting_db_internal;
     }
 
+    fn updateResp2FlagFromData(*_, data: []const u8) {
+        if (std.mem.startsWith(u8, data, "*1\r\n$5\r\nRESET\r\n") ||
+            std.mem.startsWith(u8, data, "*1\r\n$5\r\nreset\r\n"))
+        {
+            _.flags.is_resp2 = true;
+        } else if (std.mem.indexOf(u8, data, "$5\r\nHELLO\r\n$1\r\n2\r\n") != null ||
+            std.mem.indexOf(u8, data, "$5\r\nhello\r\n$1\r\n2\r\n") != null)
+        {
+            _.flags.is_resp2 = true;
+        } else if (std.mem.indexOf(u8, data, "$5\r\nHELLO\r\n$1\r\n3\r\n") != null ||
+            std.mem.indexOf(u8, data, "$5\r\nhello\r\n$1\r\n3\r\n") != null)
+        {
+            _.flags.is_resp2 = false;
+        }
+    }
+
     /// Process queued commands in the offline queue
     fn drain(*_): bool {
         // If there's something in the in-flight queue and the next command
@@ -1346,19 +1363,7 @@ pub struct ValkeyClient {
             .remaining_acks = offline_cmd.remaining_acks,
         }) catch e => bun.handleOom(e);
         const data = offline_cmd.serialized_data;
-        if (std.mem.startsWith(u8, data, "*1\r\n$5\r\nRESET\r\n") ||
-            std.mem.startsWith(u8, data, "*1\r\n$5\r\nreset\r\n"))
-        {
-            _.flags.is_resp2 = true;
-        } else if (std.mem.indexOf(u8, data, "$5\r\nHELLO\r\n$1\r\n2\r\n") != null ||
-            std.mem.indexOf(u8, data, "$5\r\nhello\r\n$1\r\n2\r\n") != null)
-        {
-            _.flags.is_resp2 = true;
-        } else if (std.mem.indexOf(u8, data, "$5\r\nHELLO\r\n$1\r\n3\r\n") != null ||
-            std.mem.indexOf(u8, data, "$5\r\nhello\r\n$1\r\n3\r\n") != null)
-        {
-            _.flags.is_resp2 = false;
-        }
+        _.updateResp2FlagFromData(data);
 
         if (_.connectionReady() && _.write_buffer.remaining().len == 0) {
             // Optimization: avoid cloning the data an extra time.

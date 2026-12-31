@@ -2222,8 +2222,8 @@ _ = entry_steps[@as(usize, @intCast(entry_id.get()))].store(.done, .monotonic);
 .npm => manager.cachedNPMPackageFolderName(pkg_name.slice(string_buf), (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version, null),
 .git => manager.cachedGitFolderName((&pkg_res.value.git), null),
 .github => manager.cachedGitHubFolderName((&pkg_res.value.github), null),
-.local_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).local_tarball, null),
-.remote_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).remote_tarball, null),
+.local_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).local_tarball, installer.lockfile.packages.items(.@"meta")[@as(usize, @intCast(pkg_id))].integrity, null),
+.remote_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).remote_tarball, installer.lockfile.packages.items(.@"meta")[@as(usize, @intCast(pkg_id))].integrity, null),
 else => (comptime unreachable),
 }));
                     _ = &pkg_cache_dir_subpath;

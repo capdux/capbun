@@ -606,7 +606,7 @@ _ = Output.err(e, "failed to read {f}", .{ bun.fmt.quote(package_json_path) });
 
 },
 });
-        const cache_result = manager.computeCacheDirAndSubpath(name, (&actual_package.resolution), (&folder_path_buf), null);
+        const cache_result = manager.computeCacheDirAndSubpath(name, (&actual_package.resolution), (&folder_path_buf), null, actual_package.@"meta".integrity);
         const cache_dir = cache_result.cache_dir;
         const cache_dir_subpath = cache_result.cache_dir_subpath;
         const changes_dir = resolveLocalStoreTarget((&commit_target_buf), argument);
@@ -628,7 +628,7 @@ _ = Output.err(e, "failed to read {f}", .{ bun.fmt.quote(package_json_path) });
         _ = &target_buf;
         const resolved_target = resolveLocalStoreTarget((&target_buf), resolved_dir);
         const changes_dir = bun.path.joinZBuf(pathbuf[0..], (&.{ resolved_target }), .auto);
-        const cache_result = manager.computeCacheDirAndSubpath((if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name).slice(lockfile.buffers.string_bytes.items), (&pkg.resolution), (&folder_path_buf), null);
+        const cache_result = manager.computeCacheDirAndSubpath((if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name).slice(lockfile.buffers.string_bytes.items), (&pkg.resolution), (&folder_path_buf), null, pkg.@"meta".integrity);
         const cache_dir = cache_result.cache_dir;
         const cache_dir_subpath = cache_result.cache_dir_subpath;
         break :brk .{ cache_dir, cache_dir_subpath, changes_dir, pkg };
@@ -1067,7 +1067,7 @@ _ = Output.err(e, "failed to read {f}", .{ bun.fmt.quote(package_json_path) });
         }
         break :existing_patchfile_hash null;
 };
-        const cache_result = manager.computeCacheDirAndSubpath(name, (&actual_package.resolution), (&folder_path_buf), existing_patchfile_hash);
+        const cache_result = manager.computeCacheDirAndSubpath(name, (&actual_package.resolution), (&folder_path_buf), existing_patchfile_hash, actual_package.@"meta".integrity);
         const cache_dir = cache_result.cache_dir;
         const cache_dir_subpath = cache_result.cache_dir_subpath;
         const buf = (if (comptime bun.Environment.isWindows) bun.path.pathToPosixBuf(u8, argument, win_normalizer[0..]) else argument);
@@ -1107,7 +1107,7 @@ _ = Output.err(e, "failed to read {f}", .{ bun.fmt.quote(package_json_path) });
         }
         break :existing_patchfile_hash null;
 };
-        const cache_result = manager.computeCacheDirAndSubpath(pkg_name, (&pkg.resolution), (&folder_path_buf), existing_patchfile_hash);
+        const cache_result = manager.computeCacheDirAndSubpath(pkg_name, (&pkg.resolution), (&folder_path_buf), existing_patchfile_hash, pkg.@"meta".integrity);
         const cache_dir = cache_result.cache_dir;
         const cache_dir_subpath = cache_result.cache_dir_subpath;
         const module_folder_ = resolveModuleFolderForPackage((&store_folder_buf), (&pkg), strbuf, folder.relative_path, name);

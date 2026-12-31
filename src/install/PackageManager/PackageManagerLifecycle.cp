@@ -162,8 +162,8 @@ pub fn determinePreinstallState(
                 .git => manager.cachedGitFolderNamePrintAuto(&pkg.resolution.value.git, patch_hash),
                 .github => manager.cachedGitHubFolderNamePrintAuto(&pkg.resolution.value.github, patch_hash),
                 .npm => manager.cachedNPMPackageFolderName(lockfile.str(&pkg.name), pkg.resolution.value.npm.version, patch_hash),
-                .local_tarball => manager.cachedTarballFolderName(pkg.resolution.value.local_tarball, patch_hash),
-                .remote_tarball => manager.cachedTarballFolderName(pkg.resolution.value.remote_tarball, patch_hash),
+                .local_tarball => manager.cachedTarballFolderName(pkg.resolution.value.local_tarball, pkg.@"meta".integrity, patch_hash),
+                .remote_tarball => manager.cachedTarballFolderName(pkg.resolution.value.remote_tarball, pkg.@"meta".integrity, patch_hash),
                 else => "",
             };
 

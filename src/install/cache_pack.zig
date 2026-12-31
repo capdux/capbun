@@ -746,7 +746,7 @@ pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8
             const name = pkg_names[@as(usize, @intCast(pkg_id))].slice(str_buf);
             var folder_buf: bun.PathBuffer = undefined;
             _ = &folder_buf;
-            const resolved = PackageManager.computeCacheDirAndSubpath(pm, name, resolution, (&folder_buf), null);
+            const resolved = PackageManager.computeCacheDirAndSubpath(pm, name, resolution, (&folder_buf), null, pkg_metas[@as(usize, @intCast(pkg_id))].integrity);
             const subpath = resolved.cache_dir_subpath;
             if ((subpath.len == 0)) {
                 continue;

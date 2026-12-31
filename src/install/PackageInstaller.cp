@@ -1017,11 +1017,11 @@ pub struct PackageInstaller {
                 }
             },
             .local_tarball => {
-                installer.cache_dir_subpath = _.manager.cachedTarballFolderName(resolution.value.local_tarball, patch_contents_hash);
+                installer.cache_dir_subpath = _.manager.cachedTarballFolderName(resolution.value.local_tarball, _.lockfile.packages.items(.@"meta")[package_id].integrity, patch_contents_hash);
                 installer.cache_dir = _.manager.getCacheDirectory();
             },
             .remote_tarball => {
-                installer.cache_dir_subpath = _.manager.cachedTarballFolderName(resolution.value.remote_tarball, patch_contents_hash);
+                installer.cache_dir_subpath = _.manager.cachedTarballFolderName(resolution.value.remote_tarball, _.lockfile.packages.items(.@"meta")[package_id].integrity, patch_contents_hash);
                 installer.cache_dir = _.manager.getCacheDirectory();
             },
             .workspace => {

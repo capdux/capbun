@@ -515,6 +515,7 @@ pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8
             resolution,
             &folder_buf,
             null,
+            pkg_metas[pkg_id].integrity,
         );
         const subpath = resolved.cache_dir_subpath;
         if (subpath.len == 0) continue;

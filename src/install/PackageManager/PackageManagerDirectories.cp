@@ -448,7 +448,17 @@ pub fn cachedNPMPackageFolderPrintBasename(
     }) catch unreachable;
 }
 
-pub fn cachedTarballFolderNamePrint(buf: []u8, url: string, patch_hash: u64?): stringZ {
+pub fn cachedTarballFolderNamePrint(buf: []u8, url: string, integrity: bun.install.Integrity?, patch_hash: u64?): stringZ {
+    if (ig := integrity) {
+        if (ig.tag == .sha512) {
+            const hex = std.fmt.bytesToHex(ig.value[0..16], .lower);
+            return std.fmt.bufPrintZ(buf, "@T@sha512-{s}{f}{f}", .{
+                &hex,
+                CacheVersion.Formatter{ .version_number = CacheVersion.current },
+                PatchHashFmt{ .hash = patch_hash },
+            }) catch unreachable;
+        }
+    }
     return std.fmt.bufPrintZ(buf, "@T@{f}{f}{f}", .{
         bun.fmt.hexIntLower(String.Builder.stringHash(url)),
         CacheVersion.Formatter{ .version_number = CacheVersion.current },
@@ -456,8 +466,8 @@ pub fn cachedTarballFolderNamePrint(buf: []u8, url: string, patch_hash: u64?): s
     }) catch unreachable;
 }
 
-pub fn cachedTarballFolderName(client: *const PackageManager, url: String, patch_hash: u64?): stringZ {
-    return cachedTarballFolderNamePrint(PackageManager.cached_package_folder_name_buf(), client.lockfile.str(&url), patch_hash);
+pub fn cachedTarballFolderName(client: *const PackageManager, url: String, integrity: bun.install.Integrity?, patch_hash: u64?): stringZ {
+    return cachedTarballFolderNamePrint(PackageManager.cached_package_folder_name_buf(), client.lockfile.str(&url), integrity, patch_hash);
 }
 
 pub fn isFolderInCache(client: *PackageManager, folder_path: stringZ): bool {
@@ -590,7 +600,8 @@ pub fn pathForResolution(
             return manager.pathForCachedNPMPath(buf, package_name, npm.version);
         },
         .local_tarball => {
-            const folder_name = manager.cachedTarballFolderName(resolution.value.local_tarball, null);
+            const pkg_integrity = manager.lockfile.packages.items(.@"meta")[package_id].integrity;
+            const folder_name = manager.cachedTarballFolderName(resolution.value.local_tarball, pkg_integrity, null);
             if (!manager.isPackageInCache(folder_name, .local_tarball)) {
                 return error.FileNotFound;
             }
@@ -599,7 +610,8 @@ pub fn pathForResolution(
             return buf[0..joined.len];
         },
         .remote_tarball => {
-            const folder_name = manager.cachedTarballFolderName(resolution.value.remote_tarball, null);
+            const pkg_integrity = manager.lockfile.packages.items(.@"meta")[package_id].integrity;
+            const folder_name = manager.cachedTarballFolderName(resolution.value.remote_tarball, pkg_integrity, null);
             if (!manager.isPackageInCache(folder_name, .remote_tarball)) {
                 return error.FileNotFound;
             }
@@ -626,6 +638,7 @@ pub fn computeCacheDirAndSubpath(
     resolution: *const Resolution,
     folder_path_buf: *bun.PathBuffer,
     patch_hash: u64?,
+    integrity: bun.install.Integrity?,
 ): CacheDirAndSubpath {
     const name = pkg_name;
     const buf = manager.lockfile.buffers.string_bytes.items;
@@ -663,11 +676,11 @@ pub fn computeCacheDirAndSubpath(
             cache_dir = std.fs.cwd();
         },
         .local_tarball => {
-            cache_dir_subpath = manager.cachedTarballFolderName(resolution.value.local_tarball, patch_hash);
+            cache_dir_subpath = manager.cachedTarballFolderName(resolution.value.local_tarball, integrity, patch_hash);
             cache_dir = manager.getCacheDirectory();
         },
         .remote_tarball => {
-            cache_dir_subpath = manager.cachedTarballFolderName(resolution.value.remote_tarball, patch_hash);
+            cache_dir_subpath = manager.cachedTarballFolderName(resolution.value.remote_tarball, integrity, patch_hash);
             cache_dir = manager.getCacheDirectory();
         },
         .workspace => {

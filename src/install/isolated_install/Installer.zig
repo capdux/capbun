@@ -625,8 +625,8 @@ else => pkg_cache_dir_subpath: {
 .npm => manager.cachedNPMPackageFolderName(pkg_name.slice(string_buf), (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version, patch_info.contentsHash()),
 .git => manager.cachedGitFolderName((&pkg_res.value.git), patch_info.contentsHash()),
 .github => manager.cachedGitHubFolderName((&pkg_res.value.github), patch_info.contentsHash()),
-.local_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).local_tarball, patch_info.contentsHash()),
-.remote_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).remote_tarball, patch_info.contentsHash()),
+.local_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).local_tarball, pkg_metas[@as(usize, @intCast(pkg_id))].integrity, patch_info.contentsHash()),
+.remote_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).remote_tarball, pkg_metas[@as(usize, @intCast(pkg_id))].integrity, patch_info.contentsHash()),
 else => {
 if (comptime Environment.ci_assert) {
                     _ = bun.assertWithLocation(false, @src());

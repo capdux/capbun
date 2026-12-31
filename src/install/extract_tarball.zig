@@ -435,10 +435,15 @@ if (PackageManager.verbose_install) {
             _ = Output.flush();
         }
         moved_to_cache = true;
-        return self.moveToCacheDirectory(log, tmpname, name, basename, resolved);
+        const tarball_ig: ?Integrity = (if (((self.resolution.tag == .local_tarball) or (self.resolution.tag == .remote_tarball))) (if ((self.integrity.tag == .sha512)) self.integrity else Integrity.forBytes(tgz_bytes)) else null);
+        return self.moveToCacheDirectoryWithIntegrity(log, tmpname, name, basename, resolved, tarball_ig);
 }
 
 pub fn moveToCacheDirectory(self: ExtractTarball, log: *logger.Log, tmpname: [:0]const u8, name: []const u8, basename: []const u8, resolved: []const u8) !Install.ExtractData {
+        return self.moveToCacheDirectoryWithIntegrity(log, tmpname, name, basename, resolved, (if ((self.integrity.tag == .sha512)) self.integrity else null));
+}
+
+pub fn moveToCacheDirectoryWithIntegrity(self: ExtractTarball, log: *logger.Log, tmpname: [:0]const u8, name: []const u8, basename: []const u8, resolved: []const u8, tarball_integrity: ?Integrity) !Install.ExtractData {
         const tmpdir = self.temp_dir;
         var keep_tmpname = false;
         _ = &keep_tmpname;
@@ -453,7 +458,7 @@ pub fn moveToCacheDirectory(self: ExtractTarball, log: *logger.Log, tmpname: [:0
         const folder_name = (switch (self.resolution.tag) {
 .npm => self.package_manager.cachedNPMPackageFolderNamePrint((&bufs.folder_name_buf), name, (if (@typeInfo(@TypeOf(self.resolution)) == .@"enum") @intFromEnum(self.resolution) else self.resolution.value).npm.version, null),
 .github => PackageManager.cachedGitHubFolderNamePrint((&bufs.folder_name_buf), resolved, null),
-.local_tarball, .remote_tarball => PackageManager.cachedTarballFolderNamePrint((&bufs.folder_name_buf), self.url.slice(), null),
+.local_tarball, .remote_tarball => PackageManager.cachedTarballFolderNamePrint((&bufs.folder_name_buf), self.url.slice(), tarball_integrity, null),
 else => unreachable,
 });
         if (((folder_name.len == 0) or ((folder_name.len == 1) and (folder_name[0] == 47)))) {

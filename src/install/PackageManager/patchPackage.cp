@@ -440,6 +440,7 @@ pub fn doPatchCommit(
                 &actual_package.resolution,
                 &folder_path_buf,
                 null,
+                actual_package.@"meta".integrity,
             );
             const cache_dir = cache_result.cache_dir;
             const cache_dir_subpath = cache_result.cache_dir_subpath;
@@ -474,6 +475,7 @@ pub fn doPatchCommit(
                 &pkg.resolution,
                 &folder_path_buf,
                 null,
+                pkg.@"meta".integrity,
             );
             const cache_dir = cache_result.cache_dir;
             const cache_dir_subpath = cache_result.cache_dir_subpath;
@@ -967,6 +969,7 @@ pub fn preparePatch(manager: *PackageManager)! {
                 &actual_package.resolution,
                 &folder_path_buf,
                 existing_patchfile_hash,
+                actual_package.@"meta".integrity,
             );
             const cache_dir = cache_result.cache_dir;
             const cache_dir_subpath = cache_result.cache_dir_subpath;
@@ -1013,6 +1016,7 @@ pub fn preparePatch(manager: *PackageManager)! {
                 &pkg.resolution,
                 &folder_path_buf,
                 existing_patchfile_hash,
+                pkg.@"meta".integrity,
             );
 
             const cache_dir = cache_result.cache_dir;

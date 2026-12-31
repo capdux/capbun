@@ -385,8 +385,8 @@ pub struct TopTask {
                                 .npm => manager.cachedNPMPackageFolderName(pkg_name.slice(string_buf), pkg_res.value.npm.version, patch_info.contentsHash()),
                                 .git => manager.cachedGitFolderName(&pkg_res.value.git, patch_info.contentsHash()),
                                 .github => manager.cachedGitHubFolderName(&pkg_res.value.github, patch_info.contentsHash()),
-                                .local_tarball => manager.cachedTarballFolderName(pkg_res.value.local_tarball, patch_info.contentsHash()),
-                                .remote_tarball => manager.cachedTarballFolderName(pkg_res.value.remote_tarball, patch_info.contentsHash()),
+                                .local_tarball => manager.cachedTarballFolderName(pkg_res.value.local_tarball, pkg_metas[pkg_id].integrity, patch_info.contentsHash()),
+                                .remote_tarball => manager.cachedTarballFolderName(pkg_res.value.remote_tarball, pkg_metas[pkg_id].integrity, patch_info.contentsHash()),
 
                                 else => {
                                     if (comptime Environment.ci_assert) {

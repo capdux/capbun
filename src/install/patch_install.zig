@@ -618,7 +618,7 @@ pub fn newApplyPatchHash(pkg_manager: *PackageManager, pkg_id: PackageID, patch_
             const resolution = (&pkg_manager.lockfile.packages.items(.resolution)[@as(usize, @intCast(pkg_id))]);
             var folder_path_buf: bun.PathBuffer = undefined;
             _ = &folder_path_buf;
-            const stuff = pkg_manager.computeCacheDirAndSubpath(pkg_name.slice(pkg_manager.lockfile.buffers.string_bytes.items), resolution, (&folder_path_buf), patch_hash);
+            const stuff = pkg_manager.computeCacheDirAndSubpath(pkg_name.slice(pkg_manager.lockfile.buffers.string_bytes.items), resolution, (&folder_path_buf), patch_hash, pkg_manager.lockfile.packages.items(.@"meta")[@as(usize, @intCast(pkg_id))].integrity);
             const patchfilepath = bun.handleOom((blk_u_6: {
             break :blk_u_6 pkg_manager.allocator.dupe(u8, (pkg_manager.lockfile.patched_dependencies.get(name_and_version_hash)).?.path.slice(pkg_manager.lockfile.buffers.string_bytes.items));
 

@@ -538,6 +538,7 @@ pub fn onAutoFlush(self: *ValkeyClient) bool {
                     break;
                 }
                 if (self.in_flight.writeItem(.{ .meta = (command.*).meta, .promise = (command.*).promise, .resubscribe_channel = (command.*).resubscribe_channel, .remaining_acks = (command.*).remaining_acks })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                _ = self.updateResp2FlagFromData((command.*).serialized_data);
                 (command.*).resubscribe_channel = null;
                 total = (total + 1);
                 total_bytelength = (total_bytelength + (command.*).serialized_data.len);
@@ -1281,6 +1282,20 @@ pub fn connectionReady(self: ValkeyClient) bool {
             return (self.flags.is_authenticated and (!self.flags.is_selecting_db_internal));
     }
 
+pub fn updateResp2FlagFromData(self: *ValkeyClient, data: []const u8) void {
+            if ((std.mem.startsWith(u8, data, "*1\r\n$5\r\nRESET\r\n") or std.mem.startsWith(u8, data, "*1\r\n$5\r\nreset\r\n"))) {
+                self.flags.is_resp2 = true;
+            } else {
+                if (((std.mem.indexOf(u8, data, "$5\r\nHELLO\r\n$1\r\n2\r\n") != null) or (std.mem.indexOf(u8, data, "$5\r\nhello\r\n$1\r\n2\r\n") != null))) {
+                    self.flags.is_resp2 = true;
+                } else {
+                    if (((std.mem.indexOf(u8, data, "$5\r\nHELLO\r\n$1\r\n3\r\n") != null) or (std.mem.indexOf(u8, data, "$5\r\nhello\r\n$1\r\n3\r\n") != null))) {
+                        self.flags.is_resp2 = false;
+                    }
+                }
+            }
+    }
+
 pub fn drain(self: *ValkeyClient) bool {
             if ((self.in_flight.readableLength() > 0)) {
                 const queue_slice = self.queue.readableSlice(0);
@@ -1293,17 +1308,7 @@ pub fn drain(self: *ValkeyClient) bool {
 });
             if (self.in_flight.writeItem(.{ .meta = offline_cmd.meta, .promise = offline_cmd.promise, .resubscribe_channel = offline_cmd.resubscribe_channel, .remaining_acks = offline_cmd.remaining_acks })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             const data = offline_cmd.serialized_data;
-            if ((std.mem.startsWith(u8, data, "*1\r\n$5\r\nRESET\r\n") or std.mem.startsWith(u8, data, "*1\r\n$5\r\nreset\r\n"))) {
-                self.flags.is_resp2 = true;
-            } else {
-                if (((std.mem.indexOf(u8, data, "$5\r\nHELLO\r\n$1\r\n2\r\n") != null) or (std.mem.indexOf(u8, data, "$5\r\nhello\r\n$1\r\n2\r\n") != null))) {
-                    self.flags.is_resp2 = true;
-                } else {
-                    if (((std.mem.indexOf(u8, data, "$5\r\nHELLO\r\n$1\r\n3\r\n") != null) or (std.mem.indexOf(u8, data, "$5\r\nhello\r\n$1\r\n3\r\n") != null))) {
-                        self.flags.is_resp2 = false;
-                    }
-                }
-            }
+            _ = self.updateResp2FlagFromData(data);
             if ((self.connectionReady() and (self.write_buffer.remaining().len == 0))) {
                 var data_guard = FreeGuard(u8){ .allocator = self.allocator, .slice = data };
                 _ = &data_guard;

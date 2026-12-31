@@ -271,11 +271,11 @@ if (pkg.isDisabled(manager.options.cpu, manager.options.os)) {
         break :brk (patched_dep.patchfileHash()).?;
 };
         const folder_path = (switch (pkg.resolution.tag) {
-.git => manager.cachedGitFolderNamePrintAuto((&(if (@typeInfo(@TypeOf(pkg.resolution)) == .@"enum") @intFromEnum(pkg.resolution) else pkg.resolution.value).git), patch_hash),
-.github => manager.cachedGitHubFolderNamePrintAuto((&(if (@typeInfo(@TypeOf(pkg.resolution)) == .@"enum") @intFromEnum(pkg.resolution) else pkg.resolution.value).github), patch_hash),
-.npm => manager.cachedNPMPackageFolderName(lockfile.str((&(if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name))), (if (@typeInfo(@TypeOf(pkg.resolution)) == .@"enum") @intFromEnum(pkg.resolution) else pkg.resolution.value).npm.version, patch_hash),
-.local_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg.resolution)) == .@"enum") @intFromEnum(pkg.resolution) else pkg.resolution.value).local_tarball, patch_hash),
-.remote_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg.resolution)) == .@"enum") @intFromEnum(pkg.resolution) else pkg.resolution.value).remote_tarball, patch_hash),
+.git => manager.cachedGitFolderNamePrintAuto((&pkg.resolution.value.git), patch_hash),
+.github => manager.cachedGitHubFolderNamePrintAuto((&pkg.resolution.value.github), patch_hash),
+.npm => manager.cachedNPMPackageFolderName(lockfile.str((&pkg.name)), (if (@typeInfo(@TypeOf(pkg.resolution)) == .@"enum") @intFromEnum(pkg.resolution) else pkg.resolution.value).npm.version, patch_hash),
+.local_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg.resolution)) == .@"enum") @intFromEnum(pkg.resolution) else pkg.resolution.value).local_tarball, pkg.@"meta".integrity, patch_hash),
+.remote_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg.resolution)) == .@"enum") @intFromEnum(pkg.resolution) else pkg.resolution.value).remote_tarball, pkg.@"meta".integrity, patch_hash),
 else => "",
 });
         if ((folder_path.len == 0)) {

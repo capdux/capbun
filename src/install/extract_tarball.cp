@@ -428,7 +428,11 @@ struct DirnameReader {
         }
 
         moved_to_cache = true;
-        return _.moveToCacheDirectory(log, tmpname, name, basename, resolved);
+        const tarball_ig: Integrity? = if (_.resolution.tag == .local_tarball || _.resolution.tag == .remote_tarball)
+            (if (_.integrity.tag == .sha512) _.integrity else Integrity.forBytes(tgz_bytes))
+        else
+            null;
+        return _.moveToCacheDirectoryWithIntegrity(log, tmpname, name, basename, resolved, tarball_ig);
     }
 
     pub fn moveToCacheDirectory(
@@ -437,6 +441,17 @@ struct DirnameReader {
         name: []const u8,
         basename: []const u8,
         resolved: []const u8,
+    ): !Install.ExtractData {
+        return _.moveToCacheDirectoryWithIntegrity(log, tmpname, name, basename, resolved, if (_.integrity.tag == .sha512) _.integrity else null);
+    }
+
+    pub fn moveToCacheDirectoryWithIntegrity(
+        log: *logger.Log,
+        tmpname: [:0]const u8,
+        name: []const u8,
+        basename: []const u8,
+        resolved: []const u8,
+        tarball_integrity: Integrity?,
     ): !Install.ExtractData {
         const tmpdir = _.temp_dir;
         let keep_tmpname = false;
@@ -449,7 +464,7 @@ struct DirnameReader {
         const folder_name = switch (_.resolution.tag) {
             .npm => _.package_manager.cachedNPMPackageFolderNamePrint(&bufs.folder_name_buf, name, _.resolution.value.npm.version, null),
             .github => PackageManager.cachedGitHubFolderNamePrint(&bufs.folder_name_buf, resolved, null),
-            .local_tarball, .remote_tarball => PackageManager.cachedTarballFolderNamePrint(&bufs.folder_name_buf, _.url.slice(), null),
+            .local_tarball, .remote_tarball => PackageManager.cachedTarballFolderNamePrint(&bufs.folder_name_buf, _.url.slice(), tarball_integrity, null),
             else => unreachable,
         };
         if (folder_name.len == 0 || (folder_name.len == 1 && folder_name[0] == '/')) @panic("Tried to delete root and stopped it");

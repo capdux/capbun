@@ -1765,8 +1765,8 @@ pub fn installIsolatedPackages(
                         .npm => manager.cachedNPMPackageFolderName(pkg_name.slice(string_buf), pkg_res.value.npm.version, null),
                         .git => manager.cachedGitFolderName(&pkg_res.value.git, null),
                         .github => manager.cachedGitHubFolderName(&pkg_res.value.github, null),
-                        .local_tarball => manager.cachedTarballFolderName(pkg_res.value.local_tarball, null),
-                        .remote_tarball => manager.cachedTarballFolderName(pkg_res.value.remote_tarball, null),
+                        .local_tarball => manager.cachedTarballFolderName(pkg_res.value.local_tarball, installer.lockfile.packages.items(.@"meta")[pkg_id].integrity, null),
+                        .remote_tarball => manager.cachedTarballFolderName(pkg_res.value.remote_tarball, installer.lockfile.packages.items(.@"meta")[pkg_id].integrity, null),
 
                         else => comptime unreachable,
                     });

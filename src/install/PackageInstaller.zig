@@ -1025,11 +1025,11 @@ const folder = (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(res
             }
 },
 .local_tarball => {
-installer.cache_dir_subpath = self.manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).local_tarball, patch_contents_hash);
+installer.cache_dir_subpath = self.manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).local_tarball, self.lockfile.packages.items(.@"meta")[@as(usize, @intCast(package_id))].integrity, patch_contents_hash);
             installer.cache_dir = self.manager.getCacheDirectory();
 },
 .remote_tarball => {
-installer.cache_dir_subpath = self.manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).remote_tarball, patch_contents_hash);
+installer.cache_dir_subpath = self.manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).remote_tarball, self.lockfile.packages.items(.@"meta")[@as(usize, @intCast(package_id))].integrity, patch_contents_hash);
             installer.cache_dir = self.manager.getCacheDirectory();
 },
 .workspace => {
