@@ -3,7 +3,7 @@ struct CloseGuard<T> {
     ~init() {
         _.val.close();
     }
-};
+}
 
 struct FreeGuard<T> {
     allocator: std.mem.Allocator,
@@ -11,13 +11,13 @@ struct FreeGuard<T> {
     ~init() {
         _.allocator.free(_.slice);
     }
-};
+}
 
 struct OutputFlushGuard {
     ~init() {
         Output.flush();
     }
-};
+}
 
 pub struct BuildCommand {
     static fn exec(ctx: Command.Context, fetcher: (*BundleV2.DependenciesScanner)?)! {
@@ -194,7 +194,7 @@ pub struct BuildCommand {
                     };
                     for (w of words) {
                         if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, w)) {
-                            let r = rej;
+                            let r = move rej;
                             Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-harden={s}: {s}", .{ tok, r.sentence.items });
                             r.~init();
                             Global.exit(1);
@@ -230,7 +230,7 @@ pub struct BuildCommand {
                 const w = std.fmt.bufPrint(&word_buf, "references={s}", .{refs}) catch "";
                 if (w.len > 0) {
                     if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, w)) {
-                        let r = rej;
+                        let r = move rej;
                         Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-references={s}: {s}", .{ refs, r.sentence.items });
                         r.~init();
                         Global.exit(1);
@@ -243,7 +243,7 @@ pub struct BuildCommand {
                 const w = std.fmt.bufPrint(&word_buf, "cpu={s}", .{cpu}) catch "";
                 if (w.len > 0) {
                     if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, w)) {
-                        let r = rej;
+                        let r = move rej;
                         Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-cpu={s}: {s}", .{ cpu, r.sentence.items });
                         r.~init();
                         Global.exit(1);
@@ -259,7 +259,7 @@ pub struct BuildCommand {
                     const w = std.fmt.bufPrint(&word_buf, "testing={s}", .{test_val}) catch "";
                     if (w.len > 0) {
                         if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, w)) {
-                            let r = rej;
+                            let r = move rej;
                             Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-testing={s}: {s}", .{ test_val, r.sentence.items });
                             r.~init();
                             Global.exit(1);
@@ -273,7 +273,7 @@ pub struct BuildCommand {
                 const check_word = std.fmt.bufPrint(&word_buf, "check={s}", .{check_val}) catch "";
                 if (check_word.len > 0) {
                     if (rej := aot_engine.applyOptionWord(ctx.allocator, &opts, check_word)) {
-                        let r = rej;
+                        let r = move rej;
                         Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-check={s}: {s}", .{ check_val, r.sentence.items });
                         r.~init();
                         Global.exit(1);
@@ -655,7 +655,9 @@ pub struct BuildCommand {
         this_transpiler.options.env.prefix = ctx.bundler_options.env_prefix;
 
         if (ctx.bundler_options.production) {
-            this_transpiler.env.map.put("NODE_ENV", "production")?;
+            this_transpiler.env.setNodeEnv("production")?;
+        } else if (ctx.bundler_options.development) {
+            this_transpiler.env.setNodeEnv("development")?;
         }
 
         this_transpiler.configureDefines() catch e => {
@@ -1763,7 +1765,7 @@ fn readIdentityCb(ctx_ptr: *!?, reader: *exe_file.ImageReader): bool {
     };
     unsafe { c.id = id; }
     if (desc := exe_identity.readRuntimeDescription(reader) catch null) {
-        let d = desc;
+        let d = move desc;
         defer d.~init();
         if (tag := d.imageFormTag()) {
             unsafe { c.image_form = if (tag == 0) .Absolute else .PositionIndependent; }

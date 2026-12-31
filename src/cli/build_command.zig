@@ -343,12 +343,18 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
 })));
                         for (cp_iter_slice(words)) |w| {
                             _ = &w;
-                            if (aot_engine.applyOptionWord(ctx.allocator, (&opts), w)) |rej| {
+                            if (aot_engine.applyOptionWord(ctx.allocator, (&opts), w)) |__cp_cap_0| {
+                                var rej = __cp_cap_0;
                                 _ = &rej;
-                                var r = rej;
+                                var __rej_moved = false; _ = &__rej_moved;
+                                defer if (!__rej_moved) { __rej_moved = true; const __T = @TypeOf(rej); if (@typeInfo(__T) == .optional) { if (rej) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { rej.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = rej; _drop_val.__cp_deinit(); } };
+                                var r = (blk: { __rej_moved = true; break :blk rej; });
+                                __rej_moved = true;
                                 _ = &r;
+                                var __r_moved = false; _ = &__r_moved;
+                                defer if (!__r_moved) { __r_moved = true; const __T = @TypeOf(r); if (@typeInfo(__T) == .optional) { if (r) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { r.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = r; _drop_val.__cp_deinit(); } };
                                 _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-harden={s}: {s}", .{ tok, r.sentence.items });
-                                _ = r.__cp_deinit();
+                                _ = (blk: { if (!__r_moved) { __r_moved = true; r.__cp_deinit(); } break :blk {}; });
                                 _ = Global.exit(1);
                                 return;
                             }
@@ -377,14 +383,20 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     _ = &refs;
                     var word_buf: [64]u8 = undefined;
                     _ = &word_buf;
-                    const w = (blk_catch_0: { break :blk_catch_0 ((std.fmt.bufPrint((&word_buf), "references={s}", .{ refs })) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 ""; }); });
+                    const w = (blk_catch_1: { break :blk_catch_1 ((std.fmt.bufPrint((&word_buf), "references={s}", .{ refs })) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 ""; }); });
                     if ((w.len > 0)) {
-                        if (aot_engine.applyOptionWord(ctx.allocator, (&opts), w)) |rej| {
+                        if (aot_engine.applyOptionWord(ctx.allocator, (&opts), w)) |__cp_cap_2| {
+                            var rej = __cp_cap_2;
                             _ = &rej;
-                            var r = rej;
+                            var __rej_moved = false; _ = &__rej_moved;
+                            defer if (!__rej_moved) { __rej_moved = true; const __T = @TypeOf(rej); if (@typeInfo(__T) == .optional) { if (rej) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { rej.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = rej; _drop_val.__cp_deinit(); } };
+                            var r = (blk: { __rej_moved = true; break :blk rej; });
+                            __rej_moved = true;
                             _ = &r;
+                            var __r_moved = false; _ = &__r_moved;
+                            defer if (!__r_moved) { __r_moved = true; const __T = @TypeOf(r); if (@typeInfo(__T) == .optional) { if (r) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { r.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = r; _drop_val.__cp_deinit(); } };
                             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-references={s}: {s}", .{ refs, r.sentence.items });
-                            _ = r.__cp_deinit();
+                            _ = (blk: { if (!__r_moved) { __r_moved = true; r.__cp_deinit(); } break :blk {}; });
                             _ = Global.exit(1);
                             return;
                         }
@@ -394,14 +406,20 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     _ = &cpu;
                     var word_buf: [128]u8 = undefined;
                     _ = &word_buf;
-                    const w = (blk_catch_1: { break :blk_catch_1 ((std.fmt.bufPrint((&word_buf), "cpu={s}", .{ cpu })) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 ""; }); });
+                    const w = (blk_catch_3: { break :blk_catch_3 ((std.fmt.bufPrint((&word_buf), "cpu={s}", .{ cpu })) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 ""; }); });
                     if ((w.len > 0)) {
-                        if (aot_engine.applyOptionWord(ctx.allocator, (&opts), w)) |rej| {
+                        if (aot_engine.applyOptionWord(ctx.allocator, (&opts), w)) |__cp_cap_4| {
+                            var rej = __cp_cap_4;
                             _ = &rej;
-                            var r = rej;
+                            var __rej_moved = false; _ = &__rej_moved;
+                            defer if (!__rej_moved) { __rej_moved = true; const __T = @TypeOf(rej); if (@typeInfo(__T) == .optional) { if (rej) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { rej.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = rej; _drop_val.__cp_deinit(); } };
+                            var r = (blk: { __rej_moved = true; break :blk rej; });
+                            __rej_moved = true;
                             _ = &r;
+                            var __r_moved = false; _ = &__r_moved;
+                            defer if (!__r_moved) { __r_moved = true; const __T = @TypeOf(r); if (@typeInfo(__T) == .optional) { if (r) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { r.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = r; _drop_val.__cp_deinit(); } };
                             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-cpu={s}: {s}", .{ cpu, r.sentence.items });
-                            _ = r.__cp_deinit();
+                            _ = (blk: { if (!__r_moved) { __r_moved = true; r.__cp_deinit(); } break :blk {}; });
                             _ = Global.exit(1);
                             return;
                         }
@@ -413,14 +431,20 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     if ((!is_cli_testing_switch)) {
                         var word_buf: [128]u8 = undefined;
                         _ = &word_buf;
-                        const w = (blk_catch_2: { break :blk_catch_2 ((std.fmt.bufPrint((&word_buf), "testing={s}", .{ test_val })) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 ""; }); });
+                        const w = (blk_catch_5: { break :blk_catch_5 ((std.fmt.bufPrint((&word_buf), "testing={s}", .{ test_val })) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 ""; }); });
                         if ((w.len > 0)) {
-                            if (aot_engine.applyOptionWord(ctx.allocator, (&opts), w)) |rej| {
+                            if (aot_engine.applyOptionWord(ctx.allocator, (&opts), w)) |__cp_cap_6| {
+                                var rej = __cp_cap_6;
                                 _ = &rej;
-                                var r = rej;
+                                var __rej_moved = false; _ = &__rej_moved;
+                                defer if (!__rej_moved) { __rej_moved = true; const __T = @TypeOf(rej); if (@typeInfo(__T) == .optional) { if (rej) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { rej.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = rej; _drop_val.__cp_deinit(); } };
+                                var r = (blk: { __rej_moved = true; break :blk rej; });
+                                __rej_moved = true;
                                 _ = &r;
+                                var __r_moved = false; _ = &__r_moved;
+                                defer if (!__r_moved) { __r_moved = true; const __T = @TypeOf(r); if (@typeInfo(__T) == .optional) { if (r) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { r.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = r; _drop_val.__cp_deinit(); } };
                                 _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-testing={s}: {s}", .{ test_val, r.sentence.items });
-                                _ = r.__cp_deinit();
+                                _ = (blk: { if (!__r_moved) { __r_moved = true; r.__cp_deinit(); } break :blk {}; });
                                 _ = Global.exit(1);
                                 return;
                             }
@@ -431,14 +455,20 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     _ = &check_val;
                     var word_buf: [128]u8 = undefined;
                     _ = &word_buf;
-                    const check_word = (blk_catch_3: { break :blk_catch_3 ((std.fmt.bufPrint((&word_buf), "check={s}", .{ check_val })) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 ""; }); });
+                    const check_word = (blk_catch_7: { break :blk_catch_7 ((std.fmt.bufPrint((&word_buf), "check={s}", .{ check_val })) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 ""; }); });
                     if ((check_word.len > 0)) {
-                        if (aot_engine.applyOptionWord(ctx.allocator, (&opts), check_word)) |rej| {
+                        if (aot_engine.applyOptionWord(ctx.allocator, (&opts), check_word)) |__cp_cap_8| {
+                            var rej = __cp_cap_8;
                             _ = &rej;
-                            var r = rej;
+                            var __rej_moved = false; _ = &__rej_moved;
+                            defer if (!__rej_moved) { __rej_moved = true; const __T = @TypeOf(rej); if (@typeInfo(__T) == .optional) { if (rej) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { rej.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = rej; _drop_val.__cp_deinit(); } };
+                            var r = (blk: { __rej_moved = true; break :blk rej; });
+                            __rej_moved = true;
                             _ = &r;
+                            var __r_moved = false; _ = &__r_moved;
+                            defer if (!__r_moved) { __r_moved = true; const __T = @TypeOf(r); if (@typeInfo(__T) == .optional) { if (r) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { r.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = r; _drop_val.__cp_deinit(); } };
                             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-check={s}: {s}", .{ check_val, r.sentence.items });
-                            _ = r.__cp_deinit();
+                            _ = (blk: { if (!__r_moved) { __r_moved = true; r.__cp_deinit(); } break :blk {}; });
                             _ = Global.exit(1);
                             return;
                         }
@@ -467,7 +497,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 defer {
                 _ = aot_texts.__cp_deinit();
                 }
-                var program = (blk_catch_5: { break :blk_catch_5 ((emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier.id, fwd_opts, (&aot_texts))) catch |__ce_5| { _ = &__ce_5; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", .{});
+                var program = (blk_catch_10: { break :blk_catch_10 ((emitAotProgram(ctx.allocator, this_transpiler.options.entry_points, entry_path, use_4stage, debug_aot, carrier.id, fwd_opts, (&aot_texts))) catch |__ce_10| { _ = &__ce_10; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT wire program build failed", .{});
                 _ = Global.exit(1);
                 return; }); });
                 _ = &program;
@@ -477,7 +507,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 const wire_bytes = program.asSlice();
                 if (ctx.bundler_options.aot_out) |aot_out_path| {
                     _ = &aot_out_path;
-                    const out_file = (blk_catch_6: { break :blk_catch_6 ((std.fs.cwd().createFile(aot_out_path, .{ .truncate = true })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create --aot-out file \"{s}\": {s}", .{ aot_out_path, @errorName(e) });
+                    const out_file = (blk_catch_11: { break :blk_catch_11 ((std.fs.cwd().createFile(aot_out_path, .{ .truncate = true })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create --aot-out file \"{s}\": {s}", .{ aot_out_path, @errorName(e) });
                     _ = Global.exit(1);
                     return; }); });
                     defer {
@@ -495,8 +525,10 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
 
 }) });
                 _ = &stopped_guard;
+                var __stopped_guard_moved = false; _ = &__stopped_guard_moved;
+                defer if (!__stopped_guard_moved) { __stopped_guard_moved = true; const __T = @TypeOf(stopped_guard); if (@typeInfo(__T) == .optional) { if (stopped_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { stopped_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = stopped_guard; _drop_val.__cp_deinit(); } };
                 defer {
-                _ = stopped_guard.__cp_deinit();
+                _ = (blk: { if (!__stopped_guard_moved) { __stopped_guard_moved = true; stopped_guard.__cp_deinit(); } break :blk {}; });
                 }
                 var order_bytes_owned: ?[]u8 = null;
                 _ = &order_bytes_owned;
@@ -508,15 +540,17 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                 }
                 if (ctx.bundler_options.aot_order) |order_path| {
                     _ = &order_path;
-                    order_bytes_owned = (blk_catch_8: { break :blk_catch_8 ((std.fs.cwd().readFileAlloc(ctx.allocator, order_path, ((64 * 1024) * 1024))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read --aot-order file \"{s}\": {s}", .{ order_path, @errorName(e) });
+                    order_bytes_owned = (blk_catch_13: { break :blk_catch_13 ((std.fs.cwd().readFileAlloc(ctx.allocator, order_path, ((64 * 1024) * 1024))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read --aot-order file \"{s}\": {s}", .{ order_path, @errorName(e) });
                     _ = Global.exit(1);
                     return; }); });
                 }
                 const order_slice: []const u8 = ((order_bytes_owned) orelse (@as([]const u8, "")));
-                var res = (blk_catch_9: { break :blk_catch_9 ((aot_engine.compileProgram(ctx.allocator, wire_bytes, (&opts), order_slice)) catch |__ce_9| { _ = &__ce_9; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", .{});
+                var res = (blk_catch_14: { break :blk_catch_14 ((aot_engine.compileProgram(ctx.allocator, wire_bytes, (&opts), order_slice)) catch |__ce_14| { _ = &__ce_14; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT engine round-trip failed", .{});
                 _ = Global.exit(1);
                 return; }); });
                 _ = &res;
+                var __res_moved = false; _ = &__res_moved;
+                defer if (!__res_moved) { __res_moved = true; const __T = @TypeOf(res); if (@typeInfo(__T) == .optional) { if (res) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { res.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = res; _drop_val.__cp_deinit(); } };
                 var img_len: usize = 0;
                 _ = &img_len;
                 if (res.image()) |img| {
@@ -624,7 +658,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                                 const stem = (if ((ext.len > 0)) base[0..(base.len - ext.len)] else base);
                                 break :brk (if ((stem.len > 0)) stem else "aot-out");
 });
-                                const prog_file = (blk_catch_10: { break :blk_catch_10 ((std.fs.cwd().createFile(raw_out_path, .{ .truncate = true })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create output file \"{s}\": {s}", .{ raw_out_path, @errorName(e) });
+                                const prog_file = (blk_catch_15: { break :blk_catch_15 ((std.fs.cwd().createFile(raw_out_path, .{ .truncate = true })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create output file \"{s}\": {s}", .{ raw_out_path, @errorName(e) });
                                 _ = Global.exit(1);
                                 return; }); });
                                 defer {
@@ -667,7 +701,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     }
                     _ = Output.flush();
                 }
-                _ = res.__cp_deinit();
+                _ = (blk: { if (!__res_moved) { __res_moved = true; res.__cp_deinit(); } break :blk {}; });
                 _ = Global.exit((if (embed_ok) 0 else 1));
                 return;
             }
@@ -768,17 +802,17 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
             }
             break :brk2 ((resolve_path.getIfExistsLongestCommonPath(this_transpiler.options.entry_points)) orelse (@as([]const u8, ".")));
 };
-            var dir = bun.FD.fromStdDir((blk_catch_12: { break :blk_catch_12 ((bun.openDirForPath((&try std.posix.toPosixPath(path)))) catch |e| { _ = &e; const err_name = (if ((e == error.FileNotFound)) "ENOENT" else (if ((e == error.NotDir)) "ENOTDIR" else (if ((e == error.AccessDenied)) "EACCES" else @errorName(e))));
+            var dir = bun.FD.fromStdDir((blk_catch_17: { break :blk_catch_17 ((bun.openDirForPath((&try std.posix.toPosixPath(path)))) catch |e| { _ = &e; const err_name = (if ((e == error.FileNotFound)) "ENOENT" else (if ((e == error.NotDir)) "ENOTDIR" else (if ((e == error.AccessDenied)) "EACCES" else @errorName(e))));
             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> could not open the root directory {f}: {s}", .{ bun.fmt.quote(path), err_name });
-            break :blk_catch_12 Global.exit(1); }); }));
+            break :blk_catch_17 Global.exit(1); }); }));
             _ = &dir;
             var _dir_guard = CloseGuard(@TypeOf(dir)){ .val = dir };
             _ = &_dir_guard;
             var ___dir_guard_moved = false; _ = &___dir_guard_moved;
             defer if (!___dir_guard_moved) { ___dir_guard_moved = true; const __T = @TypeOf(_dir_guard); if (@typeInfo(__T) == .optional) { if (_dir_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _dir_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _dir_guard; _drop_val.__cp_deinit(); } };
             _ = &_dir_guard;
-            break :brk1 (blk_catch_13: { break :blk_catch_13 ((dir.getFdPath((&src_root_dir_buf))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>{s}<r> resolving root directory {f}", .{ @errorName(e), bun.fmt.quote(path) });
-            break :blk_catch_13 Global.exit(1); }); });
+            break :brk1 (blk_catch_18: { break :blk_catch_18 ((dir.getFdPath((&src_root_dir_buf))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>{s}<r> resolving root directory {f}", .{ @errorName(e), bun.fmt.quote(path) });
+            break :blk_catch_18 Global.exit(1); }); });
 };
             this_transpiler.options.root_dir = src_root_dir;
             this_transpiler.options.code_splitting = ctx.bundler_options.code_splitting;
@@ -786,12 +820,16 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
             this_transpiler.options.env.behavior = ctx.bundler_options.env_behavior;
             this_transpiler.options.env.prefix = ctx.bundler_options.env_prefix;
             if (ctx.bundler_options.production) {
-                _ = try this_transpiler.env.map.put("NODE_ENV", "production");
+                _ = try this_transpiler.env.setNodeEnv("production");
+            } else {
+                if (ctx.bundler_options.development) {
+                    _ = try this_transpiler.env.setNodeEnv("development");
+                }
             }
             if (this_transpiler.configureDefines()) |_| {} else |e| { _ = &e; if ((log.msgs.items.len > 0)) {
-                if (log.print(Output.errorWriter())) |_| {} else |__ce_15| { _ = &__ce_15;  }
+                if (log.print(Output.errorWriter())) |_| {} else |__ce_20| { _ = &__ce_20;  }
             } else {
-                if (Output.errorWriter().print("error: {s}\n", .{ @errorName(e) })) |_| {} else |__ce_16| { _ = &__ce_16;  }
+                if (Output.errorWriter().print("error: {s}\n", .{ @errorName(e) })) |_| {} else |__ce_21| { _ = &__ce_21;  }
             }
             _ = Output.flush();
             _ = exitOrWatch(1, (ctx.debug.hot_reload == .watch)); }
@@ -876,13 +914,13 @@ this_transpiler.options.macro_remap = macros;
                 }
                 this_transpiler.resolver.opts.entry_naming = this_transpiler.options.entry_naming;
             }
-            const build_result = (blk_catch_17: { break :blk_catch_17 ((BundleV2.generateFromCLI((&this_transpiler), allocator, bun.jsc.AnyEventLoop.init(ctx.allocator), (ctx.debug.hot_reload == .watch), (&reachable_file_count), (&minify_duration), (&input_code_length), fetcher)) catch |e| { _ = &e; if ((log.msgs.items.len > 0)) {
+            const build_result = (blk_catch_22: { break :blk_catch_22 ((BundleV2.generateFromCLI((&this_transpiler), allocator, bun.jsc.AnyEventLoop.init(ctx.allocator), (ctx.debug.hot_reload == .watch), (&reachable_file_count), (&minify_duration), (&input_code_length), fetcher)) catch |e| { _ = &e; if ((log.msgs.items.len > 0)) {
                 _ = try log.print(Output.errorWriter());
             } else {
                 _ = try Output.errorWriter().print("error: {s}", .{ @errorName(e) });
             }
             _ = Output.flush();
-            break :blk_catch_17 exitOrWatch(1, (ctx.debug.hot_reload == .watch)); }); });
+            break :blk_catch_22 exitOrWatch(1, (ctx.debug.hot_reload == .watch)); }); });
             if (build_result.metafile) |metafile_json| {
                 _ = &metafile_json;
                 if ((ctx.bundler_options.metafile.len > 0)) {
@@ -909,7 +947,7 @@ _ = Output.err(e, "could not write metafile {f}", .{ bun.fmt.quote(ctx.bundler_o
 }
                 }
                 if ((ctx.bundler_options.metafile_md.len > 0)) {
-                    const metafile_md = (blk_catch_18: { break :blk_catch_18 ((MetafileBuilder.generateMarkdown(allocator, metafile_json)) catch |e| { _ = &e; break :blk_catch_18 blk: {
+                    const metafile_md = (blk_catch_23: { break :blk_catch_23 ((MetafileBuilder.generateMarkdown(allocator, metafile_json)) catch |e| { _ = &e; break :blk_catch_23 blk: {
                     _ = Output.warn("Failed to generate markdown metafile: {s}", .{ @errorName(e) });
                     break :blk null;
 }; }); });
@@ -997,7 +1035,7 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
                     root_path = ".";
                 }
             }
-            const root_dir = (if (((root_path.len == 0) or strings.eqlComptime(root_path, "."))) std.fs.cwd() else (blk_catch_19: { break :blk_catch_19 ((std.fs.cwd().makeOpenPath(root_path, .{})) catch |e| { _ = &e; _ = Output.err(e, "could not open output directory {f}", .{ bun.fmt.quote(root_path) });
+            const root_dir = (if (((root_path.len == 0) or strings.eqlComptime(root_path, "."))) std.fs.cwd() else (blk_catch_24: { break :blk_catch_24 ((std.fs.cwd().makeOpenPath(root_path, .{})) catch |e| { _ = &e; _ = Output.err(e, "could not open output directory {f}", .{ bun.fmt.quote(root_path) });
             _ = exitOrWatch(1, (ctx.debug.hot_reload == .watch));
             unreachable; }); }));
             var all_paths = try ctx.allocator.alloc(string, output_files.len);
@@ -1036,8 +1074,8 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
                         }
                     }
                 }
-                const result = (blk_catch_20: { break :blk_catch_20 ((bun.StandaloneModuleGraph.toExecutable(compile_target, allocator, output_files, root_dir, this_transpiler.options.public_path, outfile, this_transpiler.env, this_transpiler.options.output_format, ctx.bundler_options.windows, ((ctx.bundler_options.compile_exec_argv) orelse (@as([]const u8, ""))), ctx.bundler_options.compile_executable_path, .{ .disable_default_env_files = (!ctx.bundler_options.compile_autoload_dotenv), .disable_autoload_bunfig = (!ctx.bundler_options.compile_autoload_bunfig), .disable_autoload_tsconfig = (!ctx.bundler_options.compile_autoload_tsconfig), .disable_autoload_package_json = (!ctx.bundler_options.compile_autoload_package_json) }, .{ .jit_policy = ctx.bundler_options.compile_jit_policy })) catch |e| { _ = &e; _ = Output.printErrorln("failed to create executable: {s}", .{ @errorName(e) });
-                break :blk_catch_20 Global.exit(1); }); });
+                const result = (blk_catch_25: { break :blk_catch_25 ((bun.StandaloneModuleGraph.toExecutable(compile_target, allocator, output_files, root_dir, this_transpiler.options.public_path, outfile, this_transpiler.env, this_transpiler.options.output_format, ctx.bundler_options.windows, ((ctx.bundler_options.compile_exec_argv) orelse (@as([]const u8, ""))), ctx.bundler_options.compile_executable_path, .{ .disable_default_env_files = (!ctx.bundler_options.compile_autoload_dotenv), .disable_autoload_bunfig = (!ctx.bundler_options.compile_autoload_bunfig), .disable_autoload_tsconfig = (!ctx.bundler_options.compile_autoload_tsconfig), .disable_autoload_package_json = (!ctx.bundler_options.compile_autoload_package_json) }, .{ .jit_policy = ctx.bundler_options.compile_jit_policy })) catch |e| { _ = &e; _ = Output.printErrorln("failed to create executable: {s}", .{ @errorName(e) });
+                break :blk_catch_25 Global.exit(1); }); });
                 if ((result != .success)) {
                     _ = Output.printErrorln("{s}", .{ result.err.slice() });
                     _ = Global.exit(1);
@@ -1542,6 +1580,8 @@ var linked = linked_val;
         linked.summary.modules = null;
         var wire = try aot_compile.emitWireProgram(allocator, (&fe_out));
         _ = &wire;
+        var __wire_moved = false; _ = &__wire_moved;
+        defer if (!__wire_moved) { __wire_moved = true; const __T = @TypeOf(wire); if (@typeInfo(__T) == .optional) { if (wire) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { wire.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = wire; _drop_val.__cp_deinit(); } };
         if (out_texts) |out_t| {
             _ = &out_t;
             out_t.* = fe_out.texts;
@@ -1550,7 +1590,7 @@ var linked = linked_val;
         if (debug_aot) {
             _ = Output.prettyErrorln("pipeline=4stage mods={d} fns={d} wire={d}B", .{ mod_count, fn_count, wire.asSlice().len });
         }
-        return wire;
+        return (blk: { __wire_moved = true; break :blk wire; });
 },
 }
 }
@@ -1594,7 +1634,7 @@ pub fn formatWitnessPos(texts: *const aot_compile.SourceTexts, cwd: []const u8, 
                 col = (col + 1);
             }
         }
-        return (blk_catch_25: { break :blk_catch_25 ((std.fmt.bufPrint(buf, " at {s}:{d}:{d}", .{ rel_path, line, col })) catch |__ce_25| { _ = &__ce_25; break :blk_catch_25 ""; }); });
+        return (blk_catch_30: { break :blk_catch_30 ((std.fmt.bufPrint(buf, " at {s}:{d}:{d}", .{ rel_path, line, col })) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 ""; }); });
 }
 
 pub fn unseenCodeInfo(cause: u32) UnseenCodeInfo {
@@ -1617,7 +1657,7 @@ pub fn stringSliceLessThan(_: void, a: []const u8, b: []const u8) bool {
 pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: *const aot_compile.SourceTexts) void {
         var cwd_buf: [4096]u8 = undefined;
         _ = &cwd_buf;
-        const cwd: []const u8 = (blk_catch_26: { break :blk_catch_26 ((std.process.getCwd((&cwd_buf))) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 ""; }); });
+        const cwd: []const u8 = (blk_catch_31: { break :blk_catch_31 ((std.process.getCwd((&cwd_buf))) catch |__ce_31| { _ = &__ce_31; break :blk_catch_31 ""; }); });
         const unseen_bytes = res.unseenCodeBytes();
         const builtins_bytes = res.builtinsUsedBytes();
         const features_bytes = res.featuresUsedBytes();
@@ -1700,7 +1740,7 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                 if ((l1 > 0)) {
                     if (((allocator.dupe(u8, line_buf[0..l1])) catch null)) |dup| {
                         _ = &dup;
-                        if (use_lines.append(dup)) |_| {} else |__ce_28| { _ = &__ce_28; _ = allocator.free(dup); }
+                        if (use_lines.append(dup)) |_| {} else |__ce_33| { _ = &__ce_33; _ = allocator.free(dup); }
                     }
                 }
                 const root_id = (blk_u_27: {
@@ -1715,7 +1755,7 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                     if ((l2 > 0)) {
                         if (((allocator.dupe(u8, line_buf[0..l2])) catch null)) |dup| {
                             _ = &dup;
-                            if (use_lines.append(dup)) |_| {} else |__ce_30| { _ = &__ce_30; _ = allocator.free(dup); }
+                            if (use_lines.append(dup)) |_| {} else |__ce_35| { _ = &__ce_35; _ = allocator.free(dup); }
                         }
                     }
                 }
@@ -1727,7 +1767,7 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                     if ((bn > 0)) {
                         if (((std.fmt.allocPrint(allocator, "aot: trim: uses {s} (escapes, so any member may be used)", .{ bname_buf[0..bn] })) catch null)) |esc| {
                             _ = &esc;
-                            if (use_lines.append(esc)) |_| {} else |__ce_32| { _ = &__ce_32; _ = allocator.free(esc); }
+                            if (use_lines.append(esc)) |_| {} else |__ce_37| { _ = &__ce_37; _ = allocator.free(esc); }
                         }
                     }
                 }
@@ -1883,19 +1923,25 @@ pub fn readIdentityCb(ctx_ptr: ?*anyopaque, reader: *exe_file.ImageReader) bool 
         break :blk_u_37 @ptrCast(@alignCast(ctx_ptr));
 
 });
-        const id = (blk_catch_33: { break :blk_catch_33 ((exe_identity.findFileIdentity(reader)) catch |e| { _ = &e; {
+        const id = (blk_catch_38: { break :blk_catch_38 ((exe_identity.findFileIdentity(reader)) catch |e| { _ = &e; {
             c.err_name = exe_identity.identityErrorName(e);
         }
         return false; }); });
         {
             c.id = id;
         }
-        if (((exe_identity.readRuntimeDescription(reader)) catch null)) |desc| {
+        if (((exe_identity.readRuntimeDescription(reader)) catch null)) |__cp_cap_40| {
+            var desc = __cp_cap_40;
             _ = &desc;
-            var d = desc;
+            var __desc_moved = false; _ = &__desc_moved;
+            defer if (!__desc_moved) { __desc_moved = true; const __T = @TypeOf(desc); if (@typeInfo(__T) == .optional) { if (desc) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { desc.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = desc; _drop_val.__cp_deinit(); } };
+            var d = (blk: { __desc_moved = true; break :blk desc; });
+            __desc_moved = true;
             _ = &d;
+            var __d_moved = false; _ = &__d_moved;
+            defer if (!__d_moved) { __d_moved = true; const __T = @TypeOf(d); if (@typeInfo(__T) == .optional) { if (d) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { d.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = d; _drop_val.__cp_deinit(); } };
             defer {
-            _ = d.__cp_deinit();
+            _ = (blk: { if (!__d_moved) { __d_moved = true; d.__cp_deinit(); } break :blk {}; });
             }
             if (d.imageFormTag()) |tag| {
                 _ = &tag;
@@ -1921,18 +1967,18 @@ pub fn readCarrierIdentity(compile_executable_path: ?[]const u8) CarrierInfo {
             }
         }
         if ((path.len == 0)) {
-            path = (blk_catch_35: { break :blk_catch_35 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
+            path = (blk_catch_41: { break :blk_catch_41 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
             _ = Output.flush();
-            break :blk_catch_35 Global.exit(1); }); });
+            break :blk_catch_41 Global.exit(1); }); });
         }
         var ic = IdentityCtx{  };
         _ = &ic;
-        const ok = (blk_catch_36: { break :blk_catch_36 ((exe_file.withExecutableImage(path, (blk_u_38: {
+        const ok = (blk_catch_42: { break :blk_catch_42 ((exe_file.withExecutableImage(path, (blk_u_38: {
         break :blk_u_38 @ptrCast((&ic));
 
 }), readIdentityCb)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read executable identity from \"{s}\": {s}", .{ path, @errorName(e) });
         _ = Output.flush();
-        break :blk_catch_36 Global.exit(1); }); });
+        break :blk_catch_42 @as(bool, Global.exit(1)); }); });
         if ((!ok)) {
             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> missing/zero build-id in \"{s}\" ({s})", .{ path, ic.err_name });
             _ = Output.flush();
