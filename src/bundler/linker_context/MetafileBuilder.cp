@@ -385,6 +385,8 @@ pub fn generate(
                     record.source_index.get() < sources.len &&
                     sources[record.source_index.get()].path.pretty.len > 0)
                     sources[record.source_index.get()].path.pretty
+                else if (record.path.is_disabled && record.path.namespace.len > 0)
+                    std.fmt.allocPrint(allocator, "({s}):{s}", .{ record.path.namespace, record.path.text })?
                 else
                     record.path.text;
 
@@ -393,7 +395,17 @@ pub fn generate(
                 // by breakOutputIntoPieces && code() below
                 j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(imp_path, .{})})?, allocator);
                 j.pushStatic(",\n          \"kind\": \"");
-                j.pushStatic(record.kind.label());
+                let is_html_manifest = false;
+                if (record.source_index.isValid()) {
+                    const target_idx = record.source_index.get();
+                    for (si of c.parse_graph.html_imports.server_source_indices.slice()) {
+                        if (si == target_idx) {
+                            is_html_manifest = true;
+                            break;
+                        }
+                    }
+                }
+                j.pushStatic(if (is_html_manifest) "html_manifest" else record.kind.label());
                 j.pushStatic("\"");
 
                 // Add "original" field if different from path

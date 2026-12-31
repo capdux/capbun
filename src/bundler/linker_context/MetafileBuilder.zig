@@ -482,11 +482,23 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
                         _ = j.pushStatic(",");
                     }
                     first_import = false;
-                    const imp_path = (if ((((record.source_index.isValid() and (!record.source_index.isRuntime())) and (record.source_index.get() < sources.len)) and (sources[@as(usize, @intCast(record.source_index.get()))].path.pretty.len > 0))) sources[@as(usize, @intCast(record.source_index.get()))].path.pretty else record.path.text);
+                    const imp_path = (if ((((record.source_index.isValid() and (!record.source_index.isRuntime())) and (record.source_index.get() < sources.len)) and (sources[@as(usize, @intCast(record.source_index.get()))].path.pretty.len > 0))) sources[@as(usize, @intCast(record.source_index.get()))].path.pretty else (if ((record.path.is_disabled and (record.path.namespace.len > 0))) try std.fmt.allocPrint(allocator, "({s}):{s}", .{ record.path.namespace, record.path.text }) else record.path.text));
                     _ = j.pushStatic("\n        {\n          \"path\": ");
                     _ = j.push(try std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.formatJSONStringUTF8(imp_path, .{}) }), allocator);
                     _ = j.pushStatic(",\n          \"kind\": \"");
-                    _ = j.pushStatic(record.kind.label());
+                    var is_html_manifest = false;
+                    _ = &is_html_manifest;
+                    if (record.source_index.isValid()) {
+                        const target_idx = record.source_index.get();
+                        for (cp_iter_slice(c.parse_graph.html_imports.server_source_indices.slice())) |si| {
+                            _ = &si;
+                            if ((si == target_idx)) {
+                                is_html_manifest = true;
+                                break;
+                            }
+                        }
+                    }
+                    _ = j.pushStatic((if (is_html_manifest) "html_manifest" else record.kind.label()));
                     _ = j.pushStatic("\"");
                     if (((record.original_path.len > 0) and (!std.mem.eql(u8, record.original_path, imp_path)))) {
                         _ = j.pushStatic(",\n          \"original\": ");
