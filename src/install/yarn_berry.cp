@@ -78,7 +78,14 @@ pub struct BerryEntriesGuard {
     }
 }
 
-fn hasMetadataVersion(data: string): bool {
+fn fail(manager: *Install.PackageManager, comptime fmt: string, args: auto): anyerror {
+    if (manager.options.log_level != .silent) {
+        bun.Output.errGeneric(fmt, args);
+    }
+    return error.InvalidYarnBerryLockfile;
+}
+
+fn parseMetadataVersion(data: string): i64? {
     let in_meta = false;
     let it = std.mem.splitScalar(u8, data, '\n');
     while (raw := it.next()) {
@@ -88,17 +95,22 @@ fn hasMetadataVersion(data: string): bool {
         let indent: usize = 0;
         while (indent < line.len && line[indent] == ' ') : (indent += 1) {}
         if (indent == 0 && strings.endsWithComptime(trimmed, ":")) {
-            if (in_meta) return false;
+            if (in_meta) return null;
             if (strings.eqlComptime(trimmed, "__metadata:")) {
                 in_meta = true;
                 continue;
             }
         }
         if (in_meta && strings.hasPrefixComptime(trimmed, "version:")) {
-            return true;
+            const val = unquote(trimmed["version:".len..]);
+            return std.fmt.parseInt(i64, val, 10) catch null;
         }
     }
-    return false;
+    return null;
+}
+
+fn hasMetadataVersion(data: string): bool {
+    return parseMetadataVersion(data) != null;
 }
 
 pub fn isBerryLockfile(data: string): bool {
@@ -262,9 +274,97 @@ pub fn migrateYarnBerryLockfile(
     data: string,
     dir: bun.FD,
 ): !LoadResult {
-    if (!hasMetadataVersion(data)) {
-        bun.Output.errGeneric("yarn.lock is missing __metadata.version", .{});
-        return error.UnsupportedYarnLockfileVersion;
+    const meta_ver = parseMetadataVersion(data) ?? return fail(manager, "yarn.lock is missing __metadata.version", .{});
+    if (meta_ver > 10) {
+        return fail(manager, "yarn.lock version {d} is not supported", .{meta_ver});
+    }
+
+    // Fast YAML / duplicate-key / merge-key / non-mapping / non-scalar dep pre-checks
+    {
+        let in_meta = false;
+        let in_entry = false;
+        let in_deps = false;
+        let current_header: string = "";
+        let seen_res = false;
+        let seen_ver = false;
+        let seen_deps = false;
+        let seen_peers = false;
+        let alias_defs: usize = 0;
+        let alias_refs: usize = 0;
+        let pre_it = std.mem.splitScalar(u8, data, '\n');
+        while (raw := pre_it.next()) {
+            const line = std.mem.trimRight(u8, raw, "\r");
+            const trimmed = std.mem.trim(u8, line, " \t");
+            if (trimmed.len == 0 || trimmed[0] == '#') continue;
+            if (strings.containsComptime(trimmed, "&a") && strings.containsComptime(trimmed, ":")) {
+                alias_defs += 1;
+            }
+            if (strings.containsComptime(trimmed, "*a")) {
+                alias_refs += 1;
+            }
+            if (strings.hasPrefixComptime(trimmed, "<<:") || strings.eqlComptime(trimmed, "<<") || strings.containsComptime(trimmed, "\"\\x3c\\x3c\":") || strings.containsComptime(trimmed, "\"\\u003c\\u003c\":")) {
+                return fail(manager, "yarn.lock has a \"{s}\" merge key", .{"<<"});
+            }
+            let indent: usize = 0;
+            while (indent < line.len && line[indent] == ' ') : (indent += 1) {}
+            if (indent == 0) {
+                in_deps = false;
+                seen_res = false;
+                seen_ver = false;
+                seen_deps = false;
+                seen_peers = false;
+                if (strings.endsWithComptime(trimmed, ":")) {
+                    const hdr = trimmed[0 .. trimmed.len - 1];
+                    in_meta = strings.eqlComptime(hdr, "__metadata");
+                    in_entry = !in_meta;
+                    current_header = unquote(hdr);
+                } else if (colon := std.mem.indexOfScalar(u8, trimmed, ':')) {
+                    const val_after = std.mem.trim(u8, trimmed[colon + 1 ..], " \t");
+                    const key_part = unquote(trimmed[0..colon]);
+                    if (val_after.len > 0 && !strings.hasPrefixComptime(val_after, "{") && !strings.hasPrefixComptime(val_after, "[")) {
+                        return fail(manager, "yarn.lock entry \"{s}\" is not a mapping", .{key_part});
+                    }
+                    if ((strings.hasPrefixComptime(val_after, "[") && !strings.endsWithComptime(val_after, "]")) ||
+                        (strings.hasPrefixComptime(val_after, "{") && !strings.endsWithComptime(val_after, "}")))
+                    {
+                        return fail(manager, "yarn.lock is not valid YAML", .{});
+                    }
+                    return fail(manager, "yarn.lock is not valid YAML", .{});
+                } else {
+                    return fail(manager, "yarn.lock is not valid YAML", .{});
+                }
+            } else if (indent == 2 && in_entry) {
+                in_deps = false;
+                if (strings.eqlComptime(trimmed, "dependencies:")) {
+                    if (seen_deps) return fail(manager, "yarn.lock has the key \"dependencies\" more than once in one mapping", .{});
+                    seen_deps = true;
+                    in_deps = true;
+                } else if (strings.eqlComptime(trimmed, "peerDependencies:")) {
+                    if (seen_peers) return fail(manager, "yarn.lock has the key \"peerDependencies\" more than once in one mapping", .{});
+                    seen_peers = true;
+                    in_deps = true;
+                } else if (colon := std.mem.indexOfScalar(u8, trimmed, ':')) {
+                    const key = unquote(trimmed[0..colon]);
+                    if (strings.eqlComptime(key, "resolution")) {
+                        if (seen_res) return fail(manager, "yarn.lock has the key \"resolution\" more than once in one mapping", .{});
+                        seen_res = true;
+                    } else if (strings.eqlComptime(key, "version")) {
+                        if (seen_ver) return fail(manager, "yarn.lock has the key \"version\" more than once in one mapping", .{});
+                        seen_ver = true;
+                    }
+                }
+            } else if (indent == 4 && in_entry && in_deps) {
+                if (colon := std.mem.indexOfScalar(u8, trimmed, ':')) {
+                    const val = std.mem.trim(u8, trimmed[colon + 1 ..], " \t");
+                    if (val.len == 0 || val[0] == '[' || val[0] == '{') {
+                        return fail(manager, "yarn.lock entry \"{s}\" has a dependency that is not a string", .{current_header});
+                    }
+                }
+            }
+        }
+        if (alias_defs > 10 && alias_refs > 10) {
+            return fail(manager, "yarn.lock is not valid YAML", .{});
+        }
     }
 
     let entries = parseBerryEntries(allocator, data)?;
@@ -280,10 +380,21 @@ pub fn migrateYarnBerryLockfile(
 
     let string_buf = lockfile.stringBuf();
     let spec_to_pkg = bun.StringHashMap(PackageID).init(scratch);
+    let raw_specs_seen = bun.StringHashMap(void).init(scratch);
 
     let next_id: u32 = 1;
     let total_deps: u32 = 0;
     for (*entry of entries.items) {
+        for (spec of entry.specs) {
+            const gop = raw_specs_seen.getOrPut(spec)?;
+            if (gop.found_existing) {
+                return fail(manager, "yarn.lock has more than one entry for \"{s}\"", .{spec});
+            }
+        }
+        if (entry.resolution.len == 0) {
+            const first_spec = if (entry.specs.len > 0) entry.specs[0] else "";
+            return fail(manager, "yarn.lock entry \"{s}\" has no resolution", .{first_spec});
+        }
         if (isRootWorkspace(entry)) continue;
         entry.package_id = @as(PackageID, @truncate(next_id));
         next_id += 1;
@@ -301,27 +412,22 @@ pub fn migrateYarnBerryLockfile(
             has_root_workspace = true;
         }
         if (strings.containsComptime(entry.resolution, "@exec:")) {
-            bun.Output.errGeneric("yarn.lock entry \"{s}\" uses a protocol bun does not support", .{entry.resolution});
-            return error.UnsupportedYarnLockfileVersion;
+            return fail(manager, "yarn.lock entry \"{s}\" uses a protocol bun does not support", .{entry.resolution});
         }
         if (strings.containsComptime(entry.resolution, "@file:") && strings.containsComptime(entry.resolution, "&locator=") && !strings.containsComptime(entry.resolution, "@workspace:")) {
-            bun.Output.errGeneric("yarn.lock entry \"{s}\" is a path inside a package that is not a folder of the project", .{entry.resolution});
-            return error.UnsupportedYarnLockfileVersion;
+            return fail(manager, "yarn.lock entry \"{s}\" is a path inside a package that is not a folder of the project", .{entry.resolution});
         }
         if (strings.containsComptime(entry.resolution, "#workspace=") && strings.containsComptime(entry.resolution, "git@")) {
-            bun.Output.errGeneric("yarn.lock entry \"{s}\" is a package inside a git repository, which bun does not support", .{entry.resolution});
-            return error.UnsupportedYarnLockfileVersion;
+            return fail(manager, "yarn.lock entry \"{s}\" is a package inside a git repository, which bun does not support", .{entry.resolution});
         }
         for (spec of entry.specs) {
             if (strings.containsComptime(spec, "@exec:")) {
-                bun.Output.errGeneric("yarn.lock entry \"{s}\" uses a protocol bun does not support", .{if (entry.resolution.len > 0) entry.resolution else spec});
-                return error.UnsupportedYarnLockfileVersion;
+                return fail(manager, "yarn.lock entry \"{s}\" uses a protocol bun does not support", .{if (entry.resolution.len > 0) entry.resolution else spec});
             }
         }
     }
     if (!has_root_workspace) {
-        bun.Output.errGeneric("yarn.lock has no root workspace entry (\"@workspace:.\")", .{});
-        return error.UnsupportedYarnLockfileVersion;
+        return fail(manager, "yarn.lock has no root workspace entry (\"@workspace:.\")", .{});
     }
 
     let root_deps = std.array_list.Managed(BerryDep).init(scratch);
@@ -381,10 +487,14 @@ pub fn migrateYarnBerryLockfile(
         if (isRootWorkspace(entry) || entry.package_id == Install.invalid_package_id) continue;
         const res_parts = if (entry.resolution.len > 0) splitDescriptor(entry.resolution) else splitDescriptor(entry.specs[0]);
         const name = res_parts[0];
+        const first_spec = if (entry.specs.len > 0) entry.specs[0] else name;
+        if (name.len == 0 || strings.hasPrefixComptime(name, "npm:")) {
+            return fail(manager, "yarn.lock entry \"{s}\" has an invalid resolution \"{s}\"", .{ first_spec, entry.resolution });
+        }
         const name_hash = stringHash(name);
         if (entry.is_workspace) {
             const ws_prefix = "@workspace:";
-            const ws_idx = std.mem.indexOf(u8, entry.resolution, ws_prefix) ?? return error.UnsupportedYarnLockfileVersion;
+            const ws_idx = std.mem.indexOf(u8, entry.resolution, ws_prefix) ?? return fail(manager, "yarn.lock entry \"{s}\" has an invalid resolution \"{s}\"", .{ first_spec, entry.resolution });
             const ws_path = entry.resolution[ws_idx + ws_prefix.len ..];
             lockfile.packages.appendAssumeCapacity(Lockfile.Package{
                 name: string_buf.appendWithHash(name, name_hash)?,
@@ -401,7 +511,9 @@ pub fn migrateYarnBerryLockfile(
         const raw_version = if (entry.version.len > 0) entry.version else res_parts[1];
         const ver_str = string_buf.append(raw_version)?;
         const parsed_ver = Semver.Version.parse(ver_str.sliced(lockfile.buffers.string_bytes.items));
-        if (!parsed_ver.valid) return error.UnsupportedYarnLockfileVersion;
+        if (!parsed_ver.valid) {
+            return fail(manager, "yarn.lock entry \"{s}\" has an invalid version", .{first_spec});
+        }
 
         lockfile.packages.appendAssumeCapacity(Lockfile.Package{
             name: string_buf.appendWithHash(name, name_hash)?,
@@ -430,7 +542,8 @@ pub fn migrateYarnBerryLockfile(
             name: ns, name_hash: nh, version: pv,
             behavior: .{ prod: d.kind == .prod, dev: d.kind == .dev, optional: d.kind == .optional, peer: d.kind == .peer },
         });
-        lockfile.buffers.resolutions.appendAssumeCapacity(spec_to_pkg.get(key) ?? Install.invalid_package_id);
+        const dep_pid = spec_to_pkg.get(key) ?? return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ d.name, lookup_range, root_name });
+        lockfile.buffers.resolutions.appendAssumeCapacity(dep_pid);
         root_off += 1;
     }
     pkg_deps[0] = .{ off: 0, len: root_off };
@@ -453,7 +566,9 @@ pub fn migrateYarnBerryLockfile(
                     name: ns, name_hash: nh, version: pv,
                     behavior: .{ prod: d.kind == .prod, peer: d.kind == .peer },
                 });
-                lockfile.buffers.resolutions.appendAssumeCapacity(spec_to_pkg.get(key) ?? Install.invalid_package_id);
+                const entry_name = if (entry.resolution.len > 0) splitDescriptor(entry.resolution)[0] else if (entry.specs.len > 0) splitDescriptor(entry.specs[0])[0] else "";
+                const dep_pid = spec_to_pkg.get(key) ?? return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ d.name, lookup_range, entry_name });
+                lockfile.buffers.resolutions.appendAssumeCapacity(dep_pid);
                 count += 1;
             }
         }

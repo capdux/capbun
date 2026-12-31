@@ -833,7 +833,11 @@ pub struct BundleV2 {
                 const record_for_loader: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
                 const importer_loader = _.graph.input_files.items(.loader)[import_record.importer_source_index];
                 const loader: Loader = brk: {
-                    const resolved_loader = record_for_loader.loader ?? Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders) ?? options.Loader.file;
+                    const path_loader = Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders);
+                    const resolved_loader = if (path_loader == .copy && (record_for_loader.loader == null || record_for_loader.loader.? == .json))
+                        options.Loader.copy
+                    else
+                        (record_for_loader.loader ?? path_loader ?? options.Loader.file);
                     if (importer_loader == .html && record_for_loader.kind == .url && !resolved_loader.shouldCopyForBundling() &&
                         !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html && resolved_loader != .empty)
                     {
@@ -1078,7 +1082,11 @@ pub struct BundleV2 {
         const record_for_loader: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
         const importer_loader = _.graph.input_files.items(.loader)[import_record.importer_source_index];
         const loader: Loader = brk: {
-            const resolved_loader = record_for_loader.loader ?? path.loader(&transpiler.options.loaders) ?? options.Loader.file;
+            const path_loader = path.loader(&transpiler.options.loaders);
+            const resolved_loader = if (path_loader == .copy && (record_for_loader.loader == null || record_for_loader.loader.? == .json))
+                options.Loader.copy
+            else
+                (record_for_loader.loader ?? path_loader ?? options.Loader.file);
             if (importer_loader == .html && record_for_loader.kind == .url && !resolved_loader.shouldCopyForBundling() &&
                 !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html && resolved_loader != .empty)
             {
@@ -1443,6 +1451,8 @@ pub struct BundleV2 {
         bundle.linker.options.metafile = transpiler.options.metafile;
         bundle.linker.options.metafile_json_path = transpiler.options.metafile_json_path;
         bundle.linker.options.metafile_markdown_path = transpiler.options.metafile_markdown_path;
+        bundle.linker.options.abs_paths_code = transpiler.options.abs_paths_code;
+        bundle.linker.options.abs_paths_metafile = transpiler.options.abs_paths_metafile;
 
         bundle.linker.dev_server = transpiler.options.dev_server;
 
@@ -3747,7 +3757,11 @@ pub struct BundleV2 {
                     let file_map_result = _file_map_result;
                     let path_primary = file_map_result.path_pair.primary;
                     const import_record_loader = brk: {
-                        const resolved_loader = import_record.loader ?? Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders) ?? .file;
+                        const path_loader = Fs.Path.init(path_primary.text).loader(&transpiler.options.loaders);
+                        const resolved_loader = if (path_loader == .copy && (import_record.loader == null || import_record.loader.? == .json))
+                            Loader.copy
+                        else
+                            (import_record.loader ?? path_loader ?? .file);
                         if (loader == .html && import_record.kind == .url && !resolved_loader.shouldCopyForBundling() &&
                             !resolved_loader.isJavaScriptLike() && !resolved_loader.isCSS() && resolved_loader != .html && resolved_loader != .empty)
                         {
@@ -4072,7 +4086,11 @@ pub struct BundleV2 {
             }
 
             const import_record_loader = brk: {
-                const resolved_loader = import_record.loader ?? path.loader(&transpiler.options.loaders) ?? .file;
+                const path_loader = path.loader(&transpiler.options.loaders);
+                const resolved_loader = if (path_loader == .copy && (import_record.loader == null || import_record.loader.? == .json))
+                    Loader.copy
+                else
+                    (import_record.loader ?? path_loader ?? .file);
                 // When an HTML file references a URL asset (e.g. <link rel="manifest" href="./manifest.json" />),
                 // the file must be copied to the output directory as-is. If the resolved loader would
                 // parse/transform the file (e.g. .json, .toml) rather than copy it, force the .file loader

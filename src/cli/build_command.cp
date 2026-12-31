@@ -128,6 +128,8 @@ pub struct BuildCommand {
             this_transpiler.options.css_target = browsers;
         }
         this_transpiler.options.metafile = ctx.bundler_options.metafile.len > 0 || ctx.bundler_options.metafile_md.len > 0;
+        this_transpiler.options.abs_paths_code = ctx.bundler_options.abs_paths_code;
+        this_transpiler.options.abs_paths_metafile = ctx.bundler_options.abs_paths_metafile;
 
         this_transpiler.options.output_dir = ctx.bundler_options.outdir;
         this_transpiler.options.output_format = ctx.bundler_options.output_format;

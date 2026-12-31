@@ -879,7 +879,8 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
                     const record_for_loader: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
                     const importer_loader = self.graph.input_files.items(.loader)[@as(usize, @intCast(import_record.importer_source_index))];
                     const loader: Loader = brk: {
-                    const resolved_loader = ((record_for_loader.loader) orelse (((Fs.Path.init(path_primary.text).loader((&transpiler.options.loaders))) orelse (options.Loader.file))));
+                    const path_loader = Fs.Path.init(path_primary.text).loader((&transpiler.options.loaders));
+                    const resolved_loader = (if (((path_loader == .copy) and ((record_for_loader.loader == null) or (record_for_loader.loader.? == .json)))) options.Loader.copy else ((record_for_loader.loader) orelse (((path_loader) orelse (options.Loader.file)))));
                     if ((((((((importer_loader == .html) and (record_for_loader.kind == .url)) and (!resolved_loader.shouldCopyForBundling())) and (!resolved_loader.isJavaScriptLike())) and (!resolved_loader.isCSS())) and (resolved_loader != .html)) and (resolved_loader != .empty))) {
                         break :brk Loader.file;
                     }
@@ -1052,7 +1053,8 @@ pub fn runResolver(self: *BundleV2, import_record: bun.jsc.API.JSBundler.Resolve
             const record_for_loader: *ImportRecord = (&self.graph.ast.items(.import_records)[@as(usize, @intCast(import_record.importer_source_index))].slice()[@as(usize, @intCast(import_record.import_record_index))]);
             const importer_loader = self.graph.input_files.items(.loader)[@as(usize, @intCast(import_record.importer_source_index))];
             const loader: Loader = brk: {
-            const resolved_loader = ((record_for_loader.loader) orelse (((path.loader((&transpiler.options.loaders))) orelse (options.Loader.file))));
+            const path_loader = path.loader((&transpiler.options.loaders));
+            const resolved_loader = (if (((path_loader == .copy) and ((record_for_loader.loader == null) or (record_for_loader.loader.? == .json)))) options.Loader.copy else ((record_for_loader.loader) orelse (((path_loader) orelse (options.Loader.file)))));
             if ((((((((importer_loader == .html) and (record_for_loader.kind == .url)) and (!resolved_loader.shouldCopyForBundling())) and (!resolved_loader.isJavaScriptLike())) and (!resolved_loader.isCSS())) and (resolved_loader != .html)) and (resolved_loader != .empty))) {
                 break :brk Loader.file;
             }
@@ -1332,6 +1334,8 @@ pub fn init(transpiler: *Transpiler, bake_options: ?BundleBakeOptions, alloc: st
             bundle.linker.options.metafile = transpiler.options.metafile;
             bundle.linker.options.metafile_json_path = transpiler.options.metafile_json_path;
             bundle.linker.options.metafile_markdown_path = transpiler.options.metafile_markdown_path;
+            bundle.linker.options.abs_paths_code = transpiler.options.abs_paths_code;
+            bundle.linker.options.abs_paths_metafile = transpiler.options.abs_paths_metafile;
             bundle.linker.dev_server = transpiler.options.dev_server;
             const pool = (blk_u_26: {
             break :blk_u_26 try bundle.allocator().create(ThreadPool);
@@ -2972,7 +2976,8 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
                         var path_primary = file_map_result.path_pair.primary;
                         _ = &path_primary;
                         const import_record_loader = brk: {
-                        const resolved_loader = (((import_record.*).loader) orelse (((Fs.Path.init(path_primary.text).loader((&transpiler.options.loaders))) orelse (.file))));
+                        const path_loader = Fs.Path.init(path_primary.text).loader((&transpiler.options.loaders));
+                        const resolved_loader = (if (((path_loader == .copy) and (((import_record.*).loader == null) or ((import_record.*).loader.? == .json)))) Loader.copy else (((import_record.*).loader) orelse (((path_loader) orelse (.file)))));
                         if ((((((((loader == .html) and ((import_record.*).kind == .url)) and (!resolved_loader.shouldCopyForBundling())) and (!resolved_loader.isJavaScriptLike())) and (!resolved_loader.isCSS())) and (resolved_loader != .html)) and (resolved_loader != .empty))) {
                             break :brk Loader.file;
                         }
@@ -3183,7 +3188,8 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
 };
                 }
                 const import_record_loader = brk: {
-                const resolved_loader = (((import_record.*).loader) orelse (((path.loader((&transpiler.options.loaders))) orelse (.file))));
+                const path_loader = path.loader((&transpiler.options.loaders));
+                const resolved_loader = (if (((path_loader == .copy) and (((import_record.*).loader == null) or ((import_record.*).loader.? == .json)))) Loader.copy else (((import_record.*).loader) orelse (((path_loader) orelse (.file)))));
                 if ((((((((loader == .html) and ((import_record.*).kind == .url)) and (!resolved_loader.shouldCopyForBundling())) and (!resolved_loader.isJavaScriptLike())) and (!resolved_loader.isCSS())) and (resolved_loader != .html)) and (resolved_loader != .empty))) {
                     break :brk Loader.file;
                 }

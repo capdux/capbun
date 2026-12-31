@@ -273,6 +273,7 @@ pub const build_only_params = [
     clap.parseParam("--outfile <STR>                  Write to a file") catch unreachable,
     clap.parseParam("--metafile <STR>?                Write a JSON file with metadata about the build") catch unreachable,
     clap.parseParam("--metafile-md <STR>?             Write a markdown file with a visualization of the module graph (LLM-friendly)") catch unreachable,
+    clap.parseParam("--abs-paths <STR>                Comma-separated list of places to use absolute paths: \"code\", \"log\", \"metafile\"") catch unreachable,
     clap.parseParam("--sourcemap <STR>?               Build with sourcemaps - 'linked', 'inline', 'external', or 'none'") catch unreachable,
     clap.parseParam("--banner <STR>                   Add a banner to the bundled output such as \"use client\"; for a bundle being used with RSCs") catch unreachable,
     clap.parseParam("--footer <STR>                   Add a footer to the bundled output such as // built with bun!") catch unreachable,
@@ -2214,6 +2215,23 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                 bun.handleOom(allocator.dupeZ(u8, metafile_md))
             else
                 "meta.md";
+        }
+
+        if (abs_paths_str := args.option("--abs-paths")) {
+            let it = std.mem.splitScalar(u8, abs_paths_str, ',');
+            while (raw_item := it.next()) {
+                const item = std.mem.trim(u8, raw_item, " \t");
+                if (item.len == 0) continue;
+                if (bun.strings.eqlComptime(item, "code")) {
+                    ctx.bundler_options.abs_paths_code = true;
+                } else if (bun.strings.eqlComptime(item, "metafile")) {
+                    ctx.bundler_options.abs_paths_metafile = true;
+                } else if (bun.strings.eqlComptime(item, "log")) {
+                } else {
+                    Output.errGeneric("--abs-paths: {f} is not a valid value (expected \"code\", \"log\", \"metafile\")", .{bun.fmt.quote(item)});
+                    Global.exit(1);
+                }
+            }
         }
 
         if (root_dir := args.option("--root")) {

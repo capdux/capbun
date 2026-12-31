@@ -2810,6 +2810,23 @@ SerializationReturnCode CloneSerializer::serialize(JSValue in)
                 lengthStack.removeLast();
 
                 propertyStack.append(PropertyNameArrayBuilder(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude));
+                if (hasAnyArrayStorage(array->indexingType())) {
+                    if (auto* storage = array->butterfly()->arrayStorage()) {
+                        if (auto* map = storage->m_sparseMap.get()) {
+                            Vector<uint32_t> highSparseKeys;
+                            for (const auto& entry : *map) {
+                                uint32_t k = entry.index();
+                                if (k >= NonIndexPropertiesTag && k < length && !(entry.attributes() & PropertyAttribute::DontEnum))
+                                    highSparseKeys.append(k);
+                            }
+                            if (!highSparseKeys.isEmpty()) {
+                                std::sort(highSparseKeys.begin(), highSparseKeys.end());
+                                for (uint32_t k : highSparseKeys)
+                                    propertyStack.last().add(Identifier::from(vm, k));
+                            }
+                        }
+                    }
+                }
                 array->getOwnNonIndexPropertyNames(m_lexicalGlobalObject, propertyStack.last(), DontEnumPropertiesMode::Exclude);
                 RETURN_IF_EXCEPTION(scope, SerializationReturnCode::ExistingExceptionError);
                 if (propertyStack.last().size()) {

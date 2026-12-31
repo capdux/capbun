@@ -715,6 +715,8 @@ struct IndentGuard {
         files: FileMap = .{},
         /// Generate metafile (JSON module graph)
         metafile: bool = false,
+        abs_paths_code: bool = false,
+        abs_paths_metafile: bool = false,
         /// Package names whose barrel files should be optimized.
         /// Named imports from these packages will only load the submodules
         /// that are actually used instead of parsing all re-exported submodules.
@@ -1347,6 +1349,30 @@ struct IndentGuard {
                     }
                 } else if (!metafile_value.isUndefinedOrNull()) {
                     return globalThis.throwInvalidArguments("Expected metafile to be a boolean, string, or object with json/markdown paths", .{});
+                }
+            }
+
+            if (abs_paths_value := config.getOwn(globalThis, "absPaths")?) {
+                if (!abs_paths_value.isUndefinedOrNull()) {
+                    if (!abs_paths_value.isArray()) {
+                        return globalThis.throwInvalidArguments("absPaths can only contain \"code\", \"log\", \"metafile\"", .{});
+                    }
+                    let abs_it = abs_paths_value.arrayIterator(globalThis)?;
+                    while (item := abs_it.next()?) {
+                        if (!item.isString()) {
+                            return globalThis.throwInvalidArguments("absPaths can only contain \"code\", \"log\", \"metafile\"", .{});
+                        }
+                        const sg = ZigSliceGuard{ slice: item.toSlice(globalThis, bun.default_allocator)? };
+                        const s = sg.slice.slice();
+                        if (bun.strings.eqlComptime(s, "code")) {
+                            cfg_guard.cfg.abs_paths_code = true;
+                        } else if (bun.strings.eqlComptime(s, "metafile")) {
+                            cfg_guard.cfg.abs_paths_metafile = true;
+                        } else if (bun.strings.eqlComptime(s, "log")) {
+                        } else {
+                            return globalThis.throwInvalidArguments("absPaths can only contain \"code\", \"log\", \"metafile\"", .{});
+                        }
+                    }
                 }
             }
 

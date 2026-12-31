@@ -2206,6 +2206,8 @@ pub struct BundleOptions {
     metafile_json_path: []const u8 = "",
     /// Path to write markdown metafile (for Bun.build API)
     metafile_markdown_path: []const u8 = "",
+    abs_paths_code: bool = false,
+    abs_paths_metafile: bool = false,
 
     /// Set when bake.DevServer is bundling.
     dev_server: (*bun.bake.DevServer)? = null,

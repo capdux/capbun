@@ -244,6 +244,8 @@ pub fn configureBundler(self: *JSBundleCompletionTask, transpiler: *Transpiler, 
             transpiler.options.metafile = config.metafile;
             transpiler.options.metafile_json_path = config.metafile_json_path.slice();
             transpiler.options.metafile_markdown_path = config.metafile_markdown_path.slice();
+            transpiler.options.abs_paths_code = config.abs_paths_code;
+            transpiler.options.abs_paths_metafile = config.abs_paths_metafile;
             if ((config.optimize_imports.count() > 0)) {
                 transpiler.options.optimize_imports = (&config.optimize_imports);
             }
@@ -347,12 +349,16 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
                     const words: []const []const u8 = (if (strings.eqlComptime(tok, "proof-checks")) (&aot_compile_options.HARDENING_PROOF_WORDS) else (&aot_compile_options.HARDENING_BOUNDS_WORDS));
                     for (cp_iter_slice(words)) |w| {
                         _ = &w;
-                        if (aot_engine.applyOptionWord(alloc, (&opts), w)) |rej| {
+                        if (aot_engine.applyOptionWord(alloc, (&opts), w)) |__cp_cap_0| {
+                            var rej = __cp_cap_0;
                             _ = &rej;
+                            var __rej_moved = false; _ = &__rej_moved;
+                            defer if (!__rej_moved) { __rej_moved = true; const __T = @TypeOf(rej); if (@typeInfo(__T) == .optional) { if (rej) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { rej.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = rej; _drop_val.__cp_deinit(); } };
                             var r = rej;
                             _ = &r;
                             _ = bun.handleOom(self.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "compile.aotHarden={s}: {s}", .{ tok, r.sentence.items }));
-                            _ = r.__cp_deinit();
+                            _ = r.word.deinit();
+                            _ = r.sentence.deinit();
                             return .{ .@"err" = error.CompilationFailed };
                         }
                     }
@@ -361,14 +367,18 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
             if ((!compile_opts.aot_check.isEmpty())) {
                 var word_buf: [128]u8 = undefined;
                 _ = &word_buf;
-                const w = (blk_catch_0: { break :blk_catch_0 ((std.fmt.bufPrint((&word_buf), "check={s}", .{ compile_opts.aot_check.slice() })) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 ""; }); });
+                const w = (blk_catch_1: { break :blk_catch_1 ((std.fmt.bufPrint((&word_buf), "check={s}", .{ compile_opts.aot_check.slice() })) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 ""; }); });
                 if ((w.len > 0)) {
-                    if (aot_engine.applyOptionWord(alloc, (&opts), w)) |rej| {
+                    if (aot_engine.applyOptionWord(alloc, (&opts), w)) |__cp_cap_2| {
+                        var rej = __cp_cap_2;
                         _ = &rej;
+                        var __rej_moved = false; _ = &__rej_moved;
+                        defer if (!__rej_moved) { __rej_moved = true; const __T = @TypeOf(rej); if (@typeInfo(__T) == .optional) { if (rej) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { rej.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = rej; _drop_val.__cp_deinit(); } };
                         var r = rej;
                         _ = &r;
                         _ = bun.handleOom(self.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "compile.aotCheck: {s}", .{ r.sentence.items }));
-                        _ = r.__cp_deinit();
+                        _ = r.word.deinit();
+                        _ = r.sentence.deinit();
                         return .{ .@"err" = error.CompilationFailed };
                     }
                 }
@@ -378,21 +388,25 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
                 if (((!strings.eqlComptime(tv, "NoExecutable")) and (!strings.eqlComptime(tv, "TypeErrorsWarn")))) {
                     var word_buf: [128]u8 = undefined;
                     _ = &word_buf;
-                    const w = (blk_catch_1: { break :blk_catch_1 ((std.fmt.bufPrint((&word_buf), "testing={s}", .{ tv })) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 ""; }); });
+                    const w = (blk_catch_3: { break :blk_catch_3 ((std.fmt.bufPrint((&word_buf), "testing={s}", .{ tv })) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 ""; }); });
                     if ((w.len > 0)) {
-                        if (aot_engine.applyOptionWord(alloc, (&opts), w)) |rej| {
+                        if (aot_engine.applyOptionWord(alloc, (&opts), w)) |__cp_cap_4| {
+                            var rej = __cp_cap_4;
                             _ = &rej;
+                            var __rej_moved = false; _ = &__rej_moved;
+                            defer if (!__rej_moved) { __rej_moved = true; const __T = @TypeOf(rej); if (@typeInfo(__T) == .optional) { if (rej) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { rej.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = rej; _drop_val.__cp_deinit(); } };
                             var r = rej;
                             _ = &r;
                             _ = bun.handleOom(self.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "compile.aotTesting: {s}", .{ r.sentence.items }));
-                            _ = r.__cp_deinit();
+                            _ = r.word.deinit();
+                            _ = r.sentence.deinit();
                             return .{ .@"err" = error.CompilationFailed };
                         }
                     }
                 }
             }
             const debug_aot = (bun.getenvZ("BUN_DEBUG_AOT") != null);
-            var program = (blk_catch_2: { break :blk_catch_2 ((build_cmd.emitProgramVia4Stage(alloc, entry_points, debug_aot, carrier.id, build_cmd.AotForwardOptions{ .compile_function_source = compile_opts.compile_function_source, .compile_runtime = compile_opts.compile_runtime, .compile_inspector = compile_opts.compile_inspector, .obfuscate = compile_opts.obfuscate, .aot_allow_code_from_disk = compile_opts.aot_allow_code_from_disk, .aot_record_order = compile_opts.aot_record_order, .minify_identifiers = self.config.minify.identifiers, .minify_whitespace = self.config.minify.whitespace, .minify_syntax = self.config.minify.syntax, .keep_names = self.config.minify.keep_names, .ignore_dce_annotations = self.config.ignore_dce_annotations })) catch |__ce_2| { _ = &__ce_2; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "AOT wire program build failed"));
+            var program = (blk_catch_5: { break :blk_catch_5 ((build_cmd.emitProgramVia4Stage(alloc, entry_points, debug_aot, carrier.id, build_cmd.AotForwardOptions{ .compile_function_source = compile_opts.compile_function_source, .compile_runtime = compile_opts.compile_runtime, .compile_inspector = compile_opts.compile_inspector, .obfuscate = compile_opts.obfuscate, .aot_allow_code_from_disk = compile_opts.aot_allow_code_from_disk, .aot_record_order = compile_opts.aot_record_order, .minify_identifiers = self.config.minify.identifiers, .minify_whitespace = self.config.minify.whitespace, .minify_syntax = self.config.minify.syntax, .keep_names = self.config.minify.keep_names, .ignore_dce_annotations = self.config.ignore_dce_annotations })) catch |__ce_5| { _ = &__ce_5; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "AOT wire program build failed"));
             return .{ .@"err" = error.CompilationFailed }; }); });
             _ = &program;
             defer {
@@ -400,12 +414,12 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
             }
             const wire_bytes = program.asSlice();
             if ((!compile_opts.aot_out.isEmpty())) {
-                const out_file = (blk_catch_3: { break :blk_catch_3 ((std.fs.cwd().createFile(compile_opts.aot_out.slice(), .{ .truncate = true })) catch |__ce_3| { _ = &__ce_3; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to create compile.aotOut file"));
+                const out_file = (blk_catch_6: { break :blk_catch_6 ((std.fs.cwd().createFile(compile_opts.aot_out.slice(), .{ .truncate = true })) catch |__ce_6| { _ = &__ce_6; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to create compile.aotOut file"));
                 return .{ .@"err" = error.CompilationFailed }; }); });
                 defer {
                 _ = out_file.close();
                 }
-                if (out_file.writeAll(wire_bytes)) |_| {} else |__ce_4| { _ = &__ce_4; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to write compile.aotOut file"));
+                if (out_file.writeAll(wire_bytes)) |_| {} else |__ce_7| { _ = &__ce_7; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to write compile.aotOut file"));
                 return .{ .@"err" = error.CompilationFailed }; }
             }
             var order_bytes_owned: ?[]u8 = null;
@@ -417,14 +431,16 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
             }
             }
             if ((!compile_opts.aot_order.isEmpty())) {
-                order_bytes_owned = (blk_catch_5: { break :blk_catch_5 ((std.fs.cwd().readFileAlloc(alloc, compile_opts.aot_order.slice(), ((64 * 1024) * 1024))) catch |__ce_5| { _ = &__ce_5; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to read compile.aotOrder file"));
+                order_bytes_owned = (blk_catch_8: { break :blk_catch_8 ((std.fs.cwd().readFileAlloc(alloc, compile_opts.aot_order.slice(), ((64 * 1024) * 1024))) catch |__ce_8| { _ = &__ce_8; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to read compile.aotOrder file"));
                 return .{ .@"err" = error.CompilationFailed }; }); });
             }
-            var res = (blk_catch_6: { break :blk_catch_6 ((aot_engine.compileProgram(alloc, wire_bytes, (&opts), ((order_bytes_owned) orelse (@as([]const u8, ""))))) catch |__ce_6| { _ = &__ce_6; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "AOT engine compilation failed"));
+            var res = (blk_catch_9: { break :blk_catch_9 ((aot_engine.compileProgram(alloc, wire_bytes, (&opts), ((order_bytes_owned) orelse (@as([]const u8, ""))))) catch |__ce_9| { _ = &__ce_9; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "AOT engine compilation failed"));
             return .{ .@"err" = error.CompilationFailed }; }); });
             _ = &res;
+            var __res_moved = false; _ = &__res_moved;
+            defer if (!__res_moved) { __res_moved = true; const __T = @TypeOf(res); if (@typeInfo(__T) == .optional) { if (res) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { res.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = res; _drop_val.__cp_deinit(); } };
             defer {
-            _ = res.__cp_deinit();
+            _ = (blk: { if (!__res_moved) { __res_moved = true; res.__cp_deinit(); } break :blk {}; });
             }
             const img_opt = res.image();
             if ((img_opt == null)) {
@@ -439,12 +455,12 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
             const skip_executable = strings.eqlComptime(compile_opts.aot_testing.slice(), "NoExecutable");
             if ((!skip_executable)) {
                 if ((!compile_opts.compile_runtime)) {
-                    const prog_file = (blk_catch_7: { break :blk_catch_7 ((std.fs.cwd().createFile(full_outfile_path, .{ .truncate = true })) catch |__ce_7| { _ = &__ce_7; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to create AOT program output file"));
+                    const prog_file = (blk_catch_10: { break :blk_catch_10 ((std.fs.cwd().createFile(full_outfile_path, .{ .truncate = true })) catch |__ce_10| { _ = &__ce_10; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to create AOT program output file"));
                     return .{ .@"err" = error.CompilationFailed }; }); });
                     defer {
                     _ = prog_file.close();
                     }
-                    if (prog_file.writeAll(img)) |_| {} else |__ce_8| { _ = &__ce_8; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to write AOT program output file"));
+                    if (prog_file.writeAll(img)) |_| {} else |__ce_11| { _ = &__ce_11; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to write AOT program output file"));
                     return .{ .@"err" = error.CompilationFailed }; }
                 } else {
                     const win_opts = bun.options.WindowsOptions{ .hide_console = compile_opts.windows_hide_console, .icon = (if ((compile_opts.windows_icon_path.slice().len > 0)) compile_opts.windows_icon_path.slice() else null), .title = (if ((compile_opts.windows_title.slice().len > 0)) compile_opts.windows_title.slice() else null), .publisher = (if ((compile_opts.windows_publisher.slice().len > 0)) compile_opts.windows_publisher.slice() else null), .version = (if ((compile_opts.windows_version.slice().len > 0)) compile_opts.windows_version.slice() else null), .description = (if ((compile_opts.windows_description.slice().len > 0)) compile_opts.windows_description.slice() else null), .copyright = (if ((compile_opts.windows_copyright.slice().len > 0)) compile_opts.windows_copyright.slice() else null) };
@@ -501,7 +517,7 @@ pub fn doCompilation(self: *JSBundleCompletionTask, output_files: *std.array_lis
 }));
             _ = &full_outfile_path;
             if (((compile_options.compile_target.os == .windows) and (!strings.hasSuffixComptime(full_outfile_path, ".exe")))) {
-                full_outfile_path = (blk_catch_9: { break :blk_catch_9 ((std.fmt.allocPrint(bun.default_allocator, "{s}.exe", .{ full_outfile_path })) catch |e| { _ = &e; break :blk_catch_9 bun.handleOom(e); }); });
+                full_outfile_path = (blk_catch_12: { break :blk_catch_12 ((std.fmt.allocPrint(bun.default_allocator, "{s}.exe", .{ full_outfile_path })) catch |e| { _ = &e; break :blk_catch_12 bun.handleOom(e); }); });
             } else {
                 full_outfile_path = bun.handleOom(bun.default_allocator.dupe(u8, full_outfile_path));
             }
@@ -518,14 +534,14 @@ pub fn doCompilation(self: *JSBundleCompletionTask, output_files: *std.array_lis
             defer if (!___root_dir_guard_moved) { ___root_dir_guard_moved = true; const __T = @TypeOf(_root_dir_guard); if (@typeInfo(__T) == .optional) { if (_root_dir_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _root_dir_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _root_dir_guard; _drop_val.__cp_deinit(); } };
             const outfile_for_executable = (if (Environment.isWindows) full_outfile_path else basename);
             if ((Environment.isPosix and (!((dirname.len == 0) or strings.eqlComptime(dirname, "."))))) {
-                root_dir = (blk_catch_10: { break :blk_catch_10 ((root_dir.makeOpenPath(dirname, .{})) catch |e| { _ = &e; return bun.StandaloneModuleGraph.CompileResult.failFmt("Failed to open output directory {s}: {s}", .{ dirname, @errorName(e) }); }); });
+                root_dir = (blk_catch_13: { break :blk_catch_13 ((root_dir.makeOpenPath(dirname, .{})) catch |e| { _ = &e; return bun.StandaloneModuleGraph.CompileResult.failFmt("Failed to open output directory {s}: {s}", .{ dirname, @errorName(e) }); }); });
             } else {
                 if ((Environment.isWindows and (!((dirname.len == 0) or strings.eqlComptime(dirname, "."))))) {
                     if (bun.makePath(root_dir, dirname)) |_| {} else |e| { _ = &e; return bun.StandaloneModuleGraph.CompileResult.failFmt("Failed to create output directory {s}: {s}", .{ dirname, @errorName(e) }); }
                 }
             }
             const module_prefix = bun.StandaloneModuleGraph.targetBasePublicPath(compile_options.compile_target.os, "root/");
-            const result = (blk_catch_12: { break :blk_catch_12 ((bun.StandaloneModuleGraph.toExecutable((&compile_options.compile_target), bun.default_allocator, output_files.items, root_dir, module_prefix, outfile_for_executable, self.env, self.config.format, .{ .hide_console = compile_options.windows_hide_console, .icon = (if ((compile_options.windows_icon_path.slice().len > 0)) compile_options.windows_icon_path.slice() else null), .title = (if ((compile_options.windows_title.slice().len > 0)) compile_options.windows_title.slice() else null), .publisher = (if ((compile_options.windows_publisher.slice().len > 0)) compile_options.windows_publisher.slice() else null), .version = (if ((compile_options.windows_version.slice().len > 0)) compile_options.windows_version.slice() else null), .description = (if ((compile_options.windows_description.slice().len > 0)) compile_options.windows_description.slice() else null), .copyright = (if ((compile_options.windows_copyright.slice().len > 0)) compile_options.windows_copyright.slice() else null) }, compile_options.exec_argv.slice(), (if ((compile_options.executable_path.slice().len > 0)) compile_options.executable_path.slice() else null), .{ .disable_default_env_files = (!compile_options.autoload_dotenv), .disable_autoload_bunfig = (!compile_options.autoload_bunfig), .disable_autoload_tsconfig = (!compile_options.autoload_tsconfig), .disable_autoload_package_json = (!compile_options.autoload_package_json) }, .{ .jit_policy = compile_options.jit_policy })) catch |e| { _ = &e; return bun.StandaloneModuleGraph.CompileResult.failFmt("{s}", .{ @errorName(e) }); }); });
+            const result = (blk_catch_15: { break :blk_catch_15 ((bun.StandaloneModuleGraph.toExecutable((&compile_options.compile_target), bun.default_allocator, output_files.items, root_dir, module_prefix, outfile_for_executable, self.env, self.config.format, .{ .hide_console = compile_options.windows_hide_console, .icon = (if ((compile_options.windows_icon_path.slice().len > 0)) compile_options.windows_icon_path.slice() else null), .title = (if ((compile_options.windows_title.slice().len > 0)) compile_options.windows_title.slice() else null), .publisher = (if ((compile_options.windows_publisher.slice().len > 0)) compile_options.windows_publisher.slice() else null), .version = (if ((compile_options.windows_version.slice().len > 0)) compile_options.windows_version.slice() else null), .description = (if ((compile_options.windows_description.slice().len > 0)) compile_options.windows_description.slice() else null), .copyright = (if ((compile_options.windows_copyright.slice().len > 0)) compile_options.windows_copyright.slice() else null) }, compile_options.exec_argv.slice(), (if ((compile_options.executable_path.slice().len > 0)) compile_options.executable_path.slice() else null), .{ .disable_default_env_files = (!compile_options.autoload_dotenv), .disable_autoload_bunfig = (!compile_options.autoload_bunfig), .disable_autoload_tsconfig = (!compile_options.autoload_tsconfig), .disable_autoload_package_json = (!compile_options.autoload_package_json) }, .{ .jit_policy = compile_options.jit_policy })) catch |e| { _ = &e; return bun.StandaloneModuleGraph.CompileResult.failFmt("{s}", .{ @errorName(e) }); }); });
             if ((result == .success)) {
                 output_files.items[@as(usize, @intCast(entry_point_index))].dest_path = full_outfile_path;
                 output_files.items[@as(usize, @intCast(entry_point_index))].is_executable = true;
@@ -587,18 +603,18 @@ pub fn runOnEndCallbacks(globalThis: *jsc.JSGlobalObject, plugin: *bun.jsc.API.J
 pub fn toJSError(self: *JSBundleCompletionTask, promise: *jsc.JSPromise, globalThis: *jsc.JSGlobalObject) bun.JSTerminated!void {
             const throw_on_error = self.config.throw_on_error;
             const build_result = jsc.JSValue.createEmptyObject(globalThis, 3);
-            _ = build_result.put(globalThis, jsc.ZigString.static("outputs"), (blk_catch_13: { break :blk_catch_13 ((jsc.JSValue.createEmptyArray(globalThis, 0)) catch |__ce_13| { _ = &__ce_13; return promise.reject(globalThis, error.JSError); }); }));
+            _ = build_result.put(globalThis, jsc.ZigString.static("outputs"), (blk_catch_16: { break :blk_catch_16 ((jsc.JSValue.createEmptyArray(globalThis, 0)) catch |__ce_16| { _ = &__ce_16; return promise.reject(globalThis, error.JSError); }); }));
             _ = build_result.put(globalThis, jsc.ZigString.static("success"), .false);
-            _ = build_result.put(globalThis, jsc.ZigString.static("logs"), (blk_catch_14: { break :blk_catch_14 ((self.log.toJSArray(globalThis, bun.default_allocator)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); }));
+            _ = build_result.put(globalThis, jsc.ZigString.static("logs"), (blk_catch_17: { break :blk_catch_17 ((self.log.toJSArray(globalThis, bun.default_allocator)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); }));
             var didHandleCallbacks = false;
             _ = &didHandleCallbacks;
             if (self.plugins) |plugin| {
                 _ = &plugin;
                 if (throw_on_error) {
                     const aggregate_error = self.log.toJSAggregateError(globalThis, bun.String.static("Bundle failed"));
-                    didHandleCallbacks = (blk_catch_15: { break :blk_catch_15 ((JSBundleCompletionTask.runOnEndCallbacks(globalThis, plugin, promise, build_result, aggregate_error)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
+                    didHandleCallbacks = (blk_catch_18: { break :blk_catch_18 ((JSBundleCompletionTask.runOnEndCallbacks(globalThis, plugin, promise, build_result, aggregate_error)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
                 } else {
-                    didHandleCallbacks = (blk_catch_16: { break :blk_catch_16 ((JSBundleCompletionTask.runOnEndCallbacks(globalThis, plugin, promise, build_result, .js_undefined)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
+                    didHandleCallbacks = (blk_catch_19: { break :blk_catch_19 ((JSBundleCompletionTask.runOnEndCallbacks(globalThis, plugin, promise, build_result, .js_undefined)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
                 }
             }
             if ((!didHandleCallbacks)) {
@@ -659,7 +675,7 @@ _ = try self.toJSError(promise, globalThis);
 },
 .value => |*build| {
 const output_files = build.output_files.items;
-            const output_files_js = (blk_catch_17: { break :blk_catch_17 ((jsc.JSValue.createEmptyArray(globalThis, output_files.len)) catch |__ce_17| { _ = &__ce_17; return promise.reject(globalThis, error.JSError); }); });
+            const output_files_js = (blk_catch_20: { break :blk_catch_20 ((jsc.JSValue.createEmptyArray(globalThis, output_files.len)) catch |__ce_20| { _ = &__ce_20; return promise.reject(globalThis, error.JSError); }); });
             if ((output_files_js == .zero)) {
                 _ = @panic("Unexpected pending JavaScript exception in JSBundleCompletionTask.onComplete. This is a bug in Bun.");
             }
@@ -689,15 +705,15 @@ const output_files = build.output_files.items;
             const build_output = jsc.JSValue.createEmptyObject(globalThis, 4);
             _ = build_output.put(globalThis, jsc.ZigString.static("outputs"), output_files_js);
             _ = build_output.put(globalThis, jsc.ZigString.static("success"), .true);
-            _ = build_output.put(globalThis, jsc.ZigString.static("logs"), (blk_catch_22: { break :blk_catch_22 ((self.log.toJSArray(globalThis, bun.default_allocator)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); }));
+            _ = build_output.put(globalThis, jsc.ZigString.static("logs"), (blk_catch_25: { break :blk_catch_25 ((self.log.toJSArray(globalThis, bun.default_allocator)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); }));
             if (build.metafile) |metafile| {
                 _ = &metafile;
-                const metafile_js_str = (blk_catch_23: { break :blk_catch_23 ((bun.String.createUTF8ForJS(globalThis, metafile)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
+                const metafile_js_str = (blk_catch_26: { break :blk_catch_26 ((bun.String.createUTF8ForJS(globalThis, metafile)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
                 var metafile_md_str: jsc.JSValue = .js_undefined;
                 _ = &metafile_md_str;
                 if (build.metafile_markdown) |md| {
                     _ = &md;
-                    metafile_md_str = (blk_catch_24: { break :blk_catch_24 ((bun.String.createUTF8ForJS(globalThis, md)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
+                    metafile_md_str = (blk_catch_27: { break :blk_catch_27 ((bun.String.createUTF8ForJS(globalThis, md)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
                 }
                 {
                     _ = Bun__setupLazyMetafile(globalThis, build_output, metafile_js_str, metafile_md_str);
@@ -707,7 +723,7 @@ const output_files = build.output_files.items;
             _ = &didHandleCallbacks;
             if (self.plugins) |plugin| {
                 _ = &plugin;
-                didHandleCallbacks = (blk_catch_25: { break :blk_catch_25 ((JSBundleCompletionTask.runOnEndCallbacks(globalThis, plugin, promise, build_output, .js_undefined)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
+                didHandleCallbacks = (blk_catch_28: { break :blk_catch_28 ((JSBundleCompletionTask.runOnEndCallbacks(globalThis, plugin, promise, build_output, .js_undefined)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
             }
             if ((!didHandleCallbacks)) {
                 return promise.resolve(globalThis, build_output);

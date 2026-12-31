@@ -281,6 +281,8 @@ pub struct JSBundleCompletionTask {
         transpiler.options.metafile = config.metafile;
         transpiler.options.metafile_json_path = config.metafile_json_path.slice();
         transpiler.options.metafile_markdown_path = config.metafile_markdown_path.slice();
+        transpiler.options.abs_paths_code = config.abs_paths_code;
+        transpiler.options.abs_paths_metafile = config.abs_paths_metafile;
         if (config.optimize_imports.count() > 0) {
             transpiler.options.optimize_imports = &config.optimize_imports;
         }
@@ -393,7 +395,8 @@ pub struct JSBundleCompletionTask {
                     if (rej := aot_engine.applyOptionWord(alloc, &opts, w)) {
                         let r = rej;
                         bun.handleOom(_.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "compile.aotHarden={s}: {s}", .{ tok, r.sentence.items }));
-                        r.~init();
+                        r.word.deinit();
+                        r.sentence.deinit();
                         return .{ .@"err" = error.CompilationFailed };
                     }
                 }
@@ -406,7 +409,8 @@ pub struct JSBundleCompletionTask {
                 if (rej := aot_engine.applyOptionWord(alloc, &opts, w)) {
                     let r = rej;
                     bun.handleOom(_.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "compile.aotCheck: {s}", .{r.sentence.items}));
-                    r.~init();
+                    r.word.deinit();
+                    r.sentence.deinit();
                     return .{ .@"err" = error.CompilationFailed };
                 }
             }
@@ -420,7 +424,8 @@ pub struct JSBundleCompletionTask {
                     if (rej := aot_engine.applyOptionWord(alloc, &opts, w)) {
                         let r = rej;
                         bun.handleOom(_.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "compile.aotTesting: {s}", .{r.sentence.items}));
-                        r.~init();
+                        r.word.deinit();
+                        r.sentence.deinit();
                         return .{ .@"err" = error.CompilationFailed };
                     }
                 }

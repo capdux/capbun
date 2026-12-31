@@ -932,6 +932,8 @@ pub const BundlerConfig = struct {
     compile: ?BundlerCompileOptions = null,
     files: FileMap = .{},
     metafile: bool = false,
+    abs_paths_code: bool = false,
+    abs_paths_metafile: bool = false,
     optimize_imports: bun.StringSet = bun.StringSet.init(bun.default_allocator),
 
 pub fn fromJS(globalThis: *jsc.JSGlobalObject, config: jsc.JSValue, plugins: *?*BundlerPlugin, allocator: std.mem.Allocator) JSError!Config {
@@ -1648,6 +1650,38 @@ return globalThis.throwValue(e);
                         } else {
                             if ((!metafile_value.isUndefinedOrNull())) {
                                 return globalThis.throwInvalidArguments("Expected metafile to be a boolean, string, or object with json/markdown paths", .{});
+                            }
+                        }
+                    }
+                }
+            }
+            if (try config.getOwn(globalThis, "absPaths")) |abs_paths_value| {
+                _ = &abs_paths_value;
+                if ((!abs_paths_value.isUndefinedOrNull())) {
+                    if ((!abs_paths_value.isArray())) {
+                        return globalThis.throwInvalidArguments("absPaths can only contain \"code\", \"log\", \"metafile\"", .{});
+                    }
+                    var abs_it = try abs_paths_value.arrayIterator(globalThis);
+                    _ = &abs_it;
+                    while (try abs_it.next()) |item| {
+                        if ((!item.isString())) {
+                            return globalThis.throwInvalidArguments("absPaths can only contain \"code\", \"log\", \"metafile\"", .{});
+                        }
+                        var sg = ZigSliceGuard{ .slice = try item.toSlice(globalThis, bun.default_allocator) };
+                        _ = &sg;
+                        var __sg_moved = false; _ = &__sg_moved;
+                        defer if (!__sg_moved) { __sg_moved = true; const __T = @TypeOf(sg); if (@typeInfo(__T) == .optional) { if (sg) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { sg.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = sg; _drop_val.__cp_deinit(); } };
+                        const s = sg.slice.slice();
+                        if (bun.strings.eqlComptime(s, "code")) {
+                            cfg_guard.cfg.abs_paths_code = true;
+                        } else {
+                            if (bun.strings.eqlComptime(s, "metafile")) {
+                                cfg_guard.cfg.abs_paths_metafile = true;
+                            } else {
+                                if (bun.strings.eqlComptime(s, "log")) {
+                                } else {
+                                    return globalThis.throwInvalidArguments("absPaths can only contain \"code\", \"log\", \"metafile\"", .{});
+                                }
                             }
                         }
                     }

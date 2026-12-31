@@ -109,6 +109,25 @@ struct ImportedByGuard {
     }
 }
 
+fn inputDisplayPath(c: *const LinkerContext, source: *const bun.logger.Source): []const u8 {
+    return if (c.options.abs_paths_metafile) source.path.text else source.path.pretty;
+}
+
+fn outputDisplayPath(allocator: std.mem.Allocator, c: *const LinkerContext, rel_path: []const u8): ![]const u8 {
+    if (!c.options.abs_paths_metafile || rel_path.len == 0 || std.fs.path.isAbsolute(rel_path)) {
+        return rel_path;
+    }
+    const clean_rel = if (bun.strings.hasPrefixComptime(rel_path, "./")) rel_path[2..] else rel_path;
+    const outdir = c.resolver.opts.output_dir;
+    if (outdir.len > 0) {
+        if (std.fs.path.isAbsolute(outdir)) {
+            return std.fs.path.resolve(allocator, &[outdir, clean_rel]);
+        }
+        return std.fs.path.resolve(allocator, &[c.resolver.fs.top_level_dir, outdir, clean_rel]);
+    }
+    return std.fs.path.resolve(allocator, &[c.resolver.fs.top_level_dir, clean_rel]);
+}
+
 /// Generates the JSON fragment for a single output chunk.
 /// Runs after the chunk's output is emitted: "bytes" is only known then.
 pub fn generateChunkJson(
@@ -124,7 +143,7 @@ pub fn generateChunkJson(
     const sources = c.parse_graph.input_files.items(.source);
 
     // Start chunk entry: "path/to/output.js": {
-    writeJSONString(writer, chunk.final_rel_path)?;
+    writeJSONString(writer, outputDisplayPath(allocator, c, chunk.final_rel_path)?)?;
     writer.writeAll(": {")?;
 
     writer.print("\n      \"bytes\": {d}", .{chunk.final_output_size})?;
@@ -145,7 +164,7 @@ pub fn generateChunkJson(
 
         const file_source = &sources[file_source_index];
         if (file_source.path.text.len == 0) continue;
-        const file_path = file_source.path.pretty;
+        const file_path = inputDisplayPath(c, file_source);
         if (file_path.len == 0) continue;
 
         if (!first_chunk_input) {
@@ -173,7 +192,7 @@ pub fn generateChunkJson(
 
         const imported_chunk = &chunks[cross_import.chunk_index];
         writer.writeAll("\n        {\n          \"path\": ")?;
-        writeJSONString(writer, imported_chunk.final_rel_path)?;
+        writeJSONString(writer, outputDisplayPath(allocator, c, imported_chunk.final_rel_path)?)?;
         writer.writeAll(",\n          \"kind\": ")?;
         writeJSONString(writer, cross_import.import_kind.label())?;
         writer.writeAll("\n        }")?;
@@ -209,9 +228,10 @@ pub fn generateChunkJson(
         const entry_source_index = chunk.entry_point.source_index;
         if (entry_source_index < sources.len) {
             const entry_source = &sources[entry_source_index];
-            if (entry_source.path.text.len > 0 && entry_source.path.pretty.len > 0) {
+            const entry_display = inputDisplayPath(c, entry_source);
+            if (entry_source.path.text.len > 0 && entry_display.len > 0) {
                 writer.writeAll(",\n      \"entryPoint\": ")?;
-                writeJSONString(writer, entry_source.path.pretty)?;
+                writeJSONString(writer, entry_display)?;
             }
         }
     }
@@ -226,7 +246,7 @@ pub fn generateChunkJson(
                 const css_chunk = &chunks[css_chunk_index];
                 if (css_chunk.final_rel_path.len > 0) {
                     writer.writeAll(",\n      \"cssBundle\": ")?;
-                    writeJSONString(writer, css_chunk.final_rel_path)?;
+                    writeJSONString(writer, outputDisplayPath(allocator, c, css_chunk.final_rel_path)?)?;
                 }
             }
         }
@@ -379,7 +399,7 @@ pub fn generate(
         if (source_index == Index.runtime.get()) continue;
         const source = &sources[source_index];
         if (source.path.text.len == 0) continue;
-        const path = source.path.pretty;
+        const path = inputDisplayPath(c, source);
         if (path.len == 0) continue;
 
         const gop = path_to_group.getOrPut(path)?;
@@ -402,7 +422,7 @@ pub fn generate(
     // Write inputs
     for (source_index of group_heads.items) {
         const source = &sources[source_index];
-        const path = source.path.pretty;
+        const path = inputDisplayPath(c, source);
 
         if (!first_input) {
             j.pushStatic(",");
@@ -429,8 +449,8 @@ pub fn generate(
                     const imp_path = if (record.source_index.isValid() &&
                         !record.source_index.isRuntime() &&
                         record.source_index.get() < sources.len &&
-                        sources[record.source_index.get()].path.pretty.len > 0)
-                        sources[record.source_index.get()].path.pretty
+                        inputDisplayPath(c, &sources[record.source_index.get()]).len > 0)
+                        inputDisplayPath(c, &sources[record.source_index.get()])
                     else if (is_disabled_ns)
                         if (bun.strings.eqlComptime(record.path.namespace, "(disabled)") || bun.strings.eqlComptime(record.path.namespace, "file"))
                             std.fmt.allocPrint(allocator, "(disabled):{s}", .{record.path.text})?
@@ -480,9 +500,9 @@ pub fn generate(
 
                     if (record.flags.imports_chunk) {
                         if (entry_point := entry_of_chunk.get(record.path.text)) {
-                            if (entry_point < sources.len && sources[entry_point].path.pretty.len > 0) {
+                            if (entry_point < sources.len && inputDisplayPath(c, &sources[entry_point]).len > 0) {
                                 j.pushStatic(",\n          \"entryPoint\": ");
-                                j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(sources[entry_point].path.pretty, .{})})?, allocator);
+                                j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(inputDisplayPath(c, &sources[entry_point]), .{})})?, allocator);
                             }
                         }
                     }
@@ -595,15 +615,15 @@ pub fn generate(
             first_output = false;
 
             j.pushStatic("\n    ");
-            j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(output_file.dest_path, .{})})?, allocator);
+            j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(outputDisplayPath(allocator, c, output_file.dest_path)?, .{})})?, allocator);
             j.push(std.fmt.allocPrint(allocator, ": {{\n      \"bytes\": {d},\n      \"inputs\": {{", .{output_file.size})?, allocator);
 
             let input_pretty: []const u8 = "";
             let is_entry = false;
             if (si_idx := output_file.source_index.unwrap()) {
                 const si = si_idx.get();
-                if (si < sources.len && sources[si].path.pretty.len > 0) {
-                    input_pretty = sources[si].path.pretty;
+                if (si < sources.len && inputDisplayPath(c, &sources[si]).len > 0) {
+                    input_pretty = inputDisplayPath(c, &sources[si]);
                     is_entry = is_entry_source.isSet(si);
                     j.pushStatic("\n        ");
                     j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(input_pretty, .{})})?, allocator);
@@ -651,25 +671,37 @@ pub fn generate(
                 writer.writeAll(piece.data())?;
                 switch (piece.query.kind) {
                     .chunk => {
-                        const file_path = chunks[piece.query.index].final_rel_path;
-                        const norm = bun.bundle_v2.cheapPrefixNormalizer("", file_path);
-                        writeJSONStringContent(writer, norm[0])?;
-                        writeJSONStringContent(writer, norm[1])?;
+                        const file_path = outputDisplayPath(allocator, c, chunks[piece.query.index].final_rel_path)?;
+                        if (std.fs.path.isAbsolute(file_path)) {
+                            writeJSONStringContent(writer, file_path)?;
+                        } else {
+                            const norm = bun.bundle_v2.cheapPrefixNormalizer("", file_path);
+                            writeJSONStringContent(writer, norm[0])?;
+                            writeJSONStringContent(writer, norm[1])?;
+                        }
                     },
                     .scb => {
-                        const file_path = chunks[entry_point_chunks_for_scb[piece.query.index]].final_rel_path;
-                        const norm = bun.bundle_v2.cheapPrefixNormalizer("", file_path);
-                        writeJSONStringContent(writer, norm[0])?;
-                        writeJSONStringContent(writer, norm[1])?;
+                        const file_path = outputDisplayPath(allocator, c, chunks[entry_point_chunks_for_scb[piece.query.index]].final_rel_path)?;
+                        if (std.fs.path.isAbsolute(file_path)) {
+                            writeJSONStringContent(writer, file_path)?;
+                        } else {
+                            const norm = bun.bundle_v2.cheapPrefixNormalizer("", file_path);
+                            writeJSONStringContent(writer, norm[0])?;
+                            writeJSONStringContent(writer, norm[1])?;
+                        }
                     },
                     .asset => {
                         const files = additional_files[piece.query.index];
                         if (files.len > 0) {
                             const output_file = files.last().?.output_file;
-                            const file_path = c.parse_graph.additional_output_files.items[output_file].dest_path;
-                            const norm = bun.bundle_v2.cheapPrefixNormalizer("", file_path);
-                            writeJSONStringContent(writer, norm[0])?;
-                            writeJSONStringContent(writer, norm[1])?;
+                            const file_path = outputDisplayPath(allocator, c, c.parse_graph.additional_output_files.items[output_file].dest_path)?;
+                            if (std.fs.path.isAbsolute(file_path)) {
+                                writeJSONStringContent(writer, file_path)?;
+                            } else {
+                                const norm = bun.bundle_v2.cheapPrefixNormalizer("", file_path);
+                                writeJSONStringContent(writer, norm[0])?;
+                                writeJSONStringContent(writer, norm[1])?;
+                            }
                         }
                     },
                     .none, .chunk_id, .module_source, .html_import => {},
