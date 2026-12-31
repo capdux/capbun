@@ -99,6 +99,7 @@ const Resolution = @import("./resolution.zig").Resolution;
 pub const Semver = @import("../semver/semver.zig");
 pub const Install = @import("./install.zig");
 pub const Lockfile = @import("./lockfile.zig");
+pub const yarn_berry = @import("./yarn_berry.zig");
 pub const DependencyType = enum {
     production,
     development,
@@ -955,6 +956,9 @@ pub fn processDeps(deps: StringMap, dep_type: DependencyType, yarn_lock_: *YarnL
 }
 
 pub fn migrateYarnLockfile(lockfile: *Lockfile, manager: *Install.PackageManager, allocator: Allocator, log: *logger.Log, data: []const u8, dir: bun.FD) !LoadResult {
+        if (yarn_berry.isBerryLockfile(data)) {
+            return yarn_berry.migrateYarnBerryLockfile(lockfile, manager, allocator, log, data, dir);
+        }
         if ((!strings.containsComptime(data, "# yarn lockfile v1"))) {
             return error.UnsupportedYarnLockfileVersion;
         }

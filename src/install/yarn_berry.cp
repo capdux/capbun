@@ -1,0 +1,382 @@
+// Source: bun-v1.5.0 src/install/yarn_berry.rs | Eco: bun-only
+import std from "std";
+import bun from "bun";
+import Dependency from "./dependency.zig";
+import { Bin } from "./bin.zig";
+import { Integrity } from "./integrity.zig";
+import { Resolution } from "./resolution.zig";
+import Semver from "../semver/semver.zig";
+import Install from "./install.zig";
+import Lockfile from "./lockfile.zig";
+
+type string = []const u8;
+type Allocator = std.mem.Allocator;
+type String = Semver.String;
+type PackageID = Install.PackageID;
+type LoadResult = Lockfile.LoadResult;
+type Environment = bun.Environment;
+type JSON = bun.json;
+type logger = bun.logger;
+type strings = bun.strings;
+const stringHash = String.Builder.stringHash;
+
+pub struct DeinitGuard<T> {
+    target: *T!,
+    ~init() {
+        unsafe { _.target.deinit(); }
+    }
+}
+
+pub struct CloseGuard<T> {
+    target: *T!,
+    ~init() {
+        unsafe { _.target.close(); }
+    }
+}
+
+pub struct FreeGuard<T> {
+    allocator: Allocator,
+    slice: T,
+    ~init() {
+        unsafe { _.allocator.free(_.slice); }
+    }
+}
+
+pub enum DepKind {
+    prod,
+    dev,
+    optional,
+    peer,
+}
+
+pub struct BerryDep {
+    name: string,
+    range: string,
+    kind: DepKind,
+}
+
+pub struct BerryEntry {
+    specs: []string,
+    version: string,
+    resolution: string,
+    deps: std.array_list.Managed(BerryDep),
+    peer_deps: std.array_list.Managed(BerryDep),
+    is_workspace: bool,
+    package_id: PackageID,
+}
+
+pub struct BerryEntriesGuard {
+    allocator: Allocator,
+    list: *std.array_list.Managed(BerryEntry)!,
+    ~init() {
+        for (*entry of _.list.items) {
+            unsafe { _.allocator.free(entry.specs); }
+            entry.deps.deinit();
+            entry.peer_deps.deinit();
+        }
+        _.list.deinit();
+    }
+}
+
+pub fn isBerryLockfile(data: string): bool {
+    let it = std.mem.splitScalar(u8, data, '\n');
+    while (raw := it.next()) {
+        const line = std.mem.trim(u8, raw, " \t\r");
+        if (line.len == 0 || line[0] == '#') continue;
+        return strings.eqlComptime(line, "__metadata:");
+    }
+    return false;
+}
+
+fn unquote(s: string): string {
+    const t = std.mem.trim(u8, s, " \t\r");
+    if (t.len >= 2 && t[0] == '"' && t[t.len - 1] == '"') {
+        return t[1 .. t.len - 1];
+    }
+    return t;
+}
+
+fn stripNpmPrefix(spec: string): string {
+    if (strings.hasPrefixComptime(spec, "npm:")) return spec[4..];
+    return spec;
+}
+
+fn splitDescriptor(spec: string): [2]string {
+    const start: usize = if (spec.len > 0 && spec[0] == '@') 1 else 0;
+    if (rel := std.mem.indexOfScalar(u8, spec[start..], '@')) {
+        const at = start + rel;
+        return [spec[0..at], stripNpmPrefix(spec[at + 1 ..])];
+    }
+    return [spec, ""];
+}
+
+fn parseBerryEntries(allocator: Allocator, data: string): !std.array_list.Managed(BerryEntry) {
+    let entries = std.array_list.Managed(BerryEntry).init(allocator);
+    let specs_buf = std.array_list.Managed(string).init(allocator);
+    defer specs_buf.deinit();
+
+    let in_metadata = false;
+    let in_deps = false;
+    let in_peers = false;
+    let current_idx: usize? = null;
+
+    let lines = std.mem.splitScalar(u8, data, '\n');
+    while (raw := lines.next()) {
+        const line = std.mem.trimRight(u8, raw, "\r");
+        const trimmed = std.mem.trim(u8, line, " \t");
+        if (trimmed.len == 0 || trimmed[0] == '#') continue;
+
+        let indent: usize = 0;
+        while (indent < line.len && line[indent] == ' ') : (indent += 1) {}
+
+        if (indent == 0 && strings.endsWithComptime(trimmed, ":")) {
+            in_deps = false;
+            in_peers = false;
+            const header = trimmed[0 .. trimmed.len - 1];
+            if (strings.eqlComptime(header, "__metadata")) {
+                in_metadata = true;
+                current_idx = null;
+                continue;
+            }
+            in_metadata = false;
+            specs_buf.clearRetainingCapacity();
+            let spec_it = std.mem.splitSequence(u8, header, ", ");
+            while (sp := spec_it.next()) {
+                specs_buf.append(unquote(sp))?;
+            }
+            const specs_copy = unsafe { allocator.dupe(string, specs_buf.items) }?;
+            entries.append(BerryEntry{
+                specs: specs_copy,
+                version: "",
+                resolution: "",
+                deps: std.array_list.Managed(BerryDep).init(allocator),
+                peer_deps: std.array_list.Managed(BerryDep).init(allocator),
+                is_workspace: false,
+                package_id: Install.invalid_package_id,
+            })?;
+            current_idx = entries.items.len - 1;
+            continue;
+        }
+
+        if (in_metadata) continue;
+        const idx = current_idx ?? continue;
+        let entry = unsafe { &entries.items[idx] };
+
+        if (indent == 2) {
+            in_deps = false;
+            in_peers = false;
+            if (strings.eqlComptime(trimmed, "dependencies:")) {
+                in_deps = true;
+            } else if (strings.eqlComptime(trimmed, "peerDependencies:")) {
+                in_peers = true;
+            } else if (colon := std.mem.indexOfScalar(u8, trimmed, ':')) {
+                const key = std.mem.trim(u8, trimmed[0..colon], " \t");
+                const val = unquote(trimmed[colon + 1 ..]);
+                if (strings.eqlComptime(key, "version")) {
+                    entry.version = val;
+                } else if (strings.eqlComptime(key, "resolution")) {
+                    entry.resolution = val;
+                    if (strings.containsComptime(val, "@workspace:")) {
+                        entry.is_workspace = true;
+                    }
+                }
+            }
+        } else if (indent == 4 && (in_deps || in_peers)) {
+            if (colon := std.mem.indexOfScalar(u8, trimmed, ':')) {
+                const dep_name = unquote(trimmed[0..colon]);
+                const dep_range = stripNpmPrefix(unquote(trimmed[colon + 1 ..]));
+                if (in_deps) {
+                    entry.deps.append(BerryDep{ name: dep_name, range: dep_range, kind: .prod })?;
+                } else {
+                    entry.peer_deps.append(BerryDep{ name: dep_name, range: dep_range, kind: .peer })?;
+                }
+            }
+        }
+    }
+    return entries;
+}
+
+fn upsertRootDep(list: *std.array_list.Managed(BerryDep), name: string, range: string, kind: DepKind)! {
+    for (*existing of list.items) {
+        if (strings.eql(existing.name, name)) {
+            if (kind == .optional) {
+                existing.range = range;
+                existing.kind = .optional;
+            }
+            return;
+        }
+    }
+    list.append(BerryDep{ name: name, range: range, kind: kind })?;
+}
+
+pub fn migrateYarnBerryLockfile(
+    lockfile: *Lockfile,
+    manager: *Install.PackageManager,
+    allocator: Allocator,
+    log: *logger.Log,
+    data: string,
+    dir: bun.FD,
+): !LoadResult {
+    let entries = parseBerryEntries(allocator, data)?;
+    const _guard_entries = BerryEntriesGuard{ allocator: allocator, list: unsafe { &entries } };
+
+    let scratch_arena = std.heap.ArenaAllocator.init(allocator);
+    const _guard_arena = DeinitGuard<@TypeOf(scratch_arena)>{ target: unsafe { &scratch_arena } };
+    const scratch = scratch_arena.allocator();
+
+    lockfile.initEmpty(allocator);
+    Install.initializeStore();
+    bun.analytics.Features.yarn_migration += 1;
+
+    let string_buf = lockfile.stringBuf();
+    let spec_to_pkg = bun.StringHashMap(PackageID).init(scratch);
+
+    let next_id: u32 = 1;
+    let total_deps: u32 = 0;
+    for (*entry of entries.items) {
+        if (entry.is_workspace) continue;
+        entry.package_id = @as(PackageID, @truncate(next_id));
+        next_id += 1;
+        total_deps += @as(u32, @intCast(entry.deps.items.len + entry.peer_deps.items.len));
+        for (spec of entry.specs) {
+            const parts = splitDescriptor(spec);
+            const norm = std.fmt.allocPrint(scratch, "{s}@{s}", .{ parts[0], parts[1] })?;
+            spec_to_pkg.put(norm, entry.package_id)?;
+        }
+    }
+
+    let root_deps = std.array_list.Managed(BerryDep).init(scratch);
+    let root_name: string = "";
+
+    {
+        let pkg_fd = bun.sys.File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap() catch return error.InvalidPackageJSON;
+        const _guard_fd = CloseGuard<@TypeOf(pkg_fd)>{ target: unsafe { &pkg_fd } };
+        const contents = pkg_fd.readToEnd(scratch).unwrap() catch return error.InvalidPackageJSON;
+
+        let path_buf: bun.PathBuffer = undefined;
+        const pkg_path = bun.getFdPath(pkg_fd.handle, &path_buf) catch return error.InvalidPackageJSON;
+        const source = logger.Source.initPathString(pkg_path, contents);
+        const parsed = JSON.parsePackageJSONUTF8WithOpts(&source, log, scratch, .{
+            is_json: true, allow_comments: true, allow_trailing_commas: true, guess_indentation: true,
+        }) catch return error.InvalidPackageJSON;
+
+        if (np := parsed.root.asProperty("name")) {
+            if (np.expr.data == .e_string) {
+                root_name = np.expr.data.e_string.string(scratch) catch "";
+            }
+        }
+        const section_names: [3]string = ["dependencies", "devDependencies", "optionalDependencies"];
+        const section_kinds: [3]DepKind = [.prod, .dev, .optional];
+        let si: usize = 0;
+        while (si < 3) : (si += 1) {
+            if (sec := parsed.root.asProperty(section_names[si])) {
+                if (sec.expr.data == .e_object) {
+                    for (prop of sec.expr.data.e_object.properties.slice()) {
+                        const k = prop.key?.asString(scratch) ?? continue;
+                        const v = prop.value?.asString(scratch) ?? continue;
+                        upsertRootDep(&root_deps, k, v, section_kinds[si])?;
+                    }
+                }
+            }
+        }
+    }
+    total_deps += @as(u32, @intCast(root_deps.items.len));
+
+    lockfile.packages.ensureTotalCapacity(allocator, next_id)?;
+    lockfile.buffers.dependencies.ensureTotalCapacity(allocator, total_deps)?;
+    lockfile.buffers.resolutions.ensureTotalCapacity(allocator, total_deps)?;
+
+    const root_hash = stringHash(root_name);
+    lockfile.packages.appendAssumeCapacity(Lockfile.Package{
+        name: string_buf.appendWithHash(root_name, root_hash)?,
+        name_hash: root_hash,
+        resolution: Resolution.init(.{ .root = undefined }),
+        dependencies: .{ off: 0, len: 0 },
+        resolutions: .{ off: 0, len: 0 },
+        @"meta": .{ id: 0, origin: .local },
+        bin: Bin.init(),
+        scripts: .{},
+    });
+
+    for (entry of entries.items) {
+        if (entry.is_workspace || entry.package_id == Install.invalid_package_id) continue;
+        const name = splitDescriptor(entry.specs[0])[0];
+        const name_hash = stringHash(name);
+        const ver_str = string_buf.append(entry.version)?;
+        const parsed_ver = Semver.Version.parse(ver_str.sliced(lockfile.buffers.string_bytes.items));
+        if (!parsed_ver.valid) return error.UnsupportedYarnLockfileVersion;
+
+        lockfile.packages.appendAssumeCapacity(Lockfile.Package{
+            name: string_buf.appendWithHash(name, name_hash)?,
+            name_hash: name_hash,
+            resolution: Resolution.init(.{ npm: .{ url: String{}, version: parsed_ver.version.min() } }),
+            dependencies: .{},
+            resolutions: .{},
+            @"meta": .{ id: entry.package_id, origin: .npm, arch: .all, os: .all, man_dir: String{}, has_install_script: .false, integrity: Integrity{} },
+            bin: Bin.init(),
+            scripts: .{},
+        });
+    }
+
+    let pkg_deps = lockfile.packages.items(.dependencies);
+    let pkg_res = lockfile.packages.items(.resolutions);
+
+    let root_off: u32 = 0;
+    for (d of root_deps.items) {
+        const key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, d.range })?;
+        const nh = stringHash(d.name);
+        const ns = string_buf.appendWithHash(d.name, nh)?;
+        const vs = string_buf.append(d.range)?;
+        const pv = Dependency.parse(allocator, ns, nh, vs.slice(lockfile.buffers.string_bytes.items), &vs.sliced(lockfile.buffers.string_bytes.items), log, manager) ?? Dependency.Version.zeroed;
+        lockfile.buffers.dependencies.appendAssumeCapacity(Dependency{
+            name: ns, name_hash: nh, version: pv,
+            behavior: .{ prod: d.kind == .prod, dev: d.kind == .dev, optional: d.kind == .optional, peer: d.kind == .peer },
+        });
+        lockfile.buffers.resolutions.appendAssumeCapacity(spec_to_pkg.get(key) ?? Install.invalid_package_id);
+        root_off += 1;
+    }
+    pkg_deps[0] = .{ off: 0, len: root_off };
+    pkg_res[0] = .{ off: 0, len: root_off };
+
+    for (entry of entries.items) {
+        if (entry.is_workspace || entry.package_id == Install.invalid_package_id) continue;
+        const off: u32 = @as(u32, @intCast(lockfile.buffers.dependencies.items.len));
+        let count: u32 = 0;
+        let lists: [2][]const BerryDep = [entry.deps.items, entry.peer_deps.items];
+        for (list of lists) {
+            for (d of list) {
+                const key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, d.range })?;
+                const nh = stringHash(d.name);
+                const ns = string_buf.appendWithHash(d.name, nh)?;
+                const vs = string_buf.append(d.range)?;
+                const pv = Dependency.parse(allocator, ns, nh, vs.slice(lockfile.buffers.string_bytes.items), &vs.sliced(lockfile.buffers.string_bytes.items), log, manager) ?? Dependency.Version.zeroed;
+                lockfile.buffers.dependencies.appendAssumeCapacity(Dependency{
+                    name: ns, name_hash: nh, version: pv,
+                    behavior: .{ prod: d.kind == .prod, peer: d.kind == .peer },
+                });
+                lockfile.buffers.resolutions.appendAssumeCapacity(spec_to_pkg.get(key) ?? Install.invalid_package_id);
+                count += 1;
+            }
+        }
+        pkg_deps[entry.package_id] = .{ off: off, len: count };
+        pkg_res[entry.package_id] = .{ off: off, len: count };
+    }
+
+    lockfile.buffers.trees.append(allocator, Lockfile.Tree{
+        id: 0,
+        parent: Lockfile.Tree.invalid_id,
+        dependency_id: Lockfile.Tree.root_dep_id,
+        dependencies: .{ off: 0, len: 0 },
+    })?;
+    lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true)?;
+    if (Environment.allow_assert) { lockfile.verifyData()?; }
+    lockfile.meta_hash = lockfile.generateMetaHash(false, lockfile.packages.len)?;
+
+    return LoadResult{ ok: .{
+        lockfile: lockfile,
+        migrated: .yarn,
+        loaded_from_binary_lockfile: false,
+        serializer_result: .{},
+        format: .binary,
+    } };
+}

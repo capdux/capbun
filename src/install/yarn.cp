@@ -9,6 +9,7 @@ import { Resolution } from "./resolution.zig";
 import Semver from "../semver/semver.zig";
 import Install from "./install.zig";
 import Lockfile from "./lockfile.zig";
+import yarn_berry from "./yarn_berry.zig";
 
 type string = []const u8;
 type Allocator = std.mem.Allocator;
@@ -743,7 +744,9 @@ pub fn migrateYarnLockfile(
     data: string,
     dir: bun.FD,
 ): !LoadResult {
-    // todo yarn v2+ support
+    if (yarn_berry.isBerryLockfile(data)) {
+        return yarn_berry.migrateYarnBerryLockfile(lockfile, manager, allocator, log, data, dir);
+    }
     if (!strings.containsComptime(data, "# yarn lockfile v1")) {
         return error.UnsupportedYarnLockfileVersion;
     }
