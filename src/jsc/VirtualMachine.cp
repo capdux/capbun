@@ -1602,6 +1602,7 @@ pub fn initWithModuleGraph(
     vm.transpiler.resolver.store_fd = false;
     vm.transpiler.resolver.prefer_module_field = false;
     vm.transpiler.configureDefines() catch {};
+    vm.ensureSourceCodePrinter();
 
     vm.transpiler.resolver.onWakePackageManager = {
         context: &vm.modules,

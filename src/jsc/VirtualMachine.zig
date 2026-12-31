@@ -2056,6 +2056,7 @@ pub fn initWithModuleGraph(opts: Options) !*VirtualMachine {
         vm.transpiler.resolver.store_fd = false;
         vm.transpiler.resolver.prefer_module_field = false;
         if (vm.transpiler.configureDefines()) |_| {} else |__ce_30| { _ = &__ce_30;  }
+        _ = vm.ensureSourceCodePrinter();
         vm.transpiler.resolver.onWakePackageManager = .{ .context = (&vm.modules), .handler = ModuleLoader.AsyncModule.Queue.onWakeHandler, .onDependencyError = ModuleLoader.AsyncModule.Queue.onDependencyError };
         vm.transpiler.options.emit_dce_annotations = false;
         vm.transpiler.resolver.standalone_module_graph = opts.graph.?;
