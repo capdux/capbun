@@ -320,24 +320,19 @@ static JSValue constructPluginObject(VM& vm, JSObject* bunObject)
     return pluginFunction;
 }
 
-static JSC_DEFINE_CUSTOM_GETTER(defaultBunSQLObject, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::EncodedJSValue thisEncoded, PropertyName propertyName))
+static JSValue defaultBunSQLObject(VM& vm, JSObject* bunObject)
 {
-    auto& vm = JSC::getVM(lexicalGlobalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
-    auto* thisObject = dynamicDowncast<JSObject>(JSValue::decode(thisEncoded));
-    auto* globalObject = defaultGlobalObject(thisObject ? thisObject->globalObject() : lexicalGlobalObject);
+    auto* globalObject = defaultGlobalObject(bunObject->globalObject());
     JSValue sqlValue = globalObject->internalModuleRegistry()->requireId(globalObject, vm, InternalModuleRegistry::BunSql);
-    RETURN_IF_EXCEPTION(scope, JSValue::encode(jsUndefined()));
+    RETURN_IF_EXCEPTION(scope, jsUndefined());
     if (!sqlValue.isObject()) [[unlikely]] {
         throwTypeError(globalObject, scope, "Internal error: BunSql module did not return an object"_s);
-        return JSValue::encode(jsUndefined());
+        return jsUndefined();
     }
     JSValue defaultObj = sqlValue.getObject()->get(globalObject, vm.propertyNames->defaultKeyword);
-    RETURN_IF_EXCEPTION(scope, JSValue::encode(jsUndefined()));
-    if (thisObject) {
-        thisObject->putDirect(vm, propertyName, defaultObj, static_cast<unsigned>(JSC::PropertyAttribute::DontDelete));
-    }
-    RELEASE_AND_RETURN(scope, JSValue::encode(defaultObj));
+    RETURN_IF_EXCEPTION(scope, jsUndefined());
+    return defaultObj;
 }
 
 static JSC_DEFINE_CUSTOM_GETTER(constructBunSQLObject, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::EncodedJSValue thisEncoded, PropertyName propertyName))
@@ -1097,8 +1092,8 @@ JSC_DEFINE_HOST_FUNCTION(functionFileURLToPath, (JSC::JSGlobalObject * globalObj
     resolveSync                                    BunObject_callback_resolveSync                                      DontDelete|Function 1
     revision                                       constructBunRevision                                                ReadOnly|DontDelete|PropertyCallback
     semver                                         BunObject_lazyPropCb_wrap_semver                                    ReadOnly|DontDelete|PropertyCallback
-    sql                                            defaultBunSQLObject                                                 DontDelete|ReadOnly|CustomAccessor
-    postgres                                       defaultBunSQLObject                                                 DontDelete|ReadOnly|CustomAccessor
+    sql                                            defaultBunSQLObject                                                 DontDelete|ReadOnly|PropertyCallback
+    postgres                                       defaultBunSQLObject                                                 DontDelete|ReadOnly|PropertyCallback
     SQL                                            constructBunSQLObject                                               DontDelete|ReadOnly|CustomAccessor
     serve                                          BunObject_callback_serve                                            DontDelete|Function 1
     sha                                            BunObject_callback_sha                                              DontDelete|Function 1

@@ -2301,13 +2301,14 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                 }
                 _ = self.skipWsAndComments();
                 if ((self.peek() == 40)) {
-                    const disp = (if ((member_name.len > 0)) member_name else "<method>");
+                    const is_ctor = ((((!is_static) and (accessor_kind == 0)) and (computed_key_end == 0)) and std.mem.eql(u8, member_name, "constructor"));
+                    const disp = (if (is_ctor) (if ((class_name.len > 0)) class_name else "<class>") else (if ((member_name.len > 0)) member_name else "<method>"));
                     const m_fn_id = try self.parseFuncDefWithName(disp, is_async);
                     if ((base_expr_end > base_expr_start)) {
                         self.functions.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .@"enum") cp_cast_int(usize, @intFromEnum((m_fn_id - 1))) else if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .pointer and @typeInfo(@TypeOf((m_fn_id - 1))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((m_fn_id - 1))) else cp_cast_int(usize, (m_fn_id - 1)))))].super_base_start = base_expr_start;
                         self.functions.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .@"enum") cp_cast_int(usize, @intFromEnum((m_fn_id - 1))) else if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .pointer and @typeInfo(@TypeOf((m_fn_id - 1))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((m_fn_id - 1))) else cp_cast_int(usize, (m_fn_id - 1)))))].super_base_end = base_expr_end;
                     }
-                    if (((((!is_static) and (accessor_kind == 0)) and (computed_key_end == 0)) and std.mem.eql(u8, member_name, "constructor"))) {
+                    if (is_ctor) {
                         ctor_fn_id = m_fn_id;
                     } else {
                         if ((accessor_kind != 0)) {

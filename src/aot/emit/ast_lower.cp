@@ -2042,13 +2042,14 @@ pub const LoweredModule = struct {
             }
             _.skipWsAndComments();
             if (_.peek() == '(') {
-                const disp = if (member_name.len > 0) member_name else "<method>";
+                const is_ctor = !is_static && accessor_kind == 0 && computed_key_end == 0 && std.mem.eql(u8, member_name, "constructor");
+                const disp = if (is_ctor) (if (class_name.len > 0) class_name else "<class>") else if (member_name.len > 0) member_name else "<method>";
                 const m_fn_id = _.parseFuncDefWithName(disp, is_async)?;
                 if (base_expr_end > base_expr_start) {
                     _.functions.items[@as(usize, m_fn_id - 1)].super_base_start = base_expr_start;
                     _.functions.items[@as(usize, m_fn_id - 1)].super_base_end = base_expr_end;
                 }
-                if (!is_static && accessor_kind == 0 && computed_key_end == 0 && std.mem.eql(u8, member_name, "constructor")) {
+                if (is_ctor) {
                     ctor_fn_id = m_fn_id;
                 } else if (accessor_kind != 0) {
                     let merged = false;
