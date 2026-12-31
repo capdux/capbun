@@ -138,6 +138,7 @@ pub const FuncDef = struct {
     ctor_fields_count: u32,
     is_async: bool = false,
     is_generator: bool = false,
+    slot_pk: u32 = wire_records.NONE,
     has_rest: bool = false,
     may_import_own_original: bool = false,
     captures_first: u32 = 0,
@@ -3563,6 +3564,11 @@ pub fn getOrGlobal(self: *@This(), name: []const u8) !u32 {
             }
             if (self.findFunction(name)) |fidx| {
                 _ = &fidx;
+                const slot_pk = self.functions.items[@as(usize, @intCast(fidx))].slot_pk;
+                if ((slot_pk != wire_records.NONE)) {
+                    const g_fn = try self.emitGlobalThis();
+                    return self.emitPropGet(g_fn, slot_pk);
+                }
                 return self.emitNewClosure(self.functions.items[@as(usize, @intCast(fidx))].fn_id);
             }
             const g = try self.emitGlobalThis();
@@ -8171,6 +8177,20 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             self.cjs_module_val = cjs_mod_obj;
             _ = try self.bindModuleVar("exports", exports_obj);
             _ = try self.bindModuleVar("module", cjs_mod_obj);
+            var hfi: usize = 0;
+            _ = &hfi;
+            while ((hfi < init_fi)) : (hfi = (hfi + 1)) {
+                if (((if (@typeInfo(@TypeOf(self.functions.items[@as(usize, @intCast(hfi))])) == .@"enum" or @typeInfo(@TypeOf(self.functions.items[@as(usize, @intCast(hfi))])) == .@"union") @tagName(self.functions.items[@as(usize, @intCast(hfi))]) else if (@typeInfo(@TypeOf(self.functions.items[@as(usize, @intCast(hfi))])) == .pointer and @typeInfo(@TypeOf(self.functions.items[@as(usize, @intCast(hfi))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.functions.items[@as(usize, @intCast(hfi))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.functions.items[@as(usize, @intCast(hfi))])).pointer.child) == .@"union")) @tagName(self.functions.items[@as(usize, @intCast(hfi))].*) else self.functions.items[@as(usize, @intCast(hfi))].name).len == 0)) {
+                    continue;
+                }
+                var fn_slot_buf: [64]u8 = undefined;
+                _ = &fn_slot_buf;
+                const fn_slot_name = (blk_catch_9: { break :blk_catch_9 ((std.fmt.bufPrint(fn_slot_buf[0..], "__bun_aot_fn_{s}_{d}", .{ self.mod_hash[0..], self.functions.items[@as(usize, @intCast(hfi))].fn_id })) catch |__ce_9| { _ = &__ce_9; continue; }); });
+                const fn_slot_pk = try self.internPropKey(fn_slot_name);
+                self.functions.items[@as(usize, @intCast(hfi))].slot_pk = fn_slot_pk;
+                const cls_val = try self.emitClosureForFn(self.functions.items[@as(usize, @intCast(hfi))].fn_id, false);
+                _ = try self.emitPropSet(g_init, fn_slot_pk, 0, cls_val);
+            }
             var hoisted_starts = std.array_list.Managed(usize).init(self.allocator);
             _ = &hoisted_starts;
             defer {

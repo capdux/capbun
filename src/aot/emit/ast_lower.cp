@@ -55,6 +55,7 @@ pub const FuncDef = struct {
     ctor_fields_count: u32,
     is_async: bool = false,
     is_generator: bool = false,
+    slot_pk: u32 = wire_records.NONE,
     has_rest: bool = false,
     may_import_own_original: bool = false,
     captures_first: u32 = 0,
@@ -3186,6 +3187,11 @@ pub const LoweredModule = struct {
             return _.emitModuleBuiltin(wire_records.BUILTIN_MODULE_REQUIRE);
         }
         if (fidx := _.findFunction(name)) {
+            const slot_pk = _.functions.items[fidx].slot_pk;
+            if (slot_pk != wire_records.NONE) {
+                const g_fn = _.emitGlobalThis()?;
+                return _.emitPropGet(g_fn, slot_pk);
+            }
             return _.emitNewClosure(_.functions.items[fidx].fn_id);
         }
         const g = _.emitGlobalThis()?;
@@ -7371,6 +7377,20 @@ pub const LoweredModule = struct {
         _.cjs_module_val = cjs_mod_obj;
         _.bindModuleVar("exports", exports_obj)?;
         _.bindModuleVar("module", cjs_mod_obj)?;
+
+        // Materialize each top-level hoisted function closure once into its own module slot
+        // so identity checks (`a === a`) and property definitions (`Object.defineProperty(fn, ...)`)
+        // operate on the same function object.
+        let hfi: usize = 0;
+        while (hfi < init_fi) : (hfi += 1) {
+            if (_.functions.items[hfi].name.len == 0) continue;
+            let fn_slot_buf: [64]u8 = undefined;
+            const fn_slot_name = std.fmt.bufPrint(fn_slot_buf[0..], "__bun_aot_fn_{s}_{d}", .{ _.mod_hash[0..], _.functions.items[hfi].fn_id }) catch continue;
+            const fn_slot_pk = _.internPropKey(fn_slot_name)?;
+            _.functions.items[hfi].slot_pk = fn_slot_pk;
+            const cls_val = _.emitClosureForFn(_.functions.items[hfi].fn_id, false)?;
+            * = _.emitPropSet(g_init, fn_slot_pk, 0, cls_val)?;
+        }
 
         let hoisted_starts = std.array_list.Managed(usize).init(_.allocator);
         defer hoisted_starts.deinit();
