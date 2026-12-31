@@ -653,7 +653,7 @@ export default b.declarations(
   }),
   // Event.bind.ts. The constructor makes a string of the type and reads three members of the options, each of which it takes for a boolean.
   b.class("Event", {
-    instanceCppClass: b.cppClass("Bun::Bindgen::Generated::JSEvent", "GeneratedEvent.h"),
+    instanceCppClass: b.cppClass("WebCore::JSEvent", "JSEvent.h"),
     types: [b.viewType("Event")],
     // `isTrusted` is an own property of every event, not a member of Event.prototype.
     namesDefinedOnNewInstances: ["isTrusted"],
@@ -913,7 +913,7 @@ export default b.declarations(
   ]),
   // AbortController.rs. A controller has one signal, which native code makes with it.
   b.class("AbortController", {
-    instanceCppClass: b.cppClass("Bun::Bindgen::Generated::JSAbortController", "GeneratedEventTarget.h"),
+    instanceCppClass: b.cppClass("WebCore::JSAbortController", "JSAbortController.h"),
     construct: {
       returns: b.instance("AbortController").fresh,
       capability: "heap",

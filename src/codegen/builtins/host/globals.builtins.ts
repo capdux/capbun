@@ -1952,7 +1952,7 @@ export default b.declarations(
   b.inherits("performance", "Performance.prototype"),
   b.class("Performance", {
     extends: "EventTarget",
-    instanceCppClass: b.cppClass("Bun::Bindgen::Generated::JSPerformance", "GeneratedPerformance.h"),
+    instanceCppClass: b.cppClass("WebCore::JSPerformance", "JSPerformance.h"),
     proto: {
       timeOrigin: {
         this: timeline,
@@ -2038,7 +2038,7 @@ export default b.declarations(
     },
   }),
   b.class("PerformanceTiming", {
-    instanceCppClass: b.cppClass("Bun::Bindgen::Generated::JSPerformanceTiming", "GeneratedPerformance.h"),
+    instanceCppClass: b.cppClass("WebCore::JSPerformanceTiming", "JSPerformanceTiming.h"),
     proto: {
       ...Object.fromEntries(
         momentsOfPageLoad.map(name => [

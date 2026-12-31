@@ -187,6 +187,48 @@ fn splitDescriptor(spec: string): [2]string {
     return [spec, ""];
 }
 
+pub struct MultiPatch {
+    pkg_key: string,
+    count: usize,
+    first_file: string,
+}
+
+fn hexVal(ch: u8): u8? {
+    if (ch >= '0' && ch <= '9') return ch - '0';
+    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+    if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+    return null;
+}
+
+fn percentDecode(allocator: Allocator, s: string): string {
+    if (std.mem.indexOfScalar(u8, s, '%') == null) return s;
+    let out = std.array_list.Managed(u8).init(allocator);
+    let i: usize = 0;
+    while (i < s.len) {
+        if (s[i] == '%' && i + 2 < s.len) {
+            if (hi := hexVal(s[i + 1])) {
+                if (lo := hexVal(s[i + 2])) {
+                    out.append((hi << 4) | lo) catch return s;
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.append(s[i]) catch return s;
+        i += 1;
+    }
+    return out.items;
+}
+
+fn isPatchPathOutside(rel: string): bool {
+    if (rel.len == 0 || rel[0] == '/') return true;
+    if (strings.eqlComptime(rel, "..")) return true;
+    if (strings.hasPrefixComptime(rel, "../")) return true;
+    if (strings.containsComptime(rel, "/../")) return true;
+    if (strings.endsWithComptime(rel, "/..")) return true;
+    return false;
+}
+
 fn parseBerryEntries(allocator: Allocator, data: string): !std.array_list.Managed(BerryEntry) {
     let entries = std.array_list.Managed(BerryEntry).init(allocator);
     let specs_buf = std.array_list.Managed(string).init(allocator);
@@ -528,6 +570,140 @@ pub fn migrateYarnBerryLockfile(
     }
     if (!has_root_workspace) {
         return fail(manager, "yarn.lock has no root workspace entry (\"@workspace:.\")", .{});
+    }
+
+    {
+        let seen_patches = bun.StringHashMap(string).init(scratch);
+        let multi_patches = std.array_list.Managed(MultiPatch).init(scratch);
+
+        for (entry of entries.items) {
+            const res_parts = splitDescriptor(entry.resolution);
+            const range = res_parts[1];
+            if (!strings.hasPrefixComptime(range, "patch:")) continue;
+
+            const after_patch = range["patch:".len..];
+            const hash_idx = std.mem.indexOfScalar(u8, after_patch, '#') ?? continue;
+            const source_decoded = percentDecode(scratch, after_patch[0..hash_idx]);
+            const rest = after_patch[hash_idx + 1 ..];
+            const meta_idx = std.mem.indexOf(u8, rest, "::") ?? rest.len;
+            const files_raw = rest[0..meta_idx];
+            const meta = if (meta_idx + 2 < rest.len) rest[meta_idx + 2 ..] else "";
+
+            let patch_ver: string = entry.version;
+            let locator_decoded: string = "";
+            if (meta.len > 0) {
+                let mit = std.mem.splitScalar(u8, meta, '&');
+                while (part := mit.next()) {
+                    if (strings.hasPrefixComptime(part, "version=") && patch_ver.len == 0) {
+                        patch_ver = part["version=".len..];
+                    } else if (strings.hasPrefixComptime(part, "locator=")) {
+                        locator_decoded = percentDecode(scratch, part["locator=".len..]);
+                    }
+                }
+            }
+
+            const src_parts = splitDescriptor(source_decoded);
+            const src_name = src_parts[0];
+            if (patch_ver.len == 0) {
+                patch_ver = src_parts[1];
+            }
+            const is_folder_dep = strings.containsComptime(source_decoded, "@portal:") ||
+                strings.containsComptime(source_decoded, "@link:") ||
+                strings.containsComptime(source_decoded, "@file:");
+            const has_non_ws_locator = locator_decoded.len > 0 && !strings.containsComptime(locator_decoded, "@workspace:");
+
+            let user_files = std.array_list.Managed(string).init(scratch);
+            let fit = std.mem.splitScalar(u8, files_raw, '&');
+            while (raw_frag := fit.next()) {
+                const frag = percentDecode(scratch, raw_frag);
+                if (strings.hasPrefixComptime(frag, "builtin<") || strings.hasPrefixComptime(frag, "optional!builtin<")) {
+                    continue;
+                }
+                let display = frag;
+                if (strings.hasPrefixComptime(frag, "~/")) {
+                    display = frag[2..];
+                    if (!is_folder_dep && isPatchPathOutside(display)) {
+                        return fail(manager, "yarn.lock patch file \"{s}\" is not a file inside the project", .{display});
+                    }
+                } else {
+                    if (!is_folder_dep && has_non_ws_locator) {
+                        return fail(manager, "yarn.lock patch file \"{s}\" is not a file inside the project", .{frag});
+                    }
+                    if (strings.hasPrefixComptime(frag, "./")) {
+                        display = frag[2..];
+                    }
+                    if (!is_folder_dep && isPatchPathOutside(display)) {
+                        return fail(manager, "yarn.lock patch file \"{s}\" is not a file inside the project", .{display});
+                    }
+                }
+                user_files.append(display)?;
+            }
+
+            if (user_files.items.len == 0) continue;
+
+            if (is_folder_dep) {
+                return fail(
+                    manager,
+                    "yarn.lock patches \"{s}\" with \"{s}\"; bun does not patch packages installed from a project folder",
+                    .{ src_name, user_files.items[0] },
+                );
+            }
+
+            const src_key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ src_parts[0], src_parts[1] })?;
+            if (!spec_to_pkg.contains(src_key)) {
+                return fail(
+                    manager,
+                    "yarn.lock patch \"{s}\" patches \"{s}\", which is not in the lockfile",
+                    .{ range, source_decoded },
+                );
+            }
+
+            const pkg_key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ src_name, patch_ver })?;
+            if (user_files.items.len > 1) {
+                multi_patches.append(MultiPatch{
+                    pkg_key: pkg_key,
+                    count: user_files.items.len,
+                    first_file: user_files.items[0],
+                })?;
+                continue;
+            }
+
+            const single_file = user_files.items[0];
+            if (prev := seen_patches.get(pkg_key)) {
+                if (!strings.eql(prev, single_file)) {
+                    return fail(
+                        manager,
+                        "yarn.lock patches \"{s}\" with both \"{s}\" and \"{s}\"",
+                        .{ pkg_key, prev, single_file },
+                    );
+                }
+            } else {
+                seen_patches.put(pkg_key, single_file)?;
+            }
+        }
+
+        if (multi_patches.items.len == 1) {
+            const m = multi_patches.items[0];
+            return fail(
+                manager,
+                "yarn.lock patches \"{s}\" with {d} files (\"{s}\", ...)",
+                .{ m.pkg_key, m.count, m.first_file },
+            );
+        } else if (multi_patches.items.len > 1) {
+            let list_buf = std.array_list.Managed(u8).init(scratch);
+            let mi: usize = 0;
+            while (mi < multi_patches.items.len) : (mi += 1) {
+                if (mi > 0) list_buf.appendSlice(", ")?;
+                const m = multi_patches.items[mi];
+                const part = std.fmt.allocPrint(scratch, "\"{s}\" with {d}", .{ m.pkg_key, m.count })?;
+                list_buf.appendSlice(part)?;
+            }
+            return fail(
+                manager,
+                "yarn.lock applies several patch files to {d} packages ({s}). bun supports one per package, merge them",
+                .{ multi_patches.items.len, list_buf.items },
+            );
+        }
     }
 
     let root_deps = std.array_list.Managed(BerryDep).init(scratch);

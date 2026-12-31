@@ -189,7 +189,7 @@ export default b.declarations(
   webCoreClass("URL", generatedClass("URL", "DOMURL"), lockedNativeValue("URL")),
   webCoreClass("URLSearchParams", generatedClass("URLSearchParams", "DOMURL"), lockedNativeValue("URLSearchParams")),
   b.class("EventTarget", {
-    instanceCppClass: b.cppClass("Bun::Bindgen::Generated::JSEventTarget", "GeneratedEventTarget.h"),
+    instanceCppClass: b.cppClass("WebCore::JSEventTarget", "JSEventTarget.h"),
     construct: {
       returns: b.instance("EventTarget").fresh,
       capability: "heap",
@@ -197,7 +197,7 @@ export default b.declarations(
       implementation: b.hostCall,
     },
   }),
-  webCoreClass("AbortSignal", b.cppClass("Bun::Bindgen::Generated::JSAbortSignal", "GeneratedEventTarget.h"), {
+  webCoreClass("AbortSignal", b.cppClass("WebCore::JSAbortSignal", "JSAbortSignal.h"), {
     extends: "EventTarget",
   }),
   // JSReadableStreamPrototype::finishCreation(): the rows of its C++ table, the tag and the method for util.inspect, which are collected, and what stands here. It also lays
