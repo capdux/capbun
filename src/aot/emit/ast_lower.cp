@@ -4703,8 +4703,41 @@ pub const LoweredModule = struct {
                 const name = _.readIdent();
                 _.skipTypeAnnotation();
                 let val = wire_records.NONE;
+                const is_local_fn = name.len > 0 && !(_.in_module_body && _.block_depth == 0);
                 if (_.matchByte('=')) {
+                    let pre_box = wire_records.NONE;
+                    if (is_local_fn) {
+                        _.skipWsAndComments();
+                        const ch = _.peek();
+                        let starts_fn = ch == '(' && _.isArrowFuncParen();
+                        if (!starts_fn && isIdentStart(ch)) {
+                            const sv = _.pos;
+                            const rhs_id = _.readIdent();
+                            if (std.mem.eql(u8, rhs_id, "function") || std.mem.eql(u8, rhs_id, "async")) {
+                                starts_fn = true;
+                            } else {
+                                _.skipWsAndComments();
+                                if (_.peek() == '=' && _.peekAt(1) == '>') {
+                                    starts_fn = true;
+                                }
+                            }
+                            _.pos = sv;
+                        }
+                        if (starts_fn) {
+                            const undef_v = _.emitUndefined()?;
+                            const box_elems: [1]u32 = [ undef_v ];
+                            pre_box = _.emitNewArray(box_elems[0..1])?;
+                            _.locals.append(LocalBinding{ name: name, val_id: pre_box, is_boxed: true })?;
+                        }
+                    }
                     val = _.parseExpr()?;
+                    if (pre_box != wire_records.NONE) {
+                        const zero_v = _.emitInteger(0)?;
+                        * = _.emitElemSet(pre_box, zero_v, 0, val)?;
+                        _.skipWsAndComments();
+                        if (!_.matchByte(',')) break;
+                        continue;
+                    }
                 } else {
                     val = _.emitUndefined()?;
                 }

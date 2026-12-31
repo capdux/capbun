@@ -5327,8 +5327,45 @@ pub fn parseVarDecl(self: *@This()) anyerror!void {
                     _ = self.skipTypeAnnotation();
                     var val = wire_records.NONE;
                     _ = &val;
+                    const is_local_fn = ((name.len > 0) and (!(self.in_module_body and (self.block_depth == 0))));
                     if (self.matchByte(61)) {
+                        var pre_box = wire_records.NONE;
+                        _ = &pre_box;
+                        if (is_local_fn) {
+                            _ = self.skipWsAndComments();
+                            const ch = self.peek();
+                            var starts_fn = ((ch == 40) and self.isArrowFuncParen());
+                            _ = &starts_fn;
+                            if (((!starts_fn) and isIdentStart(ch))) {
+                                const sv = self.pos;
+                                const rhs_id = self.readIdent();
+                                if ((std.mem.eql(u8, rhs_id, "function") or std.mem.eql(u8, rhs_id, "async"))) {
+                                    starts_fn = true;
+                                } else {
+                                    _ = self.skipWsAndComments();
+                                    if (((self.peek() == 61) and (self.peekAt(1) == 62))) {
+                                        starts_fn = true;
+                                    }
+                                }
+                                self.pos = sv;
+                            }
+                            if (starts_fn) {
+                                const undef_v = try self.emitUndefined();
+                                const box_elems: [1]u32 = [1]u32{ undef_v };
+                                pre_box = try self.emitNewArray(box_elems[0..1]);
+                                _ = try self.locals.append(LocalBinding{ .name = name, .val_id = pre_box, .is_boxed = true });
+                            }
+                        }
                         val = try self.parseExpr();
+                        if ((pre_box != wire_records.NONE)) {
+                            const zero_v = try self.emitInteger(0);
+                            _ = try self.emitElemSet(pre_box, zero_v, 0, val);
+                            _ = self.skipWsAndComments();
+                            if ((!self.matchByte(44))) {
+                                break;
+                            }
+                            continue;
+                        }
                     } else {
                         val = try self.emitUndefined();
                     }
