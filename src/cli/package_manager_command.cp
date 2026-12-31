@@ -3,6 +3,7 @@ type string = []const u8;
 import Dependency from "../install/dependency.zig";
 import Fs from "../resolver/fs.zig";
 import Lockfile from "../install/lockfile.zig";
+import cache_pack from "../install/cache_pack.zig";
 import migration from "../install/migration.zig";
 import Path from "../paths/resolve_path.zig";
 import PmViewCommand from "./pm_view_command.zig";
@@ -802,6 +803,30 @@ pub struct PackageManagerCommand {
                     }
                     const failed = PackageManagerCommand.execCachePrune(ctx.allocator, outpath, max_age_days, dry_run);
                     Global.exit(if (failed) 1 else 0);
+                } else if (strings.eqlComptime(cache_sub, "pack")) {
+                    if (pm.options.positionals.len != 3) {
+                        Output.errGeneric("expected exactly one {s}", .{ "<file>" });
+                        Output.flush();
+                        Output.errorWriter().writeAll("usage: bun pm cache <pack|unpack> <file>\n") catch {};
+                        Output.flush();
+                        Global.exit(1);
+                    }
+                    const dest_path = pm.options.positionals[2];
+                    const load_lockfile = pm.lockfile.loadFromCwd(pm, ctx.allocator, ctx.log, true);
+                    PackageManagerCommand.handleLoadLockfileErrorsFor(load_lockfile, pm, "pack");
+                    cache_pack.execPack(pm, ctx.allocator, dest_path, pm.options.dry_run);
+                    Global.exit(0);
+                } else if (strings.eqlComptime(cache_sub, "unpack")) {
+                    if (pm.options.positionals.len != 3) {
+                        Output.errGeneric("expected exactly one {s}", .{ "<file>" });
+                        Output.flush();
+                        Output.errorWriter().writeAll("usage: bun pm cache <pack|unpack> <file>\n") catch {};
+                        Output.flush();
+                        Global.exit(1);
+                    }
+                    const src_path = pm.options.positionals[2];
+                    cache_pack.execUnpack(pm, ctx.allocator, src_path, pm.options.dry_run);
+                    Global.exit(0);
                 } else {
                     PackageManagerCommand.printUnexpectedCacheArg(cache_sub);
                 }
