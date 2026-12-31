@@ -1259,7 +1259,27 @@ if ((ctx.log.errors > 0)) {
                 }
             }
             if (((manager.options.enable.frozen_lockfile and (load_result == .ok)) and (load_result.ok.migrated != .none))) {
-                if (((manager.summary.overrides_changed or manager.summary.package_extensions_changed) or (!bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))))) {
+                var has_unresolved_migrated_dep = false;
+                _ = &has_unresolved_migrated_dep;
+                if (((load_result.ok.migrated == .yarn) and (manager.lockfile.packages.len > 0))) {
+                    const deps_items = manager.lockfile.buffers.dependencies.items;
+                    const res_items = manager.lockfile.buffers.resolutions.items;
+                    {
+                        var dep_i: usize = 0;
+                        _ = &dep_i;
+                        const __end_47 = deps_items.len;
+                        while (dep_i < __end_47) : (dep_i += 1) {
+                            if ((res_items[@as(usize, @intCast(dep_i))] == invalid_package_id)) {
+                                const dep = deps_items[@as(usize, @intCast(dep_i))];
+                                if (((((!dep.behavior.isPeer()) and (!dep.behavior.optional)) and (!dep.behavior.isWorkspace())) and (dep.version.tag != .workspace))) {
+                                    has_unresolved_migrated_dep = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if ((((has_unresolved_migrated_dep or manager.summary.overrides_changed) or manager.summary.package_extensions_changed) or (!bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))))) {
                     if ((log_level != .silent)) {
                         _ = Output.prettyErrorln("<r><red>error<r><d>:<r> lockfile had changes, but lockfile is frozen", .{});
                         if (manager.summary.overrides_changed) {
@@ -1368,8 +1388,8 @@ else => false,
             {
                 var pkg_i: usize = 0;
                 _ = &pkg_i;
-                const __end_47 = resolutions.len;
-                while (pkg_i < __end_47) : (pkg_i += 1) {
+                const __end_48 = resolutions.len;
+                while (pkg_i < __end_48) : (pkg_i += 1) {
                     const resolution = resolutions[@as(usize, @intCast(pkg_i))];
                     const meta_item = metas[@as(usize, @intCast(pkg_i))];
                     const scripts = all_scripts[@as(usize, @intCast(pkg_i))];
@@ -1444,7 +1464,9 @@ else => false,
         const save_format = load_result.saveFormat((&manager.options));
         if (manager.options.lockfile_only) {
             manager.lockfile.meta_hash = try manager.lockfile.generateMetaHash((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), packages_len_before_install);
-            _ = try manager.saveLockfile((&load_result), save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level);
+            if ((!manager.options.enable.frozen_lockfile)) {
+                _ = try manager.saveLockfile((&load_result), save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level);
+            }
             if ((manager.options.do.summary and (!manager.options.enable.frozen_lockfile))) {
                 _ = Output.pretty("\nSaved <green>{s}<r> ({d} package{s}) ", .{ (switch (save_format) {
 .text => "bun.lock",
@@ -1535,7 +1557,9 @@ _ = fd.close();
             if (((save_format == .binary) and load_result.loadedFromTextLockfile())) {
                 manager.lockfile.meta_hash = try manager.lockfile.generateMetaHash((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), @min(packages_len_before_install, manager.lockfile.packages.len));
             }
-            _ = try manager.saveLockfile((&load_result), save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level);
+            if ((!manager.options.enable.frozen_lockfile)) {
+                _ = try manager.saveLockfile((&load_result), save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level);
+            }
         }
         if ((removes_collapsed_copies and isolated)) {
             _ = bun.install.prune.unlinkDroppedDependencies(manager, lockfile_before_clean);

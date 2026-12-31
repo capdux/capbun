@@ -2629,7 +2629,20 @@ fn getOrPutResolvedPackage(
                 if (mgr.lockfile.isWorkspaceDependency(dependency_id) || is_root_override) {
                     const folder_path = mgr.lockfile.str(&version.value.folder);
                     let buf2: bun.PathBuffer = undefined;
-                    const folder_path_abs = if (std.fs.path.isAbsolute(folder_path)) folder_path else Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, &buf2, &[folder_path], .auto);
+                    let folder_slash_buf: bun.PathBuffer = undefined;
+                    const folder_path_abs = if (std.fs.path.isAbsolute(folder_path)) folder_path else blk: {
+                        let effective_folder: []const u8 = folder_path;
+                        if (comptime !Environment.isWindows) {
+                            if (strings.indexOfChar(folder_path, '\\') != null && strings.indexOfChar(folder_path, 0) == null && folder_path.len <= folder_slash_buf.len) {
+                                let i: usize = 0;
+                                while (i < folder_path.len) : (i += 1) {
+                                    folder_slash_buf[i] = if (folder_path[i] == '\\') '/' else folder_path[i];
+                                }
+                                effective_folder = folder_slash_buf[0..folder_path.len];
+                            }
+                        }
+                        break :blk Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, &buf2, &[effective_folder], .auto);
+                    };
 
                     // if (strings.eqlLong(strings.withoutTrailingSlash(folder_path_abs), strings.withoutTrailingSlash(FileSystem.instance.top_level_dir), true)) {
                     //     successFn(this, dependency_id, 0);

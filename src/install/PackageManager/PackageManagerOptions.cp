@@ -246,6 +246,28 @@ pub union(enum) PatchFeatures {
         return _.log_level != .silent && _.do.summary;
     }
 
+    static fn expandTildeBufNoSlash(raw: string, buf: *bun.PathBuffer): string {
+        if (!(raw.len > 0 && raw[0] == '~' && (raw.len == 1 || raw[1] == '/' || raw[1] == '\\'))) {
+            return raw;
+        }
+        if (home := bun.env_var.HOME.get()) {
+            if (home.len == 0) return raw;
+            if (raw.len == 1) return home;
+            const rest = raw[2..];
+            let home_trimmed = home;
+            if (home[home.len - 1] == '/') {
+                home_trimmed = home[0 .. home.len - 1];
+            }
+            const total = home_trimmed.len + 1 + rest.len;
+            if (total > buf.len) return raw;
+            @memcpy(buf[0..home_trimmed.len], home_trimmed);
+            buf[home_trimmed.len] = '/';
+            @memcpy(buf[home_trimmed.len + 1 .. total], rest);
+            return buf[0..total];
+        }
+        return raw;
+    }
+
     static fn expandTildeBuf(raw: string, buf: *bun.PathBuffer): string {
         if (!(raw.len > 0 && raw[0] == '~' && (raw.len == 1 || raw[1] == '/' || raw[1] == '\\'))) {
             return raw;
@@ -330,7 +352,7 @@ pub union(enum) PatchFeatures {
         let tilde_buf: bun.PathBuffer = undefined;
         if (home_dir := bun.env_var.BUN_INSTALL_BIN.get()) {
             if (home_dir.len > 0) {
-                return Options.makeOpenPathGlobal(expandTildeBuf(home_dir, &tilde_buf))?;
+                return Options.makeOpenPathGlobal(expandTildeBufNoSlash(home_dir, &tilde_buf))?;
             }
         }
 

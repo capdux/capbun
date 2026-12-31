@@ -95,7 +95,7 @@ pub struct ByStr {
 pub struct PackageManagerCommand {
     pub static fn printHelp() {
         const intro_text = "\n<b>Usage<r>: <b><green>bun pm<r> <cyan>[flags]<r> <blue>[\\<command\\>]<r>\n\n  Run package manager utilities.";
-        const outro_text = "\n\n<b>Commands:<r>\n\n  <b><green>bun pm<r> <blue>scan<r>                 scan all packages in lockfile for security vulnerabilities\n  <b><green>bun pm<r> <blue>pack<r>                 create a tarball of the current workspace\n  <d>├<r> <cyan>--dry-run<r>                 do everything except for writing the tarball to disk\n  <d>├<r> <cyan>--destination<r>             the directory the tarball will be saved in\n  <d>├<r> <cyan>--filename<r>                the name of the tarball\n  <d>├<r> <cyan>--ignore-scripts<r>          don't run pre/postpack and prepare scripts\n  <d>├<r> <cyan>--gzip-level<r>              specify a custom compression level for gzip (0-9, default is 9)\n  <d>└<r> <cyan>--quiet<r>                   only output the tarball filename\n  <b><green>bun pm<r> <blue>bin<r>                  print the path to bin folder\n  <d>└<r> <cyan>-g<r>                        print the <b>global<r> path to bin folder\n  <b><green>bun pm<r> <blue>ls<r>                   list the tree of installed dependencies\n  <d>└<r> <cyan>--all<r>                     list the entire dependency tree according to the current lockfile\n  <b><green>bun pm<r> <blue>licenses<r>             list installed packages grouped by license\n  <b><green>bun pm<r> <blue>why<r> <d>\\<pkg\\><r>            show dependency tree explaining why a package is installed\n  <b><green>bun pm<r> <blue>whoami<r>               print the current npm username\n  <b><green>bun pm<r> <blue>view<r> <d>name[@version]<r>  view package metadata from the registry <d>(use `bun info` instead)<r>\n  <b><green>bun pm<r> <blue>version<r> <d>[increment]<r>  bump the version in package.json and create a git tag\n  <d>└<r> <cyan>increment<r>                 patch, minor, major, prepatch, preminor, premajor, prerelease, from-git, or a specific version\n  <b><green>bun pm<r> <blue>pkg<r>                  manage data in package.json\n  <d>├<r> <cyan>get<r> <d>[key ...]<r>\n  <d>├<r> <cyan>set<r> <d>key=value ...<r>\n  <d>├<r> <cyan>delete<r> <d>key ...<r>\n  <d>└<r> <cyan>fix<r>                       auto-correct common package.json errors\n  <b><green>bun pm<r> <blue>hash<r>                 generate & print the hash of the current lockfile\n  <b><green>bun pm<r> <blue>hash-string<r>          print the string used to hash the lockfile\n  <b><green>bun pm<r> <blue>hash-print<r>           print the hash stored in the current lockfile\n  <b><green>bun pm<r> <blue>cache<r>                print the path to the cache folder\n  <b><green>bun pm<r> <blue>cache rm<r>             clear the cache\n  <b><green>bun pm<r> <blue>migrate<r>              migrate another package manager's lockfile without installing anything\n  <b><green>bun pm<r> <blue>untrusted<r>            print current untrusted dependencies with scripts\n  <b><green>bun pm<r> <blue>trust<r> <d>names ...<r>      run scripts for untrusted dependencies and add to `trustedDependencies`\n  <d>└<r>  <cyan>--all<r>                    trust all untrusted dependencies\n  <b><green>bun pm<r> <blue>default-trusted<r>      print the default trusted dependencies list\n\nLearn more about these at <magenta>https://bun.com/docs/cli/pm<r>.\n";
+        const outro_text = "\n\n<b>Commands:<r>\n\n  <b><green>bun pm<r> <blue>scan<r>                 scan all packages in lockfile for security vulnerabilities\n  <b><green>bun pm<r> <blue>pack<r>                 create a tarball of the current workspace\n  <d>├<r> <cyan>--dry-run<r>                 do everything except for writing the tarball to disk\n  <d>├<r> <cyan>--destination<r>             the directory the tarball will be saved in\n  <d>├<r> <cyan>--filename<r>                the name of the tarball\n  <d>├<r> <cyan>--ignore-scripts<r>          don't run pre/postpack and prepare scripts\n  <d>├<r> <cyan>--gzip-level<r>              specify a custom compression level for gzip (0-9, default is 9)\n  <d>└<r> <cyan>--quiet<r>                   only output the tarball filename\n  <b><green>bun pm<r> <blue>bin<r>                  print the path to bin folder\n  <d>└<r> <cyan>-g<r>                        print the <b>global<r> path to bin folder\n  <b><green>bun pm<r> <blue>ls<r>                   list the tree of installed dependencies\n  <d>├<r> <cyan>names ...<r>                 list every installed package with one of these names\n  <d>├<r> <cyan>--all<r>                     list the entire tree of installed dependencies\n  <d>├<r> <cyan>--trusted<r>                 list only trusted dependencies\n  <d>├<r> <cyan>--prod<r>                    omit devDependencies\n  <d>└<r> <cyan>-g<r>                        list the tree of globally installed dependencies\n  <b><green>bun pm<r> <blue>why<r> <d>\\<pkg\\><r>            show dependency tree explaining why a package is installed\n  <b><green>bun pm<r> <blue>licenses<r>             list installed packages grouped by license\n  <b><green>bun pm<r> <blue>diff<r> <d>[a] [b]<r>         show what changed between two versions of a package (or vs a folder/tarball)\n  <d>└<r> <cyan>--json<r>                    one JSON document (files, patch text, notes, totals)\n  <b><green>bun pm<r> <blue>whoami<r>               print the current npm username\n  <b><green>bun pm<r> <blue>view<r> <d>name[@version]<r>  view package metadata from the registry <d>(use `bun info` instead)<r>\n  <b><green>bun pm<r> <blue>version<r> <d>[increment]<r>  bump the version in package.json and create a git tag\n  <d>└<r> <cyan>increment<r>                 patch, minor, major, prepatch, preminor, premajor, prerelease, from-git, or a specific version\n  <b><green>bun pm<r> <blue>pkg<r>                  manage data in package.json\n  <d>├<r> <cyan>get<r> <d>[key ...]<r>\n  <d>├<r> <cyan>set<r> <d>key=value ...<r>\n  <d>├<r> <cyan>delete<r> <d>key ...<r>\n  <d>└<r> <cyan>fix<r>                       auto-correct common package.json errors\n  <b><green>bun pm<r> <blue>hash<r>                 generate & print the hash of the current lockfile\n  <b><green>bun pm<r> <blue>hash-string<r>          print the string used to hash the lockfile\n  <b><green>bun pm<r> <blue>hash-print<r>           print the hash stored in the current lockfile\n  <b><green>bun pm<r> <blue>cache<r>                print the path to the cache folder\n  <b><green>bun pm<r> <blue>cache rm<r>             clear the cache\n  <b><green>bun pm<r> <blue>migrate<r>              migrate another package manager's lockfile without installing anything\n  <b><green>bun pm<r> <blue>untrusted<r>            print current untrusted dependencies with scripts\n  <b><green>bun pm<r> <blue>trust<r> <d>names ...<r>      run scripts for untrusted dependencies and add to `trustedDependencies`\n  <d>└<r>  <cyan>--all<r>                    trust all untrusted dependencies\n  <b><green>bun pm<r> <blue>default-trusted<r>      print the default trusted dependencies list\n\nLearn more about these at <magenta>https://bun.com/docs/cli/pm<r>.\n";
 
         Output.pretty(intro_text, .{});
         Output.pretty(outro_text, .{});
@@ -581,6 +581,8 @@ pub struct PackageManagerCommand {
         }
 
 
+        let inv_cwd_buf: bun.PathBuffer = undefined;
+        const inv_cwd = bun.getcwd(&inv_cwd_buf) catch "";
         const cli_args = PackageManager.CommandLineArguments.parse(ctx.allocator, .pm)?;
         const init_res = PackageManager.init(ctx, cli_args, PackageManager.Subcommand.pm) catch e => {
             if (e == error.MissingPackageJSON) {
@@ -616,6 +618,7 @@ pub struct PackageManagerCommand {
             ScanCommand.execWithManager(ctx, pm, cwd)?;
             Global.exit(0);
         } else if (strings.eqlComptime(subcommand, "pack")) {
+            PackCommand.setInvocationCwd(inv_cwd);
             PackCommand.execWithManager(ctx, pm)?;
             Global.exit(0);
         } else if (strings.eqlComptime(subcommand, "whoami")) {
@@ -902,13 +905,28 @@ pub struct PackageManagerCommand {
             trust_exec(ctx, pm, args)?;
             Global.exit(0);
         } else if (strings.eqlComptime(subcommand, "ls")) {
+            let explicit_depth_zero = false;
+            if (d := cli_args.depth) {
+                if (d != 0) {
+                    Output.errGeneric("bun pm ls --depth only accepts 0 (direct dependencies, the default). --all lists every installed package", .{});
+                    Global.exit(1);
+                }
+                explicit_depth_zero = true;
+            }
+            let omit_dev = cli_args.production;
+            if (o := cli_args.omit) {
+                if (o.dev) omit_dev = true;
+            }
+            const filter_names: []const string = if (pm.options.positionals.len > 1) pm.options.positionals[1..] else empty_filter_names[0..0];
+            const list_all = !explicit_depth_zero && (strings.leftHasAnyInRight(args, &.{ "-A", "-a", "--all" }) || filter_names.len > 0);
+
             const load_lockfile = pm.lockfile.loadFromCwd(pm, ctx.allocator, ctx.log, true);
             if (pm.options.global && load_lockfile == .not_found) {
                 let gbuf: bun.PathBuffer = undefined;
                 const display_dir = bun.getcwd(&gbuf) catch cwd;
                 Output.flush();
                 Output.disableBuffering();
-                if (strings.leftHasAnyInRight(args, &.{ "-A", "-a", "--all" })) {
+                if (list_all) {
                     Output.println("{s} node_modules", .{display_dir});
                 } else {
                     Output.println("{s} node_modules (0 installed)", .{display_dir});
@@ -921,6 +939,12 @@ pub struct PackageManagerCommand {
             let lockfile = load_lockfile.ok.lockfile;
             const resolutions = lockfile.packages.items(.resolution);
             const string_bytes = lockfile.buffers.string_bytes.items;
+            const prod_reachable_opt: ([]bool)? = if (omit_dev) collectProdPackages(ctx.allocator, lockfile)? else null;
+            defer {
+                if (pr := prod_reachable_opt) {
+                    ctx.allocator.free(pr);
+                }
+            }
 
             Output.flush();
             Output.disableBuffering();
@@ -932,7 +956,7 @@ pub struct PackageManagerCommand {
             const store_entries = if (has_bun_store) loadBunStoreEntries(ctx.allocator) catch empty_store_entries[0..0] else empty_store_entries[0..0];
             defer freeBunStoreEntries(ctx.allocator, store_entries);
 
-            if (strings.leftHasAnyInRight(args, &.{ "-A", "-a", "--all" })) {
+            if (list_all) {
                 let iterator = Lockfile.Tree.Iterator(.node_modules).init(lockfile);
                 let max_depth: usize = 0;
                 let directories_guard = DeinitGuard<std.array_list.Managed(NodeModulesFolder)>{
@@ -963,7 +987,7 @@ pub struct PackageManagerCommand {
                     return;
                 }
 
-                if (trusted_only) {
+                if (trusted_only || filter_names.len > 0 || omit_dev) {
                     let cwd_buf: bun.PathBuffer = undefined;
                     const path = bun.getcwd(&cwd_buf) catch {
                         Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
@@ -979,7 +1003,12 @@ pub struct PackageManagerCommand {
                         for (dep_id of dir.dependencies) {
                             const package_id = lockfile.buffers.resolutions.items[dep_id];
                             if (package_id >= lockfile.packages.len) continue;
+                            if (omit_dev && dir.depth == 0 && dependencies[dep_id].behavior.isDev()) continue;
+                            if (pr := prod_reachable_opt) {
+                                if (!pr[package_id]) continue;
+                            }
                             const name = dependencies[dep_id].name.slice(string_bytes);
+                            if (!matchesAnyName(name, filter_names)) continue;
                             if (!isPackageInstalled(
                                 ctx.allocator,
                                 has_node_modules,
@@ -990,9 +1019,8 @@ pub struct PackageManagerCommand {
                                 dir.relative_path,
                                 name,
                             )) continue;
-                            if (lockfile.hasTrustedDependency(name, &resolutions[package_id])) {
-                                all_trusted_guard.val.append(dep_id)?;
-                            }
+                            if (trusted_only && !lockfile.hasTrustedDependency(name, &resolutions[package_id])) continue;
+                            all_trusted_guard.val.append(dep_id)?;
                         }
                     }
 
@@ -1038,6 +1066,9 @@ pub struct PackageManagerCommand {
                             Output.prettyln("<d>└──<r> {s}<r><d>@{f}<r>\n", .{ name, resolution });
                         }
                     }
+                    if (filter_names.len > 0 && visible_guard.val.items.len == 0) {
+                        printNoPackagesMatch(filter_names);
+                    }
                 } else {
                     const first_directory = directories_guard.val.orderedRemove(0);
                     let more_packages = ctx.allocator.alloc(bool, max_depth)?;
@@ -1058,6 +1089,9 @@ pub struct PackageManagerCommand {
                 for (dep_id of hoisted) {
                     const package_id = lockfile.buffers.resolutions.items[dep_id];
                     if (package_id >= lockfile.packages.len) continue;
+                    if (pr := prod_reachable_opt) {
+                        if (!pr[package_id]) continue;
+                    }
                     const name = dependencies[dep_id].name.slice(string_bytes);
                     if (isPackageInstalled(
                         ctx.allocator,
@@ -1109,6 +1143,11 @@ pub struct PackageManagerCommand {
 
                     const package_id = lockfile.buffers.resolutions.items[chosen_dep];
                     if (package_id >= lockfile.packages.len) continue;
+                    if (omit_dev && dependencies[chosen_dep].behavior.isDev()) continue;
+                    if (pr := prod_reachable_opt) {
+                        if (!pr[package_id]) continue;
+                    }
+                    if (!matchesAnyName(group_name, filter_names)) continue;
                     if (has_node_modules && resolutions[package_id].tag != .workspace && !isPackageDirOnDisk(ctx.allocator, "node_modules", group_name)) continue;
                     if (trusted_only && !lockfile.hasTrustedDependency(group_name, &resolutions[package_id])) continue;
                     visible_guard.val.append(chosen_dep)?;
@@ -1126,6 +1165,9 @@ pub struct PackageManagerCommand {
                     } else {
                         Output.prettyln("<d>└──<r> {s}<r><d>@{f}<r>\n", .{ name, resolution });
                     }
+                }
+                if (filter_names.len > 0 && visible_guard.val.items.len == 0) {
+                    printNoPackagesMatch(filter_names);
                 }
             }
 
@@ -1286,7 +1328,7 @@ pub struct PackageManagerCommand {
             PackageManagerCommand.printHelp();
             Global.exit(0);
         } else {
-            Output.errGeneric("unknown subcommand: \"{s}\"", .{ subcommand });
+            Output.prettyErrorln("\n<r><red>error<r>: unknown command \"{s}\"", .{ subcommand });
             PackageManagerCommand.printHelp();
             Global.exit(1);
         }
@@ -1449,6 +1491,62 @@ fn isHoistedDependency(hoisted: []const DependencyID, target: DependencyID): boo
 }
 
 const empty_store_entries: [0][]u8 = undefined;
+const empty_filter_names: [0]string = undefined;
+
+fn matchesAnyName(name: []const u8, filter_names: []const string): bool {
+    if (filter_names.len == 0) return true;
+    for (target of filter_names) {
+        if (strings.eqlLong(name, target, true)) return true;
+    }
+    return false;
+}
+
+fn printNoPackagesMatch(filter_names: []const string) {
+    Output.prettyError("<r><red>error<r>: no packages match: ", .{});
+    let idx: usize = 0;
+    while (idx < filter_names.len) : (idx += 1) {
+        if (idx > 0) Output.prettyError(", ", .{});
+        Output.prettyError("{s}", .{ filter_names[idx] });
+    }
+    Output.prettyErrorln("", .{});
+    Output.flush();
+    Global.exit(1);
+}
+
+fn collectProdPackages(allocator: std.mem.Allocator, lockfile: *const Lockfile): ![]bool {
+    const pkg_count = lockfile.packages.len;
+    let reachable = allocator.alloc(bool, pkg_count)?;
+    errdefer allocator.free(reachable);
+    @memset(reachable, false);
+    if (pkg_count == 0) return reachable;
+
+    const dependencies = lockfile.buffers.dependencies.items;
+    const resolutions = lockfile.buffers.resolutions.items;
+    const pkg_deps = lockfile.packages.items(.dependencies);
+
+    let queue_guard = DeinitGuard<std.array_list.Managed(PackageID)>{
+        val: std.array_list.Managed(PackageID).init(allocator),
+    };
+    reachable[0] = true;
+    queue_guard.val.append(0)?;
+
+    let head: usize = 0;
+    while (head < queue_guard.val.items.len) : (head += 1) {
+        const pkg_id = queue_guard.val.items[head];
+        const deps_range = pkg_deps[pkg_id];
+        let di: usize = 0;
+        while (di < deps_range.len) : (di += 1) {
+            const dep_id = @as(DependencyID, @truncate(deps_range.off + di));
+            if (pkg_id == 0 && dependencies[dep_id].behavior.isDev()) continue;
+            const child_pkg_id = resolutions[dep_id];
+            if (child_pkg_id >= pkg_count) continue;
+            if (reachable[child_pkg_id]) continue;
+            reachable[child_pkg_id] = true;
+            queue_guard.val.append(child_pkg_id)?;
+        }
+    }
+    return reachable;
+}
 
 fn loadBunStoreEntries(allocator: std.mem.Allocator): [][]u8! {
     let dir_res = bun.sys.openatA(bun.FD.cwd(), "node_modules/.bun", bun.O.RDONLY | bun.O.DIRECTORY, 0);

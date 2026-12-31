@@ -280,6 +280,36 @@ pub fn shouldPrintCommandName(self: Options) bool {
         return ((self.log_level != .silent) and self.do.summary);
 }
 
+pub fn expandTildeBufNoSlash(raw: []const u8, buf: *bun.PathBuffer) []const u8 {
+        if ((!(((raw.len > 0) and (raw[0] == 126)) and (((raw.len == 1) or (raw[1] == 47)) or (raw[1] == 92))))) {
+            return raw;
+        }
+        if (bun.env_var.HOME.get()) |home| {
+            _ = &home;
+            if ((home.len == 0)) {
+                return raw;
+            }
+            if ((raw.len == 1)) {
+                return home;
+            }
+            const rest = raw[2..];
+            var home_trimmed = home;
+            _ = &home_trimmed;
+            if ((home[@as(usize, @intCast((home.len - 1)))] == 47)) {
+                home_trimmed = home[0..(home.len - 1)];
+            }
+            const total = ((home_trimmed.len + 1) + rest.len);
+            if ((total > buf.len)) {
+                return raw;
+            }
+            _ = @memcpy(buf[0..home_trimmed.len], home_trimmed);
+            buf[cp_cast_int(usize, home_trimmed.len)] = 47;
+            _ = @memcpy(buf[(home_trimmed.len + 1)..total], rest);
+            return buf[0..total];
+        }
+        return raw;
+}
+
 pub fn expandTildeBuf(raw: []const u8, buf: *bun.PathBuffer) []const u8 {
         if ((!(((raw.len > 0) and (raw[0] == 126)) and (((raw.len == 1) or (raw[1] == 47)) or (raw[1] == 92))))) {
             return raw;
@@ -380,7 +410,7 @@ pub fn openGlobalBinDir(opts_: ?*const Api.BunInstall) !std.fs.Dir {
         if (bun.env_var.BUN_INSTALL_BIN.get()) |home_dir| {
             _ = &home_dir;
             if ((home_dir.len > 0)) {
-                return try Options.makeOpenPathGlobal(expandTildeBuf(home_dir, (&tilde_buf)));
+                return try Options.makeOpenPathGlobal(expandTildeBufNoSlash(home_dir, (&tilde_buf)));
             }
         }
         if (opts_) |opts| {

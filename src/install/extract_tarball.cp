@@ -646,20 +646,6 @@ struct DirnameReader {
         };
         let _final_dir_guard = CloseGuard<@TypeOf(final_dir)>{ ptr: unsafe { &final_dir } };
 
-        const final_path = bun.getFdPathZ(
-            .fromStdDir(final_dir),
-            &bufs.final_path_buf,
-        ) catch e => {
-            log.addErrorFmt(
-                null,
-                logger.Loc.Empty,
-                bun.default_allocator,
-                "failed to resolve cache dir for \"{s}\": {s}",
-                .{ name, @errorName(e) },
-            ) catch unreachable;
-            return error.InstallFailed;
-        };
-
         const url = FileSystem.instance.dirname_store.append(@TypeOf(_.url.slice()), _.url.slice())?;
 
         let json_path: []u8 = "";
@@ -713,6 +699,11 @@ struct DirnameReader {
 
         if (!bun.feature_flag.BUN_FEATURE_FLAG_DISABLE_INSTALL_INDEX.get()) {
             if (strings.indexOfChar(basename, '/') == null) create_index: {
+                const final_path = bun.getFdPathZ(
+                    .fromStdDir(final_dir),
+                    &bufs.final_path_buf,
+                ) catch break :create_index;
+
                 const dest_name = switch (_.resolution.tag) {
                     .github => folder_name["@GH@".len..],
                     .npm => folder_name[name.len + 1 ..],

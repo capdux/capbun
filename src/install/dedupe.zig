@@ -481,7 +481,29 @@ pub fn vote(self: *@This(), cur: []const PackageID, live: *const DynamicBitSet) 
                     }
                     self.cur_c.items[cp_cast_int(usize, e)] = cur_c;
                     const row = (e * n);
-                    const frozen = (if (self.frozen_below) |below| (edges[@as(usize, @intCast(e))].direct or (target < below)) else false);
+                    const frozen = (if (self.frozen_below) |below| blk: {
+                    if (edges[@as(usize, @intCast(e))].direct) {
+                        break :blk true;
+                    }
+                    if ((target < below)) {
+                        if (dep.behavior.isPeer()) {
+                            var has_non_peer_holder = false;
+                            _ = &has_non_peer_holder;
+                            for (cp_iter_slice(edges)) |other| {
+                                _ = &other;
+                                if (((!deps[@as(usize, @intCast(other.dep_id))].behavior.isPeer()) and (cur[@as(usize, @intCast(other.dep_id))] == target))) {
+                                    has_non_peer_holder = true;
+                                    break;
+                                }
+                            }
+                            if ((!has_non_peer_holder)) {
+                                break :blk false;
+                            }
+                        }
+                        break :blk true;
+                    }
+                    break :blk false;
+} else false);
                     const range_opt = (if (((self.pinned.isSet(target) or frozen) or dep.behavior.isBundled())) null else effectiveNpmRange(lockfile, dep_id, dep));
                     if (range_opt) |range| {
                         _ = &range;

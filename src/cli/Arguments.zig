@@ -340,7 +340,16 @@ pub fn joinConfigPath(dir: []const u8, path: []const u8, buf: *bun.PathBuffer) ?
             _ = &joined;
             buf[cp_cast_int(usize, joined.len)] = 0;
             const out = buf[0..joined.len :0];
-            if (((!Environment.isWindows) and (std.mem.indexOfScalar(u8, path, 92) != null))) {
+            if ((((!Environment.isWindows) and (!bun.sys.existsZ(out))) and ((std.mem.indexOfScalar(u8, dir, 92) != null) or (std.mem.indexOfScalar(u8, path, 92) != null)))) {
+                var norm_dir_buf: bun.PathBuffer = undefined;
+                _ = &norm_dir_buf;
+                var nd: usize = 0;
+                _ = &nd;
+                while (((nd < dir.len) and (nd < (norm_dir_buf.len - 1)))) : (nd = (nd + 1)) {
+                    norm_dir_buf[cp_cast_int(usize, nd)] = (if ((dir[@as(usize, @intCast(nd))] == 92)) 47 else dir[@as(usize, @intCast(nd))]);
+                }
+                norm_dir_buf[cp_cast_int(usize, nd)] = 0;
+                const norm_dir: []const u8 = bun.sliceTo((&norm_dir_buf), 0);
                 var norm_buf: bun.PathBuffer = undefined;
                 _ = &norm_buf;
                 var n: usize = 0;
@@ -354,7 +363,7 @@ pub fn joinConfigPath(dir: []const u8, path: []const u8, buf: *bun.PathBuffer) ?
                 _ = &norm_parts;
                 var buf2: bun.PathBuffer = undefined;
                 _ = &buf2;
-                if (resolve_path.joinAbsStringBufChecked(dir, buf2[0..(buf2.len - 1)], (&norm_parts), .auto)) |joined2| {
+                if (resolve_path.joinAbsStringBufChecked(norm_dir, buf2[0..(buf2.len - 1)], (&norm_parts), .auto)) |joined2| {
                     _ = &joined2;
                     buf2[cp_cast_int(usize, joined2.len)] = 0;
                     const out2 = buf2[0..joined2.len :0];
@@ -1617,6 +1626,8 @@ else => 0,
                 }
                 var stored = aot_engine.readStoredStrings(ctx.allocator, file_bytes, form);
                 _ = &stored;
+                var __stored_moved = false; _ = &__stored_moved;
+                defer if (!__stored_moved) { __stored_moved = true; const __T = @TypeOf(stored); if (@typeInfo(__T) == .optional) { if (stored) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { stored.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = stored; _drop_val.__cp_deinit(); } };
                 defer {
                 _ = stored.strings.deinit();
                 }

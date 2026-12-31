@@ -1012,13 +1012,35 @@ const folder = (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(res
                 if (((folder.len == 0) or ((folder.len == 1) and (folder[0] == 46)))) {
                     installer.cache_dir_subpath = ".";
                 } else {
-                    _ = @memcpy(self.folder_path_buf[0..folder.len], folder);
+                    if (comptime (!Environment.isWindows)) {
+                        {
+                            var i: usize = 0;
+                            _ = &i;
+                            const __end_19 = folder.len;
+                            while (i < __end_19) : (i += 1) {
+                                self.folder_path_buf[cp_cast_int(usize, i)] = (if ((folder[@as(usize, @intCast(i))] == 92)) 47 else folder[@as(usize, @intCast(i))]);
+                            }
+                        }
+                    } else {
+                        _ = @memcpy(self.folder_path_buf[0..folder.len], folder);
+                    }
                     self.folder_path_buf[cp_cast_int(usize, folder.len)] = 0;
                     installer.cache_dir_subpath = self.folder_path_buf[0..folder.len :0];
                 }
                 installer.cache_dir = std.fs.cwd();
             } else {
-                _ = @memcpy(self.folder_path_buf[0..folder.len], folder);
+                if (comptime (!Environment.isWindows)) {
+                    {
+                        var i: usize = 0;
+                        _ = &i;
+                        const __end_20 = folder.len;
+                        while (i < __end_20) : (i += 1) {
+                            self.folder_path_buf[cp_cast_int(usize, i)] = (if ((folder[@as(usize, @intCast(i))] == 92)) 47 else folder[@as(usize, @intCast(i))]);
+                        }
+                    }
+                } else {
+                    _ = @memcpy(self.folder_path_buf[0..folder.len], folder);
+                }
                 self.folder_path_buf[cp_cast_int(usize, folder.len)] = 0;
                 installer.cache_dir_subpath = self.folder_path_buf[0..folder.len :0];
                 installer.cache_dir = std.fs.cwd();
@@ -1091,8 +1113,8 @@ const directory = self.manager.globalLinkDir();
                     _ = @memcpy(remain[0..folder.len], folder);
                     remain = remain[folder.len..];
                     remain[cp_cast_int(usize, 0)] = 0;
-                    const len = (blk_u_19: {
-                    break :blk_u_19 (@intFromPtr(remain.ptr) - @intFromPtr(ptr));
+                    const len = (blk_u_21: {
+                    break :blk_u_21 (@intFromPtr(remain.ptr) - @intFromPtr(ptr));
 
 });
                     installer.cache_dir_subpath = self.folder_path_buf[0..len :0];
@@ -1261,8 +1283,8 @@ const is_duplicate = self.successfully_installed.isSet(package_id);
                 if (((resolution.tag != .root) and ((resolution.tag == .workspace) or is_trusted))) {
                     var folder_path = AutoAbsPath.@"from"(self.node_modules.path.items);
                     _ = &folder_path;
-                    var _guard_fp = DeinitGuard(AutoAbsPath){ .ptr = (blk_u_20: {
-                    break :blk_u_20 (&folder_path);
+                    var _guard_fp = DeinitGuard(AutoAbsPath){ .ptr = (blk_u_22: {
+                    break :blk_u_22 (&folder_path);
 
 }) };
                     _ = &_guard_fp;
@@ -1279,8 +1301,8 @@ const is_duplicate = self.successfully_installed.isSet(package_id);
                     }
                     if (self.enqueueLifecycleScripts(alias.slice(self.lockfile.buffers.string_bytes.items), log_level, (&folder_path), package_id, dep.behavior.optional, resolution)) {
                         if (is_trusted_through_update_request) {
-                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, (blk_u_21: {
-                            break :blk_u_21 bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items)));
+                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, (blk_u_23: {
+                            break :blk_u_23 bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items)));
 
 }))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                             if ((self.lockfile.trusted_dependencies == null)) {
@@ -1371,8 +1393,8 @@ if (comptime Environment.allow_assert) {
                 }
                 var destination_dir: LazyPackageDestinationDir = .{ .node_modules_path = .{ .node_modules = (&self.node_modules), .root_node_modules_dir = self.root_node_modules_folder } };
                 _ = &destination_dir;
-                var _guard_dd = CloseGuard(LazyPackageDestinationDir){ .ptr = (blk_u_22: {
-                break :blk_u_22 (&destination_dir);
+                var _guard_dd = CloseGuard(LazyPackageDestinationDir){ .ptr = (blk_u_24: {
+                break :blk_u_24 (&destination_dir);
 
 }) };
                 _ = &_guard_dd;
@@ -1400,8 +1422,8 @@ if (comptime Environment.allow_assert) {
                 if (((resolution.tag != .root) and is_trusted)) {
                     var folder_path = AutoAbsPath.@"from"(self.node_modules.path.items);
                     _ = &folder_path;
-                    var _guard_fp = DeinitGuard(AutoAbsPath){ .ptr = (blk_u_23: {
-                    break :blk_u_23 (&folder_path);
+                    var _guard_fp = DeinitGuard(AutoAbsPath){ .ptr = (blk_u_25: {
+                    break :blk_u_25 (&folder_path);
 
 }) };
                     _ = &_guard_fp;
@@ -1418,8 +1440,8 @@ if (comptime Environment.allow_assert) {
                     }
                     if (self.enqueueLifecycleScripts(alias.slice(self.lockfile.buffers.string_bytes.items), log_level, (&folder_path), package_id, dep.behavior.optional, resolution)) {
                         if (is_trusted_through_update_request) {
-                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, (blk_u_24: {
-                            break :blk_u_24 bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items)));
+                            if (self.manager.trusted_deps_to_add_to_package_json.append(self.manager.allocator, (blk_u_26: {
+                            break :blk_u_26 bun.handleOom(self.manager.allocator.dupe(u8, alias.slice(self.lockfile.buffers.string_bytes.items)));
 
 }))) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                         }

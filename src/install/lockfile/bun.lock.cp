@@ -679,6 +679,12 @@ pub struct Stringifier {
                     // git         -> [ "name@git+repo", INFO, .bun-tag string (TODO: remove this) ]
                     // github      -> [ "name@github:user/repo", INFO, .bun-tag string (TODO: remove this) ]
 
+                    let self_path_buf: bun.PathBuffer = undefined;
+                    const pkg_path: string = if (depth == 0)
+                        dep_name
+                    else
+                        std.fmt.bufPrint(&self_path_buf, "{s}/{s}", .{ relative_path, dep_name })?;
+
                     switch (res.tag) {
                         .root => {
                             writer.print("[\"{f}@root:\", ", .{
@@ -715,7 +721,7 @@ pub struct Stringifier {
                                 &optional_peers_buf,
                                 extern_strings,
                                 &pkg_map,
-                                relative_path,
+                                pkg_path,
                                 &path_buf,
                             )?;
 
@@ -738,7 +744,7 @@ pub struct Stringifier {
                                 &optional_peers_buf,
                                 extern_strings,
                                 &pkg_map,
-                                relative_path,
+                                pkg_path,
                                 &path_buf,
                             )?;
 
@@ -767,7 +773,7 @@ pub struct Stringifier {
                                 &optional_peers_buf,
                                 extern_strings,
                                 &pkg_map,
-                                relative_path,
+                                pkg_path,
                                 &path_buf,
                             )?;
 
@@ -796,7 +802,7 @@ pub struct Stringifier {
                                 &optional_peers_buf,
                                 extern_strings,
                                 &pkg_map,
-                                relative_path,
+                                pkg_path,
                                 &path_buf,
                             )?;
 
@@ -827,7 +833,7 @@ pub struct Stringifier {
                                 &optional_peers_buf,
                                 extern_strings,
                                 &pkg_map,
-                                relative_path,
+                                pkg_path,
                                 &path_buf,
                             )?;
 
@@ -859,7 +865,7 @@ pub struct Stringifier {
                                 &optional_peers_buf,
                                 extern_strings,
                                 &pkg_map,
-                                relative_path,
+                                pkg_path,
                                 &path_buf,
                             )?;
 
@@ -1160,13 +1166,7 @@ pub struct Stringifier {
                     bun.fmt.formatJSONStringUTF8(version, {}),
                 })?;
 
-                if (dep.behavior.peer && !dep.behavior.optional && pkg_map.map.count() > 0) {
-                    pkg_map.findResolution(relative_path, dep, buf, path_buf) catch e => {
-                        if (e == error.Unresolvable) {
-                            optional_peers_buf.append(dep.name)?;
-                        }
-                    };
-                }
+                // Keep unresolved peers of the root and workspaces required during migration.
             }
 
             if (!first) {

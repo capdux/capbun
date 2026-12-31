@@ -426,7 +426,7 @@ pub struct SerializerLoadResult {
             return error.InvalidLockfile;
         }
 
-        validateLoadedLockfile(lockfile)?;
+        validateLoadedLockfile(lockfile, migrate_from_v2)?;
 
         let has_workspace_name_hashes = false;
 
@@ -745,10 +745,16 @@ pub struct SerializerLoadResult {
 
         if (!has_workspace_name_hashes) {
             const slice = lockfile.packages.slice();
-            const name_hashes = slice.items(.name_hash);
+            let name_hashes = slice.items(.name_hash);
+            const names = slice.items(.name);
             const resolutions = slice.items(.resolution);
             for (id of 0..name_hashes.len) {
-                const name_hash = name_hashes[id];
+                const computed = String.Builder.stringHash(Lockfile.str(lockfile, &names[id]));
+                let name_hash = name_hashes[id];
+                if (name_hash != computed) {
+                    name_hashes[id] = computed;
+                    name_hash = computed;
+                }
                 const resolution = resolutions[id];
                 lockfile.getOrPutID(@as(PackageID, @truncate(@as(usize, @intCast(id)))), name_hash)?;
 
@@ -762,9 +768,15 @@ pub struct SerializerLoadResult {
             }
         } else {
             const slice = lockfile.packages.slice();
-            const name_hashes = slice.items(.name_hash);
+            let name_hashes = slice.items(.name_hash);
+            const names = slice.items(.name);
             for (id of 0..name_hashes.len) {
-                const name_hash = name_hashes[id];
+                const computed = String.Builder.stringHash(Lockfile.str(lockfile, &names[id]));
+                let name_hash = name_hashes[id];
+                if (name_hash != computed) {
+                    name_hashes[id] = computed;
+                    name_hash = computed;
+                }
                 lockfile.getOrPutID(@as(PackageID, @truncate(@as(usize, @intCast(id)))), name_hash)?;
             }
         }
@@ -776,7 +788,7 @@ pub struct SerializerLoadResult {
     }
 }
 
-fn validateLoadedLockfile(lockfile: *const Lockfile): !void {
+fn validateLoadedLockfile(lockfile: *Lockfile, migrated_from_v2: bool): !void {
     const pkg_count = lockfile.packages.len;
     if (pkg_count == 0) {
         return error.InvalidLockfile;
@@ -840,8 +852,26 @@ fn validateLoadedLockfile(lockfile: *const Lockfile): !void {
         }
     }
 
-    for (res_pkg_id of lockfile.buffers.resolutions.items) {
+    for (res_idx of 0..lockfile.buffers.resolutions.items.len) {
+        const res_pkg_id = lockfile.buffers.resolutions.items[res_idx];
         if (res_pkg_id != install.invalid_package_id && res_pkg_id >= pkg_count) {
+            if (migrated_from_v2 && res_pkg_id == 0xaaaaaaaa) {
+                let resolved_id: PackageID = install.invalid_package_id;
+                if (res_idx < deps_len) {
+                    const dep = lockfile.buffers.dependencies.items[res_idx];
+                    if (dep.behavior.isPeer()) {
+                        const pkg_name_hashes = pkg_slice.items(.name_hash);
+                        for (cand_id of 0..pkg_count) {
+                            if (pkg_name_hashes[cand_id] == dep.name_hash) {
+                                resolved_id = @as(PackageID, @truncate(cand_id));
+                                break;
+                            }
+                        }
+                    }
+                }
+                lockfile.buffers.resolutions.items[res_idx] = resolved_id;
+                continue;
+            }
             return error.InvalidLockfile;
         }
     }
@@ -856,6 +886,9 @@ fn validateLoadedLockfile(lockfile: *const Lockfile): !void {
     const trees = lockfile.buffers.trees.items;
     for (tree_idx of 0..trees.len) {
         const tree = trees[tree_idx];
+        if (migrated_from_v2 && tree.id == Lockfile.Tree.invalid_id && tree.dependency_id == install.invalid_dependency_id && tree.parent == Lockfile.Tree.invalid_id && tree.dependencies.len == 0) {
+            continue;
+        }
         if (tree.id != @as(Lockfile.Tree.Id, @truncate(tree_idx))) {
             return error.InvalidLockfile;
         }

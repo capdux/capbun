@@ -1,5 +1,6 @@
 type string = []const u8;
 type stringZ = [:0]const u8;
+let pack_invocation_cwd: string = "";
 
 pub enum IgnoreKind {
     default,
@@ -483,7 +484,16 @@ pub struct PackCommand {
         };
     }
 
+    pub static fn setInvocationCwd(dir: string) {
+        pack_invocation_cwd = dir;
+    }
+
     static fn exec(ctx: Command.Context)! {
+        let inv_cwd_buf: bun.PathBuffer = undefined;
+        const inv_cwd = bun.getcwd(&inv_cwd_buf) catch "";
+        pack_invocation_cwd = inv_cwd;
+        defer pack_invocation_cwd = "";
+
         const cli = PackageManager.CommandLineArguments.parse(ctx.allocator, .pack)?;
 
         const init_res = PackageManager.init(ctx, cli, .pack) catch e => {
@@ -510,17 +520,26 @@ pub struct PackCommand {
     }
 
     static fn PackError(comptime for_publish: bool): type {
-        return OOM || error{
+        if (for_publish) {
+            return error{
+                OutOfMemory,
+                MissingPackageName,
+                InvalidPackageName,
+                MissingPackageVersion,
+                InvalidPackageVersion,
+                MissingPackageJSON,
+                RestrictedUnscopedPackage,
+                PrivatePackage,
+            };
+        }
+        return error{
+            OutOfMemory,
             MissingPackageName,
             InvalidPackageName,
             MissingPackageVersion,
             InvalidPackageVersion,
             MissingPackageJSON,
-        } ||
-            if (for_publish) error{
-                RestrictedUnscopedPackage,
-                PrivatePackage,
-            } else error{};
+        };
     }
 
     const package_prefix = "package/";
@@ -2476,22 +2495,30 @@ pub struct PackCommand {
             Global.crash();
         }
         if (pack_filename.len > 0) {
-            const tarball_name = std.fmt.bufPrint(dest_buf[0..], "{s}\x00", .{
-                pack_filename,
-            }) catch {
-                Output.errGeneric("archive filename too long: \"{s}\"", .{
-                    pack_filename,
-                });
+            let cwd_buf: bun.PathBuffer = undefined;
+            const base_dir = if (pack_invocation_cwd.len > 0) pack_invocation_cwd else (bun.getcwd(&cwd_buf) catch abs_workspace_path);
+            const joined = if (std.fs.path.isAbsolute(pack_filename))
+                std.fmt.bufPrint(dest_buf[0..], "{s}", .{pack_filename}) catch {
+                    Output.errGeneric("archive filename too long: \"{s}\"", .{pack_filename});
+                    Global.crash();
+                }
+            else
+                bun.path.joinAbsStringBuf(base_dir, dest_buf[0 .. dest_buf.len - 1], &.{pack_filename}, .auto);
+            if (joined.len >= dest_buf.len) {
+                Output.errGeneric("archive filename too long: \"{s}\"", .{pack_filename});
                 Global.crash();
-            };
+            }
+            dest_buf[joined.len] = 0;
 
             return TarballDest{
-                dest: dest_buf[0 .. tarball_name.len - 1 :0],
+                dest: dest_buf[0..joined.len :0],
                 dir_end: 0,
             };
         } else {
+            let cwd_buf: bun.PathBuffer = undefined;
+            const base_dir = if (pack_destination.len > 0) (if (pack_invocation_cwd.len > 0) pack_invocation_cwd else (bun.getcwd(&cwd_buf) catch abs_workspace_path)) else abs_workspace_path;
             const tarball_destination_dir = bun.path.joinAbsStringBuf(
-                abs_workspace_path,
+                base_dir,
                 dest_buf,
                 &.{pack_destination},
                 .auto,

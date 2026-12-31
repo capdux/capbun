@@ -600,8 +600,6 @@ if ((e.getErrno() == .XDEV)) {
         _ = &_final_dir_guard;
         var ___final_dir_guard_moved = false; _ = &___final_dir_guard_moved;
         defer if (!___final_dir_guard_moved) { ___final_dir_guard_moved = true; const __T = @TypeOf(_final_dir_guard); if (@typeInfo(__T) == .optional) { if (_final_dir_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _final_dir_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _final_dir_guard; _drop_val.__cp_deinit(); } };
-        const final_path = (blk_catch_32: { break :blk_catch_32 ((bun.getFdPathZ(.fromStdDir(final_dir), (&bufs.final_path_buf))) catch |e| { _ = &e; _ = (log.addErrorFmt(null, logger.Loc.Empty, bun.default_allocator, "failed to resolve cache dir for \"{s}\": {s}", .{ name, @errorName(e) })) catch unreachable;
-        return error.InstallFailed; }); });
         const url = try FileSystem.instance.dirname_store.append(@TypeOf(self.url.slice()), self.url.slice());
         var json_path: []u8 = "";
         _ = &json_path;
@@ -611,7 +609,7 @@ if ((e.getErrno() == .XDEV)) {
 .github, .local_tarball, .remote_tarball => true,
 else => ((self.package_manager.lockfile.trusted_dependencies != null) and self.package_manager.lockfile.trusted_dependencies.?.contains(@truncate(Semver.String.Builder.stringHash(name)))),
 })) {
-            const json_pair = (blk_catch_34: { break :blk_catch_34 ((bun.sys.File.readFileFrom(bun.FD.fromStdDir(cache_dir), bun.path.joinZBuf((&bufs.json_path_buf), .{ folder_name, "package.json" }, .auto), bun.default_allocator).unwrap()) catch |e| { _ = &e; if (((self.resolution.tag == .github) and (e == error.ENOENT))) {
+            const json_pair = (blk_catch_32: { break :blk_catch_32 ((bun.sys.File.readFileFrom(bun.FD.fromStdDir(cache_dir), bun.path.joinZBuf((&bufs.json_path_buf), .{ folder_name, "package.json" }, .auto), bun.default_allocator).unwrap()) catch |e| { _ = &e; if (((self.resolution.tag == .github) and (e == error.ENOENT))) {
                 return .{ .url = url, .resolved = resolved };
             }
             _ = (log.addErrorFmt(null, logger.Loc.Empty, bun.default_allocator, "\"package.json\" for \"{s}\" failed to open: {s}", .{ name, @errorName(e) })) catch unreachable;
@@ -640,19 +638,20 @@ else => ((self.package_manager.lockfile.trusted_dependencies != null) and self.p
         if ((!bun.feature_flag.BUN_FEATURE_FLAG_DISABLE_INSTALL_INDEX.get())) {
             if ((strings.indexOfChar(basename, 47) == null)) {
                 _ = create_index: {
+                const final_path = (blk_catch_35: { break :blk_catch_35 ((bun.getFdPathZ(.fromStdDir(final_dir), (&bufs.final_path_buf))) catch |__ce_35| { _ = &__ce_35; break :create_index; }); });
                 const dest_name = (switch (self.resolution.tag) {
 .github => folder_name["@GH@".len..],
 .npm => folder_name[(name.len + 1)..],
 else => folder_name,
 });
                 if (comptime Environment.isWindows) {
-                    if (bun.MakePath.makePath(u8, cache_dir, name)) |_| {} else |__ce_37| { _ = &__ce_37; break :create_index; }
+                    if (bun.MakePath.makePath(u8, cache_dir, name)) |_| {} else |__ce_36| { _ = &__ce_36; break :create_index; }
                     var dest_buf: bun.PathBuffer = undefined;
                     _ = &dest_buf;
                     const dest_path = bun.path.joinAbsStringBufZ(self.package_manager.cache_directory_path, (&dest_buf), .{ name, dest_name }, .windows);
-                    if (bun.sys.sys_uv.symlinkUV(final_path, dest_path, bun.windows.libuv.UV_FS_SYMLINK_JUNCTION).unwrap()) |_| {} else |__ce_38| { _ = &__ce_38; break :create_index; }
+                    if (bun.sys.sys_uv.symlinkUV(final_path, dest_path, bun.windows.libuv.UV_FS_SYMLINK_JUNCTION).unwrap()) |_| {} else |__ce_37| { _ = &__ce_37; break :create_index; }
                 } else {
-                    var index_dir = bun.FD.fromStdDir((blk_catch_39: { break :blk_catch_39 ((bun.MakePath.makeOpenPath(cache_dir, name, .{})) catch |__ce_39| { _ = &__ce_39; break :create_index; }); }));
+                    var index_dir = bun.FD.fromStdDir((blk_catch_38: { break :blk_catch_38 ((bun.MakePath.makeOpenPath(cache_dir, name, .{})) catch |__ce_38| { _ = &__ce_38; break :create_index; }); }));
                     _ = &index_dir;
                     var _index_dir_guard = CloseGuard(@TypeOf(index_dir)){ .ptr = (blk_u_6: {
                     break :blk_u_6 (&index_dir);
@@ -661,7 +660,7 @@ else => folder_name,
                     _ = &_index_dir_guard;
                     var ___index_dir_guard_moved = false; _ = &___index_dir_guard_moved;
                     defer if (!___index_dir_guard_moved) { ___index_dir_guard_moved = true; const __T = @TypeOf(_index_dir_guard); if (@typeInfo(__T) == .optional) { if (_index_dir_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _index_dir_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _index_dir_guard; _drop_val.__cp_deinit(); } };
-                    if (bun.sys.symlinkat(final_path, index_dir, dest_name).unwrap()) |_| {} else |__ce_40| { _ = &__ce_40; break :create_index; }
+                    if (bun.sys.symlinkat(final_path, index_dir, dest_name).unwrap()) |_| {} else |__ce_39| { _ = &__ce_39; break :create_index; }
                 }
 };
             }

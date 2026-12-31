@@ -347,7 +347,7 @@ pub fn load(lockfile: *Lockfile, stream: *Stream, allocator: Allocator, log: *lo
         if ((try stream.reader().readInt(u64, .little) != 0)) {
             return error.InvalidLockfile;
         }
-        _ = try validateLoadedLockfile(lockfile);
+        _ = try validateLoadedLockfile(lockfile, migrate_from_v2);
         var has_workspace_name_hashes = false;
         _ = &has_workspace_name_hashes;
         {
@@ -677,14 +677,22 @@ return error.InvalidLockfile;
         _ = try lockfile.package_index.ensureTotalCapacity(@as(u32, @truncate(lockfile.packages.len)));
         if ((!has_workspace_name_hashes)) {
             const slice = lockfile.packages.slice();
-            const name_hashes = slice.items(.name_hash);
+            var name_hashes = slice.items(.name_hash);
+            _ = &name_hashes;
+            const names = slice.items(.name);
             const resolutions = slice.items(.resolution);
             {
                 var id: usize = 0;
                 _ = &id;
                 const __end_20 = name_hashes.len;
                 while (id < __end_20) : (id += 1) {
-                    const name_hash = name_hashes[@as(usize, @intCast(id))];
+                    const computed = String.Builder.stringHash(Lockfile.str(lockfile, (&names[@as(usize, @intCast(id))])));
+                    var name_hash = name_hashes[@as(usize, @intCast(id))];
+                    _ = &name_hash;
+                    if ((name_hash != computed)) {
+                        name_hashes[cp_cast_int(usize, id)] = computed;
+                        name_hash = computed;
+                    }
                     const resolution = resolutions[@as(usize, @intCast(id))];
                     _ = try lockfile.getOrPutID(@as(PackageID, @truncate(@as(usize, @intCast(id)))), name_hash);
                     switch (resolution.tag) {
@@ -699,13 +707,21 @@ else => {
             }
         } else {
             const slice = lockfile.packages.slice();
-            const name_hashes = slice.items(.name_hash);
+            var name_hashes = slice.items(.name_hash);
+            _ = &name_hashes;
+            const names = slice.items(.name);
             {
                 var id: usize = 0;
                 _ = &id;
                 const __end_21 = name_hashes.len;
                 while (id < __end_21) : (id += 1) {
-                    const name_hash = name_hashes[@as(usize, @intCast(id))];
+                    const computed = String.Builder.stringHash(Lockfile.str(lockfile, (&names[@as(usize, @intCast(id))])));
+                    var name_hash = name_hashes[@as(usize, @intCast(id))];
+                    _ = &name_hash;
+                    if ((name_hash != computed)) {
+                        name_hashes[cp_cast_int(usize, id)] = computed;
+                        name_hash = computed;
+                    }
                     _ = try lockfile.getOrPutID(@as(PackageID, @truncate(@as(usize, @intCast(id)))), name_hash);
                 }
             }
@@ -756,7 +772,7 @@ const has_catalogs_tag: u64 = @bitCast(@as([8]u8, ("cAtAlOgS").*));
 const has_config_version_tag: u64 = @bitCast(@as([8]u8, ("cNfGvRsN").*));
 const has_package_extensions_tag: u64 = @bitCast(@as([8]u8, ("pKgExTnS").*));
 
-pub fn validateLoadedLockfile(lockfile: *const Lockfile) !void {
+pub fn validateLoadedLockfile(lockfile: *Lockfile, migrated_from_v2: bool) !void {
         const pkg_count = lockfile.packages.len;
         if ((pkg_count == 0)) {
             return error.InvalidLockfile;
@@ -822,10 +838,38 @@ return error.@"invalid resolution tag";
                 }
             }
         }
-        for (lockfile.buffers.resolutions.items) |res_pkg_id| {
-            _ = &res_pkg_id;
-            if (((res_pkg_id != install.invalid_package_id) and (res_pkg_id >= pkg_count))) {
-                return error.InvalidLockfile;
+        {
+            var res_idx: usize = 0;
+            _ = &res_idx;
+            const __end_23 = lockfile.buffers.resolutions.items.len;
+            while (res_idx < __end_23) : (res_idx += 1) {
+                const res_pkg_id = lockfile.buffers.resolutions.items[@as(usize, @intCast(res_idx))];
+                if (((res_pkg_id != install.invalid_package_id) and (res_pkg_id >= pkg_count))) {
+                    if ((migrated_from_v2 and (res_pkg_id == 2863311530))) {
+                        var resolved_id: PackageID = install.invalid_package_id;
+                        _ = &resolved_id;
+                        if ((res_idx < deps_len)) {
+                            const dep = lockfile.buffers.dependencies.items[@as(usize, @intCast(res_idx))];
+                            if (dep.behavior.isPeer()) {
+                                const pkg_name_hashes = pkg_slice.items(.name_hash);
+                                {
+                                    var cand_id: usize = 0;
+                                    _ = &cand_id;
+                                    const __end_24 = pkg_count;
+                                    while (cand_id < __end_24) : (cand_id += 1) {
+                                        if ((pkg_name_hashes[@as(usize, @intCast(cand_id))] == dep.name_hash)) {
+                                            resolved_id = @as(PackageID, @truncate(cand_id));
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        lockfile.buffers.resolutions.items[cp_cast_int(usize, res_idx)] = resolved_id;
+                        continue;
+                    }
+                    return error.InvalidLockfile;
+                }
             }
         }
         const hoisted_len = lockfile.buffers.hoisted_dependencies.items.len;
@@ -839,9 +883,12 @@ return error.@"invalid resolution tag";
         {
             var tree_idx: usize = 0;
             _ = &tree_idx;
-            const __end_25 = trees.len;
-            while (tree_idx < __end_25) : (tree_idx += 1) {
+            const __end_26 = trees.len;
+            while (tree_idx < __end_26) : (tree_idx += 1) {
                 const tree = trees[@as(usize, @intCast(tree_idx))];
+                if (((((migrated_from_v2 and (tree.id == Lockfile.Tree.invalid_id)) and (tree.dependency_id == install.invalid_dependency_id)) and (tree.parent == Lockfile.Tree.invalid_id)) and (tree.dependencies.len == 0))) {
+                    continue;
+                }
                 if ((tree.id != @as(Lockfile.Tree.Id, @truncate(tree_idx)))) {
                     return error.InvalidLockfile;
                 }

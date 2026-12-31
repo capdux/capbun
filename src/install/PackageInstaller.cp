@@ -1001,14 +1001,26 @@ pub struct PackageInstaller {
                     if (folder.len == 0 || (folder.len == 1 && folder[0] == '.')) {
                         installer.cache_dir_subpath = ".";
                     } else {
-                        @memcpy(_.folder_path_buf[0..folder.len], folder);
+                        if (comptime !Environment.isWindows) {
+                            for (i of 0..folder.len) {
+                                _.folder_path_buf[i] = if (folder[i] == '\\') '/' else folder[i];
+                            }
+                        } else {
+                            @memcpy(_.folder_path_buf[0..folder.len], folder);
+                        }
                         _.folder_path_buf[folder.len] = 0;
                         installer.cache_dir_subpath = _.folder_path_buf[0..folder.len :0];
                     }
                     installer.cache_dir = std.fs.cwd();
                 } else {
                     // transitive folder dependencies are relative to their parent. they are not hoisted
-                    @memcpy(_.folder_path_buf[0..folder.len], folder);
+                    if (comptime !Environment.isWindows) {
+                        for (i of 0..folder.len) {
+                            _.folder_path_buf[i] = if (folder[i] == '\\') '/' else folder[i];
+                        }
+                    } else {
+                        @memcpy(_.folder_path_buf[0..folder.len], folder);
+                    }
                     _.folder_path_buf[folder.len] = 0;
                     installer.cache_dir_subpath = _.folder_path_buf[0..folder.len :0];
 

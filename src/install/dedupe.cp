@@ -348,9 +348,23 @@ const Pass = struct {
                 _.cur_c.items[e] = cur_c;
                 const row = e * n;
 
-                const frozen = if (below := _.frozen_below)
-                    (edges[e].direct || target < below)
-                else
+                const frozen = if (below := _.frozen_below) blk: {
+                    if (edges[e].direct) break :blk true;
+                    if (target < below) {
+                        if (dep.behavior.isPeer()) {
+                            let has_non_peer_holder = false;
+                            for (other of edges) {
+                                if (!deps[other.dep_id].behavior.isPeer() && cur[other.dep_id] == target) {
+                                    has_non_peer_holder = true;
+                                    break;
+                                }
+                            }
+                            if (!has_non_peer_holder) break :blk false;
+                        }
+                        break :blk true;
+                    }
+                    break :blk false;
+                } else
                     false;
                 const range_opt = if (_.pinned.isSet(target) || frozen || dep.behavior.isBundled())
                     null

@@ -665,10 +665,7 @@ pub fn init(
             * = cfg;
             BunArguments.loadConfig(ctx.allocator, cli.config, ctx, .InstallCommand)?;
         } else {
-            let home_cfg_buf: bun.PathBuffer = undefined;
-            if (home_cfg := BunArguments.getHomeConfigPath(&home_cfg_buf)) {
-                BunArguments.loadConfigPath(ctx.allocator, true, home_cfg, ctx, .InstallCommand)?;
-            }
+            BunArguments.loadGlobalBunfig(ctx.allocator, ctx, .InstallCommand)?;
         }
         let explicit_global_dir: string = "";
         if (opts := ctx.install) {

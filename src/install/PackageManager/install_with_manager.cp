@@ -1052,7 +1052,21 @@ pub fn installWithManager(
         }
 
         if (manager.options.enable.frozen_lockfile && load_result == .ok && load_result.ok.migrated != .none) {
-            if (manager.summary.overrides_changed || manager.summary.package_extensions_changed || !bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))) {
+            let has_unresolved_migrated_dep = false;
+            if (load_result.ok.migrated == .yarn && manager.lockfile.packages.len > 0) {
+                const deps_items = manager.lockfile.buffers.dependencies.items;
+                const res_items = manager.lockfile.buffers.resolutions.items;
+                for (dep_i of 0..deps_items.len) {
+                    if (res_items[dep_i] == invalid_package_id) {
+                        const dep = deps_items[dep_i];
+                        if (!dep.behavior.isPeer() && !dep.behavior.optional && !dep.behavior.isWorkspace() && dep.version.tag != .workspace) {
+                            has_unresolved_migrated_dep = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (has_unresolved_migrated_dep || manager.summary.overrides_changed || manager.summary.package_extensions_changed || !bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))) {
                 if (log_level != .silent) {
                     Output.prettyErrorln("<r><red>error<r><d>:<r> lockfile had changes, but lockfile is frozen", {});
                     if (manager.summary.overrides_changed) {
@@ -1254,7 +1268,9 @@ pub fn installWithManager(
             packages_len_before_install,
         )?;
 
-        manager.saveLockfile(&load_result, save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level)?;
+        if (!manager.options.enable.frozen_lockfile) {
+            manager.saveLockfile(&load_result, save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level)?;
+        }
 
         if (manager.options.do.summary && !manager.options.enable.frozen_lockfile) {
             // TODO(dylan-conway): packages aren't installed but we can still print
@@ -1400,7 +1416,9 @@ pub fn installWithManager(
                 @min(packages_len_before_install, manager.lockfile.packages.len),
             )?;
         }
-        manager.saveLockfile(&load_result, save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level)?;
+        if (!manager.options.enable.frozen_lockfile) {
+            manager.saveLockfile(&load_result, save_format, had_any_diffs, lockfile_before_install, packages_len_before_install, log_level)?;
+        }
     }
 
     if (removes_collapsed_copies && isolated) {

@@ -987,12 +987,7 @@ _ = @TypeOf(__cp_trampoline_isSharedDirectory);
                 _ = &cfg;
                 _ = try BunArguments.loadConfig(ctx.allocator, cli.config, ctx, .InstallCommand);
             } else {
-                var home_cfg_buf: bun.PathBuffer = undefined;
-                _ = &home_cfg_buf;
-                if (BunArguments.getHomeConfigPath((&home_cfg_buf))) |home_cfg| {
-                    _ = &home_cfg;
-                    _ = try BunArguments.loadConfigPath(ctx.allocator, true, home_cfg, ctx, .InstallCommand);
-                }
+                _ = try BunArguments.loadGlobalBunfig(ctx.allocator, ctx, .InstallCommand);
             }
             var explicit_global_dir: []const u8 = "";
             _ = &explicit_global_dir;

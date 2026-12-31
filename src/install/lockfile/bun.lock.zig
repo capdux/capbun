@@ -775,6 +775,9 @@ _ = continue;
                                 _ = pkg_deps_sort_buf.appendAssumeCapacity(@intCast(pkg_dep_id));
                             }
                             _ = std.sort.pdq(DependencyID, pkg_deps_sort_buf.items, TreeDepsSortCtx{ .string_buf = buf, .deps_buf = deps_buf }, TreeDepsSortCtx.isLessThan);
+                            var self_path_buf: bun.PathBuffer = undefined;
+                            _ = &self_path_buf;
+                            const pkg_path: []const u8 = (if ((depth == 0)) dep_name else try std.fmt.bufPrint((&self_path_buf), "{s}/{s}", .{ relative_path, dep_name }));
                             switch (res.tag) {
 .root => {
 _ = try writer.print("[\"{f}@root:\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }) });
@@ -789,12 +792,12 @@ _ = try writer.print("[\"{f}@root:\", ", .{ pkg_name.fmtJson(buf, .{ .quote = fa
 },
 .folder => {
 _ = try writer.print("[\"{f}@file:{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).folder.fmtJson(buf, .{ .quote = false }) });
-                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
+                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), pkg_path, (&path_buf));
                             _ = try writer.writeByte(93);
 },
 .local_tarball => {
 _ = try writer.print("[\"{f}@{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).local_tarball.fmtJson(buf, .{ .quote = false }) });
-                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
+                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), pkg_path, (&path_buf));
                             if (pkg_meta.integrity.tag.isSupported()) {
                                 _ = try writer.print(", \"{f}\"]", .{ pkg_meta.integrity });
                             } else {
@@ -803,7 +806,7 @@ _ = try writer.print("[\"{f}@{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = fals
 },
 .remote_tarball => {
 _ = try writer.print("[\"{f}@{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).remote_tarball.fmtJson(buf, .{ .quote = false }) });
-                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
+                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), pkg_path, (&path_buf));
                             if (pkg_meta.integrity.tag.isSupported()) {
                                 _ = try writer.print(", \"{f}\"]", .{ pkg_meta.integrity });
                             } else {
@@ -812,13 +815,13 @@ _ = try writer.print("[\"{f}@{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = fals
 },
 .symlink => {
 _ = try writer.print("[\"{f}@link:{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).symlink.fmtJson(buf, .{ .quote = false }) });
-                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
+                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), pkg_path, (&path_buf));
                             _ = try writer.writeByte(93);
 },
 .npm => {
 _ = try writer.print("[\"{f}@{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }), (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.version.fmt(buf) });
                             _ = try writer.print("\"{s}\", ", .{ (if (strings.hasPrefixComptime((if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.url.slice(buf), strings.withoutTrailingSlash(Npm.Registry.default_url))) "" else (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.url.slice(buf)) });
-                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
+                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), pkg_path, (&path_buf));
                             _ = try writer.print(", \"{f}\"]", .{ pkg_meta.integrity });
 },
 .workspace => {
@@ -827,7 +830,7 @@ _ = try writer.print("[\"{f}@workspace:{f}\"]", .{ pkg_name.fmtJson(buf, .{ .quo
 inline .git, .github => |tag| {
 const repo: Repository = @field((if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value), @tagName(if (@typeInfo(@TypeOf(tag)) == .pointer) tag.* else tag));
                             _ = try writer.print("[\"{f}@{f}\", ", .{ pkg_name.fmtJson(buf, .{ .quote = false }), repo.fmt((if (comptime (tag == .git)) "git+" else "github:"), buf) });
-                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), relative_path, (&path_buf));
+                            _ = try writePackageInfoObject(writer, dep.behavior, deps_buf, pkg_deps_sort_buf.items, (&pkg_meta), (&pkg_bin), buf, (&optional_peers_buf), extern_strings, (&pkg_map), pkg_path, (&path_buf));
                             if (pkg_meta.integrity.tag.isSupported()) {
                                 _ = try writer.print(", {f}, \"{f}\"]", .{ repo.resolved.fmtJson(buf, .{}), pkg_meta.integrity });
                             } else {
@@ -949,6 +952,9 @@ pub fn writePackageInfoObject(writer: *std.Io.Writer, dep_behavior: Dependency.B
     }
 
 pub fn writeWorkspaceDeps(writer: anytype, indent: *u32, pkg_id: PackageID, res: String, pkg_names: []const String, pkg_name_hashes: []const PackageNameHash, pkg_bins: []const Bin, pkg_deps: []const DependencySlice, buf: []const u8, extern_strings: []const ExternalString, deps_buf: []const Dependency, workspace_versions: BinaryLockfile.VersionHashMap, optional_peers_buf: *std.array_list.Managed(String), pkg_map: *const PkgMap(void), relative_path: []const u8, path_buf: []u8) !void {
+        _ = pkg_map;
+        _ = relative_path;
+        _ = path_buf;
             defer {
             _ = optional_peers_buf.clearRetainingCapacity();
             }
@@ -1050,11 +1056,6 @@ pub fn writeWorkspaceDeps(writer: anytype, indent: *u32, pkg_id: PackageID, res:
                     const name = (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(buf);
                     const version = dep.version.literal.slice(buf);
                     _ = try writer.print("{f}: {f}", .{ bun.fmt.formatJSONStringUTF8(name, .{}), bun.fmt.formatJSONStringUTF8(version, .{}) });
-                    if (((dep.behavior.peer and (!dep.behavior.optional)) and (pkg_map.map.count() > 0))) {
-                        if (pkg_map.findResolution(relative_path, dep, buf, path_buf)) |_| {} else |e| { _ = &e; if ((e == error.Unresolvable)) {
-                            _ = try optional_peers_buf.append((if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name));
-                        } }
-                    }
                 }
                 if ((!first)) {
                     _ = try writer.writeAll(",\n");
@@ -1309,7 +1310,7 @@ pub fn parseIntoBinaryLockfile(lockfile: *BinaryLockfile, allocator: std.mem.All
 if ((((if (@typeInfo(@TypeOf(num)) == .@"enum") @intFromEnum(num) else num.value) < 0) or ((if (@typeInfo(@TypeOf(num)) == .@"enum") @intFromEnum(num) else num.value) > std.math.maxInt(u32)))) {
             break :e;
         }
-        break :lockfile_version @intFromFloat((blk_catch_3: { break :blk_catch_3 ((std.math.divExact(f64, (if (@typeInfo(@TypeOf(num)) == .@"enum") @intFromEnum(num) else num.value), 1)) catch |__ce_3| { _ = &__ce_3; break :e; }); }));
+        break :lockfile_version @intFromFloat((blk_catch_2: { break :blk_catch_2 ((std.math.divExact(f64, (if (@typeInfo(@TypeOf(num)) == .@"enum") @intFromEnum(num) else num.value), 1)) catch |__ce_2| { _ = &__ce_2; break :e; }); }));
 },
 else => {
 
@@ -1320,7 +1321,7 @@ else => {
         _ = try log.addError(source, lockfile_version_expr.loc, "Invalid lockfile version");
         return error.InvalidLockfileVersion;
 };
-        const lockfile_version = (blk_catch_4: { break :blk_catch_4 ((std.@"meta".intToEnum(Version, lockfile_version_num)) catch |__ce_4| { _ = &__ce_4; _ = try log.addRangeErrorFmtWithNote(source, bun.logger.Range{ .loc = lockfile_version_expr.loc }, allocator, "Unsupported lockfile version {d}. This lockfile was likely created by a newer version of Bun. (This is Bun v{s}, which supports lockfile versions up to {d}.)", .{ lockfile_version_num, bun.Global.package_json_version, @intFromEnum(Version.current) }, "Run 'bun upgrade' to update to the latest version of Bun", .{}, bun.logger.Range.None);
+        const lockfile_version = (blk_catch_3: { break :blk_catch_3 ((std.@"meta".intToEnum(Version, lockfile_version_num)) catch |__ce_3| { _ = &__ce_3; _ = try log.addRangeErrorFmtWithNote(source, bun.logger.Range{ .loc = lockfile_version_expr.loc }, allocator, "Unsupported lockfile version {d}. This lockfile was likely created by a newer version of Bun. (This is Bun v{s}, which supports lockfile versions up to {d}.)", .{ lockfile_version_num, bun.Global.package_json_version, @intFromEnum(Version.current) }, "Run 'bun upgrade' to update to the latest version of Bun", .{}, bun.logger.Range.None);
         return error.UnknownLockfileVersion; }); });
         lockfile.text_lockfile_version = lockfile_version;
         if (root.get("configVersion")) |config_version_expr| {
@@ -1391,7 +1392,7 @@ else => {
                     return error.InvalidOverridesObject;
                 }
                 const name_str = (key.asString(allocator)).?;
-                const selector = (blk_catch_5: { break :blk_catch_5 ((override_selector.parseSelector(name_str)) catch |__ce_5| { _ = &__ce_5; _ = try log.addError(source, key.loc, "Invalid override selector");
+                const selector = (blk_catch_4: { break :blk_catch_4 ((override_selector.parseSelector(name_str)) catch |__ce_4| { _ = &__ce_4; _ = try log.addError(source, key.loc, "Invalid override selector");
                 return error.InvalidOverridesObject; }); });
                 if (value.isString()) {
                     const target_hash = String.Builder.stringHash(selector.target.name);
@@ -1440,7 +1441,7 @@ else => {
                             var child_sel = selector;
                             _ = &child_sel;
                             if ((!strings.eqlComptime(ck, "."))) {
-                                const target_seg = (blk_catch_6: { break :blk_catch_6 ((override_selector.parsePackageSegment(ck)) catch |__ce_6| { _ = &__ce_6; _ = try log.addError(source, ckey.loc, "Invalid override selector");
+                                const target_seg = (blk_catch_5: { break :blk_catch_5 ((override_selector.parsePackageSegment(ck)) catch |__ce_5| { _ = &__ce_5; _ = try log.addError(source, ckey.loc, "Invalid override selector");
                                 return error.InvalidOverridesObject; }); });
                                 child_sel = override_selector.Selector{ .parent = selector.target, .target = target_seg };
                             }
@@ -1904,14 +1905,14 @@ else => {
                 if (strings.hasPrefixComptime(res_info_str, "@root:")) {
                     break :name_and_res .{ "", res_info_str[1..] };
                 }
-                break :name_and_res (blk_catch_10: { break :blk_catch_10 ((Dependency.splitNameAndVersion(res_info_str)) catch |__ce_10| { _ = &__ce_10; _ = try log.addError(source, res_info.loc, "Invalid package resolution");
+                break :name_and_res (blk_catch_9: { break :blk_catch_9 ((Dependency.splitNameAndVersion(res_info_str)) catch |__ce_9| { _ = &__ce_9; _ = try log.addError(source, res_info.loc, "Invalid package resolution");
                 return error.InvalidPackageResolution; }); });
 };
                 const name_str = name_and_res_pair[0];
                 const res_str = name_and_res_pair[1];
                 const name_hash = String.Builder.stringHash(name_str);
                 const name = try string_buf.append(name_str);
-                var res = (blk_catch_11: { break :blk_catch_11 ((Resolution.fromTextLockfile(res_str, (&string_buf))) catch |e| { _ = &e; if ((e == error.UnexpectedResolution)) {
+                var res = (blk_catch_10: { break :blk_catch_10 ((Resolution.fromTextLockfile(res_str, (&string_buf))) catch |e| { _ = &e; if ((e == error.UnexpectedResolution)) {
                     _ = try log.addErrorFmt(source, res_info.loc, allocator, "Unexpected resolution: {s}", .{ res_str });
                 } else {
                     if ((e == error.InvalidSemver)) {
@@ -2229,7 +2230,7 @@ else => {
                             const dep_id: DependencyID = @intCast(_dep_id);
                             const dep = (&lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))]);
                             const dep_name = (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(lockfile.buffers.string_bytes.items);
-                            const workspace_node_modules = (blk_catch_12: { break :blk_catch_12 ((std.fmt.bufPrint((&path_buf), "{s}/{s}", .{ workspace_name, dep_name })) catch |__ce_12| { _ = &__ce_12; _ = try log.addErrorFmt(source, root_pkg_exr.loc, allocator, "Workspace and dependency name too long: '{s}/{s}'", .{ workspace_name, dep_name });
+                            const workspace_node_modules = (blk_catch_11: { break :blk_catch_11 ((std.fmt.bufPrint((&path_buf), "{s}/{s}", .{ workspace_name, dep_name })) catch |__ce_11| { _ = &__ce_11; _ = try log.addErrorFmt(source, root_pkg_exr.loc, allocator, "Workspace and dependency name too long: '{s}/{s}'", .{ workspace_name, dep_name });
                             return error.InvalidPackageInfo; }); });
                             const res_id_opt = (((if (isDeferredPeer(dep, lockfile.buffers.string_bytes.items)) resolvePeerDepVersionBased(dep, (&lockfile.package_index), (&lockfile.overrides), pkg_resolutions, lockfile.buffers.string_bytes.items) else null)) orelse (((pkg_map.get(workspace_node_modules)) orelse (pkg_map.get(dep_name)))));
                             if ((res_id_opt == null)) {
@@ -2270,7 +2271,7 @@ else => {
                 while ((_dep_id < _dep_end)) : (_dep_id = (_dep_id + 1)) {
                     const dep_id: DependencyID = @intCast(_dep_id);
                     const dep = (&lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))]);
-                    const res_id = (((if (isDeferredPeer(dep, lockfile.buffers.string_bytes.items)) resolvePeerDepVersionBased(dep, (&lockfile.package_index), (&lockfile.overrides), pkg_resolutions, lockfile.buffers.string_bytes.items) else null)) orelse ((blk_catch_13: { break :blk_catch_13 (((if (dep.behavior.isOptionalPeer()) pkg_map.findResolutionBoundedAtBundle(pkg_path, dep, lockfile.buffers.string_bytes.items, (&path_buf), (&bundled_pkgs)) else pkg_map.findResolution(pkg_path, dep, lockfile.buffers.string_bytes.items, (&path_buf)))) catch |e| { _ = &e; if ((e == error.InvalidPackageKey)) {
+                    const res_id = (((if (isDeferredPeer(dep, lockfile.buffers.string_bytes.items)) resolvePeerDepVersionBased(dep, (&lockfile.package_index), (&lockfile.overrides), pkg_resolutions, lockfile.buffers.string_bytes.items) else null)) orelse ((blk_catch_12: { break :blk_catch_12 (((if (dep.behavior.isOptionalPeer()) pkg_map.findResolutionBoundedAtBundle(pkg_path, dep, lockfile.buffers.string_bytes.items, (&path_buf), (&bundled_pkgs)) else pkg_map.findResolution(pkg_path, dep, lockfile.buffers.string_bytes.items, (&path_buf)))) catch |e| { _ = &e; if ((e == error.InvalidPackageKey)) {
                         _ = try log.addError(source, key.loc, "Invalid package path");
                         return error.InvalidPackageKey;
                     } else {

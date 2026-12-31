@@ -1848,7 +1848,23 @@ const res: FolderResolution = res: {
             const folder_path = mgr.lockfile.str((&version.value.folder));
             var buf2: bun.PathBuffer = undefined;
             _ = &buf2;
-            const folder_path_abs = (if (std.fs.path.isAbsolute(folder_path)) folder_path else Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, (&buf2), (&.{ folder_path }), .auto));
+            var folder_slash_buf: bun.PathBuffer = undefined;
+            _ = &folder_slash_buf;
+            const folder_path_abs = (if (std.fs.path.isAbsolute(folder_path)) folder_path else blk: {
+            var effective_folder: []const u8 = folder_path;
+            _ = &effective_folder;
+            if (comptime (!Environment.isWindows)) {
+                if ((((strings.indexOfChar(folder_path, 92) != null) and (strings.indexOfChar(folder_path, 0) == null)) and (folder_path.len <= folder_slash_buf.len))) {
+                    var i: usize = 0;
+                    _ = &i;
+                    while ((i < folder_path.len)) : (i = (i + 1)) {
+                        folder_slash_buf[cp_cast_int(usize, i)] = (if ((folder_path[@as(usize, @intCast(i))] == 92)) 47 else folder_path[@as(usize, @intCast(i))]);
+                    }
+                    effective_folder = folder_slash_buf[0..folder_path.len];
+                }
+            }
+            break :blk Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, (&buf2), (&.{ effective_folder }), .auto);
+});
             break :res FolderResolution.getOrPut(.{ .relative = .folder }, version, folder_path_abs, mgr);
         }
         var name_slice = mgr.lockfile.str((&name));
