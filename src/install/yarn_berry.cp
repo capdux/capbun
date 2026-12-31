@@ -510,8 +510,60 @@ fn matchesWorkspacePatterns(patterns: []const string, ws_path: string): bool {
 
 fn mergePatchedDependenciesJSON(allocator: Allocator, contents: string, seen_patches: *const bun.StringHashMap(string)): string? {
     if (seen_patches.count() == 0) return null;
-    // If patchedDependencies already exists, skip insertion to avoid duplicate keys
-    if (strings.containsComptime(contents, "\"patchedDependencies\"")) return null;
+    // Collect entries not already present in contents
+    let to_add = std.array_list.Managed([2]string).init(allocator);
+    defer to_add.deinit();
+    let it = seen_patches.iterator();
+    while (kv := it.next()) {
+        const quoted_key = std.fmt.allocPrint(allocator, "\"{s}\"", .{kv.key_ptr.*}) catch return null;
+        if (existing_idx := std.mem.indexOf(u8, contents, quoted_key)) {
+            * = existing_idx;
+            continue;
+        }
+        to_add.append([kv.key_ptr.*, kv.value_ptr.*]) catch return null;
+    }
+    if (to_add.items.len == 0) return null;
+
+    let out = std.array_list.Managed(u8).init(allocator);
+    if (pd_idx := std.mem.indexOf(u8, contents, "\"patchedDependencies\"")) {
+        const after_key = contents[pd_idx + "\"patchedDependencies\"".len ..];
+        const open_rel = std.mem.indexOfScalar(u8, after_key, '{') ?? return null;
+        const open_idx = pd_idx + "\"patchedDependencies\"".len + open_rel;
+        let depth: usize = 0;
+        let close_idx: usize = 0;
+        let ci: usize = open_idx;
+        while (ci < contents.len) : (ci += 1) {
+            if (contents[ci] == '{') {
+                depth += 1;
+            } else if (contents[ci] == '}') {
+                if (depth == 1) {
+                    close_idx = ci;
+                    break;
+                }
+                depth -= 1;
+            }
+        }
+        if (close_idx == 0) return null;
+        let trim_end = close_idx;
+        while (trim_end > open_idx + 1 && (contents[trim_end - 1] == ' ' || contents[trim_end - 1] == '\t' || contents[trim_end - 1] == '\r' || contents[trim_end - 1] == '\n')) : (trim_end -= 1) {}
+        const needs_comma = trim_end > open_idx + 1 && contents[trim_end - 1] != ',';
+        out.appendSlice(contents[0..trim_end]) catch return null;
+        if (needs_comma) out.append(',') catch return null;
+        for (pair of to_add.items) {
+            out.appendSlice("\n    \"") catch return null;
+            out.appendSlice(pair[0]) catch return null;
+            out.appendSlice("\": \"") catch return null;
+            out.appendSlice(pair[1]) catch return null;
+            out.append('"') catch return null;
+            if (!std.mem.eql(u8, pair[0], to_add.items[to_add.items.len - 1][0])) {
+                out.append(',') catch return null;
+            }
+        }
+        out.appendSlice("\n  ") catch return null;
+        out.appendSlice(contents[close_idx..]) catch return null;
+        return out.items;
+    }
+
     // Find the closing '}' of the top-level JSON object
     let close_idx = contents.len;
     while (close_idx > 0) : (close_idx -= 1) {
@@ -525,19 +577,17 @@ fn mergePatchedDependenciesJSON(allocator: Allocator, contents: string, seen_pat
     while (trim_end > 0 && (contents[trim_end - 1] == ' ' || contents[trim_end - 1] == '\t' || contents[trim_end - 1] == '\r' || contents[trim_end - 1] == '\n')) : (trim_end -= 1) {}
     const needs_comma = trim_end > 0 && contents[trim_end - 1] != '{' && contents[trim_end - 1] != ',';
 
-    let out = std.array_list.Managed(u8).init(allocator);
     out.appendSlice(contents[0..trim_end]) catch return null;
     if (needs_comma) out.append(',') catch return null;
     out.appendSlice("\n  \"patchedDependencies\": {") catch return null;
     let first = true;
-    let it = seen_patches.iterator();
-    while (kv := it.next()) {
+    for (pair of to_add.items) {
         if (!first) out.append(',') catch return null;
         first = false;
         out.appendSlice("\n    \"") catch return null;
-        out.appendSlice(kv.key_ptr.*) catch return null;
+        out.appendSlice(pair[0]) catch return null;
         out.appendSlice("\": \"") catch return null;
-        out.appendSlice(kv.value_ptr.*) catch return null;
+        out.appendSlice(pair[1]) catch return null;
         out.append('"') catch return null;
     }
     out.appendSlice("\n  }\n") catch return null;

@@ -1288,6 +1288,34 @@ pub struct PackageManagerCommand {
             if (pm.options.dry_run) {
                 Output.prettyln("dry run: would write bun.lock", .{});
             } else {
+                for (pw of lockfile.pending_package_json_writes.items) {
+                    const pw_path_z = bun.handleOom(pm.allocator.dupeZ(u8, pw.rel_path));
+                    const pw_open = bun.sys.File.openat(bun.FD.cwd(), pw_path_z, bun.O.WRONLY | bun.O.TRUNC, 0);
+                    if (pw_open == .err) {
+                        Output.err(pw_open.err, "failed to write {s}", .{pw.rel_path});
+                        Global.exit(1);
+                    }
+                    let pw_fd = pw_open.result;
+                    defer pw_fd.close();
+                    switch (pw_fd.writeAll(pw.bytes)) {
+                        .result => {
+                            if (pm.options.log_level != .silent) {
+                                if (pw.rewrote_ranges && pw.added_patches) {
+                                    Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges, added patchedDependencies in {s}<r>", .{pw.rel_path});
+                                } else if (pw.added_patches) {
+                                    Output.prettyErrorln("<d>added patchedDependencies in {s}<r>", .{pw.rel_path});
+                                } else {
+                                    Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges in {s}<r>", .{pw.rel_path});
+                                }
+                            }
+                        },
+                        .err => |e| {
+                            Output.err(e, "failed to write {s}", .{pw.rel_path});
+                            Global.exit(1);
+                        },
+                    }
+                }
+                lockfile.pending_package_json_writes.clearRetainingCapacity();
                 pm.options.config_version = load_lockfile.chooseConfigVersion()[0];
                 lockfile.saveToDisk(&load_lockfile, &pm.options);
             }

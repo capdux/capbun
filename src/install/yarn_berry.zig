@@ -739,8 +739,77 @@ pub fn mergePatchedDependenciesJSON(allocator: Allocator, contents: []const u8, 
         if ((seen_patches.count() == 0)) {
             return null;
         }
-        if (strings.containsComptime(contents, "\"patchedDependencies\"")) {
+        var to_add = std.array_list.Managed([2][]const u8).init(allocator);
+        _ = &to_add;
+        defer {
+        _ = to_add.deinit();
+        }
+        var it = seen_patches.iterator();
+        _ = &it;
+        while (it.next()) |kv| {
+            const quoted_key = (blk_catch_4: { break :blk_catch_4 ((std.fmt.allocPrint(allocator, "\"{s}\"", .{ kv.key_ptr.* })) catch |__ce_4| { _ = &__ce_4; return null; }); });
+            if (std.mem.indexOf(u8, contents, quoted_key)) |existing_idx| {
+                _ = &existing_idx;
+                _ = &existing_idx;
+                continue;
+            }
+            if (to_add.append(.{ kv.key_ptr.*, kv.value_ptr.* })) |_| {} else |__ce_5| { _ = &__ce_5; return null; }
+        }
+        if ((to_add.items.len == 0)) {
             return null;
+        }
+        var out = std.array_list.Managed(u8).init(allocator);
+        _ = &out;
+        if (std.mem.indexOf(u8, contents, "\"patchedDependencies\"")) |pd_idx| {
+            _ = &pd_idx;
+            const after_key = contents[(pd_idx + "\"patchedDependencies\"".len)..];
+            const open_rel = ((std.mem.indexOfScalar(u8, after_key, 123)) orelse { return null; });
+            const open_idx = ((pd_idx + "\"patchedDependencies\"".len) + open_rel);
+            var depth: usize = 0;
+            _ = &depth;
+            var close_idx: usize = 0;
+            _ = &close_idx;
+            var ci: usize = open_idx;
+            _ = &ci;
+            while ((ci < contents.len)) : (ci = (ci + 1)) {
+                if ((contents[@as(usize, @intCast(ci))] == 123)) {
+                    depth = (depth + 1);
+                } else {
+                    if ((contents[@as(usize, @intCast(ci))] == 125)) {
+                        if ((depth == 1)) {
+                            close_idx = ci;
+                            break;
+                        }
+                        depth = (depth - 1);
+                    }
+                }
+            }
+            if ((close_idx == 0)) {
+                return null;
+            }
+            var trim_end = close_idx;
+            _ = &trim_end;
+            while (((trim_end > (open_idx + 1)) and ((((contents[@as(usize, @intCast((trim_end - 1)))] == 32) or (contents[@as(usize, @intCast((trim_end - 1)))] == 9)) or (contents[@as(usize, @intCast((trim_end - 1)))] == 13)) or (contents[@as(usize, @intCast((trim_end - 1)))] == 10)))) : (trim_end = (trim_end - 1)) {
+            }
+            const needs_comma = ((trim_end > (open_idx + 1)) and (contents[@as(usize, @intCast((trim_end - 1)))] != 44));
+            if (out.appendSlice(contents[0..trim_end])) |_| {} else |__ce_6| { _ = &__ce_6; return null; }
+            if (needs_comma) {
+                if (out.append(44)) |_| {} else |__ce_7| { _ = &__ce_7; return null; }
+            }
+            for (to_add.items) |pair| {
+                _ = &pair;
+                if (out.appendSlice("\n    \"")) |_| {} else |__ce_8| { _ = &__ce_8; return null; }
+                if (out.appendSlice(pair[0])) |_| {} else |__ce_9| { _ = &__ce_9; return null; }
+                if (out.appendSlice("\": \"")) |_| {} else |__ce_10| { _ = &__ce_10; return null; }
+                if (out.appendSlice(pair[1])) |_| {} else |__ce_11| { _ = &__ce_11; return null; }
+                if (out.append(34)) |_| {} else |__ce_12| { _ = &__ce_12; return null; }
+                if ((!std.mem.eql(u8, pair[0], to_add.items[@as(usize, @intCast((to_add.items.len - 1)))][0]))) {
+                    if (out.append(44)) |_| {} else |__ce_13| { _ = &__ce_13; return null; }
+                }
+            }
+            if (out.appendSlice("\n  ")) |_| {} else |__ce_14| { _ = &__ce_14; return null; }
+            if (out.appendSlice(contents[close_idx..])) |_| {} else |__ce_15| { _ = &__ce_15; return null; }
+            return out.items;
         }
         var close_idx = contents.len;
         _ = &close_idx;
@@ -758,30 +827,27 @@ pub fn mergePatchedDependenciesJSON(allocator: Allocator, contents: []const u8, 
         while (((trim_end > 0) and ((((contents[@as(usize, @intCast((trim_end - 1)))] == 32) or (contents[@as(usize, @intCast((trim_end - 1)))] == 9)) or (contents[@as(usize, @intCast((trim_end - 1)))] == 13)) or (contents[@as(usize, @intCast((trim_end - 1)))] == 10)))) : (trim_end = (trim_end - 1)) {
         }
         const needs_comma = (((trim_end > 0) and (contents[@as(usize, @intCast((trim_end - 1)))] != 123)) and (contents[@as(usize, @intCast((trim_end - 1)))] != 44));
-        var out = std.array_list.Managed(u8).init(allocator);
-        _ = &out;
-        if (out.appendSlice(contents[0..trim_end])) |_| {} else |__ce_4| { _ = &__ce_4; return null; }
+        if (out.appendSlice(contents[0..trim_end])) |_| {} else |__ce_16| { _ = &__ce_16; return null; }
         if (needs_comma) {
-            if (out.append(44)) |_| {} else |__ce_5| { _ = &__ce_5; return null; }
+            if (out.append(44)) |_| {} else |__ce_17| { _ = &__ce_17; return null; }
         }
-        if (out.appendSlice("\n  \"patchedDependencies\": {")) |_| {} else |__ce_6| { _ = &__ce_6; return null; }
+        if (out.appendSlice("\n  \"patchedDependencies\": {")) |_| {} else |__ce_18| { _ = &__ce_18; return null; }
         var first = true;
         _ = &first;
-        var it = seen_patches.iterator();
-        _ = &it;
-        while (it.next()) |kv| {
+        for (to_add.items) |pair| {
+            _ = &pair;
             if ((!first)) {
-                if (out.append(44)) |_| {} else |__ce_7| { _ = &__ce_7; return null; }
+                if (out.append(44)) |_| {} else |__ce_19| { _ = &__ce_19; return null; }
             }
             first = false;
-            if (out.appendSlice("\n    \"")) |_| {} else |__ce_8| { _ = &__ce_8; return null; }
-            if (out.appendSlice(kv.key_ptr.*)) |_| {} else |__ce_9| { _ = &__ce_9; return null; }
-            if (out.appendSlice("\": \"")) |_| {} else |__ce_10| { _ = &__ce_10; return null; }
-            if (out.appendSlice(kv.value_ptr.*)) |_| {} else |__ce_11| { _ = &__ce_11; return null; }
-            if (out.append(34)) |_| {} else |__ce_12| { _ = &__ce_12; return null; }
+            if (out.appendSlice("\n    \"")) |_| {} else |__ce_20| { _ = &__ce_20; return null; }
+            if (out.appendSlice(pair[0])) |_| {} else |__ce_21| { _ = &__ce_21; return null; }
+            if (out.appendSlice("\": \"")) |_| {} else |__ce_22| { _ = &__ce_22; return null; }
+            if (out.appendSlice(pair[1])) |_| {} else |__ce_23| { _ = &__ce_23; return null; }
+            if (out.append(34)) |_| {} else |__ce_24| { _ = &__ce_24; return null; }
         }
-        if (out.appendSlice("\n  }\n")) |_| {} else |__ce_13| { _ = &__ce_13; return null; }
-        if (out.appendSlice(contents[close_idx..])) |_| {} else |__ce_14| { _ = &__ce_14; return null; }
+        if (out.appendSlice("\n  }\n")) |_| {} else |__ce_25| { _ = &__ce_25; return null; }
+        if (out.appendSlice(contents[close_idx..])) |_| {} else |__ce_26| { _ = &__ce_26; return null; }
         return out.items;
 }
 
@@ -804,17 +870,17 @@ pub fn rewriteNonAliasNpmRanges(allocator: Allocator, contents: []const u8) ?[]c
                         _ = &end_rel;
                         const val = contents[start_val..(start_val + end_rel)];
                         if ((strings.hasPrefixComptime(val, "npm:") and (!isNpmAlias(val)))) {
-                            if (out.append(34)) |_| {} else |__ce_15| { _ = &__ce_15; return null; }
-                            if (out.appendSlice(val[4..])) |_| {} else |__ce_16| { _ = &__ce_16; return null; }
-                            if (out.append(34)) |_| {} else |__ce_17| { _ = &__ce_17; return null; }
+                            if (out.append(34)) |_| {} else |__ce_27| { _ = &__ce_27; return null; }
+                            if (out.appendSlice(val[4..])) |_| {} else |__ce_28| { _ = &__ce_28; return null; }
+                            if (out.append(34)) |_| {} else |__ce_29| { _ = &__ce_29; return null; }
                             i = ((start_val + end_rel) + 1);
                             changed = true;
                             continue;
                         }
                         if (strings.hasPrefixComptime(val, "portal:")) {
-                            if (out.appendSlice("\"file:")) |_| {} else |__ce_18| { _ = &__ce_18; return null; }
-                            if (out.appendSlice(val["portal:".len..])) |_| {} else |__ce_19| { _ = &__ce_19; return null; }
-                            if (out.append(34)) |_| {} else |__ce_20| { _ = &__ce_20; return null; }
+                            if (out.appendSlice("\"file:")) |_| {} else |__ce_30| { _ = &__ce_30; return null; }
+                            if (out.appendSlice(val["portal:".len..])) |_| {} else |__ce_31| { _ = &__ce_31; return null; }
+                            if (out.append(34)) |_| {} else |__ce_32| { _ = &__ce_32; return null; }
                             i = ((start_val + end_rel) + 1);
                             changed = true;
                             continue;
@@ -822,9 +888,9 @@ pub fn rewriteNonAliasNpmRanges(allocator: Allocator, contents: []const u8) ?[]c
                         if (strings.hasPrefixComptime(val, "link:")) {
                             const rest = val["link:".len..];
                             if ((((rest.len > 0) and (rest[0] != 46)) and (rest[0] != 47))) {
-                                if (out.appendSlice("\"link:./")) |_| {} else |__ce_21| { _ = &__ce_21; return null; }
-                                if (out.appendSlice(rest)) |_| {} else |__ce_22| { _ = &__ce_22; return null; }
-                                if (out.append(34)) |_| {} else |__ce_23| { _ = &__ce_23; return null; }
+                                if (out.appendSlice("\"link:./")) |_| {} else |__ce_33| { _ = &__ce_33; return null; }
+                                if (out.appendSlice(rest)) |_| {} else |__ce_34| { _ = &__ce_34; return null; }
+                                if (out.append(34)) |_| {} else |__ce_35| { _ = &__ce_35; return null; }
                                 i = ((start_val + end_rel) + 1);
                                 changed = true;
                                 continue;
@@ -838,9 +904,9 @@ pub fn rewriteNonAliasNpmRanges(allocator: Allocator, contents: []const u8) ?[]c
                                 const sp = splitDescriptor(src_dec);
                                 if ((sp[1].len > 0)) {
                                     const new_rng = normalizeRangeForKey(sp[1]);
-                                    if (out.append(34)) |_| {} else |__ce_24| { _ = &__ce_24; return null; }
-                                    if (out.appendSlice(new_rng)) |_| {} else |__ce_25| { _ = &__ce_25; return null; }
-                                    if (out.append(34)) |_| {} else |__ce_26| { _ = &__ce_26; return null; }
+                                    if (out.append(34)) |_| {} else |__ce_36| { _ = &__ce_36; return null; }
+                                    if (out.appendSlice(new_rng)) |_| {} else |__ce_37| { _ = &__ce_37; return null; }
+                                    if (out.append(34)) |_| {} else |__ce_38| { _ = &__ce_38; return null; }
                                     i = ((start_val + end_rel) + 1);
                                     changed = true;
                                     continue;
@@ -850,7 +916,7 @@ pub fn rewriteNonAliasNpmRanges(allocator: Allocator, contents: []const u8) ?[]c
                     }
                 }
             }
-            if (out.append(contents[@as(usize, @intCast(i))])) |_| {} else |__ce_27| { _ = &__ce_27; return null; }
+            if (out.append(contents[@as(usize, @intCast(i))])) |_| {} else |__ce_39| { _ = &__ce_39; return null; }
             i = (i + 1);
         }
         if ((!changed)) {
@@ -1051,8 +1117,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         }
         var entries = try parseBerryEntries(allocator, data);
         _ = &entries;
-        var _guard_entries = BerryEntriesGuard{ .allocator = allocator, .list = (blk_u_5: {
-        break :blk_u_5 (&entries);
+        var _guard_entries = BerryEntriesGuard{ .allocator = allocator, .list = (blk_u_7: {
+        break :blk_u_7 (&entries);
 
 }) };
         _ = &_guard_entries;
@@ -1060,8 +1126,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         defer if (!___guard_entries_moved) { ___guard_entries_moved = true; const __T = @TypeOf(_guard_entries); if (@typeInfo(__T) == .optional) { if (_guard_entries) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_entries.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_entries; _drop_val.__cp_deinit(); } };
         var scratch_arena = std.heap.ArenaAllocator.init(allocator);
         _ = &scratch_arena;
-        var _guard_arena = DeinitGuard(@TypeOf(scratch_arena)){ .target = (blk_u_6: {
-        break :blk_u_6 (&scratch_arena);
+        var _guard_arena = DeinitGuard(@TypeOf(scratch_arena)){ .target = (blk_u_8: {
+        break :blk_u_8 (&scratch_arena);
 
 }) };
         _ = &_guard_arena;
@@ -1267,25 +1333,25 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         var yarn_scope_registries = bun.StringHashMap(string).init(scratch);
         _ = &yarn_scope_registries;
         {
-            var pkg_fd = (blk_catch_28: { break :blk_catch_28 ((bun.sys.File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap()) catch |__ce_28| { _ = &__ce_28; return error.InvalidPackageJSON; }); });
+            var pkg_fd = (blk_catch_40: { break :blk_catch_40 ((bun.sys.File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap()) catch |__ce_40| { _ = &__ce_40; return error.InvalidPackageJSON; }); });
             _ = &pkg_fd;
-            var _guard_fd = CloseGuard(@TypeOf(pkg_fd)){ .target = (blk_u_13: {
-            break :blk_u_13 (&pkg_fd);
+            var _guard_fd = CloseGuard(@TypeOf(pkg_fd)){ .target = (blk_u_15: {
+            break :blk_u_15 (&pkg_fd);
 
 }) };
             _ = &_guard_fd;
             var ___guard_fd_moved = false; _ = &___guard_fd_moved;
             defer if (!___guard_fd_moved) { ___guard_fd_moved = true; const __T = @TypeOf(_guard_fd); if (@typeInfo(__T) == .optional) { if (_guard_fd) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_fd.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_fd; _drop_val.__cp_deinit(); } };
-            const contents = (blk_catch_29: { break :blk_catch_29 ((pkg_fd.readToEnd(scratch).unwrap()) catch |__ce_29| { _ = &__ce_29; return error.InvalidPackageJSON; }); });
+            const contents = (blk_catch_41: { break :blk_catch_41 ((pkg_fd.readToEnd(scratch).unwrap()) catch |__ce_41| { _ = &__ce_41; return error.InvalidPackageJSON; }); });
             var path_buf: bun.PathBuffer = undefined;
             _ = &path_buf;
-            const pkg_path = (blk_catch_30: { break :blk_catch_30 ((bun.getFdPath(pkg_fd.handle, (&path_buf))) catch |__ce_30| { _ = &__ce_30; return error.InvalidPackageJSON; }); });
+            const pkg_path = (blk_catch_42: { break :blk_catch_42 ((bun.getFdPath(pkg_fd.handle, (&path_buf))) catch |__ce_42| { _ = &__ce_42; return error.InvalidPackageJSON; }); });
             const source = logger.Source.initPathString(pkg_path, contents);
-            const parsed = (blk_catch_31: { break :blk_catch_31 ((JSON.parsePackageJSONUTF8WithOpts((&source), log, scratch, .{ .is_json = true, .allow_comments = true, .allow_trailing_commas = true, .guess_indentation = true })) catch |__ce_31| { _ = &__ce_31; return error.InvalidPackageJSON; }); });
+            const parsed = (blk_catch_43: { break :blk_catch_43 ((JSON.parsePackageJSONUTF8WithOpts((&source), log, scratch, .{ .is_json = true, .allow_comments = true, .allow_trailing_commas = true, .guess_indentation = true })) catch |__ce_43| { _ = &__ce_43; return error.InvalidPackageJSON; }); });
             if (parsed.root.asProperty("name")) |np| {
                 _ = &np;
                 if ((np.expr.data == .e_string)) {
-                    root_name = (blk_catch_32: { break :blk_catch_32 ((np.expr.data.e_string.string(scratch)) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 ""; }); });
+                    root_name = (blk_catch_44: { break :blk_catch_44 ((np.expr.data.e_string.string(scratch)) catch |__ce_44| { _ = &__ce_44; break :blk_catch_44 ""; }); });
                 }
             }
             var cur_contents: []const u8 = contents;
@@ -1317,8 +1383,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                     if ((sec.expr.data == .e_object)) {
                         for (cp_iter_slice(sec.expr.data.e_object.properties.slice())) |prop| {
                             _ = &prop;
-                            const k = (((blk_oc_33: { const __o_33 = prop.key; const __R_33 = CpOptType(@TypeOf(cp_opt_unwrap(__o_33).asString(scratch))); if (cp_opt_is_null(__o_33)) break :blk_oc_33 @as(__R_33, null); break :blk_oc_33 @as(__R_33, cp_opt_unwrap(__o_33).asString(scratch)); })) orelse continue);
-                            const v = (((blk_oc_34: { const __o_34 = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value); const __R_34 = CpOptType(@TypeOf(cp_opt_unwrap(__o_34).asString(scratch))); if (cp_opt_is_null(__o_34)) break :blk_oc_34 @as(__R_34, null); break :blk_oc_34 @as(__R_34, cp_opt_unwrap(__o_34).asString(scratch)); })) orelse continue);
+                            const k = (((blk_oc_45: { const __o_45 = prop.key; const __R_45 = CpOptType(@TypeOf(cp_opt_unwrap(__o_45).asString(scratch))); if (cp_opt_is_null(__o_45)) break :blk_oc_45 @as(__R_45, null); break :blk_oc_45 @as(__R_45, cp_opt_unwrap(__o_45).asString(scratch)); })) orelse continue);
+                            const v = (((blk_oc_46: { const __o_46 = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value); const __R_46 = CpOptType(@TypeOf(cp_opt_unwrap(__o_46).asString(scratch))); if (cp_opt_is_null(__o_46)) break :blk_oc_46 @as(__R_46, null); break :blk_oc_46 @as(__R_46, cp_opt_unwrap(__o_46).asString(scratch)); })) orelse continue);
                             _ = try root_deps.append(BerryDep{ .name = k, .range = v, .kind = section_kinds[@as(usize, @intCast(si))] });
                         }
                     }
@@ -1329,8 +1395,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                 if ((res_sec.expr.data == .e_object)) {
                     for (cp_iter_slice(res_sec.expr.data.e_object.properties.slice())) |prop| {
                         _ = &prop;
-                        const k = (((blk_oc_35: { const __o_35 = prop.key; const __R_35 = CpOptType(@TypeOf(cp_opt_unwrap(__o_35).asString(scratch))); if (cp_opt_is_null(__o_35)) break :blk_oc_35 @as(__R_35, null); break :blk_oc_35 @as(__R_35, cp_opt_unwrap(__o_35).asString(scratch)); })) orelse continue);
-                        const v = (((blk_oc_36: { const __o_36 = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value); const __R_36 = CpOptType(@TypeOf(cp_opt_unwrap(__o_36).asString(scratch))); if (cp_opt_is_null(__o_36)) break :blk_oc_36 @as(__R_36, null); break :blk_oc_36 @as(__R_36, cp_opt_unwrap(__o_36).asString(scratch)); })) orelse continue);
+                        const k = (((blk_oc_47: { const __o_47 = prop.key; const __R_47 = CpOptType(@TypeOf(cp_opt_unwrap(__o_47).asString(scratch))); if (cp_opt_is_null(__o_47)) break :blk_oc_47 @as(__R_47, null); break :blk_oc_47 @as(__R_47, cp_opt_unwrap(__o_47).asString(scratch)); })) orelse continue);
+                        const v = (((blk_oc_48: { const __o_48 = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value); const __R_48 = CpOptType(@TypeOf(cp_opt_unwrap(__o_48).asString(scratch))); if (cp_opt_is_null(__o_48)) break :blk_oc_48 @as(__R_48, null); break :blk_oc_48 @as(__R_48, cp_opt_unwrap(__o_48).asString(scratch)); })) orelse continue);
                         _ = try resolutions_map.put(try normalizeResolutionKey(scratch, k), normalizeRangeForKey(v));
                     }
                 }
@@ -1374,14 +1440,14 @@ else => null,
         if ((rc_open == .result)) {
             var rc_fd = rc_open.result;
             _ = &rc_fd;
-            var _guard_rc = CloseGuard(@TypeOf(rc_fd)){ .target = (blk_u_17: {
-            break :blk_u_17 (&rc_fd);
+            var _guard_rc = CloseGuard(@TypeOf(rc_fd)){ .target = (blk_u_19: {
+            break :blk_u_19 (&rc_fd);
 
 }) };
             _ = &_guard_rc;
             var ___guard_rc_moved = false; _ = &___guard_rc_moved;
             defer if (!___guard_rc_moved) { ___guard_rc_moved = true; const __T = @TypeOf(_guard_rc); if (@typeInfo(__T) == .optional) { if (_guard_rc) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_rc.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_rc; _drop_val.__cp_deinit(); } };
-            const rc_data = (blk_catch_37: { break :blk_catch_37 ((rc_fd.readToEnd(scratch).unwrap()) catch |__ce_37| { _ = &__ce_37; return fail(manager, "could not read {s}", .{ rc_filename }); }); });
+            const rc_data = (blk_catch_49: { break :blk_catch_49 ((rc_fd.readToEnd(scratch).unwrap()) catch |__ce_49| { _ = &__ce_49; return fail(manager, "could not read {s}", .{ rc_filename }); }); });
             _ = try parseYarnRc(manager, scratch, rc_data, rc_filename, (&catalog_map), (&reg_state), (&yarn_scope_registries), true, true);
         } else {
             if ((rc_open == .err)) {
@@ -1400,13 +1466,13 @@ else => null,
                 _ = &cur_opt;
                 while (cur_opt) |cur| {
                     const p_parts: [2][]const u8 = [2][]const u8{ cur, rc_filename };
-                    const rc_path = (blk_catch_39: { break :blk_catch_39 ((std.fs.path.joinZ(scratch, (&p_parts))) catch |__ce_39| { _ = &__ce_39; break; }); });
+                    const rc_path = (blk_catch_51: { break :blk_catch_51 ((std.fs.path.joinZ(scratch, (&p_parts))) catch |__ce_51| { _ = &__ce_51; break; }); });
                     const parent_open = bun.sys.File.openat(.cwd(), rc_path, bun.O.RDONLY, 0);
                     if ((parent_open == .result)) {
                         var p_fd = parent_open.result;
                         _ = &p_fd;
-                        var _guard_p = CloseGuard(@TypeOf(p_fd)){ .target = (blk_u_18: {
-                        break :blk_u_18 (&p_fd);
+                        var _guard_p = CloseGuard(@TypeOf(p_fd)){ .target = (blk_u_20: {
+                        break :blk_u_20 (&p_fd);
 
 }) };
                         _ = &_guard_p;
@@ -1429,14 +1495,14 @@ else => null,
                 _ = &home_dir;
                 if ((home_dir.len > 0)) {
                     const h_parts: [2][]const u8 = [2][]const u8{ home_dir, rc_filename };
-                    const home_rc = (blk_catch_41: { break :blk_catch_41 ((std.fs.path.joinZ(scratch, (&h_parts))) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 ""; }); });
+                    const home_rc = (blk_catch_53: { break :blk_catch_53 ((std.fs.path.joinZ(scratch, (&h_parts))) catch |__ce_53| { _ = &__ce_53; break :blk_catch_53 ""; }); });
                     if ((home_rc.len > 0)) {
                         const home_open = bun.sys.File.openat(.cwd(), home_rc, bun.O.RDONLY, 0);
                         if ((home_open == .result)) {
                             var h_fd = home_open.result;
                             _ = &h_fd;
-                            var _guard_h = CloseGuard(@TypeOf(h_fd)){ .target = (blk_u_19: {
-                            break :blk_u_19 (&h_fd);
+                            var _guard_h = CloseGuard(@TypeOf(h_fd)){ .target = (blk_u_21: {
+                            break :blk_u_21 (&h_fd);
 
 }) };
                             _ = &_guard_h;
