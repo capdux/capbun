@@ -123,6 +123,26 @@ pub fn isBerryLockfile(data: string): bool {
     return false;
 }
 
+fn findKeyColon(s: string): usize? {
+    let in_quote: u8 = 0;
+    let i: usize = 0;
+    while (i < s.len) : (i += 1) {
+        const ch = s[i];
+        if (in_quote != 0) {
+            if (ch == '\\' && i + 1 < s.len) {
+                i += 1;
+            } else if (ch == in_quote) {
+                in_quote = 0;
+            }
+        } else if (ch == '"' || ch == '\'') {
+            in_quote = ch;
+        } else if (ch == ':') {
+            return i;
+        }
+    }
+    return null;
+}
+
 fn unquote(s: string): string {
     const t = std.mem.trim(u8, s, " \t\r");
     if (t.len >= 2 && t[0] == '"' && t[t.len - 1] == '"') {
@@ -302,7 +322,14 @@ pub fn migrateYarnBerryLockfile(
             if (strings.containsComptime(trimmed, "*a")) {
                 alias_refs += 1;
             }
-            if (strings.hasPrefixComptime(trimmed, "<<:") || strings.eqlComptime(trimmed, "<<") || strings.containsComptime(trimmed, "\"\\x3c\\x3c\":") || strings.containsComptime(trimmed, "\"\\u003c\\u003c\":")) {
+            if (strings.hasPrefixComptime(trimmed, "<<:") ||
+                strings.eqlComptime(trimmed, "<<") ||
+                strings.containsComptime(trimmed, "\"<<\":") ||
+                strings.containsComptime(trimmed, "'<<':") ||
+                strings.containsComptime(trimmed, "\\x3c\\x3c") ||
+                strings.containsComptime(trimmed, "\\u003c\\u003c") ||
+                strings.containsComptime(trimmed, "\\u003C\\u003C"))
+            {
                 return fail(manager, "yarn.lock has a \"{s}\" merge key", .{"<<"});
             }
             let indent: usize = 0;
@@ -318,7 +345,7 @@ pub fn migrateYarnBerryLockfile(
                     in_meta = strings.eqlComptime(hdr, "__metadata");
                     in_entry = !in_meta;
                     current_header = unquote(hdr);
-                } else if (colon := std.mem.indexOfScalar(u8, trimmed, ':')) {
+                } else if (colon := findKeyColon(trimmed)) {
                     const val_after = std.mem.trim(u8, trimmed[colon + 1 ..], " \t");
                     const key_part = unquote(trimmed[0..colon]);
                     if (val_after.len > 0 && !strings.hasPrefixComptime(val_after, "{") && !strings.hasPrefixComptime(val_after, "[")) {
@@ -357,7 +384,8 @@ pub fn migrateYarnBerryLockfile(
                 if (colon := std.mem.indexOfScalar(u8, trimmed, ':')) {
                     const val = std.mem.trim(u8, trimmed[colon + 1 ..], " \t");
                     if (val.len == 0 || val[0] == '[' || val[0] == '{') {
-                        return fail(manager, "yarn.lock entry \"{s}\" has a dependency that is not a string", .{current_header});
+                        const header_name = splitDescriptor(current_header)[0];
+                        return fail(manager, "yarn.lock entry \"{s}\" has a dependency that is not a string", .{header_name});
                     }
                 }
             }
@@ -512,7 +540,15 @@ pub fn migrateYarnBerryLockfile(
         const ver_str = string_buf.append(raw_version)?;
         const parsed_ver = Semver.Version.parse(ver_str.sliced(lockfile.buffers.string_bytes.items));
         if (!parsed_ver.valid) {
-            return fail(manager, "yarn.lock entry \"{s}\" has an invalid version", .{first_spec});
+            const spec_range = if (entry.specs.len > 0) brk: {
+                const sp = entry.specs[0];
+                const start: usize = if (sp.len > 0 && sp[0] == '@') 1 else 0;
+                if (rel := std.mem.indexOfScalar(u8, sp[start..], '@')) {
+                    break :brk sp[start + rel + 1 ..];
+                }
+                break :brk sp;
+            } else raw_version;
+            return fail(manager, "yarn.lock entry \"{s}\" has an invalid version", .{spec_range});
         }
 
         lockfile.packages.appendAssumeCapacity(Lockfile.Package{

@@ -225,6 +225,34 @@ pub fn isBerryLockfile(data: []const u8) bool {
         return false;
 }
 
+pub fn findKeyColon(s: []const u8) ?usize {
+        var in_quote: u8 = 0;
+        _ = &in_quote;
+        var i: usize = 0;
+        _ = &i;
+        while ((i < s.len)) : (i = (i + 1)) {
+            const ch = s[@as(usize, @intCast(i))];
+            if ((in_quote != 0)) {
+                if (((ch == 92) and ((i + 1) < s.len))) {
+                    i = (i + 1);
+                } else {
+                    if ((ch == in_quote)) {
+                        in_quote = 0;
+                    }
+                }
+            } else {
+                if (((ch == 34) or (ch == 39))) {
+                    in_quote = ch;
+                } else {
+                    if ((ch == 58)) {
+                        return i;
+                    }
+                }
+            }
+        }
+        return null;
+}
+
 pub fn unquote(s: []const u8) []const u8 {
         const t = std.mem.trim(u8, s, " \t\r");
         if ((((t.len >= 2) and (t[0] == 34)) and (t[@as(usize, @intCast((t.len - 1)))] == 34))) {
@@ -430,7 +458,7 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                 if (strings.containsComptime(trimmed, "*a")) {
                     alias_refs = (alias_refs + 1);
                 }
-                if ((((strings.hasPrefixComptime(trimmed, "<<:") or strings.eqlComptime(trimmed, "<<")) or strings.containsComptime(trimmed, "\"\\x3c\\x3c\":")) or strings.containsComptime(trimmed, "\"\\u003c\\u003c\":"))) {
+                if (((((((strings.hasPrefixComptime(trimmed, "<<:") or strings.eqlComptime(trimmed, "<<")) or strings.containsComptime(trimmed, "\"<<\":")) or strings.containsComptime(trimmed, "'<<':")) or strings.containsComptime(trimmed, "\\x3c\\x3c")) or strings.containsComptime(trimmed, "\\u003c\\u003c")) or strings.containsComptime(trimmed, "\\u003C\\u003C"))) {
                     return fail(manager, "yarn.lock has a \"{s}\" merge key", .{ "<<" });
                 }
                 var indent: usize = 0;
@@ -449,7 +477,7 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                         in_entry = (!in_meta);
                         current_header = unquote(hdr);
                     } else {
-                        if (std.mem.indexOfScalar(u8, trimmed, 58)) |colon| {
+                        if (findKeyColon(trimmed)) |colon| {
                             _ = &colon;
                             const val_after = std.mem.trim(u8, trimmed[(colon + 1)..], " \t");
                             const key_part = unquote(trimmed[0..colon]);
@@ -506,7 +534,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                                 _ = &colon;
                                 const val = std.mem.trim(u8, trimmed[(colon + 1)..], " \t");
                                 if ((((val.len == 0) or (val[0] == 91)) or (val[0] == 123))) {
-                                    return fail(manager, "yarn.lock entry \"{s}\" has a dependency that is not a string", .{ current_header });
+                                    const header_name = splitDescriptor(current_header)[0];
+                                    return fail(manager, "yarn.lock entry \"{s}\" has a dependency that is not a string", .{ header_name });
                                 }
                             }
                         }
@@ -674,7 +703,16 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
             const ver_str = try string_buf.append(raw_version);
             const parsed_ver = Semver.Version.parse(ver_str.sliced(lockfile.buffers.string_bytes.items));
             if ((!parsed_ver.valid)) {
-                return fail(manager, "yarn.lock entry \"{s}\" has an invalid version", .{ first_spec });
+                const spec_range = (if ((entry.specs.len > 0)) brk: {
+                const sp = entry.specs[0];
+                const start: usize = (if (((sp.len > 0) and (sp[0] == 64))) @as(usize, 1) else 0);
+                if (std.mem.indexOfScalar(u8, sp[start..], 64)) |rel| {
+                    _ = &rel;
+                    break :brk sp[((start + rel) + 1)..];
+                }
+                break :brk sp;
+} else raw_version);
+                return fail(manager, "yarn.lock entry \"{s}\" has an invalid version", .{ spec_range });
             }
             _ = lockfile.packages.appendAssumeCapacity(Lockfile.Package{ .name = try string_buf.appendWithHash(name, name_hash), .name_hash = name_hash, .resolution = Resolution.init(.{ .npm = .{ .url = String{  }, .version = parsed_ver.version.min() } }), .dependencies = .{}, .resolutions = .{}, .@"meta" = .{ .id = entry.package_id, .origin = .npm, .arch = .all, .os = .all, .man_dir = String{  }, .has_install_script = .false, .integrity = Integrity{  } }, .bin = Bin.init(), .scripts = .{} });
         }

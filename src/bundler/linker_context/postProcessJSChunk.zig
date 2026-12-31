@@ -583,7 +583,7 @@ else => {
             _ = line_offset.advance(cross_chunk_prefix.result.code);
             _ = j.push(cross_chunk_prefix.result.code, worker.allocator);
         }
-        var prev_filename_comment: Index.Int = (if (comptime @typeInfo(Index.Int) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(Index.Int, @enumFromInt(0)) else @as(Index.Int, 0));
+        var prev_filename_comment: Index.Int = (if (comptime @typeInfo(Index.Int) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(Index.Int, @enumFromInt(0)) else if (comptime @typeInfo(Index.Int) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(Index.Int, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(Index.Int, @intFromPtr(0)) else cp_cast_int(Index.Int, 0)) else if (comptime @typeInfo(Index.Int) == .float) cp_cast_float(Index.Int, 0) else @as(Index.Int, 0));
         _ = &prev_filename_comment;
         var compile_results_for_source_map: std.MultiArrayList(CompileResultForSourceMap) = .{};
         _ = &compile_results_for_source_map;
@@ -609,7 +609,7 @@ else => {
                     _ = j.pushStatic("\n");
                     _ = line_offset.advance("\n");
                 }
-                const pretty = sources[@as(usize, @intCast(source_index))].path.pretty;
+                const pretty = (if (c.options.abs_paths_code) sources[@as(usize, @intCast(source_index))].path.text else sources[@as(usize, @intCast(source_index))].path.pretty);
                 const comment_type = (if ((strings.indexOfNewlineOrNonASCII(pretty, 0) != null)) CommentType.multiline else CommentType.single);
                 if (((!c.options.minify_whitespace) and ((output_format == .iife) or (output_format == .internal_bake_dev)))) {
                     _ = j.pushStatic("  ");

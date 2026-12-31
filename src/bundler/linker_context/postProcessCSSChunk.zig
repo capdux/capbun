@@ -91,7 +91,7 @@ pub fn postProcessCSSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, ch
                     _ = j.pushStatic("\n");
                     _ = line_offset.advance("\n");
                 }
-                const pretty = sources[@as(usize, @intCast(source_index))].path.pretty;
+                const pretty = (if (c.options.abs_paths_code) sources[@as(usize, @intCast(source_index))].path.text else sources[@as(usize, @intCast(source_index))].path.pretty);
                 _ = j.pushStatic("/* ");
                 _ = line_offset.advance("/* ");
                 if ((bun.strings.indexOf(pretty, "*/") != null)) {

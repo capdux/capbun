@@ -499,7 +499,7 @@ pub fn postProcessJSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chu
             }
 
             // Make sure newlines in the path can't cause a syntax error.
-            const pretty = sources[source_index].path.pretty;
+            const pretty = if (c.options.abs_paths_code) sources[source_index].path.text else sources[source_index].path.pretty;
 
             // TODO: quote this. This is really janky.
             const comment_type = if (strings.indexOfNewlineOrNonASCII(pretty, 0) != null)
