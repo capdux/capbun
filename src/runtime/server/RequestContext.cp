@@ -1691,7 +1691,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 }
             }
             const body_decides_framing = switch (bodyValue.*) {
-                .Used, .Null, .Error => false,
+                .Used, .Null, .Empty, .Error => false,
                 else => true,
             };
             if (!body_decides_framing) if (headers := response.getFetchHeaders()) {

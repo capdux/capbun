@@ -235,6 +235,8 @@ struct us_socket_t *us_internal_ssl_on_data(us_socket_r s, char *data, int lengt
 struct us_socket_t *us_internal_ssl_on_writable(us_socket_r s);
 struct us_socket_t *us_internal_ssl_on_close(us_socket_r s, int code, void *reason);
 struct us_socket_t *us_internal_ssl_on_end(us_socket_r s);
+int us_internal_ssl_has_deferred_end(us_loop_r loop);
+void us_internal_ssl_flush_deferred_ends(us_loop_r loop);
 struct us_socket_t *us_internal_ssl_on_timeout(us_socket_r s);
 int us_internal_ssl_is_low_prio(us_socket_r s);
 
@@ -318,6 +320,7 @@ struct us_socket_t {
   unsigned char ssl_defer_handshake_write : 1;
   unsigned char ssl_handshake_corked : 1;
   unsigned char ssl_in_open : 1;
+  unsigned char ssl_deferred_end : 1;
 
   struct us_socket_group_t *group;
   /* NULL for plain TCP. Direct BoringSSL `SSL*`; set by us_internal_ssl_attach

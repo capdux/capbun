@@ -489,6 +489,7 @@ long long us_loop_iteration_number(struct us_loop_t *loop) {
 void us_internal_loop_pre(struct us_loop_t *loop) {
     loop->data.iteration_nr++;
     us_internal_handle_dns_results(loop);
+    us_internal_ssl_flush_deferred_ends(loop);
     us_internal_handle_low_priority_sockets(loop);
     loop->data.pre_cb(loop);
 #ifdef LIBUS_USE_QUIC

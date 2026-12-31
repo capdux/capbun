@@ -2294,7 +2294,7 @@ pub fn doRenderHeadResponse(pair: *HeaderResponsePair) void {
                 }
             }
             const body_decides_framing = (switch (bodyValue.*) {
-.Used, .Null, .Error => false,
+.Used, .Null, .Empty, .Error => false,
 else => true,
 });
             if ((!body_decides_framing)) {

@@ -396,7 +396,7 @@ static void us_internal_drain_ready_polls(struct us_loop_t *loop) {
 
 /* Bound `timeout` by the staggered-connect / accept-retry / low-prio deadline (NULL == forever). */
 static const struct timespec *us_internal_clamp_to_connect(struct us_loop_t *loop, const struct timespec *timeout, struct timespec *storage) {
-    if (loop->data.low_prio_head != NULL) {
+    if (loop->data.low_prio_head != NULL || us_internal_ssl_has_deferred_end(loop)) {
         storage->tv_sec = 0;
         storage->tv_nsec = 0;
         return storage;

@@ -73,6 +73,9 @@ struct loop_ssl_data {
   BIO_METHOD *shared_biom;
   unsigned char suppress_write;
   unsigned char cork_handshake_write;
+  struct us_socket_t **deferred_ends;
+  size_t deferred_ends_len;
+  size_t deferred_ends_cap;
 };
 
 enum {
@@ -520,6 +523,7 @@ void us_internal_init_loop_ssl_data(struct us_loop_t *loop) {
 void us_internal_free_loop_ssl_data(struct us_loop_t *loop) {
   struct loop_ssl_data *loop_ssl_data = (struct loop_ssl_data *)loop->data.ssl_data;
   if (loop_ssl_data) {
+    us_free(loop_ssl_data->deferred_ends);
     us_free(loop_ssl_data->ssl_read_output);
     BIO_free(loop_ssl_data->shared_rbio);
     BIO_free(loop_ssl_data->shared_wbio);
@@ -1511,6 +1515,7 @@ void us_internal_ssl_attach(struct us_socket_t *s, SSL_CTX *ctx,
   s->ssl_defer_handshake_write = 0;
   s->ssl_handshake_corked = 0;
   s->ssl_in_open = 0;
+  s->ssl_deferred_end = 0;
 }
 
 void us_internal_ssl_detach(struct us_socket_t *s) {
@@ -1533,6 +1538,18 @@ void us_internal_ssl_detach(struct us_socket_t *s) {
     s->ssl_defer_handshake_write = 0;
     s->ssl_handshake_corked = 0;
     s->ssl_in_open = 0;
+    if (s->ssl_deferred_end) {
+      s->ssl_deferred_end = 0;
+      struct loop_ssl_data *ld = (struct loop_ssl_data *)s->group->loop->data.ssl_data;
+      if (ld) {
+        for (size_t i = 0; i < ld->deferred_ends_len; i++) {
+          if (ld->deferred_ends[i] == s) {
+            ld->deferred_ends[i] = NULL;
+            break;
+          }
+        }
+      }
+    }
   }
 }
 
@@ -1997,6 +2014,55 @@ struct us_socket_t *us_internal_ssl_on_close(struct us_socket_t *s, int code, vo
   return ret;
 }
 
+static int ssl_defer_end(struct us_socket_t *s) {
+  if (s->ssl_deferred_end) return 1;
+  struct loop_ssl_data *ld = (struct loop_ssl_data *)s->group->loop->data.ssl_data;
+  if (!ld) return 0;
+  if (ld->deferred_ends_len == ld->deferred_ends_cap) {
+    size_t new_cap = ld->deferred_ends_cap ? ld->deferred_ends_cap * 2 : 8;
+    struct us_socket_t **grown =
+        us_realloc(ld->deferred_ends, new_cap * sizeof(struct us_socket_t *));
+    if (!grown) return 0;
+    ld->deferred_ends = grown;
+    ld->deferred_ends_cap = new_cap;
+  }
+  ld->deferred_ends[ld->deferred_ends_len++] = s;
+  s->ssl_deferred_end = 1;
+  return 1;
+}
+
+int us_internal_ssl_has_deferred_end(struct us_loop_t *loop) {
+  struct loop_ssl_data *ld = (struct loop_ssl_data *)loop->data.ssl_data;
+  return ld && ld->deferred_ends_len > 0;
+}
+
+void us_internal_ssl_flush_deferred_ends(struct us_loop_t *loop) {
+  struct loop_ssl_data *ld = (struct loop_ssl_data *)loop->data.ssl_data;
+  if (!ld || ld->deferred_ends_len == 0) return;
+  size_t count = ld->deferred_ends_len;
+  for (size_t i = 0; i < count; i++) {
+    struct us_socket_t *s = ld->deferred_ends[i];
+    ld->deferred_ends[i] = NULL;
+    if (!s || !s->ssl_deferred_end) continue;
+    s->ssl_deferred_end = 0;
+    if (ssl_gone(s)) continue;
+    if (!(SSL_get_shutdown(s_ssl(s)) & SSL_SENT_SHUTDOWN) &&
+        s->ssl_handshake_state == HANDSHAKE_COMPLETED) {
+      us_dispatch_end(s);
+    } else {
+      ssl_close(s, 0, NULL);
+    }
+  }
+  if (ld->deferred_ends_len == count) {
+    ld->deferred_ends_len = 0;
+  } else {
+    size_t rem = ld->deferred_ends_len - count;
+    memmove(ld->deferred_ends, ld->deferred_ends + count,
+            rem * sizeof(struct us_socket_t *));
+    ld->deferred_ends_len = rem;
+  }
+}
+
 struct us_socket_t *us_internal_ssl_on_end(struct us_socket_t *s) {
   ssl_set_loop_data(s);
   s->ssl_received_eof = 1;
@@ -2191,6 +2257,7 @@ restart:
           }
           if (s->ssl_deferred_close) return s;
           if (!(SSL_get_shutdown(s_ssl(s)) & SSL_SENT_SHUTDOWN) && s->ssl_handshake_state == HANDSHAKE_COMPLETED) {
+            if (read && ssl_defer_end(s)) return s;
             return us_dispatch_end(s);
           }
           ssl_close(s, 0, NULL);
