@@ -484,7 +484,7 @@ export @root @value struct ProxyTunnel {
             }
 
             proxy_tunnel.detachAndDeref();
-            client.closeAndFail(error.ConnectionRefused, is_ssl, socket);
+            client.closeAndFail(e, is_ssl, socket);
             return;
         };
         if (ssl_options.client_renegotiation_limit != 0 || ssl_options.client_renegotiation_window != 0) {

@@ -436,6 +436,7 @@ pub fn parse_declaration_impl(
                         info.column,
                         [],
                     );
+                    return .success;
                 },
                 .disallow_not_single_class => |info| {
                     const err_data: [1]bun.logger.Data = [
@@ -456,6 +457,7 @@ pub fn parse_declaration_impl(
                             )
                         } catch e => bun.handleOom(e),
                     );
+                    return .success;
                 },
             }
         }

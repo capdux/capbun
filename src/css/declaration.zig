@@ -502,6 +502,7 @@ _ = composes_ctx.recordComposes(input.allocator(), (&property.composes));
 },
 .disallow_nested => |info| {
 _ = options.warnFmtWithNotes("\"composes\" is not allowed inside nested selectors", .{}, info.line, info.column, &.{});
+                return .success;
 },
 .disallow_not_single_class => |info| {
 const err_data: [1]bun.logger.Data = [1]bun.logger.Data{ bun.logger.Data{ .text = bun.handleOom((blk_u_7: {
@@ -512,6 +513,7 @@ const err_data: [1]bun.logger.Data = [1]bun.logger.Data{ bun.logger.Data{ .text 
                 break :blk_u_8 options.allocator.dupe(bun.logger.Data, (&err_data));
 
 })) catch |e| { _ = &e; break :blk_catch_1 bun.handleOom(e); }); }));
+                return .success;
 },
 }
             }

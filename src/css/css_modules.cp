@@ -137,7 +137,11 @@ pub struct CssModule {
     ): css.Maybe(void, css.PrinterErrorKind) {
         // const allocator = dest.allocator;
         for (*sel of selectors.v.slice()) {
-            if (sel.len() == 1 && sel.components.items[0] == .@"class") {
+            let cur = sel;
+            while (cur.len() == 1 && cur.components.items[0] == .non_ts_pseudo_class && cur.components.items[0].non_ts_pseudo_class == .local) {
+                cur = cur.components.items[0].non_ts_pseudo_class.local.selector.*;
+            }
+            if (cur.len() == 1 && cur.components.items[0] == .@"class") {
                 continue;
             }
 

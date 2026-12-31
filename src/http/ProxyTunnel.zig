@@ -604,7 +604,7 @@ pub fn start(client: *HTTPClient, comptime is_ssl: bool, socket: anytype, ssl_op
             _ = bun.outOfMemory();
         }
         _ = proxy_tunnel.detachAndDeref();
-        _ = client.closeAndFail(error.ConnectionRefused, is_ssl, socket);
+        _ = client.closeAndFail(e, is_ssl, socket);
         return; }); });
         if (((ssl_options.client_renegotiation_limit != 0) or (ssl_options.client_renegotiation_window != 0))) {
             if (proxy_tunnel.wrapper) |*w| {

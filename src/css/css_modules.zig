@@ -185,7 +185,12 @@ const import_record = try dest.importRecord(import_record_index);
 pub fn handleComposes(_: *CssModule, _: *css.Printer, selectors: *const css.selector.parser.SelectorList, _: *const css.css_properties.css_modules.Composes, _: u32) css.Maybe(void, css.PrinterErrorKind) {
             for (cp_mut_slice(&selectors.v.slice())) |*sel| {
                 _ = &sel;
-                if ((((sel.*).len() == 1) and ((sel.*).components.items[0] == .@"class"))) {
+                var cur = (sel.*);
+                _ = &cur;
+                while ((((cur.len() == 1) and (cur.components.items[0] == .non_ts_pseudo_class)) and (cur.components.items[0].non_ts_pseudo_class == .local))) {
+                    cur = cur.components.items[0].non_ts_pseudo_class.local.selector.*;
+                }
+                if (((cur.len() == 1) and (cur.components.items[0] == .@"class"))) {
                     continue;
                 }
                 return .{ .err = css.PrinterErrorKind.invalid_composes_selector };
