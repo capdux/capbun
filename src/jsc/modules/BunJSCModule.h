@@ -269,6 +269,7 @@ JSC_DEFINE_HOST_FUNCTION(functionMemoryUsageStatistics,
             });
 
         auto* objectTypeCounts = constructEmptyObject(globalObject);
+        objectTypeCounts->convertToDictionary(vm);
         for (auto& it : counts) {
             objectTypeCounts->putDirect(vm, it.first, jsNumber(it.second));
         }

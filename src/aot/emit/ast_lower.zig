@@ -2481,16 +2481,29 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
             if ((base_val != wire_records.NONE)) {
                 const proto_pk = try self.internPropKey("prototype");
                 proto_val = try self.emitPropGet(ctor_val, proto_pk);
-                const base_proto = try self.emitPropGet(base_val, proto_pk);
                 const g = try self.emitGlobalThis();
                 const obj_pk = try self.internPropKey("Object");
                 object_val = try self.emitPropGet(g, obj_pk);
                 const sp_pk = try self.internPropKey("setPrototypeOf");
                 const sp_fn = try self.emitPropGet(object_val, sp_pk);
+                const null_v = try self.emitNull();
+                const is_null = try self.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, base_val, null_v);
+                const null_blk = try self.createBlock();
+                const nonnull_blk = try self.createBlock();
+                const merge_blk = try self.createBlock();
+                _ = try self.setBranch(self.cur_block, is_null, null_blk, nonnull_blk);
+                _ = self.setCurrentBlock(null_blk);
+                const sp_null_args: [2]u32 = [2]u32{ proto_val, null_v };
+                _ = try self.emitCall(sp_fn, object_val, sp_null_args[0..2], sp_pk);
+                _ = try self.setJump(self.cur_block, merge_blk, empty_u32_buf[0..0]);
+                _ = self.setCurrentBlock(nonnull_blk);
+                const base_proto = try self.emitPropGet(base_val, proto_pk);
                 const sp_args1: [2]u32 = [2]u32{ proto_val, base_proto };
                 _ = try self.emitCall(sp_fn, object_val, sp_args1[0..2], sp_pk);
                 const sp_args2: [2]u32 = [2]u32{ ctor_val, base_val };
                 _ = try self.emitCall(sp_fn, object_val, sp_args2[0..2], sp_pk);
+                _ = try self.setJump(self.cur_block, merge_blk, empty_u32_buf[0..0]);
+                _ = self.setCurrentBlock(merge_blk);
             }
             for (methods.items) |m| {
                 _ = &m;
