@@ -1153,7 +1153,7 @@ fn encodeTraceString(opts: TraceString, writer: auto): ! {
             writer.writeByte('0')?;
 
             let compressed_bytes: [2048]u8 = undefined;
-            let len: bun.zlib.uLong = compressed_bytes.len;
+            let len: bun.zlib.uLong = @as(bun.zlib.uLong, @intCast(compressed_bytes.len));
             const ret: bun.zlib.ReturnCode = @enumFromInt(bun.zlib.compress2(&compressed_bytes, &len, message.ptr, message.len as bun.zlib.uLong, 9));
             const compressed = switch (ret) {
                 .Ok => compressed_bytes[0..(len as usize)],
@@ -1194,9 +1194,9 @@ fn encodeTraceString(opts: TraceString, writer: auto): ! {
         .datatype_misalignment => writer.writeByte('6')?,
         .stack_overflow => writer.writeByte('7')?,
 
-        .zig_error err => {
+        .zig_error e => {
             writer.writeByte('8')?;
-            writer.writeAll(@errorName(err))?;
+            writer.writeAll(@errorName(e))?;
         },
 
         .out_of_memory => writer.writeByte('9')?,
@@ -1316,12 +1316,12 @@ fn report(url: []const u8) {
             argv[2] = cmd_line.buffer[0..cmd_line.len :0].ptr;
             argv[3] = null;
             const argv_z = argv[0..3 :null];
-            const result = std.c.fork();
+            const result = if (bun.Environment.isLinux) std.os.linux.fork() else @as(usize, @bitCast(@as(isize, std.c.fork())));
             if (result == 0) {
                 * = std.c.close(0);
                 * = std.c.close(1);
                 * = std.c.execve(argv[0].?, argv_z.ptr, std.c.environ);
-                std.c.exit(0);
+                std.c._exit(0);
             }
         },
         .wasm => @compileError("Not implemented"),
@@ -1443,7 +1443,7 @@ pub fn dumpStackTrace(trace: std.builtin.StackTrace, limits: WriteStackTraceLimi
         },
         .linux => {
             if (!bun.Environment.isDebug) {
-                unsafe { WTF__DumpStackTrace(trace.instruction_addresses.ptr, trace.index) };
+                unsafe { WTF__DumpStackTrace(trace.instruction_addresses.ptr, trace.index); }
                 return;
             }
         },

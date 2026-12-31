@@ -768,6 +768,114 @@ pub struct BuildCommand {
                     }
                 }
 
+                if (ctx.bundler_options.metafile.len > 0 || ctx.bundler_options.metafile_md.len > 0) {
+                    let mf = std.array_list.Managed(u8).init(allocator);
+                    defer mf.deinit();
+                    const w = mf.writer();
+                    const abs_mf = ctx.bundler_options.abs_paths_metafile;
+                    let cwd_buf: bun.PathBuffer = undefined;
+                    const cwd = bun.getcwd(&cwd_buf) catch "";
+                    w.writeAll("{\n  \"inputs\": {")?;
+                    let first_in = true;
+                    for (f of result.output_files) {
+                        const in_path = if (abs_mf) f.src_path.text else f.src_path.pretty;
+                        if (in_path.len == 0) continue;
+                        if (!first_in) w.writeAll(",")?;
+                        first_in = false;
+                        w.print("\n    {f}: {{\n      \"bytes\": {d},\n      \"imports\": []\n    }}", .{
+                            bun.fmt.formatJSONStringUTF8(in_path, .{}),
+                            f.size,
+                        })?;
+                    }
+                    w.writeAll("\n  },\n  \"outputs\": {")?;
+                    let first_out = true;
+                    for (f of result.output_files) {
+                        const in_path = if (abs_mf) f.src_path.text else f.src_path.pretty;
+                        const raw_dest = if (f.dest_path.len > 0) f.dest_path else std.fs.path.basename(in_path);
+                        const out_path = if (abs_mf && !std.fs.path.isAbsolute(raw_dest)) brk_p: {
+                            const clean = if (bun.strings.hasPrefixComptime(raw_dest, "./")) raw_dest[2..] else raw_dest;
+                            const outdir = ctx.bundler_options.outdir;
+                            if (outdir.len > 0) {
+                                if (std.fs.path.isAbsolute(outdir)) {
+                                    break :brk_p std.fs.path.resolve(allocator, &[outdir, clean])?;
+                                }
+                                break :brk_p std.fs.path.resolve(allocator, &[cwd, outdir, clean])?;
+                            }
+                            break :brk_p std.fs.path.resolve(allocator, &[cwd, clean])?;
+                        } else raw_dest;
+                        if (!first_out) w.writeAll(",")?;
+                        first_out = false;
+                        w.print("\n    {f}: {{\n      \"bytes\": {d},\n      \"inputs\": {{", .{
+                            bun.fmt.formatJSONStringUTF8(out_path, .{}),
+                            f.size,
+                        })?;
+                        if (in_path.len > 0) {
+                            w.print("\n        {f}: {{\n          \"bytesInOutput\": {d}\n        }}\n      ", .{
+                                bun.fmt.formatJSONStringUTF8(in_path, .{}),
+                                f.size,
+                            })?;
+                        }
+                        w.writeAll("},\n      \"imports\": [],\n      \"exports\": [")?;
+                        let first_exp = true;
+                        for (exp of f.exports.names) {
+                            if (!first_exp) w.writeAll(",")?;
+                            first_exp = false;
+                            w.print("{f}", .{bun.fmt.formatJSONStringUTF8(exp, .{})})?;
+                        }
+                        w.writeAll("]")?;
+                        if (in_path.len > 0) {
+                            w.print(",\n      \"entryPoint\": {f}", .{bun.fmt.formatJSONStringUTF8(in_path, .{})})?;
+                        }
+                        w.writeAll("\n    }")?;
+                    }
+                    w.writeAll("\n  }\n}\n")?;
+                    const metafile_json = mf.items;
+                    if (ctx.bundler_options.metafile.len > 0) {
+                        const file_res = bun.sys.File.makeOpen(ctx.bundler_options.metafile, bun.O.WRONLY | bun.O.CREAT | bun.O.TRUNC, 0o664);
+                        if (file_res == .err) {
+                            Output.err(file_res.err, "could not open metafile {f}", .{bun.fmt.quote(ctx.bundler_options.metafile)});
+                            exitOrWatch(1, ctx.debug.hot_reload == .watch);
+                        }
+                        const file = file_res.result;
+                        const _file_guard = CloseGuard<@TypeOf(file)>{ val: file };
+                        * = _file_guard;
+                        switch (file.writeAll(metafile_json)) {
+                            .result => {},
+                            .err => |e| {
+                                Output.err(e, "could not write metafile {f}", .{bun.fmt.quote(ctx.bundler_options.metafile)});
+                                exitOrWatch(1, ctx.debug.hot_reload == .watch);
+                                unreachable;
+                            },
+                        }
+                    }
+                    if (ctx.bundler_options.metafile_md.len > 0) {
+                        const metafile_md = MetafileBuilder.generateMarkdown(allocator, metafile_json) catch e => blk: {
+                            Output.warn("Failed to generate markdown metafile: {s}", .{@errorName(e)});
+                            break :blk null;
+                        };
+                        if (md_content := metafile_md) {
+                            const _md_guard = FreeGuard<@TypeOf(md_content)>{ allocator: allocator, slice: md_content };
+                            * = _md_guard;
+                            const file_res = bun.sys.File.makeOpen(ctx.bundler_options.metafile_md, bun.O.WRONLY | bun.O.CREAT | bun.O.TRUNC, 0o664);
+                            if (file_res == .err) {
+                                Output.err(file_res.err, "could not open metafile-md {f}", .{bun.fmt.quote(ctx.bundler_options.metafile_md)});
+                                exitOrWatch(1, ctx.debug.hot_reload == .watch);
+                            }
+                            const file = file_res.result;
+                            const _file_guard = CloseGuard<@TypeOf(file)>{ val: file };
+                            * = _file_guard;
+                            switch (file.writeAll(md_content)) {
+                                .result => {},
+                                .err => |e| {
+                                    Output.err(e, "could not write metafile-md {f}", .{bun.fmt.quote(ctx.bundler_options.metafile_md)});
+                                    exitOrWatch(1, ctx.debug.hot_reload == .watch);
+                                    unreachable;
+                                },
+                            }
+                        }
+                    }
+                }
+
                 break :brk result.output_files;
             }
 

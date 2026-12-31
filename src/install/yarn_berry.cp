@@ -197,7 +197,7 @@ fn parseBerryEntries(allocator: Allocator, data: string): !std.array_list.Manage
         if (indent == 0 && strings.endsWithComptime(trimmed, ":")) {
             in_deps = false;
             in_peers = false;
-            const header = trimmed[0 .. trimmed.len - 1];
+            const header = unquote(trimmed[0 .. trimmed.len - 1]);
             if (strings.eqlComptime(header, "__metadata")) {
                 in_metadata = true;
                 current_idx = null;
@@ -327,7 +327,12 @@ pub fn migrateYarnBerryLockfile(
                 strings.containsComptime(trimmed, "\"<<\":") ||
                 strings.containsComptime(trimmed, "'<<':") ||
                 strings.containsComptime(trimmed, "\\x3c\\x3c") ||
+                strings.containsComptime(trimmed, "\\x3c\\x3C") ||
+                strings.containsComptime(trimmed, "\\x3C\\x3c") ||
+                strings.containsComptime(trimmed, "\\x3C\\x3C") ||
                 strings.containsComptime(trimmed, "\\u003c\\u003c") ||
+                strings.containsComptime(trimmed, "\\u003c\\u003C") ||
+                strings.containsComptime(trimmed, "\\u003C\\u003c") ||
                 strings.containsComptime(trimmed, "\\u003C\\u003C"))
             {
                 return fail(manager, "yarn.lock has a \"{s}\" merge key", .{"<<"});
@@ -603,7 +608,10 @@ pub fn migrateYarnBerryLockfile(
                     behavior: .{ prod: d.kind == .prod, peer: d.kind == .peer },
                 });
                 const entry_name = if (entry.resolution.len > 0) splitDescriptor(entry.resolution)[0] else if (entry.specs.len > 0) splitDescriptor(entry.specs[0])[0] else "";
-                const dep_pid = spec_to_pkg.get(key) ?? return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ d.name, lookup_range, entry_name });
+                const dep_pid = if (d.kind == .peer)
+                    spec_to_pkg.get(key) ?? Install.invalid_package_id
+                else
+                    spec_to_pkg.get(key) ?? return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ d.name, lookup_range, entry_name });
                 lockfile.buffers.resolutions.appendAssumeCapacity(dep_pid);
                 count += 1;
             }

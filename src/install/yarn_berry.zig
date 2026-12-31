@@ -320,7 +320,7 @@ pub fn parseBerryEntries(allocator: Allocator, data: []const u8) !std.array_list
             if (((indent == 0) and strings.endsWithComptime(trimmed, ":"))) {
                 in_deps = false;
                 in_peers = false;
-                const header = trimmed[0..(trimmed.len - 1)];
+                const header = unquote(trimmed[0..(trimmed.len - 1)]);
                 if (strings.eqlComptime(header, "__metadata")) {
                     in_metadata = true;
                     current_idx = null;
@@ -458,7 +458,7 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                 if (strings.containsComptime(trimmed, "*a")) {
                     alias_refs = (alias_refs + 1);
                 }
-                if (((((((strings.hasPrefixComptime(trimmed, "<<:") or strings.eqlComptime(trimmed, "<<")) or strings.containsComptime(trimmed, "\"<<\":")) or strings.containsComptime(trimmed, "'<<':")) or strings.containsComptime(trimmed, "\\x3c\\x3c")) or strings.containsComptime(trimmed, "\\u003c\\u003c")) or strings.containsComptime(trimmed, "\\u003C\\u003C"))) {
+                if ((((((((((((strings.hasPrefixComptime(trimmed, "<<:") or strings.eqlComptime(trimmed, "<<")) or strings.containsComptime(trimmed, "\"<<\":")) or strings.containsComptime(trimmed, "'<<':")) or strings.containsComptime(trimmed, "\\x3c\\x3c")) or strings.containsComptime(trimmed, "\\x3c\\x3C")) or strings.containsComptime(trimmed, "\\x3C\\x3c")) or strings.containsComptime(trimmed, "\\x3C\\x3C")) or strings.containsComptime(trimmed, "\\u003c\\u003c")) or strings.containsComptime(trimmed, "\\u003c\\u003C")) or strings.containsComptime(trimmed, "\\u003C\\u003c")) or strings.containsComptime(trimmed, "\\u003C\\u003C"))) {
                     return fail(manager, "yarn.lock has a \"{s}\" merge key", .{ "<<" });
                 }
                 var indent: usize = 0;
@@ -759,7 +759,7 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                     const pv = ((Dependency.parse(allocator, ns, nh, vs.slice(lockfile.buffers.string_bytes.items), (&vs.sliced(lockfile.buffers.string_bytes.items)), log, manager)) orelse (Dependency.Version.zeroed));
                     _ = lockfile.buffers.dependencies.appendAssumeCapacity(Dependency{ .name = ns, .name_hash = nh, .version = pv, .behavior = .{ .prod = (d.kind == .prod), .peer = (d.kind == .peer) } });
                     const entry_name = (if ((entry.resolution.len > 0)) splitDescriptor(entry.resolution)[0] else (if ((entry.specs.len > 0)) splitDescriptor(entry.specs[0])[0] else ""));
-                    const dep_pid = ((spec_to_pkg.get(key)) orelse { return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), lookup_range, entry_name }); });
+                    const dep_pid = (if ((d.kind == .peer)) ((spec_to_pkg.get(key)) orelse (Install.invalid_package_id)) else ((spec_to_pkg.get(key)) orelse { return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), lookup_range, entry_name }); }));
                     _ = lockfile.buffers.resolutions.appendAssumeCapacity(dep_pid);
                     count = (count + 1);
                 }
