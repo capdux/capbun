@@ -54,6 +54,7 @@ pub const FuncDef = struct {
     ctor_fields_start: u32,
     ctor_fields_count: u32,
     is_async: bool = false,
+    is_generator: bool = false,
     has_rest: bool = false,
     may_import_own_original: bool = false,
     captures_first: u32 = 0,
@@ -197,6 +198,7 @@ pub const LoweredModule = struct {
     module_value_count: u32,
     module_is_async: bool,
     cur_fn_has_await: bool,
+    cur_gen_buf: u32,
     init_fn_id: u32,
     entry_path: []const u8,
     mod_hash: [16]u8,
@@ -254,6 +256,7 @@ pub const LoweredModule = struct {
             module_value_count: 0,
             module_is_async: false,
             cur_fn_has_await: false,
+            cur_gen_buf: wire_records.NONE,
             init_fn_id: 0,
             entry_path: "",
             mod_hash: @splat(@as(u8, '0')),
@@ -3228,6 +3231,23 @@ pub const LoweredModule = struct {
             * = kw;
             const operand = _.parseUnary()?;
             return _.emitAwait(operand);
+        }
+        if (_.cur_gen_buf != wire_records.NONE && _.peekKeyword("yield")) {
+            const kw = _.readIdent();
+            * = kw;
+            _.skipWsAndComments();
+            const is_star = _.matchByte('*');
+            _.skipWsAndComments();
+            const yv = if (_.atEnd() || _.peek() == ';' || _.peek() == '}' || _.peek() == ')' || _.peek() == ',')
+                _.emitUndefined()?
+            else
+                _.parseAssign()?;
+            if (is_star) {
+                * = _.emitAppendSpread(_.cur_gen_buf, yv)?;
+            } else {
+                * = _.emitAppendElement(_.cur_gen_buf, yv)?;
+            }
+            return yv;
         }
         if (_.peekKeyword("delete")) {
             const kw = _.readIdent();
@@ -6373,9 +6393,14 @@ pub const LoweredModule = struct {
                 }
                 * = _.readIdent();
                 _.skipWsAndComments();
+                const is_gen = _.matchByte('*');
+                _.skipWsAndComments();
                 const fn_name = if (isIdentStart(_.peek())) _.readIdent() else "";
                 const display_name = if (fn_name.len > 0) fn_name else "<anonymous>";
-                const fn_id = _.parseFuncDefWithName(display_name, true)?;
+                const fn_id = _.parseFuncDefWithName(display_name, !is_gen)?;
+                if (is_gen) {
+                    _.functions.items[@as(usize, fn_id - 1)].is_generator = true;
+                }
                 const cls = _.emitClosureForFn(fn_id, false)?;
                 if (fn_name.len > 0) _.declareVar(fn_name, cls)?;
                 return;
@@ -6389,9 +6414,14 @@ pub const LoweredModule = struct {
             }
             * = _.readIdent();
             _.skipWsAndComments();
+            const is_gen = _.matchByte('*');
+            _.skipWsAndComments();
             const fn_name = if (isIdentStart(_.peek())) _.readIdent() else "";
             const display_name = if (fn_name.len > 0) fn_name else "<anonymous>";
             const fn_id = _.parseFuncDefWithName(display_name, false)?;
+            if (is_gen) {
+                _.functions.items[@as(usize, fn_id - 1)].is_generator = true;
+            }
             const cls = _.emitClosureForFn(fn_id, false)?;
             if (fn_name.len > 0) _.declareVar(fn_name, cls)?;
             return;
@@ -6826,6 +6856,8 @@ pub const LoweredModule = struct {
         const kw = _.readIdent();
         * = kw;
         _.skipWsAndComments();
+        * = _.matchByte('*');
+        _.skipWsAndComments();
         const name = _.readIdent();
         * = name;
         _.skipWsAndComments();
@@ -6855,6 +6887,8 @@ pub const LoweredModule = struct {
     fn hoistFunctionDecl(*_, is_async: bool)! {
         const kw = _.readIdent();
         * = kw;
+        _.skipWsAndComments();
+        const is_gen = _.matchByte('*');
         _.skipWsAndComments();
         const name = _.readIdent();
         if (name.len == 0) {
@@ -6927,7 +6961,8 @@ pub const LoweredModule = struct {
             is_default_derived_ctor: false,
             ctor_fields_start: 0,
             ctor_fields_count: 0,
-            is_async: is_async,
+            is_async: is_async && !is_gen,
+            is_generator: is_gen,
         })?;
         if (name.len > 0 && !_.function_map.contains(name)) {
             _.function_map.put(_.allocator, name, _.functions.items.len - 1)?;
@@ -7542,7 +7577,7 @@ pub const LoweredModule = struct {
             _.cur_block = 0;
             _.cur_terminated = false;
             _.cur_fn_has_await = false;
-
+            _.cur_gen_buf = wire_records.NONE;
             const fn_entry = _.createBlock()?;
             _.setCurrentBlock(fn_entry);
 
@@ -7715,6 +7750,10 @@ pub const LoweredModule = struct {
                 } else if (_.cur_super_end <= _.cur_super_start && _.cur_ctor_fields_count > 0) {
                     _.emitInstanceFields(_.cur_ctor_fields_start, _.cur_ctor_fields_count)?;
                 }
+                if (_.functions.items[fi].is_generator) {
+                    const empty_gen: [0]u32 = undefined;
+                    _.cur_gen_buf = _.emitNewArray(empty_gen[0..0])?;
+                }
                 while (!_.atEnd() && !_.cur_terminated) {
                     const before = _.pos;
                     _.parseStatement()?;
@@ -7724,7 +7763,10 @@ pub const LoweredModule = struct {
                 }
 
                 if (!_.cur_terminated) {
-                    const ret_val = _.emitUndefined()?;
+                    const ret_val = if (_.cur_gen_buf != wire_records.NONE)
+                        _.cur_gen_buf
+                    else
+                        _.emitUndefined()?;
                     _.setReturn(_.cur_block, ret_val);
                 }
             }
@@ -7735,7 +7777,7 @@ pub const LoweredModule = struct {
             _.functions.items[fi].code_count = fn_code_count;
             _.functions.items[fi].block_count = _.block_count;
             _.functions.items[fi].value_count = _.next_val;
-            if (_.cur_fn_has_await) {
+            if (_.cur_fn_has_await && !_.functions.items[fi].is_generator) {
                 _.functions.items[fi].is_async = true;
             }
             if (body_end >= body_pos && body_end <= _.source.len) {
@@ -7752,6 +7794,7 @@ pub const LoweredModule = struct {
         }
 
         _.cur_fn_has_await = false;
+        _.cur_gen_buf = wire_records.NONE;
         _.source = orig_source;
         _.current_this_val = wire_records.NONE;
         _.cur_super_start = 0;
