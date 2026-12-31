@@ -1546,7 +1546,7 @@ export class FetchTasklet {
                     }
                     fetch_tasklet.url_proxy_buffer = new_buffer;
                     url = ZigURL.parse(new_buffer[0..old_url_len]);
-                    proxy = ZigURL.parse(new_buffer[old_url_len..]);
+                    proxy = ZigURL.parseProxy(new_buffer[old_url_len..]);
                 } else {
                     proxy = env_proxy;
                 }

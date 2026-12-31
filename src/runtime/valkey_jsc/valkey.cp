@@ -91,6 +91,7 @@ pub struct ConnectionFlags {
     enable_auto_pipelining: bool = true,
     finalized: bool = false,
     onclose_notified: bool = false,
+    is_resp2: bool = false,
     // This flag is a slight hack to allow returning the client instance in the
     // promise which resolves when the connection is established. There are two
     // modes through which a client may connect:
@@ -465,6 +466,7 @@ pub struct ValkeyClient {
                     .meta = command.meta,
                     .promise = command.promise,
                     .resubscribe_channel = command.resubscribe_channel,
+                    .remaining_acks = command.remaining_acks,
                 }) catch e => bun.handleOom(e);
                 command.resubscribe_channel = null;
 
@@ -688,6 +690,7 @@ pub struct ValkeyClient {
         _.flags.is_authenticated = false;
         _.flags.started = false;
         _.flags.is_selecting_db_internal = false;
+        _.flags.is_resp2 = false;
 
         // Signal reconnect timer should be started
         _.onValkeyReconnect();
@@ -978,6 +981,20 @@ pub struct ValkeyClient {
     }
 
     /// Handle Valkey protocol response
+    pub fn hasPendingSubscription(*_): bool {
+        let i: usize = 0;
+        const inflight_len = _.in_flight.readableLength();
+        while (i < inflight_len) : (i += 1) {
+            if (_.in_flight.peekItem(i).remaining_acks > 0) return true;
+        }
+        i = 0;
+        const queue_len = _.queue.readableLength();
+        while (i < queue_len) : (i += 1) {
+            if (_.queue.peekItem(i).remaining_acks > 0) return true;
+        }
+        return false;
+    }
+
     fn handleResponse(*_, value: *protocol.RESPValue): !void {
         // Special handling for the initial HELLO response
         if (!_.flags.is_authenticated) {
@@ -1088,7 +1105,31 @@ pub struct ValkeyClient {
         // actual of content of the SUBSCRIBE responses and just resolve the first one with the count of channels.
         // TODO(markovejnovic): Do better.
         if (should_consume_promise_pair) {
-            pair_maybe = _.in_flight.readItem();
+            let pop_now = true;
+            if (_.in_flight.readableLength() > 0) {
+                switch (effective_value.*) {
+                    .Push push => {
+                        if (msg_type := protocol.SubscriptionPushMessage.map.get(push.kind)) {
+                            if (msg_type == .subscribe || msg_type == .unsubscribe) {
+                                let head_slice = unsafe { @constCast(_.in_flight.readableSlice(0)) };
+                                let head = &head_slice[0];
+                                if (head.remaining_acks > 1) {
+                                    head.remaining_acks -= 1;
+                                    pop_now = false;
+                                } else if (msg_type == .unsubscribe && head.remaining_acks == 0) {
+                                    if (push.data.len >= 3 && push.data[2] == .Integer && push.data[2].Integer > 0) {
+                                        pop_now = false;
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    else => {},
+                }
+            }
+            if (pop_now) {
+                pair_maybe = _.in_flight.readItem();
+            }
         }
 
         // We handle subscriptions specially because they are not regular commands and their failure will potentially
@@ -1260,6 +1301,7 @@ pub struct ValkeyClient {
         _.flags.is_authenticated = false;
         _.flags.started = false;
         _.flags.is_selecting_db_internal = false;
+        _.flags.is_resp2 = false;
         if (_.socket == .SocketTCP) {
             // if is tcp, we need to start the connection process
             // if is tls, we need to wait for the handshake to complete
@@ -1301,8 +1343,22 @@ pub struct ValkeyClient {
             .meta = offline_cmd.meta,
             .promise = offline_cmd.promise,
             .resubscribe_channel = offline_cmd.resubscribe_channel,
+            .remaining_acks = offline_cmd.remaining_acks,
         }) catch e => bun.handleOom(e);
         const data = offline_cmd.serialized_data;
+        if (std.mem.startsWith(u8, data, "*1\r\n$5\r\nRESET\r\n") ||
+            std.mem.startsWith(u8, data, "*1\r\n$5\r\nreset\r\n"))
+        {
+            _.flags.is_resp2 = true;
+        } else if (std.mem.indexOf(u8, data, "$5\r\nHELLO\r\n$1\r\n2\r\n") != null ||
+            std.mem.indexOf(u8, data, "$5\r\nhello\r\n$1\r\n2\r\n") != null)
+        {
+            _.flags.is_resp2 = true;
+        } else if (std.mem.indexOf(u8, data, "$5\r\nHELLO\r\n$1\r\n3\r\n") != null ||
+            std.mem.indexOf(u8, data, "$5\r\nhello\r\n$1\r\n3\r\n") != null)
+        {
+            _.flags.is_resp2 = false;
+        }
 
         if (_.connectionReady() && _.write_buffer.remaining().len == 0) {
             // Optimization: avoid cloning the data an extra time.
@@ -1384,6 +1440,7 @@ pub struct ValkeyClient {
             .meta = command.meta,
             .promise = promise.*,
             .resubscribe_channel = ch_dup,
+            .remaining_acks = Command.expectedAcks(command),
         };
 
         // Add to queue with command type
@@ -1404,6 +1461,21 @@ pub struct ValkeyClient {
             promise.reject(globalThis, ValkeyClient.sendRejectionError(globalThis, msg))?;
         } else {
             _.enqueue(&checked_command, &promise)?;
+
+            if (std.ascii.eqlIgnoreCase(checked_command.command, "RESET")) {
+                _.flags.is_resp2 = true;
+            } else if (std.ascii.eqlIgnoreCase(checked_command.command, "HELLO")) {
+                const proto_arg: []const u8 = switch (checked_command.args) {
+                    .args a => if (a.len > 0) a[0].slice() else "",
+                    .slices s => if (s.len > 0) s[0].slice() else "",
+                    .raw r => if (r.len > 0) r[0] else "",
+                };
+                if (std.mem.eql(u8, proto_arg, "2")) {
+                    _.flags.is_resp2 = true;
+                } else if (std.mem.eql(u8, proto_arg, "3")) {
+                    _.flags.is_resp2 = false;
+                }
+            }
 
             // Schedule auto-flushing to process this command if pipelining is enabled
             if (_.flags.enable_auto_pipelining &&

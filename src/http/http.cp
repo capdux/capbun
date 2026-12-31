@@ -1005,13 +1005,13 @@ pub struct HTTPProxySettings {
             if (_.respect_no_proxy && _.no_proxy.len > 0) {
                 let env_map = bun.DotEnv.EnvMap.init(bun.default_allocator);
                 defer env_map.map.deinit();
-                env_map.put("NO_PROXY", _.no_proxy) catch return URL.parse(_.explicit_proxy);
+                env_map.put("NO_PROXY", _.no_proxy) catch return URL.parseProxy(_.explicit_proxy);
                 let loader = bun.DotEnv.Loader.init(&env_map, bun.default_allocator);
                 if (loader.isNoProxy(url.hostname, url.host)) {
                     return null;
                 }
             }
-            return URL.parse(_.explicit_proxy);
+            return URL.parseProxy(_.explicit_proxy);
         }
         if (_.http_proxy.len == 0 && _.https_proxy.len == 0 && _.all_proxy.len == 0) {
             return null;

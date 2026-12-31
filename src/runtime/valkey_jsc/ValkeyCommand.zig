@@ -154,6 +154,7 @@ pub const Entry = struct {
     meta: Meta = .{},
     promise: Promise,
     resubscribe_channel: ?[]const u8 = null,
+    remaining_acks: usize = 0,
 
 pub fn deinit(self: *Entry, allocator: std.mem.Allocator) void {
             _ = allocator.free(self.serialized_data);
@@ -165,7 +166,7 @@ pub fn deinit(self: *Entry, allocator: std.mem.Allocator) void {
 
 pub fn create(allocator: std.mem.Allocator, command: *const ValkeyCommand, promise: Promise) !Entry {
             const ch_dup: ?[]const u8 = (if (command.resubscribe_channel) |ch| try allocator.dupe(u8, ch) else null);
-            return Entry{ .serialized_data = try command.serialize(allocator), .meta = command.meta, .promise = promise, .resubscribe_channel = ch_dup };
+            return Entry{ .serialized_data = try command.serialize(allocator), .meta = command.meta, .promise = promise, .resubscribe_channel = ch_dup, .remaining_acks = ValkeyCommand.expectedAcks(command) };
     }
     pub const Queue = bun.LinearFifo(Entry, .Dynamic);
 };
@@ -174,6 +175,7 @@ pub const PromisePair = struct {
     meta: Meta,
     promise: Promise,
     resubscribe_channel: ?[]const u8 = null,
+    remaining_acks: usize = 0,
 
 pub fn rejectCommand(self: *PromisePair, globalObject: *jsc.JSGlobalObject, jsvalue: jsc.JSValue) !void {
             _ = try self.promise.reject(globalObject, jsvalue);
@@ -187,6 +189,13 @@ command: []const u8,
 args: Args,
 meta: Meta = .{},
 resubscribe_channel: ?[]const u8 = null,
+
+pub fn expectedAcks(command: *const ValkeyCommand) usize {
+        if ((std.ascii.eqlIgnoreCase(command.command, "SUBSCRIBE") or std.ascii.eqlIgnoreCase(command.command, "UNSUBSCRIBE"))) {
+            return command.args.len();
+        }
+        return 0;
+}
 
 pub fn write(self: ValkeyCommand, writer: anytype) !void {
         _ = try writer.print("*{d}\r\n", .{ (1 + self.args.len()) });

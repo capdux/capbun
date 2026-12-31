@@ -381,6 +381,18 @@ pub fn joinAlloc(self: *const URL, allocator: std.mem.Allocator, prefix: []const
     }
 
 pub fn parse(base: []const u8) URL {
+            return parseInternal(base, false);
+    }
+
+pub fn parseProxy(base: []const u8) URL {
+            return parseInternal(base, true);
+    }
+
+pub fn isSpecialScheme(protocol: []const u8) bool {
+            return (((((strings.eqlCaseInsensitiveASCII(protocol, "http", true) or strings.eqlCaseInsensitiveASCII(protocol, "https", true)) or strings.eqlCaseInsensitiveASCII(protocol, "ws", true)) or strings.eqlCaseInsensitiveASCII(protocol, "wss", true)) or strings.eqlCaseInsensitiveASCII(protocol, "ftp", true)) or strings.eqlCaseInsensitiveASCII(protocol, "file", true));
+    }
+
+pub fn parseInternal(base: []const u8, allow_backslash_in_userinfo: bool) URL {
             if ((base.len == 0)) {
                 return URL{  };
             }
@@ -393,7 +405,7 @@ pub fn parse(base: []const u8) URL {
             _ = &is_protocol_relative;
             switch (base[0]) {
 '@' => {
-offset = (offset + ((url.parsePassword(base[offset..])) orelse (0)));
+offset = (offset + ((url.parsePassword(base[offset..], false)) orelse (0)));
             offset = (offset + ((url.parseHost(base[offset..])) orelse (0)));
 },
 '/', 97...122, 65...90, 48...57, '-', '_', ':' => {
@@ -406,12 +418,13 @@ is_protocol_relative = (((base.len > 1) and (base[0] == 47)) and (base[1] == 47)
             const is_relative_path = ((!is_protocol_relative) and (base[0] == 47));
             if ((!is_relative_path)) {
                 if ((offset > 0)) {
+                    const break_on_backslash = (isSpecialScheme(url.protocol) and (!allow_backslash_in_userinfo));
                     if (strings.indexOfChar(base[offset..], 64)) |first_at| {
                         _ = &first_at;
-                        const auth_end = ((strings.indexOfAny(base[offset..], "/?#")) orelse (std.math.maxInt(u32)));
+                        const auth_end = (((if (break_on_backslash) strings.indexOfAny(base[offset..], "/?#\\") else strings.indexOfAny(base[offset..], "/?#"))) orelse (std.math.maxInt(u32)));
                         if ((first_at < auth_end)) {
-                            offset = (offset + ((url.parseUsername(base[offset..])) orelse (0)));
-                            offset = (offset + ((url.parsePassword(base[offset..])) orelse (0)));
+                            offset = (offset + ((url.parseUsername(base[offset..], break_on_backslash)) orelse (0)));
+                            offset = (offset + ((url.parsePassword(base[offset..], break_on_backslash)) orelse (0)));
                         }
                     }
                 }
@@ -524,7 +537,7 @@ else => {
             return null;
     }
 
-pub fn parseUsername(url: *URL, str: []const u8) ?u31 {
+pub fn parseUsername(url: *URL, str: []const u8, break_on_backslash: bool) ?u31 {
             url.username = "";
             if ((str.len < "@".len)) {
                 return null;
@@ -540,6 +553,11 @@ url.username = str[0..i];
 '?', '/' => {
 return null;
 },
+'\\' => {
+if (break_on_backslash) {
+                    return null;
+                }
+},
 else => {
 
 },
@@ -548,7 +566,7 @@ else => {
             return null;
     }
 
-pub fn parsePassword(url: *URL, str: []const u8) ?u31 {
+pub fn parsePassword(url: *URL, str: []const u8, break_on_backslash: bool) ?u31 {
             url.password = "";
             if ((str.len < "@".len)) {
                 return null;
@@ -564,6 +582,11 @@ last_at = i;
 },
 '?', '/', '#' => {
 break;
+},
+'\\' => {
+if (break_on_backslash) {
+                    break;
+                }
 },
 else => {
 

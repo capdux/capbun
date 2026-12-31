@@ -1555,6 +1555,11 @@ pub fn subscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, cal
             const err_val = valkey.ValkeyClient.sendRejectionError(globalObject, msg);
             return jsc.JSPromise.rejectedPromise(globalObject, err_val).toJS();
         }
+        if (client.client.flags.is_resp2) {
+            const err_val = protocol.valkeyErrorToJS(globalObject, "Subscriptions need RESP3, but this connection uses RESP2", protocol.RedisError.InvalidResponse);
+            _ = try client.client.failWithJSValue(globalObject, err_val);
+            return jsc.JSPromise.rejectedPromise(globalObject, err_val).toJS();
+        }
         for (validated_channel_args.items) |channel_arg| {
             _ = &channel_arg;
             _ = try client._subscription_ctx.upsertReceiveHandler(globalObject, channel_arg, handler_callback);
@@ -1572,7 +1577,9 @@ pub fn sendUnsubscribeRequestAndCleanup(client: *JSValkeyClient, this_js: jsc.JS
 }
 
 pub fn unsubscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
-        _ = try requireSubscriber(client, @src().fn_name);
+        if (((!client.isSubscriber()) and (!client.client.hasPendingSubscription()))) {
+            _ = try requireSubscriber(client, @src().fn_name);
+        }
         const args_view = callframe.arguments();
         var stack_fallback = std.heap.stackFallback(512, bun.default_allocator);
         _ = &stack_fallback;
@@ -1592,7 +1599,7 @@ pub fn unsubscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, c
             return try sendUnsubscribeRequestAndCleanup(client, callframe.this(), globalObject, redis_channels.items);
         }
         const channel_or_many = callframe.argument(0);
-        if ((!client._subscription_ctx.is_subscriber)) {
+        if (((!client._subscription_ctx.is_subscriber) and (!client.client.hasPendingSubscription()))) {
             return jsc.JSPromise.resolvedPromiseValue(globalObject, .js_undefined);
         }
         const listener_opt: ?JSValue = (if (((args_view.len == 2) and (!args_view[1].isUndefined()))) args_view[1] else (if ((((args_view.len >= 2) and channel_or_many.isString()) and args_view[1].isCallable())) args_view[1] else null));

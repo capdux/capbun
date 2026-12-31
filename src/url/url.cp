@@ -266,6 +266,23 @@ export struct URL {
     }
 
     pub static fn parse(base: string): URL {
+        return parseInternal(base, false);
+    }
+
+    pub static fn parseProxy(base: string): URL {
+        return parseInternal(base, true);
+    }
+
+    static fn isSpecialScheme(protocol: string): bool {
+        return strings.eqlCaseInsensitiveASCII(protocol, "http", true) ||
+            strings.eqlCaseInsensitiveASCII(protocol, "https", true) ||
+            strings.eqlCaseInsensitiveASCII(protocol, "ws", true) ||
+            strings.eqlCaseInsensitiveASCII(protocol, "wss", true) ||
+            strings.eqlCaseInsensitiveASCII(protocol, "ftp", true) ||
+            strings.eqlCaseInsensitiveASCII(protocol, "file", true);
+    }
+
+    static fn parseInternal(base: string, allow_backslash_in_userinfo: bool): URL {
         if (base.len == 0) return URL{};
         let url = URL{};
         url.href = base;
@@ -273,7 +290,7 @@ export struct URL {
         let is_protocol_relative = false;
         switch (base[0]) {
             '@' => {
-                offset += url.parsePassword(base[offset..]) ?? 0;
+                offset += url.parsePassword(base[offset..], false) ?? 0;
                 offset += url.parseHost(base[offset..]) ?? 0;
             },
             '/', 'a'..='z', 'A'..='Z', '0'..='9', '-', '_', ':' => {
@@ -290,11 +307,12 @@ export struct URL {
                     // if there's no protocol or @, it's ambiguous whether the colon is a port or a username.
                     if (offset > 0) {
                         // see https://github.com/oven-sh/bun/issues/1390
+                        const break_on_backslash = isSpecialScheme(url.protocol) && !allow_backslash_in_userinfo;
                         if (first_at := strings.indexOfChar(base[offset..], '@')) {
-                            const auth_end = strings.indexOfAny(base[offset..], "/?#") ?? std.math.maxInt(u32);
+                            const auth_end = (if (break_on_backslash) strings.indexOfAny(base[offset..], "/?#\\") else strings.indexOfAny(base[offset..], "/?#")) ?? std.math.maxInt(u32);
                             if (first_at < auth_end) {
-                                offset += url.parseUsername(base[offset..]) ?? 0;
-                                offset += url.parsePassword(base[offset..]) ?? 0;
+                                offset += url.parseUsername(base[offset..], break_on_backslash) ?? 0;
+                                offset += url.parsePassword(base[offset..], break_on_backslash) ?? 0;
                             }
                         }
                     }
@@ -402,7 +420,7 @@ export struct URL {
         return null;
     }
 
-    static fn parseUsername(url: *URL, str: string): u31? {
+    static fn parseUsername(url: *URL, str: string, break_on_backslash: bool): u31? {
         // reset it
         url.username = "";
 
@@ -419,13 +437,16 @@ export struct URL {
                 '?', '/' => {
                     return null;
                 },
+                '\\' => {
+                    if (break_on_backslash) return null;
+                },
                 else => {},
             }
         }
         return null;
     }
 
-    static fn parsePassword(url: *URL, str: string): u31? {
+    static fn parsePassword(url: *URL, str: string, break_on_backslash: bool): u31? {
         // reset it
         url.password = "";
 
@@ -440,6 +461,9 @@ export struct URL {
                 // if we reach a slash, "?", or "#", stop searching for authority '@'
                 '?', '/', '#' => {
                     break;
+                },
+                '\\' => {
+                    if (break_on_backslash) break;
                 },
                 else => {},
             }

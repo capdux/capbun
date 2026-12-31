@@ -653,12 +653,12 @@ pub fn getHttpProxy(self: *Loader, is_http: bool, hostname: ?[]const u8, host: ?
             _ = &http_proxy;
             if (scheme_proxy) |p| {
                 _ = &p;
-                http_proxy = URL.parse(p);
+                http_proxy = URL.parseProxy(p);
             } else {
                 if (self.getNonEmptyEnv("all_proxy", "ALL_PROXY")) |p| {
                     _ = &p;
                     if ((!self.isSocksProxy(p))) {
-                        http_proxy = URL.parse(p);
+                        http_proxy = URL.parseProxy(p);
                     }
                 }
             }

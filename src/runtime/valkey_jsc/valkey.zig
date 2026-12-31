@@ -259,6 +259,7 @@ pub const ConnectionFlags = struct {
     enable_auto_pipelining: bool = true,
     finalized: bool = false,
     onclose_notified: bool = false,
+    is_resp2: bool = false,
     connection_promise_returns_client: bool = false,
 };
 
@@ -536,7 +537,7 @@ pub fn onAutoFlush(self: *ValkeyClient) bool {
                 if ((!(command.*).meta.supports_auto_pipelining)) {
                     break;
                 }
-                if (self.in_flight.writeItem(.{ .meta = (command.*).meta, .promise = (command.*).promise, .resubscribe_channel = (command.*).resubscribe_channel })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+                if (self.in_flight.writeItem(.{ .meta = (command.*).meta, .promise = (command.*).promise, .resubscribe_channel = (command.*).resubscribe_channel, .remaining_acks = (command.*).remaining_acks })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
                 (command.*).resubscribe_channel = null;
                 total = (total + 1);
                 total_bytelength = (total_bytelength + (command.*).serialized_data.len);
@@ -744,6 +745,7 @@ pub fn onClose(self: *ValkeyClient) bun.JSTerminated!void {
             self.flags.is_authenticated = false;
             self.flags.started = false;
             self.flags.is_selecting_db_internal = false;
+            self.flags.is_resp2 = false;
             _ = self.onValkeyReconnect();
     }
 
@@ -970,6 +972,25 @@ _ = try self.fail("Authentication failed with unexpected response", protocol.Red
 }
     }
 
+pub fn hasPendingSubscription(self: *ValkeyClient) bool {
+            var i: usize = 0;
+            _ = &i;
+            const inflight_len = self.in_flight.readableLength();
+            while ((i < inflight_len)) : (i = (i + 1)) {
+                if ((self.in_flight.peekItem(i).remaining_acks > 0)) {
+                    return true;
+                }
+            }
+            i = 0;
+            const queue_len = self.queue.readableLength();
+            while ((i < queue_len)) : (i = (i + 1)) {
+                if ((self.queue.peekItem(i).remaining_acks > 0)) {
+                    return true;
+                }
+            }
+            return false;
+    }
+
 pub fn handleResponse(self: *ValkeyClient, value: *protocol.RESPValue) !void {
             if ((!self.flags.is_authenticated)) {
                 _ = try self.handleHelloResponse(value);
@@ -1051,7 +1072,42 @@ else => {
 }
             }
             if (should_consume_promise_pair) {
-                pair_maybe = self.in_flight.readItem();
+                var pop_now = true;
+                _ = &pop_now;
+                if ((self.in_flight.readableLength() > 0)) {
+                    switch (effective_value.*) {
+.Push => |push| {
+if (protocol.SubscriptionPushMessage.map.get(push.kind)) |msg_type| {
+                        _ = &msg_type;
+                        if (((msg_type == .subscribe) or (msg_type == .unsubscribe))) {
+                            var head_slice = (blk_u_16: {
+                            break :blk_u_16 @constCast(self.in_flight.readableSlice(0));
+
+});
+                            _ = &head_slice;
+                            var head = (&head_slice[0]);
+                            _ = &head;
+                            if ((head.remaining_acks > 1)) {
+                                head.remaining_acks = (head.remaining_acks - 1);
+                                pop_now = false;
+                            } else {
+                                if (((msg_type == .unsubscribe) and (head.remaining_acks == 0))) {
+                                    if ((((push.data.len >= 3) and (push.data[2] == .Integer)) and (push.data[2].Integer > 0))) {
+                                        pop_now = false;
+                                    }
+                                }
+                            }
+                        }
+                    }
+},
+else => {
+
+},
+}
+                }
+                if (pop_now) {
+                    pair_maybe = self.in_flight.readItem();
+                }
             }
             var request_is_subscribe = false;
             _ = &request_is_subscribe;
@@ -1062,8 +1118,8 @@ else => {
                 _ = debug("This client is a subscriber. Handling as subscriber...", .{});
                 switch (effective_value.*) {
 .Error => |err_str| {
-const globalThis: *jsc.JSGlobalObject = (blk_u_16: {
-                break :blk_u_16 self.globalObject();
+const globalThis: *jsc.JSGlobalObject = (blk_u_17: {
+                break :blk_u_17 self.globalObject();
 
 });
                 if (pair_maybe) |*p| {
@@ -1206,6 +1262,7 @@ pub fn onOpen(self: *ValkeyClient, socket: uws.AnySocket) bun.JSTerminated!void 
             self.flags.is_authenticated = false;
             self.flags.started = false;
             self.flags.is_selecting_db_internal = false;
+            self.flags.is_resp2 = false;
             if ((self.socket == .SocketTCP)) {
                 _ = try self.start();
             }
@@ -1234,8 +1291,19 @@ pub fn drain(self: *ValkeyClient) bool {
             const offline_cmd = ((self.queue.readItem()) orelse {
             return false;
 });
-            if (self.in_flight.writeItem(.{ .meta = offline_cmd.meta, .promise = offline_cmd.promise, .resubscribe_channel = offline_cmd.resubscribe_channel })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
+            if (self.in_flight.writeItem(.{ .meta = offline_cmd.meta, .promise = offline_cmd.promise, .resubscribe_channel = offline_cmd.resubscribe_channel, .remaining_acks = offline_cmd.remaining_acks })) |_| {} else |e| { _ = &e; _ = bun.handleOom(e); }
             const data = offline_cmd.serialized_data;
+            if ((std.mem.startsWith(u8, data, "*1\r\n$5\r\nRESET\r\n") or std.mem.startsWith(u8, data, "*1\r\n$5\r\nreset\r\n"))) {
+                self.flags.is_resp2 = true;
+            } else {
+                if (((std.mem.indexOf(u8, data, "$5\r\nHELLO\r\n$1\r\n2\r\n") != null) or (std.mem.indexOf(u8, data, "$5\r\nhello\r\n$1\r\n2\r\n") != null))) {
+                    self.flags.is_resp2 = true;
+                } else {
+                    if (((std.mem.indexOf(u8, data, "$5\r\nHELLO\r\n$1\r\n3\r\n") != null) or (std.mem.indexOf(u8, data, "$5\r\nhello\r\n$1\r\n3\r\n") != null))) {
+                        self.flags.is_resp2 = false;
+                    }
+                }
+            }
             if ((self.connectionReady() and (self.write_buffer.remaining().len == 0))) {
                 var data_guard = FreeGuard(u8){ .allocator = self.allocator, .slice = data };
                 _ = &data_guard;
@@ -1285,7 +1353,7 @@ _ = unreachable;
 },
 }
             const ch_dup: ?[]const u8 = (if (command.resubscribe_channel) |ch| ((self.allocator.dupe(u8, ch)) catch null) else null);
-            const cmd_pair = Command.PromisePair{ .meta = command.meta, .promise = promise.*, .resubscribe_channel = ch_dup };
+            const cmd_pair = Command.PromisePair{ .meta = command.meta, .promise = promise.*, .resubscribe_channel = ch_dup, .remaining_acks = Command.expectedAcks(command) };
             _ = try self.in_flight.writeItem(cmd_pair);
             _ = self.flushData();
     }
@@ -1302,6 +1370,24 @@ pub fn send(self: *ValkeyClient, globalThis: *jsc.JSGlobalObject, command: *cons
                 _ = try promise.reject(globalThis, ValkeyClient.sendRejectionError(globalThis, msg));
             } else {
                 _ = try self.enqueue((&checked_command), (&promise));
+                if (std.ascii.eqlIgnoreCase(checked_command.command, "RESET")) {
+                    self.flags.is_resp2 = true;
+                } else {
+                    if (std.ascii.eqlIgnoreCase(checked_command.command, "HELLO")) {
+                        const proto_arg: []const u8 = (switch (checked_command.args) {
+.args => |a| (if ((a.len > 0)) a[0].slice() else ""),
+.slices => |s| (if ((s.len > 0)) s[0].slice() else ""),
+.raw => |r| (if ((r.len > 0)) r[0] else ""),
+});
+                        if (std.mem.eql(u8, proto_arg, "2")) {
+                            self.flags.is_resp2 = true;
+                        } else {
+                            if (std.mem.eql(u8, proto_arg, "3")) {
+                                self.flags.is_resp2 = false;
+                            }
+                        }
+                    }
+                }
                 if ((((self.flags.enable_auto_pipelining and checked_command.meta.supports_auto_pipelining) and (self.status == .connected)) and (self.queue.readableLength() > 0))) {
                     _ = self.registerAutoFlusher(self.vm);
                 }
@@ -1409,8 +1495,8 @@ pub fn dupeBytesWith(alloc: std.mem.Allocator, src: []const u8) ![]u8 {
 
 pub fn freeConstBytes(alloc: std.mem.Allocator, slice: []const u8) void {
         if ((slice.len > 0)) {
-            var buf = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_18: {
-            break :blk_u_18 @constCast(slice);
+            var buf = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_19: {
+            break :blk_u_19 @constCast(slice);
 
 }));
             _ = &buf;

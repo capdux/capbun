@@ -2219,11 +2219,11 @@ _ = entry_steps[@as(usize, @intCast(entry_id.get()))].store(.done, .monotonic);
                         continue;
                     }
                     var pkg_cache_dir_subpath = AutoRelPath.@"from"((switch (pkg_res_tag) {
-.npm => manager.cachedNPMPackageFolderName(pkg_name.slice(string_buf), (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version, patch_info.contentsHash()),
-.git => manager.cachedGitFolderName((&pkg_res.value.git), patch_info.contentsHash()),
-.github => manager.cachedGitHubFolderName((&pkg_res.value.github), patch_info.contentsHash()),
-.local_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).local_tarball, patch_info.contentsHash()),
-.remote_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).remote_tarball, patch_info.contentsHash()),
+.npm => manager.cachedNPMPackageFolderName(pkg_name.slice(string_buf), (if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).npm.version, null),
+.git => manager.cachedGitFolderName((&pkg_res.value.git), null),
+.github => manager.cachedGitHubFolderName((&pkg_res.value.github), null),
+.local_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).local_tarball, null),
+.remote_tarball => manager.cachedTarballFolderName((if (@typeInfo(@TypeOf(pkg_res)) == .@"enum") @intFromEnum(pkg_res) else pkg_res.value).remote_tarball, null),
 else => (comptime unreachable),
 }));
                     _ = &pkg_cache_dir_subpath;
@@ -2242,24 +2242,21 @@ else => (comptime unreachable),
                     const missing_from_cache = (switch (manager.getPreinstallState(pkg_id)) {
 .done => false,
 else => missing_from_cache: {
-                    if ((patch_info == .none)) {
-                        const exists = (switch (pkg_res_tag) {
+                    const exists = (switch (pkg_res_tag) {
 .npm => exists: {
-                        var _cache_dir_save_guard = AutoRelPathResetGuard_{ .scope = pkg_cache_dir_subpath.save() };
-                        _ = &_cache_dir_save_guard;
-                        var ___cache_dir_save_guard_moved = false; _ = &___cache_dir_save_guard_moved;
-                        defer if (!___cache_dir_save_guard_moved) { ___cache_dir_save_guard_moved = true; const __T = @TypeOf(_cache_dir_save_guard); if (@typeInfo(__T) == .optional) { if (_cache_dir_save_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _cache_dir_save_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _cache_dir_save_guard; _drop_val.__cp_deinit(); } };
-                        _ = pkg_cache_dir_subpath.append("package.json");
-                        break :exists sys.existsAt(cache_dir, pkg_cache_dir_subpath.sliceZ());
+                    var _cache_dir_save_guard = AutoRelPathResetGuard_{ .scope = pkg_cache_dir_subpath.save() };
+                    _ = &_cache_dir_save_guard;
+                    var ___cache_dir_save_guard_moved = false; _ = &___cache_dir_save_guard_moved;
+                    defer if (!___cache_dir_save_guard_moved) { ___cache_dir_save_guard_moved = true; const __T = @TypeOf(_cache_dir_save_guard); if (@typeInfo(__T) == .optional) { if (_cache_dir_save_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _cache_dir_save_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _cache_dir_save_guard; _drop_val.__cp_deinit(); } };
+                    _ = pkg_cache_dir_subpath.append("package.json");
+                    break :exists sys.existsAt(cache_dir, pkg_cache_dir_subpath.sliceZ());
 },
 else => sys.directoryExistsAt(cache_dir, pkg_cache_dir_subpath.sliceZ()).unwrapOr(false),
 });
-                        if (exists) {
-                            _ = manager.setPreinstallState(pkg_id, installer.lockfile, .done);
-                        }
-                        break :missing_from_cache (!exists);
+                    if (exists) {
+                        _ = manager.setPreinstallState(pkg_id, installer.lockfile, .done);
                     }
-                    break :missing_from_cache true;
+                    break :missing_from_cache (!exists);
 },
 });
                     if ((!missing_from_cache)) {

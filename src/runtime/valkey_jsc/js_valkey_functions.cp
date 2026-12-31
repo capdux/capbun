@@ -1285,6 +1285,15 @@ pub fn subscribe(
         const err_val = valkey.ValkeyClient.sendRejectionError(globalObject, msg);
         return jsc.JSPromise.rejectedPromise(globalObject, err_val).toJS();
     }
+    if (client.client.flags.is_resp2) {
+        const err_val = protocol.valkeyErrorToJS(
+            globalObject,
+            "Subscriptions need RESP3, but this connection uses RESP2",
+            protocol.RedisError.InvalidResponse,
+        );
+        client.client.failWithJSValue(globalObject, err_val)?;
+        return jsc.JSPromise.rejectedPromise(globalObject, err_val).toJS();
+    }
 
     for (channel_arg of validated_channel_args.items) {
         // What we do here is add our receive handler. Notice that this doesn't really do anything until the
@@ -1345,8 +1354,10 @@ pub fn unsubscribe(
     globalObject: *jsc.JSGlobalObject,
     callframe: *jsc.CallFrame,
 ): bun.JSError!JSValue {
-    // Check if we're in subscription mode
-    requireSubscriber(client, @src().fn_name)?;
+    // Check if we're in subscription mode or have an unacknowledged SUBSCRIBE
+    if (!client.isSubscriber() && !client.client.hasPendingSubscription()) {
+        requireSubscriber(client, @src().fn_name)?;
+    }
 
     const args_view = callframe.arguments();
 
@@ -1366,7 +1377,7 @@ pub fn unsubscribe(
     const channel_or_many = callframe.argument(0);
 
     // Get the subscription context
-    if (!client._subscription_ctx.is_subscriber) {
+    if (!client._subscription_ctx.is_subscriber && !client.client.hasPendingSubscription()) {
         return jsc.JSPromise.resolvedPromiseValue(globalObject, .js_undefined);
     }
 

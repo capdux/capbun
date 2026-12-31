@@ -119,6 +119,7 @@ pub struct Entry {
     pub meta: Meta = {},
     pub promise: Promise,
     pub resubscribe_channel: ([]const u8)? = null,
+    pub remaining_acks: usize = 0,
 
     pub const Queue = bun.LinearFifo(Entry, .Dynamic);
 
@@ -141,6 +142,7 @@ pub struct Entry {
             meta: command.meta,
             promise: promise,
             resubscribe_channel: ch_dup,
+            remaining_acks: ValkeyCommand.expectedAcks(command),
         };
     }
 }
@@ -149,6 +151,7 @@ pub struct PromisePair {
     pub meta: Meta,
     pub promise: Promise,
     pub resubscribe_channel: ([]const u8)? = null,
+    pub remaining_acks: usize = 0,
 
     pub const Queue = bun.LinearFifo(PromisePair, .Dynamic);
 
@@ -164,6 +167,15 @@ pub struct PromisePair {
     args: Args,
     meta: Meta = {},
     resubscribe_channel: ([]const u8)? = null,
+
+    pub static fn expectedAcks(command: *const ValkeyCommand): usize {
+        if (std.ascii.eqlIgnoreCase(command.command, "SUBSCRIBE") ||
+            std.ascii.eqlIgnoreCase(command.command, "UNSUBSCRIBE"))
+        {
+            return command.args.len();
+        }
+        return 0;
+    }
 
     pub fn write(writer: anytype): ! {
         (writer.print("*{d}\r\n", .{1 + _.args.len()}))?;

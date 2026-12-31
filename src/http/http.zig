@@ -385,14 +385,14 @@ pub fn resolve(self: HTTPProxySettings, url: bun.URL) ?bun.URL {
                     defer {
                     _ = env_map.map.deinit();
                     }
-                    if (env_map.put("NO_PROXY", self.no_proxy)) |_| {} else |__ce_1| { _ = &__ce_1; return URL.parse(self.explicit_proxy); }
+                    if (env_map.put("NO_PROXY", self.no_proxy)) |_| {} else |__ce_1| { _ = &__ce_1; return URL.parseProxy(self.explicit_proxy); }
                     var loader = bun.DotEnv.Loader.init((&env_map), bun.default_allocator);
                     _ = &loader;
                     if (loader.isNoProxy(url.hostname, url.host)) {
                         return null;
                     }
                 }
-                return URL.parse(self.explicit_proxy);
+                return URL.parseProxy(self.explicit_proxy);
             }
             if ((((self.http_proxy.len == 0) and (self.https_proxy.len == 0)) and (self.all_proxy.len == 0))) {
                 return null;

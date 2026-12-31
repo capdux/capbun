@@ -444,10 +444,10 @@ pub struct Loader {
             _.getNonEmptyEnv("https_proxy", "HTTPS_PROXY");
         let http_proxy: URL? = null;
         if (p := scheme_proxy) {
-            http_proxy = URL.parse(p);
+            http_proxy = URL.parseProxy(p);
         } else if (p := _.getNonEmptyEnv("all_proxy", "ALL_PROXY")) {
             if (!isSocksProxy(p)) {
-                http_proxy = URL.parse(p);
+                http_proxy = URL.parseProxy(p);
             }
         }
 

@@ -1762,11 +1762,11 @@ pub fn installIsolatedPackages(
                     }
 
                     let pkg_cache_dir_subpath = AutoRelPath.@"from"(switch (pkg_res_tag) {
-                        .npm => manager.cachedNPMPackageFolderName(pkg_name.slice(string_buf), pkg_res.value.npm.version, patch_info.contentsHash()),
-                        .git => manager.cachedGitFolderName(&pkg_res.value.git, patch_info.contentsHash()),
-                        .github => manager.cachedGitHubFolderName(&pkg_res.value.github, patch_info.contentsHash()),
-                        .local_tarball => manager.cachedTarballFolderName(pkg_res.value.local_tarball, patch_info.contentsHash()),
-                        .remote_tarball => manager.cachedTarballFolderName(pkg_res.value.remote_tarball, patch_info.contentsHash()),
+                        .npm => manager.cachedNPMPackageFolderName(pkg_name.slice(string_buf), pkg_res.value.npm.version, null),
+                        .git => manager.cachedGitFolderName(&pkg_res.value.git, null),
+                        .github => manager.cachedGitHubFolderName(&pkg_res.value.github, null),
+                        .local_tarball => manager.cachedTarballFolderName(pkg_res.value.local_tarball, null),
+                        .remote_tarball => manager.cachedTarballFolderName(pkg_res.value.remote_tarball, null),
 
                         else => comptime unreachable,
                     });
@@ -1780,23 +1780,18 @@ pub fn installIsolatedPackages(
                     const missing_from_cache = switch (manager.getPreinstallState(pkg_id)) {
                         .done => false,
                         else => missing_from_cache: {
-                            if (patch_info == .none) {
-                                const exists = switch (pkg_res_tag) {
-                                    .npm => exists: {
-                                        const _cache_dir_save_guard = AutoRelPathResetGuard_{ scope: pkg_cache_dir_subpath.save() };
-                                        pkg_cache_dir_subpath.append("package.json");
-                                        break :exists sys.existsAt(cache_dir, pkg_cache_dir_subpath.sliceZ());
-                                    },
-                                    else => sys.directoryExistsAt(cache_dir, pkg_cache_dir_subpath.sliceZ()).unwrapOr(false),
-                                };
-                                if (exists) {
-                                    manager.setPreinstallState(pkg_id, installer.lockfile, .done);
-                                }
-                                break :missing_from_cache !exists;
+                            const exists = switch (pkg_res_tag) {
+                                .npm => exists: {
+                                    const _cache_dir_save_guard = AutoRelPathResetGuard_{ scope: pkg_cache_dir_subpath.save() };
+                                    pkg_cache_dir_subpath.append("package.json");
+                                    break :exists sys.existsAt(cache_dir, pkg_cache_dir_subpath.sliceZ());
+                                },
+                                else => sys.directoryExistsAt(cache_dir, pkg_cache_dir_subpath.sliceZ()).unwrapOr(false),
+                            };
+                            if (exists) {
+                                manager.setPreinstallState(pkg_id, installer.lockfile, .done);
                             }
-
-                            // TODO: why does this look like it will never work?
-                            break :missing_from_cache true;
+                            break :missing_from_cache !exists;
                         },
                     };
 
