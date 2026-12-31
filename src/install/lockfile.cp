@@ -861,6 +861,7 @@ trusted_dependencies: TrustedDependenciesSet? = null,
 patched_dependencies: PatchedDependenciesMap = {},
 overrides: OverrideMap = {},
 catalogs: CatalogMap = {},
+package_extension_tarball_urls: std.StringHashMapUnmanaged(void) = {},
 
 saved_config_version: bun.ConfigVersion?,
 
@@ -1037,6 +1038,7 @@ pub static fn loadFromBytes(client: *Lockfile, pm: (*PackageManager)?, buf: []u8
     client.workspace_versions = {};
     client.overrides = {};
     client.catalogs = {};
+    client.package_extension_tarball_urls = {};
     client.patched_dependencies = {};
 
     const load_result = Lockfile.Serializer.load(client, &stream, allocator, log, pm) catch e => {
@@ -2059,6 +2061,7 @@ pub static fn initEmpty(client: *Lockfile, allocator: Allocator) {
         workspace_versions: {},
         overrides: {},
         catalogs: {},
+        package_extension_tarball_urls: {},
         meta_hash: zero_hash,
         saved_config_version: null,
     };
@@ -2296,6 +2299,11 @@ pub static fn deinit(client: *Lockfile) {
     client.workspace_versions.deinit(client.allocator);
     client.overrides.deinit(client.allocator);
     client.catalogs.deinit(client.allocator);
+    let ext_it = client.package_extension_tarball_urls.keyIterator();
+    while (k := ext_it.next()) {
+        unsafe { client.allocator.free(k.*); }
+    }
+    client.package_extension_tarball_urls.deinit(client.allocator);
 }
 
 

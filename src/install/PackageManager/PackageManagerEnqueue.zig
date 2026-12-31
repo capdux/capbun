@@ -1282,9 +1282,9 @@ pub fn isWorkspaceDeclaredPath(lockfile: *const Lockfile, id: PackageID) bool {
         _ = &folder_buf;
         const folder_parts: [1][]const u8 = [1][]const u8{ (if (@typeInfo(@TypeOf(target_res)) == .@"enum") @intFromEnum(target_res) else target_res.value).folder.slice(buf) };
         const folder_abs = ((Path.joinAbsStringBufChecked(FileSystem.instance.top_level_dir, (&folder_buf), (&folder_parts), .auto)) orelse { return false; });
-        var declarer_id: PackageID = (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(PackageID, @enumFromInt(0)) else @as(PackageID, 0));
+        var declarer_id: PackageID = (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(PackageID, @enumFromInt(0)) else if (comptime @typeInfo(PackageID) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(PackageID, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(PackageID, @intFromPtr(0)) else cp_cast_int(PackageID, 0)) else if (comptime @typeInfo(PackageID) == .float) cp_cast_float(PackageID, 0) else @as(PackageID, 0));
         _ = &declarer_id;
-        while ((declarer_id < pkg_resolutions.len)) : (declarer_id = (declarer_id + (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(PackageID, @enumFromInt(1)) else @as(PackageID, 1)))) {
+        while ((declarer_id < pkg_resolutions.len)) : (declarer_id = (declarer_id + (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(PackageID, @enumFromInt(1)) else if (comptime @typeInfo(PackageID) == .int) (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(PackageID, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(PackageID, @intFromPtr(1)) else cp_cast_int(PackageID, 1)) else if (comptime @typeInfo(PackageID) == .float) cp_cast_float(PackageID, 1) else @as(PackageID, 1)))) {
             const declarer_res = pkg_resolutions[@as(usize, @intCast(declarer_id))];
             const declarer_dir: []const u8 = (switch (declarer_res.tag) {
 .root => "",
@@ -1391,12 +1391,15 @@ pub fn isTarballAuthAllowed(lockfile: *const Lockfile, id: DependencyID, url: []
                 }
             }
         }
+        if (lockfile.package_extension_tarball_urls.contains(url)) {
+            return true;
+        }
         const pkg_resolutions = lockfile.packages.items(.resolution);
         const pkg_deps = lockfile.packages.items(.dependencies);
         const deps_buf = lockfile.buffers.dependencies.items;
-        var pkg_id: PackageID = (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(PackageID, @enumFromInt(0)) else @as(PackageID, 0));
+        var pkg_id: PackageID = (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(PackageID, @enumFromInt(0)) else if (comptime @typeInfo(PackageID) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(PackageID, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(PackageID, @intFromPtr(0)) else cp_cast_int(PackageID, 0)) else if (comptime @typeInfo(PackageID) == .float) cp_cast_float(PackageID, 0) else @as(PackageID, 0));
         _ = &pkg_id;
-        while ((pkg_id < pkg_resolutions.len)) : (pkg_id = (pkg_id + (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(PackageID, @enumFromInt(1)) else @as(PackageID, 1)))) {
+        while ((pkg_id < pkg_resolutions.len)) : (pkg_id = (pkg_id + (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(PackageID, @enumFromInt(1)) else if (comptime @typeInfo(PackageID) == .int) (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(PackageID, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(PackageID, @intFromPtr(1)) else cp_cast_int(PackageID, 1)) else if (comptime @typeInfo(PackageID) == .float) cp_cast_float(PackageID, 1) else @as(PackageID, 1)))) {
             const tag = pkg_resolutions[@as(usize, @intCast(pkg_id))].tag;
             if ((((tag != .root) and (tag != .workspace)) and (!((tag == .folder) and isWorkspaceDeclaredPath(lockfile, pkg_id))))) {
                 continue;

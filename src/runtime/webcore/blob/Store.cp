@@ -216,10 +216,9 @@ pub struct StoreS3 {
         let promise = JSPromise.Strong.init(globalThis);
         const value_fn = JSPromise.Strong.value;
         let value = value_fn(promise);
-        let proxy_url = globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null);
-        let proxy = if (proxy_url != null) proxy_url.?.href else null;
         let aws_options = _.getCredentialsWithOptions(extra_options, globalThis)?;
         const aws_options_guard = DeinitGuard<S3CredentialsWithOptions>{ val: aws_options };
+        let proxy = aws_options.credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
         store.ref();
 
         s3Delete(&aws_options.credentials, _.path(), unsafe { @ptrCast(&StoreS3UnlinkWrapper.resolve) }, bun.new(StoreS3UnlinkWrapper, .{
@@ -239,10 +238,9 @@ pub struct StoreS3 {
         let promise = JSPromise.Strong.init(globalThis);
         const value_fn = JSPromise.Strong.value;
         let value = value_fn(promise);
-        let proxy_url = globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null);
-        let proxy = if (proxy_url != null) proxy_url.?.href else null;
         let aws_options = _.getCredentialsWithOptions(extra_options, globalThis)?;
         const aws_options_guard = DeinitGuard<S3CredentialsWithOptions>{ val: aws_options };
+        let proxy = aws_options.credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
 
         let options = getListObjectsOptionsFromJS(globalThis, listOptions)?;
         store.ref();

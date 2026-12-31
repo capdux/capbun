@@ -804,27 +804,42 @@ pub struct PackageManagerCommand {
                     const failed = PackageManagerCommand.execCachePrune(ctx.allocator, outpath, max_age_days, dry_run);
                     Global.exit(if (failed) 1 else 0);
                 } else if (strings.eqlComptime(cache_sub, "pack")) {
-                    if (pm.options.positionals.len != 3) {
+                    if (pm.options.positionals.len != 3 || pm.options.positionals[2].len == 0) {
                         Output.errGeneric("expected exactly one {s}", .{ "<file>" });
                         Output.flush();
                         Output.errorWriter().writeAll("usage: bun pm cache pack <file>\n") catch {};
                         Output.flush();
                         Global.exit(1);
                     }
-                    const dest_path = pm.options.positionals[2];
+                    const dest_raw = pm.options.positionals[2];
+                    const dest_path = if (std.fs.path.isAbsolute(dest_raw))
+                        dest_raw
+                    else
+                        std.fs.path.resolve(ctx.allocator, &[cwd, dest_raw]) catch dest_raw;
                     const load_lockfile = pm.lockfile.loadFromCwd(pm, ctx.allocator, ctx.log, true);
                     PackageManagerCommand.handleLoadLockfileErrorsFor(load_lockfile, pm, "pack");
-                    cache_pack.execPack(pm, ctx.allocator, dest_path, pm.options.dry_run);
+                    cache_pack.execPack(pm, ctx.allocator, dest_path, dest_raw, pm.options.dry_run);
                     Global.exit(0);
                 } else if (strings.eqlComptime(cache_sub, "unpack")) {
-                    if (pm.options.positionals.len != 3) {
+                    if (pm.options.positionals.len != 3 || pm.options.positionals[2].len == 0) {
                         Output.errGeneric("expected exactly one {s}", .{ "<file>" });
                         Output.flush();
                         Output.errorWriter().writeAll("usage: bun pm cache unpack <file>\n") catch {};
                         Output.flush();
                         Global.exit(1);
                     }
-                    const src_path = pm.options.positionals[2];
+                    const src_raw = pm.options.positionals[2];
+                    const src_norm = if (std.mem.indexOfScalar(u8, src_raw, '\\') != null) brk: {
+                        const copy = ctx.allocator.dupe(u8, src_raw) catch break :brk src_raw;
+                        for (*ch of copy) {
+                            if (ch == '\\') ch = '/';
+                        }
+                        break :brk copy;
+                    } else src_raw;
+                    const src_path = if (std.fs.path.isAbsolute(src_norm))
+                        src_norm
+                    else
+                        std.fs.path.resolve(ctx.allocator, &[cwd, src_norm]) catch src_norm;
                     cache_pack.execUnpack(pm, ctx.allocator, src_path, pm.options.dry_run);
                     Global.exit(0);
                 } else {

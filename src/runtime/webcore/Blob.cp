@@ -579,10 +579,7 @@ fn writeFileWithEmptySourceToDestination(ctx: *JSGlobalObject, destination_blob:
 
             const promise = jsc.JSPromise.Strong.init(ctx);
             const promise_value = promise.value();
-            let proxy_url: ([]const u8)? = null;
-            if (p := ctx.bunVM().transpiler.env.getHttpProxy(true, null, null)) {
-                proxy_url = p.href;
-            }
+            const proxy_url = aws_options.credentials.getProxyUrl(ctx.bunVM().transpiler.env);
             destination_store.ref();
             const wrapper = Wrapper.new(.{
                 .promise = promise,
@@ -716,10 +713,7 @@ pub fn writeFileWithSourceDestination(ctx: *JSGlobalObject, source_blob: *Blob, 
             return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(ctx, ctx.takeException(e));
         };
         const _guard_aws = DeinitGuard<S3.S3CredentialsWithOptions>{ ptr: &aws_options };
-        let proxy_url: ([]const u8)? = null;
-        if (p := ctx.bunVM().transpiler.env.getHttpProxy(true, null, null)) {
-            proxy_url = p.href;
-        }
+        const proxy_url = aws_options.credentials.getProxyUrl(ctx.bunVM().transpiler.env);
         switch (source_store.data) {
             .bytes bytes => {
                 if (bytes.len > S3.MultiPartUploadOptions.MAX_SINGLE_UPLOAD_SIZE) {
@@ -1118,10 +1112,7 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
                             const s3 = &destination_blob.store.?.data.s3;
                             let aws_options = s3.getCredentialsWithOptions(options.extra_options, globalThis)?;
                             const _guard_aws = DeinitGuard<S3.S3CredentialsWithOptions>{ ptr: &aws_options };
-                            let proxy_url: ([]const u8)? = null;
-                            if (p := globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null)) {
-                                proxy_url = p.href;
-                            }
+                            const proxy_url = aws_options.credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
                             return S3.uploadStream(
                                 (if (options.extra_options != null) aws_options.credentials.dupe() else s3.getCredentials()),
                                 s3.path(),
@@ -1151,11 +1142,8 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
                                 destination_blob.detach();
                                 return globalThis.throwInvalidArguments("ReadableStream has already been used", .{});
                             }
-                            let proxy_url: ([]const u8)? = null;
-                            if (p := globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null)) {
-                                proxy_url = p.href;
-                            }
                             const s3 = &destination_blob.store.?.data.s3;
+                            const proxy_url = (if (options.extra_options != null) &aws_options.credentials else s3.getCredentials()).getProxyUrl(globalThis.bunVM().transpiler.env);
                             return S3.uploadStream(
                                 (if (options.extra_options != null) aws_options.credentials.dupe() else s3.getCredentials()),
                                 s3.path(),
@@ -1245,10 +1233,7 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
                             const s3 = &destination_blob.store.?.data.s3;
                             let aws_options = s3.getCredentialsWithOptions(options.extra_options, globalThis)?;
                             const _guard_aws = DeinitGuard<S3.S3CredentialsWithOptions>{ ptr: &aws_options };
-                            let proxy_url: ([]const u8)? = null;
-                            if (p := globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null)) {
-                                proxy_url = p.href;
-                            }
+                            const proxy_url = aws_options.credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
                             return S3.uploadStream(
                                 (if (options.extra_options != null) aws_options.credentials.dupe() else s3.getCredentials()),
                                 s3.path(),
@@ -1277,11 +1262,8 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
                                 destination_blob.detach();
                                 return globalThis.throwInvalidArguments("ReadableStream has already been used", .{});
                             }
-                            let proxy_url: ([]const u8)? = null;
-                            if (p := globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null)) {
-                                proxy_url = p.href;
-                            }
                             const s3 = &destination_blob.store.?.data.s3;
+                            const proxy_url = (if (options.extra_options != null) &aws_options.credentials else s3.getCredentials()).getProxyUrl(globalThis.bunVM().transpiler.env);
                             return S3.uploadStream(
                                 (if (options.extra_options != null) aws_options.credentials.dupe() else s3.getCredentials()),
                                 s3.path(),
@@ -2247,10 +2229,7 @@ struct S3BlobDownloadTask {
 
         task.poll_ref.ref(globalThis.bunVM());
         const s3_store = &task.blob.store.?.data.s3;
-        let proxy: ([]const u8)? = null;
-        if (p := env.getHttpProxy(true, null, null)) {
-            proxy = p.href;
-        }
+        const proxy = s3_store.getCredentials().getProxyUrl(env);
         if (blob.offset > 0) {
             const len: usize? = if (blob.size != Blob.max_size) @intCast(blob.size) else null;
             const offset: usize = @intCast(blob.offset);
@@ -2493,10 +2472,7 @@ pub struct BlobExternalSharedDescriptor {
             const env = t.vm.transpiler.env;
             const cred = t.blob.store.?.data.s3.getCredentials();
             const path = t.blob.store.?.data.s3.path();
-            let proxy: ([]const u8)? = null;
-            if (p := env.getHttpProxy(true, null, null)) {
-                proxy = p.href;
-            }
+            const proxy = cred.getProxyUrl(env);
             const payer = t.blob.store.?.data.s3.request_payer;
             if (_.offset > 0 || _.size != Blob.max_size) {
                 const len: usize? = if (_.size != Blob.max_size) @intCast(_.size) else null;
@@ -3868,8 +3844,7 @@ pub struct BlobExternalSharedDescriptor {
         if (_.isS3()) {
             const s3 = &_.store.?.data.s3;
             const path = s3.path();
-            const proxy = globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null);
-            const proxy_url: ([]const u8)? = if (proxy != null) proxy.?.href else null;
+            const proxy_url = s3.getCredentials().getProxyUrl(globalThis.bunVM().transpiler.env);
             if (arguments.len > 0) {
                 const options = arguments[0];
                 if (options.isObject()) {
@@ -4452,10 +4427,7 @@ pub struct BlobExternalSharedDescriptor {
             const _guard_aws = DeinitGuard<S3.S3CredentialsWithOptions>{ ptr: &aws_options };
 
             const path = s3.path();
-            let proxy_url: ([]const u8)? = null;
-            if (p := globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null)) {
-                proxy_url = p.href;
-            }
+            const proxy_url = aws_options.credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
 
             return S3.uploadStream(
                 (if (extra_options != null) aws_options.credentials.dupe() else s3.getCredentials()),

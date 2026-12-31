@@ -246,13 +246,7 @@ pub fn exists(globalThis: *JSGlobalObject, blob: *Blob) JSTerminatedError!JSValu
             const credentials = s3_store.getCredentials();
             const path = s3_store.path();
             const env = globalThis.bunVM().transpiler.env;
-            const maybe_proxy = env.getHttpProxy(true, null, null);
-            var proxy_url: ?[]const u8 = null;
-            _ = &proxy_url;
-            if (maybe_proxy) |proxy| {
-                _ = &proxy;
-                proxy_url = proxy.href;
-            }
+            const proxy_url = credentials.getProxyUrl(env);
             _ = try S3.stat(credentials, path, (blk_u_0: {
             break :blk_u_0 @ptrCast((&S3BlobStatTask.onS3ExistsResolved));
 
@@ -276,13 +270,7 @@ pub fn stat(globalThis: *JSGlobalObject, blob: *Blob) JSTerminatedError!JSValue 
             const credentials = s3_store.getCredentials();
             const path = s3_store.path();
             const env = globalThis.bunVM().transpiler.env;
-            const maybe_proxy = env.getHttpProxy(true, null, null);
-            var proxy_url: ?[]const u8 = null;
-            _ = &proxy_url;
-            if (maybe_proxy) |proxy| {
-                _ = &proxy;
-                proxy_url = proxy.href;
-            }
+            const proxy_url = credentials.getProxyUrl(env);
             _ = try S3.stat(credentials, path, (blk_u_1: {
             break :blk_u_1 @ptrCast((&S3BlobStatTask.onS3StatResolved));
 
@@ -306,13 +294,7 @@ pub fn size(globalThis: *JSGlobalObject, blob: *Blob) JSTerminatedError!JSValue 
             const credentials = s3_store.getCredentials();
             const path = s3_store.path();
             const env = globalThis.bunVM().transpiler.env;
-            const maybe_proxy = env.getHttpProxy(true, null, null);
-            var proxy_url: ?[]const u8 = null;
-            _ = &proxy_url;
-            if (maybe_proxy) |proxy| {
-                _ = &proxy;
-                proxy_url = proxy.href;
-            }
+            const proxy_url = credentials.getProxyUrl(env);
             _ = try S3.stat(credentials, path, (blk_u_2: {
             break :blk_u_2 @ptrCast((&S3BlobStatTask.onS3SizeResolved));
 

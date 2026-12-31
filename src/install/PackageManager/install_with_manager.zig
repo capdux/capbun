@@ -434,6 +434,16 @@ if ((ctx.log.errors > 0)) {
         var resolver: void = undefined;
         _ = &resolver;
         _ = try maybe_root.parse((&lockfile), manager, manager.allocator, manager.log, (&source_copy), void, (&resolver), Features.main);
+        var old_ext_it = manager.lockfile.package_extension_tarball_urls.keyIterator();
+        _ = &old_ext_it;
+        while (old_ext_it.next()) |k| {
+            {
+                _ = manager.lockfile.allocator.free(k.*);
+            }
+        }
+        _ = manager.lockfile.package_extension_tarball_urls.deinit(manager.lockfile.allocator);
+        manager.lockfile.package_extension_tarball_urls = lockfile.package_extension_tarball_urls;
+        lockfile.package_extension_tarball_urls = .{};
         const mapping = try (blk_u_7: {
         break :blk_u_7 manager.lockfile.allocator.alloc(PackageID, maybe_root.dependencies.len);
 

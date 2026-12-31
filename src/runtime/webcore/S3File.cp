@@ -461,11 +461,7 @@ export class S3BlobStatTask {
         const credentials = s3_store.getCredentials();
         const path = s3_store.path();
         const env = globalThis.bunVM().transpiler.env;
-        const maybe_proxy = env.getHttpProxy(true, null, null);
-        let proxy_url: ([]const u8)? = null;
-        if (proxy := maybe_proxy) {
-            proxy_url = proxy.href;
-        }
+        const proxy_url = credentials.getProxyUrl(env);
 
         S3.stat(credentials, path, unsafe { @ptrCast(&S3BlobStatTask.onS3ExistsResolved) }, task, proxy_url, s3_store.request_payer)?;
         _guard_task.disarm();
@@ -488,11 +484,7 @@ export class S3BlobStatTask {
         const credentials = s3_store.getCredentials();
         const path = s3_store.path();
         const env = globalThis.bunVM().transpiler.env;
-        const maybe_proxy = env.getHttpProxy(true, null, null);
-        let proxy_url: ([]const u8)? = null;
-        if (proxy := maybe_proxy) {
-            proxy_url = proxy.href;
-        }
+        const proxy_url = credentials.getProxyUrl(env);
 
         S3.stat(credentials, path, unsafe { @ptrCast(&S3BlobStatTask.onS3StatResolved) }, task, proxy_url, s3_store.request_payer)?;
         _guard_task.disarm();
@@ -515,11 +507,7 @@ export class S3BlobStatTask {
         const credentials = s3_store.getCredentials();
         const path = s3_store.path();
         const env = globalThis.bunVM().transpiler.env;
-        const maybe_proxy = env.getHttpProxy(true, null, null);
-        let proxy_url: ([]const u8)? = null;
-        if (proxy := maybe_proxy) {
-            proxy_url = proxy.href;
-        }
+        const proxy_url = credentials.getProxyUrl(env);
 
         S3.stat(credentials, path, unsafe { @ptrCast(&S3BlobStatTask.onS3SizeResolved) }, task, proxy_url, s3_store.request_payer)?;
         _guard_task.disarm();

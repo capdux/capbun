@@ -894,6 +894,7 @@ trusted_dependencies: ?TrustedDependenciesSet = null,
 patched_dependencies: PatchedDependenciesMap = .{},
 overrides: OverrideMap = .{},
 catalogs: CatalogMap = .{},
+package_extension_tarball_urls: std.StringHashMapUnmanaged(void) = .{},
 saved_config_version: ?bun.ConfigVersion,
 
 pub fn isEmpty(client: *const Lockfile) bool {
@@ -980,6 +981,7 @@ pub fn loadFromBytes(client: *Lockfile, pm: ?*PackageManager, buf: []u8, allocat
         client.workspace_versions = .{};
         client.overrides = .{};
         client.catalogs = .{};
+        client.package_extension_tarball_urls = .{};
         client.patched_dependencies = .{};
         const load_result = (blk_catch_15: { break :blk_catch_15 ((Lockfile.Serializer.load(client, (&stream), allocator, log, pm)) catch |e| { _ = &e; return LoadResult{ .@"err" = .{ .step = .parse_file, .value = e, .lockfile_path = "bun.lockb", .format = .binary } }; }); });
         if (Environment.allow_assert) {
@@ -1811,10 +1813,10 @@ _ = file.close();
 },
 }
         if (comptime Environment.isPosix) {
-            var filemode = (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(493)) == .int or @typeInfo(@TypeOf(493)) == .comptime_int)) @as(bun.Mode, @enumFromInt(493)) else @as(bun.Mode, 493));
+            var filemode = (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(493)) == .int or @typeInfo(@TypeOf(493)) == .comptime_int)) @as(bun.Mode, @enumFromInt(493)) else if (comptime @typeInfo(bun.Mode) == .int) (if (comptime @typeInfo(@TypeOf(493)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(493)) else if (comptime @typeInfo(@TypeOf(493)) == .pointer and @typeInfo(@TypeOf(493)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(493)) else cp_cast_int(bun.Mode, 493)) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 493) else @as(bun.Mode, 493));
             _ = &filemode;
             if ((save_format == .text)) {
-                filemode = (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(420)) == .int or @typeInfo(@TypeOf(420)) == .comptime_int)) @as(bun.Mode, @enumFromInt(420)) else @as(bun.Mode, 420));
+                filemode = (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(420)) == .int or @typeInfo(@TypeOf(420)) == .comptime_int)) @as(bun.Mode, @enumFromInt(420)) else if (comptime @typeInfo(bun.Mode) == .int) (if (comptime @typeInfo(@TypeOf(420)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(420)) else if (comptime @typeInfo(@TypeOf(420)) == .pointer and @typeInfo(@TypeOf(420)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(420)) else cp_cast_int(bun.Mode, 420)) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 420) else @as(bun.Mode, 420));
             }
             switch (bun.sys.fchmod(file.handle, filemode)) {
 .err => |e| {
@@ -1856,7 +1858,7 @@ pub inline fn strWithType(client: *const Lockfile, comptime Type: type, slicable
 }
 
 pub fn initEmpty(client: *Lockfile, allocator: Allocator) void {
-        client.* = .{ .format = Lockfile.FormatVersion.current, .packages = .{}, .buffers = .{}, .package_index = PackageIndex.Map.initContext(allocator, .{}), .string_pool = StringPool.init(allocator), .allocator = allocator, .scratch = Scratch.init(allocator), .scripts = .{}, .trusted_dependencies = null, .workspace_paths = .{}, .workspace_versions = .{}, .overrides = .{}, .catalogs = .{}, .meta_hash = zero_hash, .saved_config_version = null };
+        client.* = .{ .format = Lockfile.FormatVersion.current, .packages = .{}, .buffers = .{}, .package_index = PackageIndex.Map.initContext(allocator, .{}), .string_pool = StringPool.init(allocator), .allocator = allocator, .scratch = Scratch.init(allocator), .scripts = .{}, .trusted_dependencies = null, .workspace_paths = .{}, .workspace_versions = .{}, .overrides = .{}, .catalogs = .{}, .package_extension_tarball_urls = .{}, .meta_hash = zero_hash, .saved_config_version = null };
 }
 
 pub fn getPackageID(self: *Lockfile, name_hash: u64, version: ?Dependency.Version, resolution: *const Resolution) ?PackageID {
@@ -2041,6 +2043,14 @@ pub fn deinit(client: *Lockfile) void {
         _ = client.workspace_versions.deinit(client.allocator);
         _ = client.overrides.deinit(client.allocator);
         _ = client.catalogs.deinit(client.allocator);
+        var ext_it = client.package_extension_tarball_urls.keyIterator();
+        _ = &ext_it;
+        while (ext_it.next()) |k| {
+            {
+                _ = client.allocator.free(k.*);
+            }
+        }
+        _ = client.package_extension_tarball_urls.deinit(client.allocator);
 }
 
 pub fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count: usize, allocator: std.mem.Allocator) OOM!bool {

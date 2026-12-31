@@ -301,6 +301,13 @@ pub fn installWithManager(
                     &resolver,
                     Features.main,
                 )?;
+                let old_ext_it = manager.lockfile.package_extension_tarball_urls.keyIterator();
+                while (k := old_ext_it.next()) {
+                    unsafe { manager.lockfile.allocator.free(k.*); }
+                }
+                manager.lockfile.package_extension_tarball_urls.deinit(manager.lockfile.allocator);
+                manager.lockfile.package_extension_tarball_urls = lockfile.package_extension_tarball_urls;
+                lockfile.package_extension_tarball_urls = {};
                 const mapping = unsafe { manager.lockfile.allocator.alloc(PackageID, maybe_root.dependencies.len) }?;
                 @memset(mapping, invalid_package_id);
 

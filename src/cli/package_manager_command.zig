@@ -885,28 +885,40 @@ pub fn exec(ctx: Command.Context) !void {
                                                             _ = Global.exit((if (failed) 1 else 0));
                                                         } else {
                                                             if (strings.eqlComptime(cache_sub, "pack")) {
-                                                                if ((pm.options.positionals.len != 3)) {
+                                                                if (((pm.options.positionals.len != 3) or (pm.options.positionals[2].len == 0))) {
                                                                     _ = Output.errGeneric("expected exactly one {s}", .{ "<file>" });
                                                                     _ = Output.flush();
                                                                     if (Output.errorWriter().writeAll("usage: bun pm cache pack <file>\n")) |_| {} else |__ce_44| { _ = &__ce_44;  }
                                                                     _ = Output.flush();
                                                                     _ = Global.exit(1);
                                                                 }
-                                                                const dest_path = pm.options.positionals[2];
+                                                                const dest_raw = pm.options.positionals[2];
+                                                                const dest_path = (if (std.fs.path.isAbsolute(dest_raw)) dest_raw else (blk_catch_45: { break :blk_catch_45 ((std.fs.path.resolve(ctx.allocator, (&.{ cwd, dest_raw }))) catch |__ce_45| { _ = &__ce_45; break :blk_catch_45 dest_raw; }); }));
                                                                 const load_lockfile = pm.lockfile.loadFromCwd(pm, ctx.allocator, ctx.log, true);
                                                                 _ = PackageManagerCommand.handleLoadLockfileErrorsFor(load_lockfile, pm, "pack");
-                                                                _ = cache_pack.execPack(pm, ctx.allocator, dest_path, pm.options.dry_run);
+                                                                _ = cache_pack.execPack(pm, ctx.allocator, dest_path, dest_raw, pm.options.dry_run);
                                                                 _ = Global.exit(0);
                                                             } else {
                                                                 if (strings.eqlComptime(cache_sub, "unpack")) {
-                                                                    if ((pm.options.positionals.len != 3)) {
+                                                                    if (((pm.options.positionals.len != 3) or (pm.options.positionals[2].len == 0))) {
                                                                         _ = Output.errGeneric("expected exactly one {s}", .{ "<file>" });
                                                                         _ = Output.flush();
-                                                                        if (Output.errorWriter().writeAll("usage: bun pm cache unpack <file>\n")) |_| {} else |__ce_45| { _ = &__ce_45;  }
+                                                                        if (Output.errorWriter().writeAll("usage: bun pm cache unpack <file>\n")) |_| {} else |__ce_46| { _ = &__ce_46;  }
                                                                         _ = Output.flush();
                                                                         _ = Global.exit(1);
                                                                     }
-                                                                    const src_path = pm.options.positionals[2];
+                                                                    const src_raw = pm.options.positionals[2];
+                                                                    const src_norm = (if ((std.mem.indexOfScalar(u8, src_raw, 92) != null)) brk: {
+                                                                    const copy = (blk_catch_47: { break :blk_catch_47 ((ctx.allocator.dupe(u8, src_raw)) catch |__ce_47| { _ = &__ce_47; break :brk src_raw; }); });
+                                                                    for (cp_mut_slice(&copy)) |*ch| {
+                                                                        _ = &ch;
+                                                                        if (((ch.*) == 92)) {
+                                                                            (ch.*) = 47;
+                                                                        }
+                                                                    }
+                                                                    break :brk copy;
+} else src_raw);
+                                                                    const src_path = (if (std.fs.path.isAbsolute(src_norm)) src_norm else (blk_catch_48: { break :blk_catch_48 ((std.fs.path.resolve(ctx.allocator, (&.{ cwd, src_norm }))) catch |__ce_48| { _ = &__ce_48; break :blk_catch_48 src_norm; }); }));
                                                                     _ = cache_pack.execUnpack(pm, ctx.allocator, src_path, pm.options.dry_run);
                                                                     _ = Global.exit(0);
                                                                 } else {
@@ -920,9 +932,9 @@ pub fn exec(ctx: Command.Context) !void {
                                                 _ = &dir;
                                                 var fd = pm.getCacheDirectory();
                                                 _ = &fd;
-                                                const outpath = (blk_catch_46: { break :blk_catch_46 ((bun.getFdPath(.fromStdDir(fd), (&dir))) catch |e| { _ = &e; _ = Output.errGeneric("could not get the cache directory: {s}", .{ (if ((e == error.NameTooLong)) "ENAMETOOLONG" else @errorName(e)) });
-                                                break :blk_catch_46 Global.crash(); }); });
-                                                if (Output.writer().writeAll(outpath)) |_| {} else |__ce_47| { _ = &__ce_47;  }
+                                                const outpath = (blk_catch_49: { break :blk_catch_49 ((bun.getFdPath(.fromStdDir(fd), (&dir))) catch |e| { _ = &e; _ = Output.errGeneric("could not get the cache directory: {s}", .{ (if ((e == error.NameTooLong)) "ENAMETOOLONG" else @errorName(e)) });
+                                                break :blk_catch_49 Global.crash(); }); });
+                                                if (Output.writer().writeAll(outpath)) |_| {} else |__ce_50| { _ = &__ce_50;  }
                                                 _ = Global.exit(0);
                                             } else {
                                                 if (strings.eqlComptime(subcommand, "default-trusted")) {
@@ -944,7 +956,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                                 if ((pm.options.global and (load_lockfile == .not_found))) {
                                                                     var gbuf: bun.PathBuffer = undefined;
                                                                     _ = &gbuf;
-                                                                    const display_dir = (blk_catch_48: { break :blk_catch_48 ((bun.getcwd((&gbuf))) catch |__ce_48| { _ = &__ce_48; break :blk_catch_48 cwd; }); });
+                                                                    const display_dir = (blk_catch_51: { break :blk_catch_51 ((bun.getcwd((&gbuf))) catch |__ce_51| { _ = &__ce_51; break :blk_catch_51 cwd; }); });
                                                                     _ = Output.flush();
                                                                     _ = Output.disableBuffering();
                                                                     if (strings.leftHasAnyInRight(args, (&.{ "-A", "-a", "--all" }))) {
@@ -966,7 +978,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                                 const hoisted = lockfile.buffers.hoisted_dependencies.items;
                                                                 const has_node_modules = bun.sys.existsZ("node_modules");
                                                                 const has_bun_store = (has_node_modules and bun.sys.existsZ("node_modules/.bun"));
-                                                                const store_entries = (if (has_bun_store) (blk_catch_49: { break :blk_catch_49 ((loadBunStoreEntries(ctx.allocator)) catch |__ce_49| { _ = &__ce_49; break :blk_catch_49 @as([][]u8, empty_store_entries[0..0]); }); }) else empty_store_entries[0..0]);
+                                                                const store_entries = (if (has_bun_store) (blk_catch_52: { break :blk_catch_52 ((loadBunStoreEntries(ctx.allocator)) catch |__ce_52| { _ = &__ce_52; break :blk_catch_52 @as([][]u8, empty_store_entries[0..0]); }); }) else empty_store_entries[0..0]);
                                                                 defer {
                                                                 _ = freeBunStoreEntries(ctx.allocator, store_entries);
                                                                 }
@@ -1004,8 +1016,8 @@ pub fn exec(ctx: Command.Context) !void {
                                                                     if (trusted_only) {
                                                                         var cwd_buf: bun.PathBuffer = undefined;
                                                                         _ = &cwd_buf;
-                                                                        const path = (blk_catch_50: { break :blk_catch_50 ((bun.getcwd((&cwd_buf))) catch |__ce_50| { _ = &__ce_50; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
-                                                                        break :blk_catch_50 Global.exit(1); }); });
+                                                                        const path = (blk_catch_53: { break :blk_catch_53 ((bun.getcwd((&cwd_buf))) catch |__ce_53| { _ = &__ce_53; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
+                                                                        break :blk_catch_53 Global.exit(1); }); });
                                                                         _ = Output.println("{s} node_modules", .{ path });
                                                                         const dependencies = lockfile.buffers.dependencies.items;
                                                                         var all_trusted_guard = DeinitGuard(std.array_list.Managed(DependencyID)){ .val = std.array_list.Managed(DependencyID).init(ctx.allocator) };
@@ -1088,8 +1100,8 @@ pub fn exec(ctx: Command.Context) !void {
                                                                 } else {
                                                                     var cwd_buf: bun.PathBuffer = undefined;
                                                                     _ = &cwd_buf;
-                                                                    const path = (blk_catch_51: { break :blk_catch_51 ((bun.getcwd((&cwd_buf))) catch |__ce_51| { _ = &__ce_51; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
-                                                                    break :blk_catch_51 Global.exit(1); }); });
+                                                                    const path = (blk_catch_54: { break :blk_catch_54 ((bun.getcwd((&cwd_buf))) catch |__ce_54| { _ = &__ce_54; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
+                                                                    break :blk_catch_54 Global.exit(1); }); });
                                                                     const dependencies = lockfile.buffers.dependencies.items;
                                                                     var installed_count: usize = 0;
                                                                     _ = &installed_count;
@@ -1198,7 +1210,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                                             _ = root_scripts.appendToLockfile(lockfile);
                                                                         }
                                                                     }
-                                                                    lockfile.meta_hash = (blk_catch_52: { break :blk_catch_52 ((lockfile.generateMetaHash(false, lockfile.packages.len)) catch |__ce_52| { _ = &__ce_52; break :blk_catch_52 lockfile.meta_hash; }); });
+                                                                    lockfile.meta_hash = (blk_catch_55: { break :blk_catch_55 ((lockfile.generateMetaHash(false, lockfile.packages.len)) catch |__ce_55| { _ = &__ce_55; break :blk_catch_55 lockfile.meta_hash; }); });
                                                                     if (pm.options.dry_run) {
                                                                         _ = Output.prettyln("dry run: would write bun.lock", .{});
                                                                     } else {
@@ -1334,8 +1346,8 @@ pub fn printNodeModulesFolderStructure(directory: *const NodeModulesFolder, dire
             } else {
                 var cwd_buf: bun.PathBuffer = undefined;
                 _ = &cwd_buf;
-                const path = (blk_catch_53: { break :blk_catch_53 ((bun.getcwd((&cwd_buf))) catch |__ce_53| { _ = &__ce_53; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
-                break :blk_catch_53 Global.exit(1); }); });
+                const path = (blk_catch_56: { break :blk_catch_56 ((bun.getcwd((&cwd_buf))) catch |__ce_56| { _ = &__ce_56; _ = Output.prettyErrorln("<r><red>error<r>: Could not get current working directory", .{});
+                break :blk_catch_56 Global.exit(1); }); });
                 _ = Output.println("{s} node_modules", .{ path });
             }
         }
@@ -1434,7 +1446,7 @@ pub fn isHoistedDependency(hoisted: []const DependencyID, target: DependencyID) 
 pub fn loadBunStoreEntries(allocator: std.mem.Allocator) ![][]u8 {
         var dir_res = bun.sys.openatA(bun.FD.cwd(), "node_modules/.bun", (bun.O.RDONLY | bun.O.DIRECTORY), 0);
         _ = &dir_res;
-        const dir_fd = (blk_catch_54: { break :blk_catch_54 ((dir_res.unwrap()) catch |__ce_54| { _ = &__ce_54; return empty_store_entries[0..0]; }); });
+        const dir_fd = (blk_catch_57: { break :blk_catch_57 ((dir_res.unwrap()) catch |__ce_57| { _ = &__ce_57; return empty_store_entries[0..0]; }); });
         defer {
         _ = dir_fd.close();
         }
@@ -1480,9 +1492,9 @@ pub fn isInBunStore(allocator: std.mem.Allocator, entries: []const []u8, pkg_nam
         _ = key.deinit();
         }
         if ((resolution.tag == .folder)) {
-            if (key.writer().print("{f}@file+{f}", .{ pkg_name.fmtStorePath(buf), (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).folder.fmtStorePath(buf) })) |_| {} else |__ce_56| { _ = &__ce_56; return false; }
+            if (key.writer().print("{f}@file+{f}", .{ pkg_name.fmtStorePath(buf), (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).folder.fmtStorePath(buf) })) |_| {} else |__ce_59| { _ = &__ce_59; return false; }
         } else {
-            if (key.writer().print("{f}@{f}", .{ pkg_name.fmtStorePath(buf), resolution.fmtStorePath(buf) })) |_| {} else |__ce_57| { _ = &__ce_57; return false; }
+            if (key.writer().print("{f}@{f}", .{ pkg_name.fmtStorePath(buf), resolution.fmtStorePath(buf) })) |_| {} else |__ce_60| { _ = &__ce_60; return false; }
         }
         var lo: usize = 0;
         _ = &lo;
@@ -1504,7 +1516,7 @@ pub fn isInBunStore(allocator: std.mem.Allocator, entries: []const []u8, pkg_nam
 }
 
 pub fn isPackageDirOnDisk(allocator: std.mem.Allocator, parent_dir: []const u8, package_name: []const u8) bool {
-        const path = (blk_catch_58: { break :blk_catch_58 ((std.fmt.allocPrint(allocator, (("{s}" ++ std.fs.path.sep_str) ++ "{s}"), .{ parent_dir, package_name })) catch |__ce_58| { _ = &__ce_58; return false; }); });
+        const path = (blk_catch_61: { break :blk_catch_61 ((std.fmt.allocPrint(allocator, (("{s}" ++ std.fs.path.sep_str) ++ "{s}"), .{ parent_dir, package_name })) catch |__ce_61| { _ = &__ce_61; return false; }); });
         defer {
         _ = allocator.free(path);
         }

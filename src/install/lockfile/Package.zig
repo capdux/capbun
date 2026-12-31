@@ -2068,6 +2068,45 @@ _ = unreachable;
                     _ = try lockfile.catalogs.parseAppend(pm, lockfile, log, source, json, (&string_builder));
                 }
                 _ = try lockfile.overrides.parseAppend(pm, lockfile, package, log, source, json, (&string_builder));
+                if (json.get("packageExtensions")) |ext_expr| {
+                    _ = &ext_expr;
+                    if ((ext_expr.data == .e_object)) {
+                        const dep_fields: [4][]const u8 = [4][]const u8{ "dependencies", "optionalDependencies", "peerDependencies", "devDependencies" };
+                        for (cp_iter_slice(ext_expr.data.e_object.properties.slice())) |ext_prop| {
+                            _ = &ext_prop;
+                            const ext_val = (((if (@typeInfo(@TypeOf(ext_prop)) == .@"enum") @intFromEnum(ext_prop) else ext_prop.value)) orelse continue);
+                            if ((ext_val.data != .e_object)) {
+                                continue;
+                            }
+                            for (cp_iter_slice(dep_fields)) |field_name| {
+                                _ = &field_name;
+                                const deps_expr = ((ext_val.get(field_name)) orelse continue);
+                                if ((deps_expr.data != .e_object)) {
+                                    continue;
+                                }
+                                for (cp_iter_slice(deps_expr.data.e_object.properties.slice())) |dep_prop| {
+                                    _ = &dep_prop;
+                                    const spec_expr = (((if (@typeInfo(@TypeOf(dep_prop)) == .@"enum") @intFromEnum(dep_prop) else dep_prop.value)) orelse continue);
+                                    const raw = ((spec_expr.asString(allocator)) orelse continue);
+                                    const trimmed = std.mem.trim(u8, raw, (&std.ascii.whitespace));
+                                    if (((!strings.hasPrefixComptime(trimmed, "http://")) and (!strings.hasPrefixComptime(trimmed, "https://")))) {
+                                        continue;
+                                    }
+                                    if ((!lockfile.package_extension_tarball_urls.contains(trimmed))) {
+                                        const duped = try (blk_u_32: {
+                                        break :blk_u_32 lockfile.allocator.dupe(u8, trimmed);
+
+});
+                                        if (lockfile.package_extension_tarball_urls.put(lockfile.allocator, duped, undefined)) |_| {} else |e| { _ = &e; {
+                                            _ = lockfile.allocator.free(duped);
+                                        }
+                                        return e; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             _ = string_builder.clamp();
     }

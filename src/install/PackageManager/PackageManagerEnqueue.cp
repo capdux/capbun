@@ -1910,6 +1910,7 @@ fn isTarballAuthAllowed(lockfile: *const Lockfile, id: DependencyID, url: string
             if (depMatchesRemoteTarballUrl(lockfile, dep, url)) return true;
         }
     }
+    if (lockfile.package_extension_tarball_urls.contains(url)) return true;
     const pkg_resolutions = lockfile.packages.items(.resolution);
     const pkg_deps = lockfile.packages.items(.dependencies);
     const deps_buf = lockfile.buffers.dependencies.items;

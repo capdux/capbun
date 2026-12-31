@@ -473,7 +473,7 @@ fn lessThanStr(_: void, a: []u8, b: []u8): bool {
     return std.mem.order(u8, a, b) == .lt;
 }
 
-pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8, dry_run: bool) {
+pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8, display_path: []const u8, dry_run: bool) {
     const start_ns = std.time.nanoTimestamp();
     const res_slice = pm.lockfile.buffers.resolutions.items;
     const empty_ctx: void = undefined;
@@ -634,7 +634,7 @@ pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8
         file_count,
         if (file_count == 1) "" else "s",
         bun.fmt.size(total_bytes, .{}),
-        dest_path,
+        display_path,
         dur_ms,
     });
     Output.flush();
@@ -792,6 +792,7 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
         let saw_bun_tag = false;
         let seen_dirs = std.StringHashMap(void).init(allocator);
         let seen_entries = std.StringHashMap(void).init(allocator);
+        let seen_symlinks = std.StringHashMap(void).init(allocator);
         defer {
             let dit = seen_dirs.keyIterator();
             while (k := dit.next()) allocator.free(k.*);
@@ -799,6 +800,9 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
             let eit = seen_entries.keyIterator();
             while (k := eit.next()) allocator.free(k.*);
             seen_entries.deinit();
+            let sit = seen_symlinks.keyIterator();
+            while (k := sit.next()) allocator.free(k.*);
+            seen_symlinks.deinit();
         }
         let links = std.array_list.Managed(DeferredLink).init(allocator);
         defer {
@@ -869,19 +873,27 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
                 failPackRecord(true, "EEXIST", pr.record, rel);
             }
             if (slash := std.mem.lastIndexOfScalar(u8, rel, '/')) {
-                if (!seen_dirs.contains(rel[0..slash])) {
-                    if (inner.kind == KIND_SYMLINK) {
-                        if (inner.size <= MAX_PACK_PATH_LEN) {
-                            const tbuf = allocator.alloc(u8, @intCast(inner.size)) catch e => failPack(true, packErrMsg(e));
-                            defer allocator.free(tbuf);
-                            pr.readExact(tbuf, true) catch {};
-                            if (!isSafeSymlinkTarget(rel, tbuf)) {
-                                if (*sd := stage_dir_opt) sd.close();
-                                if (!dry_run) cleanupStage(cache_dir, stage_root);
-                                failPackRecord(true, "unsafe symlink target", pr.record, rel);
-                            }
+                const parent = rel[0..slash];
+                // Walk all ancestor prefixes to detect symlink/file-as-parent collisions.
+                let scan_i: usize = 0;
+                while (scan_i < parent.len) : (scan_i += 1) {
+                    if (parent[scan_i] == '/') {
+                        const anc = parent[0..scan_i];
+                        if (seen_entries.contains(anc) && !seen_dirs.contains(anc)) {
+                            if (*sd := stage_dir_opt) sd.close();
+                            if (!dry_run) cleanupStage(cache_dir, stage_root);
+                            const msg = if (seen_symlinks.contains(anc)) "symlink collides with another entry" else "ENOTDIR";
+                            failPackRecord(true, msg, pr.record, rel);
                         }
                     }
+                }
+                if (seen_entries.contains(parent) && !seen_dirs.contains(parent)) {
+                    if (*sd := stage_dir_opt) sd.close();
+                    if (!dry_run) cleanupStage(cache_dir, stage_root);
+                    const msg = if (seen_symlinks.contains(parent)) "symlink collides with another entry" else "ENOTDIR";
+                    failPackRecord(true, msg, pr.record, rel);
+                }
+                if (inner.kind != KIND_SYMLINK && !seen_dirs.contains(parent)) {
                     if (*sd := stage_dir_opt) sd.close();
                     if (!dry_run) cleanupStage(cache_dir, stage_root);
                     failPackRecord(true, "ENOENT", pr.record, rel);
@@ -962,6 +974,8 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
                     failPackRecord(true, "unsafe symlink target", pr.record, rel);
                 }
                 const rel_dup = allocator.dupe(u8, rel) catch e => failPack(true, packErrMsg(e));
+                const sym_key = allocator.dupe(u8, rel) catch e => failPack(true, packErrMsg(e));
+                seen_symlinks.put(sym_key, undefined) catch e => failPack(true, packErrMsg(e));
                 links.append(DeferredLink{ rel: rel_dup, target: target_buf }) catch e => failPack(true, packErrMsg(e));
             } else {
                 if (*sd := stage_dir_opt) sd.close();
@@ -1015,8 +1029,12 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
             if (existing := cache_dir.openDir(sp.entry_name, .{}) catch null) {
                 let ex_mut = existing;
                 ex_mut.close();
-                ignored_incomplete += 1;
                 if (new_pkgs > 0) new_pkgs -= 1;
+                if (isEntryCompleteAt(cache_dir, sp.entry_name, sp.tag)) {
+                    cached_pkgs += 1;
+                } else {
+                    ignored_incomplete += 1;
+                }
                 continue;
             }
             cache_dir.rename(sp.stage_rel, sp.entry_name) catch e => {

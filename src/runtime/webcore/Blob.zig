@@ -1124,12 +1124,7 @@ pub fn init(globalThis: *JSGlobalObject, blob: *Blob, handler: S3ReadHandler) bu
             const path = task.blob.store.?.data.s3.path();
             _ = task.poll_ref.ref(globalThis.bunVM());
             const s3_store = (&task.blob.store.?.data.s3);
-            var proxy: ?[]const u8 = null;
-            _ = &proxy;
-            if (env.getHttpProxy(true, null, null)) |p| {
-                _ = &p;
-                proxy = p.href;
-            }
+            const proxy = s3_store.getCredentials().getProxyUrl(env);
             if ((blob.offset > 0)) {
                 const len: ?usize = (if ((blob.size != Blob.max_size)) @intCast(blob.size) else null);
                 const offset: usize = @intCast(blob.offset);
@@ -1346,12 +1341,7 @@ pub fn readBytesToHandler(self: *Blob, comptime Handler: type, ctx: *Handler, gl
             const env = t.vm.transpiler.env;
             const cred = t.blob.store.?.data.s3.getCredentials();
             const path = t.blob.store.?.data.s3.path();
-            var proxy: ?[]const u8 = null;
-            _ = &proxy;
-            if (env.getHttpProxy(true, null, null)) |p| {
-                _ = &p;
-                proxy = p.href;
-            }
+            const proxy = cred.getProxyUrl(env);
             const payer = t.blob.store.?.data.s3.request_payer;
             if (((self.offset > 0) or (self.size != Blob.max_size))) {
                 const len: ?usize = (if ((self.size != Blob.max_size)) @intCast(self.size) else null);
@@ -2850,8 +2840,7 @@ pub fn getWriter(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame
         if (self.isS3()) {
             const s3 = (&self.store.?.data.s3);
             const path = s3.path();
-            const proxy = globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null);
-            const proxy_url: ?[]const u8 = (if ((proxy != null)) proxy.?.href else null);
+            const proxy_url = s3.getCredentials().getProxyUrl(globalThis.bunVM().transpiler.env);
             if ((arguments.len > 0)) {
                 const options = arguments[0];
                 if (options.isObject()) {
@@ -3363,12 +3352,7 @@ pub fn pipeReadableStreamToBlob(self: *Blob, globalThis: *JSGlobalObject, readab
             var ___guard_aws_moved = false; _ = &___guard_aws_moved;
             defer if (!___guard_aws_moved) { ___guard_aws_moved = true; const __T = @TypeOf(_guard_aws); if (@typeInfo(__T) == .optional) { if (_guard_aws) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_aws.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_aws; _drop_val.__cp_deinit(); } };
             const path = s3.path();
-            var proxy_url: ?[]const u8 = null;
-            _ = &proxy_url;
-            if (globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null)) |p| {
-                _ = &p;
-                proxy_url = p.href;
-            }
+            const proxy_url = aws_options.credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
             return S3.uploadStream((if ((extra_options != null)) aws_options.credentials.dupe() else s3.getCredentials()), path, readable_stream, globalThis, aws_options.options, aws_options.acl, aws_options.storage_class, self.contentTypeOrMimeType(), aws_options.content_disposition, aws_options.content_encoding, proxy_url, aws_options.request_payer, null, undefined);
         }
         if ((store.data != .file)) {
@@ -3920,12 +3904,7 @@ var aws_options = (blk_catch_17: { break :blk_catch_17 ((s3.getCredentialsWithOp
         const Wrapper = _S3UploadZeroWrapper;
         const promise = jsc.JSPromise.Strong.init(ctx);
         const promise_value = promise.value();
-        var proxy_url: ?[]const u8 = null;
-        _ = &proxy_url;
-        if (ctx.bunVM().transpiler.env.getHttpProxy(true, null, null)) |p| {
-            _ = &p;
-            proxy_url = p.href;
-        }
+        const proxy_url = aws_options.credentials.getProxyUrl(ctx.bunVM().transpiler.env);
         _ = destination_store.ref();
         const wrapper = Wrapper.new(.{ .promise = promise, .store = destination_store, .global = ctx });
         var _guard_wrapper = ErrDeinitGuard(Wrapper){ .ptr = wrapper };
@@ -4017,12 +3996,7 @@ pub fn writeFileWithSourceDestination(ctx: *JSGlobalObject, source_blob: *Blob, 
                                 _ = &_guard_aws;
                                 var ___guard_aws_moved = false; _ = &___guard_aws_moved;
                                 defer if (!___guard_aws_moved) { ___guard_aws_moved = true; const __T = @TypeOf(_guard_aws); if (@typeInfo(__T) == .optional) { if (_guard_aws) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_aws.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_aws; _drop_val.__cp_deinit(); } };
-                                var proxy_url: ?[]const u8 = null;
-                                _ = &proxy_url;
-                                if (ctx.bunVM().transpiler.env.getHttpProxy(true, null, null)) |p| {
-                                    _ = &p;
-                                    proxy_url = p.href;
-                                }
+                                const proxy_url = aws_options.credentials.getProxyUrl(ctx.bunVM().transpiler.env);
                                 switch (source_store.data) {
 .bytes => |bytes| {
 if ((bytes.len > S3.MultiPartUploadOptions.MAX_SINGLE_UPLOAD_SIZE)) {
@@ -4314,12 +4288,7 @@ if (((response.getBodyReadableStream(globalThis)) orelse (bodyValue.Locked.reada
                     _ = &_guard_aws;
                     var ___guard_aws_moved = false; _ = &___guard_aws_moved;
                     defer if (!___guard_aws_moved) { ___guard_aws_moved = true; const __T = @TypeOf(_guard_aws); if (@typeInfo(__T) == .optional) { if (_guard_aws) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_aws.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_aws; _drop_val.__cp_deinit(); } };
-                    var proxy_url: ?[]const u8 = null;
-                    _ = &proxy_url;
-                    if (globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null)) |p| {
-                        _ = &p;
-                        proxy_url = p.href;
-                    }
+                    const proxy_url = aws_options.credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
                     return S3.uploadStream((if ((options.extra_options != null)) aws_options.credentials.dupe() else s3.getCredentials()), s3.path(), readable, globalThis, aws_options.options, aws_options.acl, aws_options.storage_class, destination_blob.contentTypeOrMimeType(), aws_options.content_disposition, aws_options.content_encoding, proxy_url, aws_options.request_payer, null, undefined);
                 }
                 return destination_blob.pipeReadableStreamToBlob(globalThis, readable, options.extra_options);
@@ -4338,13 +4307,8 @@ if (((response.getBodyReadableStream(globalThis)) orelse (bodyValue.Locked.reada
                         _ = destination_blob.detach();
                         return globalThis.throwInvalidArguments("ReadableStream has already been used", .{});
                     }
-                    var proxy_url: ?[]const u8 = null;
-                    _ = &proxy_url;
-                    if (globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null)) |p| {
-                        _ = &p;
-                        proxy_url = p.href;
-                    }
                     const s3 = (&destination_blob.store.?.data.s3);
+                    const proxy_url = (if ((options.extra_options != null)) (&aws_options.credentials) else s3.getCredentials()).getProxyUrl(globalThis.bunVM().transpiler.env);
                     return S3.uploadStream((if ((options.extra_options != null)) aws_options.credentials.dupe() else s3.getCredentials()), s3.path(), readable, globalThis, aws_options.options, aws_options.acl, aws_options.storage_class, destination_blob.contentTypeOrMimeType(), aws_options.content_disposition, aws_options.content_encoding, proxy_url, aws_options.request_payer, null, undefined);
                 }
                 _ = destination_blob.detach();
@@ -4421,12 +4385,7 @@ if (((request.getBodyReadableStream(globalThis)) orelse (locked.readable.get(glo
                     _ = &_guard_aws;
                     var ___guard_aws_moved = false; _ = &___guard_aws_moved;
                     defer if (!___guard_aws_moved) { ___guard_aws_moved = true; const __T = @TypeOf(_guard_aws); if (@typeInfo(__T) == .optional) { if (_guard_aws) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_aws.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_aws; _drop_val.__cp_deinit(); } };
-                    var proxy_url: ?[]const u8 = null;
-                    _ = &proxy_url;
-                    if (globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null)) |p| {
-                        _ = &p;
-                        proxy_url = p.href;
-                    }
+                    const proxy_url = aws_options.credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
                     return S3.uploadStream((if ((options.extra_options != null)) aws_options.credentials.dupe() else s3.getCredentials()), s3.path(), readable, globalThis, aws_options.options, aws_options.acl, aws_options.storage_class, destination_blob.contentTypeOrMimeType(), aws_options.content_disposition, aws_options.content_encoding, proxy_url, aws_options.request_payer, null, undefined);
                 }
                 return destination_blob.pipeReadableStreamToBlob(globalThis, readable, options.extra_options);
@@ -4445,13 +4404,8 @@ if (((request.getBodyReadableStream(globalThis)) orelse (locked.readable.get(glo
                         _ = destination_blob.detach();
                         return globalThis.throwInvalidArguments("ReadableStream has already been used", .{});
                     }
-                    var proxy_url: ?[]const u8 = null;
-                    _ = &proxy_url;
-                    if (globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null)) |p| {
-                        _ = &p;
-                        proxy_url = p.href;
-                    }
                     const s3 = (&destination_blob.store.?.data.s3);
+                    const proxy_url = (if ((options.extra_options != null)) (&aws_options.credentials) else s3.getCredentials()).getProxyUrl(globalThis.bunVM().transpiler.env);
                     return S3.uploadStream((if ((options.extra_options != null)) aws_options.credentials.dupe() else s3.getCredentials()), s3.path(), readable, globalThis, aws_options.options, aws_options.acl, aws_options.storage_class, destination_blob.contentTypeOrMimeType(), aws_options.content_disposition, aws_options.content_encoding, proxy_url, aws_options.request_payer, null, undefined);
                 }
                 _ = destination_blob.detach();

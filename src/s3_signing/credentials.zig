@@ -259,6 +259,30 @@ pub fn endpointIsRefused(self: S3Credentials) bool {
             return ((self.endpoint.len == 0) and self.endpoint_has_no_host);
     }
 
+pub fn getProxyUrl(self: *const S3Credentials, env: *bun.DotEnv.Loader) ?[]const u8 {
+            var is_http = self.insecure_http;
+            _ = &is_http;
+            var hostname: ?[]const u8 = null;
+            _ = &hostname;
+            var host: ?[]const u8 = null;
+            _ = &host;
+            if ((self.endpoint.len > 0)) {
+                const parsed = bun.URL.parse(self.endpoint);
+                if ((parsed.hostname.len > 0)) {
+                    if ((strings.hasPrefixComptime(self.endpoint, "http://") or strings.hasPrefixComptime(self.endpoint, "https://"))) {
+                        is_http = parsed.isHTTP();
+                    }
+                    hostname = parsed.hostname;
+                    host = parsed.host;
+                }
+            }
+            if (env.getHttpProxy(is_http, hostname, host)) |proxy| {
+                _ = &proxy;
+                return proxy.href;
+            }
+            return null;
+    }
+
 pub fn estimatedSize(self: S3Credentials) usize {
             return (((((@sizeOf(S3Credentials) + self.accessKeyId.len) + self.region.len) + self.secretAccessKey.len) + self.endpoint.len) + self.bucket.len);
     }

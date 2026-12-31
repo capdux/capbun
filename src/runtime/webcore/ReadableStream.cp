@@ -427,11 +427,7 @@ static fn fromBlobCopyRef(globalThis: *JSGlobalObject, blob: *const Blob, recomm
         .s3 => |*s3| {
             const credentials = s3.getCredentials();
             const path = s3.path();
-            const proxy = globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null);
-            let proxy_url: ([]const u8)? = null;
-            if (p := proxy) {
-                proxy_url = p.href;
-            }
+            const proxy_url = credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
 
             return bun.S3.readableStream(credentials, path, blob.offset, if (blob.size != Blob.max_size) blob.size else null, proxy_url, s3.request_payer, globalThis);
         },

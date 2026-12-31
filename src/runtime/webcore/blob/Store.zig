@@ -293,16 +293,14 @@ pub fn unlink(self: StoreS3, store: *Store, globalThis: *JSGlobalObject, extra_o
             const value_fn = (if (@typeInfo(@TypeOf(JSPromise.Strong)) == .@"enum") @intFromEnum(JSPromise.Strong) else JSPromise.Strong.value);
             var value = value_fn(promise);
             _ = &value;
-            var proxy_url = globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null);
-            _ = &proxy_url;
-            var proxy = (if ((proxy_url != null)) proxy_url.?.href else null);
-            _ = &proxy;
             var aws_options = try self.getCredentialsWithOptions(extra_options, globalThis);
             _ = &aws_options;
             var aws_options_guard = DeinitGuard(S3CredentialsWithOptions){ .val = aws_options };
             _ = &aws_options_guard;
             var __aws_options_guard_moved = false; _ = &__aws_options_guard_moved;
             defer if (!__aws_options_guard_moved) { __aws_options_guard_moved = true; const __T = @TypeOf(aws_options_guard); if (@typeInfo(__T) == .optional) { if (aws_options_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { aws_options_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = aws_options_guard; _drop_val.__cp_deinit(); } };
+            var proxy = aws_options.credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
+            _ = &proxy;
             _ = store.ref();
             _ = try s3Delete((&aws_options.credentials), self.path(), (blk_u_2: {
             break :blk_u_2 @ptrCast((&StoreS3UnlinkWrapper.resolve));
@@ -320,16 +318,14 @@ pub fn listObjects(self: StoreS3, store: *Store, globalThis: *JSGlobalObject, li
             const value_fn = (if (@typeInfo(@TypeOf(JSPromise.Strong)) == .@"enum") @intFromEnum(JSPromise.Strong) else JSPromise.Strong.value);
             var value = value_fn(promise);
             _ = &value;
-            var proxy_url = globalThis.bunVM().transpiler.env.getHttpProxy(true, null, null);
-            _ = &proxy_url;
-            var proxy = (if ((proxy_url != null)) proxy_url.?.href else null);
-            _ = &proxy;
             var aws_options = try self.getCredentialsWithOptions(extra_options, globalThis);
             _ = &aws_options;
             var aws_options_guard = DeinitGuard(S3CredentialsWithOptions){ .val = aws_options };
             _ = &aws_options_guard;
             var __aws_options_guard_moved = false; _ = &__aws_options_guard_moved;
             defer if (!__aws_options_guard_moved) { __aws_options_guard_moved = true; const __T = @TypeOf(aws_options_guard); if (@typeInfo(__T) == .optional) { if (aws_options_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { aws_options_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = aws_options_guard; _drop_val.__cp_deinit(); } };
+            var proxy = aws_options.credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
+            _ = &proxy;
             var options = try getListObjectsOptionsFromJS(globalThis, listOptions);
             _ = &options;
             _ = store.ref();
@@ -408,8 +404,8 @@ pub fn toInternalBlob(self: *StoreBytes) Blob.Internal {
 }), .capacity = self.cap, .allocator = self.allocator } };
             _ = &result;
             self.allocator = default_allocator;
-            self.len = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else @as(SizeType, 0));
-            self.cap = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else @as(SizeType, 0));
+            self.len = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(0)) else cp_cast_int(SizeType, 0)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, 0) else @as(SizeType, 0));
+            self.cap = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(0)) else cp_cast_int(SizeType, 0)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, 0) else @as(SizeType, 0));
             return result;
     }
 
@@ -449,8 +445,8 @@ pub fn deinit(self: *StoreBytes) void {
                 }
             }
             self.ptr = null;
-            self.len = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else @as(SizeType, 0));
-            self.cap = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else @as(SizeType, 0));
+            self.len = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(0)) else cp_cast_int(SizeType, 0)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, 0) else @as(SizeType, 0));
+            self.cap = (if (comptime @typeInfo(SizeType) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(SizeType, @enumFromInt(0)) else if (comptime @typeInfo(SizeType) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(SizeType, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(SizeType, @intFromPtr(0)) else cp_cast_int(SizeType, 0)) else if (comptime @typeInfo(SizeType) == .float) cp_cast_float(SizeType, 0) else @as(SizeType, 0));
     }
 
 pub fn asArrayList(self: StoreBytes) ManagedList(u8) {

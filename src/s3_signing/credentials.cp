@@ -168,6 +168,26 @@ pub struct S3Credentials {
         return _.endpoint.len == 0 && _.endpoint_has_no_host;
     }
 
+    pub fn getProxyUrl(env: *bun.DotEnv.Loader): ([]const u8)? {
+        let is_http = _.insecure_http;
+        let hostname: ([]const u8)? = null;
+        let host: ([]const u8)? = null;
+        if (_.endpoint.len > 0) {
+            const parsed = bun.URL.parse(_.endpoint);
+            if (parsed.hostname.len > 0) {
+                if (strings.hasPrefixComptime(_.endpoint, "http://") || strings.hasPrefixComptime(_.endpoint, "https://")) {
+                    is_http = parsed.isHTTP();
+                }
+                hostname = parsed.hostname;
+                host = parsed.host;
+            }
+        }
+        if (proxy := env.getHttpProxy(is_http, hostname, host)) {
+            return proxy.href;
+        }
+        return null;
+    }
+
     fn estimatedSize(): usize {
         return @sizeOf(S3Credentials) + _.accessKeyId.len + _.region.len + _.secretAccessKey.len + _.endpoint.len + _.bucket.len;
     }
@@ -333,7 +353,7 @@ pub struct S3Credentials {
         const raw_url = bun.URL.parse(raw_endpoint);
         if (raw_url.hostWithPath().len == 0) return error.InvalidEndpoint;
         let allocated_input: ([]u8)? = null;
-        defer if (s := allocated_input) { unsafe { allocator.free(s); } };
+        defer if (s := allocated_input) { unsafe { allocator.free(s); } }
         const input = if (strings.indexOf(raw_endpoint, "://") != null)
             raw_endpoint
         else brk: {

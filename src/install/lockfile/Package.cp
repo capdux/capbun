@@ -2473,6 +2473,38 @@ pub fn Package(comptime SemverIntType: type): type {
                 }
 
                 lockfile.overrides.parseAppend(pm, lockfile, package, log, source, json, &string_builder)?;
+
+                if (ext_expr := json.get("packageExtensions")) {
+                    if (ext_expr.data == .e_object) {
+                        const dep_fields: [4][]const u8 = [
+                            "dependencies",
+                            "optionalDependencies",
+                            "peerDependencies",
+                            "devDependencies",
+                        ];
+                        for (ext_prop of ext_expr.data.e_object.properties.slice()) {
+                            const ext_val = ext_prop.value ?? continue;
+                            if (ext_val.data != .e_object) continue;
+                            for (field_name of dep_fields) {
+                                const deps_expr = ext_val.get(field_name) ?? continue;
+                                if (deps_expr.data != .e_object) continue;
+                                for (dep_prop of deps_expr.data.e_object.properties.slice()) {
+                                    const spec_expr = dep_prop.value ?? continue;
+                                    const raw = spec_expr.asString(allocator) ?? continue;
+                                    const trimmed = std.mem.trim(u8, raw, &std.ascii.whitespace);
+                                    if (!strings.hasPrefixComptime(trimmed, "http://") && !strings.hasPrefixComptime(trimmed, "https://")) continue;
+                                    if (!lockfile.package_extension_tarball_urls.contains(trimmed)) {
+                                        const duped = unsafe { lockfile.allocator.dupe(u8, trimmed) }?;
+                                        lockfile.package_extension_tarball_urls.put(lockfile.allocator, duped, undefined) catch e => {
+                                            unsafe { lockfile.allocator.free(duped); }
+                                            return e;
+                                        };
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             string_builder.clamp();
