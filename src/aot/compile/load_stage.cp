@@ -13,6 +13,7 @@ pub const DEFAULT_THREAD_STACK_SIZE: usize = 8 * 1024 * 1024;
 pub const VIRTUAL_ROOT: []const u8 = "/$bun/";
 
 import stage_types from "./stage_types.cp";
+import test_run_report from "../test_run_report/mod.cp";
 
 pub const FileId = stage_types.FileId;
 pub const ExprId = stage_types.ExprId;
@@ -1907,6 +1908,7 @@ pub struct Build {
             if (_.diagnostics.has_error) return error.LoadStageFailed;
         }
         steps.end("other names of entry points");
+        test_run_report.sayLoadGoesOn(_.allocator, _.started_workers.names.items.len);
         return LoadedBuildSummary{
             code_loaded_at_run_time: rt_inputs.code_loaded_at_run_time,
             keeps_library_code_without_names: roots.keeps_code_without_names,
