@@ -169,6 +169,37 @@ const logger = bun.logger;
 const strings = bun.strings;
 const stringHash = String.Builder.stringHash;
 
+pub fn hasMetadataVersion(data: []const u8) bool {
+        var in_meta = false;
+        _ = &in_meta;
+        var it = std.mem.splitScalar(u8, data, 10);
+        _ = &it;
+        while (it.next()) |raw| {
+            const line = std.mem.trimRight(u8, raw, "\r");
+            const trimmed = std.mem.trim(u8, line, " \t");
+            if (((trimmed.len == 0) or (trimmed[0] == 35))) {
+                continue;
+            }
+            var indent: usize = 0;
+            _ = &indent;
+            while (((indent < line.len) and (line[@as(usize, @intCast(indent))] == 32))) : (indent = (indent + 1)) {
+            }
+            if (((indent == 0) and strings.endsWithComptime(trimmed, ":"))) {
+                if (in_meta) {
+                    return false;
+                }
+                if (strings.eqlComptime(trimmed, "__metadata:")) {
+                    in_meta = true;
+                    continue;
+                }
+            }
+            if ((in_meta and strings.hasPrefixComptime(trimmed, "version:"))) {
+                return true;
+            }
+        }
+        return false;
+}
+
 pub fn isBerryLockfile(data: []const u8) bool {
         var it = std.mem.splitScalar(u8, data, 10);
         _ = &it;
@@ -226,6 +257,8 @@ pub fn parseBerryEntries(allocator: Allocator, data: []const u8) !std.array_list
         }
         var in_metadata = false;
         _ = &in_metadata;
+        var has_metadata_version = false;
+        _ = &has_metadata_version;
         var in_deps = false;
         _ = &in_deps;
         var in_peers = false;
@@ -269,6 +302,9 @@ pub fn parseBerryEntries(allocator: Allocator, data: []const u8) !std.array_list
                 continue;
             }
             if (in_metadata) {
+                if (strings.hasPrefixComptime(trimmed, "version:")) {
+                    has_metadata_version = true;
+                }
                 continue;
             }
             const idx = ((current_idx) orelse continue);
@@ -318,6 +354,9 @@ pub fn parseBerryEntries(allocator: Allocator, data: []const u8) !std.array_list
                 }
             }
         }
+        if ((in_metadata and (!has_metadata_version))) {
+            _ = &has_metadata_version;
+        }
         return entries;
 }
 
@@ -340,6 +379,10 @@ pub fn isRootWorkspace(entry: BerryEntry) bool {
 }
 
 pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageManager, allocator: Allocator, log: *logger.Log, data: []const u8, dir: bun.FD) !LoadResult {
+        if ((!hasMetadataVersion(data))) {
+            _ = bun.Output.errGeneric("yarn.lock is missing __metadata.version", .{});
+            return error.UnsupportedYarnLockfileVersion;
+        }
         var entries = try parseBerryEntries(allocator, data);
         _ = &entries;
         var _guard_entries = BerryEntriesGuard{ .allocator = allocator, .list = (blk_u_4: {
@@ -392,10 +435,22 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
             if (isRootWorkspace(entry)) {
                 has_root_workspace = true;
             }
+            if (strings.containsComptime(entry.resolution, "@exec:")) {
+                _ = bun.Output.errGeneric("yarn.lock entry \"{s}\" uses a protocol bun does not support", .{ entry.resolution });
+                return error.UnsupportedYarnLockfileVersion;
+            }
+            if (((strings.containsComptime(entry.resolution, "@file:") and strings.containsComptime(entry.resolution, "&locator=")) and (!strings.containsComptime(entry.resolution, "@workspace:")))) {
+                _ = bun.Output.errGeneric("yarn.lock entry \"{s}\" is a path inside a package that is not a folder of the project", .{ entry.resolution });
+                return error.UnsupportedYarnLockfileVersion;
+            }
+            if ((strings.containsComptime(entry.resolution, "#workspace=") and strings.containsComptime(entry.resolution, "git@"))) {
+                _ = bun.Output.errGeneric("yarn.lock entry \"{s}\" is a package inside a git repository, which bun does not support", .{ entry.resolution });
+                return error.UnsupportedYarnLockfileVersion;
+            }
             for (cp_iter_slice(entry.specs)) |spec| {
                 _ = &spec;
                 if (strings.containsComptime(spec, "@exec:")) {
-                    _ = bun.Output.errGeneric("yarn.lock entry \"{s}\" uses a protocol bun does not support", .{ spec });
+                    _ = bun.Output.errGeneric("yarn.lock entry \"{s}\" uses a protocol bun does not support", .{ (if ((entry.resolution.len > 0)) entry.resolution else spec) });
                     return error.UnsupportedYarnLockfileVersion;
                 }
             }

@@ -672,14 +672,16 @@ pub fn generateChunksInParallel(
                         const a = norm[0];
                         const b = norm[1];
 
-                        const source_map_start = "//# sourceMappingURL=";
-                        const total_len = code_result.buffer.len + source_map_start.len + a.len + b.len + "\n".len;
+                        const is_css_chunk = chunk.content == .css;
+                        const source_map_start = if (is_css_chunk) "/*# sourceMappingURL=" else "//# sourceMappingURL=";
+                        const source_map_end = if (is_css_chunk) " */\n" else "\n";
+                        const total_len = code_result.buffer.len + source_map_start.len + a.len + b.len + source_map_end.len;
                         let buf = std.array_list.Managed(u8).initCapacity(Chunk.IntermediateOutput.allocatorForSize(total_len), total_len) catch @panic("Failed to allocate memory for output file with inline source map");
                         buf.appendSliceAssumeCapacity(code_result.buffer);
                         buf.appendSliceAssumeCapacity(source_map_start);
                         buf.appendSliceAssumeCapacity(a);
                         buf.appendSliceAssumeCapacity(b);
-                        buf.appendAssumeCapacity('\n');
+                        buf.appendSliceAssumeCapacity(source_map_end);
 
                         unsafe { Chunk.IntermediateOutput.allocatorForSize(code_result.buffer.len).free(code_result.buffer); }
                         code_result.buffer = buf.items;
@@ -708,8 +710,10 @@ pub fn generateChunksInParallel(
                     const _guard_osm = FreeGuard<u8>{ allocator: bun.default_allocator, slice: output_source_map };
                     const encode_len = base64.encodeLen(output_source_map);
 
-                    const source_map_start = "//# sourceMappingURL=data:application/json;base64,";
-                    const total_len = code_result.buffer.len + source_map_start.len + encode_len + 1;
+                    const is_css_chunk = chunk.content == .css;
+                    const source_map_start = if (is_css_chunk) "/*# sourceMappingURL=data:application/json;base64," else "//# sourceMappingURL=data:application/json;base64,";
+                    const source_map_end = if (is_css_chunk) " */\n" else "\n";
+                    const total_len = code_result.buffer.len + source_map_start.len + encode_len + source_map_end.len;
                     let buf = std.array_list.Managed(u8).initCapacity(Chunk.IntermediateOutput.allocatorForSize(total_len), total_len) catch @panic("Failed to allocate memory for output file with inline source map");
 
                     buf.appendSliceAssumeCapacity(code_result.buffer);
@@ -718,7 +722,7 @@ pub fn generateChunksInParallel(
                     buf.items.len += encode_len;
                     * = base64.encode(buf.items[buf.items.len - encode_len ..], output_source_map);
 
-                    buf.appendAssumeCapacity('\n');
+                    buf.appendSliceAssumeCapacity(source_map_end);
                     unsafe { Chunk.IntermediateOutput.allocatorForSize(code_result.buffer.len).free(code_result.buffer); }
                     code_result.buffer = buf.items;
                 },

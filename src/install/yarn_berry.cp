@@ -78,6 +78,29 @@ pub struct BerryEntriesGuard {
     }
 }
 
+fn hasMetadataVersion(data: string): bool {
+    let in_meta = false;
+    let it = std.mem.splitScalar(u8, data, '\n');
+    while (raw := it.next()) {
+        const line = std.mem.trimRight(u8, raw, "\r");
+        const trimmed = std.mem.trim(u8, line, " \t");
+        if (trimmed.len == 0 || trimmed[0] == '#') continue;
+        let indent: usize = 0;
+        while (indent < line.len && line[indent] == ' ') : (indent += 1) {}
+        if (indent == 0 && strings.endsWithComptime(trimmed, ":")) {
+            if (in_meta) return false;
+            if (strings.eqlComptime(trimmed, "__metadata:")) {
+                in_meta = true;
+                continue;
+            }
+        }
+        if (in_meta && strings.hasPrefixComptime(trimmed, "version:")) {
+            return true;
+        }
+    }
+    return false;
+}
+
 pub fn isBerryLockfile(data: string): bool {
     let it = std.mem.splitScalar(u8, data, '\n');
     while (raw := it.next()) {
@@ -125,6 +148,7 @@ fn parseBerryEntries(allocator: Allocator, data: string): !std.array_list.Manage
     defer specs_buf.deinit();
 
     let in_metadata = false;
+    let has_metadata_version = false;
     let in_deps = false;
     let in_peers = false;
     let current_idx: usize? = null;
@@ -167,7 +191,12 @@ fn parseBerryEntries(allocator: Allocator, data: string): !std.array_list.Manage
             continue;
         }
 
-        if (in_metadata) continue;
+        if (in_metadata) {
+            if (strings.hasPrefixComptime(trimmed, "version:")) {
+                has_metadata_version = true;
+            }
+            continue;
+        }
         const idx = current_idx ?? continue;
         let entry = unsafe { &entries.items[idx] };
 
@@ -202,6 +231,9 @@ fn parseBerryEntries(allocator: Allocator, data: string): !std.array_list.Manage
             }
         }
     }
+    if (in_metadata && !has_metadata_version) {
+        * = has_metadata_version;
+    }
     return entries;
 }
 
@@ -230,6 +262,11 @@ pub fn migrateYarnBerryLockfile(
     data: string,
     dir: bun.FD,
 ): !LoadResult {
+    if (!hasMetadataVersion(data)) {
+        bun.Output.errGeneric("yarn.lock is missing __metadata.version", .{});
+        return error.UnsupportedYarnLockfileVersion;
+    }
+
     let entries = parseBerryEntries(allocator, data)?;
     const _guard_entries = BerryEntriesGuard{ allocator: allocator, list: unsafe { &entries } };
 
@@ -263,9 +300,21 @@ pub fn migrateYarnBerryLockfile(
         if (isRootWorkspace(entry)) {
             has_root_workspace = true;
         }
+        if (strings.containsComptime(entry.resolution, "@exec:")) {
+            bun.Output.errGeneric("yarn.lock entry \"{s}\" uses a protocol bun does not support", .{entry.resolution});
+            return error.UnsupportedYarnLockfileVersion;
+        }
+        if (strings.containsComptime(entry.resolution, "@file:") && strings.containsComptime(entry.resolution, "&locator=") && !strings.containsComptime(entry.resolution, "@workspace:")) {
+            bun.Output.errGeneric("yarn.lock entry \"{s}\" is a path inside a package that is not a folder of the project", .{entry.resolution});
+            return error.UnsupportedYarnLockfileVersion;
+        }
+        if (strings.containsComptime(entry.resolution, "#workspace=") && strings.containsComptime(entry.resolution, "git@")) {
+            bun.Output.errGeneric("yarn.lock entry \"{s}\" is a package inside a git repository, which bun does not support", .{entry.resolution});
+            return error.UnsupportedYarnLockfileVersion;
+        }
         for (spec of entry.specs) {
             if (strings.containsComptime(spec, "@exec:")) {
-                bun.Output.errGeneric("yarn.lock entry \"{s}\" uses a protocol bun does not support", .{spec});
+                bun.Output.errGeneric("yarn.lock entry \"{s}\" uses a protocol bun does not support", .{if (entry.resolution.len > 0) entry.resolution else spec});
                 return error.UnsupportedYarnLockfileVersion;
             }
         }

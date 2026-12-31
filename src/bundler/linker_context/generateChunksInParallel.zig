@@ -811,15 +811,17 @@ const output_source_map = (blk_catch_12: { break :blk_catch_12 ((chunk.output_so
                         const norm: [2][]const u8 = (if ((public_path.len > 0)) cheapPrefixNormalizer(public_path, source_map_final_rel_path) else @as([2][]const u8, .{ "", std.fs.path.basename(source_map_final_rel_path) }));
                         const a = norm[0];
                         const b = norm[1];
-                        const source_map_start: []const u8 = "//# sourceMappingURL=";
-                        const total_len = ((((code_result.buffer.len + source_map_start.len) + a.len) + b.len) + "\n".len);
+                        const is_css_chunk = (chunk.content == .css);
+                        const source_map_start = (if (is_css_chunk) "/*# sourceMappingURL=" else "//# sourceMappingURL=");
+                        const source_map_end = (if (is_css_chunk) " */\n" else "\n");
+                        const total_len = ((((code_result.buffer.len + source_map_start.len) + a.len) + b.len) + source_map_end.len);
                         var buf = (blk_catch_13: { break :blk_catch_13 ((std.array_list.Managed(u8).initCapacity(Chunk.IntermediateOutput.allocatorForSize(total_len), total_len)) catch |__ce_13| { _ = &__ce_13; @panic("Failed to allocate memory for output file with inline source map"); }); });
                         _ = &buf;
                         _ = buf.appendSliceAssumeCapacity(code_result.buffer);
                         _ = buf.appendSliceAssumeCapacity(source_map_start);
                         _ = buf.appendSliceAssumeCapacity(a);
                         _ = buf.appendSliceAssumeCapacity(b);
-                        _ = buf.appendAssumeCapacity(10);
+                        _ = buf.appendSliceAssumeCapacity(source_map_end);
                         {
                             _ = Chunk.IntermediateOutput.allocatorForSize(code_result.buffer.len).free(code_result.buffer);
                         }
@@ -834,15 +836,17 @@ const output_source_map = (blk_catch_14: { break :blk_catch_14 ((chunk.output_so
                     var ___guard_osm_moved = false; _ = &___guard_osm_moved;
                     defer if (!___guard_osm_moved) { ___guard_osm_moved = true; const __T = @TypeOf(_guard_osm); if (@typeInfo(__T) == .optional) { if (_guard_osm) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_osm.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_osm; _drop_val.__cp_deinit(); } };
                     const encode_len = base64.encodeLen(output_source_map);
-                    const source_map_start: []const u8 = "//# sourceMappingURL=data:application/json;base64,";
-                    const total_len = (((code_result.buffer.len + source_map_start.len) + encode_len) + 1);
+                    const is_css_chunk = (chunk.content == .css);
+                    const source_map_start = (if (is_css_chunk) "/*# sourceMappingURL=data:application/json;base64," else "//# sourceMappingURL=data:application/json;base64,");
+                    const source_map_end = (if (is_css_chunk) " */\n" else "\n");
+                    const total_len = (((code_result.buffer.len + source_map_start.len) + encode_len) + source_map_end.len);
                     var buf = (blk_catch_15: { break :blk_catch_15 ((std.array_list.Managed(u8).initCapacity(Chunk.IntermediateOutput.allocatorForSize(total_len), total_len)) catch |__ce_15| { _ = &__ce_15; @panic("Failed to allocate memory for output file with inline source map"); }); });
                     _ = &buf;
                     _ = buf.appendSliceAssumeCapacity(code_result.buffer);
                     _ = buf.appendSliceAssumeCapacity(source_map_start);
                     buf.items.len = (buf.items.len + encode_len);
                     _ = base64.encode(buf.items[(buf.items.len - encode_len)..], output_source_map);
-                    _ = buf.appendAssumeCapacity(10);
+                    _ = buf.appendSliceAssumeCapacity(source_map_end);
                     {
                         _ = Chunk.IntermediateOutput.allocatorForSize(code_result.buffer.len).free(code_result.buffer);
                     }
