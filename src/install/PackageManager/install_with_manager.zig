@@ -1436,7 +1436,7 @@ _ = fd.close();
                 _ = bun.install.prune.removeCollapsedCopies(manager, lockfile_before_clean);
             }
         }
-        if (((ext_removed_pkg_keys.items.len > 0) and isolated)) {
+        if ((ext_removed_pkg_keys.items.len > 0)) {
             const lbuf = manager.lockfile.buffers.string_bytes.items;
             const pnames = manager.lockfile.packages.items(.name);
             const pres = manager.lockfile.packages.items(.resolution);
@@ -1449,13 +1449,19 @@ _ = fd.close();
                 const dn = ext_removed_dep_names.items[@as(usize, @intCast(ui))];
                 var still_dep = false;
                 _ = &still_dep;
+                var dn_still_in_lockfile = false;
+                _ = &dn_still_in_lockfile;
                 var pi: usize = 0;
                 _ = &pi;
                 while ((pi < manager.lockfile.packages.len)) : (pi = (pi + 1)) {
                     if ((pres[@as(usize, @intCast(pi))].tag != .npm)) {
                         continue;
                     }
-                    const cand_key = (blk_catch_21: { break :blk_catch_21 ((std.fmt.allocPrint(manager.allocator, "{s}@{f}", .{ pnames[@as(usize, @intCast(pi))].slice(lbuf), (if (@typeInfo(@TypeOf(pres[@as(usize, @intCast(pi))])) == .@"enum") @intFromEnum(pres[@as(usize, @intCast(pi))]) else pres[@as(usize, @intCast(pi))].value).npm.version.fmt(lbuf) })) catch |__ce_21| { _ = &__ce_21; continue; }); });
+                    const pname = pnames[@as(usize, @intCast(pi))].slice(lbuf);
+                    if (std.mem.eql(u8, pname, dn)) {
+                        dn_still_in_lockfile = true;
+                    }
+                    const cand_key = (blk_catch_21: { break :blk_catch_21 ((std.fmt.allocPrint(manager.allocator, "{s}@{f}", .{ pname, (if (@typeInfo(@TypeOf(pres[@as(usize, @intCast(pi))])) == .@"enum") @intFromEnum(pres[@as(usize, @intCast(pi))]) else pres[@as(usize, @intCast(pi))].value).npm.version.fmt(lbuf) })) catch |__ce_21| { _ = &__ce_21; continue; }); });
                     defer {
                     {
                         _ = manager.allocator.free(cand_key);
@@ -1469,35 +1475,62 @@ _ = fd.close();
                                 break;
                             }
                         }
-                        break;
                     }
                 }
                 if (still_dep) {
                     continue;
                 }
-                var store_key_buf: [512]u8 = undefined;
-                _ = &store_key_buf;
-                if ((pk.len <= store_key_buf.len)) {
-                    var si: usize = 0;
-                    _ = &si;
-                    while ((si < pk.len)) : (si = (si + 1)) {
-                        store_key_buf[cp_cast_int(usize, si)] = (if ((pk[@as(usize, @intCast(si))] == 47)) 43 else pk[@as(usize, @intCast(si))]);
-                    }
-                    const store_key = store_key_buf[0..pk.len];
-                    var path_buf: bun.PathBuffer = undefined;
-                    _ = &path_buf;
-                    if (((std.fmt.bufPrintZ((&path_buf), "node_modules/.bun/{s}/node_modules/{s}", .{ store_key, dn })) catch null)) |path_z| {
-                        _ = &path_z;
-                        switch (bun.sys.lstatat(bun.FD.cwd(), path_z)) {
+                if (isolated) {
+                    var store_key_buf: [512]u8 = undefined;
+                    _ = &store_key_buf;
+                    if ((pk.len <= store_key_buf.len)) {
+                        var si: usize = 0;
+                        _ = &si;
+                        while ((si < pk.len)) : (si = (si + 1)) {
+                            store_key_buf[cp_cast_int(usize, si)] = (if ((pk[@as(usize, @intCast(si))] == 47)) 43 else pk[@as(usize, @intCast(si))]);
+                        }
+                        const store_key = store_key_buf[0..pk.len];
+                        var path_buf: bun.PathBuffer = undefined;
+                        _ = &path_buf;
+                        if (((std.fmt.bufPrintZ((&path_buf), "node_modules/.bun/{s}/node_modules/{s}", .{ store_key, dn })) catch null)) |path_z| {
+                            _ = &path_z;
+                            switch (bun.sys.lstatat(bun.FD.cwd(), path_z)) {
 .result => |st| {
 if ((bun.sys.kindFromMode(st.mode) == .sym_link)) {
-                            _ = bun.sys.unlinkat(bun.FD.cwd(), path_z);
-                        }
+                                _ = bun.sys.unlinkat(bun.FD.cwd(), path_z);
+                            }
 },
 .err => {
 
 },
 }
+                        }
+                    }
+                    if ((!dn_still_in_lockfile)) {
+                        var path_buf2: bun.PathBuffer = undefined;
+                        _ = &path_buf2;
+                        if (((std.fmt.bufPrintZ((&path_buf2), "node_modules/.bun/node_modules/{s}", .{ dn })) catch null)) |path_z2| {
+                            _ = &path_z2;
+                            switch (bun.sys.lstatat(bun.FD.cwd(), path_z2)) {
+.result => |st| {
+if ((bun.sys.kindFromMode(st.mode) == .sym_link)) {
+                                _ = bun.sys.unlinkat(bun.FD.cwd(), path_z2);
+                            }
+},
+.err => {
+
+},
+}
+                        }
+                    }
+                } else {
+                    if ((!dn_still_in_lockfile)) {
+                        var path_buf3: bun.PathBuffer = undefined;
+                        _ = &path_buf3;
+                        if (((std.fmt.bufPrintZ((&path_buf3), "node_modules/{s}", .{ dn })) catch null)) |path_z3| {
+                            _ = &path_z3;
+                            if (std.fs.cwd().deleteTree(path_z3)) |_| {} else |__ce_25| { _ = &__ce_25;  }
+                        }
                     }
                 }
             }

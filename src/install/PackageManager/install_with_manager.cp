@@ -1333,7 +1333,7 @@ pub fn installWithManager(
         bun.install.prune.removeCollapsedCopies(manager, lockfile_before_clean);
     }
 
-    if (ext_removed_pkg_keys.items.len > 0 && isolated) {
+    if (ext_removed_pkg_keys.items.len > 0) {
         const lbuf = manager.lockfile.buffers.string_bytes.items;
         const pnames = manager.lockfile.packages.items(.name);
         const pres = manager.lockfile.packages.items(.resolution);
@@ -1344,10 +1344,15 @@ pub fn installWithManager(
             const pk = ext_removed_pkg_keys.items[ui];
             const dn = ext_removed_dep_names.items[ui];
             let still_dep = false;
+            let dn_still_in_lockfile = false;
             let pi: usize = 0;
             while (pi < manager.lockfile.packages.len) : (pi += 1) {
                 if (pres[pi].tag != .npm) continue;
-                const cand_key = std.fmt.allocPrint(manager.allocator, "{s}@{f}", .{ pnames[pi].slice(lbuf), pres[pi].value.npm.version.fmt(lbuf) }) catch continue;
+                const pname = pnames[pi].slice(lbuf);
+                if (std.mem.eql(u8, pname, dn)) {
+                    dn_still_in_lockfile = true;
+                }
+                const cand_key = std.fmt.allocPrint(manager.allocator, "{s}@{f}", .{ pname, pres[pi].value.npm.version.fmt(lbuf) }) catch continue;
                 defer unsafe { manager.allocator.free(cand_key); }
                 if (std.mem.eql(u8, cand_key, pk)) {
                     for (dep of pdeps[pi].get(dbuf)) {
@@ -1356,27 +1361,46 @@ pub fn installWithManager(
                             break;
                         }
                     }
-                    break;
                 }
             }
             if (still_dep) continue;
-            let store_key_buf: [512]u8 = undefined;
-            if (pk.len <= store_key_buf.len) {
-                let si: usize = 0;
-                while (si < pk.len) : (si += 1) {
-                    store_key_buf[si] = if (pk[si] == '/') '+' else pk[si];
-                }
-                const store_key = store_key_buf[0..pk.len];
-                let path_buf: bun.PathBuffer = undefined;
-                if (path_z := std.fmt.bufPrintZ(&path_buf, "node_modules/.bun/{s}/node_modules/{s}", .{ store_key, dn }) catch null) {
-                    switch (bun.sys.lstatat(bun.FD.cwd(), path_z)) {
-                        .result => |st| {
-                            if (bun.sys.kindFromMode(st.mode) == .sym_link) {
-                                * = bun.sys.unlinkat(bun.FD.cwd(), path_z);
-                            }
-                        },
-                        .err => {},
+            if (isolated) {
+                let store_key_buf: [512]u8 = undefined;
+                if (pk.len <= store_key_buf.len) {
+                    let si: usize = 0;
+                    while (si < pk.len) : (si += 1) {
+                        store_key_buf[si] = if (pk[si] == '/') '+' else pk[si];
                     }
+                    const store_key = store_key_buf[0..pk.len];
+                    let path_buf: bun.PathBuffer = undefined;
+                    if (path_z := std.fmt.bufPrintZ(&path_buf, "node_modules/.bun/{s}/node_modules/{s}", .{ store_key, dn }) catch null) {
+                        switch (bun.sys.lstatat(bun.FD.cwd(), path_z)) {
+                            .result => |st| {
+                                if (bun.sys.kindFromMode(st.mode) == .sym_link) {
+                                    * = bun.sys.unlinkat(bun.FD.cwd(), path_z);
+                                }
+                            },
+                            .err => {},
+                        }
+                    }
+                }
+                if (!dn_still_in_lockfile) {
+                    let path_buf2: bun.PathBuffer = undefined;
+                    if (path_z2 := std.fmt.bufPrintZ(&path_buf2, "node_modules/.bun/node_modules/{s}", .{dn}) catch null) {
+                        switch (bun.sys.lstatat(bun.FD.cwd(), path_z2)) {
+                            .result => |st| {
+                                if (bun.sys.kindFromMode(st.mode) == .sym_link) {
+                                    * = bun.sys.unlinkat(bun.FD.cwd(), path_z2);
+                                }
+                            },
+                            .err => {},
+                        }
+                    }
+                }
+            } else if (!dn_still_in_lockfile) {
+                let path_buf3: bun.PathBuffer = undefined;
+                if (path_z3 := std.fmt.bufPrintZ(&path_buf3, "node_modules/{s}", .{dn}) catch null) {
+                    * = std.fs.cwd().deleteTree(path_z3) catch {};
                 }
             }
         }
