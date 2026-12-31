@@ -1125,7 +1125,41 @@ pub fn Package(comptime SemverIntType: type): type {
 
             let total_dependencies_count: u32 = 0;
             let bin_extern_strings_count: u32 = 0;
-            const ext_deps_opt = lockfile.package_extensions.entries.get(manifest.name());
+            let matched_ext_deps: std.ArrayListUnmanaged(Lockfile.PackageExtensionDep) = {};
+            defer matched_ext_deps.deinit(allocator);
+            if (lockfile.package_extensions.entries.count() > 0) {
+                const pkg_name = manifest.name();
+                const ext_keys = lockfile.package_extensions.entries.keys();
+                const ext_vals = lockfile.package_extensions.entries.values();
+                let ei: usize = 0;
+                while (ei < ext_keys.len) : (ei += 1) {
+                    const key = ext_keys[ei];
+                    let matches = false;
+                    if (std.mem.eql(u8, key, pkg_name)) {
+                        matches = true;
+                    } else if (key.len > pkg_name.len + 1 && std.mem.startsWith(u8, key, pkg_name) && key[pkg_name.len] == '@') {
+                        const range_str = key[pkg_name.len + 1 ..];
+                        const range_sliced = Semver.SlicedString.init(range_str, range_str);
+                        const parsed_range = Semver.Query.parse(allocator, range_str, range_sliced) catch continue;
+                        if (parsed_range.@"is *"() || parsed_range.satisfies(version, range_str, manifest.string_buf)) {
+                            matches = true;
+                        }
+                    }
+                    if (!matches) continue;
+                    for (ext of ext_vals[ei].items) {
+                        let dup = false;
+                        for (prev of matched_ext_deps.items) {
+                            if (prev.name_hash == ext.name_hash) {
+                                dup = true;
+                                break;
+                            }
+                        }
+                        if (!dup) {
+                            matched_ext_deps.append(allocator, ext)?;
+                        }
+                    }
+                }
+            }
 
             // --- Counting
             {
@@ -1149,12 +1183,10 @@ pub fn Package(comptime SemverIntType: type): type {
                     }
                 }
 
-                if (ext_deps := ext_deps_opt) {
-                    for (ext of ext_deps.items) {
-                        total_dependencies_count += 1;
-                        string_builder.count(ext.name);
-                        string_builder.count(ext.specifier);
-                    }
+                for (ext of matched_ext_deps.items) {
+                    total_dependencies_count += 1;
+                    string_builder.count(ext.name);
+                    string_builder.count(ext.specifier);
                 }
 
                 bin_extern_strings_count = package_version.bin.count(manifest.string_buf, manifest.extern_strings_bin_entries, @TypeOf(&string_builder), &string_builder);
@@ -1289,13 +1321,28 @@ pub fn Package(comptime SemverIntType: type): type {
                     }
                 }
 
-                if (ext_deps := ext_deps_opt) {
-                    for (ext of ext_deps.items) {
+                if (matched_ext_deps.items.len > 0) {
+                    let applied_key: ([]const u8)? = null;
+                    for (ext of matched_ext_deps.items) {
                         let exists = false;
                         let di: usize = 0;
                         while (di < total_dependencies_count) : (di += 1) {
                             if (dependencies[di].name_hash == ext.name_hash) {
                                 exists = true;
+                                if (ext.behavior.isOptionalPeer() && dependencies[di].behavior.isPeer() && !dependencies[di].behavior.optional) {
+                                    dependencies[di].behavior.optional = true;
+                                    const pkg_key = applied_key ?? brk: {
+                                        const k = std.fmt.allocPrint(lockfile.allocator, "{s}@{f}", .{ manifest.name(), version.fmt(manifest.string_buf) })?;
+                                        applied_key = k;
+                                        break :brk k;
+                                    };
+                                    const gop = lockfile.package_extensions.applied.getOrPut(lockfile.allocator, pkg_key)?;
+                                    if (!gop.found_existing) {
+                                        gop.key_ptr.* = unsafe { lockfile.allocator.dupe(u8, pkg_key) }?;
+                                        gop.value_ptr.* = {};
+                                    }
+                                    gop.value_ptr.optional_peers.append(lockfile.allocator, unsafe { lockfile.allocator.dupe(u8, ext.name) }?)?;
+                                }
                                 break;
                             }
                         }
@@ -1319,6 +1366,26 @@ pub fn Package(comptime SemverIntType: type): type {
                             ) ?? empty_version,
                         };
                         total_dependencies_count += 1;
+
+                        const pkg_key = applied_key ?? brk: {
+                            const k = std.fmt.allocPrint(lockfile.allocator, "{s}@{f}", .{ manifest.name(), version.fmt(manifest.string_buf) })?;
+                            applied_key = k;
+                            break :brk k;
+                        };
+                        const gop = lockfile.package_extensions.applied.getOrPut(lockfile.allocator, pkg_key)?;
+                        if (!gop.found_existing) {
+                            gop.key_ptr.* = unsafe { lockfile.allocator.dupe(u8, pkg_key) }?;
+                            gop.value_ptr.* = {};
+                        }
+                        const duped_rec = unsafe { lockfile.allocator.dupe(u8, ext.name) }?;
+                        if (ext.behavior.isPeer()) {
+                            gop.value_ptr.peer_dependencies.append(lockfile.allocator, duped_rec)?;
+                        } else {
+                            gop.value_ptr.dependencies.append(lockfile.allocator, duped_rec)?;
+                        }
+                    }
+                    if (k := applied_key) {
+                        unsafe { lockfile.allocator.free(k); }
                     }
                 }
 
@@ -2517,25 +2584,99 @@ pub fn Package(comptime SemverIntType: type): type {
                 lockfile.overrides.parseAppend(pm, lockfile, package, log, source, json, &string_builder)?;
 
                 if (ext_expr := json.get("packageExtensions")) {
-                    if (ext_expr.data == .e_object) {
+                    if (ext_expr.data != .e_object) {
+                        log.addWarningFmt(source, ext_expr.loc, allocator, "\"packageExtensions\" expects an object", .{})?;
+                    } else {
                         const dep_fields: [4][]const u8 = [
-                            "dependencies",
                             "optionalDependencies",
+                            "dependencies",
                             "peerDependencies",
                             "devDependencies",
                         ];
                         const dep_behaviors: [4]Behavior = [
-                            { prod: true },
                             { optional: true },
+                            { prod: true },
                             { peer: true },
                             { dev: true },
                         ];
                         for (ext_prop of ext_expr.data.e_object.properties.slice()) {
                             const ext_val = ext_prop.value ?? continue;
-                            if (ext_val.data != .e_object) continue;
                             const ext_key_expr = ext_prop.key ?? continue;
                             const ext_key_raw = ext_key_expr.asString(allocator) ?? continue;
-                            if (ext_key_raw.len == 0) continue;
+                            if (ext_val.data != .e_object) {
+                                log.addWarningFmt(source, ext_val.loc, allocator, "Ignored \"{s}\" in \"packageExtensions\": expected an object", .{ext_key_raw})?;
+                                continue;
+                            }
+                            if (ext_key_raw.len == 0) {
+                                log.addWarningFmt(source, ext_key_expr.loc, allocator, "Ignored \"{s}\" in \"packageExtensions\": expected \"name\" or \"name@range\"", .{ext_key_raw})?;
+                                continue;
+                            }
+                            const search_start: usize = if (ext_key_raw[0] == '@') 1 else 0;
+                            if (at_rel := strings.indexOfChar(ext_key_raw[search_start..], '@')) {
+                                const at_pos = search_start + at_rel;
+                                if (at_pos == 0 || at_pos + 1 >= ext_key_raw.len) {
+                                    log.addWarningFmt(source, ext_key_expr.loc, allocator, "Ignored \"{s}\" in \"packageExtensions\": expected \"name\" or \"name@range\"", .{ext_key_raw})?;
+                                    continue;
+                                }
+                                const range_str = ext_key_raw[at_pos + 1 ..];
+                                const range_sliced = Semver.SlicedString.init(range_str, range_str);
+                                let valid_range = true;
+                                const parsed_range_opt = Semver.Query.parse(allocator, range_str, range_sliced) catch brk: {
+                                    valid_range = false;
+                                    break :brk null;
+                                };
+                                if (parsed_range := parsed_range_opt) {
+                                    if (!parsed_range.@"is *"() && parsed_range.head.head.range.left.op == .unset && parsed_range.head.head.range.right.op == .unset) {
+                                        valid_range = false;
+                                    }
+                                }
+                                if (!valid_range) {
+                                    log.addWarningFmt(source, ext_key_expr.loc, allocator, "Ignored \"{s}\" in \"packageExtensions\": expected a semver range after the \"@\"", .{ext_key_raw})?;
+                                    continue;
+                                }
+                            }
+
+                            let entry_valid = true;
+                            for (field_name of dep_fields) {
+                                const deps_expr = ext_val.get(field_name) ?? continue;
+                                if (deps_expr.data != .e_object) {
+                                    log.addWarningFmt(source, deps_expr.loc, allocator, "Ignored \"{s}\" in \"packageExtensions\": expected a map of specifiers", .{ext_key_raw})?;
+                                    entry_valid = false;
+                                    break;
+                                }
+                                for (dep_prop of deps_expr.data.e_object.properties.slice()) {
+                                    const spec_expr = dep_prop.value ?? continue;
+                                    const raw_opt = spec_expr.asString(allocator);
+                                    if (raw_opt == null) {
+                                        log.addWarningFmt(source, spec_expr.loc, allocator, "Ignored \"{s}\" in \"packageExtensions\": expected a version, a tag, a git repository or a tarball URL for every dependency", .{ext_key_raw})?;
+                                        entry_valid = false;
+                                        break;
+                                    }
+                                    const raw = raw_opt.?;
+                                    const trimmed = std.mem.trim(u8, raw, &std.ascii.whitespace);
+                                    if (trimmed.len == 0 ||
+                                        strings.hasPrefixComptime(trimmed, "file:") ||
+                                        strings.hasPrefixComptime(trimmed, "link:") ||
+                                        strings.hasPrefixComptime(trimmed, "workspace:") ||
+                                        strings.hasPrefixComptime(trimmed, "catalog:") ||
+                                        strings.hasPrefixComptime(trimmed, "./") ||
+                                        strings.hasPrefixComptime(trimmed, "../") ||
+                                        strings.hasPrefixComptime(trimmed, "/"))
+                                    {
+                                        log.addWarningFmt(source, spec_expr.loc, allocator, "Ignored \"{s}\" in \"packageExtensions\": expected a version, a tag, a git repository or a tarball URL for every dependency", .{ext_key_raw})?;
+                                        entry_valid = false;
+                                        break;
+                                    }
+                                }
+                                if (!entry_valid) break;
+                            }
+                            if (!entry_valid) continue;
+
+                            const gop = lockfile.package_extensions.entries.getOrPut(lockfile.allocator, ext_key_raw)?;
+                            if (!gop.found_existing) {
+                                gop.key_ptr.* = unsafe { lockfile.allocator.dupe(u8, ext_key_raw) }?;
+                                gop.value_ptr.* = {};
+                            }
 
                             let fi: usize = 0;
                             for (field_name of dep_fields) {
@@ -2551,23 +2692,28 @@ pub fn Package(comptime SemverIntType: type): type {
                                     const dep_key_expr = dep_prop.key ?? continue;
                                     const dep_name_raw = dep_key_expr.asString(allocator) ?? continue;
                                     if (dep_name_raw.len > 0 && trimmed.len > 0) {
-                                        const gop = lockfile.package_extensions.entries.getOrPut(lockfile.allocator, ext_key_raw)?;
-                                        if (!gop.found_existing) {
-                                            gop.key_ptr.* = unsafe { lockfile.allocator.dupe(u8, ext_key_raw) }?;
-                                            gop.value_ptr.* = {};
+                                        const nh = String.Builder.stringHash(dep_name_raw);
+                                        let already_in_rule = false;
+                                        for (existing of gop.value_ptr.items) {
+                                            if (existing.name_hash == nh) {
+                                                already_in_rule = true;
+                                                break;
+                                            }
                                         }
-                                        const duped_name = unsafe { lockfile.allocator.dupe(u8, dep_name_raw) }?;
-                                        const duped_spec = unsafe { lockfile.allocator.dupe(u8, trimmed) }?;
-                                        gop.value_ptr.append(lockfile.allocator, {
-                                            name: duped_name,
-                                            name_hash: String.Builder.stringHash(dep_name_raw),
-                                            specifier: duped_spec,
-                                            behavior: behavior,
-                                        }) catch e => {
-                                            unsafe { lockfile.allocator.free(duped_name); }
-                                            unsafe { lockfile.allocator.free(duped_spec); }
-                                            return e;
-                                        };
+                                        if (!already_in_rule) {
+                                            const duped_name = unsafe { lockfile.allocator.dupe(u8, dep_name_raw) }?;
+                                            const duped_spec = unsafe { lockfile.allocator.dupe(u8, trimmed) }?;
+                                            gop.value_ptr.append(lockfile.allocator, {
+                                                name: duped_name,
+                                                name_hash: nh,
+                                                specifier: duped_spec,
+                                                behavior: behavior,
+                                            }) catch e => {
+                                                unsafe { lockfile.allocator.free(duped_name); }
+                                                unsafe { lockfile.allocator.free(duped_spec); }
+                                                return e;
+                                            };
+                                        }
                                     }
 
                                     if (!strings.hasPrefixComptime(trimmed, "http://") && !strings.hasPrefixComptime(trimmed, "https://")) continue;
@@ -2577,6 +2723,42 @@ pub fn Package(comptime SemverIntType: type): type {
                                             unsafe { lockfile.allocator.free(duped); }
                                             return e;
                                         };
+                                    }
+                                }
+                            }
+
+                            if (meta_expr := ext_val.get("peerDependenciesMeta")) {
+                                if (meta_expr.data == .e_object) {
+                                    for (meta_prop of meta_expr.data.e_object.properties.slice()) {
+                                        const mkey = meta_prop.key ?? continue;
+                                        const mval = meta_prop.value ?? continue;
+                                        const peer_name = mkey.asString(allocator) ?? continue;
+                                        if (peer_name.len == 0 || mval.data != .e_object) continue;
+                                        const opt_expr = mval.get("optional") ?? continue;
+                                        if (opt_expr.data != .e_boolean || !opt_expr.data.e_boolean.value) continue;
+                                        const nh = String.Builder.stringHash(peer_name);
+                                        let found = false;
+                                        for (*existing of gop.value_ptr.items) {
+                                            if (existing.name_hash == nh && existing.behavior.isPeer()) {
+                                                existing.behavior.optional = true;
+                                                found = true;
+                                                break;
+                                            }
+                                        }
+                                        if (!found) {
+                                            const duped_name = unsafe { lockfile.allocator.dupe(u8, peer_name) }?;
+                                            const duped_spec = unsafe { lockfile.allocator.dupe(u8, "*") }?;
+                                            gop.value_ptr.append(lockfile.allocator, {
+                                                name: duped_name,
+                                                name_hash: nh,
+                                                specifier: duped_spec,
+                                                behavior: { peer: true, optional: true },
+                                            }) catch e => {
+                                                unsafe { lockfile.allocator.free(duped_name); }
+                                                unsafe { lockfile.allocator.free(duped_spec); }
+                                                return e;
+                                            };
+                                        }
                                     }
                                 }
                             }

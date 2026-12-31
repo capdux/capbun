@@ -511,6 +511,86 @@ _ = try temp_writer.print("{f}", .{ res.fmt(buf, .posix) });
                     _ = try decIndent(writer, indent);
                     _ = try writer.writeAll("},\n");
                 }
+                if ((lockfile.package_extensions.applied.count() > 0)) {
+                    var any_ext = false;
+                    _ = &any_ext;
+                    for (lockfile.package_extensions.applied.values()) |rec| {
+                        _ = &rec;
+                        if ((((rec.dependencies.items.len > 0) or (rec.peer_dependencies.items.len > 0)) or (rec.optional_peers.items.len > 0))) {
+                            any_ext = true;
+                            break;
+                        }
+                    }
+                    if (any_ext) {
+                        var ext_keys = std.ArrayListUnmanaged([]const u8){  };
+                        _ = &ext_keys;
+                        defer {
+                        _ = ext_keys.deinit(allocator);
+                        }
+                        for (cp_iter_slice(lockfile.package_extensions.applied.keys())) |kp| {
+                            _ = &kp;
+                            _ = try ext_keys.append(allocator, kp);
+                        }
+                        const empty_ext_sort_ctx: void = undefined;
+                        _ = std.sort.pdq([]const u8, ext_keys.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
+                        _ = try writeIndent(writer, indent);
+                        _ = try writer.writeAll("\"packageExtensions\": {\n");
+                        indent.* = (indent.* + 1);
+                        for (ext_keys.items) |k| {
+                            _ = &k;
+                            const rec = (lockfile.package_extensions.applied.getPtr(k)).?;
+                            if ((((rec.dependencies.items.len == 0) and (rec.peer_dependencies.items.len == 0)) and (rec.optional_peers.items.len == 0))) {
+                                continue;
+                            }
+                            _ = try writeIndent(writer, indent);
+                            _ = try writer.print("{f}: {{\n", .{ bun.fmt.formatJSONStringUTF8(k, .{}) });
+                            indent.* = (indent.* + 1);
+                            if ((rec.dependencies.items.len > 0)) {
+                                _ = std.sort.pdq([]const u8, rec.dependencies.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
+                                _ = try writeIndent(writer, indent);
+                                _ = try writer.writeAll("\"dependencies\": [\n");
+                                indent.* = (indent.* + 1);
+                                for (rec.dependencies.items) |name| {
+                                    _ = &name;
+                                    _ = try writeIndent(writer, indent);
+                                    _ = try writer.print("{f},\n", .{ bun.fmt.formatJSONStringUTF8(name, .{}) });
+                                }
+                                _ = try decIndent(writer, indent);
+                                _ = try writer.writeAll("],\n");
+                            }
+                            if ((rec.peer_dependencies.items.len > 0)) {
+                                _ = std.sort.pdq([]const u8, rec.peer_dependencies.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
+                                _ = try writeIndent(writer, indent);
+                                _ = try writer.writeAll("\"peerDependencies\": [\n");
+                                indent.* = (indent.* + 1);
+                                for (rec.peer_dependencies.items) |name| {
+                                    _ = &name;
+                                    _ = try writeIndent(writer, indent);
+                                    _ = try writer.print("{f},\n", .{ bun.fmt.formatJSONStringUTF8(name, .{}) });
+                                }
+                                _ = try decIndent(writer, indent);
+                                _ = try writer.writeAll("],\n");
+                            }
+                            if ((rec.optional_peers.items.len > 0)) {
+                                _ = std.sort.pdq([]const u8, rec.optional_peers.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
+                                _ = try writeIndent(writer, indent);
+                                _ = try writer.writeAll("\"optionalPeers\": [\n");
+                                indent.* = (indent.* + 1);
+                                for (rec.optional_peers.items) |name| {
+                                    _ = &name;
+                                    _ = try writeIndent(writer, indent);
+                                    _ = try writer.print("{f},\n", .{ bun.fmt.formatJSONStringUTF8(name, .{}) });
+                                }
+                                _ = try decIndent(writer, indent);
+                                _ = try writer.writeAll("],\n");
+                            }
+                            _ = try decIndent(writer, indent);
+                            _ = try writer.writeAll("},\n");
+                        }
+                        _ = try decIndent(writer, indent);
+                        _ = try writer.writeAll("},\n");
+                    }
+                }
                 if (lockfile.catalogs.hasAny()) {
                     _ = lockfile.catalogs.sort(lockfile);
                 }
@@ -578,8 +658,8 @@ _ = try temp_writer.print("{f}", .{ res.fmt(buf, .posix) });
                     {
                         var dep_idx: usize = 0;
                         _ = &dep_idx;
-                        const __end_20 = tree_deps_sort_buf.items.len;
-                        while (dep_idx < __end_20) : (dep_idx += 1) {
+                        const __end_26 = tree_deps_sort_buf.items.len;
+                        while (dep_idx < __end_26) : (dep_idx += 1) {
                             const dep_id = tree_deps_sort_buf.items[@as(usize, @intCast(dep_idx))];
                             const pkg_id = resolution_buf[@as(usize, @intCast(dep_id))];
                             if ((pkg_id == invalid_package_id)) {
@@ -836,8 +916,8 @@ pub fn writeWorkspaceDeps(writer: anytype, indent: *u32, pkg_id: PackageID, res:
             if ((pkg_id == 0)) {
                 _ = try writer.writeAll("\"\": {");
                 const str_slice = String.slice;
-                const root_name = str_slice((blk_u_22: {
-                break :blk_u_22 (&pkg_names[0]);
+                const root_name = str_slice((blk_u_28: {
+                break :blk_u_28 (&pkg_names[0]);
 
 }), buf);
                 if ((root_name.len > 0)) {
@@ -848,14 +928,14 @@ pub fn writeWorkspaceDeps(writer: anytype, indent: *u32, pkg_id: PackageID, res:
                 }
             } else {
                 const str_slice = String.slice;
-                _ = try writer.print("{f}: {{", .{ bun.fmt.formatJSONStringUTF8(str_slice((blk_u_23: {
-                break :blk_u_23 (&res);
+                _ = try writer.print("{f}: {{", .{ bun.fmt.formatJSONStringUTF8(str_slice((blk_u_29: {
+                break :blk_u_29 (&res);
 
 }), buf), .{}) });
                 _ = try writer.writeByte(10);
                 _ = try incIndent(writer, indent);
-                _ = try writer.print("\"name\": {f}", .{ bun.fmt.formatJSONStringUTF8(str_slice((blk_u_24: {
-                break :blk_u_24 (&pkg_names[@as(usize, @intCast(pkg_id))]);
+                _ = try writer.print("\"name\": {f}", .{ bun.fmt.formatJSONStringUTF8(str_slice((blk_u_30: {
+                break :blk_u_30 (&pkg_names[@as(usize, @intCast(pkg_id))]);
 
 }), buf), .{}) });
                 if (workspace_versions.get(pkg_name_hashes[@as(usize, @intCast(pkg_id))])) |version| {
@@ -966,8 +1046,8 @@ pub fn writeIndent(writer: *std.Io.Writer, indent: *const u32) !void {
             {
                 var i: u32 = 0;
                 _ = &i;
-                const __end_27 = indent.*;
-                while (i < __end_27) : (i += 1) {
+                const __end_33 = indent.*;
+                while (i < __end_33) : (i += 1) {
                     _ = try writer.splatByteAll(32, indent_scalar);
                 }
             }
@@ -978,8 +1058,8 @@ pub fn incIndent(writer: *std.Io.Writer, indent: *u32) !void {
             {
                 var i: u32 = 0;
                 _ = &i;
-                const __end_28 = indent.*;
-                while (i < __end_28) : (i += 1) {
+                const __end_34 = indent.*;
+                while (i < __end_34) : (i += 1) {
                     _ = try writer.splatByteAll(32, indent_scalar);
                 }
             }
@@ -990,8 +1070,8 @@ pub fn decIndent(writer: *std.Io.Writer, indent: *u32) !void {
             {
                 var i: u32 = 0;
                 _ = &i;
-                const __end_29 = indent.*;
-                while (i < __end_29) : (i += 1) {
+                const __end_35 = indent.*;
+                while (i < __end_35) : (i += 1) {
                     _ = try writer.splatByteAll(32, indent_scalar);
                 }
             }
@@ -1027,6 +1107,7 @@ const ParseError = (OOM || error{
     InvalidPackagesTree,
     InvalidTrustedDependenciesSet,
     InvalidOverridesObject,
+    InvalidPackageExtensionsObject,
     InvalidCatalogObject,
     InvalidCatalogsObject,
     InvalidDependencyName,
@@ -1358,6 +1439,97 @@ else => {
                 }
             }
         }
+        if (root.get("packageExtensions")) |ext_expr| {
+            _ = &ext_expr;
+            if ((!ext_expr.isObject())) {
+                _ = try log.addError(source, ext_expr.loc, "Expected an object");
+                return error.InvalidPackageExtensionsObject;
+            }
+            for (cp_iter_slice(ext_expr.data.e_object.properties.slice())) |prop| {
+                _ = &prop;
+                const key = prop.key.?;
+                const val = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?;
+                if (((!key.isString()) or (!val.isObject()))) {
+                    _ = try log.addError(source, key.loc, "Invalid packageExtensions entry");
+                    return error.InvalidPackageExtensionsObject;
+                }
+                const pkg_key = (key.asString(allocator)).?;
+                const gop = try lockfile.package_extensions.applied.getOrPut(allocator, pkg_key);
+                if ((!gop.found_existing)) {
+                    gop.key_ptr.* = try (blk_u_41: {
+                    break :blk_u_41 allocator.dupe(u8, pkg_key);
+
+});
+                    gop.value_ptr.* = .{};
+                }
+                if (val.get("dependencies")) |arr_expr| {
+                    _ = &arr_expr;
+                    if ((arr_expr.data != .e_array)) {
+                        _ = try log.addError(source, arr_expr.loc, "Expected an array");
+                        return error.InvalidPackageExtensionsObject;
+                    }
+                    for (cp_iter_slice(arr_expr.data.e_array.items.slice())) |item| {
+                        _ = &item;
+                        if ((!item.isString())) {
+                            continue;
+                        }
+                        const s = (item.asString(allocator)).?;
+                        const duped = try (blk_u_43: {
+                        break :blk_u_43 allocator.dupe(u8, s);
+
+});
+                        if (gop.value_ptr.dependencies.append(allocator, duped)) |_| {} else |e| { _ = &e; {
+                            _ = allocator.free(duped);
+                        }
+                        return e; }
+                    }
+                }
+                if (val.get("peerDependencies")) |arr_expr| {
+                    _ = &arr_expr;
+                    if ((arr_expr.data != .e_array)) {
+                        _ = try log.addError(source, arr_expr.loc, "Expected an array");
+                        return error.InvalidPackageExtensionsObject;
+                    }
+                    for (cp_iter_slice(arr_expr.data.e_array.items.slice())) |item| {
+                        _ = &item;
+                        if ((!item.isString())) {
+                            continue;
+                        }
+                        const s = (item.asString(allocator)).?;
+                        const duped = try (blk_u_45: {
+                        break :blk_u_45 allocator.dupe(u8, s);
+
+});
+                        if (gop.value_ptr.peer_dependencies.append(allocator, duped)) |_| {} else |e| { _ = &e; {
+                            _ = allocator.free(duped);
+                        }
+                        return e; }
+                    }
+                }
+                if (val.get("optionalPeers")) |arr_expr| {
+                    _ = &arr_expr;
+                    if ((arr_expr.data != .e_array)) {
+                        _ = try log.addError(source, arr_expr.loc, "Expected an array");
+                        return error.InvalidPackageExtensionsObject;
+                    }
+                    for (cp_iter_slice(arr_expr.data.e_array.items.slice())) |item| {
+                        _ = &item;
+                        if ((!item.isString())) {
+                            continue;
+                        }
+                        const s = (item.asString(allocator)).?;
+                        const duped = try (blk_u_47: {
+                        break :blk_u_47 allocator.dupe(u8, s);
+
+});
+                        if (gop.value_ptr.optional_peers.append(allocator, duped)) |_| {} else |e| { _ = &e; {
+                            _ = allocator.free(duped);
+                        }
+                        return e; }
+                    }
+                }
+            }
+        }
         if (root.get("catalog")) |catalog_expr| {
             _ = &catalog_expr;
             if ((!catalog_expr.isObject())) {
@@ -1516,8 +1688,8 @@ else => {
         }
         var bundled_pkgs = PkgPathSet.init(allocator);
         _ = &bundled_pkgs;
-        var _guard_bundled_pkgs = DeinitGuard(PkgPathSet){ .ptr = (blk_u_38: {
-        break :blk_u_38 (&bundled_pkgs);
+        var _guard_bundled_pkgs = DeinitGuard(PkgPathSet){ .ptr = (blk_u_52: {
+        break :blk_u_52 (&bundled_pkgs);
 
 }) };
         _ = &_guard_bundled_pkgs;
@@ -1561,8 +1733,8 @@ else => {
         }
         var pkg_map = PkgMap(PackageID).init(allocator);
         _ = &pkg_map;
-        var _guard_pkg_map = DeinitGuard(PkgMap(PackageID)){ .ptr = (blk_u_39: {
-        break :blk_u_39 (&pkg_map);
+        var _guard_pkg_map = DeinitGuard(PkgMap(PackageID)){ .ptr = (blk_u_53: {
+        break :blk_u_53 (&pkg_map);
 
 }) };
         _ = &_guard_pkg_map;
@@ -1691,14 +1863,14 @@ else => {
                 if (strings.hasPrefixComptime(res_info_str, "@root:")) {
                     break :name_and_res .{ "", res_info_str[1..] };
                 }
-                break :name_and_res (blk_catch_6: { break :blk_catch_6 ((Dependency.splitNameAndVersion(res_info_str)) catch |__ce_6| { _ = &__ce_6; _ = try log.addError(source, res_info.loc, "Invalid package resolution");
+                break :name_and_res (blk_catch_9: { break :blk_catch_9 ((Dependency.splitNameAndVersion(res_info_str)) catch |__ce_9| { _ = &__ce_9; _ = try log.addError(source, res_info.loc, "Invalid package resolution");
                 return error.InvalidPackageResolution; }); });
 };
                 const name_str = name_and_res_pair[0];
                 const res_str = name_and_res_pair[1];
                 const name_hash = String.Builder.stringHash(name_str);
                 const name = try string_buf.append(name_str);
-                var res = (blk_catch_7: { break :blk_catch_7 ((Resolution.fromTextLockfile(res_str, (&string_buf))) catch |e| { _ = &e; if ((e == error.UnexpectedResolution)) {
+                var res = (blk_catch_10: { break :blk_catch_10 ((Resolution.fromTextLockfile(res_str, (&string_buf))) catch |e| { _ = &e; if ((e == error.UnexpectedResolution)) {
                     _ = try log.addErrorFmt(source, res_info.loc, allocator, "Unexpected resolution: {s}", .{ res_str });
                 } else {
                     if ((e == error.InvalidSemver)) {
@@ -1747,8 +1919,8 @@ else => {
                         {
                             var _workspace_pkg_id: u32 = workspace_pkgs_off;
                             _ = &_workspace_pkg_id;
-                            const __end_45 = (workspace_pkgs_off + workspace_pkgs_len);
-                            while (_workspace_pkg_id < __end_45) : (_workspace_pkg_id += 1) {
+                            const __end_59 = (workspace_pkgs_off + workspace_pkgs_len);
+                            while (_workspace_pkg_id < __end_59) : (_workspace_pkg_id += 1) {
                                 const workspace_pkg_id: PackageID = @intCast(_workspace_pkg_id);
                                 if (res.eql((&pkg_resolutions[@as(usize, @intCast(workspace_pkg_id))]), string_buf.bytes.items, string_buf.bytes.items)) {
                                     if (comptime Environment.isDebug) {
@@ -1967,8 +2139,8 @@ else => {
                         {
                             var _ws_id: u32 = workspace_pkgs_off;
                             _ = &_ws_id;
-                            const __end_46 = (workspace_pkgs_off + workspace_pkgs_len);
-                            while (_ws_id < __end_46) : (_ws_id += 1) {
+                            const __end_60 = (workspace_pkgs_off + workspace_pkgs_len);
+                            while (_ws_id < __end_60) : (_ws_id += 1) {
                                 if (((pkg_resolutions[@as(usize, @intCast(_ws_id))].tag == .workspace) and (pkg_name_hashes[@as(usize, @intCast(_ws_id))] == dep.name_hash))) {
                                     res_id_opt = @intCast(_ws_id);
                                     break;
@@ -2003,8 +2175,8 @@ else => {
                 {
                     var _pkg_id: u32 = workspace_pkgs_off;
                     _ = &_pkg_id;
-                    const __end_47 = (workspace_pkgs_off + workspace_pkgs_len);
-                    while (_pkg_id < __end_47) : (_pkg_id += 1) {
+                    const __end_61 = (workspace_pkgs_off + workspace_pkgs_len);
+                    while (_pkg_id < __end_61) : (_pkg_id += 1) {
                         const pkg_id: PackageID = @intCast(_pkg_id);
                         const workspace_name = pkg_names[@as(usize, @intCast(pkg_id))].slice(lockfile.buffers.string_bytes.items);
                         _ = seen_deps.clearRetainingCapacity();
@@ -2016,7 +2188,7 @@ else => {
                             const dep_id: DependencyID = @intCast(_dep_id);
                             const dep = (&lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))]);
                             const dep_name = (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(lockfile.buffers.string_bytes.items);
-                            const workspace_node_modules = (blk_catch_8: { break :blk_catch_8 ((std.fmt.bufPrint((&path_buf), "{s}/{s}", .{ workspace_name, dep_name })) catch |__ce_8| { _ = &__ce_8; _ = try log.addErrorFmt(source, root_pkg_exr.loc, allocator, "Workspace and dependency name too long: '{s}/{s}'", .{ workspace_name, dep_name });
+                            const workspace_node_modules = (blk_catch_11: { break :blk_catch_11 ((std.fmt.bufPrint((&path_buf), "{s}/{s}", .{ workspace_name, dep_name })) catch |__ce_11| { _ = &__ce_11; _ = try log.addErrorFmt(source, root_pkg_exr.loc, allocator, "Workspace and dependency name too long: '{s}/{s}'", .{ workspace_name, dep_name });
                             return error.InvalidPackageInfo; }); });
                             const res_id_opt = (((if (isDeferredPeer(dep, lockfile.buffers.string_bytes.items)) resolvePeerDepVersionBased(dep, (&lockfile.package_index), (&lockfile.overrides), pkg_resolutions, lockfile.buffers.string_bytes.items) else null)) orelse (((pkg_map.get(workspace_node_modules)) orelse (pkg_map.get(dep_name)))));
                             if ((res_id_opt == null)) {
@@ -2057,7 +2229,7 @@ else => {
                 while ((_dep_id < _dep_end)) : (_dep_id = (_dep_id + 1)) {
                     const dep_id: DependencyID = @intCast(_dep_id);
                     const dep = (&lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))]);
-                    const res_id = (((if (isDeferredPeer(dep, lockfile.buffers.string_bytes.items)) resolvePeerDepVersionBased(dep, (&lockfile.package_index), (&lockfile.overrides), pkg_resolutions, lockfile.buffers.string_bytes.items) else null)) orelse ((blk_catch_9: { break :blk_catch_9 (((if (dep.behavior.isOptionalPeer()) pkg_map.findResolutionBoundedAtBundle(pkg_path, dep, lockfile.buffers.string_bytes.items, (&path_buf), (&bundled_pkgs)) else pkg_map.findResolution(pkg_path, dep, lockfile.buffers.string_bytes.items, (&path_buf)))) catch |e| { _ = &e; if ((e == error.InvalidPackageKey)) {
+                    const res_id = (((if (isDeferredPeer(dep, lockfile.buffers.string_bytes.items)) resolvePeerDepVersionBased(dep, (&lockfile.package_index), (&lockfile.overrides), pkg_resolutions, lockfile.buffers.string_bytes.items) else null)) orelse ((blk_catch_12: { break :blk_catch_12 (((if (dep.behavior.isOptionalPeer()) pkg_map.findResolutionBoundedAtBundle(pkg_path, dep, lockfile.buffers.string_bytes.items, (&path_buf), (&bundled_pkgs)) else pkg_map.findResolution(pkg_path, dep, lockfile.buffers.string_bytes.items, (&path_buf)))) catch |e| { _ = &e; if ((e == error.InvalidPackageKey)) {
                         _ = try log.addError(source, key.loc, "Invalid package path");
                         return error.InvalidPackageKey;
                     } else {
@@ -2108,8 +2280,8 @@ else => dep.name_hash,
             return null;
         }
         const entry = ((package_index.get(name_hash)) orelse { return null; });
-        const candidates: []const PackageID = (if ((entry == .id)) (blk_u_49: {
-        break :blk_u_49 @as(*const [1]PackageID, @ptrCast(@alignCast(&(entry.id))))[0..1];
+        const candidates: []const PackageID = (if ((entry == .id)) (blk_u_63: {
+        break :blk_u_63 @as(*const [1]PackageID, @ptrCast(@alignCast(&(entry.id))))[0..1];
 
 }) else entry.ids.items);
         for (cp_iter_slice(candidates)) |id| {

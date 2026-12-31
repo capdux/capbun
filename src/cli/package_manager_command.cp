@@ -1081,7 +1081,7 @@ pub struct PackageManagerCommand {
 
                     const package_id = lockfile.buffers.resolutions.items[chosen_dep];
                     if (package_id >= lockfile.packages.len) continue;
-                    if (has_node_modules && !isPackageDirOnDisk(ctx.allocator, "node_modules", group_name)) continue;
+                    if (has_node_modules && resolutions[package_id].tag != .workspace && !isPackageDirOnDisk(ctx.allocator, "node_modules", group_name)) continue;
                     if (trusted_only && !lockfile.hasTrustedDependency(group_name, &resolutions[package_id])) continue;
                     visible_guard.val.append(chosen_dep)?;
                 }
@@ -1500,7 +1500,8 @@ fn isPackageInstalled(
     if (!has_node_modules) return true;
     const resolutions = lockfile.packages.items(.resolution);
     const res = &resolutions[package_id];
-    if (has_bun_store && res.tag != .workspace && res.tag != .symlink && res.tag != .root) {
+    if (res.tag == .workspace || res.tag == .root) return true;
+    if (has_bun_store && res.tag != .symlink) {
         const pkg_names = lockfile.packages.items(.name);
         return isInBunStore(allocator, store_entries, pkg_names[package_id], res, lockfile.buffers.string_bytes.items);
     }

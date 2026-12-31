@@ -1173,7 +1173,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                                         if ((package_id >= lockfile.packages.len)) {
                                                                             continue;
                                                                         }
-                                                                        if ((has_node_modules and (!isPackageDirOnDisk(ctx.allocator, "node_modules", group_name)))) {
+                                                                        if (((has_node_modules and (resolutions[@as(usize, @intCast(package_id))].tag != .workspace)) and (!isPackageDirOnDisk(ctx.allocator, "node_modules", group_name)))) {
                                                                             continue;
                                                                         }
                                                                         if ((trusted_only and (!lockfile.hasTrustedDependency(group_name, (&resolutions[@as(usize, @intCast(package_id))]))))) {
@@ -1609,7 +1609,10 @@ pub fn isPackageInstalled(allocator: std.mem.Allocator, has_node_modules: bool, 
         }
         const resolutions = lockfile.packages.items(.resolution);
         const res = (&resolutions[@as(usize, @intCast(package_id))]);
-        if ((((has_bun_store and (res.tag != .workspace)) and (res.tag != .symlink)) and (res.tag != .root))) {
+        if (((res.tag == .workspace) or (res.tag == .root))) {
+            return true;
+        }
+        if ((has_bun_store and (res.tag != .symlink))) {
             const pkg_names = lockfile.packages.items(.name);
             return isInBunStore(allocator, store_entries, pkg_names[@as(usize, @intCast(package_id))], res, lockfile.buffers.string_bytes.items);
         }

@@ -206,8 +206,39 @@ pub const PackageExtensionDep = struct {
     behavior: Dependency.Behavior,
 };
 
+pub const AppliedPackageExtension = struct {
+    dependencies: std.ArrayListUnmanaged([]const u8) = .{},
+    peer_dependencies: std.ArrayListUnmanaged([]const u8) = .{},
+    optional_peers: std.ArrayListUnmanaged([]const u8) = .{},
+
+pub fn deinit(self: *AppliedPackageExtension, allocator: Allocator) void {
+            for (self.dependencies.items) |s| {
+                _ = &s;
+                {
+                    _ = allocator.free(s);
+                }
+            }
+            _ = self.dependencies.deinit(allocator);
+            for (self.peer_dependencies.items) |s| {
+                _ = &s;
+                {
+                    _ = allocator.free(s);
+                }
+            }
+            _ = self.peer_dependencies.deinit(allocator);
+            for (self.optional_peers.items) |s| {
+                _ = &s;
+                {
+                    _ = allocator.free(s);
+                }
+            }
+            _ = self.optional_peers.deinit(allocator);
+    }
+};
+
 pub const PackageExtensionMap = struct {
-    entries: std.StringHashMapUnmanaged(std.ArrayListUnmanaged(PackageExtensionDep)) = .{},
+    entries: std.StringArrayHashMapUnmanaged(std.ArrayListUnmanaged(PackageExtensionDep)) = .{},
+    applied: std.StringArrayHashMapUnmanaged(AppliedPackageExtension) = .{},
 
 pub fn deinit(self: *PackageExtensionMap, allocator: Allocator) void {
             var it = self.entries.iterator();
@@ -228,6 +259,15 @@ pub fn deinit(self: *PackageExtensionMap, allocator: Allocator) void {
                 }
             }
             _ = self.entries.deinit(allocator);
+            var ait = self.applied.iterator();
+            _ = &ait;
+            while (ait.next()) |aentry| {
+                _ = aentry.value_ptr.deinit(allocator);
+                {
+                    _ = allocator.free(aentry.key_ptr.*);
+                }
+            }
+            _ = self.applied.deinit(allocator);
     }
 };
 
@@ -618,8 +658,8 @@ pub fn print(allocator: Allocator, log: *logger.Log, input_lockfile_path: []cons
             const buf = (blk_catch_2: { break :blk_catch_2 ((file.readToEnd(allocator).unwrap()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r> reading lockfile:<r> {s}", .{ @errorName(e) });
             break :blk_catch_2 Global.crash(); }); });
             _ = try FileSystem.init(null);
-            var lockfile = try (blk_u_3: {
-            break :blk_u_3 allocator.create(Lockfile);
+            var lockfile = try (blk_u_6: {
+            break :blk_u_6 allocator.create(Lockfile);
 
 });
             _ = &lockfile;
@@ -732,8 +772,8 @@ pub inline fn _countWithHash(self: *StringBuilder, slice: []const u8, hash: u64)
 pub fn allocatedSlice(self: *StringBuilder) []const u8 {
             if (self.ptr) |ptr| {
                 _ = &ptr;
-                return (blk_u_4: {
-                break :blk_u_4 ptr[0..self.cap];
+                return (blk_u_7: {
+                break :blk_u_7 ptr[0..self.cap];
 
 });
             }
@@ -757,12 +797,12 @@ pub fn allocate(self: *StringBuilder) !void {
             _ = try string_bytes.ensureUnusedCapacity(self.lockfile.allocator, self.cap);
             const prev_len = string_bytes.items.len;
             self.off = prev_len;
-            string_bytes.items = (blk_u_5: {
-            break :blk_u_5 string_bytes.items.ptr[0..(string_bytes.items.len + self.cap)];
+            string_bytes.items = (blk_u_8: {
+            break :blk_u_8 string_bytes.items.ptr[0..(string_bytes.items.len + self.cap)];
 
 });
-            self.ptr = (blk_u_6: {
-            break :blk_u_6 string_bytes.items.ptr[prev_len..(prev_len + self.cap)].ptr;
+            self.ptr = (blk_u_9: {
+            break :blk_u_9 string_bytes.items.ptr[prev_len..(prev_len + self.cap)].ptr;
 
 });
             self.len = 0;
@@ -780,12 +820,12 @@ pub fn appendWithoutPool(self: *StringBuilder, comptime Type: type, slice: []con
                 _ = assert((self.len <= self.cap));
                 _ = assert((self.ptr != null));
             }
-            _ = bun.copy(u8, (blk_u_7: {
-            break :blk_u_7 self.ptr.?[self.len..self.cap];
+            _ = bun.copy(u8, (blk_u_10: {
+            break :blk_u_10 self.ptr.?[self.len..self.cap];
 
 }), slice);
-            const final_slice = (blk_u_8: {
-            break :blk_u_8 self.ptr.?[self.len..self.cap][0..slice.len];
+            const final_slice = (blk_u_11: {
+            break :blk_u_11 self.ptr.?[self.len..self.cap][0..slice.len];
 
 });
             self.len = (self.len + slice.len);
@@ -810,17 +850,17 @@ pub fn appendWithHash(self: *StringBuilder, comptime Type: type, slice: []const 
                     const new_cap = (self.len + slice.len);
                     _ = bun.handleOom(self.lockfile.buffers.string_bytes.resize(self.lockfile.allocator, (self.off + new_cap)));
                     self.cap = new_cap;
-                    self.ptr = (blk_u_9: {
-                    break :blk_u_9 (self.lockfile.buffers.string_bytes.items.ptr + self.off);
+                    self.ptr = (blk_u_12: {
+                    break :blk_u_12 (self.lockfile.buffers.string_bytes.items.ptr + self.off);
 
 });
                 }
-                _ = bun.copy(u8, (blk_u_10: {
-                break :blk_u_10 self.ptr.?[self.len..self.cap];
+                _ = bun.copy(u8, (blk_u_13: {
+                break :blk_u_13 self.ptr.?[self.len..self.cap];
 
 }), slice);
-                const final_slice = (blk_u_11: {
-                break :blk_u_11 self.ptr.?[self.len..self.cap][0..slice.len];
+                const final_slice = (blk_u_14: {
+                break :blk_u_14 self.ptr.?[self.len..self.cap][0..slice.len];
 
 });
                 self.len = (self.len + slice.len);
@@ -1055,8 +1095,8 @@ pub fn maybeCloneFilteringRootPackages(old: *Lockfile, manager: *PackageManager,
         {
             var package_id: i32 = 0;
             _ = &package_id;
-            const __end_12 = end;
-            while (package_id < __end_12) : (package_id += 1) {
+            const __end_15 = end;
+            while (package_id < __end_15) : (package_id += 1) {
                 if (((package_id != 0) and (old_resolutions[@as(usize, @intCast(package_id))].tag != .workspace))) {
                     continue;
                 }
@@ -1123,8 +1163,8 @@ pub fn preprocessUpdateRequests(old: *Lockfile, manager: *PackageManager, update
                 }
             }
             _ = try string_builder.allocate();
-            var _guard_sb = ClampGuard(StringBuilder){ .ptr = (blk_u_14: {
-            break :blk_u_14 (&string_builder);
+            var _guard_sb = ClampGuard(StringBuilder){ .ptr = (blk_u_17: {
+            break :blk_u_17 (&string_builder);
 
 }) };
             _ = &_guard_sb;
@@ -1359,8 +1399,8 @@ pub fn cleanWithLogger(self: *Lockfile, manager: *PackageManager, updates: []Pac
         if ((updates.len > 0)) {
             _ = try Lockfile.preprocessUpdateRequests(old, manager, updates, exact_versions);
         }
-        var new_lf: *Lockfile = try (blk_u_19: {
-        break :blk_u_19 old.allocator.create(Lockfile);
+        var new_lf: *Lockfile = try (blk_u_22: {
+        break :blk_u_22 old.allocator.create(Lockfile);
 
 });
         _ = &new_lf;
@@ -1393,8 +1433,8 @@ pub fn cleanWithLogger(self: *Lockfile, manager: *PackageManager, updates: []Pac
             return error.NoPackage;
         }
         const root = root_opt.?;
-        const package_id_mapping = try (blk_u_20: {
-        break :blk_u_20 old.allocator.alloc(PackageID, old.packages.len);
+        const package_id_mapping = try (blk_u_23: {
+        break :blk_u_23 old.allocator.alloc(PackageID, old.packages.len);
 
 });
         defer {
@@ -1468,8 +1508,8 @@ pub fn cleanWithLogger(self: *Lockfile, manager: *PackageManager, updates: []Pac
                 var ___mid_preinstall_guard_moved = false; _ = &___mid_preinstall_guard_moved;
                 defer if (!___mid_preinstall_guard_moved) { ___mid_preinstall_guard_moved = true; const __T = @TypeOf(_mid_preinstall_guard); if (@typeInfo(__T) == .optional) { if (_mid_preinstall_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _mid_preinstall_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _mid_preinstall_guard; _drop_val.__cp_deinit(); } };
                 _ = @memset(preinstall_state.items, .unknown);
-                var pruned_lf: *Lockfile = try (blk_u_22: {
-                break :blk_u_22 old.allocator.create(Lockfile);
+                var pruned_lf: *Lockfile = try (blk_u_25: {
+                break :blk_u_25 old.allocator.create(Lockfile);
 
 });
                 _ = &pruned_lf;
@@ -1501,8 +1541,8 @@ pub fn cleanWithLogger(self: *Lockfile, manager: *PackageManager, updates: []Pac
                     return error.NoPackage;
                 }
                 const mid_root = mid_root_opt.?;
-                const mid_mapping = try (blk_u_23: {
-                break :blk_u_23 old.allocator.alloc(PackageID, mid_lf.packages.len);
+                const mid_mapping = try (blk_u_26: {
+                break :blk_u_26 old.allocator.alloc(PackageID, mid_lf.packages.len);
 
 });
                 defer {
@@ -1695,8 +1735,8 @@ const manifest_opt = manager.manifests.byNameHash(manager, manager.scopeForPacka
                 _ = &bin_extern_strings_count;
                 bin_extern_strings_count = (bin_extern_strings_count + pkg.package.bin.count(manifest.string_buf, manifest.extern_strings_bin_entries, @TypeOf((&builder)), (&builder)));
                 _ = try builder.allocate();
-                var _guard_builder = ClampGuard(StringBuilder){ .ptr = (blk_u_27: {
-                break :blk_u_27 (&builder);
+                var _guard_builder = ClampGuard(StringBuilder){ .ptr = (blk_u_30: {
+                break :blk_u_30 (&builder);
 
 }) };
                 _ = &_guard_builder;
@@ -1749,8 +1789,8 @@ const manifest_opt = manager.manifests.byNameHash(manager, manager.scopeForPacka
                 _ = &bin_extern_strings_count;
                 bin_extern_strings_count = (bin_extern_strings_count + pkg.package.bin.count(manifest.string_buf, manifest.extern_strings_bin_entries, @TypeOf((&builder)), (&builder)));
                 _ = try builder.allocate();
-                var _guard_builder = ClampGuard(StringBuilder){ .ptr = (blk_u_28: {
-                break :blk_u_28 (&builder);
+                var _guard_builder = ClampGuard(StringBuilder){ .ptr = (blk_u_31: {
+                break :blk_u_31 (&builder);
 
 }) };
                 _ = &_guard_builder;
@@ -1844,9 +1884,9 @@ pub fn saveToDisk(client: *Lockfile, load_result: *const LoadResult, options: *c
             filemode = (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(420)) == .int or @typeInfo(@TypeOf(420)) == .comptime_int)) @as(bun.Mode, @enumFromInt(420)) else if (comptime @typeInfo(bun.Mode) == .int) (if (comptime @typeInfo(@TypeOf(420)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(420)) else if (comptime @typeInfo(@TypeOf(420)) == .pointer and @typeInfo(@TypeOf(420)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(420)) else cp_cast_int(bun.Mode, 420)) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 420) else @as(bun.Mode, 420));
         }
         const file = (switch (File.openat(.cwd(), tmpname, (bun.O.CREAT | bun.O.WRONLY), filemode)) {
-.err => |e| blk_sw_arm_30: {
+.err => |e| blk_sw_arm_33: {
 _ = Output.err(e, "failed to create temporary file to save lockfile", .{});
-        break :blk_sw_arm_30 Global.crash();
+        break :blk_sw_arm_33 Global.crash();
 },
 .result => |f| f,
 });
@@ -2123,8 +2163,8 @@ pub fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count: usize
                 return false;
             }
         }
-        const sort_buf = try (blk_u_35: {
-        break :blk_u_35 allocator.alloc(EqlSorter.PathToId, (l_len + r_len));
+        const sort_buf = try (blk_u_38: {
+        break :blk_u_38 allocator.alloc(EqlSorter.PathToId, (l_len + r_len));
 
 });
         var _sort_buf_guard = FreeGuard(EqlSorter.PathToId){ .allocator = l.allocator, .slice = sort_buf };
@@ -2145,8 +2185,8 @@ pub fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count: usize
             _ = &l_tree;
             const rel_path_res = Tree.relativePathAndDepth(l, l_tree.id, (&path_buf), (&depth_buf), .pkg_path);
             const rel_path = rel_path_res[0];
-            const tree_path = try (blk_u_37: {
-            break :blk_u_37 allocator.dupe(u8, rel_path);
+            const tree_path = try (blk_u_40: {
+            break :blk_u_40 allocator.dupe(u8, rel_path);
 
 });
             for (cp_iter_slice(l_tree.dependencies.get(l_hoisted_deps))) |l_dep_id| {
@@ -2168,8 +2208,8 @@ pub fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count: usize
             _ = &r_tree;
             const rel_path_res = Tree.relativePathAndDepth(r, r_tree.id, (&path_buf), (&depth_buf), .pkg_path);
             const rel_path = rel_path_res[0];
-            const tree_path = try (blk_u_40: {
-            break :blk_u_40 allocator.dupe(u8, rel_path);
+            const tree_path = try (blk_u_43: {
+            break :blk_u_43 allocator.dupe(u8, rel_path);
 
 });
             for (cp_iter_slice(r_tree.dependencies.get(r_hoisted_deps))) |r_dep_id| {
@@ -2258,8 +2298,8 @@ pub fn generateMetaHash(client: *Lockfile, print_name_version_string: bool, pack
         const names: []const String = client.packages.items(.name)[0..packages_len];
         const resolutions: []const Resolution = client.packages.items(.resolution)[0..packages_len];
         const bytes = client.buffers.string_bytes.items;
-        var alphabetized_names = try (blk_u_42: {
-        break :blk_u_42 client.allocator.alloc(PackageID, (packages_len -| 1));
+        var alphabetized_names = try (blk_u_45: {
+        break :blk_u_45 client.allocator.alloc(PackageID, (packages_len -| 1));
 
 });
         _ = &alphabetized_names;

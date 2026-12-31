@@ -419,6 +419,76 @@ pub struct Stringifier {
                 writer.writeAll("},\n")?;
             }
 
+            if (lockfile.package_extensions.applied.count() > 0) {
+                let any_ext = false;
+                for (rec of lockfile.package_extensions.applied.values()) {
+                    if (rec.dependencies.items.len > 0 || rec.peer_dependencies.items.len > 0 || rec.optional_peers.items.len > 0) {
+                        any_ext = true;
+                        break;
+                    }
+                }
+                if (any_ext) {
+                    let ext_keys = std.ArrayListUnmanaged([]const u8){};
+                    defer ext_keys.deinit(allocator);
+                    for (kp of lockfile.package_extensions.applied.keys()) {
+                        ext_keys.append(allocator, kp)?;
+                    }
+                    const empty_ext_sort_ctx: void = undefined;
+                    std.sort.pdq([]const u8, ext_keys.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
+
+                    writeIndent(writer, indent)?;
+                    writer.writeAll("\"packageExtensions\": {\n")?;
+                    indent.* += 1;
+                    for (k of ext_keys.items) {
+                        const rec = lockfile.package_extensions.applied.getPtr(k).?;
+                        if (rec.dependencies.items.len == 0 && rec.peer_dependencies.items.len == 0 && rec.optional_peers.items.len == 0) continue;
+                        writeIndent(writer, indent)?;
+                        writer.print("{f}: {{\n", .{bun.fmt.formatJSONStringUTF8(k, {})})?;
+                        indent.* += 1;
+                        if (rec.dependencies.items.len > 0) {
+                            std.sort.pdq([]const u8, rec.dependencies.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
+                            writeIndent(writer, indent)?;
+                            writer.writeAll("\"dependencies\": [\n")?;
+                            indent.* += 1;
+                            for (name of rec.dependencies.items) {
+                                writeIndent(writer, indent)?;
+                                writer.print("{f},\n", .{bun.fmt.formatJSONStringUTF8(name, {})})?;
+                            }
+                            decIndent(writer, indent)?;
+                            writer.writeAll("],\n")?;
+                        }
+                        if (rec.peer_dependencies.items.len > 0) {
+                            std.sort.pdq([]const u8, rec.peer_dependencies.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
+                            writeIndent(writer, indent)?;
+                            writer.writeAll("\"peerDependencies\": [\n")?;
+                            indent.* += 1;
+                            for (name of rec.peer_dependencies.items) {
+                                writeIndent(writer, indent)?;
+                                writer.print("{f},\n", .{bun.fmt.formatJSONStringUTF8(name, {})})?;
+                            }
+                            decIndent(writer, indent)?;
+                            writer.writeAll("],\n")?;
+                        }
+                        if (rec.optional_peers.items.len > 0) {
+                            std.sort.pdq([]const u8, rec.optional_peers.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
+                            writeIndent(writer, indent)?;
+                            writer.writeAll("\"optionalPeers\": [\n")?;
+                            indent.* += 1;
+                            for (name of rec.optional_peers.items) {
+                                writeIndent(writer, indent)?;
+                                writer.print("{f},\n", .{bun.fmt.formatJSONStringUTF8(name, {})})?;
+                            }
+                            decIndent(writer, indent)?;
+                            writer.writeAll("],\n")?;
+                        }
+                        decIndent(writer, indent)?;
+                        writer.writeAll("},\n")?;
+                    }
+                    decIndent(writer, indent)?;
+                    writer.writeAll("},\n")?;
+                }
+            }
+
             if (lockfile.catalogs.hasAny()) {
                 // this will sort the default map, and each
                 // named catalog map
@@ -1153,6 +1223,7 @@ const ParseError = OOM || error{
     InvalidPackagesTree,
     InvalidTrustedDependenciesSet,
     InvalidOverridesObject,
+    InvalidPackageExtensionsObject,
     InvalidCatalogObject,
     InvalidCatalogsObject,
     InvalidDependencyName,
@@ -1535,6 +1606,72 @@ pub fn parseIntoBinaryLockfile(
             } else {
                 log.addError(source, value.loc, "Expected a string or object")?;
                 return error.InvalidOverridesObject;
+            }
+        }
+    }
+
+    if (ext_expr := root.get("packageExtensions")) {
+        if (!ext_expr.isObject()) {
+            log.addError(source, ext_expr.loc, "Expected an object")?;
+            return error.InvalidPackageExtensionsObject;
+        }
+        for (prop of ext_expr.data.e_object.properties.slice()) {
+            const key = prop.key.?;
+            const val = prop.value.?;
+            if (!key.isString() || !val.isObject()) {
+                log.addError(source, key.loc, "Invalid packageExtensions entry")?;
+                return error.InvalidPackageExtensionsObject;
+            }
+            const pkg_key = key.asString(allocator).?;
+            const gop = lockfile.package_extensions.applied.getOrPut(allocator, pkg_key)?;
+            if (!gop.found_existing) {
+                gop.key_ptr.* = unsafe { allocator.dupe(u8, pkg_key) }?;
+                gop.value_ptr.* = {};
+            }
+            if (arr_expr := val.get("dependencies")) {
+                if (arr_expr.data != .e_array) {
+                    log.addError(source, arr_expr.loc, "Expected an array")?;
+                    return error.InvalidPackageExtensionsObject;
+                }
+                for (item of arr_expr.data.e_array.items.slice()) {
+                    if (!item.isString()) continue;
+                    const s = item.asString(allocator).?;
+                    const duped = unsafe { allocator.dupe(u8, s) }?;
+                    gop.value_ptr.dependencies.append(allocator, duped) catch e => {
+                        unsafe { allocator.free(duped); }
+                        return e;
+                    };
+                }
+            }
+            if (arr_expr := val.get("peerDependencies")) {
+                if (arr_expr.data != .e_array) {
+                    log.addError(source, arr_expr.loc, "Expected an array")?;
+                    return error.InvalidPackageExtensionsObject;
+                }
+                for (item of arr_expr.data.e_array.items.slice()) {
+                    if (!item.isString()) continue;
+                    const s = item.asString(allocator).?;
+                    const duped = unsafe { allocator.dupe(u8, s) }?;
+                    gop.value_ptr.peer_dependencies.append(allocator, duped) catch e => {
+                        unsafe { allocator.free(duped); }
+                        return e;
+                    };
+                }
+            }
+            if (arr_expr := val.get("optionalPeers")) {
+                if (arr_expr.data != .e_array) {
+                    log.addError(source, arr_expr.loc, "Expected an array")?;
+                    return error.InvalidPackageExtensionsObject;
+                }
+                for (item of arr_expr.data.e_array.items.slice()) {
+                    if (!item.isString()) continue;
+                    const s = item.asString(allocator).?;
+                    const duped = unsafe { allocator.dupe(u8, s) }?;
+                    gop.value_ptr.optional_peers.append(allocator, duped) catch e => {
+                        unsafe { allocator.free(duped); }
+                        return e;
+                    };
+                }
             }
         }
     }

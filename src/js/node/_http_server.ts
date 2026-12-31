@@ -2215,6 +2215,9 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         this.push(null);
         this.read(0);
       }
+      if (!this.server?.httpAllowHalfOpen && !this.destroyed && !this.writableEnded) {
+        this.end();
+      }
     };
     handle.duplex = this;
 
@@ -2559,12 +2562,12 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
             req._readableState?.flowing === null &&
             req.readableLength >= req.readableHighWaterMark))
       ) {
-        const reqHandle = req[kHandle];
-        if (reqHandle) {
-          reqHandle.ondata = undefined;
-          reqHandle.dumpRequestBody?.();
-        }
         if (req.upgrade) {
+          const reqHandle = req[kHandle];
+          if (reqHandle) {
+            reqHandle.ondata = undefined;
+            reqHandle.dumpRequestBody?.();
+          }
           req.push(null);
           req.complete = true;
         }
@@ -4446,6 +4449,14 @@ function storeHTTPOptions(options) {
     this.rejectNonStandardBodyWrites = rejectNonStandardBodyWrites;
   } else {
     this.rejectNonStandardBodyWrites = false;
+  }
+
+  const highWaterMark = options.highWaterMark;
+  if (highWaterMark !== undefined) {
+    validateInteger(highWaterMark, "options.highWaterMark", 0);
+    this.highWaterMark = highWaterMark;
+  } else {
+    this.highWaterMark = process.platform === "win32" ? 16 * 1024 : 64 * 1024;
   }
 }
 

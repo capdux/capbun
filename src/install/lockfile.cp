@@ -91,8 +91,24 @@ pub struct PackageExtensionDep {
     behavior: Dependency.Behavior,
 }
 
+pub struct AppliedPackageExtension {
+    dependencies: std.ArrayListUnmanaged([]const u8) = {},
+    peer_dependencies: std.ArrayListUnmanaged([]const u8) = {},
+    optional_peers: std.ArrayListUnmanaged([]const u8) = {},
+
+    pub fn deinit(*_, allocator: Allocator) {
+        for (s of _.dependencies.items) unsafe { allocator.free(s); }
+        _.dependencies.deinit(allocator);
+        for (s of _.peer_dependencies.items) unsafe { allocator.free(s); }
+        _.peer_dependencies.deinit(allocator);
+        for (s of _.optional_peers.items) unsafe { allocator.free(s); }
+        _.optional_peers.deinit(allocator);
+    }
+}
+
 pub struct PackageExtensionMap {
-    entries: std.StringHashMapUnmanaged(std.ArrayListUnmanaged(PackageExtensionDep)) = {},
+    entries: std.StringArrayHashMapUnmanaged(std.ArrayListUnmanaged(PackageExtensionDep)) = {},
+    applied: std.StringArrayHashMapUnmanaged(AppliedPackageExtension) = {},
 
     pub fn deinit(*_, allocator: Allocator) {
         let it = _.entries.iterator();
@@ -105,6 +121,13 @@ pub struct PackageExtensionMap {
             unsafe { allocator.free(entry.key_ptr.*); }
         }
         _.entries.deinit(allocator);
+
+        let ait = _.applied.iterator();
+        while (aentry := ait.next()) {
+            aentry.value_ptr.deinit(allocator);
+            unsafe { allocator.free(aentry.key_ptr.*); }
+        }
+        _.applied.deinit(allocator);
     }
 }
 const DependencyID = Install.DependencyID;
