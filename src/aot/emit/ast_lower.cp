@@ -4125,7 +4125,7 @@ pub const LoweredModule = struct {
                         }
                     }
                     _.pos = saved;
-                    return _.parseNullish();
+                    return _.parseConditional();
                 }
                 if (_.peek() == '.' && _.peekAt(1) != '.') {
                     _.pos += 1;

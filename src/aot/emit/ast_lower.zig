@@ -4654,7 +4654,7 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                             }
                         }
                         self.pos = saved;
-                        return self.parseNullish();
+                        return self.parseConditional();
                     }
                     if (((self.peek() == 46) and (self.peekAt(1) != 46))) {
                         self.pos = (self.pos + 1);
