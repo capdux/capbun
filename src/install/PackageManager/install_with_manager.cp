@@ -336,6 +336,16 @@ pub fn installWithManager(
                 // Swap package_extensions entries AFTER Package.Diff.generate so `applied` is preserved for diffing.
                 let ext_removed_name_hashes = std.ArrayListUnmanaged(PackageNameHash){};
                 defer ext_removed_name_hashes.deinit(manager.allocator);
+                let ext_unoptional_pkg_keys = std.ArrayListUnmanaged([]const u8){};
+                defer {
+                    for (s of ext_unoptional_pkg_keys.items) unsafe { manager.allocator.free(s); }
+                    ext_unoptional_pkg_keys.deinit(manager.allocator);
+                }
+                let ext_unoptional_dep_names = std.ArrayListUnmanaged([]const u8){};
+                defer {
+                    for (s of ext_unoptional_dep_names.items) unsafe { manager.allocator.free(s); }
+                    ext_unoptional_dep_names.deinit(manager.allocator);
+                }
                 {
                     let old_entries = manager.lockfile.package_extensions.entries;
                     let eit = old_entries.iterator();
@@ -378,15 +388,29 @@ pub fn installWithManager(
                                     if (d := dn_dup) unsafe { manager.allocator.free(d); }
                                 }
                             }
-                            const search_start: usize = if (ak.len > 0 && ak[0] == '@') 1 else 0;
-                            const pkg_name_part = if (at_rel := strings.indexOfChar(ak[search_start..], '@'))
-                                ak[0 .. search_start + at_rel]
-                            else
-                                ak;
-                            if (pkg_name_part.len > 0) {
-                                const nh = String.Builder.stringHash(pkg_name_part);
-                                if (std.mem.indexOfScalar(PackageNameHash, ext_removed_name_hashes.items, nh) == null) {
-                                    ext_removed_name_hashes.append(manager.allocator, nh) catch bun.outOfMemory();
+                            if (ae.value_ptr.dependencies.items.len == 0 && ae.value_ptr.peer_dependencies.items.len == 0 && ae.value_ptr.optional_peers.items.len > 0) {
+                                for (dn of ae.value_ptr.optional_peers.items) {
+                                    const pk_dup = unsafe { manager.allocator.dupe(u8, ak) } catch null;
+                                    const dn_dup = unsafe { manager.allocator.dupe(u8, dn) } catch null;
+                                    if (pk_dup != null && dn_dup != null) {
+                                        ext_unoptional_pkg_keys.append(manager.allocator, pk_dup.?) catch {};
+                                        ext_unoptional_dep_names.append(manager.allocator, dn_dup.?) catch {};
+                                    } else {
+                                        if (p := pk_dup) unsafe { manager.allocator.free(p); }
+                                        if (d := dn_dup) unsafe { manager.allocator.free(d); }
+                                    }
+                                }
+                            } else {
+                                const search_start: usize = if (ak.len > 0 && ak[0] == '@') 1 else 0;
+                                const pkg_name_part = if (at_rel := strings.indexOfChar(ak[search_start..], '@'))
+                                    ak[0 .. search_start + at_rel]
+                                else
+                                    ak;
+                                if (pkg_name_part.len > 0) {
+                                    const nh = String.Builder.stringHash(pkg_name_part);
+                                    if (std.mem.indexOfScalar(PackageNameHash, ext_removed_name_hashes.items, nh) == null) {
+                                        ext_removed_name_hashes.append(manager.allocator, nh) catch bun.outOfMemory();
+                                    }
                                 }
                             }
                             ae.value_ptr.deinit(manager.lockfile.allocator);
@@ -675,6 +699,58 @@ pub fn installWithManager(
                                 const nh = pkg_hashes[pi];
                                 if (std.mem.indexOfScalar(PackageNameHash, ext_nh.items, nh) == null) {
                                     ext_nh.append(manager.allocator, nh) catch bun.outOfMemory();
+                                }
+                            }
+                        }
+                        if (ext_unoptional_pkg_keys.items.len > 0) {
+                            const pdeps_slices = manager.lockfile.packages.items(.dependencies);
+                            let uoi: usize = 0;
+                            while (uoi < ext_unoptional_pkg_keys.items.len) : (uoi += 1) {
+                                const pk = ext_unoptional_pkg_keys.items[uoi];
+                                const dn = ext_unoptional_dep_names.items[uoi];
+                                let upi: usize = 0;
+                                while (upi < manager.lockfile.packages.len) : (upi += 1) {
+                                    if (pkg_res[upi].tag != .npm) continue;
+                                    const cand_key = std.fmt.allocPrint(manager.allocator, "{s}@{f}", .{ pkg_names[upi].slice(lbuf), pkg_res[upi].value.npm.version.fmt(lbuf) }) catch continue;
+                                    defer unsafe { manager.allocator.free(cand_key); }
+                                    if (!std.mem.eql(u8, cand_key, pk)) continue;
+                                    const pdep_list = pdeps_slices[upi];
+                                    const pdep_start: usize = pdep_list.off;
+                                    const pdep_end: usize = pdep_start + pdep_list.len;
+                                    let di: usize = pdep_start;
+                                    while (di < pdep_end) : (di += 1) {
+                                        let dep = &manager.lockfile.buffers.dependencies.items[di];
+                                        if (dep.behavior.isPeer() && std.mem.eql(u8, dep.name.slice(lbuf), dn)) {
+                                            dep.behavior.optional = false;
+                                            let enqueue_dep = dep.*;
+                                            if (enqueue_dep.version.tag == .catalog) {
+                                                const latest_sliced = Semver.SlicedString.init("latest", "latest");
+                                                if (parsed_latest := Dependency.parse(
+                                                    manager.allocator,
+                                                    enqueue_dep.name,
+                                                    enqueue_dep.name_hash,
+                                                    "latest",
+                                                    &latest_sliced,
+                                                    manager.log,
+                                                    manager,
+                                                )) {
+                                                    dep.version = parsed_latest;
+                                                    enqueue_dep.version = parsed_latest;
+                                                }
+                                            }
+                                            enqueue_dep.behavior.peer = false;
+                                            manager.lockfile.buffers.resolutions.items[di] = invalid_package_id;
+                                            manager.enqueueDependencyWithMain(
+                                                @as(u32, @intCast(di)),
+                                                &enqueue_dep,
+                                                invalid_package_id,
+                                                false,
+                                            ) catch e => {
+                                                addDependencyError(manager, &enqueue_dep, e);
+                                            };
+                                        }
+                                    }
+                                    break;
                                 }
                             }
                         }
