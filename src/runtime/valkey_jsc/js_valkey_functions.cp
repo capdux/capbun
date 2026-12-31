@@ -1280,11 +1280,19 @@ pub fn subscribe(
         validated_channel_args.appendAssumeCapacity(key_js);
     }
 
-    client.ensureDialing();
     if (msg := client.client.sendRejection()) {
-        const err_val = valkey.ValkeyClient.sendRejectionError(globalObject, msg);
-        return jsc.JSPromise.rejectedPromise(globalObject, err_val).toJS();
+        if (client.client.flags.failed_from_subscribe) {
+            client.client.flags.failed = false;
+            client.client.flags.failed_from_subscribe = false;
+            client.client.flags.onclose_notified = false;
+            client.client.flags.is_manually_closed = false;
+            client.client.flags.needs_to_open_socket = true;
+        } else {
+            const err_val = valkey.ValkeyClient.sendRejectionError(globalObject, msg);
+            return jsc.JSPromise.rejectedPromise(globalObject, err_val).toJS();
+        }
     }
+    client.ensureDialing();
     if (client.client.flags.is_resp2) {
         const err_val = protocol.valkeyErrorToJS(
             globalObject,
@@ -1355,7 +1363,7 @@ pub fn unsubscribe(
     callframe: *jsc.CallFrame,
 ): bun.JSError!JSValue {
     // Check if we're in subscription mode or have an unacknowledged SUBSCRIBE
-    if (!client.isSubscriber() && !client.client.hasPendingSubscription()) {
+    if (!client.isSubscriber() && !client.client.hasPendingSubscription() && !client._subscription_ctx.may_unsubscribe) {
         requireSubscriber(client, @src().fn_name)?;
     }
 

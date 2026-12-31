@@ -196,9 +196,11 @@ pub struct SubscriptionCtx {
     const Self = @This();
 
     is_subscriber: bool,
+    may_unsubscribe: bool = false,
     original_enable_offline_queue: bool,
     original_enable_auto_pipelining: bool,
     subscribed_channels: std.StringArrayHashMapUnmanaged(void) = .{},
+    pending_sub_channels: std.ArrayListUnmanaged([]u8) = .{},
 
     const ParentJS = JSValkeyClient.js;
 
@@ -309,7 +311,51 @@ pub struct SubscriptionCtx {
 
     pub fn clearAllReceiveHandlers(*_, globalObject: *jsc.JSGlobalObject): void ! bun.JSError {
         _.clearSubscribedChannels();
+        for (pk of _.pending_sub_channels.items) {
+            bun.default_allocator.free(pk);
+        }
+        _.pending_sub_channels.clearRetainingCapacity();
         _.subscriptionCallbackMap().clear(globalObject)?;
+    }
+
+    pub fn confirmOnePendingSubscription(*_) {
+        if (_.pending_sub_channels.items.len == 0) return;
+        const first = _.pending_sub_channels.orderedRemove(0);
+        bun.default_allocator.free(first);
+    }
+
+    pub fn rollbackPendingSubscriptions(*_, globalObject: *jsc.JSGlobalObject) {
+        if (_.pending_sub_channels.items.len == 0) return;
+        const map = _.trySubscriptionCallbackMap() ?? {
+            for (pk of _.pending_sub_channels.items) {
+                bun.default_allocator.free(pk);
+            }
+            _.pending_sub_channels.clearRetainingCapacity();
+            return;
+        };
+        let idx = _.pending_sub_channels.items.len;
+        while (idx > 0) {
+            idx -= 1;
+            const ch_bytes = _.pending_sub_channels.items[idx];
+            defer bun.default_allocator.free(ch_bytes);
+            const ch_js = bun.String.createUTF8ForJS(globalObject, ch_bytes) catch continue;
+            const arr_val = map.get(globalObject, ch_js) catch continue;
+            if (!arr_val.isArray()) continue;
+            const len = arr_val.getLength(globalObject) catch continue;
+            if (len <= 1) {
+                * = map.remove(globalObject, ch_js) catch false;
+                _.removeSubscribedChannel(globalObject, ch_js);
+            } else {
+                let updated = jsc.JSArray.createEmpty(globalObject, len - 1) catch continue;
+                let j: u32 = 0;
+                while (j < len - 1) : (j += 1) {
+                    const item = arr_val.getIndex(globalObject, j) catch continue;
+                    updated.putIndex(globalObject, j, item) catch continue;
+                }
+                map.set(globalObject, ch_js, updated) catch continue;
+            }
+        }
+        _.pending_sub_channels.clearRetainingCapacity();
     }
 
     /// Remove a specific receive handler.
@@ -408,6 +454,16 @@ pub struct SubscriptionCtx {
         // Set the updated array back in the map
         map.set(globalObject, channelName, handlers_array)?;
         _.addSubscribedChannel(globalObject, channelName);
+        if (channelName.isString()) {
+            const ch_str = channelName.toBunString(globalObject) catch return;
+            const _ch_guard = DerefGuard<@TypeOf(ch_str)>{ val: ch_str };
+            const utf8 = ch_str.toUTF8(bun.default_allocator);
+            const _utf8_guard = DeinitGuard<@TypeOf(utf8)>{ val: utf8 };
+            const dup = bun.default_allocator.dupe(u8, utf8.slice()) catch return;
+            _.pending_sub_channels.append(bun.default_allocator, dup) catch {
+                bun.default_allocator.free(dup);
+            };
+        }
     }
 
     pub fn getCallbacks(*_, globalObject: *jsc.JSGlobalObject, channelName: JSValue): JSValue? ! bun.JSError {
@@ -472,6 +528,10 @@ pub struct SubscriptionCtx {
             bun.debugAssert(_.isDeletable(_.parent().globalObject) catch unreachable);
         }
 
+        for (pk of _.pending_sub_channels.items) {
+            bun.default_allocator.free(pk);
+        }
+        _.pending_sub_channels.deinit(bun.default_allocator);
         for (key of _.subscribed_channels.keys()) {
             bun.default_allocator.free(key);
         }
@@ -872,6 +932,7 @@ pub struct JSValkeyClient {
         }
 
         _._subscription_ctx.is_subscriber = true;
+        _._subscription_ctx.may_unsubscribe = true;
         debug("addSubscription: exiting, new subscriber state: {}", .{_._subscription_ctx.is_subscriber});
     }
 

@@ -260,6 +260,7 @@ pub const ConnectionFlags = struct {
     finalized: bool = false,
     onclose_notified: bool = false,
     is_resp2: bool = false,
+    failed_from_subscribe: bool = false,
     connection_promise_returns_client: bool = false,
 };
 
@@ -694,13 +695,11 @@ pub fn onClose(self: *ValkeyClient) bun.JSTerminated!void {
             if ((self.flags.is_manually_closed or self.flags.failed)) {
                 _ = debug("skip reconnecting since the connection is manually closed or failed", .{});
                 _ = try self.fail("Connection closed", protocol.RedisError.ConnectionClosed);
-                _ = try self.onValkeyClose();
                 return;
             }
             if ((!self.flags.enable_auto_reconnect)) {
                 _ = debug("skip reconnecting since auto reconnect is disabled", .{});
                 _ = try self.fail("Connection closed", protocol.RedisError.ConnectionClosed);
-                _ = try self.onValkeyClose();
                 return;
             }
             self.retry_attempts = (self.retry_attempts + 1);
@@ -712,6 +711,8 @@ pub fn onClose(self: *ValkeyClient) bun.JSTerminated!void {
                 return;
             }
             _ = debug("reconnect in {d}ms (attempt {d}/{d})", .{ delay_ms, self.retry_attempts, self.max_retries });
+            var had_pending_sub = false;
+            _ = &had_pending_sub;
             if ((self.in_flight.readableLength() > 0)) {
                 var pending = self.in_flight;
                 _ = &pending;
@@ -729,6 +730,9 @@ pub fn onClose(self: *ValkeyClient) bun.JSTerminated!void {
                     const object = protocol.valkeyErrorToJS(globalThis, "Connection closed", protocol.RedisError.ConnectionClosed);
                     for (cp_iter_slice(pending.readableSlice(0))) |pair| {
                         _ = &pair;
+                        if (((pair.remaining_acks > 0) and (!pair.meta.is_resubscribe))) {
+                            had_pending_sub = true;
+                        }
                         var pair_ = pair;
                         _ = &pair_;
                         if (pair_.rejectCommand(globalThis, object)) |_| {} else |__ce_5| { _ = &__ce_5;  }
@@ -742,11 +746,23 @@ pub fn onClose(self: *ValkeyClient) bun.JSTerminated!void {
                     }
                 }
             }
+            if (((!self.flags.finalized) and had_pending_sub)) {
+                const loop = self.vm.eventLoop();
+                _ = loop.enter();
+                defer {
+                _ = loop.exit();
+                }
+                _ = self.parent()._subscription_ctx.rollbackPendingSubscriptions((blk_u_14: {
+                break :blk_u_14 self.globalObject();
+
+}));
+            }
             self.flags.is_reconnecting = true;
             self.flags.is_authenticated = false;
             self.flags.started = false;
             self.flags.is_selecting_db_internal = false;
             self.flags.is_resp2 = false;
+            self.flags.failed_from_subscribe = false;
             _ = self.onValkeyReconnect();
     }
 
@@ -888,7 +904,11 @@ _ = self.onValkeyMessage(push.data);
                 return .handled;
 },
 .subscribe => {
-_ = p.addSubscription();
+const is_resub = (if (pair) |req_pair| req_pair.meta.is_resubscribe else (if ((self.in_flight.readableLength() > 0)) self.in_flight.peekItem(0).meta.is_resubscribe else false));
+                if ((!is_resub)) {
+                    _ = p._subscription_ctx.confirmOnePendingSubscription();
+                }
+                _ = p.addSubscription();
                 _ = self.onValkeySubscribe(value);
                 if (pair) |req_pair| {
                     _ = &req_pair;
@@ -1001,13 +1021,13 @@ pub fn handleResponse(self: *ValkeyClient, value: *protocol.RESPValue) !void {
                 self.flags.is_selecting_db_internal = false;
                 return (switch (value.*) {
 .Error => |err_str| try self.fail(err_str, protocol.RedisError.InvalidCommand),
-.SimpleString => |ok_str| blk_sw_arm_15: {
+.SimpleString => |ok_str| blk_sw_arm_16: {
 if ((!std.mem.eql(u8, ok_str, "OK"))) {
                     _ = try self.fail("SELECT command failed with non-OK response", protocol.RedisError.InvalidResponse);
                     return;
                 }
                 _ = debug("SELECT {d} successful", .{ self.database });
-                break :blk_sw_arm_15 self.sendNextCommand();
+                break :blk_sw_arm_16 self.sendNextCommand();
 },
 else => try self.fail("Received non-SELECT response while in the SELECT state.", protocol.RedisError.InvalidResponse),
 });
@@ -1081,8 +1101,8 @@ else => {
 if (protocol.SubscriptionPushMessage.map.get(push.kind)) |msg_type| {
                         _ = &msg_type;
                         if (((msg_type == .subscribe) or (msg_type == .unsubscribe))) {
-                            var head_slice = (blk_u_16: {
-                            break :blk_u_16 @constCast(self.in_flight.readableSlice(0));
+                            var head_slice = (blk_u_17: {
+                            break :blk_u_17 @constCast(self.in_flight.readableSlice(0));
 
 });
                             _ = &head_slice;
@@ -1093,7 +1113,7 @@ if (protocol.SubscriptionPushMessage.map.get(push.kind)) |msg_type| {
                                 pop_now = false;
                             } else {
                                 if (((msg_type == .unsubscribe) and (head.remaining_acks == 0))) {
-                                    if ((((push.data.len >= 3) and (push.data[2] == .Integer)) and (push.data[2].Integer > 0))) {
+                                    if ((((push.data.len >= 2) and (push.data[1] == .Integer)) and (push.data[1].Integer > 0))) {
                                         pop_now = false;
                                     }
                                 }
@@ -1119,8 +1139,8 @@ else => {
                 _ = debug("This client is a subscriber. Handling as subscriber...", .{});
                 switch (effective_value.*) {
 .Error => |err_str| {
-const globalThis: *jsc.JSGlobalObject = (blk_u_17: {
-                break :blk_u_17 self.globalObject();
+const globalThis: *jsc.JSGlobalObject = (blk_u_18: {
+                break :blk_u_18 self.globalObject();
 
 });
                 if (pair_maybe) |*p| {
@@ -1162,6 +1182,9 @@ const globalThis: *jsc.JSGlobalObject = (blk_u_17: {
                     }
                 }
                 const err_val = protocol.valkeyErrorToJS(globalThis, err_str, protocol.RedisError.ServerError);
+                _ = self.parent()._subscription_ctx.rollbackPendingSubscriptions(globalThis);
+                self.flags.failed_from_subscribe = true;
+                _ = try self.failWithJSValue(globalThis, err_val);
                 if (pair_maybe) |*p| {
                     _ = &p;
                     const loop = self.vm.eventLoop();
@@ -1175,7 +1198,6 @@ const globalThis: *jsc.JSGlobalObject = (blk_u_17: {
                     }
                     _ = try (p.*).rejectCommand(globalThis, err_val);
                 }
-                _ = try self.failWithJSValue(globalThis, err_val);
                 return;
 },
 .Push => |push| {
@@ -1183,6 +1205,9 @@ if ((protocol.SubscriptionPushMessage.map.get(push.kind) != null)) {
                     if ((try self.handleSubscribeResponse(value, (if (pair_maybe) |*pm| pm else null)) == .handled)) {
                         return;
                     }
+                }
+                if (((std.mem.eql(u8, push.kind, "psubscribe") or std.mem.eql(u8, push.kind, "ssubscribe")) or std.mem.eql(u8, push.kind, "spsubscribe"))) {
+                    self.parent()._subscription_ctx.may_unsubscribe = true;
                 }
 },
 else => {
@@ -1264,6 +1289,7 @@ pub fn onOpen(self: *ValkeyClient, socket: uws.AnySocket) bun.JSTerminated!void 
             self.flags.started = false;
             self.flags.is_selecting_db_internal = false;
             self.flags.is_resp2 = false;
+            self.flags.failed_from_subscribe = false;
             if ((self.socket == .SocketTCP)) {
                 _ = try self.start();
             }
@@ -1500,8 +1526,8 @@ pub fn dupeBytesWith(alloc: std.mem.Allocator, src: []const u8) ![]u8 {
 
 pub fn freeConstBytes(alloc: std.mem.Allocator, slice: []const u8) void {
         if ((slice.len > 0)) {
-            var buf = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_19: {
-            break :blk_u_19 @constCast(slice);
+            var buf = std.array_list.Managed(u8).fromOwnedSlice(alloc, (blk_u_20: {
+            break :blk_u_20 @constCast(slice);
 
 }));
             _ = &buf;

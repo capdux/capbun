@@ -92,6 +92,7 @@ pub struct ConnectionFlags {
     finalized: bool = false,
     onclose_notified: bool = false,
     is_resp2: bool = false,
+    failed_from_subscribe: bool = false,
     // This flag is a slight hack to allow returning the client instance in the
     // promise which resolves when the connection is established. There are two
     // modes through which a client may connect:
@@ -639,7 +640,6 @@ pub struct ValkeyClient {
         if (_.flags.is_manually_closed || _.flags.failed) {
             debug("skip reconnecting since the connection is manually closed or failed", .{});
             _.fail("Connection closed", protocol.RedisError.ConnectionClosed)?;
-            _.onValkeyClose()?;
             return;
         }
 
@@ -647,7 +647,6 @@ pub struct ValkeyClient {
         if (!_.flags.enable_auto_reconnect) {
             debug("skip reconnecting since auto reconnect is disabled", .{});
             _.fail("Connection closed", protocol.RedisError.ConnectionClosed)?;
-            _.onValkeyClose()?;
             return;
         }
 
@@ -666,6 +665,7 @@ pub struct ValkeyClient {
 
         // Reject any in-flight commands from the closed connection so their promises
         // are not mismatched with replies arriving on the reconnected socket.
+        let had_pending_sub = false;
         if (_.in_flight.readableLength() > 0) {
             let pending = _.in_flight;
             _.in_flight = .init(_.allocator);
@@ -676,6 +676,7 @@ pub struct ValkeyClient {
                 const globalThis: *jsc.JSGlobalObject! = unsafe { _.globalObject() };
                 const object = protocol.valkeyErrorToJS(globalThis, "Connection closed", protocol.RedisError.ConnectionClosed);
                 for (pair of pending.readableSlice(0)) {
+                    if (pair.remaining_acks > 0 && !pair.meta.is_resubscribe) had_pending_sub = true;
                     let pair_ = pair;
                     pair_.rejectCommand(globalThis, object) catch {}; // TODO: properly propagate exception upwards
                 }
@@ -687,11 +688,19 @@ pub struct ValkeyClient {
             }
         }
 
+        if (!_.flags.finalized && had_pending_sub) {
+            const loop = _.vm.eventLoop();
+            loop.enter();
+            defer loop.exit();
+            _.parent()._subscription_ctx.rollbackPendingSubscriptions(unsafe { _.globalObject() });
+        }
+
         _.flags.is_reconnecting = true;
         _.flags.is_authenticated = false;
         _.flags.started = false;
         _.flags.is_selecting_db_internal = false;
         _.flags.is_resp2 = false;
+        _.flags.failed_from_subscribe = false;
 
         // Signal reconnect timer should be started
         _.onValkeyReconnect();
@@ -881,6 +890,15 @@ pub struct ValkeyClient {
                             return .handled;
                         },
                         .subscribe => {
+                            const is_resub = if (req_pair := pair)
+                                req_pair.meta.is_resubscribe
+                            else if (_.in_flight.readableLength() > 0)
+                                _.in_flight.peekItem(0).meta.is_resubscribe
+                            else
+                                false;
+                            if (!is_resub) {
+                                p._subscription_ctx.confirmOnePendingSubscription();
+                            }
                             p.addSubscription();
                             _.onValkeySubscribe(value);
 
@@ -1118,7 +1136,7 @@ pub struct ValkeyClient {
                                     head.remaining_acks -= 1;
                                     pop_now = false;
                                 } else if (msg_type == .unsubscribe && head.remaining_acks == 0) {
-                                    if (push.data.len >= 3 && push.data[2] == .Integer && push.data[2].Integer > 0) {
+                                    if (push.data.len >= 2 && push.data[1] == .Integer && push.data[1].Integer > 0) {
                                         pop_now = false;
                                     }
                                 }
@@ -1172,6 +1190,9 @@ pub struct ValkeyClient {
                         }
                     }
                     const err_val = protocol.valkeyErrorToJS(globalThis, err_str, protocol.RedisError.ServerError);
+                    _.parent()._subscription_ctx.rollbackPendingSubscriptions(globalThis);
+                    _.flags.failed_from_subscribe = true;
+                    _.failWithJSValue(globalThis, err_val)?;
                     if (*p := pair_maybe) {
                         const loop = _.vm.eventLoop();
                         loop.enter();
@@ -1179,7 +1200,6 @@ pub struct ValkeyClient {
                         if (owned := p.resubscribe_channel) _.allocator.free(owned);
                         p.rejectCommand(globalThis, err_val)?;
                     }
-                    _.failWithJSValue(globalThis, err_val)?;
                     return;
                 },
                 .Push push => {
@@ -1187,6 +1207,12 @@ pub struct ValkeyClient {
                         if ((_.handleSubscribeResponse(value, if (*pm := pair_maybe) pm else null)?) == .handled) {
                             return;
                         }
+                    }
+                    if (std.mem.eql(u8, push.kind, "psubscribe") ||
+                        std.mem.eql(u8, push.kind, "ssubscribe") ||
+                        std.mem.eql(u8, push.kind, "spsubscribe"))
+                    {
+                        _.parent()._subscription_ctx.may_unsubscribe = true;
                     }
                     // Other ack push kinds (psubscribe, punsubscribe, ssubscribe, sunsubscribe, spsubscribe)
                     // fall through to regular command resolution.
@@ -1303,6 +1329,7 @@ pub struct ValkeyClient {
         _.flags.started = false;
         _.flags.is_selecting_db_internal = false;
         _.flags.is_resp2 = false;
+        _.flags.failed_from_subscribe = false;
         if (_.socket == .SocketTCP) {
             // if is tcp, we need to start the connection process
             // if is tls, we need to wait for the handshake to complete

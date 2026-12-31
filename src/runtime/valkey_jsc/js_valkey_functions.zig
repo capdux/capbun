@@ -1549,12 +1549,20 @@ pub fn subscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, cal
             _ = redis_channels.appendAssumeCapacity(channel_val);
             _ = validated_channel_args.appendAssumeCapacity(key_js);
         }
-        _ = client.ensureDialing();
         if (client.client.sendRejection()) |msg| {
             _ = &msg;
-            const err_val = valkey.ValkeyClient.sendRejectionError(globalObject, msg);
-            return jsc.JSPromise.rejectedPromise(globalObject, err_val).toJS();
+            if (client.client.flags.failed_from_subscribe) {
+                client.client.flags.failed = false;
+                client.client.flags.failed_from_subscribe = false;
+                client.client.flags.onclose_notified = false;
+                client.client.flags.is_manually_closed = false;
+                client.client.flags.needs_to_open_socket = true;
+            } else {
+                const err_val = valkey.ValkeyClient.sendRejectionError(globalObject, msg);
+                return jsc.JSPromise.rejectedPromise(globalObject, err_val).toJS();
+            }
         }
+        _ = client.ensureDialing();
         if (client.client.flags.is_resp2) {
             const err_val = protocol.valkeyErrorToJS(globalObject, "Subscriptions need RESP3, but this connection uses RESP2", protocol.RedisError.InvalidResponse);
             _ = try client.client.failWithJSValue(globalObject, err_val);
@@ -1577,7 +1585,7 @@ pub fn sendUnsubscribeRequestAndCleanup(client: *JSValkeyClient, this_js: jsc.JS
 }
 
 pub fn unsubscribe(client: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
-        if (((!client.isSubscriber()) and (!client.client.hasPendingSubscription()))) {
+        if ((((!client.isSubscriber()) and (!client.client.hasPendingSubscription())) and (!client._subscription_ctx.may_unsubscribe))) {
             _ = try requireSubscriber(client, @src().fn_name);
         }
         const args_view = callframe.arguments();
