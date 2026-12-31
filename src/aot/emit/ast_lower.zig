@@ -137,6 +137,7 @@ pub const FuncDef = struct {
     ctor_fields_start: u32,
     ctor_fields_count: u32,
     is_async: bool = false,
+    is_arrow: bool = false,
     is_generator: bool = false,
     slot_pk: u32 = wire_records.NONE,
     has_rest: bool = false,
@@ -1909,7 +1910,7 @@ pub fn parseArrowFunc(self: *@This(), has_parens: bool, is_async: bool) anyerror
             const fn_id = @as(u32, @intCast((1 + self.functions.items.len)));
             const params_first = self.declared_type_count;
             self.declared_type_count = (self.declared_type_count + param_count);
-            _ = try self.functions.append(FuncDef{ .name = "<arrow>", .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = is_expr_body, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false, .ctor_fields_start = 0, .ctor_fields_count = 0, .is_async = is_async });
+            _ = try self.functions.append(FuncDef{ .name = "<arrow>", .name_str_id = name_sid, .fn_id = fn_id, .param_count = param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = params_pos, .decl_body_pos = body_pos, .decl_body_end = body_end, .is_expr_body = is_expr_body, .super_base_start = 0, .super_base_end = 0, .is_default_derived_ctor = false, .ctor_fields_start = 0, .ctor_fields_count = 0, .is_async = is_async, .is_arrow = true });
             return self.emitClosureForFn(fn_id, true);
     }
 
@@ -5009,6 +5010,17 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                                 const pk = try self.internPropKey(prop);
                                 _ = try self.emitPropSet(obj, pk, 0, rhs);
                                 return rhs;
+                            }
+                            if ((((self.peek() == 43) and (self.peekAt(1) == 43)) or ((self.peek() == 45) and (self.peekAt(1) == 45)))) {
+                                const inc_op = (if ((self.peek() == 43)) wire_records.OPCODE_ADD else wire_records.OPCODE_SUB);
+                                self.pos = (self.pos + 2);
+                                const obj = try self.getOrGlobal(name);
+                                const pk = try self.internPropKey(prop);
+                                const old = try self.emitPropGet(obj, pk);
+                                const one = try self.emitInteger(1);
+                                const next = try self.emitBinary(inc_op, 0, old, one);
+                                _ = try self.emitPropSet(obj, pk, 0, next);
+                                return old;
                             }
                             if ((((((((((self.peek() == 43) or (self.peek() == 45)) or (self.peek() == 42)) or (self.peek() == 47)) or (self.peek() == 37)) or (self.peek() == 38)) or (self.peek() == 124)) or (self.peek() == 94)) and (self.peekAt(1) == 61))) {
                                 const op_ch = self.peek();

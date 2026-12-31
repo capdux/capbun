@@ -2408,7 +2408,11 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             for (lowered.functions.items) |fdef| {
                 _ = &fdef;
                 const name_sid = (if (((fdef.name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(fdef.name_str_id)) else if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .pointer and @typeInfo(@TypeOf(fdef.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(fdef.name_str_id)) else cp_cast_int(usize, fdef.name_str_id)) < s_remap.len))) s_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(fdef.name_str_id)) else if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .pointer and @typeInfo(@TypeOf(fdef.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(fdef.name_str_id)) else cp_cast_int(usize, fdef.name_str_id))))] else wire_records.NONE);
-                const user_fn = wire_records.FunctionWireRecord.plainWithRest(name_sid, mod_idx, (if ((fdef.captures_count > 0)) (dc_base + fdef.captures_first) else 0), fdef.captures_count, (if ((fdef.param_count > 0)) (dt_base + fdef.params_first) else 0), fdef.param_count, 0, 1, (fdef.code_start + code_base), fdef.code_count, fdef.block_count, fdef.value_count, fdef.is_async, fdef.has_rest, fdef.may_import_own_original);
+                var user_fn = wire_records.FunctionWireRecord.plainWithRest(name_sid, mod_idx, (if ((fdef.captures_count > 0)) (dc_base + fdef.captures_first) else 0), fdef.captures_count, (if ((fdef.param_count > 0)) (dt_base + fdef.params_first) else 0), fdef.param_count, 0, 1, (fdef.code_start + code_base), fdef.code_count, fdef.block_count, fdef.value_count, fdef.is_async, fdef.has_rest, fdef.may_import_own_original);
+                _ = &user_fn;
+                if (fdef.is_arrow) {
+                    user_fn.words[cp_cast_int(usize, 5)] = wire_records.FUNCTION_KIND_ARROW;
+                }
                 _ = try sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1);
             }
             if ((lowered.code.items.len > 0)) {
@@ -2579,7 +2583,11 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
         _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);
         for (lowered.functions.items) |fdef| {
             _ = &fdef;
-            const user_fn = wire_records.FunctionWireRecord.plainWithRest(fdef.name_str_id, 0, fdef.captures_first, fdef.captures_count, fdef.params_first, fdef.param_count, 0, 1, fdef.code_start, fdef.code_count, fdef.block_count, fdef.value_count, fdef.is_async, fdef.has_rest, fdef.may_import_own_original);
+            var user_fn = wire_records.FunctionWireRecord.plainWithRest(fdef.name_str_id, 0, fdef.captures_first, fdef.captures_count, fdef.params_first, fdef.param_count, 0, 1, fdef.code_start, fdef.code_count, fdef.block_count, fdef.value_count, fdef.is_async, fdef.has_rest, fdef.may_import_own_original);
+            _ = &user_fn;
+            if (fdef.is_arrow) {
+                user_fn.words[cp_cast_int(usize, 5)] = wire_records.FUNCTION_KIND_ARROW;
+            }
             _ = try sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1);
         }
         _ = try sections.pushRecords(.Code, lowered.code.items, code_count);

@@ -54,6 +54,7 @@ pub const FuncDef = struct {
     ctor_fields_start: u32,
     ctor_fields_count: u32,
     is_async: bool = false,
+    is_arrow: bool = false,
     is_generator: bool = false,
     slot_pk: u32 = wire_records.NONE,
     has_rest: bool = false,
@@ -1710,6 +1711,7 @@ pub const LoweredModule = struct {
             ctor_fields_start: 0,
             ctor_fields_count: 0,
             is_async: is_async,
+            is_arrow: true,
         })?;
         return _.emitClosureForFn(fn_id, true);
     }
@@ -4417,6 +4419,17 @@ pub const LoweredModule = struct {
                             const pk = _.internPropKey(prop)?;
                             * = _.emitPropSet(obj, pk, 0, rhs)?;
                             return rhs;
+                        }
+                        if ((_.peek() == '+' && _.peekAt(1) == '+') || (_.peek() == '-' && _.peekAt(1) == '-')) {
+                            const inc_op = if (_.peek() == '+') wire_records.OPCODE_ADD else wire_records.OPCODE_SUB;
+                            _.pos += 2;
+                            const obj = _.getOrGlobal(name)?;
+                            const pk = _.internPropKey(prop)?;
+                            const old = _.emitPropGet(obj, pk)?;
+                            const one = _.emitInteger(1)?;
+                            const next = _.emitBinary(inc_op, 0, old, one)?;
+                            * = _.emitPropSet(obj, pk, 0, next)?;
+                            return old;
                         }
                         if ((_.peek() == '+' || _.peek() == '-' || _.peek() == '*' || _.peek() == '/' || _.peek() == '%' || _.peek() == '&' || _.peek() == '|' || _.peek() == '^') && _.peekAt(1) == '=') {
                             const op_ch = _.peek();

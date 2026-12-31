@@ -13,6 +13,7 @@ pub const NONE: u32 = 0xFFFF_FFFF;
 
 pub const MODULE_KIND_SOURCE_TEXT: u32 = 0;
 pub const FUNCTION_KIND_PLAIN: u32 = 0;
+pub const FUNCTION_KIND_ARROW: u32 = 1;
 pub const FUNCTION_KIND_MODULE: u32 = 8;
 pub const FUNCTION_ROLE_SOURCE: u32 = 0;
 pub const FUNCTION_FLAG_IS_ASYNC: u32 = 1 << 0;
