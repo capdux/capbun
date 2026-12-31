@@ -2567,8 +2567,8 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         if (req.upgrade) {
           req.push(null);
           req.complete = true;
-          currentHandle.resume?.();
         }
+        currentHandle.resume?.();
       }
       if (this.readableEnded && !this.destroyed) {
         process.nextTick(() => {
