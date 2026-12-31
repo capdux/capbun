@@ -1235,7 +1235,17 @@ pub struct Build {
             let lowered_mod: ast_lower.LoweredModule? = null;
             if (unit_file_idx < all_sources.items.len && all_sources.items[unit_file_idx].len > 0) {
                 const resolved_path = if (path_slice.len > 0) path_slice else "main.js";
-                let lm = ast_lower.lowerSourceWithOptions(_.allocator, resolved_path, all_sources.items[unit_file_idx], dynamic_test_loads) catch e => {
+                const raw_src = all_sources.items[unit_file_idx];
+                let json_wrapped = std.array_list.Managed(u8).init(_.allocator);
+                defer json_wrapped.deinit();
+                let lower_src: []const u8 = raw_src;
+                if (std.mem.endsWith(u8, resolved_path, ".json")) {
+                    json_wrapped.appendSlice("export default (") catch {};
+                    json_wrapped.appendSlice(raw_src) catch {};
+                    json_wrapped.appendSlice(");") catch {};
+                    lower_src = json_wrapped.items;
+                }
+                let lm = ast_lower.lowerSourceWithOptions(_.allocator, resolved_path, lower_src, dynamic_test_loads) catch e => {
                     let msg = std.array_list.Managed(u8).init(_.allocator);
                     msg.appendSlice("ast_lower failed for ") catch {};
                     msg.appendSlice(resolved_path) catch {};
