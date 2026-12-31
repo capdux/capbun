@@ -4252,6 +4252,235 @@ pub fn parseConditional(self: *@This()) anyerror!u32 {
 pub fn parseAssign(self: *@This()) anyerror!u32 {
             _ = self.skipWsAndComments();
             const saved = self.pos;
+            if (((self.peek() == 91) or (self.peek() == 123))) {
+                const is_arr = (self.peek() == 91);
+                const open_ch: u8 = (if (is_arr) @as(u8, 91) else 123);
+                const close_ch: u8 = (if (is_arr) @as(u8, 93) else 125);
+                var la_pos = (self.pos + 1);
+                _ = &la_pos;
+                var depth: usize = 1;
+                _ = &depth;
+                while (((la_pos < self.source.len) and (depth > 0))) : (la_pos = (la_pos + 1)) {
+                    const c = self.source[@as(usize, @intCast(la_pos))];
+                    if ((c == open_ch)) {
+                        depth = (depth + 1);
+                    } else {
+                        if ((c == close_ch)) {
+                            depth = (depth - 1);
+                        } else {
+                            if (((c == 34) or (c == 39))) {
+                                const q = c;
+                                la_pos = (la_pos + 1);
+                                while ((la_pos < self.source.len)) : (la_pos = (la_pos + 1)) {
+                                    if (((self.source[@as(usize, @intCast(la_pos))] == 92) and ((la_pos + 1) < self.source.len))) {
+                                        la_pos = (la_pos + 1);
+                                        continue;
+                                    }
+                                    if ((self.source[@as(usize, @intCast(la_pos))] == q)) {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if ((depth == 0)) {
+                    self.pos = la_pos;
+                    _ = self.skipWsAndComments();
+                    if ((((self.peek() == 61) and (self.peekAt(1) != 61)) and (self.peekAt(1) != 62))) {
+                        self.pos = (saved + 1);
+                        var dt_is_var = std.array_list.Managed(bool).init(self.allocator);
+                        _ = &dt_is_var;
+                        defer {
+                        _ = dt_is_var.deinit();
+                        }
+                        var dt_var = std.array_list.Managed([]const u8).init(self.allocator);
+                        _ = &dt_var;
+                        defer {
+                        _ = dt_var.deinit();
+                        }
+                        var dt_obj = std.array_list.Managed(u32).init(self.allocator);
+                        _ = &dt_obj;
+                        defer {
+                        _ = dt_obj.deinit();
+                        }
+                        var dt_key = std.array_list.Managed(u32).init(self.allocator);
+                        _ = &dt_key;
+                        defer {
+                        _ = dt_key.deinit();
+                        }
+                        var dt_is_elem = std.array_list.Managed(bool).init(self.allocator);
+                        _ = &dt_is_elem;
+                        defer {
+                        _ = dt_is_elem.deinit();
+                        }
+                        var dt_src_pk = std.array_list.Managed(u32).init(self.allocator);
+                        _ = &dt_src_pk;
+                        defer {
+                        _ = dt_src_pk.deinit();
+                        }
+                        var dt_src_idx = std.array_list.Managed(i32).init(self.allocator);
+                        _ = &dt_src_idx;
+                        defer {
+                        _ = dt_src_idx.deinit();
+                        }
+                        var ok = true;
+                        _ = &ok;
+                        var arr_i: i32 = 0;
+                        _ = &arr_i;
+                        while ((!self.atEnd())) {
+                            _ = self.skipWsAndComments();
+                            if ((self.peek() == close_ch)) {
+                                self.pos = (self.pos + 1);
+                                break;
+                            }
+                            if ((is_arr and (self.peek() == 44))) {
+                                self.pos = (self.pos + 1);
+                                arr_i = (arr_i + 1);
+                                continue;
+                            }
+                            var src_pk: u32 = wire_records.NONE;
+                            _ = &src_pk;
+                            if ((!is_arr)) {
+                                const key_name = (if (((self.peek() == 34) or (self.peek() == 39))) try self.readStringKey(self.peek()) else (if (isIdentStart(self.peek())) self.readIdent() else ""));
+                                if ((key_name.len == 0)) {
+                                    ok = false;
+                                    break;
+                                }
+                                src_pk = try self.internPropKey(key_name);
+                                _ = self.skipWsAndComments();
+                                if (self.matchByte(58)) {
+                                    _ = self.skipWsAndComments();
+                                } else {
+                                    _ = try dt_is_var.append(true);
+                                    _ = try dt_var.append(key_name);
+                                    _ = try dt_obj.append(0);
+                                    _ = try dt_key.append(0);
+                                    _ = try dt_is_elem.append(false);
+                                    _ = try dt_src_pk.append(src_pk);
+                                    _ = try dt_src_idx.append(-1);
+                                    _ = self.skipWsAndComments();
+                                    _ = self.matchByte(44);
+                                    continue;
+                                }
+                            }
+                            if ((!isIdentStart(self.peek()))) {
+                                ok = false;
+                                break;
+                            }
+                            const tname = self.readIdent();
+                            if ((tname.len == 0)) {
+                                ok = false;
+                                break;
+                            }
+                            _ = self.skipWsAndComments();
+                            if (((self.peek() == 46) or (self.peek() == 91))) {
+                                var cur_obj = try self.getOrGlobal(tname);
+                                _ = &cur_obj;
+                                var first_seg = true;
+                                _ = &first_seg;
+                                var last_is_elem = false;
+                                _ = &last_is_elem;
+                                var last_key: u32 = 0;
+                                _ = &last_key;
+                                while (((self.peek() == 46) or (self.peek() == 91))) {
+                                    const seg_is_elem = (self.peek() == 91);
+                                    self.pos = (self.pos + 1);
+                                    var seg_key: u32 = 0;
+                                    _ = &seg_key;
+                                    var seg_is_req_cache = false;
+                                    _ = &seg_is_req_cache;
+                                    if (seg_is_elem) {
+                                        seg_key = try self.parseExpr();
+                                        _ = self.skipWsAndComments();
+                                        if ((!self.matchByte(93))) {
+                                            ok = false;
+                                            break;
+                                        }
+                                    } else {
+                                        const sp = self.readIdent();
+                                        if ((sp.len == 0)) {
+                                            ok = false;
+                                            break;
+                                        }
+                                        if (((first_seg and std.mem.eql(u8, tname, "require")) and std.mem.eql(u8, sp, "cache"))) {
+                                            seg_is_req_cache = true;
+                                        } else {
+                                            seg_key = try self.internPropKey(sp);
+                                        }
+                                    }
+                                    first_seg = false;
+                                    _ = self.skipWsAndComments();
+                                    if (((self.peek() == 46) or (self.peek() == 91))) {
+                                        if (seg_is_req_cache) {
+                                            cur_obj = try self.emitBuiltin(wire_records.BUILTIN_MODULE_CACHE);
+                                        } else {
+                                            if (seg_is_elem) {
+                                                cur_obj = try self.emitElemGet(cur_obj, seg_key);
+                                            } else {
+                                                cur_obj = try self.emitPropGet(cur_obj, seg_key);
+                                            }
+                                        }
+                                    } else {
+                                        last_is_elem = seg_is_elem;
+                                        last_key = seg_key;
+                                        break;
+                                    }
+                                }
+                                if ((!ok)) {
+                                    break;
+                                }
+                                _ = try dt_is_var.append(false);
+                                _ = try dt_var.append("");
+                                _ = try dt_obj.append(cur_obj);
+                                _ = try dt_key.append(last_key);
+                                _ = try dt_is_elem.append(last_is_elem);
+                            } else {
+                                _ = try dt_is_var.append(true);
+                                _ = try dt_var.append(tname);
+                                _ = try dt_obj.append(0);
+                                _ = try dt_key.append(0);
+                                _ = try dt_is_elem.append(false);
+                            }
+                            _ = try dt_src_pk.append(src_pk);
+                            _ = try dt_src_idx.append(arr_i);
+                            arr_i = (arr_i + 1);
+                            _ = self.skipWsAndComments();
+                            if ((self.peek() == 44)) {
+                                self.pos = (self.pos + 1);
+                            } else {
+                                if ((self.peek() != close_ch)) {
+                                    ok = false;
+                                    break;
+                                }
+                            }
+                        }
+                        if (ok) {
+                            _ = self.skipWsAndComments();
+                            if ((((self.peek() == 61) and (self.peekAt(1) != 61)) and (self.peekAt(1) != 62))) {
+                                self.pos = (self.pos + 1);
+                                const rhs = try self.parseAssign();
+                                var ti: usize = 0;
+                                _ = &ti;
+                                while ((ti < dt_is_var.items.len)) : (ti = (ti + 1)) {
+                                    const val = (if (is_arr) try self.emitElemGet(rhs, try self.emitInteger((if (comptime @typeInfo(@TypeOf(dt_src_idx.items[@as(usize, @intCast(ti))])) == .@"enum") cp_cast_int(i64, @intFromEnum(dt_src_idx.items[@as(usize, @intCast(ti))])) else if (comptime @typeInfo(@TypeOf(dt_src_idx.items[@as(usize, @intCast(ti))])) == .pointer and @typeInfo(@TypeOf(dt_src_idx.items[@as(usize, @intCast(ti))])).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(dt_src_idx.items[@as(usize, @intCast(ti))])) else cp_cast_int(i64, dt_src_idx.items[@as(usize, @intCast(ti))])))) else try self.emitPropGet(rhs, dt_src_pk.items[@as(usize, @intCast(ti))]));
+                                    if (dt_is_var.items[@as(usize, @intCast(ti))]) {
+                                        _ = try self.assignVar(dt_var.items[@as(usize, @intCast(ti))], val);
+                                    } else {
+                                        if (dt_is_elem.items[@as(usize, @intCast(ti))]) {
+                                            _ = try self.emitElemSet(dt_obj.items[@as(usize, @intCast(ti))], dt_key.items[@as(usize, @intCast(ti))], 0, val);
+                                        } else {
+                                            _ = try self.emitPropSet(dt_obj.items[@as(usize, @intCast(ti))], dt_key.items[@as(usize, @intCast(ti))], 0, val);
+                                        }
+                                    }
+                                }
+                                return rhs;
+                            }
+                        }
+                    }
+                }
+                self.pos = saved;
+            }
             if (isIdentStart(self.peek())) {
                 const name = self.readIdent();
                 const is_kw = (((((std.mem.eql(u8, name, "true") or std.mem.eql(u8, name, "false")) or std.mem.eql(u8, name, "null")) or std.mem.eql(u8, name, "undefined")) or std.mem.eql(u8, name, "function")) or std.mem.eql(u8, name, "class"));

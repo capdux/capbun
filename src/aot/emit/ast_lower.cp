@@ -3753,6 +3753,170 @@ pub const LoweredModule = struct {
     fn parseAssign(*_): u32!anyerror {
         _.skipWsAndComments();
         const saved = _.pos;
+        if (_.peek() == '[' || _.peek() == '{') {
+            const is_arr = _.peek() == '[';
+            const open_ch: u8 = if (is_arr) '[' else '{';
+            const close_ch: u8 = if (is_arr) ']' else '}';
+            // Lookahead: balanced brackets followed by plain '=' (not '==' or '=>').
+            let la_pos = _.pos + 1;
+            let depth: usize = 1;
+            while (la_pos < _.source.len && depth > 0) : (la_pos += 1) {
+                const c = _.source[la_pos];
+                if (c == open_ch) { depth += 1; }
+                else if (c == close_ch) { depth -= 1; }
+                else if (c == '"' || c == '\'') {
+                    const q = c;
+                    la_pos += 1;
+                    while (la_pos < _.source.len) : (la_pos += 1) {
+                        if (_.source[la_pos] == '\\' && la_pos + 1 < _.source.len) { la_pos += 1; continue; }
+                        if (_.source[la_pos] == q) break;
+                    }
+                }
+            }
+            if (depth == 0) {
+                _.pos = la_pos;
+                _.skipWsAndComments();
+                if (_.peek() == '=' && _.peekAt(1) != '=' && _.peekAt(1) != '>') {
+                    _.pos = saved + 1;
+                    let dt_is_var = std.array_list.Managed(bool).init(_.allocator);
+                    defer dt_is_var.deinit();
+                    let dt_var = std.array_list.Managed([]const u8).init(_.allocator);
+                    defer dt_var.deinit();
+                    let dt_obj = std.array_list.Managed(u32).init(_.allocator);
+                    defer dt_obj.deinit();
+                    let dt_key = std.array_list.Managed(u32).init(_.allocator);
+                    defer dt_key.deinit();
+                    let dt_is_elem = std.array_list.Managed(bool).init(_.allocator);
+                    defer dt_is_elem.deinit();
+                    let dt_src_pk = std.array_list.Managed(u32).init(_.allocator);
+                    defer dt_src_pk.deinit();
+                    let dt_src_idx = std.array_list.Managed(i32).init(_.allocator);
+                    defer dt_src_idx.deinit();
+                    let ok = true;
+                    let arr_i: i32 = 0;
+                    while (!_.atEnd()) {
+                        _.skipWsAndComments();
+                        if (_.peek() == close_ch) { _.pos += 1; break; }
+                        if (is_arr && _.peek() == ',') {
+                            _.pos += 1;
+                            arr_i += 1;
+                            continue;
+                        }
+                        let src_pk: u32 = wire_records.NONE;
+                        if (!is_arr) {
+                            const key_name = if (_.peek() == '"' || _.peek() == '\'')
+                                _.readStringKey(_.peek())?
+                            else if (isIdentStart(_.peek()))
+                                _.readIdent()
+                            else "";
+                            if (key_name.len == 0) { ok = false; break; }
+                            src_pk = _.internPropKey(key_name)?;
+                            _.skipWsAndComments();
+                            if (_.matchByte(':')) {
+                                _.skipWsAndComments();
+                            } else {
+                                // Shorthand { x } = rhs
+                                dt_is_var.append(true)?;
+                                dt_var.append(key_name)?;
+                                dt_obj.append(0)?;
+                                dt_key.append(0)?;
+                                dt_is_elem.append(false)?;
+                                dt_src_pk.append(src_pk)?;
+                                dt_src_idx.append(-1)?;
+                                _.skipWsAndComments();
+                                * = _.matchByte(',');
+                                continue;
+                            }
+                        }
+                        if (!isIdentStart(_.peek())) { ok = false; break; }
+                        const tname = _.readIdent();
+                        if (tname.len == 0) { ok = false; break; }
+                        _.skipWsAndComments();
+                        if (_.peek() == '.' || _.peek() == '[') {
+                            let cur_obj = _.getOrGlobal(tname)?;
+                            let first_seg = true;
+                            let last_is_elem = false;
+                            let last_key: u32 = 0;
+                            while (_.peek() == '.' || _.peek() == '[') {
+                                const seg_is_elem = _.peek() == '[';
+                                _.pos += 1;
+                                let seg_key: u32 = 0;
+                                let seg_is_req_cache = false;
+                                if (seg_is_elem) {
+                                    seg_key = _.parseExpr()?;
+                                    _.skipWsAndComments();
+                                    if (!_.matchByte(']')) { ok = false; break; }
+                                } else {
+                                    const sp = _.readIdent();
+                                    if (sp.len == 0) { ok = false; break; }
+                                    if (first_seg && std.mem.eql(u8, tname, "require") && std.mem.eql(u8, sp, "cache")) {
+                                        seg_is_req_cache = true;
+                                    } else {
+                                        seg_key = _.internPropKey(sp)?;
+                                    }
+                                }
+                                first_seg = false;
+                                _.skipWsAndComments();
+                                if (_.peek() == '.' || _.peek() == '[') {
+                                    if (seg_is_req_cache) {
+                                        cur_obj = _.emitBuiltin(wire_records.BUILTIN_MODULE_CACHE)?;
+                                    } else if (seg_is_elem) {
+                                        cur_obj = _.emitElemGet(cur_obj, seg_key)?;
+                                    } else {
+                                        cur_obj = _.emitPropGet(cur_obj, seg_key)?;
+                                    }
+                                } else {
+                                    last_is_elem = seg_is_elem;
+                                    last_key = seg_key;
+                                    break;
+                                }
+                            }
+                            if (!ok) break;
+                            dt_is_var.append(false)?;
+                            dt_var.append("")?;
+                            dt_obj.append(cur_obj)?;
+                            dt_key.append(last_key)?;
+                            dt_is_elem.append(last_is_elem)?;
+                        } else {
+                            dt_is_var.append(true)?;
+                            dt_var.append(tname)?;
+                            dt_obj.append(0)?;
+                            dt_key.append(0)?;
+                            dt_is_elem.append(false)?;
+                        }
+                        dt_src_pk.append(src_pk)?;
+                        dt_src_idx.append(arr_i)?;
+                        arr_i += 1;
+                        _.skipWsAndComments();
+                        if (_.peek() == ',') { _.pos += 1; }
+                        else if (_.peek() != close_ch) { ok = false; break; }
+                    }
+                    if (ok) {
+                        _.skipWsAndComments();
+                        if (_.peek() == '=' && _.peekAt(1) != '=' && _.peekAt(1) != '>') {
+                            _.pos += 1;
+                            const rhs = _.parseAssign()?;
+                            let ti: usize = 0;
+                            while (ti < dt_is_var.items.len) : (ti += 1) {
+                                const val = if (is_arr)
+                                    _.emitElemGet(rhs, _.emitInteger(@as(i64, dt_src_idx.items[ti]))?)?
+                                else
+                                    _.emitPropGet(rhs, dt_src_pk.items[ti])?;
+                                if (dt_is_var.items[ti]) {
+                                    _.assignVar(dt_var.items[ti], val)?;
+                                } else if (dt_is_elem.items[ti]) {
+                                    * = _.emitElemSet(dt_obj.items[ti], dt_key.items[ti], 0, val)?;
+                                } else {
+                                    * = _.emitPropSet(dt_obj.items[ti], dt_key.items[ti], 0, val)?;
+                                }
+                            }
+                            return rhs;
+                        }
+                    }
+                }
+            }
+            _.pos = saved;
+        }
         if (isIdentStart(_.peek())) {
             const name = _.readIdent();
             const is_kw = std.mem.eql(u8, name, "true") || std.mem.eql(u8, name, "false") || std.mem.eql(u8, name, "null") || std.mem.eql(u8, name, "undefined") || std.mem.eql(u8, name, "function") || std.mem.eql(u8, name, "class");
