@@ -2220,11 +2220,16 @@ pub const LoweredModule = struct {
             const name_sid = _.internString(cname)?;
             ctor_fn_id = @as(u32, @intCast(1 + _.functions.items.len));
             const params_first = _.declared_type_count;
+            const is_derived_default = base_expr_end > base_expr_start;
+            const default_param_count: u32 = if (is_derived_default) 1 else 0;
+            if (is_derived_default) {
+                _.declared_type_count += 1;
+            }
             _.functions.append(FuncDef{
                 name: "",
                 name_str_id: name_sid,
                 fn_id: ctor_fn_id,
-                param_count: 0,
+                param_count: default_param_count,
                 params_first: params_first,
                 code_start: 0,
                 code_count: 0,
@@ -2236,9 +2241,10 @@ pub const LoweredModule = struct {
                 is_expr_body: false,
                 super_base_start: base_expr_start,
                 super_base_end: base_expr_end,
-                is_default_derived_ctor: base_expr_end > base_expr_start,
+                is_default_derived_ctor: is_derived_default,
                 ctor_fields_start: 0,
                 ctor_fields_count: 0,
+                has_rest: is_derived_default,
             })?;
         }
         if (inst_fields.items.len > 0) {
@@ -2346,15 +2352,27 @@ pub const LoweredModule = struct {
                     const key_val = _.parseExpr()?;
                     _.source = saved_source;
                     _.pos = saved_pos;
-                    if (m.is_static) {
-                        * = _.emitElemSet(ctor_val, key_val, 0, m_fn)?;
-                    } else {
+                    let target_val = ctor_val;
+                    if (!m.is_static) {
                         if (proto_val == wire_records.NONE) {
                             const proto_pk = _.internPropKey("prototype")?;
                             proto_val = _.emitPropGet(ctor_val, proto_pk)?;
                         }
-                        * = _.emitElemSet(proto_val, key_val, 0, m_fn)?;
+                        target_val = proto_val;
                     }
+                    const g_obj = _.emitGlobalThis()?;
+                    const cm_obj = _.emitPropGet(g_obj, _.internPropKey("Object")?)?;
+                    const cm_dp_pk = _.internPropKey("defineProperty")?;
+                    const cm_dp_fn = _.emitPropGet(cm_obj, cm_dp_pk)?;
+                    const cm_desc = _.emitNewDictionary()?;
+                    const cm_true = _.emitBoolean(true)?;
+                    const cm_false = _.emitBoolean(false)?;
+                    * = _.emitPropDefine(cm_desc, _.internPropKey("value")?, m_fn)?;
+                    * = _.emitPropDefine(cm_desc, _.internPropKey("writable")?, cm_true)?;
+                    * = _.emitPropDefine(cm_desc, _.internPropKey("enumerable")?, cm_false)?;
+                    * = _.emitPropDefine(cm_desc, _.internPropKey("configurable")?, cm_true)?;
+                    const cm_args: [3]u32 = [target_val, key_val, cm_desc];
+                    * = _.emitCall(cm_dp_fn, cm_obj, cm_args[0..3], cm_dp_pk)?;
                 } else {
                     const m_pk = _.internPropKey(m.name)?;
                     if (m.is_static) {
@@ -7610,7 +7628,12 @@ pub const LoweredModule = struct {
 
             // Bind entry block parameters.
             const expected_params = _.functions.items[fi].param_count;
-            if (expected_params > 0) {
+            let default_ctor_rest: u32 = wire_records.NONE;
+            if (_.functions.items[fi].is_default_derived_ctor) {
+                if (expected_params > 0) {
+                    default_ctor_rest = _.addBlockParam(fn_entry);
+                }
+            } else if (expected_params > 0) {
                 _.source = orig_source;
                 _.pos = params_pos;
                 let added_params: u32 = 0;
@@ -7747,13 +7770,21 @@ pub const LoweredModule = struct {
                     const base_ctor = _.parseExpr()?;
                     _.source = orig_source[0..body_end];
                     _.pos = body_pos;
-                    const call_pk = _.internPropKey("call")?;
-                    const call_fn = _.emitPropGet(base_ctor, call_pk)?;
-                    const super_args: [1]u32 = [_.current_this_val];
-                    * = _.emitCall(call_fn, base_ctor, super_args[0..1], call_pk)?;
+                    const g = _.emitGlobalThis()?;
+                    const reflect_obj = _.emitPropGet(g, _.internPropKey("Reflect")?)?;
+                    const rc_pk = _.internPropKey("construct")?;
+                    const rc_fn = _.emitPropGet(reflect_obj, rc_pk)?;
+                    const ctor_pk = _.internPropKey("constructor")?;
+                    const new_target = _.emitPropGet(_.current_this_val, ctor_pk)?;
+                    const empty_rest: [0]u32 = undefined;
+                    const args_arr = if (default_ctor_rest != wire_records.NONE) default_ctor_rest else _.emitNewArray(empty_rest[0..0])?;
+                    const rc_args: [3]u32 = [ base_ctor, args_arr, new_target ];
+                    const result = _.emitCall(rc_fn, reflect_obj, rc_args[0..3], rc_pk)?;
+                    _.current_this_val = result;
                     if (_.cur_ctor_fields_count > 0) {
                         _.emitInstanceFields(_.cur_ctor_fields_start, _.cur_ctor_fields_count)?;
                     }
+                    _.setReturn(_.cur_block, result);
                 } else if (_.cur_super_end <= _.cur_super_start && _.cur_ctor_fields_count > 0) {
                     _.emitInstanceFields(_.cur_ctor_fields_start, _.cur_ctor_fields_count)?;
                 }

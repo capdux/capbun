@@ -2476,7 +2476,12 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                 const name_sid = try self.internString(cname);
                 ctor_fn_id = @as(u32, @intCast((1 + self.functions.items.len)));
                 const params_first = self.declared_type_count;
-                _ = try self.functions.append(FuncDef{ .name = "", .name_str_id = name_sid, .fn_id = ctor_fn_id, .param_count = 0, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = empty_pos, .decl_body_pos = empty_pos, .decl_body_end = empty_pos, .is_expr_body = false, .super_base_start = base_expr_start, .super_base_end = base_expr_end, .is_default_derived_ctor = (base_expr_end > base_expr_start), .ctor_fields_start = 0, .ctor_fields_count = 0 });
+                const is_derived_default = (base_expr_end > base_expr_start);
+                const default_param_count: u32 = (if (is_derived_default) @as(u32, 1) else 0);
+                if (is_derived_default) {
+                    self.declared_type_count = (self.declared_type_count + 1);
+                }
+                _ = try self.functions.append(FuncDef{ .name = "", .name_str_id = name_sid, .fn_id = ctor_fn_id, .param_count = default_param_count, .params_first = params_first, .code_start = 0, .code_count = 0, .block_count = 0, .value_count = 0, .decl_params_pos = empty_pos, .decl_body_pos = empty_pos, .decl_body_end = empty_pos, .is_expr_body = false, .super_base_start = base_expr_start, .super_base_end = base_expr_end, .is_default_derived_ctor = is_derived_default, .ctor_fields_start = 0, .ctor_fields_count = 0, .has_rest = is_derived_default });
             }
             if ((inst_fields.items.len > 0)) {
                 const cf_start = @as(u32, @intCast(self.class_fields.items.len));
@@ -2586,15 +2591,28 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                         const key_val = try self.parseExpr();
                         self.source = saved_source;
                         self.pos = saved_pos;
-                        if (m.is_static) {
-                            _ = try self.emitElemSet(ctor_val, key_val, 0, m_fn);
-                        } else {
+                        var target_val = ctor_val;
+                        _ = &target_val;
+                        if ((!m.is_static)) {
                             if ((proto_val == wire_records.NONE)) {
                                 const proto_pk = try self.internPropKey("prototype");
                                 proto_val = try self.emitPropGet(ctor_val, proto_pk);
                             }
-                            _ = try self.emitElemSet(proto_val, key_val, 0, m_fn);
+                            target_val = proto_val;
                         }
+                        const g_obj = try self.emitGlobalThis();
+                        const cm_obj = try self.emitPropGet(g_obj, try self.internPropKey("Object"));
+                        const cm_dp_pk = try self.internPropKey("defineProperty");
+                        const cm_dp_fn = try self.emitPropGet(cm_obj, cm_dp_pk);
+                        const cm_desc = try self.emitNewDictionary();
+                        const cm_true = try self.emitBoolean(true);
+                        const cm_false = try self.emitBoolean(false);
+                        _ = try self.emitPropDefine(cm_desc, try self.internPropKey("value"), m_fn);
+                        _ = try self.emitPropDefine(cm_desc, try self.internPropKey("writable"), cm_true);
+                        _ = try self.emitPropDefine(cm_desc, try self.internPropKey("enumerable"), cm_false);
+                        _ = try self.emitPropDefine(cm_desc, try self.internPropKey("configurable"), cm_true);
+                        const cm_args: [3]u32 = [3]u32{ target_val, key_val, cm_desc };
+                        _ = try self.emitCall(cm_dp_fn, cm_obj, cm_args[0..3], cm_dp_pk);
                     } else {
                         const m_pk = try self.internPropKey((if (@typeInfo(@TypeOf(m)) == .@"enum" or @typeInfo(@TypeOf(m)) == .@"union") @tagName(m) else if (@typeInfo(@TypeOf(m)) == .pointer and @typeInfo(@TypeOf(m)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(m)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(m)).pointer.child) == .@"union")) @tagName(m.*) else m.name));
                         if (m.is_static) {
@@ -8440,160 +8458,168 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 const own_this_val = self.addBlockParam(fn_entry);
                 self.current_this_val = (if ((captured_this_val != wire_records.NONE)) captured_this_val else own_this_val);
                 const expected_params = self.functions.items[@as(usize, @intCast(fi))].param_count;
-                if ((expected_params > 0)) {
-                    self.source = orig_source;
-                    self.pos = params_pos;
-                    var added_params: u32 = 0;
-                    _ = &added_params;
-                    while ((!self.atEnd())) {
-                        _ = self.skipWsAndComments();
-                        if ((self.matchByte(41) or self.matchStr("=>"))) {
-                            break;
-                        }
-                        if ((added_params >= expected_params)) {
-                            break;
-                        }
-                        if (self.matchStr("...")) {
-                            self.functions.items[@as(usize, @intCast(fi))].has_rest = true;
+                var default_ctor_rest: u32 = wire_records.NONE;
+                _ = &default_ctor_rest;
+                if (self.functions.items[@as(usize, @intCast(fi))].is_default_derived_ctor) {
+                    if ((expected_params > 0)) {
+                        default_ctor_rest = self.addBlockParam(fn_entry);
+                    }
+                } else {
+                    if ((expected_params > 0)) {
+                        self.source = orig_source;
+                        self.pos = params_pos;
+                        var added_params: u32 = 0;
+                        _ = &added_params;
+                        while ((!self.atEnd())) {
                             _ = self.skipWsAndComments();
-                        }
-                        const pname = self.readIdent();
-                        var pid: u32 = wire_records.NONE;
-                        _ = &pid;
-                        if ((pname.len > 0)) {
-                            pid = self.addBlockParam(fn_entry);
-                            added_params = (added_params + 1);
-                            _ = try self.setLocal(pname, pid);
-                        } else {
-                            if (((self.peek() == 91) or (self.peek() == 123))) {
-                                const open_ch = self.peek();
-                                const close_ch: u8 = (if ((open_ch == 91)) @as(u8, 93) else 125);
-                                const pat_s = self.pos;
-                                self.pos = (self.pos + 1);
-                                var bd: usize = 1;
-                                _ = &bd;
-                                while (((self.pos < self.source.len) and (bd > 0))) : (self.pos = (self.pos + 1)) {
-                                    const bc = self.source[@as(usize, @intCast(self.pos))];
-                                    if ((bc == open_ch)) {
-                                        bd = (bd + 1);
-                                    } else {
-                                        if ((bc == close_ch)) {
-                                            bd = (bd - 1);
-                                        }
-                                    }
-                                }
-                                const pat_e = self.pos;
+                            if ((self.matchByte(41) or self.matchStr("=>"))) {
+                                break;
+                            }
+                            if ((added_params >= expected_params)) {
+                                break;
+                            }
+                            if (self.matchStr("...")) {
+                                self.functions.items[@as(usize, @intCast(fi))].has_rest = true;
+                                _ = self.skipWsAndComments();
+                            }
+                            const pname = self.readIdent();
+                            var pid: u32 = wire_records.NONE;
+                            _ = &pid;
+                            if ((pname.len > 0)) {
                                 pid = self.addBlockParam(fn_entry);
                                 added_params = (added_params + 1);
-                                const saved_src_p = self.source;
-                                const saved_pos_p = self.pos;
-                                _ = try self.bindDestructPattern(pat_s, pat_e, pid);
-                                self.source = saved_src_p;
-                                self.pos = saved_pos_p;
-                            }
-                        }
-                        _ = self.skipWsAndComments();
-                        if ((self.peek() == 58)) {
-                            var td: usize = 0;
-                            _ = &td;
-                            while ((self.pos < self.source.len)) {
-                                const tc = self.source[@as(usize, @intCast(self.pos))];
-                                if ((((tc == 61) and (self.peekAt(1) != 62)) and (td == 0))) {
-                                    break;
-                                }
-                                if (((((tc == 60) or (tc == 40)) or (tc == 91)) or (tc == 123))) {
-                                    td = (td + 1);
-                                } else {
-                                    if (((((tc == 62) or (tc == 41)) or (tc == 93)) or (tc == 125))) {
-                                        if ((td == 0)) {
-                                            break;
-                                        }
-                                        td = (td - 1);
-                                    } else {
-                                        if (((td == 0) and (tc == 44))) {
-                                            break;
-                                        }
-                                    }
-                                }
-                                self.pos = (self.pos + 1);
-                            }
-                        }
-                        _ = self.skipWsAndComments();
-                        if (((self.peek() == 61) and (self.peekAt(1) != 62))) {
-                            self.pos = (self.pos + 1);
-                            _ = self.skipWsAndComments();
-                            const def_start = self.pos;
-                            var dd: usize = 0;
-                            _ = &dd;
-                            while ((self.pos < self.source.len)) {
-                                const dc = self.source[@as(usize, @intCast(self.pos))];
-                                if ((((dc == 39) or (dc == 34)) or (dc == 96))) {
-                                    const quote = dc;
+                                _ = try self.setLocal(pname, pid);
+                            } else {
+                                if (((self.peek() == 91) or (self.peek() == 123))) {
+                                    const open_ch = self.peek();
+                                    const close_ch: u8 = (if ((open_ch == 91)) @as(u8, 93) else 125);
+                                    const pat_s = self.pos;
                                     self.pos = (self.pos + 1);
-                                    while ((self.pos < self.source.len)) {
-                                        const sc = self.source[@as(usize, @intCast(self.pos))];
-                                        if ((sc == 92)) {
-                                            self.pos = (self.pos + 2);
-                                            continue;
+                                    var bd: usize = 1;
+                                    _ = &bd;
+                                    while (((self.pos < self.source.len) and (bd > 0))) : (self.pos = (self.pos + 1)) {
+                                        const bc = self.source[@as(usize, @intCast(self.pos))];
+                                        if ((bc == open_ch)) {
+                                            bd = (bd + 1);
+                                        } else {
+                                            if ((bc == close_ch)) {
+                                                bd = (bd - 1);
+                                            }
                                         }
-                                        if ((sc == quote)) {
-                                            self.pos = (self.pos + 1);
-                                            break;
-                                        }
-                                        self.pos = (self.pos + 1);
                                     }
-                                    continue;
+                                    const pat_e = self.pos;
+                                    pid = self.addBlockParam(fn_entry);
+                                    added_params = (added_params + 1);
+                                    const saved_src_p = self.source;
+                                    const saved_pos_p = self.pos;
+                                    _ = try self.bindDestructPattern(pat_s, pat_e, pid);
+                                    self.source = saved_src_p;
+                                    self.pos = saved_pos_p;
                                 }
-                                if ((((dc == 40) or (dc == 91)) or (dc == 123))) {
-                                    dd = (dd + 1);
-                                } else {
-                                    if ((((dc == 41) or (dc == 93)) or (dc == 125))) {
-                                        if ((dd == 0)) {
-                                            break;
-                                        }
-                                        dd = (dd - 1);
+                            }
+                            _ = self.skipWsAndComments();
+                            if ((self.peek() == 58)) {
+                                var td: usize = 0;
+                                _ = &td;
+                                while ((self.pos < self.source.len)) {
+                                    const tc = self.source[@as(usize, @intCast(self.pos))];
+                                    if ((((tc == 61) and (self.peekAt(1) != 62)) and (td == 0))) {
+                                        break;
+                                    }
+                                    if (((((tc == 60) or (tc == 40)) or (tc == 91)) or (tc == 123))) {
+                                        td = (td + 1);
                                     } else {
-                                        if (((dd == 0) and (dc == 44))) {
-                                            break;
+                                        if (((((tc == 62) or (tc == 41)) or (tc == 93)) or (tc == 125))) {
+                                            if ((td == 0)) {
+                                                break;
+                                            }
+                                            td = (td - 1);
+                                        } else {
+                                            if (((td == 0) and (tc == 44))) {
+                                                break;
+                                            }
                                         }
                                     }
+                                    self.pos = (self.pos + 1);
                                 }
+                            }
+                            _ = self.skipWsAndComments();
+                            if (((self.peek() == 61) and (self.peekAt(1) != 62))) {
                                 self.pos = (self.pos + 1);
+                                _ = self.skipWsAndComments();
+                                const def_start = self.pos;
+                                var dd: usize = 0;
+                                _ = &dd;
+                                while ((self.pos < self.source.len)) {
+                                    const dc = self.source[@as(usize, @intCast(self.pos))];
+                                    if ((((dc == 39) or (dc == 34)) or (dc == 96))) {
+                                        const quote = dc;
+                                        self.pos = (self.pos + 1);
+                                        while ((self.pos < self.source.len)) {
+                                            const sc = self.source[@as(usize, @intCast(self.pos))];
+                                            if ((sc == 92)) {
+                                                self.pos = (self.pos + 2);
+                                                continue;
+                                            }
+                                            if ((sc == quote)) {
+                                                self.pos = (self.pos + 1);
+                                                break;
+                                            }
+                                            self.pos = (self.pos + 1);
+                                        }
+                                        continue;
+                                    }
+                                    if ((((dc == 40) or (dc == 91)) or (dc == 123))) {
+                                        dd = (dd + 1);
+                                    } else {
+                                        if ((((dc == 41) or (dc == 93)) or (dc == 125))) {
+                                            if ((dd == 0)) {
+                                                break;
+                                            }
+                                            dd = (dd - 1);
+                                        } else {
+                                            if (((dd == 0) and (dc == 44))) {
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    self.pos = (self.pos + 1);
+                                }
+                                const def_end = self.pos;
+                                if ((((pname.len > 0) and (pid != wire_records.NONE)) and (def_end > def_start))) {
+                                    const undef_val = try self.emitUndefined();
+                                    const is_undef = try self.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, pid, undef_val);
+                                    const use_def_id = try self.createBlock();
+                                    const cont_id = try self.createBlock();
+                                    const merged_pid = self.addBlockParam(cont_id);
+                                    const branch_block = self.cur_block;
+                                    _ = try self.setBranch(branch_block, is_undef, use_def_id, cont_id);
+                                    const pass_cur: [1]u32 = [1]u32{ pid };
+                                    _ = try self.setTarget1(branch_block, cont_id, pass_cur[0..1]);
+                                    _ = self.setCurrentBlock(use_def_id);
+                                    self.source = orig_source[0..def_end];
+                                    self.pos = def_start;
+                                    const def_val = try self.parseExpr();
+                                    self.source = orig_source;
+                                    const pass_def: [1]u32 = [1]u32{ def_val };
+                                    _ = try self.setJump(self.cur_block, cont_id, pass_def[0..1]);
+                                    _ = self.setCurrentBlock(cont_id);
+                                    _ = try self.setLocal(pname, merged_pid);
+                                    self.pos = def_end;
+                                }
                             }
-                            const def_end = self.pos;
-                            if ((((pname.len > 0) and (pid != wire_records.NONE)) and (def_end > def_start))) {
-                                const undef_val = try self.emitUndefined();
-                                const is_undef = try self.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, pid, undef_val);
-                                const use_def_id = try self.createBlock();
-                                const cont_id = try self.createBlock();
-                                const merged_pid = self.addBlockParam(cont_id);
-                                const branch_block = self.cur_block;
-                                _ = try self.setBranch(branch_block, is_undef, use_def_id, cont_id);
-                                const pass_cur: [1]u32 = [1]u32{ pid };
-                                _ = try self.setTarget1(branch_block, cont_id, pass_cur[0..1]);
-                                _ = self.setCurrentBlock(use_def_id);
-                                self.source = orig_source[0..def_end];
-                                self.pos = def_start;
-                                const def_val = try self.parseExpr();
-                                self.source = orig_source;
-                                const pass_def: [1]u32 = [1]u32{ def_val };
-                                _ = try self.setJump(self.cur_block, cont_id, pass_def[0..1]);
-                                _ = self.setCurrentBlock(cont_id);
-                                _ = try self.setLocal(pname, merged_pid);
-                                self.pos = def_end;
+                            _ = self.skipWsAndComments();
+                            if (self.matchByte(44)) {
+                                continue;
                             }
+                            if ((self.matchByte(41) or self.matchStr("=>"))) {
+                                break;
+                            }
+                            self.pos = (self.pos + 1);
                         }
-                        _ = self.skipWsAndComments();
-                        if (self.matchByte(44)) {
-                            continue;
+                        while ((added_params < expected_params)) : (added_params = (added_params + 1)) {
+                            _ = self.addBlockParam(fn_entry);
                         }
-                        if ((self.matchByte(41) or self.matchStr("=>"))) {
-                            break;
-                        }
-                        self.pos = (self.pos + 1);
-                    }
-                    while ((added_params < expected_params)) : (added_params = (added_params + 1)) {
-                        _ = self.addBlockParam(fn_entry);
                     }
                 }
                 self.source = orig_source[0..body_end];
@@ -8608,13 +8634,21 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                         const base_ctor = try self.parseExpr();
                         self.source = orig_source[0..body_end];
                         self.pos = body_pos;
-                        const call_pk = try self.internPropKey("call");
-                        const call_fn = try self.emitPropGet(base_ctor, call_pk);
-                        const super_args: [1]u32 = [1]u32{ self.current_this_val };
-                        _ = try self.emitCall(call_fn, base_ctor, super_args[0..1], call_pk);
+                        const g = try self.emitGlobalThis();
+                        const reflect_obj = try self.emitPropGet(g, try self.internPropKey("Reflect"));
+                        const rc_pk = try self.internPropKey("construct");
+                        const rc_fn = try self.emitPropGet(reflect_obj, rc_pk);
+                        const ctor_pk = try self.internPropKey("constructor");
+                        const new_target = try self.emitPropGet(self.current_this_val, ctor_pk);
+                        const empty_rest: [0]u32 = undefined;
+                        const args_arr = (if ((default_ctor_rest != wire_records.NONE)) default_ctor_rest else try self.emitNewArray(empty_rest[0..0]));
+                        const rc_args: [3]u32 = [3]u32{ base_ctor, args_arr, new_target };
+                        const result = try self.emitCall(rc_fn, reflect_obj, rc_args[0..3], rc_pk);
+                        self.current_this_val = result;
                         if ((self.cur_ctor_fields_count > 0)) {
                             _ = try self.emitInstanceFields(self.cur_ctor_fields_start, self.cur_ctor_fields_count);
                         }
+                        _ = self.setReturn(self.cur_block, result);
                     } else {
                         if (((self.cur_super_end <= self.cur_super_start) and (self.cur_ctor_fields_count > 0))) {
                             _ = try self.emitInstanceFields(self.cur_ctor_fields_start, self.cur_ctor_fields_count);
