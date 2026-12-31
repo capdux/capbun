@@ -479,11 +479,16 @@ pub fn generate(
     j.pushStatic("\n  },\n  \"outputs\": {");
 
     // Write outputs
+    let seen_output_paths = bun.StringHashMap(void).init(allocator);
+    defer seen_output_paths.deinit();
+
     let first_output = true;
     let chunk_i: usize = 0;
     while (chunk_i < chunks.len) : (chunk_i += 1) {
         const chunk = &chunks[chunk_i];
         if (chunk.final_rel_path.len == 0) continue;
+
+        seen_output_paths.put(chunk.final_rel_path, {})?;
 
         if (!first_output) {
             j.pushStatic(",");
@@ -494,6 +499,52 @@ pub fn generate(
         j.push(generateChunkJson(allocator, c, chunk, chunks)?, allocator);
     }
 
+    if (!c.options.compile_to_standalone_html) {
+        const additional_output_files = c.parse_graph.additional_output_files.items;
+        let is_entry_source = std.DynamicBitSet.initEmpty(allocator, sources.len)?;
+        defer is_entry_source.deinit();
+        for (si of entry_source_indices) {
+            if (si < sources.len) {
+                is_entry_source.set(si);
+            }
+        }
+
+        for (*output_file of additional_output_files) {
+            if (output_file.dest_path.len == 0) continue;
+            const gop = seen_output_paths.getOrPut(output_file.dest_path)?;
+            if (gop.found_existing) continue;
+
+            if (!first_output) {
+                j.pushStatic(",");
+            }
+            first_output = false;
+
+            j.pushStatic("\n    ");
+            j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(output_file.dest_path, .{})})?, allocator);
+            j.push(std.fmt.allocPrint(allocator, ": {{\n      \"bytes\": {d},\n      \"inputs\": {{", .{output_file.size})?, allocator);
+
+            let input_pretty: []const u8 = "";
+            let is_entry = false;
+            if (si_idx := output_file.source_index.unwrap()) {
+                const si = si_idx.get();
+                if (si < sources.len && sources[si].path.pretty.len > 0) {
+                    input_pretty = sources[si].path.pretty;
+                    is_entry = is_entry_source.isSet(si);
+                    j.pushStatic("\n        ");
+                    j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(input_pretty, .{})})?, allocator);
+                    j.push(std.fmt.allocPrint(allocator, ": {{\n          \"bytesInOutput\": {d}\n        }}\n      ", .{output_file.size})?, allocator);
+                }
+            }
+
+            j.pushStatic("},\n      \"imports\": [],\n      \"exports\": []");
+            if (is_entry && input_pretty.len > 0) {
+                j.pushStatic(",\n      \"entryPoint\": ");
+                j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(input_pretty, .{})})?, allocator);
+            }
+            j.pushStatic("\n    }");
+        }
+    }
+
     j.pushStatic("\n  }\n}\n");
 
     // If no chunks, there are no chunk references to resolve, so just return the joined string
@@ -502,28 +553,101 @@ pub fn generate(
         return j.done(allocator);
     }
 
-    // Break output into pieces && resolve chunk references to final paths
+    // Break output into pieces && resolve chunk references to JSON-escaped final paths
     let intermediate = c.breakOutputIntoPieces(allocator, &j, @as(u32, @intCast(chunks.len)))?;
+    switch (intermediate) {
+        .empty => {
+            _guard_j.disarm();
+            return "";
+        },
+        .joiner joiner => {
+            let j_out = joiner;
+            _guard_j.disarm();
+            return j_out.done(allocator);
+        },
+        .pieces pieces => {
+            let out = std.array_list.Managed(u8).init(allocator);
+            errdefer out.deinit();
+            const writer = out.writer();
+            const entry_point_chunks_for_scb = c.graph.files.items(.entry_point_chunk_index);
+            const additional_files = c.parse_graph.input_files.items(.additional_files);
 
-    // Get final output with all chunk references resolved
-    const code_result = intermediate.code(
-        allocator,
-        c.parse_graph,
-        &c.graph,
-        "", // no import prefix for metafile
-        &chunks[0], // dummy chunk, not used for metafile
-        chunks,
-        null, // no display size
-        false, // not force absolute path
-        false, // no source map shifts
-    )?;
+            for (piece of pieces.slice()) {
+                writer.writeAll(piece.data())?;
+                switch (piece.query.kind) {
+                    .chunk => {
+                        const file_path = chunks[piece.query.index].final_rel_path;
+                        const norm = bun.bundle_v2.cheapPrefixNormalizer("", file_path);
+                        writeJSONStringContent(writer, norm[0])?;
+                        writeJSONStringContent(writer, norm[1])?;
+                    },
+                    .scb => {
+                        const file_path = chunks[entry_point_chunks_for_scb[piece.query.index]].final_rel_path;
+                        const norm = bun.bundle_v2.cheapPrefixNormalizer("", file_path);
+                        writeJSONStringContent(writer, norm[0])?;
+                        writeJSONStringContent(writer, norm[1])?;
+                    },
+                    .asset => {
+                        const files = additional_files[piece.query.index];
+                        if (files.len > 0) {
+                            const output_file = files.last().?.output_file;
+                            const file_path = c.parse_graph.additional_output_files.items[output_file].dest_path;
+                            const norm = bun.bundle_v2.cheapPrefixNormalizer("", file_path);
+                            writeJSONStringContent(writer, norm[0])?;
+                            writeJSONStringContent(writer, norm[1])?;
+                        }
+                    },
+                    .none, .chunk_id, .module_source, .html_import => {},
+                }
+            }
 
-    _guard_j.disarm();
-    return code_result.buffer;
+            _guard_j.disarm();
+            return out.toOwnedSlice();
+        },
+    }
+}
+
+fn writeJSONStringContent(writer: anytype, str: []const u8)! {
+    let i: usize = 0;
+    while (i < str.len) {
+        const b = str[i];
+        if (b < 0x80) {
+            writer.print("{f}", .{bun.fmt.formatJSONStringUTF8(str[i .. i + 1], .{ .quote = false })})?;
+            i += 1;
+            continue;
+        }
+        const width = bun.strings.wtf8ByteSequenceLengthWithInvalid(b);
+        const clamped_width = @min(@as(usize, width), str.len - i);
+        const is_valid = width > 1 && clamped_width == width;
+        let buf4: [4]u8 = [0, 0, 0, 0];
+        if (is_valid) {
+            let k: usize = 0;
+            while (k < clamped_width) : (k += 1) {
+                buf4[k] = str[i + k];
+            }
+        }
+        const decoded: i32 = if (is_valid)
+            bun.strings.decodeWTF8RuneT(&buf4, width, i32, 0)
+        else
+            0;
+        if (decoded == 0) {
+            writer.writeAll("\\uFFFD")?;
+            let advance: usize = 1;
+            while (advance < clamped_width && (str[i + advance] & 0xC0) == 0x80) {
+                advance += 1;
+            }
+            i += advance;
+            continue;
+        }
+        writer.print("{f}", .{bun.fmt.formatJSONStringUTF8(str[i .. i + clamped_width], .{ .quote = false })})?;
+        i += clamped_width;
+    }
 }
 
 fn writeJSONString(writer: anytype, str: []const u8)! {
-    writer.print("{f}", .{bun.fmt.formatJSONStringUTF8(str, .{})})?;
+    writer.writeAll("\"")?;
+    writeJSONStringContent(writer, str)?;
+    writer.writeAll("\"")?;
 }
 
 /// The target of an `inputs[..].imports[..]` edge and whether the edge is external.
