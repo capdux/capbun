@@ -5762,6 +5762,20 @@ pub const LoweredModule = struct {
         _.skipWsAndComments();
         if (_.matchByte('(')) {
             const err_name = _.readIdent();
+            _.skipWsAndComments();
+            if (_.matchByte(':')) {
+                let pd: usize = 0;
+                while (!_.atEnd()) {
+                    const tc = _.peek();
+                    if (tc == '(') {
+                        pd += 1;
+                    } else if (tc == ')') {
+                        if (pd == 0) break;
+                        pd -= 1;
+                    }
+                    _.pos += 1;
+                }
+            }
             * = _.matchByte(')');
             if (err_name.len > 0) {
                 _.setLocal(err_name, caught_val)?;

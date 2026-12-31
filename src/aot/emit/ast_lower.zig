@@ -6433,6 +6433,25 @@ pub fn parseTry(self: *@This()) anyerror!void {
             _ = self.skipWsAndComments();
             if (self.matchByte(40)) {
                 const err_name = self.readIdent();
+                _ = self.skipWsAndComments();
+                if (self.matchByte(58)) {
+                    var pd: usize = 0;
+                    _ = &pd;
+                    while ((!self.atEnd())) {
+                        const tc = self.peek();
+                        if ((tc == 40)) {
+                            pd = (pd + 1);
+                        } else {
+                            if ((tc == 41)) {
+                                if ((pd == 0)) {
+                                    break;
+                                }
+                                pd = (pd - 1);
+                            }
+                        }
+                        self.pos = (self.pos + 1);
+                    }
+                }
                 _ = self.matchByte(41);
                 if ((err_name.len > 0)) {
                     _ = try self.setLocal(err_name, caught_val);
