@@ -295,6 +295,60 @@ fn upsertRootDep(list: *std.array_list.Managed(BerryDep), name: string, range: s
     list.append(BerryDep{ name: name, range: range, kind: kind })?;
 }
 
+fn checkPackageRegistry(
+    manager: *Install.PackageManager,
+    scratch: Allocator,
+    pkg_name: string,
+    yarn_default_registry: string?,
+    yarn_scope_registries: *const bun.StringHashMap(string),
+)! {
+    if (pkg_name.len == 0) return;
+    let scope: string = "";
+    if (pkg_name[0] == '@') {
+        if (slash := std.mem.indexOfScalar(u8, pkg_name, '/')) {
+            scope = pkg_name[1..slash];
+        }
+    }
+    let yarn_reg_opt: string? = null;
+    if (scope.len > 0) {
+        if (sr := yarn_scope_registries.get(scope)) {
+            yarn_reg_opt = sr;
+        } else if (strings.eqlComptime(scope, "jsr")) {
+            yarn_reg_opt = "https://npm.jsr.io";
+        }
+    }
+    if (yarn_reg_opt == null) {
+        yarn_reg_opt = yarn_default_registry;
+    }
+    const yarn_reg = yarn_reg_opt ?? return;
+    if (strings.containsComptime(yarn_reg, "${")) {
+        return fail(manager, "yarn's registry for \"{s}\" uses an environment variable (\"{s}\"); bun cannot tell if it is the registry bun is configured with", .{ pkg_name, yarn_reg });
+    }
+    const bun_reg = manager.scopeForPackageName(pkg_name).url.href;
+    if (!strings.eql(strings.withoutTrailingSlash(yarn_reg), strings.withoutTrailingSlash(bun_reg))) {
+        return fail(
+            manager,
+            "yarn fetches \"{s}\" from {s} and bun is configured to fetch it from {s}; add the registry to bunfig.toml or .npmrc",
+            .{ pkg_name, redactUrlPassword(scratch, yarn_reg), redactUrlPassword(scratch, bun_reg) },
+        );
+    }
+}
+
+fn matchesWorkspacePatterns(patterns: []const string, ws_path: string): bool {
+    let rel = strings.withoutTrailingSlash(ws_path);
+    if (strings.hasPrefixComptime(rel, "./")) rel = rel[2..];
+    let matched = false;
+    for (pat_raw of patterns) {
+        const is_neg = pat_raw.len > 0 && pat_raw[0] == '!';
+        let pat = strings.withoutTrailingSlash(if (is_neg) pat_raw[1..] else pat_raw);
+        if (strings.hasPrefixComptime(pat, "./")) pat = pat[2..];
+        if (strings.eql(pat, rel) || bun.glob.match(pat, rel) == .match) {
+            matched = !is_neg;
+        }
+    }
+    return matched;
+}
+
 fn isRootWorkspace(entry: BerryEntry): bool {
     return strings.endsWithComptime(entry.resolution, "@workspace:.");
 }
@@ -480,6 +534,9 @@ pub fn migrateYarnBerryLockfile(
     let root_name: string = "";
     let catalog_map = bun.StringHashMap(string).init(scratch);
     let resolutions_map = bun.StringHashMap(string).init(scratch);
+    let workspace_patterns = std.array_list.Managed(string).init(scratch);
+    let yarn_default_registry: string? = manager.env.get("YARN_NPM_REGISTRY_SERVER");
+    let yarn_scope_registries = bun.StringHashMap(string).init(scratch);
 
     {
         let pkg_fd = bun.sys.File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap() catch return error.InvalidPackageJSON;
@@ -521,6 +578,27 @@ pub fn migrateYarnBerryLockfile(
                 }
             }
         }
+        if (ws_sec := parsed.root.asProperty("workspaces")) {
+            const ws_arr_opt: (*bun.ast.E.Array)? = switch (ws_sec.expr.data) {
+                .e_array => |arr| arr,
+                .e_object => |obj| brk_ws: {
+                    if (pkgs_prop := obj.get("packages")) {
+                        switch (pkgs_prop.data) {
+                            .e_array => |arr| break :brk_ws arr,
+                            else => break :brk_ws null,
+                        }
+                    } else break :brk_ws null;
+                },
+                else => null,
+            };
+            if (ws_arr := ws_arr_opt) {
+                for (item of ws_arr.items.slice()) {
+                    if (pat := item.asString(scratch)) {
+                        workspace_patterns.append(pat)?;
+                    }
+                }
+            }
+        }
     }
     const rc_filename = manager.env.get("YARN_RC_FILENAME") ?? ".yarnrc.yml";
     const rc_filename_z = scratch.dupeZ(u8, rc_filename)?;
@@ -532,7 +610,9 @@ pub fn migrateYarnBerryLockfile(
         {
             let in_catalog = false;
             let in_catalogs = false;
+            let in_npm_scopes = false;
             let cur_cat: string = "";
+            let cur_scope: string = "";
             let rc_it = std.mem.splitScalar(u8, rc_data, '\n');
             while (raw := rc_it.next()) {
                 const line = std.mem.trimRight(u8, raw, "\r");
@@ -543,8 +623,10 @@ pub fn migrateYarnBerryLockfile(
                 if (indent == 0) {
                     in_catalog = strings.eqlComptime(trimmed, "catalog:");
                     in_catalogs = strings.eqlComptime(trimmed, "catalogs:");
+                    in_npm_scopes = strings.eqlComptime(trimmed, "npmScopes:");
                     cur_cat = "";
-                    if (!in_catalog && !in_catalogs) {
+                    cur_scope = "";
+                    if (!in_catalog && !in_catalogs && !in_npm_scopes) {
                         if (colon := findKeyColon(trimmed)) {
                             const k = unquote(trimmed[0..colon]);
                             const v_raw = std.mem.trim(u8, trimmed[colon + 1 ..], " \t");
@@ -554,9 +636,8 @@ pub fn migrateYarnBerryLockfile(
                                 return fail(manager, "{s} is not valid YAML", .{rc_filename});
                             }
                             const v = unquote(v_raw);
-                            if (strings.eqlComptime(k, "npmRegistryServer") && strings.containsComptime(v, "${")) {
-                                const first_name = if (root_deps.items.len > 0) root_deps.items[0].name else "";
-                                return fail(manager, "yarn's registry for \"{s}\" uses an environment variable (\"{s}\"); bun cannot tell if it is the registry bun is configured with", .{ first_name, v });
+                            if (strings.eqlComptime(k, "npmRegistryServer") && yarn_default_registry == null) {
+                                yarn_default_registry = v;
                             }
                         }
                     }
@@ -576,9 +657,32 @@ pub fn migrateYarnBerryLockfile(
                         const ck = std.fmt.allocPrint(scratch, "{s}\x00{s}", .{ cur_cat, k })?;
                         catalog_map.put(ck, v)?;
                     }
+                } else if (in_npm_scopes && indent == 2 && strings.endsWithComptime(trimmed, ":")) {
+                    cur_scope = unquote(trimmed[0 .. trimmed.len - 1]);
+                } else if (in_npm_scopes && indent == 4 && cur_scope.len > 0) {
+                    if (colon := findKeyColon(trimmed)) {
+                        const k = unquote(trimmed[0..colon]);
+                        const v = unquote(trimmed[colon + 1 ..]);
+                        if (strings.eqlComptime(k, "npmRegistryServer")) {
+                            yarn_scope_registries.put(cur_scope, v)?;
+                        }
+                    }
                 }
             }
         }
+    } else if (rc_open == .err) {
+        const errno = rc_open.err.getErrno();
+        if (errno != .NOENT && errno != .NOTDIR) {
+            return fail(manager, "could not read {s}", .{rc_filename});
+        }
+    }
+    for (d of root_deps.items) {
+        checkPackageRegistry(manager, scratch, d.name, yarn_default_registry, &yarn_scope_registries)?;
+    }
+    for (entry of entries.items) {
+        if (isRootWorkspace(entry) || entry.is_workspace || entry.package_id == Install.invalid_package_id) continue;
+        const pkg_name = if (entry.resolution.len > 0) splitDescriptor(entry.resolution)[0] else if (entry.specs.len > 0) splitDescriptor(entry.specs[0])[0] else "";
+        checkPackageRegistry(manager, scratch, pkg_name, yarn_default_registry, &yarn_scope_registries)?;
     }
     total_deps += @as(u32, @intCast(root_deps.items.len));
 
@@ -611,6 +715,9 @@ pub fn migrateYarnBerryLockfile(
             const ws_prefix = "@workspace:";
             const ws_idx = std.mem.indexOf(u8, entry.resolution, ws_prefix) ?? return fail(manager, "yarn.lock entry \"{s}\" has an invalid resolution \"{s}\"", .{ first_spec, entry.resolution });
             const ws_path = entry.resolution[ws_idx + ws_prefix.len ..];
+            if (!matchesWorkspacePatterns(workspace_patterns.items, ws_path)) {
+                return fail(manager, "yarn.lock workspace \"{s}\" is not one of the package.json \"workspaces\"", .{ws_path});
+            }
             lockfile.packages.appendAssumeCapacity(Lockfile.Package{
                 name: string_buf.appendWithHash(name, name_hash)?,
                 name_hash: name_hash,

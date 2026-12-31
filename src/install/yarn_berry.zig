@@ -53,6 +53,35 @@ fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @Type
 fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) { return __cp_err_val; } else if (comptime __CpTargetErr == __CpErr) { if (comptime @typeInfo(__CpSrcType) == .@"union") { return __CpErr{ .code = @intCast(@intFromEnum(std.meta.activeTag(__cp_err_val))), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"enum") { return __CpErr{ .code = @intCast(@intFromEnum(__cp_err_val)), .msg = @tagName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .error_set) { return __CpErr{ .code = 0, .msg = @errorName(__cp_err_val) }; } else if (comptime @typeInfo(__CpSrcType) == .@"struct") { var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpSrcType, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpSrcType, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpSrcType, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpSrcType); } return __CpErr.init(__err_code, __cp_m); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(@typeInfo(__CpSrcType).pointer.child) == .@"struct") { const __CpChild = @typeInfo(__CpSrcType).pointer.child; var __err_code: i32 = 0; var __cp_m: []const u8 = ""; if (comptime @hasField(__CpChild, "code")) { __err_code = @as(i32, @intCast(__cp_err_val.code)); } if (comptime @hasField(__CpChild, "msg")) { __cp_m = to_string_slice(__cp_err_val.msg); } else if (comptime @hasField(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message); } else if (comptime @hasDecl(__CpChild, "message")) { __cp_m = to_string_slice(__cp_err_val.message()); } else { __cp_m = @typeName(__CpChild); } return __CpErr.init(__err_code, __cp_m).with_cause(__cp_err_val); } else { return __CpErr{ .code = -1, .msg = "error" }; } } else if (comptime @typeInfo(__CpTargetErr) == .pointer and @typeInfo(__CpSrcType) != .pointer) { return @ptrCast(@constCast(&__cp_err_val)); } else if (comptime @typeInfo(__CpSrcType) == .pointer and @typeInfo(__CpTargetErr) != .pointer and @typeInfo(__CpSrcType).pointer.child == __CpTargetErr) { return __cp_err_val.*; } else if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) { return __CpTargetErr.__from(__cp_err_val); } else if (comptime @hasDecl(__CpTargetErr, "from")) { return __CpTargetErr.from(__cp_err_val); } else { return __cp_err_val; } }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") { return __cp_val == __cp_tag; } else if (comptime @typeInfo(__T) == .error_set) { return __cp_val == @field(anyerror, @tagName(__cp_tag)); } else if (comptime (__T == __CpErr or (@typeInfo(__T) == .@"struct" and @hasField(__T, "msg")))) { return std.mem.eql(u8, __cp_val.msg, @tagName(__cp_tag)); } else if (comptime @typeInfo(__T) == .@"union") { return std.meta.activeTag(__cp_val) == __cp_tag; } else { return false; } }
+fn cp_eq_impl(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .null and @typeInfo(__cp_Tb) == .null) return true;
+    if (comptime @typeInfo(__cp_Ta) == .null) { if (comptime @typeInfo(__cp_Tb) == .optional) return __cp_b == null; return false; }
+    if (comptime @typeInfo(__cp_Tb) == .null) { if (comptime @typeInfo(__cp_Ta) == .optional) return __cp_a == null; return false; }
+    if (comptime @typeInfo(__cp_Ta) == .pointer and @typeInfo(__cp_Ta).pointer.size == .many and @typeInfo(__cp_Tb) == .pointer and @typeInfo(__cp_Tb).pointer.size == .many) { return __cp_a == __cp_b; }
+    if (comptime is_string_like(__cp_Ta) and is_string_like(__cp_Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime @typeInfo(__cp_Ta) == .optional and @typeInfo(__cp_Tb) == .optional) { if (__cp_a) |__cp_va| { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_va, __cp_vb); return false; } else { return __cp_b == null; } }
+    if (comptime @typeInfo(__cp_Ta) == .optional) { if (__cp_a) |__cp_va| return cp_eq_impl(__cp_va, __cp_b); return false; }
+    if (comptime @typeInfo(__cp_Tb) == .optional) { if (__cp_b) |__cp_vb| return cp_eq_impl(__cp_a, __cp_vb); return false; }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_set) return @as(anyerror, __cp_a) == @as(anyerror, __cp_b);
+    if (comptime @typeInfo(__cp_Ta) == .error_union and @typeInfo(__cp_Tb) == .error_set) { if (__cp_a) |_| return false else |err_a| return @as(anyerror, err_a) == @as(anyerror, __cp_b); }
+    if (comptime @typeInfo(__cp_Ta) == .error_set and @typeInfo(__cp_Tb) == .error_union) { if (__cp_b) |_| return false else |err_b| return @as(anyerror, __cp_a) == @as(anyerror, err_b); }
+    if (comptime __cp_Ta != __cp_Tb) return false;
+    return __cp_a == __cp_b;
+}
+inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
+    const __cp_Ta = @TypeOf(__cp_a); const __cp_Tb = @TypeOf(__cp_b);
+    if (comptime __cp_Ta == type and __cp_Tb == type) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .int or __cp_Ta == comptime_int) and (@typeInfo(__cp_Tb) == .int or __cp_Tb == comptime_int)) { return __cp_a == __cp_b; }
+    if (comptime (@typeInfo(__cp_Ta) == .float or __cp_Ta == comptime_float) and (@typeInfo(__cp_Tb) == .float or __cp_Tb == comptime_float)) { return __cp_a == __cp_b; }
+    if (comptime __cp_Ta == bool and __cp_Tb == bool) { return __cp_a == __cp_b; }
+    return cp_eq_impl(__cp_a, __cp_b);
+}
+inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
+fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
+fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"enum")) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime (@typeInfo(__cp_T) == .@"union" and @typeInfo(__cp_T).@"union".tag_type != null)) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"union" and @typeInfo(@typeInfo(__cp_T).pointer.child).@"union".tag_type != null)) { if (comptime @hasDecl(@typeInfo(__cp_T).pointer.child, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val.*); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else if (comptime (@typeInfo(__cp_T) == .@"struct" and @hasDecl(__cp_T, "toString"))) { return __cp_val.toString(); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(@typeInfo(__cp_T).pointer.child) == .@"struct" and @hasDecl(@typeInfo(__cp_T).pointer.child, "toString"))) { return __cp_val.toString(); } else { return @typeName(__cp_T); } }
@@ -429,6 +458,66 @@ pub fn upsertRootDep(list: *std.array_list.Managed(BerryDep), name: []const u8, 
         _ = try list.append(BerryDep{ .name = name, .range = range, .kind = kind });
 }
 
+pub fn checkPackageRegistry(manager: *Install.PackageManager, scratch: Allocator, pkg_name: []const u8, yarn_default_registry: ?[]const u8, yarn_scope_registries: *const bun.StringHashMap(string)) !void {
+        if ((pkg_name.len == 0)) {
+            return;
+        }
+        var scope: []const u8 = "";
+        _ = &scope;
+        if ((pkg_name[0] == 64)) {
+            if (std.mem.indexOfScalar(u8, pkg_name, 47)) |slash| {
+                _ = &slash;
+                scope = pkg_name[1..slash];
+            }
+        }
+        var yarn_reg_opt: ?[]const u8 = null;
+        _ = &yarn_reg_opt;
+        if ((scope.len > 0)) {
+            if (yarn_scope_registries.get(scope)) |sr| {
+                _ = &sr;
+                yarn_reg_opt = sr;
+            } else {
+                if (strings.eqlComptime(scope, "jsr")) {
+                    yarn_reg_opt = "https://npm.jsr.io";
+                }
+            }
+        }
+        if ((yarn_reg_opt == null)) {
+            yarn_reg_opt = yarn_default_registry;
+        }
+        const yarn_reg = ((yarn_reg_opt) orelse { return; });
+        if (strings.containsComptime(yarn_reg, "${")) {
+            return fail(manager, "yarn's registry for \"{s}\" uses an environment variable (\"{s}\"); bun cannot tell if it is the registry bun is configured with", .{ pkg_name, yarn_reg });
+        }
+        const bun_reg = manager.scopeForPackageName(pkg_name).url.href;
+        if ((!strings.eql(strings.withoutTrailingSlash(yarn_reg), strings.withoutTrailingSlash(bun_reg)))) {
+            return fail(manager, "yarn fetches \"{s}\" from {s} and bun is configured to fetch it from {s}; add the registry to bunfig.toml or .npmrc", .{ pkg_name, redactUrlPassword(scratch, yarn_reg), redactUrlPassword(scratch, bun_reg) });
+        }
+}
+
+pub fn matchesWorkspacePatterns(patterns: []const []const u8, ws_path: []const u8) bool {
+        var rel = strings.withoutTrailingSlash(ws_path);
+        _ = &rel;
+        if (strings.hasPrefixComptime(rel, "./")) {
+            rel = rel[2..];
+        }
+        var matched = false;
+        _ = &matched;
+        for (cp_iter_slice(patterns)) |pat_raw| {
+            _ = &pat_raw;
+            const is_neg = ((pat_raw.len > 0) and (pat_raw[0] == 33));
+            var pat = strings.withoutTrailingSlash((if (is_neg) pat_raw[1..] else pat_raw));
+            _ = &pat;
+            if (strings.hasPrefixComptime(pat, "./")) {
+                pat = pat[2..];
+            }
+            if ((strings.eql(pat, rel) or (bun.glob.match(pat, rel) == .match))) {
+                matched = (!is_neg);
+            }
+        }
+        return matched;
+}
+
 pub fn isRootWorkspace(entry: BerryEntry) bool {
         return strings.endsWithComptime(entry.resolution, "@workspace:.");
 }
@@ -563,8 +652,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         }
         var entries = try parseBerryEntries(allocator, data);
         _ = &entries;
-        var _guard_entries = BerryEntriesGuard{ .allocator = allocator, .list = (blk_u_4: {
-        break :blk_u_4 (&entries);
+        var _guard_entries = BerryEntriesGuard{ .allocator = allocator, .list = (blk_u_5: {
+        break :blk_u_5 (&entries);
 
 }) };
         _ = &_guard_entries;
@@ -572,8 +661,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         defer if (!___guard_entries_moved) { ___guard_entries_moved = true; const __T = @TypeOf(_guard_entries); if (@typeInfo(__T) == .optional) { if (_guard_entries) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_entries.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_entries; _drop_val.__cp_deinit(); } };
         var scratch_arena = std.heap.ArenaAllocator.init(allocator);
         _ = &scratch_arena;
-        var _guard_arena = DeinitGuard(@TypeOf(scratch_arena)){ .target = (blk_u_5: {
-        break :blk_u_5 (&scratch_arena);
+        var _guard_arena = DeinitGuard(@TypeOf(scratch_arena)){ .target = (blk_u_6: {
+        break :blk_u_6 (&scratch_arena);
 
 }) };
         _ = &_guard_arena;
@@ -653,11 +742,17 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         _ = &catalog_map;
         var resolutions_map = bun.StringHashMap(string).init(scratch);
         _ = &resolutions_map;
+        var workspace_patterns = std.array_list.Managed(string).init(scratch);
+        _ = &workspace_patterns;
+        var yarn_default_registry: ?[]const u8 = manager.env.get("YARN_NPM_REGISTRY_SERVER");
+        _ = &yarn_default_registry;
+        var yarn_scope_registries = bun.StringHashMap(string).init(scratch);
+        _ = &yarn_scope_registries;
         {
             var pkg_fd = (blk_catch_2: { break :blk_catch_2 ((bun.sys.File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap()) catch |__ce_2| { _ = &__ce_2; return error.InvalidPackageJSON; }); });
             _ = &pkg_fd;
-            var _guard_fd = CloseGuard(@TypeOf(pkg_fd)){ .target = (blk_u_11: {
-            break :blk_u_11 (&pkg_fd);
+            var _guard_fd = CloseGuard(@TypeOf(pkg_fd)){ .target = (blk_u_12: {
+            break :blk_u_12 (&pkg_fd);
 
 }) };
             _ = &_guard_fd;
@@ -703,6 +798,38 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                     }
                 }
             }
+            if (parsed.root.asProperty("workspaces")) |ws_sec| {
+                _ = &ws_sec;
+                const ws_arr_opt: ?*bun.ast.E.Array = (switch (ws_sec.expr.data) {
+.e_array => |arr| arr,
+.e_object => |obj| brk_ws: {
+                if (obj.get("packages")) |pkgs_prop| {
+                    _ = &pkgs_prop;
+                    switch (pkgs_prop.data) {
+.e_array => |arr| {
+break :brk_ws arr;
+},
+else => {
+break :brk_ws null;
+},
+}
+                } else {
+                    break :brk_ws null;
+                }
+},
+else => null,
+});
+                if (ws_arr_opt) |ws_arr| {
+                    _ = &ws_arr;
+                    for (cp_iter_slice(ws_arr.items.slice())) |item| {
+                        _ = &item;
+                        if (item.asString(scratch)) |pat| {
+                            _ = &pat;
+                            _ = try workspace_patterns.append(pat);
+                        }
+                    }
+                }
+            }
         }
         const rc_filename = ((manager.env.get("YARN_RC_FILENAME")) orelse (@as([]const u8, ".yarnrc.yml")));
         const rc_filename_z = try scratch.dupeZ(u8, rc_filename);
@@ -710,8 +837,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         if ((rc_open == .result)) {
             var rc_fd = rc_open.result;
             _ = &rc_fd;
-            var _guard_rc = CloseGuard(@TypeOf(rc_fd)){ .target = (blk_u_14: {
-            break :blk_u_14 (&rc_fd);
+            var _guard_rc = CloseGuard(@TypeOf(rc_fd)){ .target = (blk_u_16: {
+            break :blk_u_16 (&rc_fd);
 
 }) };
             _ = &_guard_rc;
@@ -723,8 +850,12 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                 _ = &in_catalog;
                 var in_catalogs = false;
                 _ = &in_catalogs;
+                var in_npm_scopes = false;
+                _ = &in_npm_scopes;
                 var cur_cat: []const u8 = "";
                 _ = &cur_cat;
+                var cur_scope: []const u8 = "";
+                _ = &cur_scope;
                 var rc_it = std.mem.splitScalar(u8, rc_data, 10);
                 _ = &rc_it;
                 while (rc_it.next()) |raw| {
@@ -740,8 +871,10 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                     if ((indent == 0)) {
                         in_catalog = strings.eqlComptime(trimmed, "catalog:");
                         in_catalogs = strings.eqlComptime(trimmed, "catalogs:");
+                        in_npm_scopes = strings.eqlComptime(trimmed, "npmScopes:");
                         cur_cat = "";
-                        if (((!in_catalog) and (!in_catalogs))) {
+                        cur_scope = "";
+                        if ((((!in_catalog) and (!in_catalogs)) and (!in_npm_scopes))) {
                             if (findKeyColon(trimmed)) |colon| {
                                 _ = &colon;
                                 const k = unquote(trimmed[0..colon]);
@@ -750,9 +883,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                                     return fail(manager, "{s} is not valid YAML", .{ rc_filename });
                                 }
                                 const v = unquote(v_raw);
-                                if ((strings.eqlComptime(k, "npmRegistryServer") and strings.containsComptime(v, "${"))) {
-                                    const first_name = (if ((root_deps.items.len > 0)) (if (@typeInfo(@TypeOf(root_deps.items[0])) == .@"enum" or @typeInfo(@TypeOf(root_deps.items[0])) == .@"union") @tagName(root_deps.items[0]) else if (@typeInfo(@TypeOf(root_deps.items[0])) == .pointer and @typeInfo(@TypeOf(root_deps.items[0])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(root_deps.items[0])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(root_deps.items[0])).pointer.child) == .@"union")) @tagName(root_deps.items[0].*) else root_deps.items[0].name) else "");
-                                    return fail(manager, "yarn's registry for \"{s}\" uses an environment variable (\"{s}\"); bun cannot tell if it is the registry bun is configured with", .{ first_name, v });
+                                if ((strings.eqlComptime(k, "npmRegistryServer") and (yarn_default_registry == null))) {
+                                    yarn_default_registry = v;
                                 }
                             }
                         }
@@ -777,12 +909,46 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                                         const ck = try std.fmt.allocPrint(scratch, "{s}\x00{s}", .{ cur_cat, k });
                                         _ = try catalog_map.put(ck, v);
                                     }
+                                } else {
+                                    if (((in_npm_scopes and (indent == 2)) and strings.endsWithComptime(trimmed, ":"))) {
+                                        cur_scope = unquote(trimmed[0..(trimmed.len - 1)]);
+                                    } else {
+                                        if (((in_npm_scopes and (indent == 4)) and (cur_scope.len > 0))) {
+                                            if (findKeyColon(trimmed)) |colon| {
+                                                _ = &colon;
+                                                const k = unquote(trimmed[0..colon]);
+                                                const v = unquote(trimmed[(colon + 1)..]);
+                                                if (strings.eqlComptime(k, "npmRegistryServer")) {
+                                                    _ = try yarn_scope_registries.put(cur_scope, v);
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+        } else {
+            if ((rc_open == .err)) {
+                const errno = rc_open.err.getErrno();
+                if (((errno != .NOENT) and (errno != .NOTDIR))) {
+                    return fail(manager, "could not read {s}", .{ rc_filename });
+                }
+            }
+        }
+        for (root_deps.items) |d| {
+            _ = &d;
+            _ = try checkPackageRegistry(manager, scratch, (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), yarn_default_registry, (&yarn_scope_registries));
+        }
+        for (entries.items) |entry| {
+            _ = &entry;
+            if (((isRootWorkspace(entry) or entry.is_workspace) or (entry.package_id == Install.invalid_package_id))) {
+                continue;
+            }
+            const pkg_name = (if ((entry.resolution.len > 0)) splitDescriptor(entry.resolution)[0] else (if ((entry.specs.len > 0)) splitDescriptor(entry.specs[0])[0] else ""));
+            _ = try checkPackageRegistry(manager, scratch, pkg_name, yarn_default_registry, (&yarn_scope_registries));
         }
         total_deps = (total_deps + @as(u32, @intCast(root_deps.items.len)));
         _ = try lockfile.packages.ensureTotalCapacity(allocator, next_id);
@@ -806,6 +972,9 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                 const ws_prefix: []const u8 = "@workspace:";
                 const ws_idx = ((std.mem.indexOf(u8, entry.resolution, ws_prefix)) orelse { return fail(manager, "yarn.lock entry \"{s}\" has an invalid resolution \"{s}\"", .{ first_spec, entry.resolution }); });
                 const ws_path = entry.resolution[(ws_idx + ws_prefix.len)..];
+                if ((!matchesWorkspacePatterns(workspace_patterns.items, ws_path))) {
+                    return fail(manager, "yarn.lock workspace \"{s}\" is not one of the package.json \"workspaces\"", .{ ws_path });
+                }
                 _ = lockfile.packages.appendAssumeCapacity(Lockfile.Package{ .name = try string_buf.appendWithHash(name, name_hash), .name_hash = name_hash, .resolution = Resolution.init(.{ .workspace = try string_buf.append(ws_path) }), .dependencies = .{}, .resolutions = .{}, .@"meta" = .{ .id = entry.package_id, .origin = .local }, .bin = Bin.init(), .scripts = .{} });
                 continue;
             }
