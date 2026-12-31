@@ -254,6 +254,23 @@ pub fn migrateYarnBerryLockfile(
         }
     }
 
+    let has_root_workspace = false;
+    for (entry of entries.items) {
+        if (strings.endsWithComptime(entry.resolution, "@workspace:.")) {
+            has_root_workspace = true;
+        }
+        for (spec of entry.specs) {
+            if (strings.containsComptime(spec, "@exec:")) {
+                bun.Output.errGeneric("yarn.lock entry \"{s}\" uses a protocol bun does not support", .{spec});
+                return error.UnsupportedYarnLockfileVersion;
+            }
+        }
+    }
+    if (!has_root_workspace) {
+        bun.Output.errGeneric("yarn.lock has no root workspace entry (\"@workspace:.\")", .{});
+        return error.UnsupportedYarnLockfileVersion;
+    }
+
     let root_deps = std.array_list.Managed(BerryDep).init(scratch);
     let root_name: string = "";
 
@@ -338,7 +355,7 @@ pub fn migrateYarnBerryLockfile(
         const key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, lookup_range })?;
         const nh = stringHash(d.name);
         const ns = string_buf.appendWithHash(d.name, nh)?;
-        const vs = string_buf.append(d.range)?;
+        const vs = string_buf.append(lookup_range)?;
         const pv = Dependency.parse(allocator, ns, nh, vs.slice(lockfile.buffers.string_bytes.items), &vs.sliced(lockfile.buffers.string_bytes.items), log, manager) ?? Dependency.Version.zeroed;
         lockfile.buffers.dependencies.appendAssumeCapacity(Dependency{
             name: ns, name_hash: nh, version: pv,
@@ -361,7 +378,7 @@ pub fn migrateYarnBerryLockfile(
                 const key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, lookup_range })?;
                 const nh = stringHash(d.name);
                 const ns = string_buf.appendWithHash(d.name, nh)?;
-                const vs = string_buf.append(d.range)?;
+                const vs = string_buf.append(lookup_range)?;
                 const pv = Dependency.parse(allocator, ns, nh, vs.slice(lockfile.buffers.string_bytes.items), &vs.sliced(lockfile.buffers.string_bytes.items), log, manager) ?? Dependency.Version.zeroed;
                 lockfile.buffers.dependencies.appendAssumeCapacity(Dependency{
                     name: ns, name_hash: nh, version: pv,

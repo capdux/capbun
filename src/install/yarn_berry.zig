@@ -381,6 +381,25 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                 _ = try spec_to_pkg.put(norm, (entry.*).package_id);
             }
         }
+        var has_root_workspace = false;
+        _ = &has_root_workspace;
+        for (entries.items) |entry| {
+            _ = &entry;
+            if (strings.endsWithComptime(entry.resolution, "@workspace:.")) {
+                has_root_workspace = true;
+            }
+            for (cp_iter_slice(entry.specs)) |spec| {
+                _ = &spec;
+                if (strings.containsComptime(spec, "@exec:")) {
+                    _ = bun.Output.errGeneric("yarn.lock entry \"{s}\" uses a protocol bun does not support", .{ spec });
+                    return error.UnsupportedYarnLockfileVersion;
+                }
+            }
+        }
+        if ((!has_root_workspace)) {
+            _ = bun.Output.errGeneric("yarn.lock has no root workspace entry (\"@workspace:.\")", .{});
+            return error.UnsupportedYarnLockfileVersion;
+        }
         var root_deps = std.array_list.Managed(BerryDep).init(scratch);
         _ = &root_deps;
         var root_name: []const u8 = "";
@@ -388,8 +407,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         {
             var pkg_fd = (blk_catch_0: { break :blk_catch_0 ((bun.sys.File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap()) catch |__ce_0| { _ = &__ce_0; return error.InvalidPackageJSON; }); });
             _ = &pkg_fd;
-            var _guard_fd = CloseGuard(@TypeOf(pkg_fd)){ .target = (blk_u_8: {
-            break :blk_u_8 (&pkg_fd);
+            var _guard_fd = CloseGuard(@TypeOf(pkg_fd)){ .target = (blk_u_10: {
+            break :blk_u_10 (&pkg_fd);
 
 }) };
             _ = &_guard_fd;
@@ -459,7 +478,7 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
             const key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), lookup_range });
             const nh = stringHash((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name));
             const ns = try string_buf.appendWithHash((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), nh);
-            const vs = try string_buf.append(d.range);
+            const vs = try string_buf.append(lookup_range);
             const pv = ((Dependency.parse(allocator, ns, nh, vs.slice(lockfile.buffers.string_bytes.items), (&vs.sliced(lockfile.buffers.string_bytes.items)), log, manager)) orelse (Dependency.Version.zeroed));
             _ = lockfile.buffers.dependencies.appendAssumeCapacity(Dependency{ .name = ns, .name_hash = nh, .version = pv, .behavior = .{ .prod = (d.kind == .prod), .dev = (d.kind == .dev), .optional = (d.kind == .optional), .peer = (d.kind == .peer) } });
             _ = lockfile.buffers.resolutions.appendAssumeCapacity(((spec_to_pkg.get(key)) orelse (Install.invalid_package_id)));
@@ -485,7 +504,7 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                     const key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), lookup_range });
                     const nh = stringHash((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name));
                     const ns = try string_buf.appendWithHash((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), nh);
-                    const vs = try string_buf.append(d.range);
+                    const vs = try string_buf.append(lookup_range);
                     const pv = ((Dependency.parse(allocator, ns, nh, vs.slice(lockfile.buffers.string_bytes.items), (&vs.sliced(lockfile.buffers.string_bytes.items)), log, manager)) orelse (Dependency.Version.zeroed));
                     _ = lockfile.buffers.dependencies.appendAssumeCapacity(Dependency{ .name = ns, .name_hash = nh, .version = pv, .behavior = .{ .prod = (d.kind == .prod), .peer = (d.kind == .peer) } });
                     _ = lockfile.buffers.resolutions.appendAssumeCapacity(((spec_to_pkg.get(key)) orelse (Install.invalid_package_id)));
