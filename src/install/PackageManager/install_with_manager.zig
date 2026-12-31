@@ -1179,7 +1179,25 @@ _ = fd.close();
             _ = Global.crash();
         }
         const did_meta_hash_change = ((!manager.options.enable.frozen_lockfile) and (if (load_result.loadedFromTextLockfile()) (!try manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator)) else try manager.lockfile.hasMetaHashChanged((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), @min(packages_len_before_install, manager.lockfile.packages.len))));
-        const should_save_lockfile = (((load_result == .ok) and (((load_result.ok.format == .binary) and (save_format == .text)) and (!manager.options.enable.frozen_lockfile))) or ((manager.options.do.save_lockfile and (manager.options.local_package_features.dev_dependencies or (manager.subcommand == .add))) and ((((did_meta_hash_change or had_any_diffs) or ((load_result == .ok) and (load_result.ok.serializer_result.packages_need_update or load_result.ok.serializer_result.migrated_from_lockb_v2))) or manager.lockfile.isEmpty()) or manager.options.enable.force_save_lockfile)));
+        var did_add_behavior_change = false;
+        _ = &did_add_behavior_change;
+        if (((((manager.subcommand == .add) and (!did_meta_hash_change)) and (manager.lockfile.packages.len > 0)) and (lockfile_before_clean.packages.len > 0))) {
+            const before_deps = lockfile_before_clean.packages.items(.dependencies)[0].get(lockfile_before_clean.buffers.dependencies.items);
+            const after_deps = manager.lockfile.packages.items(.dependencies)[0].get(manager.lockfile.buffers.dependencies.items);
+            if ((before_deps.len != after_deps.len)) {
+                did_add_behavior_change = true;
+            } else {
+                var bi: usize = 0;
+                _ = &bi;
+                while ((bi < before_deps.len)) : (bi = (bi + 1)) {
+                    if (((before_deps[@as(usize, @intCast(bi))].name_hash != after_deps[@as(usize, @intCast(bi))].name_hash) or (@as(u8, @bitCast(before_deps[@as(usize, @intCast(bi))].behavior)) != @as(u8, @bitCast(after_deps[@as(usize, @intCast(bi))].behavior))))) {
+                        did_add_behavior_change = true;
+                        break;
+                    }
+                }
+            }
+        }
+        const should_save_lockfile = (((load_result == .ok) and (((load_result.ok.format == .binary) and (save_format == .text)) and (!manager.options.enable.frozen_lockfile))) or ((manager.options.do.save_lockfile and (manager.options.local_package_features.dev_dependencies or (manager.subcommand == .add))) and (((((did_meta_hash_change or did_add_behavior_change) or (had_any_diffs and (manager.subcommand != .add))) or ((load_result == .ok) and (load_result.ok.serializer_result.packages_need_update or load_result.ok.serializer_result.migrated_from_lockb_v2))) or manager.lockfile.isEmpty()) or manager.options.enable.force_save_lockfile)));
         if (should_save_lockfile) {
             if (((save_format == .binary) and load_result.loadedFromTextLockfile())) {
                 manager.lockfile.meta_hash = try manager.lockfile.generateMetaHash((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), @min(packages_len_before_install, manager.lockfile.packages.len));

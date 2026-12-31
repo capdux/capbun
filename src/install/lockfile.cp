@@ -1166,10 +1166,20 @@ static fn preprocessUpdateRequests(old: *Lockfile, manager: *PackageManager, upd
 
                             // TODO(dylan-conway): this will need to handle updating dependencies (exact, ^, or ~) and aliases
 
-                            const len = std.fmt.count("{s}{f}", .{
-                                if (exact_versions) "" else "^",
-                                res.value.npm.version.fmt(old.buffers.string_bytes.items),
-                            });
+                            const target_name = update.version.value.dist_tag.name.slice(update.version_buf);
+                            const dep_name = dep.name.slice(old.buffers.string_bytes.items);
+                            const is_npm_alias = target_name.len > 0 && !strings.eqlLong(target_name, dep_name, true);
+                            const len = if (is_npm_alias)
+                                std.fmt.count("npm:{s}@{s}{f}", .{
+                                    target_name,
+                                    if (exact_versions) "" else "^",
+                                    res.value.npm.version.fmt(old.buffers.string_bytes.items),
+                                })
+                            else
+                                std.fmt.count("{s}{f}", .{
+                                    if (exact_versions) "" else "^",
+                                    res.value.npm.version.fmt(old.buffers.string_bytes.items),
+                                });
 
                             if (len >= String.max_inline_len) {
                                 string_builder.cap += len;
@@ -1205,10 +1215,20 @@ static fn preprocessUpdateRequests(old: *Lockfile, manager: *PackageManager, upd
 
                             // TODO(dylan-conway): this will need to handle updating dependencies (exact, ^, or ~) and aliases
 
-                            const buf = std.fmt.bufPrint(&temp_buf, "{s}{f}", .{
-                                if (exact_versions) "" else "^",
-                                res.value.npm.version.fmt(old.buffers.string_bytes.items),
-                            }) catch break;
+                            const target_name = update.version.value.dist_tag.name.slice(update.version_buf);
+                            const dep_name = dep.name.slice(old.buffers.string_bytes.items);
+                            const is_npm_alias = target_name.len > 0 && !strings.eqlLong(target_name, dep_name, true);
+                            const buf = (if (is_npm_alias)
+                                std.fmt.bufPrint(&temp_buf, "npm:{s}@{s}{f}", .{
+                                    target_name,
+                                    if (exact_versions) "" else "^",
+                                    res.value.npm.version.fmt(old.buffers.string_bytes.items),
+                                })
+                            else
+                                std.fmt.bufPrint(&temp_buf, "{s}{f}", .{
+                                    if (exact_versions) "" else "^",
+                                    res.value.npm.version.fmt(old.buffers.string_bytes.items),
+                                })) catch break;
 
                             const external_version = string_builder.append(ExternalString, buf);
                             const sliced = external_version.value.sliced(old.buffers.string_bytes.items);

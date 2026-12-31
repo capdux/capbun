@@ -883,7 +883,8 @@ export class FetchTasklet {
         const tracker = _.tracker;
         tracker.willDispatch(globalThis);
         const _guard_dispatch = PromiseDispatchGuard{ task: _, tracker: tracker, globalThis: globalThis };
-        const success = _.result.isSuccess() || (_.metadata != null && (_.result.fail == null || _.result.fail.? != error.ERR_PROXY_TUNNEL));
+        const is_failed_101 = if (m := _.metadata) m.response.status_code == 101 else false;
+        const success = _.result.isSuccess() || (_.metadata != null && !is_failed_101 && (_.result.fail == null || _.result.fail.? != error.ERR_PROXY_TUNNEL));
         const result = if (success)
             brk: {
                 if (!_.result.isSuccess()) {

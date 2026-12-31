@@ -1130,6 +1130,25 @@ pub fn installWithManager(
                 @min(packages_len_before_install, manager.lockfile.packages.len),
             )?;
 
+    let did_add_behavior_change = false;
+    if (manager.subcommand == .add && !did_meta_hash_change && manager.lockfile.packages.len > 0 && lockfile_before_clean.packages.len > 0) {
+        const before_deps = lockfile_before_clean.packages.items(.dependencies)[0].get(lockfile_before_clean.buffers.dependencies.items);
+        const after_deps = manager.lockfile.packages.items(.dependencies)[0].get(manager.lockfile.buffers.dependencies.items);
+        if (before_deps.len != after_deps.len) {
+            did_add_behavior_change = true;
+        } else {
+            let bi: usize = 0;
+            while (bi < before_deps.len) : (bi += 1) {
+                if (before_deps[bi].name_hash != after_deps[bi].name_hash ||
+                    @as(u8, @bitCast(before_deps[bi].behavior)) != @as(u8, @bitCast(after_deps[bi].behavior)))
+                {
+                    did_add_behavior_change = true;
+                    break;
+                }
+            }
+        }
+    }
+
     // It's unnecessary work to re-save the lockfile if there are no changes
     const should_save_lockfile =
         (load_result == .ok && (load_result.ok.format == .binary && save_format == .text && !manager.options.enable.frozen_lockfile)) ||
@@ -1139,7 +1158,8 @@ pub fn installWithManager(
         (manager.options.do.save_lockfile &&
             (manager.options.local_package_features.dev_dependencies || manager.subcommand == .add) &&
             (did_meta_hash_change ||
-                had_any_diffs ||
+                did_add_behavior_change ||
+                (had_any_diffs && manager.subcommand != .add) ||
                 (load_result == .ok && (load_result.ok.serializer_result.packages_need_update || load_result.ok.serializer_result.migrated_from_lockb_v2)) ||
                 manager.lockfile.isEmpty() ||
                 manager.options.enable.force_save_lockfile));
