@@ -109,8 +109,27 @@ struct ImportedByGuard {
     }
 }
 
-fn inputDisplayPath(c: *const LinkerContext, source: *const bun.logger.Source): []const u8 {
-    return if (c.options.abs_paths_metafile) source.path.text else source.path.pretty;
+fn inputDisplayPath(c: *const LinkerContext, source: *const bun.logger.Source, dup_paths: (*const bun.StringHashMap(void))?): []const u8 {
+    if (c.options.abs_paths_metafile) return source.path.text;
+    const pretty = source.path.pretty;
+    if (std.mem.endsWith(u8, pretty, "' }")) {
+        if (idx := std.mem.lastIndexOf(u8, pretty, " with { type: '")) {
+            if (dp := dup_paths) {
+                if (dp.contains(source.path.text)) return pretty;
+                return pretty[0..idx];
+            }
+            const sources = c.parse_graph.input_files.items(.source);
+            let count: usize = 0;
+            for (s of sources) {
+                if (std.mem.eql(u8, s.path.text, source.path.text)) {
+                    count += 1;
+                    if (count > 1) return pretty;
+                }
+            }
+            return pretty[0..idx];
+        }
+    }
+    return pretty;
 }
 
 fn outputDisplayPath(allocator: std.mem.Allocator, c: *const LinkerContext, rel_path: []const u8): ![]const u8 {
@@ -164,7 +183,7 @@ pub fn generateChunkJson(
 
         const file_source = &sources[file_source_index];
         if (file_source.path.text.len == 0) continue;
-        const file_path = inputDisplayPath(c, file_source);
+        const file_path = inputDisplayPath(c, file_source, null);
         if (file_path.len == 0) continue;
 
         if (!first_chunk_input) {
@@ -228,7 +247,7 @@ pub fn generateChunkJson(
         const entry_source_index = chunk.entry_point.source_index;
         if (entry_source_index < sources.len) {
             const entry_source = &sources[entry_source_index];
-            const entry_display = inputDisplayPath(c, entry_source);
+            const entry_display = inputDisplayPath(c, entry_source, null);
             if (entry_source.path.text.len > 0 && entry_display.len > 0) {
                 writer.writeAll(",\n      \"entryPoint\": ")?;
                 writeJSONString(writer, entry_display)?;
@@ -395,11 +414,25 @@ pub fn generate(
     defer allocator.free(next_same_path);
     @memset(next_same_path, no_next);
 
+    let seen_path_texts = bun.StringHashMap(void).init(allocator);
+    defer seen_path_texts.deinit();
+    let dup_paths = bun.StringHashMap(void).init(allocator);
+    defer dup_paths.deinit();
+    for (source_index of ordered_sources.items) {
+        if (source_index == Index.runtime.get()) continue;
+        const stext = sources[source_index].path.text;
+        if (stext.len == 0) continue;
+        const sgop = seen_path_texts.getOrPut(stext)?;
+        if (sgop.found_existing) {
+            dup_paths.put(stext, {})?;
+        }
+    }
+
     for (source_index of ordered_sources.items) {
         if (source_index == Index.runtime.get()) continue;
         const source = &sources[source_index];
         if (source.path.text.len == 0) continue;
-        const path = inputDisplayPath(c, source);
+        const path = inputDisplayPath(c, source, &dup_paths);
         if (path.len == 0) continue;
 
         const gop = path_to_group.getOrPut(path)?;
@@ -422,7 +455,7 @@ pub fn generate(
     // Write inputs
     for (source_index of group_heads.items) {
         const source = &sources[source_index];
-        const path = inputDisplayPath(c, source);
+        const path = inputDisplayPath(c, source, &dup_paths);
 
         if (!first_input) {
             j.pushStatic(",");
@@ -449,8 +482,8 @@ pub fn generate(
                     const imp_path = if (record.source_index.isValid() &&
                         !record.source_index.isRuntime() &&
                         record.source_index.get() < sources.len &&
-                        inputDisplayPath(c, &sources[record.source_index.get()]).len > 0)
-                        inputDisplayPath(c, &sources[record.source_index.get()])
+                        inputDisplayPath(c, &sources[record.source_index.get()], &dup_paths).len > 0)
+                        inputDisplayPath(c, &sources[record.source_index.get()], &dup_paths)
                     else if (is_disabled_ns)
                         if (bun.strings.eqlComptime(record.path.namespace, "(disabled)") || bun.strings.eqlComptime(record.path.namespace, "file"))
                             std.fmt.allocPrint(allocator, "(disabled):{s}", .{record.path.text})?
@@ -500,9 +533,9 @@ pub fn generate(
 
                     if (record.flags.imports_chunk) {
                         if (entry_point := entry_of_chunk.get(record.path.text)) {
-                            if (entry_point < sources.len && inputDisplayPath(c, &sources[entry_point]).len > 0) {
+                            if (entry_point < sources.len && inputDisplayPath(c, &sources[entry_point], &dup_paths).len > 0) {
                                 j.pushStatic(",\n          \"entryPoint\": ");
-                                j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(inputDisplayPath(c, &sources[entry_point]), .{})})?, allocator);
+                                j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(inputDisplayPath(c, &sources[entry_point], &dup_paths), .{})})?, allocator);
                             }
                         }
                     }
@@ -622,8 +655,8 @@ pub fn generate(
             let is_entry = false;
             if (si_idx := output_file.source_index.unwrap()) {
                 const si = si_idx.get();
-                if (si < sources.len && inputDisplayPath(c, &sources[si]).len > 0) {
-                    input_pretty = inputDisplayPath(c, &sources[si]);
+                if (si < sources.len && inputDisplayPath(c, &sources[si], &dup_paths).len > 0) {
+                    input_pretty = inputDisplayPath(c, &sources[si], &dup_paths);
                     is_entry = is_entry_source.isSet(si);
                     j.pushStatic("\n        ");
                     j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(input_pretty, .{})})?, allocator);

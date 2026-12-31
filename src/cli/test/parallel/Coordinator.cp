@@ -49,6 +49,11 @@ pub struct CoordinatorAbortHandler {
 const CStr = @TypeOf(@as([:0]const u8, "").ptr);
 type OptCStr = CStr?;
 
+pub struct CrashedFile {
+    file_idx: u32,
+    reason: string,
+}
+
 pub struct Coordinator {
     vm: *jsc.VirtualMachine,
     reporter: *CommandLineReporter,
@@ -78,7 +83,7 @@ pub struct Coordinator {
     files_done: u32 = 0,
     spawned_count: u32 = 0,
     live_workers: u32 = 0,
-    crashed_files: std.ArrayListUnmanaged(u32) = .empty,
+    crashed_files: std.ArrayListUnmanaged(CrashedFile) = .empty,
     bailed: bool = false,
     aborted_on_panic: bool = false,
     last_printed_dot: bool = false,
@@ -457,7 +462,7 @@ pub struct Coordinator {
         });
         _.reporter.summary().fail += 1;
         _.reporter.summary().files += 1;
-        bun.handleOom(_.crashed_files.append(bun.default_allocator, file_idx));
+        bun.handleOom(_.crashed_files.append(bun.default_allocator, CrashedFile{ file_idx: file_idx, reason: bun.handleOom(bun.default_allocator.dupe(u8, detail)) }));
         _.files_done += 1;
         if (_.bail > 0 && _.reporter.summary().fail >= _.bail) _.bailOut();
     }
@@ -571,7 +576,7 @@ pub struct Coordinator {
                 Output.prettyError("<r><red>✗<r> <b>{s}<r> <d>({s})<r>\n", .{ _.relPath(idx), reason });
                 _.reporter.summary().fail += 1;
                 _.reporter.summary().files += 1;
-                bun.handleOom(_.crashed_files.append(bun.default_allocator, idx));
+                bun.handleOom(_.crashed_files.append(bun.default_allocator, CrashedFile{ file_idx: idx, reason: bun.handleOom(bun.default_allocator.dupe(u8, reason)) }));
                 _.files_done += 1;
             }
         }

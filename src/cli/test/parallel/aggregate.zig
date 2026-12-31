@@ -278,15 +278,21 @@ pub fn mergeJUnitFragments(coord: *Coordinator, outfile: []const u8, summary: *c
             _ = bun.handleOom(body.appendSlice(bun.default_allocator, inner));
             _ = bun.handleOom(body.append(bun.default_allocator, 10));
         }
-        for (coord.crashed_files.items) |idx| {
-            _ = &idx;
-            const rel = coord.relPath(idx);
+        for (coord.crashed_files.items) |entry| {
+            _ = &entry;
+            const rel = coord.relPath(entry.file_idx);
+            const is_aborted = bun.strings.hasPrefixComptime(entry.reason, "aborted:");
+            const testcase_name = (if (is_aborted) "(aborted)" else "(worker crashed)");
             const w = body.writer(bun.default_allocator);
             _ = bun.handleOom(w.writeAll("  <testsuite name=\""));
             _ = bun.handleOom(test_command.escapeXml(rel, w));
-            _ = bun.handleOom(w.writeAll("\" tests=\"1\" assertions=\"0\" failures=\"1\" skipped=\"0\" time=\"0\">\n    <testcase name=\"(worker crashed)\" classname=\""));
+            _ = bun.handleOom(w.writeAll("\" tests=\"1\" assertions=\"0\" failures=\"1\" skipped=\"0\" time=\"0\">\n    <testcase name=\""));
+            _ = bun.handleOom(w.writeAll(testcase_name));
+            _ = bun.handleOom(w.writeAll("\" classname=\""));
             _ = bun.handleOom(test_command.escapeXml(rel, w));
-            _ = bun.handleOom(w.writeAll("\">\n      <failure message=\"worker process crashed before reporting results\"></failure>\n    </testcase>\n  </testsuite>\n\n"));
+            _ = bun.handleOom(w.writeAll("\">\n      <failure message=\""));
+            _ = bun.handleOom(test_command.escapeXml((if (is_aborted) entry.reason else "worker process crashed before reporting results"), w));
+            _ = bun.handleOom(w.writeAll("\"></failure>\n    </testcase>\n  </testsuite>\n\n"));
             totals.tests = (totals.tests + 1);
             totals.failures = (totals.failures + 1);
         }

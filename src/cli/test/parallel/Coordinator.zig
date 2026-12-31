@@ -131,6 +131,11 @@ pub fn uninstall() void {
     pub const should_abort = (&abort_should_abort);
 };
 
+pub const CrashedFile = struct {
+    file_idx: u32,
+    reason: []const u8,
+};
+
 pub const Coordinator = struct {
     vm: *jsc.VirtualMachine,
     reporter: *CommandLineReporter,
@@ -152,7 +157,7 @@ pub const Coordinator = struct {
     files_done: u32 = 0,
     spawned_count: u32 = 0,
     live_workers: u32 = 0,
-    crashed_files: std.ArrayListUnmanaged(u32) = .empty,
+    crashed_files: std.ArrayListUnmanaged(CrashedFile) = .empty,
     bailed: bool = false,
     aborted_on_panic: bool = false,
     last_printed_dot: bool = false,
@@ -575,7 +580,7 @@ pub fn accountCrash(self: *Coordinator, file_idx: u32, detail: []const u8) void 
             _ = Output.prettyError("<r><red>✗<r> <b>{s}<r> <d>({s})<r>\n", .{ self.relPath(file_idx), detail });
             self.reporter.summary().fail = (self.reporter.summary().fail + 1);
             self.reporter.summary().files = (self.reporter.summary().files + 1);
-            _ = bun.handleOom(self.crashed_files.append(bun.default_allocator, file_idx));
+            _ = bun.handleOom(self.crashed_files.append(bun.default_allocator, CrashedFile{ .file_idx = file_idx, .reason = bun.handleOom(bun.default_allocator.dupe(u8, detail)) }));
             self.files_done = (self.files_done + 1);
             if (((self.bail > 0) and (self.reporter.summary().fail >= self.bail))) {
                 _ = self.bailOut();
@@ -662,7 +667,7 @@ pub fn abortQueuedFiles(self: *Coordinator, reason: []const u8) void {
                     _ = Output.prettyError("<r><red>✗<r> <b>{s}<r> <d>({s})<r>\n", .{ self.relPath(idx), reason });
                     self.reporter.summary().fail = (self.reporter.summary().fail + 1);
                     self.reporter.summary().files = (self.reporter.summary().files + 1);
-                    _ = bun.handleOom(self.crashed_files.append(bun.default_allocator, idx));
+                    _ = bun.handleOom(self.crashed_files.append(bun.default_allocator, CrashedFile{ .file_idx = idx, .reason = bun.handleOom(bun.default_allocator.dupe(u8, reason)) }));
                     self.files_done = (self.files_done + 1);
                 }
             }

@@ -231,8 +231,37 @@ pub fn sortPathOnlyLex(_: EmptySortCtx, a: PathOnly, b: PathOnly) bool {
         return std.mem.lessThan(u8, a.path, b.path);
 }
 
-pub fn inputDisplayPath(c: *const LinkerContext, source: *const bun.logger.Source) []const u8 {
-        return (if (c.options.abs_paths_metafile) source.path.text else source.path.pretty);
+pub fn inputDisplayPath(c: *const LinkerContext, source: *const bun.logger.Source, dup_paths: ?*const bun.StringHashMap(void)) []const u8 {
+        if (c.options.abs_paths_metafile) {
+            return source.path.text;
+        }
+        const pretty = source.path.pretty;
+        if (std.mem.endsWith(u8, pretty, "' }")) {
+            if (std.mem.lastIndexOf(u8, pretty, " with { type: '")) |idx| {
+                _ = &idx;
+                if (dup_paths) |dp| {
+                    _ = &dp;
+                    if (dp.contains(source.path.text)) {
+                        return pretty;
+                    }
+                    return pretty[0..idx];
+                }
+                const sources = c.parse_graph.input_files.items(.source);
+                var count: usize = 0;
+                _ = &count;
+                for (cp_iter_slice(sources)) |s| {
+                    _ = &s;
+                    if (std.mem.eql(u8, s.path.text, source.path.text)) {
+                        count = (count + 1);
+                        if ((count > 1)) {
+                            return pretty;
+                        }
+                    }
+                }
+                return pretty[0..idx];
+            }
+        }
+        return pretty;
 }
 
 pub fn outputDisplayPath(allocator: std.mem.Allocator, c: *const LinkerContext, rel_path: []const u8) ![]const u8 {
@@ -285,7 +314,7 @@ pub fn generateChunkJson(allocator: std.mem.Allocator, c: *const LinkerContext, 
             if ((file_source.path.text.len == 0)) {
                 continue;
             }
-            const file_path = inputDisplayPath(c, file_source);
+            const file_path = inputDisplayPath(c, file_source, null);
             if ((file_path.len == 0)) {
                 continue;
             }
@@ -344,7 +373,7 @@ pub fn generateChunkJson(allocator: std.mem.Allocator, c: *const LinkerContext, 
             const entry_source_index = chunk.entry_point.source_index;
             if ((entry_source_index < sources.len)) {
                 const entry_source = (&sources[@as(usize, @intCast(entry_source_index))]);
-                const entry_display = inputDisplayPath(c, entry_source);
+                const entry_display = inputDisplayPath(c, entry_source, null);
                 if (((entry_source.path.text.len > 0) and (entry_display.len > 0))) {
                     _ = try writer.writeAll(",\n      \"entryPoint\": ");
                     _ = try writeJSONString(writer, entry_display);
@@ -518,6 +547,30 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
         _ = allocator.free(next_same_path);
         }
         _ = @memset(next_same_path, no_next);
+        var seen_path_texts = bun.StringHashMap(void).init(allocator);
+        _ = &seen_path_texts;
+        defer {
+        _ = seen_path_texts.deinit();
+        }
+        var dup_paths = bun.StringHashMap(void).init(allocator);
+        _ = &dup_paths;
+        defer {
+        _ = dup_paths.deinit();
+        }
+        for (ordered_sources.items) |source_index| {
+            _ = &source_index;
+            if ((source_index == Index.runtime.get())) {
+                continue;
+            }
+            const stext = sources[@as(usize, @intCast(source_index))].path.text;
+            if ((stext.len == 0)) {
+                continue;
+            }
+            const sgop = try seen_path_texts.getOrPut(stext);
+            if (sgop.found_existing) {
+                _ = try dup_paths.put(stext, {});
+            }
+        }
         for (ordered_sources.items) |source_index| {
             _ = &source_index;
             if ((source_index == Index.runtime.get())) {
@@ -527,7 +580,7 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
             if ((source.path.text.len == 0)) {
                 continue;
             }
-            const path = inputDisplayPath(c, source);
+            const path = inputDisplayPath(c, source, (&dup_paths));
             if ((path.len == 0)) {
                 continue;
             }
@@ -555,7 +608,7 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
         for (group_heads.items) |source_index| {
             _ = &source_index;
             const source = (&sources[@as(usize, @intCast(source_index))]);
-            const path = inputDisplayPath(c, source);
+            const path = inputDisplayPath(c, source, (&dup_paths));
             if ((!first_input)) {
                 _ = j.pushStatic(",");
             }
@@ -582,7 +635,7 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
                             continue;
                         }
                         const is_disabled_ns = (record.path.is_disabled and (record.path.namespace.len > 0));
-                        const imp_path = (if ((((record.source_index.isValid() and (!record.source_index.isRuntime())) and (record.source_index.get() < sources.len)) and (inputDisplayPath(c, (&sources[@as(usize, @intCast(record.source_index.get()))])).len > 0))) inputDisplayPath(c, (&sources[@as(usize, @intCast(record.source_index.get()))])) else (if (is_disabled_ns) (if ((bun.strings.eqlComptime(record.path.namespace, "(disabled)") or bun.strings.eqlComptime(record.path.namespace, "file"))) try std.fmt.allocPrint(allocator, "(disabled):{s}", .{ record.path.text }) else try std.fmt.allocPrint(allocator, "({s}):{s}", .{ record.path.namespace, record.path.text })) else record.path.text));
+                        const imp_path = (if ((((record.source_index.isValid() and (!record.source_index.isRuntime())) and (record.source_index.get() < sources.len)) and (inputDisplayPath(c, (&sources[@as(usize, @intCast(record.source_index.get()))]), (&dup_paths)).len > 0))) inputDisplayPath(c, (&sources[@as(usize, @intCast(record.source_index.get()))]), (&dup_paths)) else (if (is_disabled_ns) (if ((bun.strings.eqlComptime(record.path.namespace, "(disabled)") or bun.strings.eqlComptime(record.path.namespace, "file"))) try std.fmt.allocPrint(allocator, "(disabled):{s}", .{ record.path.text }) else try std.fmt.allocPrint(allocator, "({s}):{s}", .{ record.path.namespace, record.path.text })) else record.path.text));
                         if ((is_disabled_ns and (!record.source_index.isValid()))) {
                             const dgop = try seen_disabled.getOrPut(imp_path);
                             if ((!dgop.found_existing)) {
@@ -621,9 +674,9 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
                         if (record.flags.imports_chunk) {
                             if (entry_of_chunk.get(record.path.text)) |entry_point| {
                                 _ = &entry_point;
-                                if (((entry_point < sources.len) and (inputDisplayPath(c, (&sources[@as(usize, @intCast(entry_point))])).len > 0))) {
+                                if (((entry_point < sources.len) and (inputDisplayPath(c, (&sources[@as(usize, @intCast(entry_point))]), (&dup_paths)).len > 0))) {
                                     _ = j.pushStatic(",\n          \"entryPoint\": ");
-                                    _ = j.push(try std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.formatJSONStringUTF8(inputDisplayPath(c, (&sources[@as(usize, @intCast(entry_point))])), .{}) }), allocator);
+                                    _ = j.push(try std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.formatJSONStringUTF8(inputDisplayPath(c, (&sources[@as(usize, @intCast(entry_point))]), (&dup_paths)), .{}) }), allocator);
                                 }
                             }
                         }
@@ -744,8 +797,8 @@ else => (if (loader.isCSS()) "css" else null),
                 if ((output_file.*).source_index.unwrap()) |si_idx| {
                     _ = &si_idx;
                     const si = si_idx.get();
-                    if (((si < sources.len) and (inputDisplayPath(c, (&sources[@as(usize, @intCast(si))])).len > 0))) {
-                        input_pretty = inputDisplayPath(c, (&sources[@as(usize, @intCast(si))]));
+                    if (((si < sources.len) and (inputDisplayPath(c, (&sources[@as(usize, @intCast(si))]), (&dup_paths)).len > 0))) {
+                        input_pretty = inputDisplayPath(c, (&sources[@as(usize, @intCast(si))]), (&dup_paths));
                         is_entry = is_entry_source.isSet(si);
                         _ = j.pushStatic("\n        ");
                         _ = j.push(try std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.formatJSONStringUTF8(input_pretty, .{}) }), allocator);
