@@ -5815,7 +5815,11 @@ pub fn NewParser_(
                             }
 
                             let i: usize = 0;
-                            if (j := super_index) { i = j + 1; }
+                            if (j := super_index) {
+                                i = j + 1;
+                            } else {
+                                while (i < constructor_stmts.items.len && constructor_stmts.items[i].data == .s_directive) : (i += 1) {}
+                            }
                             constructor_stmts.insertSlice(i, instance_members.items) catch unreachable;
 
                             constructor_function.?.func.body.stmts = constructor_stmts.items;

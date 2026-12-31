@@ -297,8 +297,8 @@ class BunWebSocket extends EventEmitter {
       } else if (event === "close") {
         this.#ws.addEventListener(
           "close",
-          ({ code, reason, wasClean }) => {
-            this.emit("close", code, reason, wasClean);
+          ({ code, reason }) => {
+            this.emit("close", code, Buffer.from(reason));
           },
           once,
         );
@@ -331,7 +331,7 @@ class BunWebSocket extends EventEmitter {
         this.#ws.addEventListener(
           "ping",
           ({ data }) => {
-            this.emit("ping", data);
+            this.emit("ping", Buffer.isBuffer(data) ? data : Buffer.from(data));
           },
           once,
         );
@@ -339,7 +339,7 @@ class BunWebSocket extends EventEmitter {
         this.#ws.addEventListener(
           "pong",
           ({ data }) => {
-            this.emit("pong", data);
+            this.emit("pong", Buffer.isBuffer(data) ? data : Buffer.from(data));
           },
           once,
         );
@@ -860,21 +860,12 @@ class BunWebSocketMocked extends EventEmitter {
     this.#ws = ws;
 
     let isBinary = false;
-    if (typeof message === "string") {
-      if (this.#binaryType === "arraybuffer") {
-        message = encoder.encode(message).buffer;
-      } else if (this.#binaryType === "blob") {
-        message = new Blob([message], { type: "text/plain" });
-      } else {
-        // nodebuffer
-        message = Buffer.from(message);
-      }
-    } else {
+    if (typeof message !== "string") {
       //Buffer
       isBinary = true;
       if (this.#binaryType !== "nodebuffer") {
         if (this.#binaryType === "arraybuffer") {
-          message = new Uint8Array(message);
+          message = message.buffer.slice(message.byteOffset, message.byteOffset + message.byteLength);
         } else if (this.#binaryType === "blob") {
           message = new Blob([message]);
         }

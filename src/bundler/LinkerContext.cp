@@ -1853,7 +1853,7 @@ pub struct LinkerContext {
                     }
                 }
             }
-            return;
+            if (_.parse_graph.input_files.items(.loader)[source_index] == .html) return;
         }
 
         const records = import_records[source_index].slice();
@@ -2023,7 +2023,6 @@ pub struct LinkerContext {
                     }
                 }
             }
-            return;
         }
 
         // HTML files can reference non-JS/CSS assets (favicons, images, etc.)

@@ -1533,7 +1533,9 @@ pub fn markFileReachableForCodeSplitting(self: *LinkerContext, source_index: Ind
                         }
                     }
                 }
-                return;
+                if ((self.parse_graph.input_files.items(.loader)[@as(usize, @intCast(source_index))] == .html)) {
+                    return;
+                }
             }
             const records = import_records[@as(usize, @intCast(source_index))].slice();
             const parts_in_file = parts[@as(usize, @intCast(source_index))].slice();
@@ -1692,7 +1694,6 @@ pub fn markFileLiveForTreeShaking(self: *LinkerContext, source_index: Index.Int,
                         }
                     }
                 }
-                return;
             }
             if ((self.parse_graph.input_files.items(.loader)[@as(usize, @intCast(source_index))] == .html)) {
                 for (cp_mut_slice(&import_records[@as(usize, @intCast(source_index))].slice())) |*record| {

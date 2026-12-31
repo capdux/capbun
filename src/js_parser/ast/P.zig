@@ -4298,6 +4298,9 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
                     if (super_index) |j| {
                         _ = &j;
                         i = (j + 1);
+                    } else {
+                        while (((i < constructor_stmts.items.len) and (constructor_stmts.items[@as(usize, @intCast(i))].data == .s_directive))) : (i = (i + 1)) {
+                        }
                     }
                     _ = (constructor_stmts.insertSlice(i, instance_members.items)) catch unreachable;
                     constructor_function.?.func.body.stmts = constructor_stmts.items;

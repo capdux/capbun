@@ -181,6 +181,229 @@ pub struct PackageManagerCommand {
         Global.exit(1);
     }
 
+    static fn parseMaxAgeDays(args: []const string): u32 {
+        let i: usize = 0;
+        let found: string? = null;
+        while (i < args.len) : (i += 1) {
+            const arg = args[i];
+            if (strings.eql(arg, "--")) break;
+            if (strings.eql(arg, "--max-age")) {
+                if (i + 1 < args.len) {
+                    i += 1;
+                    found = args[i];
+                } else {
+                    Output.errGeneric("invalid --max-age value: , expected a number of days", .{});
+                    Global.exit(1);
+                }
+            } else if (std.mem.startsWith(u8, arg, "--max-age=")) {
+                found = arg["--max-age=".len..];
+            }
+        }
+        if (val := found) {
+            return std.fmt.parseInt(u32, val, 10) catch {
+                Output.errGeneric("invalid --max-age value: {s}, expected a number of days", .{ val });
+                Global.exit(1);
+            };
+        }
+        return 30;
+    }
+
+    static fn cacheEntryIsPackage(name: []const u8, kind: std.fs.File.Kind, in_scope: bool): u8 {
+        // 0 = Other, 1 = Package, 2 = Scope, 3 = Index
+        if (kind != .directory || name.len == 0 || name[0] == '.') return 0;
+        if (name[0] == '@') {
+            if (in_scope || std.mem.startsWith(u8, name, "@t@")) return 0;
+            return if (std.mem.indexOfScalar(u8, name[1..], '@') != null) 1 else 2;
+        }
+        if (std.mem.indexOfScalar(u8, name, '@') != null) return 1;
+        if (strings.eqlComptime(name, "links") || std.mem.endsWith(u8, name, ".git")) return 0;
+        return 3;
+    }
+
+    static fn cacheTreeSize(dir: std.fs.Dir): u64 {
+        let total: u64 = 0;
+        let iter = dir.iterate();
+        while (entry := iter.next() catch null) {
+            if (entry.kind == .directory) {
+                if (sub := dir.openDir(entry.name, .{ .iterate = true }) catch null) {
+                    let sub_guard = CloseGuard<std.fs.Dir>{ val: sub };
+                    total +|= PackageManagerCommand.cacheTreeSize(sub_guard.val);
+                }
+            } else if (entry.kind == .file) {
+                if (st := dir.statFile(entry.name) catch null) {
+                    total +|= st.size;
+                }
+            }
+        }
+        return total;
+    }
+
+    static fn cacheRemoveIfEmpty(dir: std.fs.Dir, name: []const u8, display: []const u8, failed: *usize) {
+        dir.deleteDir(name) catch e => {
+            if (e == error.DirNotEmpty || e == error.FileNotFound || e == error.PathAlreadyExists) return;
+            Output.err(e, "Could not delete {s}", .{ display });
+            failed.* += 1;
+        };
+    }
+
+    static fn cacheRemoveDanglingLinks(index: std.fs.Dir, prefix: []const u8, allocator: std.mem.Allocator, failed: *usize) {
+        let iter = index.iterate();
+        while (entry := iter.next() catch null) {
+            if (entry.kind != .sym_link) continue;
+            if (st := index.statFile(entry.name) catch null) {
+                * = st;
+                continue;
+            }
+            index.deleteFile(entry.name) catch {
+                index.deleteDir(entry.name) catch e => {
+                    const display = std.fmt.allocPrint(allocator, "{s}/{s}", .{ prefix, entry.name }) catch entry.name;
+                    Output.err(e, "Could not delete {s}", .{ display });
+                    failed.* += 1;
+                };
+            };
+        }
+    }
+
+    static fn cachePruneDir(
+        allocator: std.mem.Allocator,
+        dir: std.fs.Dir,
+        prefix: []const u8,
+        in_scope: bool,
+        cutoff_sec: i64,
+        dry_run: bool,
+        checked: *usize,
+        removed: *usize,
+        failed: *usize,
+        bytes: *u64,
+    ) {
+        let names = std.array_list.Managed([]u8).init(allocator);
+        let kinds = std.array_list.Managed(std.fs.File.Kind).init(allocator);
+        defer {
+            for (n of names.items) allocator.free(n);
+            names.deinit();
+            kinds.deinit();
+        }
+        let iter = dir.iterate();
+        while (entry := iter.next() catch null) {
+            let kind = entry.kind;
+            if (kind == .unknown) {
+                if (st := std.posix.fstatat(dir.fd, entry.name, std.posix.AT.SYMLINK_NOFOLLOW) catch null) {
+                    const mode = st.mode & std.posix.S.IFMT;
+                    kind = if (mode == std.posix.S.IFDIR) .directory else if (mode == std.posix.S.IFLNK) .sym_link else if (mode == std.posix.S.IFREG) .file else .unknown;
+                }
+            }
+            const dup = allocator.dupe(u8, entry.name) catch continue;
+            names.append(dup) catch { allocator.free(dup); continue; };
+            kinds.append(kind) catch { allocator.free(dup); * = names.pop(); continue; };
+        }
+
+        let i: usize = 0;
+        while (i < names.items.len) : (i += 1) {
+            const name = names.items[i];
+            const kind = kinds.items[i];
+            const entry_kind = PackageManagerCommand.cacheEntryIsPackage(name, kind, in_scope);
+            if (entry_kind == 1) {
+                const st = std.posix.fstatat(dir.fd, name, std.posix.AT.SYMLINK_NOFOLLOW) catch e => {
+                    if (e != error.FileNotFound) {
+                        Output.err(e, "Could not stat {s}", .{ name });
+                        failed.* += 1;
+                    }
+                    continue;
+                };
+                checked.* += 1;
+                const mtime = st.mtime();
+                const atime = st.atime();
+                const last_used: i64 = @max(@as(i64, @intCast(mtime.sec)), @as(i64, @intCast(atime.sec)));
+                if (last_used > cutoff_sec) continue;
+                const display = std.fmt.allocPrint(allocator, "{s}{s}", .{ prefix, name }) catch name;
+                if (dry_run) {
+                    Output.prettyln("<r><red>-<r> {s}", .{ display });
+                } else {
+                    let size: u64 = 0;
+                    if (sub := dir.openDir(name, .{ .iterate = true }) catch null) {
+                        let sub_guard = CloseGuard<std.fs.Dir>{ val: sub };
+                        size = PackageManagerCommand.cacheTreeSize(sub_guard.val);
+                    }
+                    dir.deleteTree(name) catch e => {
+                        Output.err(e, "Could not delete {s}", .{ display });
+                        failed.* += 1;
+                        continue;
+                    };
+                    bytes.* +|= size;
+                }
+                removed.* += 1;
+            } else if (entry_kind == 2) {
+                const sub_prefix = std.fmt.allocPrint(allocator, "{s}{s}/", .{ prefix, name }) catch name;
+                let sub = dir.openDir(name, .{ .iterate = true }) catch e => {
+                    Output.err(e, "Could not open {s}", .{ sub_prefix });
+                    failed.* += 1;
+                    continue;
+                };
+                PackageManagerCommand.cachePruneDir(allocator, sub, sub_prefix, true, cutoff_sec, dry_run, checked, removed, failed, bytes);
+                sub.close();
+                if (!dry_run) {
+                    PackageManagerCommand.cacheRemoveIfEmpty(dir, name, sub_prefix, failed);
+                }
+            }
+        }
+
+        if (dry_run) return;
+        let j: usize = 0;
+        while (j < names.items.len) : (j += 1) {
+            const name = names.items[j];
+            const kind = kinds.items[j];
+            if (PackageManagerCommand.cacheEntryIsPackage(name, kind, in_scope) != 3) continue;
+            const display = std.fmt.allocPrint(allocator, "{s}{s}", .{ prefix, name }) catch name;
+            let idx_dir = dir.openDir(name, .{ .iterate = true }) catch e => {
+                Output.err(e, "Could not open {s}", .{ display });
+                failed.* += 1;
+                continue;
+            };
+            PackageManagerCommand.cacheRemoveDanglingLinks(idx_dir, display, allocator, failed);
+            idx_dir.close();
+            PackageManagerCommand.cacheRemoveIfEmpty(dir, name, display, failed);
+        }
+    }
+
+    static fn execCachePrune(allocator: std.mem.Allocator, cache_path: []const u8, max_age_days: u32, dry_run: bool): bool {
+        let cache_dir = std.fs.openDirAbsolute(cache_path, .{ .iterate = true }) catch e => {
+            if (e == error.FileNotFound) {
+                Output.prettyln("<r><green>Done<r>! No cache directory <d>(nothing to prune)<r>", .{});
+                return false;
+            }
+            Output.err(e, "Could not open {s}", .{ cache_path });
+            return true;
+        };
+        let cache_dir_guard = CloseGuard<std.fs.Dir>{ val: cache_dir };
+        const now: i64 = std.time.timestamp();
+        const max_age_sec: i64 = @as(i64, max_age_days) * 86400;
+        const cutoff_sec: i64 = now -| max_age_sec;
+        let checked: usize = 0;
+        let removed: usize = 0;
+        let failed: usize = 0;
+        let bytes: u64 = 0;
+        PackageManagerCommand.cachePruneDir(allocator, cache_dir_guard.val, "", false, cutoff_sec, dry_run, &checked, &removed, &failed, &bytes);
+        Output.flush();
+
+        const p_checked: []const u8 = if (checked == 1) "" else "s";
+        const p_removed: []const u8 = if (removed == 1) "" else "s";
+        const p_days: []const u8 = if (max_age_days == 1) "" else "s";
+        if (removed == 0 && failed == 0) {
+            Output.prettyln("<r><green>Done<r>! Checked <green>{d} package{s}<r>, none older than {d} day{s} <d>(nothing to prune)<r>", .{ checked, p_checked, max_age_days, p_days });
+        } else if (dry_run) {
+            Output.prettyln("<r><b>{d}<r> package{s} older than {d} day{s} can be removed <d>(checked {d})<r>", .{ removed, p_removed, max_age_days, p_days, checked });
+            Output.prettyln("<d>Run without --dry-run to remove them.<r>", .{});
+        } else {
+            Output.pretty("<r>Removed <b>{d}<r> package{s} older than {d} day{s} <d>({f})<r>", .{ removed, p_removed, max_age_days, p_days, bun.fmt.size(bytes, .{}) });
+            if (failed > 0) {
+                Output.pretty(", <red>{d} failed<r>", .{ failed });
+            }
+            Output.prettyln("", .{});
+        }
+        Output.flush();
+        return failed > 0;
+    }
+
     static fn rejectUnsupportedFlag(flag: []const u8, commands: []const u8) {
         Output.errGeneric("{s} is only supported by {s}", .{ flag, commands });
         Global.exit(1);
@@ -556,6 +779,29 @@ pub struct PackageManagerCommand {
                     }
 
                     Global.exit(if (had_err) 1 else 0);
+                } else if (strings.eqlComptime(cache_sub, "prune")) {
+                    const max_age_days = PackageManagerCommand.parseMaxAgeDays(args);
+                    if (pm.options.positionals.len > 2) {
+                        PackageManagerCommand.printUnexpectedCacheArg(pm.options.positionals[2]);
+                    }
+                    const dry_run = pm.options.dry_run;
+                    const cache_info = PackageManager.fetchCacheDirectoryPath(pm.env, &pm.options);
+                    let dir_buf: bun.PathBuffer = undefined;
+                    let cache_dir_opt: std.fs.Dir? = std.fs.openDirAbsolute(cache_info.path, .{ .iterate = true }) catch null;
+                    const outpath = if (cache_dir := cache_dir_opt)
+                        bun.getFdPath(.fromStdDir(cache_dir), &dir_buf) catch PackageManagerCommand.trimTrailingSeparators(cache_info.path)
+                    else
+                        PackageManagerCommand.trimTrailingSeparators(cache_info.path);
+                    if (cache_dir_opt != null) cache_dir_opt.?.close();
+
+                    const bun_install = bun.env_var.BUN_INSTALL.get();
+                    if (what := PackageManagerCommand.protectedIn(outpath, bun_install, cwd)) {
+                        Output.errGeneric("refusing to prune \"{s}\": is or contains {s}", .{ outpath, what });
+                        Output.note("cache directory comes from $BUN_INSTALL_CACHE_DIR, --cache-dir, ~/.bunfig.toml or $BUN_INSTALL. point it at a directory used only for the bun install cache", .{});
+                        Global.exit(1);
+                    }
+                    const failed = PackageManagerCommand.execCachePrune(ctx.allocator, outpath, max_age_days, dry_run);
+                    Global.exit(if (failed) 1 else 0);
                 } else {
                     PackageManagerCommand.printUnexpectedCacheArg(cache_sub);
                 }
