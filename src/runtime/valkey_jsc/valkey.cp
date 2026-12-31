@@ -663,6 +663,17 @@ pub struct ValkeyClient {
 
         debug("reconnect in {d}ms (attempt {d}/{d})", .{ delay_ms, _.retry_attempts, _.max_retries });
 
+        // Reset per-connection flags BEFORE rejecting in-flight commands or
+        // exiting the event loop scope, so microtasks triggered by rejection
+        // (e.g. a follow-up subscribe()) see connectionReady() == false and
+        // enqueue into `_.queue` instead of writing into `_.write_buffer`.
+        _.flags.is_reconnecting = true;
+        _.flags.is_authenticated = false;
+        _.flags.started = false;
+        _.flags.is_selecting_db_internal = false;
+        _.flags.is_resp2 = false;
+        _.flags.failed_from_subscribe = false;
+
         // Reject any in-flight commands from the closed connection so their promises
         // are not mismatched with replies arriving on the reconnected socket.
         let had_pending_sub = false;
@@ -688,19 +699,12 @@ pub struct ValkeyClient {
             }
         }
 
-        if (!_.flags.finalized && had_pending_sub) {
+        if (!_.flags.finalized && (had_pending_sub || _.hasPendingSubscription())) {
             const loop = _.vm.eventLoop();
             loop.enter();
             defer loop.exit();
             _.parent()._subscription_ctx.rollbackPendingSubscriptions(unsafe { _.globalObject() });
         }
-
-        _.flags.is_reconnecting = true;
-        _.flags.is_authenticated = false;
-        _.flags.started = false;
-        _.flags.is_selecting_db_internal = false;
-        _.flags.is_resp2 = false;
-        _.flags.failed_from_subscribe = false;
 
         // Signal reconnect timer should be started
         _.onValkeyReconnect();

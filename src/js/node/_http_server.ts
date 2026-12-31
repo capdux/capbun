@@ -773,13 +773,7 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
       const { ok } = writeBody(buf);
       const termOk = chunked ? socket.write("0\r\n\r\n") : true;
       this.ended = true;
-      if (
-        !headOk ||
-        !ok ||
-        !termOk ||
-        socket.writableNeedDrain ||
-        ((socket.writableLength ?? 0) > 0 && (socket.writableNeedDrain !== false || socket.writableEnded))
-      ) {
+      if (!headOk || !ok || !termOk || socket.writableNeedDrain || (socket.writableLength ?? 0) > 0) {
         endWritePending = true;
         if (socket.writableEnded && (socket.writableLength ?? 0) > 0) {
           socket.once("finish", onSocketDrain);
@@ -1076,10 +1070,15 @@ function attachExternalSocketParser(
 
   parser[kOnBody] = function (chunk) {
     const stream = parser.incoming || activeReq;
-    if (stream && !stream._dumped) {
+    if (stream && !stream._dumped && !stream.destroyed) {
       if (!stream.push(chunk)) {
         socket[kPausedByReadStop] = true;
         socket.pause();
+      }
+    } else if (stream?.destroyed && socket[kPausedByReadStop]) {
+      socket[kPausedByReadStop] = false;
+      if (!socket.destroyed && socket.readable && !socket[kUpgraded]) {
+        socket.resume();
       }
     }
   };
@@ -2294,7 +2293,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     }
 
     const reqIncomplete = req && !req.complete && !req[eofInProgress];
-    const resIncomplete = !req?.upgrade && !message?.writableFinished;
+    const resIncomplete = !req?.upgrade && !message?.writableFinished && !message?.[kPendingEndFinish];
     const skipAbortForPendingEOF =
       req &&
       req[eofInProgress] &&

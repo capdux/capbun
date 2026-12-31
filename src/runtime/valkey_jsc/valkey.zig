@@ -711,6 +711,12 @@ pub fn onClose(self: *ValkeyClient) bun.JSTerminated!void {
                 return;
             }
             _ = debug("reconnect in {d}ms (attempt {d}/{d})", .{ delay_ms, self.retry_attempts, self.max_retries });
+            self.flags.is_reconnecting = true;
+            self.flags.is_authenticated = false;
+            self.flags.started = false;
+            self.flags.is_selecting_db_internal = false;
+            self.flags.is_resp2 = false;
+            self.flags.failed_from_subscribe = false;
             var had_pending_sub = false;
             _ = &had_pending_sub;
             if ((self.in_flight.readableLength() > 0)) {
@@ -746,7 +752,7 @@ pub fn onClose(self: *ValkeyClient) bun.JSTerminated!void {
                     }
                 }
             }
-            if (((!self.flags.finalized) and had_pending_sub)) {
+            if (((!self.flags.finalized) and (had_pending_sub or self.hasPendingSubscription()))) {
                 const loop = self.vm.eventLoop();
                 _ = loop.enter();
                 defer {
@@ -757,12 +763,6 @@ pub fn onClose(self: *ValkeyClient) bun.JSTerminated!void {
 
 }));
             }
-            self.flags.is_reconnecting = true;
-            self.flags.is_authenticated = false;
-            self.flags.started = false;
-            self.flags.is_selecting_db_internal = false;
-            self.flags.is_resp2 = false;
-            self.flags.failed_from_subscribe = false;
             _ = self.onValkeyReconnect();
     }
 
