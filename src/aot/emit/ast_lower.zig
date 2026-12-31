@@ -2323,7 +2323,7 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                 _ = self.skipWsAndComments();
                 if ((self.peek() == 40)) {
                     const is_ctor = ((((!is_static) and (accessor_kind == 0)) and (computed_key_end == 0)) and std.mem.eql(u8, member_name, "constructor"));
-                    const disp = (if (is_ctor) (if ((class_name.len > 0)) class_name else "<class>") else (if ((member_name.len > 0)) member_name else "<method>"));
+                    const disp = (if (is_ctor) (if ((class_name.len > 0)) class_name else "") else (if ((member_name.len > 0)) member_name else "<method>"));
                     const m_fn_id = try self.parseFuncDefWithName(disp, is_async);
                     if ((base_expr_end > base_expr_start)) {
                         self.functions.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .@"enum") cp_cast_int(usize, @intFromEnum((m_fn_id - 1))) else if (comptime @typeInfo(@TypeOf((m_fn_id - 1))) == .pointer and @typeInfo(@TypeOf((m_fn_id - 1))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((m_fn_id - 1))) else cp_cast_int(usize, (m_fn_id - 1)))))].super_base_start = base_expr_start;
@@ -2524,7 +2524,30 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                 _ = try self.emitCall(sp_fn, object_val, sp_null_args[0..2], sp_pk);
                 _ = try self.setJump(self.cur_block, merge_blk, empty_u32_buf[0..0]);
                 _ = self.setCurrentBlock(nonnull_blk);
+                const typeof_base = try self.emitUnary(wire_records.OPCODE_TYPE_OF, 0, base_val);
+                const fn_str = try self.emitString("function");
+                const is_fn = try self.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, typeof_base, fn_str);
+                const check_proto_blk = try self.createBlock();
+                const throw_bad_base_blk = try self.createBlock();
+                const ok_base_blk = try self.createBlock();
+                _ = try self.setBranch(self.cur_block, is_fn, check_proto_blk, throw_bad_base_blk);
+                _ = self.setCurrentBlock(check_proto_blk);
                 const base_proto = try self.emitPropGet(base_val, proto_pk);
+                const is_proto_null = try self.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, base_proto, null_v);
+                const check_proto_obj_blk = try self.createBlock();
+                _ = try self.setBranch(self.cur_block, is_proto_null, ok_base_blk, check_proto_obj_blk);
+                _ = self.setCurrentBlock(check_proto_obj_blk);
+                const typeof_proto = try self.emitUnary(wire_records.OPCODE_TYPE_OF, 0, base_proto);
+                const obj_str = try self.emitString("object");
+                const is_proto_obj = try self.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, typeof_proto, obj_str);
+                _ = try self.setBranch(self.cur_block, is_proto_obj, ok_base_blk, throw_bad_base_blk);
+                _ = self.setCurrentBlock(throw_bad_base_blk);
+                const te_ctor = try self.emitPropGet(g, try self.internPropKey("TypeError"));
+                const te_msg = try self.emitString("Class extends value is not a constructor or null");
+                const te_args: [1]u32 = [1]u32{ te_msg };
+                const te_obj = try self.emitConstruct(te_ctor, te_args[0..1]);
+                _ = self.setThrow(self.cur_block, te_obj);
+                _ = self.setCurrentBlock(ok_base_blk);
                 const sp_args1: [2]u32 = [2]u32{ proto_val, base_proto };
                 _ = try self.emitCall(sp_fn, object_val, sp_args1[0..2], sp_pk);
                 const sp_args2: [2]u32 = [2]u32{ ctor_val, base_val };
@@ -3322,22 +3345,20 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                         const base_ctor = try self.parseExpr();
                         self.source = saved_source;
                         self.pos = saved_pos;
-                        const call_pk = try self.internPropKey("call");
-                        const call_fn = try self.emitPropGet(base_ctor, call_pk);
-                        var call_args = std.array_list.Managed(u32).init(self.allocator);
-                        _ = &call_args;
-                        defer {
-                        _ = call_args.deinit();
-                        }
-                        _ = try call_args.append(this_v);
-                        for (sargs.items) |a| {
-                            _ = &a;
-                            _ = try call_args.append(a);
-                        }
-                        _ = try self.emitCall(call_fn, base_ctor, call_args.items, call_pk);
+                        const g_sup = try self.emitGlobalThis();
+                        const ref_obj = try self.emitPropGet(g_sup, try self.internPropKey("Reflect"));
+                        const rc_pk = try self.internPropKey("construct");
+                        const rc_fn = try self.emitPropGet(ref_obj, rc_pk);
+                        const ctor_pk = try self.internPropKey("constructor");
+                        const nt_val = try self.emitPropGet(this_v, ctor_pk);
+                        const sargs_arr = try self.emitNewArray(sargs.items);
+                        const rc_args: [3]u32 = [3]u32{ base_ctor, sargs_arr, nt_val };
+                        const sup_res = try self.emitCall(rc_fn, ref_obj, rc_args[0..3], rc_pk);
+                        self.current_this_val = sup_res;
                         if ((self.cur_ctor_fields_count > 0)) {
                             _ = try self.emitInstanceFields(self.cur_ctor_fields_start, self.cur_ctor_fields_count);
                         }
+                        return sup_res;
                     }
                     return this_v;
                 }
@@ -9020,7 +9041,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                         }
                     }
                     if ((!self.cur_terminated)) {
-                        const ret_val = (if ((self.cur_gen_buf != wire_records.NONE)) self.cur_gen_buf else try self.emitUndefined());
+                        const ret_val = (if ((self.cur_gen_buf != wire_records.NONE)) self.cur_gen_buf else (if (((self.cur_super_end > self.cur_super_start) and (self.current_this_val != wire_records.NONE))) self.current_this_val else try self.emitUndefined()));
                         _ = self.setReturn(self.cur_block, ret_val);
                     }
                 }

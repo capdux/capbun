@@ -2065,7 +2065,7 @@ pub const LoweredModule = struct {
             _.skipWsAndComments();
             if (_.peek() == '(') {
                 const is_ctor = !is_static && accessor_kind == 0 && computed_key_end == 0 && std.mem.eql(u8, member_name, "constructor");
-                const disp = if (is_ctor) (if (class_name.len > 0) class_name else "<class>") else if (member_name.len > 0) member_name else "<method>";
+                const disp = if (is_ctor) (if (class_name.len > 0) class_name else "") else if (member_name.len > 0) member_name else "<method>";
                 const m_fn_id = _.parseFuncDefWithName(disp, is_async)?;
                 if (base_expr_end > base_expr_start) {
                     _.functions.items[@as(usize, m_fn_id - 1)].super_base_start = base_expr_start;
@@ -2286,7 +2286,30 @@ pub const LoweredModule = struct {
             * = _.emitCall(sp_fn, object_val, sp_null_args[0..2], sp_pk)?;
             _.setJump(_.cur_block, merge_blk, empty_u32_buf[0..0])?;
             _.setCurrentBlock(nonnull_blk);
+            const typeof_base = _.emitUnary(wire_records.OPCODE_TYPE_OF, 0, base_val)?;
+            const fn_str = _.emitString("function")?;
+            const is_fn = _.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, typeof_base, fn_str)?;
+            const check_proto_blk = _.createBlock()?;
+            const throw_bad_base_blk = _.createBlock()?;
+            const ok_base_blk = _.createBlock()?;
+            _.setBranch(_.cur_block, is_fn, check_proto_blk, throw_bad_base_blk)?;
+            _.setCurrentBlock(check_proto_blk);
             const base_proto = _.emitPropGet(base_val, proto_pk)?;
+            const is_proto_null = _.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, base_proto, null_v)?;
+            const check_proto_obj_blk = _.createBlock()?;
+            _.setBranch(_.cur_block, is_proto_null, ok_base_blk, check_proto_obj_blk)?;
+            _.setCurrentBlock(check_proto_obj_blk);
+            const typeof_proto = _.emitUnary(wire_records.OPCODE_TYPE_OF, 0, base_proto)?;
+            const obj_str = _.emitString("object")?;
+            const is_proto_obj = _.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, typeof_proto, obj_str)?;
+            _.setBranch(_.cur_block, is_proto_obj, ok_base_blk, throw_bad_base_blk)?;
+            _.setCurrentBlock(throw_bad_base_blk);
+            const te_ctor = _.emitPropGet(g, _.internPropKey("TypeError")?)?;
+            const te_msg = _.emitString("Class extends value is not a constructor or null")?;
+            const te_args: [1]u32 = [te_msg];
+            const te_obj = _.emitConstruct(te_ctor, te_args[0..1])?;
+            _.setThrow(_.cur_block, te_obj);
+            _.setCurrentBlock(ok_base_blk);
             const sp_args1: [2]u32 = [proto_val, base_proto];
             * = _.emitCall(sp_fn, object_val, sp_args1[0..2], sp_pk)?;
             const sp_args2: [2]u32 = [ctor_val, base_val];
@@ -2977,18 +3000,20 @@ pub const LoweredModule = struct {
                     _.source = saved_source;
                     _.pos = saved_pos;
 
-                    const call_pk = _.internPropKey("call")?;
-                    const call_fn = _.emitPropGet(base_ctor, call_pk)?;
-                    let call_args = std.array_list.Managed(u32).init(_.allocator);
-                    defer call_args.deinit();
-                    call_args.append(this_v)?;
-                    for (a of sargs.items) {
-                        call_args.append(a)?;
-                    }
-                    * = _.emitCall(call_fn, base_ctor, call_args.items, call_pk)?;
+                    const g_sup = _.emitGlobalThis()?;
+                    const ref_obj = _.emitPropGet(g_sup, _.internPropKey("Reflect")?)?;
+                    const rc_pk = _.internPropKey("construct")?;
+                    const rc_fn = _.emitPropGet(ref_obj, rc_pk)?;
+                    const ctor_pk = _.internPropKey("constructor")?;
+                    const nt_val = _.emitPropGet(this_v, ctor_pk)?;
+                    const sargs_arr = _.emitNewArray(sargs.items)?;
+                    const rc_args: [3]u32 = [ base_ctor, sargs_arr, nt_val ];
+                    const sup_res = _.emitCall(rc_fn, ref_obj, rc_args[0..3], rc_pk)?;
+                    _.current_this_val = sup_res;
                     if (_.cur_ctor_fields_count > 0) {
                         _.emitInstanceFields(_.cur_ctor_fields_start, _.cur_ctor_fields_count)?;
                     }
+                    return sup_res;
                 }
                 return this_v;
             }
@@ -8085,6 +8110,8 @@ pub const LoweredModule = struct {
                 if (!_.cur_terminated) {
                     const ret_val = if (_.cur_gen_buf != wire_records.NONE)
                         _.cur_gen_buf
+                    else if (_.cur_super_end > _.cur_super_start && _.current_this_val != wire_records.NONE)
+                        _.current_this_val
                     else
                         _.emitUndefined()?;
                     _.setReturn(_.cur_block, ret_val);
