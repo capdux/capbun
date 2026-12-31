@@ -1035,6 +1035,8 @@ pub fn migrateYarnBerryLockfile(
 
     let root_deps = std.array_list.Managed(BerryDep).init(scratch);
     let root_name: string = "";
+    let root_pkg_json_rewritten: string = "";
+    let root_pkg_path: string = "";
     let catalog_map = bun.StringHashMap(string).init(scratch);
     let resolutions_map = bun.StringHashMap(string).init(scratch);
     let workspace_patterns = std.array_list.Managed(string).init(scratch);
@@ -1078,6 +1080,8 @@ pub fn migrateYarnBerryLockfile(
                 added_patches: added_patches,
             })?;
         }
+        root_pkg_json_rewritten = cur_contents;
+        root_pkg_path = pkg_path;
         const section_names: [3]string = ["dependencies", "devDependencies", "optionalDependencies"];
         const section_kinds: [3]DepKind = [.prod, .dev, .optional];
         let si: usize = 0;
@@ -1398,6 +1402,22 @@ pub fn migrateYarnBerryLockfile(
             lockfile.patched_dependencies.put(allocator, ph, Lockfile.PatchedDep{
                 path: path_s,
             })?;
+        }
+    }
+    if (resolutions_map.count() > 0 && root_pkg_json_rewritten.len > 0) {
+        const src_rw = logger.Source.initPathString(root_pkg_path, root_pkg_json_rewritten);
+        const parsed_rw = JSON.parsePackageJSONUTF8WithOpts(&src_rw, log, scratch, .{
+            is_json: true, allow_comments: true, allow_trailing_commas: true, guess_indentation: true,
+        }) catch return error.InvalidPackageJSON;
+        if (parsed_rw.root.asProperty("resolutions") != null) {
+            let root_package = lockfile.packages.get(0);
+            let sb = lockfile.stringBuilder();
+            sb.cap += resolutions_map.count() * 128;
+            if (sb.cap > 0) {
+                sb.allocate()?;
+            }
+            lockfile.overrides.parseAppend(manager, lockfile, &root_package, log, &src_rw, parsed_rw.root, &sb)?;
+            lockfile.packages.set(0, root_package);
         }
     }
     lockfile.resolve(log)?;

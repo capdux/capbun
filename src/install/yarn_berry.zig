@@ -1321,6 +1321,10 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         _ = &root_deps;
         var root_name: []const u8 = "";
         _ = &root_name;
+        var root_pkg_json_rewritten: []const u8 = "";
+        _ = &root_pkg_json_rewritten;
+        var root_pkg_path: []const u8 = "";
+        _ = &root_pkg_path;
         var catalog_map = bun.StringHashMap(string).init(scratch);
         _ = &catalog_map;
         var resolutions_map = bun.StringHashMap(string).init(scratch);
@@ -1373,6 +1377,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
             if ((rewrote_ranges or added_patches)) {
                 _ = try lockfile.pending_package_json_writes.append(allocator, Lockfile.PendingPackageJSONWrite{ .rel_path = "package.json", .bytes = cur_contents, .rewrote_ranges = rewrote_ranges, .added_patches = added_patches });
             }
+            root_pkg_json_rewritten = cur_contents;
+            root_pkg_path = pkg_path;
             const section_names: [3][]const u8 = [3][]const u8{ "dependencies", "devDependencies", "optionalDependencies" };
             const section_kinds: [3]DepKind = [3]DepKind{ .prod, .dev, .optional };
             var si: usize = 0;
@@ -1716,6 +1722,22 @@ else => null,
                 const ph = stringHash(pk);
                 const path_s = try string_buf.append(pv);
                 _ = try lockfile.patched_dependencies.put(allocator, ph, Lockfile.PatchedDep{ .path = path_s });
+            }
+        }
+        if (((resolutions_map.count() > 0) and (root_pkg_json_rewritten.len > 0))) {
+            const src_rw = logger.Source.initPathString(root_pkg_path, root_pkg_json_rewritten);
+            const parsed_rw = (blk_catch_56: { break :blk_catch_56 ((JSON.parsePackageJSONUTF8WithOpts((&src_rw), log, scratch, .{ .is_json = true, .allow_comments = true, .allow_trailing_commas = true, .guess_indentation = true })) catch |__ce_56| { _ = &__ce_56; return error.InvalidPackageJSON; }); });
+            if ((parsed_rw.root.asProperty("resolutions") != null)) {
+                var root_package = lockfile.packages.get(0);
+                _ = &root_package;
+                var sb = lockfile.stringBuilder();
+                _ = &sb;
+                sb.cap = (sb.cap + (resolutions_map.count() * 128));
+                if ((sb.cap > 0)) {
+                    _ = try sb.allocate();
+                }
+                _ = try lockfile.overrides.parseAppend(manager, lockfile, (&root_package), log, (&src_rw), parsed_rw.root, (&sb));
+                _ = lockfile.packages.set(0, root_package);
             }
         }
         _ = try lockfile.resolve(log);
