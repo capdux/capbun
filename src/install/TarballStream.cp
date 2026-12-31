@@ -977,12 +977,25 @@ static fn populateResult(client: *TarballStream, task: *Task) {
     const name = nb_pair[0];
     const basename = nb_pair[1];
 
-    let result = tarball.moveToCacheDirectory(
+    const final_integrity: Integrity = switch (tarball.resolution.tag) {
+        .github, .remote_tarball, .local_tarball => if (tarball.integrity.tag.isSupported())
+            tarball.integrity
+        else
+            client.hasher.final(),
+        else => tarball.integrity,
+    };
+    const tarball_ig: Integrity? = if (tarball.resolution.tag == .local_tarball || tarball.resolution.tag == .remote_tarball)
+        (if (final_integrity.tag == .sha512) final_integrity else null)
+    else
+        null;
+
+    let result = tarball.moveToCacheDirectoryWithIntegrity(
         &task.log,
         client.tmpname,
         name,
         basename,
         client.resolved_github_dirname,
+        tarball_ig,
     ) catch e => {
         task.err = e;
         task.status = .fail;
@@ -991,11 +1004,7 @@ static fn populateResult(client: *TarballStream, task: *Task) {
 
     switch (tarball.resolution.tag) {
         .github, .remote_tarball, .local_tarball => {
-            if (tarball.integrity.tag.isSupported()) {
-                result.integrity = tarball.integrity;
-            } else {
-                result.integrity = client.hasher.final();
-            }
+            result.integrity = final_integrity;
         },
         else => {},
     }

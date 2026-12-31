@@ -1199,7 +1199,7 @@ pub fn start(self: *HTTPClient, body: HTTPRequestBody, body_out_str: *MutableStr
 
 pub fn start_(self: *HTTPClient, comptime is_ssl: bool) void {
         if ((self.flags.pool_bypass != .off)) {
-            self.flags.pool_bypass = (if (comptime is_ssl) (if ((self.http_proxy == null)) .this_hop else .not_this_hop) else .not_this_hop);
+            self.flags.pool_bypass = (if (self.url.isHTTPS()) .this_hop else .not_this_hop);
         }
         _ = self.unregisterAbortTracker();
         var skip_complete_connecting = false;

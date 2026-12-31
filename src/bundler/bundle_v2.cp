@@ -1972,6 +1972,27 @@ pub struct BundleV2 {
 
     pub const DependenciesScanner = DependenciesScanner_;
 
+    fn parseAnalyzePackageName(specifier: []const u8): ([]const u8)? {
+        if (specifier.len == 0 || specifier[0] == '.' || specifier[0] == '/' || specifier[0] == '\\') return null;
+        let first_slash: usize? = null;
+        let i: usize = 0;
+        while (i < specifier.len) : (i += 1) {
+            if (specifier[i] == '/') {
+                first_slash = i;
+                break;
+            }
+        }
+        if (specifier[0] == '@') {
+            if (first_slash == null) return null;
+            let j = first_slash.? + 1;
+            while (j < specifier.len) : (j += 1) {
+                if (specifier[j] == '/') return specifier[0..j];
+            }
+            return if (first_slash.? + 1 < specifier.len) specifier else null;
+        }
+        return if (s := first_slash) specifier[0..s] else specifier;
+    }
+
     fn getAllDependencies(*_, reachable_files: []const Index, fetcher: *const DependenciesScanner)! {
 
         // Find all external dependencies from reachable files
@@ -1979,22 +2000,43 @@ pub struct BundleV2 {
         const _guard_external_deps = DeinitGuard<@TypeOf(external_deps)>{ ptr: unsafe { &external_deps } };
 
         const import_records = _.graph.ast.items(.import_records);
+        const sources = _.graph.input_files.items(.source);
 
         for (source_index of reachable_files) {
+            let self_name: []const u8 = "";
+            if (dir_info_opt := _.transpiler.resolver.readDirInfo(sources[source_index.get()].path.name.dir) catch null) {
+                let cur_opt: @TypeOf(dir_info_opt)? = dir_info_opt;
+                while (cur := cur_opt) {
+                    if (pkg := cur.package_json) {
+                        if (pkg.name.len > 0) {
+                            self_name = pkg.name;
+                            break;
+                        }
+                    }
+                    cur_opt = cur.getParent(_.transpiler.resolver.dir_cache);
+                }
+            }
+
             const records: []const ImportRecord = import_records[source_index.get()].slice();
             for (*record of records) {
                 if (!record.source_index.isValid() && record.tag == .none) {
                     const path = record.path.text;
                     // External dependency
-                    if (path.len > 0 &&
-                        // Check for either node or bun builtins
-                        // We don't use the list from .bun because that includes third-party packages in some cases.
-                        !jsc.ModuleLoader.HardcodedModule.Alias.has(path, .node, {}) &&
-                        !strings.hasPrefixComptime(path, "bun:") &&
-                        !strings.eqlComptime(path, "bun"))
+                    if (path.len == 0 ||
+                        strings.hasPrefixComptime(path, "bun:") ||
+                        strings.hasPrefixComptime(path, "node:"))
                     {
-                        if (strings.isNPMPackageNameIgnoreLength(path)) {
-                            external_deps.insert(path)?;
+                        continue;
+                    }
+                    if (pkg_name := _.parseAnalyzePackageName(path)) {
+                        if (strings.eqlComptime(pkg_name, "bun") ||
+                            jsc.ModuleLoader.HardcodedModule.Alias.has(pkg_name, .node, {}) ||
+                            (self_name.len > 0 && strings.eqlLong(pkg_name, self_name, true)))
+                        {
+                            continue;
+                        }
+                        if (strings.isNPMPackageNameIgnoreLength(pkg_name)) {
+                            external_deps.insert(pkg_name)?;
                         }
                     }
                 }

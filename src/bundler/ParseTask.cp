@@ -811,12 +811,15 @@ fn getAST(
             const css_module_suffix = ".module.css";
             const enable_css_modules = source.path.pretty.len > css_module_suffix.len &&
                 strings.eqlComptime(source.path.pretty[source.path.pretty.len - css_module_suffix.len ..], css_module_suffix);
-            const parser_options = if (enable_css_modules) init: {
+            let parser_options = if (enable_css_modules) init: {
                 let parseropts = bun.css.ParserOptions.default(allocator, &temp_log);
                 parseropts.filename = source.path.pretty;
                 parseropts.css_modules = bun.css.CssModuleConfig{};
                 break :init parseropts;
             } else bun.css.ParserOptions.default(allocator, &temp_log);
+            if (transpiler.options.ignore_module_resolution_errors) {
+                parser_options.error_recovery_mode = .ineffective_rules;
+            }
 
             const parsed_css = switch (bun.css.BundlerStyleSheet.parseBundler(
                 allocator,

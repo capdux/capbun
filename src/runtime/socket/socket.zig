@@ -1909,8 +1909,9 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
                             _ = attachALPN(ssl_ptr, self, self.isServer());
                         }
                         if (((!self.isServer()) and (!self.flags.tls_server_role))) {
-                            const vmode: c_int = (if (self.flags.reject_unauthorized) (BoringSSL.SSL_VERIFY_PEER | BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT) else BoringSSL.SSL_VERIFY_PEER);
-                            _ = BoringSSL.SSL_set_verify(ssl_ptr, vmode, BoringSSL.SSL_get_verify_callback(ssl_ptr));
+                            const existing_verify_cb = BoringSSL.SSL_get_verify_callback(ssl_ptr);
+                            const vmode: c_int = (if (self.flags.reject_unauthorized) (BoringSSL.SSL_VERIFY_PEER | BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT) else (if ((existing_verify_cb != null)) BoringSSL.SSL_VERIFY_PEER else BoringSSL.SSL_VERIFY_NONE));
+                            _ = BoringSSL.SSL_set_verify(ssl_ptr, vmode, existing_verify_cb);
                             if (self.flags.defers_server_identity) {
                                 if (self.socket.socket.get()) |raw_sock| {
                                     _ = &raw_sock;
@@ -3870,8 +3871,8 @@ pub fn jsCreateSocketPair(global: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JS
         }
         var fds_: [2]std.c.fd_t = undefined;
         _ = &fds_;
-        fds_[cp_cast_int(usize, 0)] = (if (comptime @typeInfo(std.c.fd_t) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(std.c.fd_t, @enumFromInt(0)) else @as(std.c.fd_t, 0));
-        fds_[cp_cast_int(usize, 1)] = (if (comptime @typeInfo(std.c.fd_t) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(std.c.fd_t, @enumFromInt(0)) else @as(std.c.fd_t, 0));
+        fds_[cp_cast_int(usize, 0)] = (if (comptime @typeInfo(std.c.fd_t) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(std.c.fd_t, @enumFromInt(0)) else if (comptime @typeInfo(std.c.fd_t) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(std.c.fd_t, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(std.c.fd_t, @intFromPtr(0)) else cp_cast_int(std.c.fd_t, 0)) else if (comptime @typeInfo(std.c.fd_t) == .float) cp_cast_float(std.c.fd_t, 0) else @as(std.c.fd_t, 0));
+        fds_[cp_cast_int(usize, 1)] = (if (comptime @typeInfo(std.c.fd_t) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(std.c.fd_t, @enumFromInt(0)) else if (comptime @typeInfo(std.c.fd_t) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(std.c.fd_t, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(std.c.fd_t, @intFromPtr(0)) else cp_cast_int(std.c.fd_t, 0)) else if (comptime @typeInfo(std.c.fd_t) == .float) cp_cast_float(std.c.fd_t, 0) else @as(std.c.fd_t, 0));
         const rc = std.c.socketpair(std.posix.AF.UNIX, std.posix.SOCK.STREAM, 0, (&fds_));
         if ((rc != 0)) {
             const err = bun.sys.Error.fromCode(bun.sys.getErrno(rc), .socketpair);

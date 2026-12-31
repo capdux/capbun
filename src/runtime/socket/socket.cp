@@ -1050,8 +1050,14 @@ pub fn NewSocket(comptime ssl: bool): type {
                         }
                         if (ssl) attachALPN(ssl_ptr, _, _.isServer());
                         if (!_.isServer() && !_.flags.tls_server_role) {
-                            const vmode: c_int = if (_.flags.reject_unauthorized) (BoringSSL.SSL_VERIFY_PEER | BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT) else BoringSSL.SSL_VERIFY_PEER;
-                            BoringSSL.SSL_set_verify(ssl_ptr, vmode, BoringSSL.SSL_get_verify_callback(ssl_ptr));
+                            const existing_verify_cb = BoringSSL.SSL_get_verify_callback(ssl_ptr);
+                            const vmode: c_int = if (_.flags.reject_unauthorized)
+                                (BoringSSL.SSL_VERIFY_PEER | BoringSSL.SSL_VERIFY_FAIL_IF_NO_PEER_CERT)
+                            else if (existing_verify_cb != null)
+                                BoringSSL.SSL_VERIFY_PEER
+                            else
+                                BoringSSL.SSL_VERIFY_NONE;
+                            BoringSSL.SSL_set_verify(ssl_ptr, vmode, existing_verify_cb);
                             if (_.flags.defers_server_identity) {
                                 if (raw_sock := _.socket.socket.get()) {
                                     raw_sock.setSSLDeferHandshakeWrite(_.flags.reject_unauthorized);

@@ -222,7 +222,7 @@ pub fn isNPMPackageNameIgnoreLength(target: string): bool {
             'A'..='Z', 'a'..='z', '0'..='9', '-', '_', '.' => {},
             '/' => {
                 if (!scoped) return false;
-                if (slash_index > 0) return false;
+                if (i == 0 || slash_index > 0) return false;
                 slash_index = i + 1;
             },
             // issue#7045, package "@~3/svelte_mount"

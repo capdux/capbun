@@ -1771,10 +1771,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
         fn start_(*_, comptime is_ssl: bool)  {
             if (_.flags.pool_bypass != .off) {
-                _.flags.pool_bypass = if (comptime is_ssl)
-                    (if (_.http_proxy == null) .this_hop else .not_this_hop)
-                else
-                    .not_this_hop;
+                _.flags.pool_bypass = if (_.url.isHTTPS()) .this_hop else .not_this_hop;
             }
             _.unregisterAbortTracker();
 

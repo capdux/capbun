@@ -976,13 +976,17 @@ var import_records: BabyList(ImportRecord) = .{};
         defer if (!___temp_log_guard_moved) { ___temp_log_guard_moved = true; const __T = @TypeOf(_temp_log_guard); if (@typeInfo(__T) == .optional) { if (_temp_log_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _temp_log_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _temp_log_guard; _drop_val.__cp_deinit(); } };
         const css_module_suffix: []const u8 = ".module.css";
         const enable_css_modules = ((source.path.pretty.len > css_module_suffix.len) and strings.eqlComptime(source.path.pretty[(source.path.pretty.len - css_module_suffix.len)..], css_module_suffix));
-        const parser_options = (if (enable_css_modules) init: {
+        var parser_options = (if (enable_css_modules) init: {
         var parseropts = bun.css.ParserOptions.default(allocator, (&temp_log));
         _ = &parseropts;
         parseropts.filename = source.path.pretty;
         parseropts.css_modules = bun.css.CssModuleConfig{  };
         break :init parseropts;
 } else bun.css.ParserOptions.default(allocator, (&temp_log)));
+        _ = &parser_options;
+        if (transpiler.options.ignore_module_resolution_errors) {
+            parser_options.error_recovery_mode = .ineffective_rules;
+        }
         const parsed_css = (switch (bun.css.BundlerStyleSheet.parseBundler(allocator, source_code, parser_options, (&import_records), source.index)) {
 .result => |v| v,
 .err => |e| {
