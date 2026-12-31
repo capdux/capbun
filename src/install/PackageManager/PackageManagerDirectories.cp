@@ -838,7 +838,11 @@ pub fn saveLockfile(
         let pw_fd = pw_open.result;
         defer pw_fd.close();
         switch (pw_fd.writeAll(pw.bytes)) {
-            .result => {},
+            .result => {
+                if (log_level != .silent) {
+                    Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges in {s}<r>", .{pw.rel_path});
+                }
+            },
             .err => |e| {
                 Output.err(e, "failed to write {s}", .{pw.rel_path});
                 Global.exit(1);

@@ -542,6 +542,60 @@ fn rewriteNonAliasNpmRanges(allocator: Allocator, contents: string): string? {
     return out.items;
 }
 
+fn normalizeResolutionKey(scratch: Allocator, key: string): !string {
+    const start: usize = if (key.len > 0 && key[0] == '@') 1 else 0;
+    if (rel := std.mem.indexOfScalar(u8, key[start..], '/')) {
+        const slash = start + rel;
+        const p_parts = splitDescriptor(key[0..slash]);
+        const d_parts = splitDescriptor(key[slash + 1 ..]);
+        const p_norm = if (p_parts[1].len > 0)
+            std.fmt.allocPrint(scratch, "{s}@{s}", .{ p_parts[0], p_parts[1] })?
+        else
+            p_parts[0];
+        const d_norm = if (d_parts[1].len > 0)
+            std.fmt.allocPrint(scratch, "{s}@{s}", .{ d_parts[0], d_parts[1] })?
+        else
+            d_parts[0];
+        return std.fmt.allocPrint(scratch, "{s}/{s}", .{ p_norm, d_norm });
+    }
+    const parts = splitDescriptor(key);
+    if (parts[1].len > 0) {
+        return std.fmt.allocPrint(scratch, "{s}@{s}", .{ parts[0], parts[1] });
+    }
+    return parts[0];
+}
+
+fn lookupResolution(
+    scratch: Allocator,
+    map: *const bun.StringHashMap(string),
+    parent_name: string,
+    parent_range: string,
+    dep_name: string,
+    dep_range: string,
+): !string? {
+    if (parent_name.len > 0) {
+        if (parent_range.len > 0 && dep_range.len > 0) {
+            const k = std.fmt.allocPrint(scratch, "{s}@{s}/{s}@{s}", .{ parent_name, parent_range, dep_name, dep_range })?;
+            if (v := map.get(k)) return v;
+        }
+        if (parent_range.len > 0) {
+            const k = std.fmt.allocPrint(scratch, "{s}@{s}/{s}", .{ parent_name, parent_range, dep_name })?;
+            if (v := map.get(k)) return v;
+        }
+        if (dep_range.len > 0) {
+            const k = std.fmt.allocPrint(scratch, "{s}/{s}@{s}", .{ parent_name, dep_name, dep_range })?;
+            if (v := map.get(k)) return v;
+        }
+        const k = std.fmt.allocPrint(scratch, "{s}/{s}", .{ parent_name, dep_name })?;
+        if (v := map.get(k)) return v;
+    }
+    if (dep_range.len > 0) {
+        const k = std.fmt.allocPrint(scratch, "{s}@{s}", .{ dep_name, dep_range })?;
+        if (v := map.get(k)) return v;
+    }
+    return map.get(dep_name);
+}
+
 fn isRootWorkspace(entry: BerryEntry): bool {
     return strings.endsWithComptime(entry.resolution, "@workspace:.");
 }
@@ -908,7 +962,7 @@ pub fn migrateYarnBerryLockfile(
                 for (prop of res_sec.expr.data.e_object.properties.slice()) {
                     const k = prop.key?.asString(scratch) ?? continue;
                     const v = prop.value?.asString(scratch) ?? continue;
-                    resolutions_map.put(k, normalizeRangeForKey(v))?;
+                    resolutions_map.put(normalizeResolutionKey(scratch, k)?, normalizeRangeForKey(v))?;
                 }
             }
         }
@@ -1103,7 +1157,7 @@ pub fn migrateYarnBerryLockfile(
         });
         let dep_pid_opt: PackageID? = null;
         let fallback_range: string? = null;
-        if (res_target := resolutions_map.get(d.name)) {
+        if (res_target := lookupResolution(scratch, &resolutions_map, root_name, "", d.name, lookup_range)?) {
             const res_key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, res_target })?;
             dep_pid_opt = spec_to_pkg.get(res_key);
         } else {
@@ -1171,13 +1225,15 @@ pub fn migrateYarnBerryLockfile(
                     name: ns, name_hash: nh, version: pv,
                     behavior: .{ prod: d.kind == .prod, peer: d.kind == .peer },
                 });
-                const entry_name = if (entry.resolution.len > 0) splitDescriptor(entry.resolution)[0] else if (entry.specs.len > 0) splitDescriptor(entry.specs[0])[0] else "";
-                let entry_pid_opt = spec_to_pkg.get(key);
-                if (entry_pid_opt == null) {
-                    if (res_target := resolutions_map.get(d.name)) {
-                        const res_key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, res_target })?;
-                        entry_pid_opt = spec_to_pkg.get(res_key);
-                    }
+                const entry_parts = if (entry.resolution.len > 0) splitDescriptor(entry.resolution) else if (entry.specs.len > 0) splitDescriptor(entry.specs[0]) else ["", ""];
+                const entry_name = entry_parts[0];
+                const entry_range = if (entry.specs.len > 0) splitDescriptor(entry.specs[0])[1] else entry_parts[1];
+                let entry_pid_opt: PackageID? = null;
+                if (res_target := lookupResolution(scratch, &resolutions_map, entry_name, entry_range, d.name, lookup_range)?) {
+                    const res_key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, res_target })?;
+                    entry_pid_opt = spec_to_pkg.get(res_key);
+                } else {
+                    entry_pid_opt = spec_to_pkg.get(key);
                 }
                 const dep_pid = if (d.kind == .peer)
                     entry_pid_opt ?? Install.invalid_package_id

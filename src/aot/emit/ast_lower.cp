@@ -1325,6 +1325,106 @@ pub const LoweredModule = struct {
         return true;
     }
 
+    static fn parseHexDigit(ch: u8): u32? {
+        if (ch >= '0' && ch <= '9') return @as(u32, ch - '0');
+        if (ch >= 'a' && ch <= 'f') return @as(u32, ch - 'a' + 10);
+        if (ch >= 'A' && ch <= 'F') return @as(u32, ch - 'A' + 10);
+        return null;
+    }
+
+    static fn appendWtf8CodePoint(buf: *std.array_list.Managed(u8), cp: u32)! {
+        if (cp <= 0x7F) {
+            buf.append(@as(u8, @intCast(cp)))?;
+        } else if (cp <= 0x7FF) {
+            buf.append(@as(u8, @intCast(0xC0 | (cp >> 6))))?;
+            buf.append(@as(u8, @intCast(0x80 | (cp & 0x3F))))?;
+        } else if (cp <= 0xFFFF) {
+            buf.append(@as(u8, @intCast(0xE0 | (cp >> 12))))?;
+            buf.append(@as(u8, @intCast(0x80 | ((cp >> 6) & 0x3F))))?;
+            buf.append(@as(u8, @intCast(0x80 | (cp & 0x3F))))?;
+        } else if (cp <= 0x10FFFF) {
+            buf.append(@as(u8, @intCast(0xF0 | (cp >> 18))))?;
+            buf.append(@as(u8, @intCast(0x80 | ((cp >> 12) & 0x3F))))?;
+            buf.append(@as(u8, @intCast(0x80 | ((cp >> 6) & 0x3F))))?;
+            buf.append(@as(u8, @intCast(0x80 | (cp & 0x3F))))?;
+        }
+    }
+
+    fn parseHex4At(start: usize): u32? {
+        if (start + 4 > _.source.len) return null;
+        const d0 = parseHexDigit(_.source[start]) ?? return null;
+        const d1 = parseHexDigit(_.source[start + 1]) ?? return null;
+        const d2 = parseHexDigit(_.source[start + 2]) ?? return null;
+        const d3 = parseHexDigit(_.source[start + 3]) ?? return null;
+        return (d0 << 12) | (d1 << 8) | (d2 << 4) | d3;
+    }
+
+    fn appendDecodedEscape(*_, esc: u8, buf: *std.array_list.Managed(u8))! {
+        if (esc == 'n') {
+            buf.append('\n')?;
+        } else if (esc == 'r') {
+            buf.append('\r')?;
+        } else if (esc == 't') {
+            buf.append('\t')?;
+        } else if (esc == 'b') {
+            buf.append(0x08)?;
+        } else if (esc == 'f') {
+            buf.append(0x0C)?;
+        } else if (esc == 'v') {
+            buf.append(0x0B)?;
+        } else if (esc == '0') {
+            buf.append(0)?;
+        } else if (esc == 'x' && _.pos + 2 <= _.source.len) {
+            if (d0 := parseHexDigit(_.source[_.pos])) {
+                if (d1 := parseHexDigit(_.source[_.pos + 1])) {
+                    buf.append(@as(u8, @intCast((d0 << 4) | d1)))?;
+                    _.pos += 2;
+                    return;
+                }
+            }
+            buf.append(esc)?;
+        } else if (esc == 'u') {
+            if (_.pos < _.source.len && _.source[_.pos] == '{') {
+                let p = _.pos + 1;
+                let cp: u32 = 0;
+                let ok = false;
+                while (p < _.source.len && _.source[p] != '}') : (p += 1) {
+                    if (d := parseHexDigit(_.source[p])) {
+                        cp = (cp << 4) | d;
+                        ok = true;
+                    } else {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (ok && p < _.source.len && _.source[p] == '}' && cp <= 0x10FFFF) {
+                    appendWtf8CodePoint(buf, cp)?;
+                    _.pos = p + 1;
+                    return;
+                }
+                buf.append(esc)?;
+            } else if (hi := _.parseHex4At(_.pos)) {
+                _.pos += 4;
+                if (hi >= 0xD800 && hi <= 0xDBFF && _.pos + 6 <= _.source.len && _.source[_.pos] == '\\' && _.source[_.pos + 1] == 'u') {
+                    if (lo := _.parseHex4At(_.pos + 2)) {
+                        if (lo >= 0xDC00 && lo <= 0xDFFF) {
+                            const full_cp = 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00);
+                            appendWtf8CodePoint(buf, full_cp)?;
+                            _.pos += 6;
+                            return;
+                        }
+                    }
+                }
+                appendWtf8CodePoint(buf, hi)?;
+                return;
+            } else {
+                buf.append(esc)?;
+            }
+        } else {
+            buf.append(esc)?;
+        }
+    }
+
     fn parseStringLiteral(*_, quote: u8): u32! {
         let buf = std.array_list.Managed(u8).init(_.allocator);
         defer buf.deinit();
@@ -1336,25 +1436,7 @@ pub const LoweredModule = struct {
             if (c == '\\' && _.pos < _.source.len) {
                 const esc = _.source[_.pos];
                 _.pos += 1;
-                if (esc == 'n') {
-                    buf.append('\n')?;
-                } else if (esc == 'r') {
-                    buf.append('\r')?;
-                } else if (esc == 't') {
-                    buf.append('\t')?;
-                } else if (esc == '0') {
-                    buf.append(0)?;
-                } else if (esc == '\\') {
-                    buf.append('\\')?;
-                } else if (esc == '"') {
-                    buf.append('"')?;
-                } else if (esc == '\'') {
-                    buf.append('\'')?;
-                } else if (esc == '`') {
-                    buf.append('`')?;
-                } else {
-                    buf.append(esc)?;
-                }
+                _.appendDecodedEscape(esc, &buf)?;
             } else {
                 buf.append(c)?;
             }
@@ -1402,27 +1484,7 @@ pub const LoweredModule = struct {
             if (c == '\\' && _.pos < _.source.len) {
                 const esc = _.source[_.pos];
                 _.pos += 1;
-                if (esc == 'n') {
-                    buf.append('\n')?;
-                } else if (esc == 'r') {
-                    buf.append('\r')?;
-                } else if (esc == 't') {
-                    buf.append('\t')?;
-                } else if (esc == '0') {
-                    buf.append(0)?;
-                } else if (esc == '\\') {
-                    buf.append('\\')?;
-                } else if (esc == '"') {
-                    buf.append('"')?;
-                } else if (esc == '\'') {
-                    buf.append('\'')?;
-                } else if (esc == '`') {
-                    buf.append('`')?;
-                } else if (esc == '$') {
-                    buf.append('$')?;
-                } else {
-                    buf.append(esc)?;
-                }
+                _.appendDecodedEscape(esc, &buf)?;
             } else {
                 buf.append(c)?;
             }
@@ -2458,15 +2520,7 @@ pub const LoweredModule = struct {
                 if (_.atEnd()) break;
                 const esc = _.peek();
                 _.pos += 1;
-                if (esc == 'n') {
-                    buf.append('\n')?;
-                } else if (esc == 'r') {
-                    buf.append('\r')?;
-                } else if (esc == 't') {
-                    buf.append('\t')?;
-                } else {
-                    buf.append(esc)?;
-                }
+                _.appendDecodedEscape(esc, &buf)?;
                 continue;
             }
             buf.append(ch)?;

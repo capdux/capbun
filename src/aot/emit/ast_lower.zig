@@ -1427,6 +1427,146 @@ pub fn peekKeyword(self: @This(), kw: []const u8) bool {
             return true;
     }
 
+pub fn parseHexDigit(ch: u8) ?u32 {
+            if (((ch >= 48) and (ch <= 57))) {
+                return (if (comptime @typeInfo(@TypeOf((ch - 48))) == .@"enum") cp_cast_int(u32, @intFromEnum((ch - 48))) else if (comptime @typeInfo(@TypeOf((ch - 48))) == .pointer and @typeInfo(@TypeOf((ch - 48))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((ch - 48))) else cp_cast_int(u32, (ch - 48)));
+            }
+            if (((ch >= 97) and (ch <= 102))) {
+                return (if (comptime @typeInfo(@TypeOf(((ch - 97) + 10))) == .@"enum") cp_cast_int(u32, @intFromEnum(((ch - 97) + 10))) else if (comptime @typeInfo(@TypeOf(((ch - 97) + 10))) == .pointer and @typeInfo(@TypeOf(((ch - 97) + 10))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(((ch - 97) + 10))) else cp_cast_int(u32, ((ch - 97) + 10)));
+            }
+            if (((ch >= 65) and (ch <= 70))) {
+                return (if (comptime @typeInfo(@TypeOf(((ch - 65) + 10))) == .@"enum") cp_cast_int(u32, @intFromEnum(((ch - 65) + 10))) else if (comptime @typeInfo(@TypeOf(((ch - 65) + 10))) == .pointer and @typeInfo(@TypeOf(((ch - 65) + 10))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(((ch - 65) + 10))) else cp_cast_int(u32, ((ch - 65) + 10)));
+            }
+            return null;
+    }
+
+pub fn appendWtf8CodePoint(buf: *std.array_list.Managed(u8), cp: u32) !void {
+            if ((cp <= 127)) {
+                _ = try buf.append(@as(u8, @intCast(cp)));
+            } else {
+                if ((cp <= 2047)) {
+                    _ = try buf.append(@as(u8, @intCast((192 | cp_shr(cp, 6)))));
+                    _ = try buf.append(@as(u8, @intCast((128 | (cp & 63)))));
+                } else {
+                    if ((cp <= 65535)) {
+                        _ = try buf.append(@as(u8, @intCast((224 | cp_shr(cp, 12)))));
+                        _ = try buf.append(@as(u8, @intCast((128 | (cp_shr(cp, 6) & 63)))));
+                        _ = try buf.append(@as(u8, @intCast((128 | (cp & 63)))));
+                    } else {
+                        if ((cp <= 1114111)) {
+                            _ = try buf.append(@as(u8, @intCast((240 | cp_shr(cp, 18)))));
+                            _ = try buf.append(@as(u8, @intCast((128 | (cp_shr(cp, 12) & 63)))));
+                            _ = try buf.append(@as(u8, @intCast((128 | (cp_shr(cp, 6) & 63)))));
+                            _ = try buf.append(@as(u8, @intCast((128 | (cp & 63)))));
+                        }
+                    }
+                }
+            }
+    }
+
+pub fn parseHex4At(self: @This(), start: usize) ?u32 {
+            if (((start + 4) > self.source.len)) {
+                return null;
+            }
+            const d0 = ((parseHexDigit(self.source[@as(usize, @intCast(start))])) orelse { return null; });
+            const d1 = ((parseHexDigit(self.source[@as(usize, @intCast((start + 1)))])) orelse { return null; });
+            const d2 = ((parseHexDigit(self.source[@as(usize, @intCast((start + 2)))])) orelse { return null; });
+            const d3 = ((parseHexDigit(self.source[@as(usize, @intCast((start + 3)))])) orelse { return null; });
+            return (((cp_shl(d0, 12) | cp_shl(d1, 8)) | cp_shl(d2, 4)) | d3);
+    }
+
+pub fn appendDecodedEscape(self: *@This(), esc: u8, buf: *std.array_list.Managed(u8)) !void {
+            if ((esc == 110)) {
+                _ = try buf.append(10);
+            } else {
+                if ((esc == 114)) {
+                    _ = try buf.append(13);
+                } else {
+                    if ((esc == 116)) {
+                        _ = try buf.append(9);
+                    } else {
+                        if ((esc == 98)) {
+                            _ = try buf.append(8);
+                        } else {
+                            if ((esc == 102)) {
+                                _ = try buf.append(12);
+                            } else {
+                                if ((esc == 118)) {
+                                    _ = try buf.append(11);
+                                } else {
+                                    if ((esc == 48)) {
+                                        _ = try buf.append(0);
+                                    } else {
+                                        if (((esc == 120) and ((self.pos + 2) <= self.source.len))) {
+                                            if (parseHexDigit(self.source[@as(usize, @intCast(self.pos))])) |d0| {
+                                                _ = &d0;
+                                                if (parseHexDigit(self.source[@as(usize, @intCast((self.pos + 1)))])) |d1| {
+                                                    _ = &d1;
+                                                    _ = try buf.append(@as(u8, @intCast((cp_shl(d0, 4) | d1))));
+                                                    self.pos = (self.pos + 2);
+                                                    return;
+                                                }
+                                            }
+                                            _ = try buf.append(esc);
+                                        } else {
+                                            if ((esc == 117)) {
+                                                if (((self.pos < self.source.len) and (self.source[@as(usize, @intCast(self.pos))] == 123))) {
+                                                    var p = (self.pos + 1);
+                                                    _ = &p;
+                                                    var cp: u32 = 0;
+                                                    _ = &cp;
+                                                    var ok = false;
+                                                    _ = &ok;
+                                                    while (((p < self.source.len) and (self.source[@as(usize, @intCast(p))] != 125))) : (p = (p + 1)) {
+                                                        if (parseHexDigit(self.source[@as(usize, @intCast(p))])) |d| {
+                                                            _ = &d;
+                                                            cp = (cp_shl(cp, 4) | d);
+                                                            ok = true;
+                                                        } else {
+                                                            ok = false;
+                                                            break;
+                                                        }
+                                                    }
+                                                    if ((((ok and (p < self.source.len)) and (self.source[@as(usize, @intCast(p))] == 125)) and (cp <= 1114111))) {
+                                                        _ = try appendWtf8CodePoint(buf, cp);
+                                                        self.pos = (p + 1);
+                                                        return;
+                                                    }
+                                                    _ = try buf.append(esc);
+                                                } else {
+                                                    if (self.parseHex4At(self.pos)) |hi| {
+                                                        _ = &hi;
+                                                        self.pos = (self.pos + 4);
+                                                        if ((((((hi >= 55296) and (hi <= 56319)) and ((self.pos + 6) <= self.source.len)) and (self.source[@as(usize, @intCast(self.pos))] == 92)) and (self.source[@as(usize, @intCast((self.pos + 1)))] == 117))) {
+                                                            if (self.parseHex4At((self.pos + 2))) |lo| {
+                                                                _ = &lo;
+                                                                if (((lo >= 56320) and (lo <= 57343))) {
+                                                                    const full_cp = ((65536 + cp_shl((hi - 55296), 10)) + (lo - 56320));
+                                                                    _ = try appendWtf8CodePoint(buf, full_cp);
+                                                                    self.pos = (self.pos + 6);
+                                                                    return;
+                                                                }
+                                                            }
+                                                        }
+                                                        _ = try appendWtf8CodePoint(buf, hi);
+                                                        return;
+                                                    } else {
+                                                        _ = try buf.append(esc);
+                                                    }
+                                                }
+                                            } else {
+                                                _ = try buf.append(esc);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+    }
+
 pub fn parseStringLiteral(self: *@This(), quote: u8) !u32 {
             var buf = std.array_list.Managed(u8).init(self.allocator);
             _ = &buf;
@@ -1443,39 +1583,7 @@ pub fn parseStringLiteral(self: *@This(), quote: u8) !u32 {
                 if (((c == 92) and (self.pos < self.source.len))) {
                     const esc = self.source[@as(usize, @intCast(self.pos))];
                     self.pos = (self.pos + 1);
-                    if ((esc == 110)) {
-                        _ = try buf.append(10);
-                    } else {
-                        if ((esc == 114)) {
-                            _ = try buf.append(13);
-                        } else {
-                            if ((esc == 116)) {
-                                _ = try buf.append(9);
-                            } else {
-                                if ((esc == 48)) {
-                                    _ = try buf.append(0);
-                                } else {
-                                    if ((esc == 92)) {
-                                        _ = try buf.append(92);
-                                    } else {
-                                        if ((esc == 34)) {
-                                            _ = try buf.append(34);
-                                        } else {
-                                            if ((esc == 39)) {
-                                                _ = try buf.append(39);
-                                            } else {
-                                                if ((esc == 96)) {
-                                                    _ = try buf.append(96);
-                                                } else {
-                                                    _ = try buf.append(esc);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    _ = try self.appendDecodedEscape(esc, (&buf));
                 } else {
                     _ = try buf.append(c);
                 }
@@ -1528,43 +1636,7 @@ pub fn parseTemplateLiteral(self: *@This()) anyerror!u32 {
                 if (((c == 92) and (self.pos < self.source.len))) {
                     const esc = self.source[@as(usize, @intCast(self.pos))];
                     self.pos = (self.pos + 1);
-                    if ((esc == 110)) {
-                        _ = try buf.append(10);
-                    } else {
-                        if ((esc == 114)) {
-                            _ = try buf.append(13);
-                        } else {
-                            if ((esc == 116)) {
-                                _ = try buf.append(9);
-                            } else {
-                                if ((esc == 48)) {
-                                    _ = try buf.append(0);
-                                } else {
-                                    if ((esc == 92)) {
-                                        _ = try buf.append(92);
-                                    } else {
-                                        if ((esc == 34)) {
-                                            _ = try buf.append(34);
-                                        } else {
-                                            if ((esc == 39)) {
-                                                _ = try buf.append(39);
-                                            } else {
-                                                if ((esc == 96)) {
-                                                    _ = try buf.append(96);
-                                                } else {
-                                                    if ((esc == 36)) {
-                                                        _ = try buf.append(36);
-                                                    } else {
-                                                        _ = try buf.append(esc);
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    _ = try self.appendDecodedEscape(esc, (&buf));
                 } else {
                     _ = try buf.append(c);
                 }
@@ -2728,19 +2800,7 @@ pub fn readStringKey(self: *@This(), quote: u8) ![]const u8 {
                     }
                     const esc = self.peek();
                     self.pos = (self.pos + 1);
-                    if ((esc == 110)) {
-                        _ = try buf.append(10);
-                    } else {
-                        if ((esc == 114)) {
-                            _ = try buf.append(13);
-                        } else {
-                            if ((esc == 116)) {
-                                _ = try buf.append(9);
-                            } else {
-                                _ = try buf.append(esc);
-                            }
-                        }
-                    }
+                    _ = try self.appendDecodedEscape(esc, (&buf));
                     continue;
                 }
                 _ = try buf.append(ch);

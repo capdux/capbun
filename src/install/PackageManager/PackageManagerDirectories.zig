@@ -796,7 +796,9 @@ _ = Output.prettyErrorln("No packages! Deleted empty lockfile", .{});
             }
             switch (pw_fd.writeAll(pw.bytes)) {
 .result => {
-
+if ((log_level != .silent)) {
+                _ = Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges in {s}<r>", .{ pw.rel_path });
+            }
 },
 .err => |e| {
 _ = Output.err(e, "failed to write {s}", .{ pw.rel_path });

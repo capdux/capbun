@@ -774,6 +774,63 @@ pub fn rewriteNonAliasNpmRanges(allocator: Allocator, contents: []const u8) ?[]c
         return out.items;
 }
 
+pub fn normalizeResolutionKey(scratch: Allocator, key: []const u8) ![]const u8 {
+        const start: usize = (if (((key.len > 0) and (key[0] == 64))) @as(usize, 1) else 0);
+        if (std.mem.indexOfScalar(u8, key[start..], 47)) |rel| {
+            _ = &rel;
+            const slash = (start + rel);
+            const p_parts = splitDescriptor(key[0..slash]);
+            const d_parts = splitDescriptor(key[(slash + 1)..]);
+            const p_norm = (if ((p_parts[1].len > 0)) try std.fmt.allocPrint(scratch, "{s}@{s}", .{ p_parts[0], p_parts[1] }) else p_parts[0]);
+            const d_norm = (if ((d_parts[1].len > 0)) try std.fmt.allocPrint(scratch, "{s}@{s}", .{ d_parts[0], d_parts[1] }) else d_parts[0]);
+            return std.fmt.allocPrint(scratch, "{s}/{s}", .{ p_norm, d_norm });
+        }
+        const parts = splitDescriptor(key);
+        if ((parts[1].len > 0)) {
+            return std.fmt.allocPrint(scratch, "{s}@{s}", .{ parts[0], parts[1] });
+        }
+        return parts[0];
+}
+
+pub fn lookupResolution(scratch: Allocator, map: *const bun.StringHashMap(string), parent_name: []const u8, parent_range: []const u8, dep_name: []const u8, dep_range: []const u8) !?[]const u8 {
+        if ((parent_name.len > 0)) {
+            if (((parent_range.len > 0) and (dep_range.len > 0))) {
+                const k = try std.fmt.allocPrint(scratch, "{s}@{s}/{s}@{s}", .{ parent_name, parent_range, dep_name, dep_range });
+                if (map.get(k)) |v| {
+                    _ = &v;
+                    return v;
+                }
+            }
+            if ((parent_range.len > 0)) {
+                const k = try std.fmt.allocPrint(scratch, "{s}@{s}/{s}", .{ parent_name, parent_range, dep_name });
+                if (map.get(k)) |v| {
+                    _ = &v;
+                    return v;
+                }
+            }
+            if ((dep_range.len > 0)) {
+                const k = try std.fmt.allocPrint(scratch, "{s}/{s}@{s}", .{ parent_name, dep_name, dep_range });
+                if (map.get(k)) |v| {
+                    _ = &v;
+                    return v;
+                }
+            }
+            const k = try std.fmt.allocPrint(scratch, "{s}/{s}", .{ parent_name, dep_name });
+            if (map.get(k)) |v| {
+                _ = &v;
+                return v;
+            }
+        }
+        if ((dep_range.len > 0)) {
+            const k = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ dep_name, dep_range });
+            if (map.get(k)) |v| {
+                _ = &v;
+                return v;
+            }
+        }
+        return map.get(dep_name);
+}
+
 pub fn isRootWorkspace(entry: BerryEntry) bool {
         return strings.endsWithComptime(entry.resolution, "@workspace:.");
 }
@@ -1173,7 +1230,7 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                         _ = &prop;
                         const k = (((blk_oc_15: { const __o_15 = prop.key; const __R_15 = CpOptType(@TypeOf(cp_opt_unwrap(__o_15).asString(scratch))); if (cp_opt_is_null(__o_15)) break :blk_oc_15 @as(__R_15, null); break :blk_oc_15 @as(__R_15, cp_opt_unwrap(__o_15).asString(scratch)); })) orelse continue);
                         const v = (((blk_oc_16: { const __o_16 = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value); const __R_16 = CpOptType(@TypeOf(cp_opt_unwrap(__o_16).asString(scratch))); if (cp_opt_is_null(__o_16)) break :blk_oc_16 @as(__R_16, null); break :blk_oc_16 @as(__R_16, cp_opt_unwrap(__o_16).asString(scratch)); })) orelse continue);
-                        _ = try resolutions_map.put(k, normalizeRangeForKey(v));
+                        _ = try resolutions_map.put(try normalizeResolutionKey(scratch, k), normalizeRangeForKey(v));
                     }
                 }
             }
@@ -1393,7 +1450,7 @@ else => null,
             _ = &dep_pid_opt;
             var fallback_range: ?[]const u8 = null;
             _ = &fallback_range;
-            if (resolutions_map.get((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name))) |res_target| {
+            if (try lookupResolution(scratch, (&resolutions_map), root_name, "", (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), lookup_range)) |res_target| {
                 _ = &res_target;
                 const res_key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), res_target });
                 dep_pid_opt = spec_to_pkg.get(res_key);
@@ -1462,15 +1519,17 @@ else => null,
                     const vs = try string_buf.append(lookup_range);
                     const pv = ((Dependency.parse(allocator, ns, nh, vs.slice(lockfile.buffers.string_bytes.items), (&vs.sliced(lockfile.buffers.string_bytes.items)), log, manager)) orelse (Dependency.Version.zeroed));
                     _ = lockfile.buffers.dependencies.appendAssumeCapacity(Dependency{ .name = ns, .name_hash = nh, .version = pv, .behavior = .{ .prod = (d.kind == .prod), .peer = (d.kind == .peer) } });
-                    const entry_name = (if ((entry.resolution.len > 0)) splitDescriptor(entry.resolution)[0] else (if ((entry.specs.len > 0)) splitDescriptor(entry.specs[0])[0] else ""));
-                    var entry_pid_opt = spec_to_pkg.get(key);
+                    const entry_parts = (if ((entry.resolution.len > 0)) splitDescriptor(entry.resolution) else (if ((entry.specs.len > 0)) splitDescriptor(entry.specs[0]) else .{ "", "" }));
+                    const entry_name = entry_parts[0];
+                    const entry_range = (if ((entry.specs.len > 0)) splitDescriptor(entry.specs[0])[1] else entry_parts[1]);
+                    var entry_pid_opt: ?PackageID = null;
                     _ = &entry_pid_opt;
-                    if ((entry_pid_opt == null)) {
-                        if (resolutions_map.get((if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name))) |res_target| {
-                            _ = &res_target;
-                            const res_key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), res_target });
-                            entry_pid_opt = spec_to_pkg.get(res_key);
-                        }
+                    if (try lookupResolution(scratch, (&resolutions_map), entry_name, entry_range, (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), lookup_range)) |res_target| {
+                        _ = &res_target;
+                        const res_key = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), res_target });
+                        entry_pid_opt = spec_to_pkg.get(res_key);
+                    } else {
+                        entry_pid_opt = spec_to_pkg.get(key);
                     }
                     const dep_pid = (if ((d.kind == .peer)) ((entry_pid_opt) orelse (Install.invalid_package_id)) else ((entry_pid_opt) orelse { return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ (if (@typeInfo(@TypeOf(d)) == .@"enum" or @typeInfo(@TypeOf(d)) == .@"union") @tagName(d) else if (@typeInfo(@TypeOf(d)) == .pointer and @typeInfo(@TypeOf(d)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(d)).pointer.child) == .@"union")) @tagName(d.*) else d.name), redactUrlPassword(scratch, lookup_range), entry_name }); }));
                     _ = lockfile.buffers.resolutions.appendAssumeCapacity(dep_pid);
