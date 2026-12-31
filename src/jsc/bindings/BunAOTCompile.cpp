@@ -135,16 +135,18 @@ static void ensureHostBindings()
     static std::once_flag onceFlag;
     std::call_once(onceFlag, [] {
         JSC::initialize();
+        if (!g_wtfConfig.isPermanentlyFrozen) {
 #if !OS(WINDOWS)
-        extern char** environ;
-        if (environ) {
-            for (char** p = environ; *p; ++p) {
-                const char* env = *p;
-                if (env[0] == 'B' && env[1] == 'U' && env[2] == 'N' && env[3] == '_' && env[4] == 'J' && env[5] == 'S' && env[6] == 'C' && env[7] == '_')
-                    JSC::Options::setOption(env + 8);
+            extern char** environ;
+            if (environ) {
+                for (char** p = environ; *p; ++p) {
+                    const char* env = *p;
+                    if (env[0] == 'B' && env[1] == 'U' && env[2] == 'N' && env[3] == '_' && env[4] == 'J' && env[5] == 'S' && env[6] == 'C' && env[7] == '_')
+                        JSC::Options::setOption(env + 8);
+                }
             }
-        }
 #endif
+        }
         Bun__AOT__setNamesOfHost();
         if (!JSC::AOT::BuiltinBindings::hasHost())
             Bun__AOT__registerHostBindings();
