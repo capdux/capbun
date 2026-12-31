@@ -1093,6 +1093,9 @@ function ClientRequest(input, options, cb) {
           return;
         }
         agentSocket = socket;
+        if (protocol === "https:" && socket._rejectUnauthorized === false && this[kTls]?.rejectUnauthorized === undefined) {
+          this._ensureTls().rejectUnauthorized = false;
+        }
         go(url, proxy, false);
         flushDeferredSocketEvents();
       });
@@ -1156,7 +1159,10 @@ function ClientRequest(input, options, cb) {
               return;
             }
             agentSocket = _socket;
-            go(url, this[kAgent]?.[kProxyConfig] ? undefined : proxy, false);
+            if (protocol === "https:" && _socket?._rejectUnauthorized === false && this[kTls]?.rejectUnauthorized === undefined) {
+              this._ensureTls().rejectUnauthorized = false;
+            }
+            go(url, this[kAgent]?.[kProxyConfig] || _socket?.encrypted ? undefined : proxy, false);
             flushDeferredSocketEvents();
           }),
         );
