@@ -326,7 +326,16 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
                     var css_chunk_entry = try css_chunks.getOrPut(hash_to_use);
                     _ = &css_chunk_entry;
                     if ((!css_chunk_entry.found_existing)) {
-                        css_chunk_entry.value_ptr.* = Chunk{ .entry_point = .{ .entry_point_id = entry_bit, .source_index = source_index, .is_entry_point = true }, .entry_bits = entry_point_chunk_bits, .content = .{ .css = .{ .imports_in_chunk_in_order = order, .asts = bun.handleOom(ctx.allocator().alloc(bun.css.BundlerStyleSheet, order.len)) } }, .output_source_map = SourceMap.SourceMapPieces.init(ctx.allocator()), .flags = .{ .has_html_chunk = has_html_chunk, .is_browser_chunk_from_server_build = (could_be_browser_target_from_server_build and (ast_targets[@as(usize, @intCast(source_index))] == .browser)) } };
+                        const CSSPartsMap = std.AutoArrayHashMapUnmanaged(Index.Int, usize);
+                        var css_files_with_parts_in_chunk = CSSPartsMap{  };
+                        _ = &css_files_with_parts_in_chunk;
+                        for (cp_iter_slice(order.slice())) |entry| {
+                            _ = &entry;
+                            if ((entry.kind == .source_index)) {
+                                _ = bun.handleOom(css_files_with_parts_in_chunk.put(ctx.allocator(), entry.kind.source_index.get(), 0));
+                            }
+                        }
+                        css_chunk_entry.value_ptr.* = Chunk{ .entry_point = .{ .entry_point_id = entry_bit, .source_index = source_index, .is_entry_point = true }, .entry_bits = entry_point_chunk_bits, .content = .{ .css = .{ .imports_in_chunk_in_order = order, .asts = bun.handleOom(ctx.allocator().alloc(bun.css.BundlerStyleSheet, order.len)) } }, .files_with_parts_in_chunk = css_files_with_parts_in_chunk, .output_source_map = SourceMap.SourceMapPieces.init(ctx.allocator()), .flags = .{ .has_html_chunk = has_html_chunk, .is_browser_chunk_from_server_build = (could_be_browser_target_from_server_build and (ast_targets[@as(usize, @intCast(source_index))] == .browser)) } };
                     }
                     continue;
                 }
@@ -404,8 +413,8 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
                             if ((!contributes_code.isSet(source_index.get()))) {
                                 continue;
                             }
-                            const js_chunk_key = (blk_u_13: {
-                            break :blk_u_13 try temp_allocator.dupe(u8, entry_bits.bytes(ctx.graph.entry_points.len));
+                            const js_chunk_key = (blk_u_14: {
+                            break :blk_u_14 try temp_allocator.dupe(u8, entry_bits.bytes(ctx.graph.entry_points.len));
 
 });
                             var js_chunk_entry = try js_chunks.getOrPut(js_chunk_key);
@@ -456,14 +465,14 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
             }
         }
         if ((css_chunks.count() > 0)) {
-            const sorted_css_keys = (blk_u_15: {
-            break :blk_u_15 try temp_allocator.dupe(u64, css_chunks.keys());
+            const sorted_css_keys = (blk_u_16: {
+            break :blk_u_16 try temp_allocator.dupe(u64, css_chunks.keys());
 
 });
             const void_ctx: void = undefined;
             _ = std.sort.pdq(u64, sorted_css_keys, void_ctx, std.sort.asc(u64));
-            var remapped_css_indexes = (blk_u_16: {
-            break :blk_u_16 try temp_allocator.alloc(u32, css_chunks.count());
+            var remapped_css_indexes = (blk_u_17: {
+            break :blk_u_17 try temp_allocator.alloc(u32, css_chunks.count());
 
 });
             _ = &remapped_css_indexes;
@@ -472,8 +481,8 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
             {
                 var k_idx: usize = 0;
                 _ = &k_idx;
-                const __end_17 = sorted_css_keys.len;
-                while (k_idx < __end_17) : (k_idx += 1) {
+                const __end_18 = sorted_css_keys.len;
+                while (k_idx < __end_18) : (k_idx += 1) {
                     const key = sorted_css_keys[@as(usize, @intCast(k_idx))];
                     const sorted_index: usize = (base_sorted_len + @as(usize, @intCast(k_idx)));
                     const index = ((css_chunks.getIndex(key)) orelse unreachable);
@@ -497,8 +506,8 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
         {
             var chunk_id: usize = 0;
             _ = &chunk_id;
-            const __end_20 = chunks.len;
-            while (chunk_id < __end_20) : (chunk_id += 1) {
+            const __end_21 = chunks.len;
+            while (chunk_id < __end_21) : (chunk_id += 1) {
                 var chunk = (&chunks[@as(usize, @intCast(chunk_id))]);
                 _ = &chunk;
                 if (chunk.entry_point.is_entry_point) {
@@ -518,11 +527,11 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
         var unique_key_builder = try bun.StringBuilder.initCapacity(ctx.allocator(), (unique_key_item_len * chunks.len));
         _ = &unique_key_builder;
         ctx.unique_key_buf = unique_key_builder.allocatedSlice();
-        var unique_key_guard = UniqueKeyBuilderErrGuard{ .builder = (blk_u_21: {
-        break :blk_u_21 (&unique_key_builder);
+        var unique_key_guard = UniqueKeyBuilderErrGuard{ .builder = (blk_u_22: {
+        break :blk_u_22 (&unique_key_builder);
 
-}), .ctx = (blk_u_22: {
-        break :blk_u_22 (&ctx.*);
+}), .ctx = (blk_u_23: {
+        break :blk_u_23 (&ctx.*);
 
 }) };
         _ = &unique_key_guard;
@@ -536,8 +545,8 @@ pub noinline fn computeChunks(ctx: *LinkerContext, unique_key: u64) ![]Chunk {
         {
             var chunk_id: usize = 0;
             _ = &chunk_id;
-            const __end_23 = chunks.len;
-            while (chunk_id < __end_23) : (chunk_id += 1) {
+            const __end_24 = chunks.len;
+            while (chunk_id < __end_24) : (chunk_id += 1) {
                 var chunk = (&chunks[@as(usize, @intCast(chunk_id))]);
                 _ = &chunk;
                 chunk.unique_key = unique_key_builder.fmt("{f}C{d:0>8}", .{ bun.fmt.hexIntLower(unique_key), @as(usize, @intCast(chunk_id)) });
@@ -619,8 +628,8 @@ else => .server,
                     } else {
                         var opened_dir = open_res.?;
                         _ = &opened_dir;
-                        var _dir_guard = CloseGuard(@TypeOf(opened_dir)){ .ptr = (blk_u_24: {
-                        break :blk_u_24 (&opened_dir);
+                        var _dir_guard = CloseGuard(@TypeOf(opened_dir)){ .ptr = (blk_u_25: {
+                        break :blk_u_25 (&opened_dir);
 
 }) };
                         _ = &_dir_guard;

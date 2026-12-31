@@ -3949,6 +3949,18 @@ function decrementPipelineQueuedBytes(socket, bytes) {
   }
 }
 
+function destroyQueuedRequest(http_req) {
+  if (http_req && !http_req.destroyed && !http_req[kHandle]?.upgraded) {
+    const reqIncomplete = !http_req.complete;
+    http_req[kHandle] = undefined;
+    if (reqIncomplete && http_req.listenerCount("error") > 0) {
+      http_req.destroy(new ConnResetException("aborted"));
+    } else {
+      http_req.destroy();
+    }
+  }
+}
+
 function clearNodeHTTPPipelineQueue(socket) {
   socket[kPipelineQueuedBytes] = 0;
   socket[kPipelineBackpressurePaused] = false;
@@ -3958,10 +3970,11 @@ function clearNodeHTTPPipelineQueue(socket) {
   const err = $ERR_STREAM_DESTROYED("write");
   for (let i = 0; i < queue.length; i++) {
     const entry = queue[i];
-    const { http_res, handle } = entry;
+    const { http_req, http_res, handle } = entry;
     http_res[kQueued] = false;
     handle?.setClosed?.();
     http_res[kHandle]?.setClosed?.();
+    destroyQueuedRequest(http_req);
     const pending = http_res[kPipelinePending];
     if (pending) {
       http_res[kPipelinePending] = undefined;
@@ -4016,6 +4029,7 @@ function drainNodeHTTPPipeline(socket) {
       (handle.flags & NodeHTTPResponseFlags.closed_or_completed)
     ) {
       handle?.setClosed?.();
+      destroyQueuedRequest(http_req);
       const pending = http_res[kPipelinePending];
       if (pending) {
         http_res[kPipelinePending] = undefined;
@@ -4038,6 +4052,7 @@ function drainNodeHTTPPipeline(socket) {
     if (socket[kHandle].startPipelinedResponse) {
       if (!socket[kHandle].startPipelinedResponse(handle, false, false)) {
         handle?.setClosed?.();
+        destroyQueuedRequest(http_req);
         if (!http_res._closed) {
           emitCloseNT(http_res);
         }

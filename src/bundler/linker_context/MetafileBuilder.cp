@@ -133,9 +133,13 @@ pub fn generateChunkJson(
     writer.writeAll(",\n      \"inputs\": {")?;
     let first_chunk_input = true;
     let chunk_iter = chunk.files_with_parts_in_chunk.iterator();
+    let css_single_input_bytes: usize = 0;
+    if (chunk.content == .css && chunk.files_with_parts_in_chunk.count() == 1 && chunk.final_output_size > 0) {
+        css_single_input_bytes = chunk.final_output_size - 1;
+    }
     while (entry := chunk_iter.next()) {
         const file_source_index = entry.key_ptr.*;
-        const bytes_in_output = entry.value_ptr.*;
+        const bytes_in_output = if (css_single_input_bytes > 0) css_single_input_bytes else entry.value_ptr.*;
         if (file_source_index >= sources.len) continue;
         if (file_source_index == Index.runtime.get()) continue;
 

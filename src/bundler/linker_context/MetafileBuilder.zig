@@ -248,9 +248,14 @@ pub fn generateChunkJson(allocator: std.mem.Allocator, c: *const LinkerContext, 
         _ = &first_chunk_input;
         var chunk_iter = chunk.files_with_parts_in_chunk.iterator();
         _ = &chunk_iter;
+        var css_single_input_bytes: usize = 0;
+        _ = &css_single_input_bytes;
+        if ((((chunk.content == .css) and (chunk.files_with_parts_in_chunk.count() == 1)) and (chunk.final_output_size > 0))) {
+            css_single_input_bytes = (chunk.final_output_size - 1);
+        }
         while (chunk_iter.next()) |entry| {
             const file_source_index = entry.key_ptr.*;
-            const bytes_in_output = entry.value_ptr.*;
+            const bytes_in_output = (if ((css_single_input_bytes > 0)) css_single_input_bytes else entry.value_ptr.*);
             if ((file_source_index >= sources.len)) {
                 continue;
             }

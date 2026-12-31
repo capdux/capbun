@@ -195,6 +195,13 @@ pub noinline fn computeChunks(
             };
             let css_chunk_entry = css_chunks.getOrPut(hash_to_use)?;
             if (!css_chunk_entry.found_existing) {
+                const CSSPartsMap = std.AutoArrayHashMapUnmanaged(Index.Int, usize);
+                let css_files_with_parts_in_chunk = CSSPartsMap{};
+                for (entry of order.slice()) {
+                    if (entry.kind == .source_index) {
+                        bun.handleOom(css_files_with_parts_in_chunk.put(ctx.allocator(), entry.kind.source_index.get(), 0));
+                    }
+                }
                 css_chunk_entry.value_ptr.* = Chunk{
                     entry_point: .{
                         entry_point_id: entry_bit,
@@ -208,6 +215,7 @@ pub noinline fn computeChunks(
                             asts: bun.handleOom(ctx.allocator().alloc(bun.css.BundlerStyleSheet, order.len)),
                         },
                     },
+                    files_with_parts_in_chunk: css_files_with_parts_in_chunk,
                     output_source_map: SourceMap.SourceMapPieces.init(ctx.allocator()),
                     flags: .{
                         has_html_chunk: has_html_chunk,
