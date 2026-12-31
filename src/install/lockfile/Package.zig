@@ -176,6 +176,7 @@ pub const DiffSummary = struct {
     added_trusted_dependencies: std.array_hash_map.ArrayHashMapUnmanaged(TruncatedPackageNameHash, bool, ArrayIdentityContext, false) = .{},
     removed_trusted_dependencies: TrustedDependenciesSet = .{},
     patched_dependencies_changed: bool = false,
+    package_extensions_changed: bool = false,
 
 pub inline fn sum(self: *DiffSummary, that: DiffSummary) void {
             self.add = (self.add + that.add);
@@ -185,11 +186,11 @@ pub inline fn sum(self: *DiffSummary, that: DiffSummary) void {
     }
 
 pub inline fn changesDependencies(self: DiffSummary) bool {
-            return (((((self.add > 0) or (self.remove > 0)) or (self.update > 0)) or self.overrides_changed) or self.catalogs_changed);
+            return ((((((self.add > 0) or (self.remove > 0)) or (self.update > 0)) or self.overrides_changed) or self.catalogs_changed) or self.package_extensions_changed);
     }
 
 pub inline fn hasDiffs(self: DiffSummary) bool {
-            return ((((((((self.add > 0) or (self.remove > 0)) or (self.update > 0)) or self.overrides_changed) or self.catalogs_changed) or (self.added_trusted_dependencies.count() > 0)) or (self.removed_trusted_dependencies.count() > 0)) or self.patched_dependencies_changed);
+            return (((((((((self.add > 0) or (self.remove > 0)) or (self.update > 0)) or self.overrides_changed) or self.catalogs_changed) or self.package_extensions_changed) or (self.added_trusted_dependencies.count() > 0)) or (self.removed_trusted_dependencies.count() > 0)) or self.patched_dependencies_changed);
     }
 };
 
@@ -636,6 +637,175 @@ pub fn generate(pm: *PackageManager, allocator: Allocator, log: *logger.Log, fro
                 }
                 break :patched_dependencies_changed false;
 };
+                if (is_root) {
+                    summary.package_extensions_changed = pkg_ext_changed: {
+                    const from_buf = from_lockfile.buffers.string_bytes.items;
+                    const ext_keys = to_lockfile.package_extensions.entries.keys();
+                    const ext_vals = to_lockfile.package_extensions.entries.values();
+                    const pkg_slice = from_lockfile.packages.slice();
+                    const pkg_names = pkg_slice.items(.name);
+                    const pkg_resolutions = pkg_slice.items(.resolution);
+                    const pkg_deps_slices = pkg_slice.items(.dependencies);
+                    var matched_applied: usize = 0;
+                    _ = &matched_applied;
+                    var pkg_i: usize = 0;
+                    _ = &pkg_i;
+                    while ((pkg_i < from_lockfile.packages.len)) : (pkg_i = (pkg_i + 1)) {
+                        const res = pkg_resolutions[@as(usize, @intCast(pkg_i))];
+                        if ((res.tag != .npm)) {
+                            continue;
+                        }
+                        const pkg_name = pkg_names[@as(usize, @intCast(pkg_i))].slice(from_buf);
+                        const version = (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).npm.version;
+                        const pkg_key = try std.fmt.allocPrint(allocator, "{s}@{f}", .{ pkg_name, version.fmt(from_buf) });
+                        defer {
+                        {
+                            _ = allocator.free(pkg_key);
+                        }
+                        }
+                        const applied_rec = from_lockfile.package_extensions.applied.getPtr(pkg_key);
+                        if ((applied_rec != null)) {
+                            matched_applied = (matched_applied + 1);
+                        }
+                        var matched: std.ArrayListUnmanaged(Lockfile.PackageExtensionDep) = .{};
+                        _ = &matched;
+                        defer {
+                        _ = matched.deinit(allocator);
+                        }
+                        if ((ext_keys.len > 0)) {
+                            var ei: usize = 0;
+                            _ = &ei;
+                            while ((ei < ext_keys.len)) : (ei = (ei + 1)) {
+                                const key = ext_keys[@as(usize, @intCast(ei))];
+                                var matches = false;
+                                _ = &matches;
+                                if (std.mem.eql(u8, key, pkg_name)) {
+                                    matches = true;
+                                } else {
+                                    if ((((key.len > (pkg_name.len + 1)) and std.mem.startsWith(u8, key, pkg_name)) and (key[@as(usize, @intCast(pkg_name.len))] == 64))) {
+                                        const range_str = key[(pkg_name.len + 1)..];
+                                        const range_sliced = Semver.SlicedString.init(range_str, range_str);
+                                        const parsed_range = (blk_catch_0: { break :blk_catch_0 ((Semver.Query.parse(allocator, range_str, range_sliced)) catch |__ce_0| { _ = &__ce_0; continue; }); });
+                                        if ((parsed_range.@"is *"() or parsed_range.satisfies(version, range_str, from_buf))) {
+                                            matches = true;
+                                        }
+                                    }
+                                }
+                                if ((!matches)) {
+                                    continue;
+                                }
+                                for (ext_vals[@as(usize, @intCast(ei))].items) |ext| {
+                                    _ = &ext;
+                                    var dup = false;
+                                    _ = &dup;
+                                    for (matched.items) |prev| {
+                                        _ = &prev;
+                                        if ((prev.name_hash == ext.name_hash)) {
+                                            dup = true;
+                                            break;
+                                        }
+                                    }
+                                    if ((!dup)) {
+                                        _ = try matched.append(allocator, ext);
+                                    }
+                                }
+                            }
+                        }
+                        if (((applied_rec == null) and (matched.items.len == 0))) {
+                            continue;
+                        }
+                        const deps = pkg_deps_slices[@as(usize, @intCast(pkg_i))].get(from_lockfile.buffers.dependencies.items);
+                        if (applied_rec) |rec| {
+                            _ = &rec;
+                            for (rec.dependencies.items) |n| {
+                                _ = &n;
+                                var found = false;
+                                _ = &found;
+                                for (matched.items) |ext| {
+                                    _ = &ext;
+                                    if ((std.mem.eql(u8, (if (@typeInfo(@TypeOf(ext)) == .@"enum" or @typeInfo(@TypeOf(ext)) == .@"union") @tagName(ext) else if (@typeInfo(@TypeOf(ext)) == .pointer and @typeInfo(@TypeOf(ext)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"union")) @tagName(ext.*) else ext.name), n) and (!ext.behavior.isPeer()))) {
+                                        for (cp_iter_slice(deps)) |dep| {
+                                            _ = &dep;
+                                            if ((((dep.name_hash == ext.name_hash) and (!dep.behavior.isPeer())) and std.mem.eql(u8, dep.version.literal.slice(from_buf), ext.specifier))) {
+                                                found = true;
+                                                break;
+                                            }
+                                        }
+                                        break;
+                                    }
+                                }
+                                if ((!found)) {
+                                    break :pkg_ext_changed true;
+                                }
+                            }
+                            for (rec.peer_dependencies.items) |n| {
+                                _ = &n;
+                                var found = false;
+                                _ = &found;
+                                for (matched.items) |ext| {
+                                    _ = &ext;
+                                    if ((std.mem.eql(u8, (if (@typeInfo(@TypeOf(ext)) == .@"enum" or @typeInfo(@TypeOf(ext)) == .@"union") @tagName(ext) else if (@typeInfo(@TypeOf(ext)) == .pointer and @typeInfo(@TypeOf(ext)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"union")) @tagName(ext.*) else ext.name), n) and ext.behavior.isPeer())) {
+                                        for (cp_iter_slice(deps)) |dep| {
+                                            _ = &dep;
+                                            if (((((dep.name_hash == ext.name_hash) and dep.behavior.isPeer()) and (dep.behavior.optional == ext.behavior.optional)) and std.mem.eql(u8, dep.version.literal.slice(from_buf), ext.specifier))) {
+                                                found = true;
+                                                break;
+                                            }
+                                        }
+                                        break;
+                                    }
+                                }
+                                if ((!found)) {
+                                    break :pkg_ext_changed true;
+                                }
+                            }
+                            for (rec.optional_peers.items) |n| {
+                                _ = &n;
+                                var found = false;
+                                _ = &found;
+                                for (matched.items) |ext| {
+                                    _ = &ext;
+                                    if ((std.mem.eql(u8, (if (@typeInfo(@TypeOf(ext)) == .@"enum" or @typeInfo(@TypeOf(ext)) == .@"union") @tagName(ext) else if (@typeInfo(@TypeOf(ext)) == .pointer and @typeInfo(@TypeOf(ext)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"union")) @tagName(ext.*) else ext.name), n) and ext.behavior.isOptionalPeer())) {
+                                        for (cp_iter_slice(deps)) |dep| {
+                                            _ = &dep;
+                                            if ((((dep.name_hash == ext.name_hash) and dep.behavior.isPeer()) and dep.behavior.optional)) {
+                                                found = true;
+                                                break;
+                                            }
+                                        }
+                                        break;
+                                    }
+                                }
+                                if ((!found)) {
+                                    break :pkg_ext_changed true;
+                                }
+                            }
+                        }
+                        for (matched.items) |ext| {
+                            _ = &ext;
+                            var exists = false;
+                            _ = &exists;
+                            for (cp_iter_slice(deps)) |dep| {
+                                _ = &dep;
+                                if ((dep.name_hash == ext.name_hash)) {
+                                    exists = true;
+                                    if (((ext.behavior.isOptionalPeer() and dep.behavior.isPeer()) and (!dep.behavior.optional))) {
+                                        break :pkg_ext_changed true;
+                                    }
+                                    break;
+                                }
+                            }
+                            if ((!exists)) {
+                                break :pkg_ext_changed true;
+                            }
+                        }
+                    }
+                    if ((matched_applied != from_lockfile.package_extensions.applied.count())) {
+                        break :pkg_ext_changed true;
+                    }
+                    break :pkg_ext_changed false;
+};
+                }
                 var i: usize = 0;
                 _ = &i;
                 for (cp_mut_slice(&from_deps)) |*from_dep| {
@@ -2257,7 +2427,7 @@ _ = unreachable;
                                     const spec_expr = (((if (@typeInfo(@TypeOf(dep_prop)) == .@"enum") @intFromEnum(dep_prop) else dep_prop.value)) orelse continue);
                                     const raw_opt = spec_expr.asString(allocator);
                                     if ((raw_opt == null)) {
-                                        _ = try log.addWarningFmt(source, spec_expr.loc, allocator, "Ignored \"{s}\" in \"packageExtensions\": expected a version, a tag, a git repository or a tarball URL for every dependency", .{ ext_key_raw });
+                                        _ = try log.addWarningFmt(source, spec_expr.loc, allocator, "Ignored \"{s}\" in \"packageExtensions\": expected a map of specifiers", .{ ext_key_raw });
                                         entry_valid = false;
                                         break;
                                     }
@@ -2452,7 +2622,7 @@ pub fn nameRangeOnDisk(allocator: Allocator, source: *const logger.Source) logge
         _ = temp_log.deinit();
         }
         _ = initializeStore();
-        const json = (blk_catch_2: { break :blk_catch_2 ((BunJSON.parsePackageJSONUTF8(source, (&temp_log), allocator)) catch |__ce_2| { _ = &__ce_2; return logger.Range.None; }); });
+        const json = (blk_catch_3: { break :blk_catch_3 ((BunJSON.parsePackageJSONUTF8(source, (&temp_log), allocator)) catch |__ce_3| { _ = &__ce_3; return logger.Range.None; }); });
         if (json.get("name")) |name_expr| {
             _ = &name_expr;
             return source.rangeOfString(name_expr.loc);

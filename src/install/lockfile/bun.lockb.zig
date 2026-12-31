@@ -255,6 +255,51 @@ else => {
         const config_version: bun.ConfigVersion = ((options.config_version) orelse (.current));
         _ = try writer.writeAll(std.mem.asBytes((&has_config_version_tag)));
         _ = try writer.writeInt(u64, @intFromEnum(config_version), .little);
+        if ((lockfile.package_extensions.applied.count() > 0)) {
+            var ext_count: u32 = 0;
+            _ = &ext_count;
+            for (lockfile.package_extensions.applied.values()) |rec| {
+                _ = &rec;
+                if ((((rec.dependencies.items.len > 0) or (rec.peer_dependencies.items.len > 0)) or (rec.optional_peers.items.len > 0))) {
+                    ext_count = (ext_count + 1);
+                }
+            }
+            if ((ext_count > 0)) {
+                _ = try writer.writeAll(std.mem.asBytes((&has_package_extensions_tag)));
+                _ = try writer.writeInt(u32, ext_count, .little);
+                const ext_keys = lockfile.package_extensions.applied.keys();
+                const ext_vals = lockfile.package_extensions.applied.values();
+                var ei: usize = 0;
+                _ = &ei;
+                while ((ei < ext_keys.len)) : (ei = (ei + 1)) {
+                    const rec = (&ext_vals[@as(usize, @intCast(ei))]);
+                    if ((((rec.dependencies.items.len == 0) and (rec.peer_dependencies.items.len == 0)) and (rec.optional_peers.items.len == 0))) {
+                        continue;
+                    }
+                    const k = ext_keys[@as(usize, @intCast(ei))];
+                    _ = try writer.writeInt(u32, @intCast(k.len), .little);
+                    _ = try writer.writeAll(k);
+                    _ = try writer.writeInt(u32, @intCast(rec.dependencies.items.len), .little);
+                    for (rec.dependencies.items) |s| {
+                        _ = &s;
+                        _ = try writer.writeInt(u32, @intCast(s.len), .little);
+                        _ = try writer.writeAll(s);
+                    }
+                    _ = try writer.writeInt(u32, @intCast(rec.peer_dependencies.items.len), .little);
+                    for (rec.peer_dependencies.items) |s| {
+                        _ = &s;
+                        _ = try writer.writeInt(u32, @intCast(s.len), .little);
+                        _ = try writer.writeAll(s);
+                    }
+                    _ = try writer.writeInt(u32, @intCast(rec.optional_peers.items.len), .little);
+                    for (rec.optional_peers.items) |s| {
+                        _ = &s;
+                        _ = try writer.writeInt(u32, @intCast(s.len), .little);
+                        _ = try writer.writeAll(s);
+                    }
+                }
+            }
+        }
         total_size.* = try stream.getPos();
 }
 
@@ -426,8 +471,8 @@ pub fn load(lockfile: *Lockfile, stream: *Stream, allocator: Allocator, log: *lo
                     {
                         var i: usize = 0;
                         _ = &i;
-                        const __end_7 = overrides_name_hashes.items.len;
-                        while (i < __end_7) : (i += 1) {
+                        const __end_11 = overrides_name_hashes.items.len;
+                        while (i < __end_11) : (i += 1) {
                             _ = map.putAssumeCapacity(overrides_name_hashes.items[@as(usize, @intCast(i))], Dependency.toDependency(override_versions_external.items[@as(usize, @intCast(i))], context));
                         }
                     }
@@ -457,8 +502,8 @@ pub fn load(lockfile: *Lockfile, stream: *Stream, allocator: Allocator, log: *lo
                     {
                         var i: usize = 0;
                         _ = &i;
-                        const __end_8 = patched_dependencies_name_and_version_hashes.items.len;
-                        while (i < __end_8) : (i += 1) {
+                        const __end_12 = patched_dependencies_name_and_version_hashes.items.len;
+                        while (i < __end_12) : (i += 1) {
                             const ext = patched_dependencies_paths.items[@as(usize, @intCast(i))];
                             var dep = PatchedDep{ .path = ext.path };
                             _ = &dep;
@@ -504,8 +549,8 @@ return error.InvalidLockfile;
                     {
                         var i: usize = 0;
                         _ = &i;
-                        const __end_9 = default_dep_names.items.len;
-                        while (i < __end_9) : (i += 1) {
+                        const __end_13 = default_dep_names.items.len;
+                        while (i < __end_13) : (i += 1) {
                             _ = lockfile.catalogs.default.putAssumeCapacityContext(default_dep_names.items[@as(usize, @intCast(i))], Dependency.toDependency(default_deps.items[@as(usize, @intCast(i))], context), String.arrayHashContext(lockfile, null));
                         }
                     }
@@ -535,8 +580,8 @@ return error.InvalidLockfile;
                         {
                             var i: usize = 0;
                             _ = &i;
-                            const __end_11 = catalog_dep_names.items.len;
-                            while (i < __end_11) : (i += 1) {
+                            const __end_15 = catalog_dep_names.items.len;
+                            while (i < __end_15) : (i += 1) {
                                 _ = group.putAssumeCapacityContext(catalog_dep_names.items[@as(usize, @intCast(i))], Dependency.toDependency(catalog_deps.items[@as(usize, @intCast(i))], context), String.arrayHashContext(lockfile, null));
                             }
                         }
@@ -560,6 +605,72 @@ return error.InvalidLockfile;
                 }
             }
         }
+        {
+            const remaining_in_buffer = (total_buffer_size -| stream.pos);
+            if (((remaining_in_buffer >= 8) and (total_buffer_size <= stream.buffer.len))) {
+                const next_num = try reader.readInt(u64, .little);
+                if ((next_num == has_package_extensions_tag)) {
+                    const ext_count = try reader.readInt(u32, .little);
+                    var ei: u32 = 0;
+                    _ = &ei;
+                    while ((ei < ext_count)) : (ei = (ei + 1)) {
+                        const key_len = try reader.readInt(u32, .little);
+                        const pkg_key = try (blk_u_16: {
+                        break :blk_u_16 allocator.alloc(u8, key_len);
+
+});
+                        _ = try reader.readNoEof(pkg_key);
+                        const gop = try lockfile.package_extensions.applied.getOrPut(allocator, pkg_key);
+                        if ((!gop.found_existing)) {
+                            gop.key_ptr.* = pkg_key;
+                            gop.value_ptr.* = .{};
+                        } else {
+                            {
+                                _ = allocator.free(pkg_key);
+                            }
+                        }
+                        const deps_len = try reader.readInt(u32, .little);
+                        var di: u32 = 0;
+                        _ = &di;
+                        while ((di < deps_len)) : (di = (di + 1)) {
+                            const s_len = try reader.readInt(u32, .little);
+                            const s_buf = try (blk_u_17: {
+                            break :blk_u_17 allocator.alloc(u8, s_len);
+
+});
+                            _ = try reader.readNoEof(s_buf);
+                            _ = try gop.value_ptr.dependencies.append(allocator, s_buf);
+                        }
+                        const peers_len = try reader.readInt(u32, .little);
+                        var pi: u32 = 0;
+                        _ = &pi;
+                        while ((pi < peers_len)) : (pi = (pi + 1)) {
+                            const s_len = try reader.readInt(u32, .little);
+                            const s_buf = try (blk_u_18: {
+                            break :blk_u_18 allocator.alloc(u8, s_len);
+
+});
+                            _ = try reader.readNoEof(s_buf);
+                            _ = try gop.value_ptr.peer_dependencies.append(allocator, s_buf);
+                        }
+                        const opt_len = try reader.readInt(u32, .little);
+                        var oi: u32 = 0;
+                        _ = &oi;
+                        while ((oi < opt_len)) : (oi = (oi + 1)) {
+                            const s_len = try reader.readInt(u32, .little);
+                            const s_buf = try (blk_u_19: {
+                            break :blk_u_19 allocator.alloc(u8, s_len);
+
+});
+                            _ = try reader.readNoEof(s_buf);
+                            _ = try gop.value_ptr.optional_peers.append(allocator, s_buf);
+                        }
+                    }
+                } else {
+                    stream.pos = (stream.pos - 8);
+                }
+            }
+        }
         lockfile.scratch = Lockfile.Scratch.init(allocator);
         lockfile.package_index = PackageIndex.Map.initContext(allocator, .{});
         lockfile.string_pool = StringPool.init(allocator);
@@ -571,8 +682,8 @@ return error.InvalidLockfile;
             {
                 var id: usize = 0;
                 _ = &id;
-                const __end_12 = name_hashes.len;
-                while (id < __end_12) : (id += 1) {
+                const __end_20 = name_hashes.len;
+                while (id < __end_20) : (id += 1) {
                     const name_hash = name_hashes[@as(usize, @intCast(id))];
                     const resolution = resolutions[@as(usize, @intCast(id))];
                     _ = try lockfile.getOrPutID(@as(PackageID, @truncate(@as(usize, @intCast(id)))), name_hash);
@@ -592,8 +703,8 @@ else => {
             {
                 var id: usize = 0;
                 _ = &id;
-                const __end_13 = name_hashes.len;
-                while (id < __end_13) : (id += 1) {
+                const __end_21 = name_hashes.len;
+                while (id < __end_21) : (id += 1) {
                     const name_hash = name_hashes[@as(usize, @intCast(id))];
                     _ = try lockfile.getOrPutID(@as(PackageID, @truncate(@as(usize, @intCast(id)))), name_hash);
                 }
@@ -643,6 +754,7 @@ const has_empty_trusted_dependencies_tag: u64 = @bitCast(@as([8]u8, ("eMpTrUsT")
 const has_overrides_tag: u64 = @bitCast(@as([8]u8, ("oVeRriDs").*));
 const has_catalogs_tag: u64 = @bitCast(@as([8]u8, ("cAtAlOgS").*));
 const has_config_version_tag: u64 = @bitCast(@as([8]u8, ("cNfGvRsN").*));
+const has_package_extensions_tag: u64 = @bitCast(@as([8]u8, ("pKgExTnS").*));
 
 pub fn validateLoadedLockfile(lockfile: *const Lockfile) !void {
         const pkg_count = lockfile.packages.len;
@@ -664,8 +776,8 @@ pub fn validateLoadedLockfile(lockfile: *const Lockfile) !void {
         {
             var id: usize = 0;
             _ = &id;
-            const __end_14 = pkg_count;
-            while (id < __end_14) : (id += 1) {
+            const __end_22 = pkg_count;
+            while (id < __end_22) : (id += 1) {
                 const resolution = (&pkg_resolutions[@as(usize, @intCast(id))]);
                 switch (resolution.tag) {
 .root, .npm, .folder, .local_tarball, .symlink, .workspace, .remote_tarball => {
@@ -727,8 +839,8 @@ return error.@"invalid resolution tag";
         {
             var tree_idx: usize = 0;
             _ = &tree_idx;
-            const __end_17 = trees.len;
-            while (tree_idx < __end_17) : (tree_idx += 1) {
+            const __end_25 = trees.len;
+            while (tree_idx < __end_25) : (tree_idx += 1) {
                 const tree = trees[@as(usize, @intCast(tree_idx))];
                 if ((tree.id != @as(Lockfile.Tree.Id, @truncate(tree_idx)))) {
                     return error.InvalidLockfile;

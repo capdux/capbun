@@ -1613,6 +1613,51 @@ pub fn cleanWithLogger(self: *Lockfile, manager: *PackageManager, updates: []Pac
         old.package_extension_tarball_urls = .{};
         new_lf.package_extensions = old.package_extensions;
         old.package_extensions = .{};
+        if ((new_lf.package_extensions.applied.count() > 0)) {
+            var present = std.StringHashMapUnmanaged(void){  };
+            _ = &present;
+            defer {
+            {
+                var pit = present.keyIterator();
+                _ = &pit;
+                while (pit.next()) |kp| {
+                    {
+                        _ = old.allocator.free(kp.*);
+                    }
+                }
+                _ = present.deinit(old.allocator);
+            }
+            }
+            const new_buf = new_lf.buffers.string_bytes.items;
+            const new_names = new_lf.packages.items(.name);
+            const new_res = new_lf.packages.items(.resolution);
+            var pi: usize = 0;
+            _ = &pi;
+            while ((pi < new_lf.packages.len)) : (pi = (pi + 1)) {
+                if ((new_res[@as(usize, @intCast(pi))].tag != .npm)) {
+                    continue;
+                }
+                const pk = (blk_catch_19: { break :blk_catch_19 ((std.fmt.allocPrint(old.allocator, "{s}@{f}", .{ new_names[@as(usize, @intCast(pi))].slice(new_buf), (if (@typeInfo(@TypeOf(new_res[@as(usize, @intCast(pi))])) == .@"enum") @intFromEnum(new_res[@as(usize, @intCast(pi))]) else new_res[@as(usize, @intCast(pi))].value).npm.version.fmt(new_buf) })) catch |__ce_19| { _ = &__ce_19; continue; }); });
+                if (present.put(old.allocator, pk, undefined)) |_| {} else |__ce_20| { _ = &__ce_20; {
+                    _ = old.allocator.free(pk);
+                } }
+            }
+            var ai: usize = new_lf.package_extensions.applied.count();
+            _ = &ai;
+            while ((ai > 0)) {
+                ai = (ai - 1);
+                const k = new_lf.package_extensions.applied.keys()[@as(usize, @intCast(ai))];
+                if ((!present.contains(k))) {
+                    var rec = new_lf.package_extensions.applied.values()[@as(usize, @intCast(ai))];
+                    _ = &rec;
+                    _ = rec.deinit(old.allocator);
+                    {
+                        _ = old.allocator.free(k);
+                    }
+                    _ = new_lf.package_extensions.applied.swapRemoveAt(ai);
+                }
+            }
+        }
         {
             var builder = new_lf.stringBuilder();
             _ = &builder;
@@ -1701,7 +1746,7 @@ pub fn hoist(lockfile: *Lockfile, log: *logger.Log, comptime method: Tree.Builde
 }
 
 pub fn fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(client: *Lockfile, manager: *PackageManager, comptime update_os_cpu: bool) OOM!void {
-        if (manager.populateManifestCache(.all)) |_| {} else |__ce_19| { _ = &__ce_19; return; }
+        if (manager.populateManifestCache(.all)) |_| {} else |__ce_21| { _ = &__ce_21; return; }
         const pkgs = client.packages.slice();
         const pkg_names = pkgs.items(.name);
         const pkg_name_hashes = pkgs.items(.name_hash);

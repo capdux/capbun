@@ -1721,6 +1721,38 @@ pub fn cleanWithLogger(
     new_lf.package_extensions = old.package_extensions;
     old.package_extensions = {};
 
+    // Drop applied packageExtensions records for packages no longer in new_lf.
+    if (new_lf.package_extensions.applied.count() > 0) {
+        let present = std.StringHashMapUnmanaged(void){};
+        defer {
+            let pit = present.keyIterator();
+            while (kp := pit.next()) unsafe { old.allocator.free(kp.*); }
+            present.deinit(old.allocator);
+        }
+        const new_buf = new_lf.buffers.string_bytes.items;
+        const new_names = new_lf.packages.items(.name);
+        const new_res = new_lf.packages.items(.resolution);
+        let pi: usize = 0;
+        while (pi < new_lf.packages.len) : (pi += 1) {
+            if (new_res[pi].tag != .npm) continue;
+            const pk = std.fmt.allocPrint(old.allocator, "{s}@{f}", .{ new_names[pi].slice(new_buf), new_res[pi].value.npm.version.fmt(new_buf) }) catch continue;
+            present.put(old.allocator, pk, undefined) catch {
+                unsafe { old.allocator.free(pk); }
+            };
+        }
+        let ai: usize = new_lf.package_extensions.applied.count();
+        while (ai > 0) {
+            ai -= 1;
+            const k = new_lf.package_extensions.applied.keys()[ai];
+            if (!present.contains(k)) {
+                let rec = new_lf.package_extensions.applied.values()[ai];
+                rec.deinit(old.allocator);
+                unsafe { old.allocator.free(k); }
+                new_lf.package_extensions.applied.swapRemoveAt(ai);
+            }
+        }
+    }
+
     {
         let builder = new_lf.stringBuilder();
         for (patched_dep of old.patched_dependencies.values()) builder.count(patched_dep.path.slice(old.buffers.string_bytes.items));

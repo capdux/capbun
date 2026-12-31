@@ -70,6 +70,7 @@ pub struct DiffSummary {
     removed_trusted_dependencies: TrustedDependenciesSet = {},
 
     patched_dependencies_changed: bool = false,
+    package_extensions_changed: bool = false,
 
     inline fn sum(*_, that: DiffSummary) {
         _.add += that.add;
@@ -79,11 +80,12 @@ pub struct DiffSummary {
     }
 
     inline fn changesDependencies(): bool {
-        return _.add > 0 || _.remove > 0 || _.update > 0 || _.overrides_changed || _.catalogs_changed;
+        return _.add > 0 || _.remove > 0 || _.update > 0 || _.overrides_changed || _.catalogs_changed || _.package_extensions_changed;
     }
 
     inline fn hasDiffs(): bool {
         return _.add > 0 || _.remove > 0 || _.update > 0 || _.overrides_changed || _.catalogs_changed ||
+            _.package_extensions_changed ||
             _.added_trusted_dependencies.count() > 0 ||
             _.removed_trusted_dependencies.count() > 0 ||
             _.patched_dependencies_changed;
@@ -598,6 +600,136 @@ pub struct PackageDiff<PackageType> {
             }
             break :patched_dependencies_changed false;
         };
+
+        if (is_root) {
+            summary.package_extensions_changed = pkg_ext_changed: {
+                const from_buf = from_lockfile.buffers.string_bytes.items;
+                const ext_keys = to_lockfile.package_extensions.entries.keys();
+                const ext_vals = to_lockfile.package_extensions.entries.values();
+                const pkg_slice = from_lockfile.packages.slice();
+                const pkg_names = pkg_slice.items(.name);
+                const pkg_resolutions = pkg_slice.items(.resolution);
+                const pkg_deps_slices = pkg_slice.items(.dependencies);
+                let matched_applied: usize = 0;
+
+                let pkg_i: usize = 0;
+                while (pkg_i < from_lockfile.packages.len) : (pkg_i += 1) {
+                    const res = pkg_resolutions[pkg_i];
+                    if (res.tag != .npm) continue;
+                    const pkg_name = pkg_names[pkg_i].slice(from_buf);
+                    const version = res.value.npm.version;
+                    const pkg_key = std.fmt.allocPrint(allocator, "{s}@{f}", .{ pkg_name, version.fmt(from_buf) })?;
+                    defer unsafe { allocator.free(pkg_key); }
+
+                    const applied_rec = from_lockfile.package_extensions.applied.getPtr(pkg_key);
+                    if (applied_rec != null) matched_applied += 1;
+
+                    let matched: std.ArrayListUnmanaged(Lockfile.PackageExtensionDep) = {};
+                    defer matched.deinit(allocator);
+                    if (ext_keys.len > 0) {
+                        let ei: usize = 0;
+                        while (ei < ext_keys.len) : (ei += 1) {
+                            const key = ext_keys[ei];
+                            let matches = false;
+                            if (std.mem.eql(u8, key, pkg_name)) {
+                                matches = true;
+                            } else if (key.len > pkg_name.len + 1 && std.mem.startsWith(u8, key, pkg_name) && key[pkg_name.len] == '@') {
+                                const range_str = key[pkg_name.len + 1 ..];
+                                const range_sliced = Semver.SlicedString.init(range_str, range_str);
+                                const parsed_range = Semver.Query.parse(allocator, range_str, range_sliced) catch continue;
+                                if (parsed_range.@"is *"() || parsed_range.satisfies(version, range_str, from_buf)) {
+                                    matches = true;
+                                }
+                            }
+                            if (!matches) continue;
+                            for (ext of ext_vals[ei].items) {
+                                let dup = false;
+                                for (prev of matched.items) {
+                                    if (prev.name_hash == ext.name_hash) {
+                                        dup = true;
+                                        break;
+                                    }
+                                }
+                                if (!dup) matched.append(allocator, ext)?;
+                            }
+                        }
+                    }
+
+                    if (applied_rec == null && matched.items.len == 0) continue;
+                    const deps = pkg_deps_slices[pkg_i].get(from_lockfile.buffers.dependencies.items);
+
+                    if (rec := applied_rec) {
+                        for (n of rec.dependencies.items) {
+                            let found = false;
+                            for (ext of matched.items) {
+                                if (std.mem.eql(u8, ext.name, n) && !ext.behavior.isPeer()) {
+                                    for (dep of deps) {
+                                        if (dep.name_hash == ext.name_hash && !dep.behavior.isPeer() &&
+                                            std.mem.eql(u8, dep.version.literal.slice(from_buf), ext.specifier))
+                                        {
+                                            found = true;
+                                            break;
+                                        }
+                                    }
+                                    break;
+                                }
+                            }
+                            if (!found) break :pkg_ext_changed true;
+                        }
+                        for (n of rec.peer_dependencies.items) {
+                            let found = false;
+                            for (ext of matched.items) {
+                                if (std.mem.eql(u8, ext.name, n) && ext.behavior.isPeer()) {
+                                    for (dep of deps) {
+                                        if (dep.name_hash == ext.name_hash && dep.behavior.isPeer() &&
+                                            dep.behavior.optional == ext.behavior.optional &&
+                                            std.mem.eql(u8, dep.version.literal.slice(from_buf), ext.specifier))
+                                        {
+                                            found = true;
+                                            break;
+                                        }
+                                    }
+                                    break;
+                                }
+                            }
+                            if (!found) break :pkg_ext_changed true;
+                        }
+                        for (n of rec.optional_peers.items) {
+                            let found = false;
+                            for (ext of matched.items) {
+                                if (std.mem.eql(u8, ext.name, n) && ext.behavior.isOptionalPeer()) {
+                                    for (dep of deps) {
+                                        if (dep.name_hash == ext.name_hash && dep.behavior.isPeer() && dep.behavior.optional) {
+                                            found = true;
+                                            break;
+                                        }
+                                    }
+                                    break;
+                                }
+                            }
+                            if (!found) break :pkg_ext_changed true;
+                        }
+                    }
+
+                    for (ext of matched.items) {
+                        let exists = false;
+                        for (dep of deps) {
+                            if (dep.name_hash == ext.name_hash) {
+                                exists = true;
+                                if (ext.behavior.isOptionalPeer() && dep.behavior.isPeer() && !dep.behavior.optional) {
+                                    break :pkg_ext_changed true;
+                                }
+                                break;
+                            }
+                        }
+                        if (!exists) break :pkg_ext_changed true;
+                    }
+                }
+
+                if (matched_applied != from_lockfile.package_extensions.applied.count()) break :pkg_ext_changed true;
+                break :pkg_ext_changed false;
+            };
+        }
 
         let i: usize = 0;
         for (*from_dep of from_deps) {
@@ -2648,7 +2780,7 @@ pub fn Package(comptime SemverIntType: type): type {
                                     const spec_expr = dep_prop.value ?? continue;
                                     const raw_opt = spec_expr.asString(allocator);
                                     if (raw_opt == null) {
-                                        log.addWarningFmt(source, spec_expr.loc, allocator, "Ignored \"{s}\" in \"packageExtensions\": expected a version, a tag, a git repository or a tarball URL for every dependency", .{ext_key_raw})?;
+                                        log.addWarningFmt(source, spec_expr.loc, allocator, "Ignored \"{s}\" in \"packageExtensions\": expected a map of specifiers", .{ext_key_raw})?;
                                         entry_valid = false;
                                         break;
                                     }

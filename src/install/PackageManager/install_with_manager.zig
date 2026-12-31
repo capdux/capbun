@@ -444,15 +444,64 @@ if ((ctx.log.errors > 0)) {
         _ = manager.lockfile.package_extension_tarball_urls.deinit(manager.lockfile.allocator);
         manager.lockfile.package_extension_tarball_urls = lockfile.package_extension_tarball_urls;
         lockfile.package_extension_tarball_urls = .{};
-        _ = manager.lockfile.package_extensions.deinit(manager.lockfile.allocator);
-        manager.lockfile.package_extensions = lockfile.package_extensions;
-        lockfile.package_extensions = .{};
         const mapping = try (blk_u_7: {
         break :blk_u_7 manager.lockfile.allocator.alloc(PackageID, maybe_root.dependencies.len);
 
 });
         _ = @memset(mapping, invalid_package_id);
         manager.summary = try Package.Diff.generate(manager, manager.allocator, manager.log, manager.lockfile, (&lockfile), (&root), (&maybe_root), (if (manager.to_update) manager.update_requests else null), mapping);
+        var ext_removed_name_hashes = std.ArrayListUnmanaged(PackageNameHash){  };
+        _ = &ext_removed_name_hashes;
+        defer {
+        _ = ext_removed_name_hashes.deinit(manager.allocator);
+        }
+        {
+            var old_entries = manager.lockfile.package_extensions.entries;
+            _ = &old_entries;
+            var eit = old_entries.iterator();
+            _ = &eit;
+            while (eit.next()) |e| {
+                for (e.value_ptr.items) |dep| {
+                    _ = &dep;
+                    {
+                        _ = manager.lockfile.allocator.free((if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name));
+                    }
+                    {
+                        _ = manager.lockfile.allocator.free(dep.specifier);
+                    }
+                }
+                _ = e.value_ptr.deinit(manager.lockfile.allocator);
+                {
+                    _ = manager.lockfile.allocator.free(e.key_ptr.*);
+                }
+            }
+            _ = old_entries.deinit(manager.lockfile.allocator);
+            manager.lockfile.package_extensions.entries = lockfile.package_extensions.entries;
+            lockfile.package_extensions.entries = .{};
+            if (manager.summary.package_extensions_changed) {
+                var old_applied = manager.lockfile.package_extensions.applied;
+                _ = &old_applied;
+                var ait = old_applied.iterator();
+                _ = &ait;
+                while (ait.next()) |ae| {
+                    const ak = ae.key_ptr.*;
+                    const search_start: usize = (if (((ak.len > 0) and (ak[0] == 64))) @as(usize, 1) else 0);
+                    const pkg_name_part = (if (strings.indexOfChar(ak[search_start..], 64)) |at_rel| ak[0..(search_start + at_rel)] else ak);
+                    if ((pkg_name_part.len > 0)) {
+                        const nh = String.Builder.stringHash(pkg_name_part);
+                        if ((std.mem.indexOfScalar(PackageNameHash, ext_removed_name_hashes.items, nh) == null)) {
+                            if (ext_removed_name_hashes.append(manager.allocator, nh)) |_| {} else |__ce_0| { _ = &__ce_0; _ = bun.outOfMemory(); }
+                        }
+                    }
+                    _ = ae.value_ptr.deinit(manager.lockfile.allocator);
+                    {
+                        _ = manager.lockfile.allocator.free(ae.key_ptr.*);
+                    }
+                }
+                _ = old_applied.deinit(manager.lockfile.allocator);
+                manager.lockfile.package_extensions.applied = .{};
+            }
+        }
         had_any_diffs = manager.summary.hasDiffs();
         if (((had_any_diffs or named_update) or bare_update)) {
             direct_deps_before = bun.install.update_transitive.DirectDependencies.snapshot(manager.allocator, manager.lockfile);
@@ -519,8 +568,8 @@ if ((ctx.log.errors > 0)) {
             if ((hashes_len == 0)) {
                 break :brk &.{};
             }
-            var all_name_hashes = try (blk_u_12: {
-            break :blk_u_12 bun.default_allocator.alloc(PackageNameHash, hashes_len);
+            var all_name_hashes = try (blk_u_13: {
+            break :blk_u_13 bun.default_allocator.alloc(PackageNameHash, hashes_len);
 
 });
             _ = &all_name_hashes;
@@ -581,8 +630,8 @@ if ((ctx.log.errors > 0)) {
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_15 = new_dependencies.len;
-                while (i < __end_15) : (i += 1) {
+                const __end_16 = new_dependencies.len;
+                while (i < __end_16) : (i += 1) {
                     const new_dep = new_dependencies[@as(usize, @intCast(i))];
                     dependencies[cp_cast_int(usize, i)] = try new_dep.clone(manager, lockfile.buffers.string_bytes.items, *Lockfile.StringBuilder, builder);
                     if ((mapping[@as(usize, @intCast(i))] != invalid_package_id)) {
@@ -662,8 +711,8 @@ if ((ctx.log.errors > 0)) {
                 {
                     var dependency_i: usize = 0;
                     _ = &dependency_i;
-                    const __end_17 = dependencies_len;
-                    while (dependency_i < __end_17) : (dependency_i += 1) {
+                    const __end_18 = dependencies_len;
+                    while (dependency_i < __end_18) : (dependency_i += 1) {
                         if (((dependency_i >= old_resolutions_list.off) and (dependency_i < (old_resolutions_list.off + old_resolutions_list.len)))) {
                             continue;
                         }
@@ -693,8 +742,8 @@ if ((ctx.log.errors > 0)) {
                 {
                     var dependency_i: usize = 0;
                     _ = &dependency_i;
-                    const __end_20 = dependencies_len;
-                    while (dependency_i < __end_20) : (dependency_i += 1) {
+                    const __end_21 = dependencies_len;
+                    while (dependency_i < __end_21) : (dependency_i += 1) {
                         if (((dependency_i >= old_resolutions_list.off) and (dependency_i < (old_resolutions_list.off + old_resolutions_list.len)))) {
                             continue;
                         }
@@ -705,13 +754,96 @@ if ((ctx.log.errors > 0)) {
                     }
                 }
             }
+            if (manager.summary.package_extensions_changed) {
+                var ext_nh = std.ArrayListUnmanaged(PackageNameHash){  };
+                _ = &ext_nh;
+                defer {
+                _ = ext_nh.deinit(manager.allocator);
+                }
+                for (ext_removed_name_hashes.items) |rnh| {
+                    _ = &rnh;
+                    if ((std.mem.indexOfScalar(PackageNameHash, ext_nh.items, rnh) == null)) {
+                        if (ext_nh.append(manager.allocator, rnh)) |_| {} else |__ce_2| { _ = &__ce_2; _ = bun.outOfMemory(); }
+                    }
+                }
+                const pkg_names = manager.lockfile.packages.items(.name);
+                const pkg_hashes = manager.lockfile.packages.items(.name_hash);
+                const pkg_res = manager.lockfile.packages.items(.resolution);
+                const lbuf = manager.lockfile.buffers.string_bytes.items;
+                const ext_keys = manager.lockfile.package_extensions.entries.keys();
+                var pi: usize = 0;
+                _ = &pi;
+                while ((pi < manager.lockfile.packages.len)) : (pi = (pi + 1)) {
+                    if ((pkg_res[@as(usize, @intCast(pi))].tag != .npm)) {
+                        continue;
+                    }
+                    const pname = pkg_names[@as(usize, @intCast(pi))].slice(lbuf);
+                    var matched_key = false;
+                    _ = &matched_key;
+                    for (cp_iter_slice(ext_keys)) |k| {
+                        _ = &k;
+                        if ((std.mem.eql(u8, k, pname) or (((k.len > (pname.len + 1)) and std.mem.startsWith(u8, k, pname)) and (k[@as(usize, @intCast(pname.len))] == 64)))) {
+                            matched_key = true;
+                            break;
+                        }
+                    }
+                    if (matched_key) {
+                        const nh = pkg_hashes[@as(usize, @intCast(pi))];
+                        if ((std.mem.indexOfScalar(PackageNameHash, ext_nh.items, nh) == null)) {
+                            if (ext_nh.append(manager.allocator, nh)) |_| {} else |__ce_3| { _ = &__ce_3; _ = bun.outOfMemory(); }
+                        }
+                    }
+                }
+                if ((ext_nh.items.len > 0)) {
+                    const dependencies_len = manager.lockfile.buffers.dependencies.items.len;
+                    {
+                        var dependency_i: usize = 0;
+                        _ = &dependency_i;
+                        const __end_24 = dependencies_len;
+                        while (dependency_i < __end_24) : (dependency_i += 1) {
+                            const dependency = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_i))];
+                            if (std.mem.indexOfScalar(PackageNameHash, ext_nh.items, dependency.name_hash)) |_| {
+                                manager.lockfile.buffers.resolutions.items[cp_cast_int(usize, dependency_i)] = invalid_package_id;
+                            }
+                        }
+                    }
+                    for (ext_nh.items) |nh| {
+                        _ = &nh;
+                        var still_ref = false;
+                        _ = &still_ref;
+                        for (manager.lockfile.buffers.resolutions.items) |res_pkg_id| {
+                            _ = &res_pkg_id;
+                            if (((res_pkg_id != invalid_package_id) and (res_pkg_id < manager.lockfile.packages.len))) {
+                                if ((manager.lockfile.packages.items(.name_hash)[@as(usize, @intCast(res_pkg_id))] == nh)) {
+                                    still_ref = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if ((!still_ref)) {
+                            _ = manager.lockfile.package_index.remove(nh);
+                        }
+                    }
+                    {
+                        var dependency_i: usize = 0;
+                        _ = &dependency_i;
+                        const __end_27 = dependencies_len;
+                        while (dependency_i < __end_27) : (dependency_i += 1) {
+                            const dependency = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_i))];
+                            if (std.mem.indexOfScalar(PackageNameHash, ext_nh.items, dependency.name_hash)) |_| {
+                                if (manager.enqueueDependencyWithMain(@as(u32, @intCast(dependency_i)), (&dependency), invalid_package_id, false)) |_| {} else |e| { _ = &e; _ = addDependencyError(manager, (&dependency), e); }
+                            }
+                        }
+                    }
+                }
+            }
             if (manager.summary.catalogs_changed) {
                 const dependencies_len = manager.lockfile.buffers.dependencies.items.len;
                 {
                     var _dep_id: usize = 0;
                     _ = &_dep_id;
-                    const __end_21 = dependencies_len;
-                    while (_dep_id < __end_21) : (_dep_id += 1) {
+                    const __end_28 = dependencies_len;
+                    while (_dep_id < __end_28) : (_dep_id += 1) {
                         const dep_id: DependencyID = @intCast(_dep_id);
                         const dep = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
                         var overridden_by_catalog = false;
@@ -748,8 +880,8 @@ if ((ctx.log.errors > 0)) {
                 {
                     var counter_i: i32 = 0;
                     _ = &counter_i;
-                    const __end_23 = changes;
-                    while (counter_i < __end_23) : (counter_i += 1) {
+                    const __end_30 = changes;
+                    while (counter_i < __end_30) : (counter_i += 1) {
                         if ((mapping[@as(usize, @intCast(counter_i))] == invalid_package_id)) {
                             const dependency_i = (@as(u32, @intCast(counter_i)) + off);
                             const dependency = manager.lockfile.buffers.dependencies.items[@as(usize, @intCast(dependency_i))];
@@ -806,19 +938,19 @@ else => {
             }
             const root_package_json_entry = (switch (manager.workspace_package_json_cache.getWithPath(manager.allocator, manager.log, root_package_json_path, .{})) {
 .entry => |entry| entry,
-.read_err => |e| blk_sw_arm_24: {
+.read_err => |e| blk_sw_arm_31: {
 if ((ctx.log.errors > 0)) {
                 _ = try manager.log.print(Output.errorWriter());
             }
             _ = Output.err(e, "failed to read '{s}'", .{ root_package_json_path });
-            break :blk_sw_arm_24 Global.exit(1);
+            break :blk_sw_arm_31 Global.exit(1);
 },
-.parse_err => |e| blk_sw_arm_25: {
+.parse_err => |e| blk_sw_arm_32: {
 if ((ctx.log.errors > 0)) {
                 _ = try manager.log.print(Output.errorWriter());
             }
             _ = Output.err(e, "failed to parse '{s}'", .{ root_package_json_path });
-            break :blk_sw_arm_25 Global.exit(1);
+            break :blk_sw_arm_32 Global.exit(1);
 },
 });
             const source_copy = root_package_json_entry.source;
@@ -851,7 +983,7 @@ if ((ctx.log.errors > 0)) {
         if (((manager.pendingTaskCount() > 0) or (manager.peer_dependencies.readableLength() > 0))) {
             errdefer {
             {
-                if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_3| { _ = &__ce_3;  }
+                if (manager.log.print(Output.errorWriter())) |_| {} else |__ce_7| { _ = &__ce_7;  }
                 _ = manager.log.reset();
             }
             }
@@ -913,7 +1045,7 @@ if ((ctx.log.errors > 0)) {
         }
         _ = bun.install.update_transitive.printKeptPatched(manager);
         if ((((manager.kept_patched_text.len > 0) and (log_level != .silent)) and (!manager.options.dry_run))) {
-            if (Output.writer().writeAll(manager.kept_patched_text)) |_| {} else |__ce_4| { _ = &__ce_4;  }
+            if (Output.writer().writeAll(manager.kept_patched_text)) |_| {} else |__ce_8| { _ = &__ce_8;  }
             _ = Output.flush();
         }
         _ = transitive.printPlan(manager, (&direct_deps_before), named_moved.items);
@@ -937,12 +1069,15 @@ if ((ctx.log.errors > 0)) {
                 }
             }
             if (((manager.options.enable.frozen_lockfile and (load_result == .ok)) and (load_result.ok.migrated != .none))) {
-                if ((manager.summary.overrides_changed or (!bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))))) {
+                if (((manager.summary.overrides_changed or manager.summary.package_extensions_changed) or (!bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))))) {
                     if ((log_level != .silent)) {
                         _ = Output.prettyErrorln("<r><red>error<r><d>:<r> lockfile had changes, but lockfile is frozen", .{});
                         if (manager.summary.overrides_changed) {
                             const field: []const u8 = (if (manager.lockfile.overrides.from_resolutions) "resolutions" else "overrides");
                             _ = Output.note("{s} in package.json changed since bun.lock was saved", .{ field });
+                        }
+                        if (manager.summary.package_extensions_changed) {
+                            _ = Output.note("packageExtensions in package.json changed since bun.lock was saved", .{});
                         }
                         _ = Output.note("try re-running without <d>--frozen-lockfile<r> and commit the updated lockfile", .{});
                     }
@@ -974,7 +1109,7 @@ else => false,
 });
                 if (is_subcommand_to_run_scanner) {
                     const force_scan_all = (((load_result != .ok) or (load_result.ok.migrated != .none)) or (!had_node_modules));
-                    if ((blk_catch_5: { break :blk_catch_5 ((security_scanner.performSecurityScanAfterResolution(manager, ctx, original_cwd, force_scan_all)) catch |e| { _ = &e; if ((e == error.SecurityScannerInWorkspace)) {
+                    if ((blk_catch_9: { break :blk_catch_9 ((security_scanner.performSecurityScanAfterResolution(manager, ctx, original_cwd, force_scan_all)) catch |e| { _ = &e; if ((e == error.SecurityScannerInWorkspace)) {
                         _ = Output.errGeneric("security scanner cannot be a dependency of a workspace package. It must be a direct dependency of the root package.", .{});
                     } else {
                         if ((e == error.SecurityScannerRetryFailed)) {
@@ -1003,7 +1138,7 @@ else => false,
                             }
                         }
                     }
-                    break :blk_catch_5 Global.exit(1); }); })) |results| {
+                    break :blk_catch_9 Global.exit(1); }); })) |results| {
                         _ = &results;
                         var results_mut = results;
                         _ = &results_mut;
@@ -1043,8 +1178,8 @@ else => false,
             {
                 var pkg_i: usize = 0;
                 _ = &pkg_i;
-                const __end_27 = resolutions.len;
-                while (pkg_i < __end_27) : (pkg_i += 1) {
+                const __end_34 = resolutions.len;
+                while (pkg_i < __end_34) : (pkg_i += 1) {
                     const resolution = resolutions[@as(usize, @intCast(pkg_i))];
                     const meta_item = metas[@as(usize, @intCast(pkg_i))];
                     const scripts = all_scripts[@as(usize, @intCast(pkg_i))];
@@ -1091,11 +1226,11 @@ else => false,
         if ((manager.options.enable.frozen_lockfile and (load_result != .not_found))) {
             _ = frozen_lockfile: {
             if ((load_result.loadedFromTextLockfile() or ((load_result == .ok) and (load_result.ok.migrated != .none)))) {
-                if (((!manager.summary.overrides_changed) and bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator)))) {
+                if ((((!manager.summary.overrides_changed) and (!manager.summary.package_extensions_changed)) and bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator)))) {
                     break :frozen_lockfile;
                 }
             } else {
-                if ((!(blk_catch_8: { break :blk_catch_8 ((manager.lockfile.hasMetaHashChanged((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), packages_len_before_install)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 false; }); }))) {
+                if (((!manager.summary.package_extensions_changed) and (!(blk_catch_12: { break :blk_catch_12 ((manager.lockfile.hasMetaHashChanged((PackageManager.verbose_install or manager.options.do.print_meta_hash_string), packages_len_before_install)) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 false; }); })))) {
                     break :frozen_lockfile;
                 }
             }
@@ -1104,6 +1239,10 @@ else => false,
                 if (manager.summary.overrides_changed) {
                     const field: []const u8 = (if (manager.lockfile.overrides.from_resolutions) "resolutions" else "overrides");
                     _ = Output.note("{s} in package.json changed since bun.lock was saved", .{ field });
+                }
+                if (manager.summary.package_extensions_changed) {
+                    const lf_name: []const u8 = (if (load_result.loadedFromTextLockfile()) "bun.lock" else "bun.lockb");
+                    _ = Output.note("packageExtensions in package.json changed since {s} was saved", .{ lf_name });
                 }
                 _ = Output.note("try re-running without <d>--frozen-lockfile<r> and commit the updated lockfile", .{});
             }

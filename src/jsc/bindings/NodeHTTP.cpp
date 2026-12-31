@@ -868,7 +868,7 @@ static void NodeHTTPResponse__resetForPipelineImpl(
 {
     auto* httpResponseData = response->getHttpResponseData();
     httpResponseData->offset = 0;
-    httpResponseData->state = uWS::HttpResponseData<isSSL>::HTTP_RESPONSE_PENDING;
+    httpResponseData->state = (httpResponseData->state & uWS::HttpResponseData<isSSL>::HTTP_CONNECTION_SCOPED) | uWS::HttpResponseData<isSSL>::HTTP_RESPONSE_PENDING;
     if (isConnectionClose) {
         httpResponseData->state |= uWS::HttpResponseData<isSSL>::HTTP_CONNECTION_CLOSE;
     }

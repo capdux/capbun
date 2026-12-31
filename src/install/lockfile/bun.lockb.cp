@@ -79,6 +79,7 @@ const has_empty_trusted_dependencies_tag: u64 = @bitCast(@as([8]u8, "eMpTrUsT".*
 const has_overrides_tag: u64 = @bitCast(@as([8]u8, "oVeRriDs".*));
 const has_catalogs_tag: u64 = @bitCast(@as([8]u8, "cAtAlOgS".*));
 const has_config_version_tag: u64 = @bitCast(@as([8]u8, "cNfGvRsN".*));
+const has_package_extensions_tag: u64 = @bitCast(@as([8]u8, "pKgExTnS".*));
 
 pub struct SerializerLoadResult {
     packages_need_update: bool = false,
@@ -313,6 +314,44 @@ pub struct SerializerLoadResult {
         const config_version: bun.ConfigVersion = options.config_version ?? .current;
         writer.writeAll(std.mem.asBytes(&has_config_version_tag))?;
         writer.writeInt(u64, @intFromEnum(config_version), .little)?;
+
+        if (lockfile.package_extensions.applied.count() > 0) {
+            let ext_count: u32 = 0;
+            for (rec of lockfile.package_extensions.applied.values()) {
+                if (rec.dependencies.items.len > 0 || rec.peer_dependencies.items.len > 0 || rec.optional_peers.items.len > 0) {
+                    ext_count += 1;
+                }
+            }
+            if (ext_count > 0) {
+                writer.writeAll(std.mem.asBytes(&has_package_extensions_tag))?;
+                writer.writeInt(u32, ext_count, .little)?;
+                const ext_keys = lockfile.package_extensions.applied.keys();
+                const ext_vals = lockfile.package_extensions.applied.values();
+                let ei: usize = 0;
+                while (ei < ext_keys.len) : (ei += 1) {
+                    const rec = &ext_vals[ei];
+                    if (rec.dependencies.items.len == 0 && rec.peer_dependencies.items.len == 0 && rec.optional_peers.items.len == 0) continue;
+                    const k = ext_keys[ei];
+                    writer.writeInt(u32, @intCast(k.len), .little)?;
+                    writer.writeAll(k)?;
+                    writer.writeInt(u32, @intCast(rec.dependencies.items.len), .little)?;
+                    for (s of rec.dependencies.items) {
+                        writer.writeInt(u32, @intCast(s.len), .little)?;
+                        writer.writeAll(s)?;
+                    }
+                    writer.writeInt(u32, @intCast(rec.peer_dependencies.items.len), .little)?;
+                    for (s of rec.peer_dependencies.items) {
+                        writer.writeInt(u32, @intCast(s.len), .little)?;
+                        writer.writeAll(s)?;
+                    }
+                    writer.writeInt(u32, @intCast(rec.optional_peers.items.len), .little)?;
+                    for (s of rec.optional_peers.items) {
+                        writer.writeInt(u32, @intCast(s.len), .little)?;
+                        writer.writeAll(s)?;
+                    }
+                }
+            }
+        }
 
         total_size.* = (stream.getPos()?);
     }
@@ -645,6 +684,56 @@ pub struct SerializerLoadResult {
                         return error.InvalidLockfile;
                     }
                     lockfile.saved_config_version = config_version_opt.?;
+                }
+            }
+        }
+
+        {
+            const remaining_in_buffer = total_buffer_size -| stream.pos;
+            if (remaining_in_buffer >= 8 && total_buffer_size <= stream.buffer.len) {
+                const next_num = reader.readInt(u64, .little)?;
+                if (next_num == has_package_extensions_tag) {
+                    const ext_count = reader.readInt(u32, .little)?;
+                    let ei: u32 = 0;
+                    while (ei < ext_count) : (ei += 1) {
+                        const key_len = reader.readInt(u32, .little)?;
+                        const pkg_key = unsafe { allocator.alloc(u8, key_len) }?;
+                        reader.readNoEof(pkg_key)?;
+                        const gop = lockfile.package_extensions.applied.getOrPut(allocator, pkg_key)?;
+                        if (!gop.found_existing) {
+                            gop.key_ptr.* = pkg_key;
+                            gop.value_ptr.* = {};
+                        } else {
+                            unsafe { allocator.free(pkg_key); }
+                        }
+
+                        const deps_len = reader.readInt(u32, .little)?;
+                        let di: u32 = 0;
+                        while (di < deps_len) : (di += 1) {
+                            const s_len = reader.readInt(u32, .little)?;
+                            const s_buf = unsafe { allocator.alloc(u8, s_len) }?;
+                            reader.readNoEof(s_buf)?;
+                            gop.value_ptr.dependencies.append(allocator, s_buf)?;
+                        }
+                        const peers_len = reader.readInt(u32, .little)?;
+                        let pi: u32 = 0;
+                        while (pi < peers_len) : (pi += 1) {
+                            const s_len = reader.readInt(u32, .little)?;
+                            const s_buf = unsafe { allocator.alloc(u8, s_len) }?;
+                            reader.readNoEof(s_buf)?;
+                            gop.value_ptr.peer_dependencies.append(allocator, s_buf)?;
+                        }
+                        const opt_len = reader.readInt(u32, .little)?;
+                        let oi: u32 = 0;
+                        while (oi < opt_len) : (oi += 1) {
+                            const s_len = reader.readInt(u32, .little)?;
+                            const s_buf = unsafe { allocator.alloc(u8, s_len) }?;
+                            reader.readNoEof(s_buf)?;
+                            gop.value_ptr.optional_peers.append(allocator, s_buf)?;
+                        }
+                    }
+                } else {
+                    stream.pos -= 8;
                 }
             }
         }

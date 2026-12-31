@@ -308,9 +308,6 @@ pub fn installWithManager(
                 manager.lockfile.package_extension_tarball_urls.deinit(manager.lockfile.allocator);
                 manager.lockfile.package_extension_tarball_urls = lockfile.package_extension_tarball_urls;
                 lockfile.package_extension_tarball_urls = {};
-                manager.lockfile.package_extensions.deinit(manager.lockfile.allocator);
-                manager.lockfile.package_extensions = lockfile.package_extensions;
-                lockfile.package_extensions = {};
                 const mapping = unsafe { manager.lockfile.allocator.alloc(PackageID, maybe_root.dependencies.len) }?;
                 @memset(mapping, invalid_package_id);
 
@@ -325,6 +322,48 @@ pub fn installWithManager(
                     if (manager.to_update) manager.update_requests else null,
                     mapping,
                 )?;
+
+                // Swap package_extensions entries AFTER Package.Diff.generate so `applied` is preserved for diffing.
+                let ext_removed_name_hashes = std.ArrayListUnmanaged(PackageNameHash){};
+                defer ext_removed_name_hashes.deinit(manager.allocator);
+                {
+                    let old_entries = manager.lockfile.package_extensions.entries;
+                    let eit = old_entries.iterator();
+                    while (e := eit.next()) {
+                        for (dep of e.value_ptr.items) {
+                            unsafe { manager.lockfile.allocator.free(dep.name); }
+                            unsafe { manager.lockfile.allocator.free(dep.specifier); }
+                        }
+                        e.value_ptr.deinit(manager.lockfile.allocator);
+                        unsafe { manager.lockfile.allocator.free(e.key_ptr.*); }
+                    }
+                    old_entries.deinit(manager.lockfile.allocator);
+                    manager.lockfile.package_extensions.entries = lockfile.package_extensions.entries;
+                    lockfile.package_extensions.entries = {};
+
+                    if (manager.summary.package_extensions_changed) {
+                        let old_applied = manager.lockfile.package_extensions.applied;
+                        let ait = old_applied.iterator();
+                        while (ae := ait.next()) {
+                            const ak = ae.key_ptr.*;
+                            const search_start: usize = if (ak.len > 0 && ak[0] == '@') 1 else 0;
+                            const pkg_name_part = if (at_rel := strings.indexOfChar(ak[search_start..], '@'))
+                                ak[0 .. search_start + at_rel]
+                            else
+                                ak;
+                            if (pkg_name_part.len > 0) {
+                                const nh = String.Builder.stringHash(pkg_name_part);
+                                if (std.mem.indexOfScalar(PackageNameHash, ext_removed_name_hashes.items, nh) == null) {
+                                    ext_removed_name_hashes.append(manager.allocator, nh) catch bun.outOfMemory();
+                                }
+                            }
+                            ae.value_ptr.deinit(manager.lockfile.allocator);
+                            unsafe { manager.lockfile.allocator.free(ae.key_ptr.*); }
+                        }
+                        old_applied.deinit(manager.lockfile.allocator);
+                        manager.lockfile.package_extensions.applied = {};
+                    }
+                }
 
                 had_any_diffs = manager.summary.hasDiffs();
                 if (had_any_diffs || named_update || bare_update) {
@@ -570,6 +609,77 @@ pub fn installWithManager(
                                 ) catch e => {
                                     addDependencyError(manager, &dependency, e);
                                 };
+                            }
+                        }
+                    }
+
+                    if (manager.summary.package_extensions_changed) {
+                        let ext_nh = std.ArrayListUnmanaged(PackageNameHash){};
+                        defer ext_nh.deinit(manager.allocator);
+                        for (rnh of ext_removed_name_hashes.items) {
+                            if (std.mem.indexOfScalar(PackageNameHash, ext_nh.items, rnh) == null) {
+                                ext_nh.append(manager.allocator, rnh) catch bun.outOfMemory();
+                            }
+                        }
+                        const pkg_names = manager.lockfile.packages.items(.name);
+                        const pkg_hashes = manager.lockfile.packages.items(.name_hash);
+                        const pkg_res = manager.lockfile.packages.items(.resolution);
+                        const lbuf = manager.lockfile.buffers.string_bytes.items;
+                        const ext_keys = manager.lockfile.package_extensions.entries.keys();
+                        let pi: usize = 0;
+                        while (pi < manager.lockfile.packages.len) : (pi += 1) {
+                            if (pkg_res[pi].tag != .npm) continue;
+                            const pname = pkg_names[pi].slice(lbuf);
+                            let matched_key = false;
+                            for (k of ext_keys) {
+                                if (std.mem.eql(u8, k, pname) ||
+                                    (k.len > pname.len + 1 && std.mem.startsWith(u8, k, pname) && k[pname.len] == '@'))
+                                {
+                                    matched_key = true;
+                                    break;
+                                }
+                            }
+                            if (matched_key) {
+                                const nh = pkg_hashes[pi];
+                                if (std.mem.indexOfScalar(PackageNameHash, ext_nh.items, nh) == null) {
+                                    ext_nh.append(manager.allocator, nh) catch bun.outOfMemory();
+                                }
+                            }
+                        }
+                        if (ext_nh.items.len > 0) {
+                            const dependencies_len = manager.lockfile.buffers.dependencies.items.len;
+                            for (dependency_i of 0..dependencies_len) {
+                                const dependency = manager.lockfile.buffers.dependencies.items[dependency_i];
+                                if (_ := std.mem.indexOfScalar(PackageNameHash, ext_nh.items, dependency.name_hash)) {
+                                    manager.lockfile.buffers.resolutions.items[dependency_i] = invalid_package_id;
+                                }
+                            }
+                            for (nh of ext_nh.items) {
+                                let still_ref = false;
+                                for (res_pkg_id of manager.lockfile.buffers.resolutions.items) {
+                                    if (res_pkg_id != invalid_package_id && res_pkg_id < manager.lockfile.packages.len) {
+                                        if (manager.lockfile.packages.items(.name_hash)[res_pkg_id] == nh) {
+                                            still_ref = true;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (!still_ref) {
+                                    * = manager.lockfile.package_index.remove(nh);
+                                }
+                            }
+                            for (dependency_i of 0..dependencies_len) {
+                                const dependency = manager.lockfile.buffers.dependencies.items[dependency_i];
+                                if (_ := std.mem.indexOfScalar(PackageNameHash, ext_nh.items, dependency.name_hash)) {
+                                    manager.enqueueDependencyWithMain(
+                                        @as(u32, @intCast(dependency_i)),
+                                        &dependency,
+                                        invalid_package_id,
+                                        false,
+                                    ) catch e => {
+                                        addDependencyError(manager, &dependency, e);
+                                    };
+                                }
                             }
                         }
                     }
@@ -834,12 +944,15 @@ pub fn installWithManager(
         }
 
         if (manager.options.enable.frozen_lockfile && load_result == .ok && load_result.ok.migrated != .none) {
-            if (manager.summary.overrides_changed || !bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))) {
+            if (manager.summary.overrides_changed || manager.summary.package_extensions_changed || !bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))) {
                 if (log_level != .silent) {
                     Output.prettyErrorln("<r><red>error<r><d>:<r> lockfile had changes, but lockfile is frozen", {});
                     if (manager.summary.overrides_changed) {
                         const field: []const u8 = if (manager.lockfile.overrides.from_resolutions) "resolutions" else "overrides";
                         Output.note("{s} in package.json changed since bun.lock was saved", .{field});
+                    }
+                    if (manager.summary.package_extensions_changed) {
+                        Output.note("packageExtensions in package.json changed since bun.lock was saved", .{});
                     }
                     Output.note("try re-running without <d>--frozen-lockfile<r> and commit the updated lockfile", {});
                 }
@@ -997,11 +1110,11 @@ pub fn installWithManager(
 
     if (manager.options.enable.frozen_lockfile && load_result != .not_found) frozen_lockfile: {
         if (load_result.loadedFromTextLockfile() || (load_result == .ok && load_result.ok.migrated != .none)) {
-            if (!manager.summary.overrides_changed && bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))) {
+            if (!manager.summary.overrides_changed && !manager.summary.package_extensions_changed && bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))) {
                 break :frozen_lockfile;
             }
         } else {
-            if (!(manager.lockfile.hasMetaHashChanged(PackageManager.verbose_install || manager.options.do.print_meta_hash_string, packages_len_before_install) catch false)) {
+            if (!manager.summary.package_extensions_changed && !(manager.lockfile.hasMetaHashChanged(PackageManager.verbose_install || manager.options.do.print_meta_hash_string, packages_len_before_install) catch false)) {
                 break :frozen_lockfile;
             }
         }
@@ -1011,6 +1124,10 @@ pub fn installWithManager(
             if (manager.summary.overrides_changed) {
                 const field: []const u8 = if (manager.lockfile.overrides.from_resolutions) "resolutions" else "overrides";
                 Output.note("{s} in package.json changed since bun.lock was saved", .{field});
+            }
+            if (manager.summary.package_extensions_changed) {
+                const lf_name: []const u8 = if (load_result.loadedFromTextLockfile()) "bun.lock" else "bun.lockb";
+                Output.note("packageExtensions in package.json changed since {s} was saved", .{lf_name});
             }
             Output.note("try re-running without <d>--frozen-lockfile<r> and commit the updated lockfile", {});
         }
