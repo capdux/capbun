@@ -2416,7 +2416,10 @@ pub const LoweredModule = struct {
                 return _.parseArrowFunc(true, false);
             }
             _.pos += 1;
-            const inner = _.parseExpr()?;
+            let inner = _.parseExpr()?;
+            while (_.matchByte(',')) {
+                inner = _.parseExpr()?;
+            }
             * = _.matchByte(')');
             return inner;
         }
@@ -6278,6 +6281,9 @@ pub const LoweredModule = struct {
                 ret_val = _.emitUndefined()?;
             } else {
                 ret_val = _.parseExpr()?;
+                while (_.matchByte(',')) {
+                    ret_val = _.parseExpr()?;
+                }
                 * = _.matchByte(';');
             }
             if (_.finally_stack.items.len > 0) {
@@ -6711,7 +6717,10 @@ pub const LoweredModule = struct {
             _.pos = saved_lbl;
         }
 
-        const expr_val = _.parseExpr()?;
+        let expr_val = _.parseExpr()?;
+        while (_.matchByte(',')) {
+            expr_val = _.parseExpr()?;
+        }
         * = expr_val;
         * = _.matchByte(';');
     }

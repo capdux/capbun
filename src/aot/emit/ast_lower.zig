@@ -2665,7 +2665,11 @@ pub fn parsePrimary(self: *@This()) anyerror!u32 {
                     return self.parseArrowFunc(true, false);
                 }
                 self.pos = (self.pos + 1);
-                const inner = try self.parseExpr();
+                var inner = try self.parseExpr();
+                _ = &inner;
+                while (self.matchByte(44)) {
+                    inner = try self.parseExpr();
+                }
                 _ = self.matchByte(41);
                 return inner;
             }
@@ -7018,6 +7022,9 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                     ret_val = try self.emitUndefined();
                 } else {
                     ret_val = try self.parseExpr();
+                    while (self.matchByte(44)) {
+                        ret_val = try self.parseExpr();
+                    }
                     _ = self.matchByte(59);
                 }
                 if ((self.finally_stack.items.len > 0)) {
@@ -7490,7 +7497,11 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                 }
                 self.pos = saved_lbl;
             }
-            const expr_val = try self.parseExpr();
+            var expr_val = try self.parseExpr();
+            _ = &expr_val;
+            while (self.matchByte(44)) {
+                expr_val = try self.parseExpr();
+            }
             _ = &expr_val;
             _ = self.matchByte(59);
     }
