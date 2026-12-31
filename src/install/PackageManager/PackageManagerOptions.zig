@@ -314,17 +314,21 @@ pub fn expandTildeBuf(raw: []const u8, buf: *bun.PathBuffer) []const u8 {
         return raw;
 }
 
+pub fn makeOpenPathGlobal(path: []const u8) !std.fs.Dir {
+        return (blk_catch_0: { break :blk_catch_0 ((std.fs.cwd().makeOpenPath(path, .{})) catch |e| { _ = &e; return (if ((e == error.NameTooLong)) error.ENAMETOOLONG else e); }); });
+}
+
 pub fn openGlobalDir(explicit_global_dir: []const u8) !std.fs.Dir {
         var tilde_buf: bun.PathBuffer = undefined;
         _ = &tilde_buf;
         if (bun.env_var.BUN_INSTALL_GLOBAL_DIR.get()) |home_dir| {
             _ = &home_dir;
             if ((home_dir.len > 0)) {
-                return try std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, (&tilde_buf)), .{});
+                return try Options.makeOpenPathGlobal(expandTildeBuf(home_dir, (&tilde_buf)));
             }
         }
         if ((explicit_global_dir.len > 0)) {
-            return try std.fs.cwd().makeOpenPath(expandTildeBuf(explicit_global_dir, (&tilde_buf)), .{});
+            return try Options.makeOpenPathGlobal(expandTildeBuf(explicit_global_dir, (&tilde_buf)));
         }
         if (bun.env_var.BUN_INSTALL.get()) |home_dir| {
             _ = &home_dir;
@@ -338,7 +342,7 @@ pub fn openGlobalDir(explicit_global_dir: []const u8) !std.fs.Dir {
                 _ = &buf;
                 const parts: [2][]const u8 = [2][]const u8{ "install", "global" };
                 const path = ((Path.joinAbsStringBufChecked(expanded, (&buf), (&parts), .auto)) orelse { return error.ENAMETOOLONG; });
-                return try std.fs.cwd().makeOpenPath(path, .{});
+                return try Options.makeOpenPathGlobal(path);
             }
         }
         if (bun.env_var.XDG_CACHE_HOME.get()) |xdg| {
@@ -349,7 +353,7 @@ pub fn openGlobalDir(explicit_global_dir: []const u8) !std.fs.Dir {
                 _ = &buf;
                 const parts: [3][]const u8 = [3][]const u8{ ".bun", "install", "global" };
                 const path = ((Path.joinAbsStringBufChecked(expanded, (&buf), (&parts), .auto)) orelse { return error.ENAMETOOLONG; });
-                return try std.fs.cwd().makeOpenPath(path, .{});
+                return try Options.makeOpenPathGlobal(path);
             }
         }
         if (bun.env_var.HOME.get()) |home_dir| {
@@ -358,7 +362,7 @@ pub fn openGlobalDir(explicit_global_dir: []const u8) !std.fs.Dir {
             _ = &buf;
             const parts: [3][]const u8 = [3][]const u8{ ".bun", "install", "global" };
             const path = ((Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, (&tilde_buf)), (&buf), (&parts), .auto)) orelse { return error.ENAMETOOLONG; });
-            return try std.fs.cwd().makeOpenPath(path, .{});
+            return try Options.makeOpenPathGlobal(path);
         }
         return error.@"No global directory found";
 }
@@ -369,7 +373,7 @@ pub fn openGlobalBinDir(opts_: ?*const Api.BunInstall) !std.fs.Dir {
         if (bun.env_var.BUN_INSTALL_BIN.get()) |home_dir| {
             _ = &home_dir;
             if ((home_dir.len > 0)) {
-                return try std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, (&tilde_buf)), .{});
+                return try Options.makeOpenPathGlobal(expandTildeBuf(home_dir, (&tilde_buf)));
             }
         }
         if (opts_) |opts| {
@@ -377,7 +381,7 @@ pub fn openGlobalBinDir(opts_: ?*const Api.BunInstall) !std.fs.Dir {
             if (opts.global_bin_dir) |home_dir| {
                 _ = &home_dir;
                 if ((home_dir.len > 0)) {
-                    return try std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, (&tilde_buf)), .{});
+                    return try Options.makeOpenPathGlobal(expandTildeBuf(home_dir, (&tilde_buf)));
                 }
             }
         }
@@ -393,7 +397,7 @@ pub fn openGlobalBinDir(opts_: ?*const Api.BunInstall) !std.fs.Dir {
                 _ = &buf;
                 const parts: [1][]const u8 = [1][]const u8{ "bin" };
                 const path = ((Path.joinAbsStringBufChecked(expanded, (&buf), (&parts), .auto)) orelse { return error.ENAMETOOLONG; });
-                return try std.fs.cwd().makeOpenPath(path, .{});
+                return try Options.makeOpenPathGlobal(path);
             }
         }
         if (bun.env_var.XDG_CACHE_HOME.get()) |xdg| {
@@ -404,7 +408,7 @@ pub fn openGlobalBinDir(opts_: ?*const Api.BunInstall) !std.fs.Dir {
                 _ = &buf;
                 const parts: [2][]const u8 = [2][]const u8{ ".bun", "bin" };
                 const path = ((Path.joinAbsStringBufChecked(expanded, (&buf), (&parts), .auto)) orelse { return error.ENAMETOOLONG; });
-                return try std.fs.cwd().makeOpenPath(path, .{});
+                return try Options.makeOpenPathGlobal(path);
             }
         }
         if (bun.env_var.HOME.get()) |home_dir| {
@@ -413,7 +417,7 @@ pub fn openGlobalBinDir(opts_: ?*const Api.BunInstall) !std.fs.Dir {
             _ = &buf;
             const parts: [2][]const u8 = [2][]const u8{ ".bun", "bin" };
             const path = ((Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, (&tilde_buf)), (&buf), (&parts), .auto)) orelse { return error.ENAMETOOLONG; });
-            return try std.fs.cwd().makeOpenPath(path, .{});
+            return try Options.makeOpenPathGlobal(path);
         }
         return error.@"Missing global bin directory: try setting $BUN_INSTALL";
 }

@@ -1800,7 +1800,12 @@ pub fn saveToDisk(client: *Lockfile, load_result: *const LoadResult, options: *c
         _ = &base64_bytes;
         _ = bun.csprng((&base64_bytes));
         const tmpname = (if ((save_format == .text)) ((std.fmt.bufPrintZ((&tmpname_buf), ".lock-{x}.tmp", .{ (&base64_bytes) })) catch unreachable) else ((std.fmt.bufPrintZ((&tmpname_buf), ".lockb-{x}.tmp", .{ (&base64_bytes) })) catch unreachable));
-        const file = (switch (File.openat(.cwd(), tmpname, (bun.O.CREAT | bun.O.WRONLY), 511)) {
+        var filemode = (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(493)) == .int or @typeInfo(@TypeOf(493)) == .comptime_int)) @as(bun.Mode, @enumFromInt(493)) else if (comptime @typeInfo(bun.Mode) == .int) (if (comptime @typeInfo(@TypeOf(493)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(493)) else if (comptime @typeInfo(@TypeOf(493)) == .pointer and @typeInfo(@TypeOf(493)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(493)) else cp_cast_int(bun.Mode, 493)) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 493) else @as(bun.Mode, 493));
+        _ = &filemode;
+        if ((save_format == .text)) {
+            filemode = (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(420)) == .int or @typeInfo(@TypeOf(420)) == .comptime_int)) @as(bun.Mode, @enumFromInt(420)) else if (comptime @typeInfo(bun.Mode) == .int) (if (comptime @typeInfo(@TypeOf(420)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(420)) else if (comptime @typeInfo(@TypeOf(420)) == .pointer and @typeInfo(@TypeOf(420)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(420)) else cp_cast_int(bun.Mode, 420)) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 420) else @as(bun.Mode, 420));
+        }
+        const file = (switch (File.openat(.cwd(), tmpname, (bun.O.CREAT | bun.O.WRONLY), filemode)) {
 .err => |e| blk_sw_arm_29: {
 _ = Output.err(e, "failed to create temporary file to save lockfile", .{});
         break :blk_sw_arm_29 Global.crash();
@@ -1818,24 +1823,6 @@ _ = file.close();
 
 },
 }
-        if (comptime Environment.isPosix) {
-            var filemode = (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(493)) == .int or @typeInfo(@TypeOf(493)) == .comptime_int)) @as(bun.Mode, @enumFromInt(493)) else if (comptime @typeInfo(bun.Mode) == .int) (if (comptime @typeInfo(@TypeOf(493)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(493)) else if (comptime @typeInfo(@TypeOf(493)) == .pointer and @typeInfo(@TypeOf(493)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(493)) else cp_cast_int(bun.Mode, 493)) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 493) else @as(bun.Mode, 493));
-            _ = &filemode;
-            if ((save_format == .text)) {
-                filemode = (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(420)) == .int or @typeInfo(@TypeOf(420)) == .comptime_int)) @as(bun.Mode, @enumFromInt(420)) else if (comptime @typeInfo(bun.Mode) == .int) (if (comptime @typeInfo(@TypeOf(420)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(420)) else if (comptime @typeInfo(@TypeOf(420)) == .pointer and @typeInfo(@TypeOf(420)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(420)) else cp_cast_int(bun.Mode, 420)) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 420) else @as(bun.Mode, 420));
-            }
-            switch (bun.sys.fchmod(file.handle, filemode)) {
-.err => |e| {
-_ = file.close();
-            _ = bun.sys.unlink(tmpname);
-            _ = Output.err(e, "failed to change lockfile permissions", .{});
-            _ = Global.crash();
-},
-.result => {
-
-},
-}
-        }
         if (file.closeAndMoveTo(tmpname, save_format.filename())) |_| {} else |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
         _ = bun.sys.unlink(tmpname);
         _ = Output.err(e, "Failed to replace old lockfile with new lockfile on disk", .{});

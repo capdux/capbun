@@ -1996,7 +1996,13 @@ pub static fn saveToDisk(client: *Lockfile, load_result: *const LoadResult, opti
     else
         std.fmt.bufPrintZ(&tmpname_buf, ".lockb-{x}.tmp", .{&base64_bytes}) catch unreachable;
 
-    const file = switch (File.openat(.cwd(), tmpname, bun.O.CREAT | bun.O.WRONLY, 0o777)) {
+    // 755 for binary, 644 for plaintext (masked by process umask on POSIX)
+    let filemode = @as(bun.Mode, 0o755);
+    if (save_format == .text) {
+        filemode = @as(bun.Mode, 0o644);
+    }
+
+    const file = switch (File.openat(.cwd(), tmpname, bun.O.CREAT | bun.O.WRONLY, filemode)) {
         .err => |e| {
             Output.err(e, "failed to create temporary file to save lockfile", {});
             Global.crash();
@@ -2012,23 +2018,6 @@ pub static fn saveToDisk(client: *Lockfile, load_result: *const LoadResult, opti
             Global.crash();
         },
         .result => {},
-    }
-
-    if (comptime Environment.isPosix) {
-        // chmod 755 for binary, 644 for plaintext
-        let filemode = @as(bun.Mode, 0o755);
-        if (save_format == .text) {
-            filemode = @as(bun.Mode, 0o644);
-        }
-        switch (bun.sys.fchmod(file.handle, filemode)) {
-            .err => |e| {
-                file.close();
-                * = bun.sys.unlink(tmpname);
-                Output.err(e, "failed to change lockfile permissions", {});
-                Global.crash();
-            },
-            .result => {},
-        }
     }
 
     file.closeAndMoveTo(tmpname, save_format.filename()) catch e => {

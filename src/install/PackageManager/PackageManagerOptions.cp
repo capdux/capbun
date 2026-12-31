@@ -271,16 +271,20 @@ pub union(enum) PatchFeatures {
         return raw;
     }
 
+    static fn makeOpenPathGlobal(path: string): !std.fs.Dir {
+        return std.fs.cwd().makeOpenPath(path, {}) catch e => return if (e == error.NameTooLong) error.ENAMETOOLONG else e;
+    }
+
     static fn openGlobalDir(explicit_global_dir: string): !std.fs.Dir {
         let tilde_buf: bun.PathBuffer = undefined;
         if (home_dir := bun.env_var.BUN_INSTALL_GLOBAL_DIR.get()) {
             if (home_dir.len > 0) {
-                return std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, &tilde_buf), {})?;
+                return Options.makeOpenPathGlobal(expandTildeBuf(home_dir, &tilde_buf))?;
             }
         }
 
         if (explicit_global_dir.len > 0) {
-            return std.fs.cwd().makeOpenPath(expandTildeBuf(explicit_global_dir, &tilde_buf), {})?;
+            return Options.makeOpenPathGlobal(expandTildeBuf(explicit_global_dir, &tilde_buf))?;
         }
 
         if (home_dir := bun.env_var.BUN_INSTALL.get()) {
@@ -293,7 +297,7 @@ pub union(enum) PatchFeatures {
                 let buf: bun.PathBuffer = undefined;
                 const parts: [2]string = [ "install", "global" ];
                 const path = Path.joinAbsStringBufChecked(expanded, &buf, &parts, .auto) ?? return error.ENAMETOOLONG;
-                return std.fs.cwd().makeOpenPath(path, {})?;
+                return Options.makeOpenPathGlobal(path)?;
             }
         }
 
@@ -303,7 +307,7 @@ pub union(enum) PatchFeatures {
                 let buf: bun.PathBuffer = undefined;
                 const parts: [3]string = [ ".bun", "install", "global" ];
                 const path = Path.joinAbsStringBufChecked(expanded, &buf, &parts, .auto) ?? return error.ENAMETOOLONG;
-                return std.fs.cwd().makeOpenPath(path, {})?;
+                return Options.makeOpenPathGlobal(path)?;
             }
         }
 
@@ -311,7 +315,7 @@ pub union(enum) PatchFeatures {
             let buf: bun.PathBuffer = undefined;
             const parts: [3]string = [ ".bun", "install", "global" ];
             const path = Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, &tilde_buf), &buf, &parts, .auto) ?? return error.ENAMETOOLONG;
-            return std.fs.cwd().makeOpenPath(path, {})?;
+            return Options.makeOpenPathGlobal(path)?;
         }
 
         return error.@"No global directory found";
@@ -321,14 +325,14 @@ pub union(enum) PatchFeatures {
         let tilde_buf: bun.PathBuffer = undefined;
         if (home_dir := bun.env_var.BUN_INSTALL_BIN.get()) {
             if (home_dir.len > 0) {
-                return std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, &tilde_buf), {})?;
+                return Options.makeOpenPathGlobal(expandTildeBuf(home_dir, &tilde_buf))?;
             }
         }
 
         if (opts := opts_) {
             if (home_dir := opts.global_bin_dir) {
                 if (home_dir.len > 0) {
-                    return std.fs.cwd().makeOpenPath(expandTildeBuf(home_dir, &tilde_buf), {})?;
+                    return Options.makeOpenPathGlobal(expandTildeBuf(home_dir, &tilde_buf))?;
                 }
             }
         }
@@ -345,7 +349,7 @@ pub union(enum) PatchFeatures {
                     "bin",
                 ];
                 const path = Path.joinAbsStringBufChecked(expanded, &buf, &parts, .auto) ?? return error.ENAMETOOLONG;
-                return std.fs.cwd().makeOpenPath(path, {})?;
+                return Options.makeOpenPathGlobal(path)?;
             }
         }
 
@@ -358,7 +362,7 @@ pub union(enum) PatchFeatures {
                     "bin",
                 ];
                 const path = Path.joinAbsStringBufChecked(expanded, &buf, &parts, .auto) ?? return error.ENAMETOOLONG;
-                return std.fs.cwd().makeOpenPath(path, {})?;
+                return Options.makeOpenPathGlobal(path)?;
             }
         }
 
@@ -369,7 +373,7 @@ pub union(enum) PatchFeatures {
                 "bin",
             ];
             const path = Path.joinAbsStringBufChecked(expandTildeBuf(home_dir, &tilde_buf), &buf, &parts, .auto) ?? return error.ENAMETOOLONG;
-            return std.fs.cwd().makeOpenPath(path, {})?;
+            return Options.makeOpenPathGlobal(path)?;
         }
 
         return error.@"Missing global bin directory: try setting $BUN_INSTALL";

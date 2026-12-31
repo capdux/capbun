@@ -747,7 +747,13 @@ pub fn exec(ctx: Command.Context) !void {
                                                             _ = PackageManagerCommand.printUnexpectedCacheArg(pm.options.positionals[2]);
                                                         }
                                                         const dry_run = pm.options.dry_run;
-                                                        const cache_info = PackageManager.fetchUserCacheDirectoryPath(pm.env, (&pm.options));
+                                                        var proc_env_map = bun.DotEnv.Map.init(ctx.allocator);
+                                                        _ = &proc_env_map;
+                                                        var proc_env = bun.DotEnv.Loader.init((&proc_env_map), ctx.allocator);
+                                                        _ = &proc_env;
+                                                        proc_env.quiet = true;
+                                                        _ = try proc_env.loadProcess();
+                                                        const cache_info = PackageManager.fetchUserCacheDirectoryPath((&proc_env), (&pm.options));
                                                         var dir_buf: bun.PathBuffer = undefined;
                                                         _ = &dir_buf;
                                                         var cache_dir_opt: ?std.fs.Dir = (blk_catch_33: { break :blk_catch_33 ((std.fs.openDirAbsolute(cache_info.path, .{ .iterate = true })) catch |e| { _ = &e; break :blk_catch_33 brk: {
@@ -865,7 +871,13 @@ pub fn exec(ctx: Command.Context) !void {
                                                                 _ = PackageManagerCommand.printUnexpectedCacheArg(pm.options.positionals[2]);
                                                             }
                                                             const dry_run = pm.options.dry_run;
-                                                            const cache_info = PackageManager.fetchUserCacheDirectoryPath(pm.env, (&pm.options));
+                                                            var proc_env_map = bun.DotEnv.Map.init(ctx.allocator);
+                                                            _ = &proc_env_map;
+                                                            var proc_env = bun.DotEnv.Loader.init((&proc_env_map), ctx.allocator);
+                                                            _ = &proc_env;
+                                                            proc_env.quiet = true;
+                                                            _ = try proc_env.loadProcess();
+                                                            const cache_info = PackageManager.fetchUserCacheDirectoryPath((&proc_env), (&pm.options));
                                                             var dir_buf: bun.PathBuffer = undefined;
                                                             _ = &dir_buf;
                                                             var cache_dir_opt: ?std.fs.Dir = ((std.fs.openDirAbsolute(cache_info.path, .{ .iterate = true })) catch null);
