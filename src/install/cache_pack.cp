@@ -382,6 +382,8 @@ fn packDirRecursive(
     file_count: *usize,
     total_bytes: *u64,
     dry_run: bool,
+    err_rel_buf: []u8,
+    err_rel_len: *usize,
 )! {
     let names = std.array_list.Managed([]u8).init(allocator);
     let kinds = std.array_list.Managed(std.fs.File.Kind).init(allocator);
@@ -437,7 +439,7 @@ fn packDirRecursive(
             }
             let sub = dir.openDir(name, .{ .iterate = true })?;
             defer sub.close();
-            packDirRecursive(allocator, w, sub, rel, io_buf, file_count, total_bytes, dry_run)?;
+            packDirRecursive(allocator, w, sub, rel, io_buf, file_count, total_bytes, dry_run, err_rel_buf, err_rel_len)?;
         } else if (kind == .file) {
             let f = dir.openFile(name, .{})?;
             defer f.close();
@@ -460,7 +462,12 @@ fn packDirRecursive(
         } else if (kind == .sym_link) {
             let link_buf: bun.PathBuffer = undefined;
             const target = dir.readLink(name, &link_buf)?;
-            if (!isSafeSymlinkTarget(rel, target)) return error.UnsafeSymlink;
+            if (!isSafeSymlinkTarget(rel, target)) {
+                const n = @min(rel.len, err_rel_buf.len);
+                @memcpy(err_rel_buf[0..n], rel[0..n]);
+                err_rel_len.* = n;
+                return error.UnsafeSymlink;
+            }
             if (!dry_run) {
                 w.writeHeader(KIND_SYMLINK, rel, 0o777, target.len)?;
                 w.writeHashed(target)?;
@@ -477,10 +484,7 @@ pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8
     const start_ns = std.time.nanoTimestamp();
     const res_slice = pm.lockfile.buffers.resolutions.items;
     const empty_ctx: void = undefined;
-    let reachable_set = Lockfile.reachable.packages(allocator, pm.lockfile, res_slice, .{
-        bundled: false,
-        platform: null,
-    }) catch e => {
+    let reachable_set = Lockfile.reachable.packages(allocator, pm.lockfile, res_slice, Lockfile.reachable.Options.install(pm)) catch e => {
         failPack(false, @errorName(e));
     };
     defer reachable_set.deinit();
@@ -572,10 +576,16 @@ pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8
                 std.fs.cwd().deleteFile(tmp_path) catch {};
                 failPack(false, packErrMsg(e));
             };
-            packDirRecursive(allocator, &pw, pkg_dir, "", io_buf, &file_count, &total_bytes, false) catch e => {
+            let err_rel_buf: bun.PathBuffer = undefined;
+            let err_rel_len: usize = 0;
+            packDirRecursive(allocator, &pw, pkg_dir, "", io_buf, &file_count, &total_bytes, false, &err_rel_buf, &err_rel_len) catch e => {
                 pkg_dir.close();
                 out_file.close();
                 std.fs.cwd().deleteFile(tmp_path) catch {};
+                if (e == error.UnsafeSymlink && err_rel_len > 0) {
+                    const detail = std.fmt.allocPrint(allocator, "{s}: \"{s}/{s}\"", .{ packErrMsg(e), entry_name, err_rel_buf[0..err_rel_len] }) catch packErrMsg(e);
+                    failPack(false, detail);
+                }
                 failPack(false, packErrMsg(e));
             };
             pkg_dir.close();
@@ -615,7 +625,9 @@ pub fn execPack(pm: *PackageManager, allocator: Allocator, dest_path: []const u8
         let pw = PackWriter{ file: dummy_file, pos: 0, hasher: Wyhash.init(0) };
         for (entry_name of entries.items) {
             let pkg_dir = cache_dir.openDir(entry_name, .{ .iterate = true }) catch continue;
-            packDirRecursive(allocator, &pw, pkg_dir, "", io_buf, &file_count, &total_bytes, true) catch {};
+            let err_rel_buf: bun.PathBuffer = undefined;
+            let err_rel_len: usize = 0;
+            packDirRecursive(allocator, &pw, pkg_dir, "", io_buf, &file_count, &total_bytes, true, &err_rel_buf, &err_rel_len) catch {};
             pkg_dir.close();
         }
     }
@@ -659,7 +671,7 @@ fn createIndexLinkForNpm(cache_dir: std.fs.Dir, entry_name: []const u8) {
     if (at < 1) return;
     const pkg_name = entry_name[0..at];
     const version_part = entry_name[at + 1 ..];
-    const idx_name = withoutCacheVersion(version_part) ?? return;
+    const idx_name = version_part;
     if (pkg_name.len == 0 || idx_name.len == 0) return;
 
     let idx_dir = cache_dir.makeOpenPath(pkg_name, .{}) catch return;
@@ -883,7 +895,7 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
                         if (seen_entries.contains(anc) && !seen_dirs.contains(anc)) {
                             if (*sd := stage_dir_opt) sd.close();
                             if (!dry_run) cleanupStage(cache_dir, stage_root);
-                            const msg = if (seen_symlinks.contains(anc)) "symlink collides with another entry" else "ENOTDIR";
+                            const msg = if (inner.kind == KIND_SYMLINK && seen_symlinks.contains(anc)) "symlink collides with another entry" else if (seen_symlinks.contains(anc)) "ENOENT" else "ENOTDIR";
                             failPackRecord(true, msg, pr.record, rel);
                         }
                     }
@@ -891,7 +903,7 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
                 if (seen_entries.contains(parent) && !seen_dirs.contains(parent)) {
                     if (*sd := stage_dir_opt) sd.close();
                     if (!dry_run) cleanupStage(cache_dir, stage_root);
-                    const msg = if (seen_symlinks.contains(parent)) "symlink collides with another entry" else "ENOTDIR";
+                    const msg = if (inner.kind == KIND_SYMLINK && seen_symlinks.contains(parent)) "symlink collides with another entry" else if (seen_symlinks.contains(parent)) "ENOENT" else "ENOTDIR";
                     failPackRecord(true, msg, pr.record, rel);
                 }
                 if (inner.kind != KIND_SYMLINK && !seen_dirs.contains(parent)) {
@@ -1041,7 +1053,13 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
             cache_dir.rename(sp.stage_rel, sp.entry_name) catch e => {
                 if (e == error.PathAlreadyExists || e == error.DirNotEmpty || e == error.NotDir || e == error.IsDir) {
                     if (new_pkgs > 0) new_pkgs -= 1;
-                    if (e == error.NotDir) ignored_incomplete += 1;
+                    if (e == error.NotDir) {
+                        ignored_incomplete += 1;
+                    } else if (isEntryCompleteAt(cache_dir, sp.entry_name, sp.tag)) {
+                        cached_pkgs += 1;
+                    } else {
+                        ignored_incomplete += 1;
+                    }
                     continue;
                 }
                 cleanupStage(cache_dir, stage_root);
