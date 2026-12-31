@@ -1105,7 +1105,7 @@ inline else => |exact_versions| try std.fmt.allocPrint(allocator, (if (comptime 
                         break :ws (if (options.exact_versions) try std.fmt.allocPrint(allocator, "{f}", .{ version_fmt }) else try std.fmt.allocPrint(allocator, "^{f}", .{ version_fmt }));
                     }
                 }
-                if (((((request.*).version.tag == .npm) and (if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.is_alias) and (!(request.*).version.literal.isEmpty()))) {
+                if ((((((request.*).version.tag == .npm) and (if (@typeInfo(@TypeOf((request.*).version)) == .@"enum") @intFromEnum((request.*).version) else (request.*).version.value).npm.is_alias) or (((request.*).version.tag == .dist_tag) and strings.hasPrefixComptime((request.*).version.literal.slice((request.*).version_buf), "npm:"))) and (!(request.*).version.literal.isEmpty()))) {
                     break :ws (blk_u_33: {
                     break :blk_u_33 try allocator.dupe(u8, (request.*).version.literal.slice((request.*).version_buf));
 

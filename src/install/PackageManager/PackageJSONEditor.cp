@@ -951,7 +951,10 @@ pub fn edit(
                                 std.fmt.allocPrint(allocator, "^{f}", .{version_fmt})?;
                         }
                     }
-                    if (request.version.tag == .npm && request.version.value.npm.is_alias && !request.version.literal.isEmpty()) {
+                    if (((request.version.tag == .npm && request.version.value.npm.is_alias) ||
+                        (request.version.tag == .dist_tag && strings.hasPrefixComptime(request.version.literal.slice(request.version_buf), "npm:"))) &&
+                        !request.version.literal.isEmpty())
+                    {
                         break :ws unsafe { allocator.dupe(u8, request.version.literal.slice(request.version_buf))? };
                     }
                     break :ws unsafe { allocator.dupe(u8, "workspace:*")? };

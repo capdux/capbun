@@ -454,6 +454,9 @@ pub fn exec(ctx: Command.Context, pm: *PackageManager, args: [][:0]u8) !void {
                 while (iter.next()) |entry| {
                     for (entry.items) |info| {
                         _ = &info;
+                        if (info.skip) {
+                            continue;
+                        }
                         const resolution = (&pm.lockfile.packages.items(.resolution)[@as(usize, @intCast(info.package_id))]);
                         _ = info.scripts_list.printScripts(resolution, buf, .untrusted);
                         _ = Output.print("\n", .{});

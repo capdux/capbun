@@ -1128,6 +1128,78 @@ pub struct PackageManagerCommand {
             PackageManagerCommand.handleLoadLockfileErrors(load_lockfile, pm);
             const lockfile = load_lockfile.ok.lockfile;
 
+            {
+                const pkg_json_parts: [1][]const u8 = ["package.json"];
+                const root_package_json_path = Path.joinAbsStringZ(
+                    Fs.FileSystem.instance.top_level_dir,
+                    &pkg_json_parts,
+                    .auto,
+                );
+                const cached_root = pm.workspace_package_json_cache.getWithPath(pm.allocator, pm.log, root_package_json_path, {});
+                if (cached_root == .entry) {
+                    const entry = cached_root.entry;
+                    let tmp_lockfile: Lockfile = undefined;
+                    tmp_lockfile.initEmpty(pm.allocator);
+                    defer tmp_lockfile.deinit();
+                    let maybe_root: Lockfile.Package = {};
+                    const source_copy = entry.source;
+                    let resolver: void = undefined;
+                    let parsed_ok = true;
+                    maybe_root.parse(
+                        &tmp_lockfile,
+                        pm,
+                        pm.allocator,
+                        pm.log,
+                        &source_copy,
+                        void,
+                        &resolver,
+                        bun.install.Features.main,
+                    ) catch {
+                        parsed_ok = false;
+                    };
+                    if (parsed_ok) {
+                        if (lockfile.packages.len > 0 && maybe_root.scripts.hasAny()) {
+                            let builder = lockfile.stringBuilder();
+                            maybe_root.scripts.count(tmp_lockfile.buffers.string_bytes.items, *Lockfile.StringBuilder, &builder);
+                            builder.allocate() catch {};
+                            lockfile.packages.items(.scripts)[0] = maybe_root.scripts.clone(tmp_lockfile.buffers.string_bytes.items, *Lockfile.StringBuilder, &builder);
+                            builder.clamp();
+                        }
+                        if (tmp_trusted := tmp_lockfile.trusted_dependencies) {
+                            if (lockfile.trusted_dependencies == null) {
+                                lockfile.trusted_dependencies = tmp_trusted;
+                                tmp_lockfile.trusted_dependencies = null;
+                            }
+                        }
+                        if (tmp_lockfile.patched_dependencies.count() > 0) {
+                            let builder = lockfile.stringBuilder();
+                            const tmp_buf = tmp_lockfile.buffers.string_bytes.items;
+                            for (v of tmp_lockfile.patched_dependencies.values()) {
+                                builder.count(v.path.slice(tmp_buf));
+                            }
+                            builder.allocate() catch {};
+                            let has_cap = true;
+                            lockfile.patched_dependencies.ensureUnusedCapacity(lockfile.allocator, tmp_lockfile.patched_dependencies.count()) catch {
+                                has_cap = false;
+                            };
+                            if (has_cap) {
+                                const keys = tmp_lockfile.patched_dependencies.keys();
+                                const vals = tmp_lockfile.patched_dependencies.values();
+                                let pi: usize = 0;
+                                while (pi < keys.len) : (pi += 1) {
+                                    if (!lockfile.patched_dependencies.contains(keys[pi])) {
+                                        lockfile.patched_dependencies.putAssumeCapacity(keys[pi], {
+                                            path: builder.append(bun.Semver.String, vals[pi].path.slice(tmp_buf)),
+                                        });
+                                    }
+                                }
+                            }
+                            builder.clamp();
+                        }
+                    }
+                }
+            }
+
             if (lockfile.packages.len > 0) {
                 pm.loadRootLifecycleScripts(lockfile.packages.slice().get(0));
                 if (root_scripts := pm.root_lifecycle_scripts) {
@@ -1179,6 +1251,7 @@ pub struct PackageManagerCommand {
             Global.exit(0);
         } else {
             Output.errGeneric("unknown subcommand: \"{s}\"", .{ subcommand });
+            PackageManagerCommand.printHelp();
             Global.exit(1);
         }
     }

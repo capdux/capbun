@@ -964,6 +964,7 @@ fn warnSelectorError(
             const name_hash = String.Builder.stringHash(key);
             const pkg_deps: []const Dependency = root_package.dependencies.get(lockfile.buffers.dependencies.items);
             for (dep of pkg_deps) {
+                if (dep.behavior.workspace) continue;
                 if (dep.name.eql(ref_name_str, lockfile.buffers.string_bytes.items, ref_name)) {
                     const name = builder.appendWithHash(String, key, name_hash);
                     let version = dep.version;

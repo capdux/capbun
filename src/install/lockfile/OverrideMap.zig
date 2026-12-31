@@ -418,7 +418,7 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                     _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Bun currently does not support patched package \"overrides\"", .{});
                     continue;
                 }
-                if ((((((selector.parent == null) and (selector.target.range.len > 0)) and (!strings.hasPrefixComptime(selector.target.range, "catalog:"))) and (!strings.hasPrefixComptime(selector.target.range, "npm:"))) and (!strings.hasPrefixComptime((if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name), "npm:")))) {
+                if ((((((selector.parent == null) and (selector.target.range.len > 0)) and (!strings.hasPrefixComptime(selector.target.range, "catalog:"))) and (!strings.hasPrefixComptime(selector.target.range, "npm:"))) and (!strings.hasPrefixComptime(selector.target.name, "npm:")))) {
                     const range_str = builder.append(String, selector.target.range);
                     const range_sliced = range_str.sliced(lockfile.buffers.string_bytes.items);
                     var parsed_range = try Semver.Query.parse(lockfile.allocator, range_sliced.slice, range_sliced);
@@ -427,11 +427,11 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                     _ = parsed_range.deinit();
                     }
                     if ((parsed_range.isEmpty() and parsed_range.hasSkipped())) {
-                        _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ selector.target.range, (if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name) });
+                        _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ selector.target.range, selector.target.name });
                         continue;
                     }
                 }
-                if (try OverrideMap.parseOverrideValue("override", lockfile, (if (((selector.parent != null) or (selector.target.range.len > 0))) null else pm), pm, root_package, source, value_expr.loc, log, (if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name), version_str, builder, has_workspaces)) |version| {
+                if (try OverrideMap.parseOverrideValue("override", lockfile, (if (((selector.parent != null) or (selector.target.range.len > 0))) null else pm), pm, root_package, source, value_expr.loc, log, selector.target.name, version_str, builder, has_workspaces)) |version| {
                     _ = &version;
                     _ = try self.addRule(lockfile.allocator, selector, version, builder, lockfile.buffers.string_bytes.items);
                 }
@@ -450,7 +450,7 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                         _ = parsed_range.deinit();
                         }
                         if ((parsed_range.isEmpty() and parsed_range.hasSkipped())) {
-                            _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ selector.target.range, (if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name) });
+                            _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Invalid version range \"{s}\" for \"{s}\"", .{ selector.target.range, selector.target.name });
                             continue;
                         }
                     }
@@ -479,7 +479,7 @@ pub fn parseFromOverrides(self: *OverrideMap, pm: *PackageManager, lockfile: *Lo
                             continue; }); });
                             child_sel = override_selector.Selector{ .parent = selector.target, .target = target_seg };
                         }
-                        if (try OverrideMap.parseOverrideValue("override", lockfile, null, pm, root_package, source, child_val.loc, log, (if (@typeInfo(@TypeOf(child_sel.target)) == .@"enum" or @typeInfo(@TypeOf(child_sel.target)) == .@"union") @tagName(child_sel.target) else if (@typeInfo(@TypeOf(child_sel.target)) == .pointer and @typeInfo(@TypeOf(child_sel.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(child_sel.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(child_sel.target)).pointer.child) == .@"union")) @tagName(child_sel.target.*) else child_sel.target.name), version_str, builder, has_workspaces)) |version| {
+                        if (try OverrideMap.parseOverrideValue("override", lockfile, null, pm, root_package, source, child_val.loc, log, child_sel.target.name, version_str, builder, has_workspaces)) |version| {
                             _ = &version;
                             _ = try self.addRule(lockfile.allocator, child_sel, version, builder, lockfile.buffers.string_bytes.items);
                         }
@@ -521,7 +521,7 @@ pub fn parseFromResolutions(self: *OverrideMap, pm: *PackageManager, lockfile: *
                 _ = try log.addWarningFmt(source, key.loc, lockfile.allocator, "Bun currently does not support patched package \"resolutions\"", .{});
                 continue;
             }
-            if (try OverrideMap.parseOverrideValue("resolution", lockfile, (if (((selector.parent != null) or (selector.target.range.len > 0))) null else pm), pm, root_package, source, value.loc, log, (if (@typeInfo(@TypeOf(selector.target)) == .@"enum" or @typeInfo(@TypeOf(selector.target)) == .@"union") @tagName(selector.target) else if (@typeInfo(@TypeOf(selector.target)) == .pointer and @typeInfo(@TypeOf(selector.target)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(selector.target)).pointer.child) == .@"union")) @tagName(selector.target.*) else selector.target.name), version_str, builder, has_workspaces)) |version| {
+            if (try OverrideMap.parseOverrideValue("resolution", lockfile, (if (((selector.parent != null) or (selector.target.range.len > 0))) null else pm), pm, root_package, source, value.loc, log, selector.target.name, version_str, builder, has_workspaces)) |version| {
                 _ = &version;
                 _ = try self.addRule(lockfile.allocator, selector, version, builder, lockfile.buffers.string_bytes.items);
             }
@@ -544,6 +544,9 @@ pub fn parseOverrideValue(comptime field: []const u8, lockfile: *Lockfile, packa
             const pkg_deps: []const Dependency = root_package.dependencies.get(lockfile.buffers.dependencies.items);
             for (cp_iter_slice(pkg_deps)) |dep| {
                 _ = &dep;
+                if (dep.behavior.workspace) {
+                    continue;
+                }
                 if ((if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).eql(ref_name_str, lockfile.buffers.string_bytes.items, ref_name)) {
                     const name = builder.appendWithHash(String, key, name_hash);
                     var version = dep.version;

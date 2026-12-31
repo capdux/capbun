@@ -383,6 +383,7 @@ pub struct TrustCommand {
             let iter = std.mem.reverseIterator(scripts_at_depth.values());
             while (entry := iter.next()) {
                 for (info of entry.items) {
+                    if (info.skip) continue;
                     const resolution = &pm.lockfile.packages.items(.resolution)[info.package_id];
                     info.scripts_list.printScripts(resolution, buf, .untrusted);
                     Output.print("\n", .{});
