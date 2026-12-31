@@ -4190,7 +4190,7 @@ pub const LoweredModule = struct {
                             * = _.emitPropSet(obj, pk, 0, rhs)?;
                             return rhs;
                         }
-                        if ((_.peek() == '+' || _.peek() == '-' || _.peek() == '*' || _.peek() == '/' || _.peek() == '%') && _.peekAt(1) == '=') {
+                        if ((_.peek() == '+' || _.peek() == '-' || _.peek() == '*' || _.peek() == '/' || _.peek() == '%' || _.peek() == '&' || _.peek() == '|' || _.peek() == '^') && _.peekAt(1) == '=') {
                             const op_ch = _.peek();
                             _.pos += 2;
                             const rhs = _.parseAssign()?;
@@ -4201,7 +4201,31 @@ pub const LoweredModule = struct {
                                 else if (op_ch == '-') wire_records.OPCODE_SUB
                                 else if (op_ch == '*') wire_records.OPCODE_MUL
                                 else if (op_ch == '/') wire_records.OPCODE_DIV
-                                else wire_records.OPCODE_MOD;
+                                else if (op_ch == '%') wire_records.OPCODE_MOD
+                                else if (op_ch == '&') wire_records.OPCODE_BIT_AND
+                                else if (op_ch == '|') wire_records.OPCODE_BIT_OR
+                                else wire_records.OPCODE_BIT_XOR;
+                            const next = _.emitBinary(op, 0, old, rhs)?;
+                            * = _.emitPropSet(obj, pk, 0, next)?;
+                            return next;
+                        }
+                        if (_.peek() == '>' && _.peekAt(1) == '>' && _.peekAt(2) == '>' && _.peekAt(3) == '=') {
+                            _.pos += 4;
+                            const rhs = _.parseAssign()?;
+                            const obj = _.getOrGlobal(name)?;
+                            const pk = _.internPropKey(prop)?;
+                            const old = _.emitPropGet(obj, pk)?;
+                            const next = _.emitBinary(wire_records.OPCODE_UR_SHIFT, 0, old, rhs)?;
+                            * = _.emitPropSet(obj, pk, 0, next)?;
+                            return next;
+                        }
+                        if ((_.peek() == '*' && _.peekAt(1) == '*' && _.peekAt(2) == '=') || (_.peek() == '<' && _.peekAt(1) == '<' && _.peekAt(2) == '=') || (_.peek() == '>' && _.peekAt(1) == '>' && _.peekAt(2) == '=')) {
+                            const op = if (_.peek() == '*') wire_records.OPCODE_POW else if (_.peek() == '<') wire_records.OPCODE_L_SHIFT else wire_records.OPCODE_R_SHIFT;
+                            _.pos += 3;
+                            const rhs = _.parseAssign()?;
+                            const obj = _.getOrGlobal(name)?;
+                            const pk = _.internPropKey(prop)?;
+                            const old = _.emitPropGet(obj, pk)?;
                             const next = _.emitBinary(op, 0, old, rhs)?;
                             * = _.emitPropSet(obj, pk, 0, next)?;
                             return next;

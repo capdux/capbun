@@ -4715,14 +4715,35 @@ pub fn parseAssign(self: *@This()) anyerror!u32 {
                                 _ = try self.emitPropSet(obj, pk, 0, rhs);
                                 return rhs;
                             }
-                            if (((((((self.peek() == 43) or (self.peek() == 45)) or (self.peek() == 42)) or (self.peek() == 47)) or (self.peek() == 37)) and (self.peekAt(1) == 61))) {
+                            if ((((((((((self.peek() == 43) or (self.peek() == 45)) or (self.peek() == 42)) or (self.peek() == 47)) or (self.peek() == 37)) or (self.peek() == 38)) or (self.peek() == 124)) or (self.peek() == 94)) and (self.peekAt(1) == 61))) {
                                 const op_ch = self.peek();
                                 self.pos = (self.pos + 2);
                                 const rhs = try self.parseAssign();
                                 const obj = try self.getOrGlobal(name);
                                 const pk = try self.internPropKey(prop);
                                 const old = try self.emitPropGet(obj, pk);
-                                const op = (if ((op_ch == 43)) wire_records.OPCODE_ADD else (if ((op_ch == 45)) wire_records.OPCODE_SUB else (if ((op_ch == 42)) wire_records.OPCODE_MUL else (if ((op_ch == 47)) wire_records.OPCODE_DIV else wire_records.OPCODE_MOD))));
+                                const op = (if ((op_ch == 43)) wire_records.OPCODE_ADD else (if ((op_ch == 45)) wire_records.OPCODE_SUB else (if ((op_ch == 42)) wire_records.OPCODE_MUL else (if ((op_ch == 47)) wire_records.OPCODE_DIV else (if ((op_ch == 37)) wire_records.OPCODE_MOD else (if ((op_ch == 38)) wire_records.OPCODE_BIT_AND else (if ((op_ch == 124)) wire_records.OPCODE_BIT_OR else wire_records.OPCODE_BIT_XOR)))))));
+                                const next = try self.emitBinary(op, 0, old, rhs);
+                                _ = try self.emitPropSet(obj, pk, 0, next);
+                                return next;
+                            }
+                            if (((((self.peek() == 62) and (self.peekAt(1) == 62)) and (self.peekAt(2) == 62)) and (self.peekAt(3) == 61))) {
+                                self.pos = (self.pos + 4);
+                                const rhs = try self.parseAssign();
+                                const obj = try self.getOrGlobal(name);
+                                const pk = try self.internPropKey(prop);
+                                const old = try self.emitPropGet(obj, pk);
+                                const next = try self.emitBinary(wire_records.OPCODE_UR_SHIFT, 0, old, rhs);
+                                _ = try self.emitPropSet(obj, pk, 0, next);
+                                return next;
+                            }
+                            if ((((((self.peek() == 42) and (self.peekAt(1) == 42)) and (self.peekAt(2) == 61)) or (((self.peek() == 60) and (self.peekAt(1) == 60)) and (self.peekAt(2) == 61))) or (((self.peek() == 62) and (self.peekAt(1) == 62)) and (self.peekAt(2) == 61)))) {
+                                const op = (if ((self.peek() == 42)) wire_records.OPCODE_POW else (if ((self.peek() == 60)) wire_records.OPCODE_L_SHIFT else wire_records.OPCODE_R_SHIFT));
+                                self.pos = (self.pos + 3);
+                                const rhs = try self.parseAssign();
+                                const obj = try self.getOrGlobal(name);
+                                const pk = try self.internPropKey(prop);
+                                const old = try self.emitPropGet(obj, pk);
                                 const next = try self.emitBinary(op, 0, old, rhs);
                                 _ = try self.emitPropSet(obj, pk, 0, next);
                                 return next;
