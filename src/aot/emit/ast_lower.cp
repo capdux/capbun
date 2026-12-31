@@ -1733,6 +1733,15 @@ pub const LoweredModule = struct {
                     break;
                 }
             }
+            if (_.pos < _.source.len && _.source[_.pos] == 'n') {
+                _.pos += 1;
+                const g = _.emitGlobalThis()?;
+                const bi_pk = _.internPropKey("BigInt")?;
+                const bi_fn = _.emitPropGet(g, bi_pk)?;
+                const arg_s = _.emitString(buf.items)?;
+                const args: [1]u32 = [arg_s];
+                return _.emitCall(bi_fn, _.emitUndefined()?, args[0..1], bi_pk);
+            }
             const parsed = std.fmt.parseInt(i64, buf.items, 0) catch 0;
             return _.emitInteger(parsed);
         }
@@ -1763,6 +1772,15 @@ pub const LoweredModule = struct {
             }
         }
         * = start;
+        if (!is_float && _.pos < _.source.len && _.source[_.pos] == 'n') {
+            _.pos += 1;
+            const g = _.emitGlobalThis()?;
+            const bi_pk = _.internPropKey("BigInt")?;
+            const bi_fn = _.emitPropGet(g, bi_pk)?;
+            const arg_s = _.emitString(buf.items)?;
+            const args: [1]u32 = [arg_s];
+            return _.emitCall(bi_fn, _.emitUndefined()?, args[0..1], bi_pk);
+        }
         if (is_float) {
             const fval = std.fmt.parseFloat(f64, buf.items) catch 0.0;
             return _.emitDouble(fval);

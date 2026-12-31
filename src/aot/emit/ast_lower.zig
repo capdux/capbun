@@ -1936,6 +1936,15 @@ pub fn parseNumberLiteral(self: *@This()) !u32 {
                         break;
                     }
                 }
+                if (((self.pos < self.source.len) and (self.source[@as(usize, @intCast(self.pos))] == 110))) {
+                    self.pos = (self.pos + 1);
+                    const g = try self.emitGlobalThis();
+                    const bi_pk = try self.internPropKey("BigInt");
+                    const bi_fn = try self.emitPropGet(g, bi_pk);
+                    const arg_s = try self.emitString(buf.items);
+                    const args: [1]u32 = [1]u32{ arg_s };
+                    return self.emitCall(bi_fn, try self.emitUndefined(), args[0..1], bi_pk);
+                }
                 const parsed = (blk_catch_3: { break :blk_catch_3 ((std.fmt.parseInt(i64, buf.items, 0)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 0; }); });
                 return self.emitInteger(parsed);
             }
@@ -1969,6 +1978,15 @@ pub fn parseNumberLiteral(self: *@This()) !u32 {
                 }
             }
             _ = &start;
+            if ((((!is_float) and (self.pos < self.source.len)) and (self.source[@as(usize, @intCast(self.pos))] == 110))) {
+                self.pos = (self.pos + 1);
+                const g = try self.emitGlobalThis();
+                const bi_pk = try self.internPropKey("BigInt");
+                const bi_fn = try self.emitPropGet(g, bi_pk);
+                const arg_s = try self.emitString(buf.items);
+                const args: [1]u32 = [1]u32{ arg_s };
+                return self.emitCall(bi_fn, try self.emitUndefined(), args[0..1], bi_pk);
+            }
             if (is_float) {
                 const fval = (blk_catch_4: { break :blk_catch_4 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 0.0; }); });
                 return self.emitDouble(fval);
