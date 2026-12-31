@@ -465,6 +465,7 @@ pub fn migrateYarnBerryLockfile(
 
     let root_deps = std.array_list.Managed(BerryDep).init(scratch);
     let root_name: string = "";
+    let catalog_map = bun.StringHashMap(string).init(scratch);
 
     {
         let pkg_fd = bun.sys.File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap() catch return error.InvalidPackageJSON;
@@ -492,7 +493,45 @@ pub fn migrateYarnBerryLockfile(
                     for (prop of sec.expr.data.e_object.properties.slice()) {
                         const k = prop.key?.asString(scratch) ?? continue;
                         const v = prop.value?.asString(scratch) ?? continue;
-                        upsertRootDep(&root_deps, k, v, section_kinds[si])?;
+                        root_deps.append(BerryDep{ name: k, range: v, kind: section_kinds[si] })?;
+                    }
+                }
+            }
+        }
+    }
+    if (rc_fd_opt := bun.sys.File.openat(dir, ".yarnrc.yml", bun.O.RDONLY, 0).unwrap() catch null) {
+        let rc_fd = rc_fd_opt;
+        const _guard_rc = CloseGuard<@TypeOf(rc_fd)>{ target: unsafe { &rc_fd } };
+        if (rc_data := rc_fd.readToEnd(scratch).unwrap() catch null) {
+            let in_catalog = false;
+            let in_catalogs = false;
+            let cur_cat: string = "";
+            let rc_it = std.mem.splitScalar(u8, rc_data, '\n');
+            while (raw := rc_it.next()) {
+                const line = std.mem.trimRight(u8, raw, "\r");
+                const trimmed = std.mem.trim(u8, line, " \t");
+                if (trimmed.len == 0 || trimmed[0] == '#') continue;
+                let indent: usize = 0;
+                while (indent < line.len && line[indent] == ' ') : (indent += 1) {}
+                if (indent == 0) {
+                    in_catalog = strings.eqlComptime(trimmed, "catalog:");
+                    in_catalogs = strings.eqlComptime(trimmed, "catalogs:");
+                    cur_cat = "";
+                } else if (in_catalog && indent == 2) {
+                    if (colon := findKeyColon(trimmed)) {
+                        const k = unquote(trimmed[0..colon]);
+                        const v = unquote(trimmed[colon + 1 ..]);
+                        const ck = std.fmt.allocPrint(scratch, "\x00{s}", .{k})?;
+                        catalog_map.put(ck, v)?;
+                    }
+                } else if (in_catalogs && indent == 2 && strings.endsWithComptime(trimmed, ":")) {
+                    cur_cat = unquote(trimmed[0 .. trimmed.len - 1]);
+                } else if (in_catalogs && indent == 4 && cur_cat.len > 0) {
+                    if (colon := findKeyColon(trimmed)) {
+                        const k = unquote(trimmed[0..colon]);
+                        const v = unquote(trimmed[colon + 1 ..]);
+                        const ck = std.fmt.allocPrint(scratch, "{s}\x00{s}", .{ cur_cat, k })?;
+                        catalog_map.put(ck, v)?;
                     }
                 }
             }
@@ -571,6 +610,15 @@ pub fn migrateYarnBerryLockfile(
     let pkg_deps = lockfile.packages.items(.dependencies);
     let pkg_res = lockfile.packages.items(.resolutions);
 
+    let root_name_to_pid = bun.StringHashMap(PackageID).init(scratch);
+    for (d of root_deps.items) {
+        const lookup_range = normalizeRangeForKey(d.range);
+        const key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, lookup_range })?;
+        if (pid := spec_to_pkg.get(key)) {
+            root_name_to_pid.put(d.name, pid)?;
+        }
+    }
+
     let root_off: u32 = 0;
     for (d of root_deps.items) {
         const lookup_range = normalizeRangeForKey(d.range);
@@ -583,7 +631,19 @@ pub fn migrateYarnBerryLockfile(
             name: ns, name_hash: nh, version: pv,
             behavior: .{ prod: d.kind == .prod, dev: d.kind == .dev, optional: d.kind == .optional, peer: d.kind == .peer },
         });
-        const dep_pid = spec_to_pkg.get(key) ?? return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ d.name, lookup_range, root_name });
+        let dep_pid_opt = spec_to_pkg.get(key);
+        if (dep_pid_opt == null && strings.hasPrefixComptime(d.range, "catalog:")) {
+            const cat_name = d.range["catalog:".len..];
+            const ck = std.fmt.allocPrint(scratch, "{s}\x00{s}", .{ cat_name, d.name })?;
+            if (cat_range := catalog_map.get(ck)) {
+                const cat_key = std.fmt.allocPrint(scratch, "{s}@{s}", .{ d.name, normalizeRangeForKey(cat_range) })?;
+                dep_pid_opt = spec_to_pkg.get(cat_key);
+            }
+        }
+        if (dep_pid_opt == null && d.kind != .peer) {
+            dep_pid_opt = root_name_to_pid.get(d.name);
+        }
+        const dep_pid = dep_pid_opt ?? return fail(manager, "yarn.lock missing \"{s}@{s}\", a dependency of \"{s}\"", .{ d.name, lookup_range, root_name });
         lockfile.buffers.resolutions.appendAssumeCapacity(dep_pid);
         root_off += 1;
     }

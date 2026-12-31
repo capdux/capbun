@@ -1,4 +1,13 @@
 // Source: bun-v1.5.0 src/install/lockfile/Package.rs | Eco: bun-only
+fn extRangeAllowsPrerelease(range_str: []const u8): bool {
+    const trimmed = std.mem.trim(u8, range_str, " \t");
+    if (trimmed.len == 0) return false;
+    if (std.mem.indexOf(u8, trimmed, " - ") != null) return true;
+    if (std.mem.indexOfAny(u8, trimmed, "xX*") != null) return true;
+    if (trimmed[0] == '^' && std.mem.indexOfScalar(u8, trimmed[1..], '.') == null) return true;
+    return false;
+}
+
 pub struct DeinitGuard<T> {
     ptr: (*T!)? = null,
     ~init() {
@@ -637,7 +646,16 @@ pub struct PackageDiff<PackageType> {
                                 const range_str = key[pkg_name.len + 1 ..];
                                 const range_sliced = Semver.SlicedString.init(range_str, range_str);
                                 const parsed_range = Semver.Query.parse(allocator, range_str, range_sliced) catch continue;
-                                if (parsed_range.@"is *"() || parsed_range.satisfies(version, range_str, from_buf)) {
+                                if (parsed_range.@"is *"() ||
+                                    parsed_range.satisfies(version, range_str, from_buf) ||
+                                    (version.tag.hasPre() &&
+                                        extRangeAllowsPrerelease(range_str) &&
+                                        parsed_range.satisfies(
+                                            Semver.Version{ major: version.major, minor: version.minor, patch: version.patch },
+                                            range_str,
+                                            from_buf,
+                                        )))
+                                {
                                     matches = true;
                                 }
                             }
@@ -1273,7 +1291,16 @@ pub fn Package(comptime SemverIntType: type): type {
                         const range_str = key[pkg_name.len + 1 ..];
                         const range_sliced = Semver.SlicedString.init(range_str, range_str);
                         const parsed_range = Semver.Query.parse(allocator, range_str, range_sliced) catch continue;
-                        if (parsed_range.@"is *"() || parsed_range.satisfies(version, range_str, manifest.string_buf)) {
+                        if (parsed_range.@"is *"() ||
+                            parsed_range.satisfies(version, range_str, manifest.string_buf) ||
+                            (version.tag.hasPre() &&
+                                extRangeAllowsPrerelease(range_str) &&
+                                parsed_range.satisfies(
+                                    Semver.Version{ major: version.major, minor: version.minor, patch: version.patch },
+                                    range_str,
+                                    manifest.string_buf,
+                                )))
+                        {
                             matches = true;
                         }
                     }

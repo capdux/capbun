@@ -686,7 +686,7 @@ pub fn generate(pm: *PackageManager, allocator: Allocator, log: *logger.Log, fro
                                         const range_str = key[(pkg_name.len + 1)..];
                                         const range_sliced = Semver.SlicedString.init(range_str, range_str);
                                         const parsed_range = (blk_catch_0: { break :blk_catch_0 ((Semver.Query.parse(allocator, range_str, range_sliced)) catch |__ce_0| { _ = &__ce_0; continue; }); });
-                                        if ((parsed_range.@"is *"() or parsed_range.satisfies(version, range_str, from_buf))) {
+                                        if (((parsed_range.@"is *"() or parsed_range.satisfies(version, range_str, from_buf)) or ((version.tag.hasPre() and extRangeAllowsPrerelease(range_str)) and parsed_range.satisfies(Semver.Version{ .major = version.major, .minor = version.minor, .patch = version.patch }, range_str, from_buf)))) {
                                             matches = true;
                                         }
                                     }
@@ -997,6 +997,23 @@ const TrustedDependenciesSet = Lockfile.TrustedDependenciesSet;
 const assertNoUninitializedPadding = Lockfile.assertNoUninitializedPadding;
 const default_trusted_dependencies = Lockfile.default_trusted_dependencies;
 
+pub fn extRangeAllowsPrerelease(range_str: []const u8) bool {
+        const trimmed = std.mem.trim(u8, range_str, " \t");
+        if ((trimmed.len == 0)) {
+            return false;
+        }
+        if ((std.mem.indexOf(u8, trimmed, " - ") != null)) {
+            return true;
+        }
+        if ((std.mem.indexOfAny(u8, trimmed, "xX*") != null)) {
+            return true;
+        }
+        if (((trimmed[0] == 94) and (std.mem.indexOfScalar(u8, trimmed[1..], 46) == null))) {
+            return true;
+        }
+        return false;
+}
+
 pub fn PackageAlphabetizer(comptime Res: type) type {
         return struct {
     names: []const String,
@@ -1230,7 +1247,7 @@ pub fn fromNPM(pm: *PackageManager, allocator: Allocator, lockfile: *Lockfile, l
                             const range_str = key[(pkg_name.len + 1)..];
                             const range_sliced = Semver.SlicedString.init(range_str, range_str);
                             const parsed_range = (blk_catch_0: { break :blk_catch_0 ((Semver.Query.parse(allocator, range_str, range_sliced)) catch |__ce_0| { _ = &__ce_0; continue; }); });
-                            if ((parsed_range.@"is *"() or parsed_range.satisfies(version, range_str, manifest.string_buf))) {
+                            if (((parsed_range.@"is *"() or parsed_range.satisfies(version, range_str, manifest.string_buf)) or ((version.tag.hasPre() and extRangeAllowsPrerelease(range_str)) and parsed_range.satisfies(Semver.Version{ .major = version.major, .minor = version.minor, .patch = version.patch }, range_str, manifest.string_buf)))) {
                                 matches = true;
                             }
                         }
