@@ -849,16 +849,42 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
                 failPackRecord(true, "unsafe path", pr.record, rel);
             }
             if (seen_entries.contains(rel)) {
+                if (inner.kind == KIND_SYMLINK) {
+                    if (inner.size <= MAX_PACK_PATH_LEN) {
+                        const tbuf = allocator.alloc(u8, @intCast(inner.size)) catch e => failPack(true, packErrMsg(e));
+                        defer allocator.free(tbuf);
+                        pr.readExact(tbuf, true) catch {};
+                        if (!isSafeSymlinkTarget(rel, tbuf)) {
+                            if (*sd := stage_dir_opt) sd.close();
+                            if (!dry_run) cleanupStage(cache_dir, stage_root);
+                            failPackRecord(true, "unsafe symlink target", pr.record, rel);
+                        }
+                    }
+                    if (*sd := stage_dir_opt) sd.close();
+                    if (!dry_run) cleanupStage(cache_dir, stage_root);
+                    failPackRecord(true, "symlink collides with another entry", pr.record, rel);
+                }
                 if (*sd := stage_dir_opt) sd.close();
                 if (!dry_run) cleanupStage(cache_dir, stage_root);
-                const msg = if (inner.kind == KIND_SYMLINK) "symlink collides with another entry" else "duplicate path in package";
-                failPackRecord(true, msg, pr.record, rel);
+                failPackRecord(true, "EEXIST", pr.record, rel);
             }
             if (slash := std.mem.lastIndexOfScalar(u8, rel, '/')) {
                 if (!seen_dirs.contains(rel[0..slash])) {
+                    if (inner.kind == KIND_SYMLINK) {
+                        if (inner.size <= MAX_PACK_PATH_LEN) {
+                            const tbuf = allocator.alloc(u8, @intCast(inner.size)) catch e => failPack(true, packErrMsg(e));
+                            defer allocator.free(tbuf);
+                            pr.readExact(tbuf, true) catch {};
+                            if (!isSafeSymlinkTarget(rel, tbuf)) {
+                                if (*sd := stage_dir_opt) sd.close();
+                                if (!dry_run) cleanupStage(cache_dir, stage_root);
+                                failPackRecord(true, "unsafe symlink target", pr.record, rel);
+                            }
+                        }
+                    }
                     if (*sd := stage_dir_opt) sd.close();
                     if (!dry_run) cleanupStage(cache_dir, stage_root);
-                    failPackRecord(true, "path before its parent directory", pr.record, rel);
+                    failPackRecord(true, "ENOENT", pr.record, rel);
                 }
             }
             const rel_key = allocator.dupe(u8, rel) catch e => failPack(true, packErrMsg(e));
@@ -947,17 +973,17 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
         if (!saw_checksum) {
             if (*sd := stage_dir_opt) sd.close();
             if (!dry_run) cleanupStage(cache_dir, stage_root);
-            failPackRecord(true, "package is incomplete", pr.record, entry_name);
+            failPackRecord(true, "record runs past end of package", pr.record, entry_name);
         }
         if (tag == .npm && !saw_package_json) {
             if (*sd := stage_dir_opt) sd.close();
             if (!dry_run) cleanupStage(cache_dir, stage_root);
-            failPackRecord(true, "npm package is missing package.json", pr.record, entry_name);
+            failPackRecord(true, "package is incomplete", pr.record, entry_name);
         }
         if (tag == .git && !saw_bun_tag) {
             if (*sd := stage_dir_opt) sd.close();
             if (!dry_run) cleanupStage(cache_dir, stage_root);
-            failPackRecord(true, "git package is missing .bun-tag", pr.record, entry_name);
+            failPackRecord(true, "package is incomplete", pr.record, entry_name);
         }
 
         if (*sd := stage_dir_opt) {
@@ -979,28 +1005,40 @@ pub fn execUnpack(pm: *PackageManager, allocator: Allocator, src_path: []const u
     }
 
     // Phase 2: Entire pack verified! Commit all staged packages atomically.
+    let ignored_incomplete: usize = 0;
     if (!dry_run) {
         for (sp of staged.items) {
             if (slash := std.mem.lastIndexOfScalar(u8, sp.entry_name, '/')) {
                 cache_dir.makePath(sp.entry_name[0..slash]) catch {};
             }
-            // Don't touch an existing directory (complete or not).
+            // Don't touch an existing entry (complete or incomplete dir, or non-dir file).
             if (existing := cache_dir.openDir(sp.entry_name, .{}) catch null) {
                 let ex_mut = existing;
                 ex_mut.close();
+                ignored_incomplete += 1;
+                if (new_pkgs > 0) new_pkgs -= 1;
                 continue;
             }
             cache_dir.rename(sp.stage_rel, sp.entry_name) catch e => {
-                if (e != error.PathAlreadyExists && e != error.DirNotEmpty) {
-                    cleanupStage(cache_dir, stage_root);
-                    failPack(true, packErrMsg(e));
+                if (e == error.PathAlreadyExists || e == error.DirNotEmpty || e == error.NotDir || e == error.IsDir) {
+                    if (new_pkgs > 0) new_pkgs -= 1;
+                    if (e == error.NotDir) ignored_incomplete += 1;
+                    continue;
                 }
+                cleanupStage(cache_dir, stage_root);
+                failPack(true, packErrMsg(e));
             };
             if (sp.tag == .npm) {
                 createIndexLinkForNpm(cache_dir, sp.entry_name);
             }
         }
         cleanupStage(cache_dir, stage_root);
+    }
+    if (ignored_incomplete > 0) {
+        Output.warn("ignoring {d} incomplete cache entr{s}", .{
+            ignored_incomplete,
+            if (ignored_incomplete == 1) "y" else "ies",
+        });
     }
 
     const verb: []const u8 = if (dry_run) "Would unpack" else "Unpacked";

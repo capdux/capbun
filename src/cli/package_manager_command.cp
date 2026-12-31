@@ -807,7 +807,7 @@ pub struct PackageManagerCommand {
                     if (pm.options.positionals.len != 3) {
                         Output.errGeneric("expected exactly one {s}", .{ "<file>" });
                         Output.flush();
-                        Output.errorWriter().writeAll("usage: bun pm cache <pack|unpack> <file>\n") catch {};
+                        Output.errorWriter().writeAll("usage: bun pm cache pack <file>\n") catch {};
                         Output.flush();
                         Global.exit(1);
                     }
@@ -820,7 +820,7 @@ pub struct PackageManagerCommand {
                     if (pm.options.positionals.len != 3) {
                         Output.errGeneric("expected exactly one {s}", .{ "<file>" });
                         Output.flush();
-                        Output.errorWriter().writeAll("usage: bun pm cache <pack|unpack> <file>\n") catch {};
+                        Output.errorWriter().writeAll("usage: bun pm cache unpack <file>\n") catch {};
                         Output.flush();
                         Global.exit(1);
                     }

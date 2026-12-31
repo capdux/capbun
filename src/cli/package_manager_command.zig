@@ -888,7 +888,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                                 if ((pm.options.positionals.len != 3)) {
                                                                     _ = Output.errGeneric("expected exactly one {s}", .{ "<file>" });
                                                                     _ = Output.flush();
-                                                                    if (Output.errorWriter().writeAll("usage: bun pm cache <pack|unpack> <file>\n")) |_| {} else |__ce_44| { _ = &__ce_44;  }
+                                                                    if (Output.errorWriter().writeAll("usage: bun pm cache pack <file>\n")) |_| {} else |__ce_44| { _ = &__ce_44;  }
                                                                     _ = Output.flush();
                                                                     _ = Global.exit(1);
                                                                 }
@@ -902,7 +902,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                                     if ((pm.options.positionals.len != 3)) {
                                                                         _ = Output.errGeneric("expected exactly one {s}", .{ "<file>" });
                                                                         _ = Output.flush();
-                                                                        if (Output.errorWriter().writeAll("usage: bun pm cache <pack|unpack> <file>\n")) |_| {} else |__ce_45| { _ = &__ce_45;  }
+                                                                        if (Output.errorWriter().writeAll("usage: bun pm cache unpack <file>\n")) |_| {} else |__ce_45| { _ = &__ce_45;  }
                                                                         _ = Output.flush();
                                                                         _ = Global.exit(1);
                                                                     }
