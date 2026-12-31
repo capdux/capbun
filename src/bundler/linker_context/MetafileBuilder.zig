@@ -408,6 +408,21 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
                 _ = seen_sources.set(si);
             }
         }
+        if ((!c.options.compile_to_standalone_html)) {
+            for (c.parse_graph.additional_output_files.items) |*output_file| {
+                _ = &output_file;
+                if (((output_file.*).dest_path.len == 0)) {
+                    continue;
+                }
+                if ((output_file.*).source_index.unwrap()) |si_idx| {
+                    _ = &si_idx;
+                    const si = si_idx.get();
+                    if (((si < sources.len) and (si != Index.runtime.get()))) {
+                        _ = seen_sources.set(si);
+                    }
+                }
+            }
+        }
         var entry_of_chunk = std.StringHashMap(u32).init(allocator);
         _ = &entry_of_chunk;
         defer {
@@ -542,7 +557,7 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
                             continue;
                         }
                         const is_disabled_ns = (record.path.is_disabled and (record.path.namespace.len > 0));
-                        const imp_path = (if ((((record.source_index.isValid() and (!record.source_index.isRuntime())) and (record.source_index.get() < sources.len)) and (sources[@as(usize, @intCast(record.source_index.get()))].path.pretty.len > 0))) sources[@as(usize, @intCast(record.source_index.get()))].path.pretty else (if (is_disabled_ns) try std.fmt.allocPrint(allocator, "({s}):{s}", .{ record.path.namespace, record.path.text }) else record.path.text));
+                        const imp_path = (if ((((record.source_index.isValid() and (!record.source_index.isRuntime())) and (record.source_index.get() < sources.len)) and (sources[@as(usize, @intCast(record.source_index.get()))].path.pretty.len > 0))) sources[@as(usize, @intCast(record.source_index.get()))].path.pretty else (if (is_disabled_ns) (if ((bun.strings.eqlComptime(record.path.namespace, "(disabled)") or bun.strings.eqlComptime(record.path.namespace, "file"))) try std.fmt.allocPrint(allocator, "(disabled):{s}", .{ record.path.text }) else try std.fmt.allocPrint(allocator, "({s}):{s}", .{ record.path.namespace, record.path.text })) else record.path.text));
                         if ((is_disabled_ns and (!record.source_index.isValid()))) {
                             const dgop = try seen_disabled.getOrPut(imp_path);
                             if ((!dgop.found_existing)) {

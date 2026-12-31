@@ -2408,9 +2408,10 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         entry.handle?.setClosed?.();
         http_res[kHandle]?.setClosed?.();
         http_res[kQueued] = false;
-        if (http_req && !http_req.complete && !http_req[kHandle]?.upgraded) {
+        if (http_req && !http_req.destroyed && !http_req[kHandle]?.upgraded) {
+          const reqIncomplete = !http_req.complete;
           http_req[kHandle] = undefined;
-          if (http_req.listenerCount("error") > 0) {
+          if (reqIncomplete && http_req.listenerCount("error") > 0) {
             http_req.destroy(new ConnResetException("aborted"));
           } else {
             http_req.destroy();

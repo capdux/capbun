@@ -308,6 +308,18 @@ pub fn generate(
             seen_sources.set(si);
         }
     }
+    // ...and copied/emitted asset sources referenced by additional_output_files.
+    if (!c.options.compile_to_standalone_html) {
+        for (*output_file of c.parse_graph.additional_output_files.items) {
+            if (output_file.dest_path.len == 0) continue;
+            if (si_idx := output_file.source_index.unwrap()) {
+                const si = si_idx.get();
+                if (si < sources.len && si != Index.runtime.get()) {
+                    seen_sources.set(si);
+                }
+            }
+        }
+    }
 
     // A split `import()` / `require()` record names its target's chunk
     // (`computeCrossChunkDependencies`); "entryPoint" adds the input.
@@ -416,7 +428,10 @@ pub fn generate(
                         sources[record.source_index.get()].path.pretty.len > 0)
                         sources[record.source_index.get()].path.pretty
                     else if (is_disabled_ns)
-                        std.fmt.allocPrint(allocator, "({s}):{s}", .{ record.path.namespace, record.path.text })?
+                        if (bun.strings.eqlComptime(record.path.namespace, "(disabled)") || bun.strings.eqlComptime(record.path.namespace, "file"))
+                            std.fmt.allocPrint(allocator, "(disabled):{s}", .{record.path.text})?
+                        else
+                            std.fmt.allocPrint(allocator, "({s}):{s}", .{ record.path.namespace, record.path.text })?
                     else
                         record.path.text;
 
