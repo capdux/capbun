@@ -341,7 +341,7 @@ pub union(enum) ChunkContent {
     fn sourcemap(default: options.SourceMapOption): options.SourceMapOption {
         return switch (_) {
             .javascript => default,
-            .css => .none, // TODO: css source maps
+            .css => default,
             .html => .none,
         };
     }
@@ -637,7 +637,7 @@ pub union(enum) ChunkIntermediateOutput {
                     amt.* = count;
                 }
 
-                const debug_id_len = if (enable_source_map_shifts && FeatureFlags.source_map_debug_id)
+                const debug_id_len = if (enable_source_map_shifts && FeatureFlags.source_map_debug_id && chunk.content != .css)
                     std.fmt.count("\n//# debugId={f}\n", [ bun.SourceMap.DebugIDFormatter{ id: chunk.isolated_hash } ])
                 else
                     0;
@@ -776,7 +776,7 @@ pub union(enum) ChunkIntermediateOutput {
                     }
                 }
 
-                if (enable_source_map_shifts && FeatureFlags.source_map_debug_id) {
+                if (enable_source_map_shifts && FeatureFlags.source_map_debug_id && chunk.content != .css) {
                     // This comment must go before the //# sourceMappingURL comment
                     remain = remain[(std.fmt.bufPrint(
                         remain,
@@ -805,7 +805,7 @@ pub union(enum) ChunkIntermediateOutput {
                 }
 
                 const buffer = brk: {
-                    if (enable_source_map_shifts && FeatureFlags.source_map_debug_id) {
+                    if (enable_source_map_shifts && FeatureFlags.source_map_debug_id && chunk.content != .css) {
                         // This comment must go before the //# sourceMappingURL comment
                         const debug_id_fmt = std.fmt.allocPrint(
                             graph.heap.allocator(),

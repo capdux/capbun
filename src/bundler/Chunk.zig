@@ -363,7 +363,7 @@ pub const ChunkContent = union(enum) {
 pub fn sourcemap(self: ChunkContent, default: options.SourceMapOption) options.SourceMapOption {
             return (switch (self) {
 .javascript => default,
-.css => .none,
+.css => default,
 .html => .none,
 });
     }
@@ -567,7 +567,7 @@ count = (count + std.fmt.count("{f}", .{ HTMLImportManifest.formatEscapedJSON(.{
                 _ = &amt;
                 amt.* = count;
             }
-            const debug_id_len = (if ((enable_source_map_shifts and FeatureFlags.source_map_debug_id)) std.fmt.count("\n//# debugId={f}\n", .{ bun.SourceMap.DebugIDFormatter{ .id = chunk.isolated_hash } }) else 0);
+            const debug_id_len = (if (((enable_source_map_shifts and FeatureFlags.source_map_debug_id) and (chunk.content != .css))) std.fmt.count("\n//# debugId={f}\n", .{ bun.SourceMap.DebugIDFormatter{ .id = chunk.isolated_hash } }) else 0);
             const total_buf = (blk_u_8: {
             break :blk_u_8 try (((allocator_to_use) orelse (ChunkIntermediateOutput.allocatorForSize(count)))).alloc(u8, (count + debug_id_len));
 
@@ -703,7 +703,7 @@ else => unreachable,
 },
 }
             }
-            if ((enable_source_map_shifts and FeatureFlags.source_map_debug_id)) {
+            if (((enable_source_map_shifts and FeatureFlags.source_map_debug_id) and (chunk.content != .css))) {
                 remain = remain[(((std.fmt.bufPrint(remain, "\n//# debugId={f}\n", .{ bun.SourceMap.DebugIDFormatter{ .id = chunk.isolated_hash } })) catch unreachable)).len..];
             }
             _ = bun.assert((remain.len == 0));
@@ -719,7 +719,7 @@ var joiner = joiner_val;
                 amt.* = joiner.len;
             }
             const buffer = brk: {
-            if ((enable_source_map_shifts and FeatureFlags.source_map_debug_id)) {
+            if (((enable_source_map_shifts and FeatureFlags.source_map_debug_id) and (chunk.content != .css))) {
                 const debug_id_fmt = (blk_catch_2: { break :blk_catch_2 ((std.fmt.allocPrint(graph.heap.allocator(), "\n//# debugId={f}\n", .{ bun.SourceMap.DebugIDFormatter{ .id = chunk.isolated_hash } })) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); });
                 break :brk try joiner.doneWithEnd(allocator, debug_id_fmt);
             }

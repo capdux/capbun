@@ -288,15 +288,17 @@ const output_source_map = (blk_catch_8: { break :blk_catch_8 ((chunk.output_sour
                 const pair: [2][]const u8 = (if ((public_path.len > 0)) cheapPrefixNormalizer(public_path, source_map_final_rel_path) else @as([2][]const u8, .{ "", std.fs.path.basename(source_map_final_rel_path) }));
                 const a = pair[0];
                 const b = pair[1];
-                const source_map_start: []const u8 = "//# sourceMappingURL=";
-                const total_len = ((((code_result.buffer.len + source_map_start.len) + a.len) + b.len) + "\n".len);
+                const is_css_chunk = (chunk.content == .css);
+                const source_map_start = (if (is_css_chunk) "/*# sourceMappingURL=" else "//# sourceMappingURL=");
+                const source_map_end = (if (is_css_chunk) " */\n" else "\n");
+                const total_len = ((((code_result.buffer.len + source_map_start.len) + a.len) + b.len) + source_map_end.len);
                 var buf = (blk_catch_10: { break :blk_catch_10 ((std.array_list.Managed(u8).initCapacity(Chunk.IntermediateOutput.allocatorForSize(total_len), total_len)) catch |__ce_10| { _ = &__ce_10; @panic("Failed to allocate memory for output file with inline source map"); }); });
                 _ = &buf;
                 _ = buf.appendSliceAssumeCapacity(code_result.buffer);
                 _ = buf.appendSliceAssumeCapacity(source_map_start);
                 _ = buf.appendSliceAssumeCapacity(a);
                 _ = buf.appendSliceAssumeCapacity(b);
-                _ = buf.appendAssumeCapacity(10);
+                _ = buf.appendSliceAssumeCapacity(source_map_end);
                 code_result.buffer = buf.items;
             }
             switch (jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&pathbuf), .{ .data = jsc.Node.StringOrBuffer{ .buffer = bun.api.node.Buffer{ .buffer = .{ .ptr = (blk_u_3: {
@@ -316,15 +318,17 @@ _ = try c.log.addSysError(bun.default_allocator, e, "writing sourcemap for chunk
 .@"inline" => {
 const output_source_map = (blk_catch_11: { break :blk_catch_11 ((chunk.output_source_map.finalize(source_map_allocator, code_result.shifts)) catch |__ce_11| { _ = &__ce_11; @panic("Failed to allocate memory for external source map"); }); });
             const encode_len = base64.encodeLen(output_source_map);
-            const source_map_start: []const u8 = "//# sourceMappingURL=data:application/json;base64,";
-            const total_len = (((code_result.buffer.len + source_map_start.len) + encode_len) + 1);
+            const is_css_chunk = (chunk.content == .css);
+            const source_map_start = (if (is_css_chunk) "/*# sourceMappingURL=data:application/json;base64," else "//# sourceMappingURL=data:application/json;base64,");
+            const source_map_end = (if (is_css_chunk) " */\n" else "\n");
+            const total_len = (((code_result.buffer.len + source_map_start.len) + encode_len) + source_map_end.len);
             var buf = (blk_catch_12: { break :blk_catch_12 ((std.array_list.Managed(u8).initCapacity(code_with_inline_source_map_allocator, total_len)) catch |__ce_12| { _ = &__ce_12; @panic("Failed to allocate memory for output file with inline source map"); }); });
             _ = &buf;
             _ = buf.appendSliceAssumeCapacity(code_result.buffer);
             _ = buf.appendSliceAssumeCapacity(source_map_start);
             buf.items.len = (buf.items.len + encode_len);
             _ = base64.encode(buf.items[(buf.items.len - encode_len)..], output_source_map);
-            _ = buf.appendAssumeCapacity(10);
+            _ = buf.appendSliceAssumeCapacity(source_map_end);
             code_result.buffer = buf.items;
 },
 .none => {
@@ -444,7 +448,7 @@ else => .server,
                 var dest = (&additional_output_files[@as(usize, @intCast(add_idx))]);
                 _ = &dest;
                 const bytes = (if (@typeInfo(@TypeOf(src)) == .@"enum") @intFromEnum(src) else src.value).buffer.bytes;
-                (if (@typeInfo(@TypeOf(src)) == .@"enum") @intFromEnum(src) else src.value).buffer.bytes.len = 0;
+                src.value.buffer.bytes.len = 0;
                 var _bytes_guard = FreeGuard(u8){ .alloc = (if (@typeInfo(@TypeOf(src)) == .@"enum") @intFromEnum(src) else src.value).buffer.allocator, .slice = bytes };
                 _ = &_bytes_guard;
                 var ___bytes_guard_moved = false; _ = &___bytes_guard_moved;
@@ -469,7 +473,7 @@ _ = (c.log.addSysError(bun.default_allocator, e, "writing file {f}", .{ bun.fmt.
 },
 }
                 dest.* = src.*;
-                (if (@typeInfo(@TypeOf(dest)) == .@"enum") @intFromEnum(dest) else dest.value) = .{ .saved = .{} };
+                dest.value = .{ .saved = .{} };
                 dest.size = @as(u32, @truncate(bytes.len));
             }
         }
