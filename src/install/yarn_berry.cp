@@ -508,6 +508,43 @@ fn matchesWorkspacePatterns(patterns: []const string, ws_path: string): bool {
     return matched;
 }
 
+fn mergePatchedDependenciesJSON(allocator: Allocator, contents: string, seen_patches: *const bun.StringHashMap(string)): string? {
+    if (seen_patches.count() == 0) return null;
+    // If patchedDependencies already exists, skip insertion to avoid duplicate keys
+    if (strings.containsComptime(contents, "\"patchedDependencies\"")) return null;
+    // Find the closing '}' of the top-level JSON object
+    let close_idx = contents.len;
+    while (close_idx > 0) : (close_idx -= 1) {
+        if (contents[close_idx - 1] == '}') {
+            close_idx -= 1;
+            break;
+        }
+    }
+    if (close_idx == 0) return null;
+    let trim_end = close_idx;
+    while (trim_end > 0 && (contents[trim_end - 1] == ' ' || contents[trim_end - 1] == '\t' || contents[trim_end - 1] == '\r' || contents[trim_end - 1] == '\n')) : (trim_end -= 1) {}
+    const needs_comma = trim_end > 0 && contents[trim_end - 1] != '{' && contents[trim_end - 1] != ',';
+
+    let out = std.array_list.Managed(u8).init(allocator);
+    out.appendSlice(contents[0..trim_end]) catch return null;
+    if (needs_comma) out.append(',') catch return null;
+    out.appendSlice("\n  \"patchedDependencies\": {") catch return null;
+    let first = true;
+    let it = seen_patches.iterator();
+    while (kv := it.next()) {
+        if (!first) out.append(',') catch return null;
+        first = false;
+        out.appendSlice("\n    \"") catch return null;
+        out.appendSlice(kv.key_ptr.*) catch return null;
+        out.appendSlice("\": \"") catch return null;
+        out.appendSlice(kv.value_ptr.*) catch return null;
+        out.append('"') catch return null;
+    }
+    out.appendSlice("\n  }\n") catch return null;
+    out.appendSlice(contents[close_idx..]) catch return null;
+    return out.items;
+}
+
 fn rewriteNonAliasNpmRanges(allocator: Allocator, contents: string): string? {
     let out = std.array_list.Managed(u8).init(allocator);
     let changed = false;
@@ -972,10 +1009,23 @@ pub fn migrateYarnBerryLockfile(
                 root_name = np.expr.data.e_string.string(scratch) catch "";
             }
         }
-        if (rewritten := rewriteNonAliasNpmRanges(allocator, contents)) {
+        let cur_contents: string = contents;
+        let rewrote_ranges = false;
+        let added_patches = false;
+        if (rewritten := rewriteNonAliasNpmRanges(allocator, cur_contents)) {
+            cur_contents = rewritten;
+            rewrote_ranges = true;
+        }
+        if (patched := mergePatchedDependenciesJSON(allocator, cur_contents, &seen_patches)) {
+            cur_contents = patched;
+            added_patches = true;
+        }
+        if (rewrote_ranges || added_patches) {
             lockfile.pending_package_json_writes.append(allocator, Lockfile.PendingPackageJSONWrite{
                 rel_path: "package.json",
-                bytes: rewritten,
+                bytes: cur_contents,
+                rewrote_ranges: rewrote_ranges,
+                added_patches: added_patches,
             })?;
         }
         const section_names: [3]string = ["dependencies", "devDependencies", "optionalDependencies"];

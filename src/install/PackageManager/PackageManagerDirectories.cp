@@ -840,7 +840,13 @@ pub fn saveLockfile(
         switch (pw_fd.writeAll(pw.bytes)) {
             .result => {
                 if (log_level != .silent) {
-                    Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges in {s}<r>", .{pw.rel_path});
+                    if (pw.rewrote_ranges && pw.added_patches) {
+                        Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges, added patchedDependencies in {s}<r>", .{pw.rel_path});
+                    } else if (pw.added_patches) {
+                        Output.prettyErrorln("<d>added patchedDependencies in {s}<r>", .{pw.rel_path});
+                    } else {
+                        Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges in {s}<r>", .{pw.rel_path});
+                    }
                 }
             },
             .err => |e| {

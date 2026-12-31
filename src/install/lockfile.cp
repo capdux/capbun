@@ -22,6 +22,8 @@ import RunCommandMod from "../cli/run_command.zig";
 pub struct PendingPackageJSONWrite {
     rel_path: []const u8,
     bytes: []const u8,
+    rewrote_ranges: bool = false,
+    added_patches: bool = false,
 }
 import TreePrinter from "./lockfile/printer/tree_printer.zig";
 import YarnPrinter from "./lockfile/printer/Yarn.zig";

@@ -797,7 +797,15 @@ _ = Output.prettyErrorln("No packages! Deleted empty lockfile", .{});
             switch (pw_fd.writeAll(pw.bytes)) {
 .result => {
 if ((log_level != .silent)) {
-                _ = Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges in {s}<r>", .{ pw.rel_path });
+                if ((pw.rewrote_ranges and pw.added_patches)) {
+                    _ = Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges, added patchedDependencies in {s}<r>", .{ pw.rel_path });
+                } else {
+                    if (pw.added_patches) {
+                        _ = Output.prettyErrorln("<d>added patchedDependencies in {s}<r>", .{ pw.rel_path });
+                    } else {
+                        _ = Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges in {s}<r>", .{ pw.rel_path });
+                    }
+                }
             }
 },
 .err => |e| {

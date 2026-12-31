@@ -187,6 +187,8 @@ pub const _PrinterFormat = enum {
 pub const PendingPackageJSONWrite = struct {
     rel_path: []const u8,
     bytes: []const u8,
+    rewrote_ranges: bool = false,
+    added_patches: bool = false,
 };
 
 pub fn ClampGuard(comptime T: type) type {
