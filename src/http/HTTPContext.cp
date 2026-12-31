@@ -546,6 +546,7 @@ export class HTTPContext<const ssl: bool> {
     fn existingSocket(
         *_,
         verification: PeerVerification,
+        target_verification: PeerVerification,
         hostname: []const u8,
         port: u16,
         ssl_config: (*bun.api.server.ServerConfig.SSLConfig)?,
@@ -603,7 +604,7 @@ export class HTTPContext<const ssl: bool> {
                 if (!bun.strings.eqlLong(socket.target_hostname, target_hostname, true)) {
                     continue;
                 }
-                if (!verification.allows(socket.proxy_tunnel.?.data.verification)) {
+                if (!target_verification.allows(socket.proxy_tunnel.?.data.verification)) {
                     continue;
                 }
             }
@@ -803,6 +804,7 @@ export class HTTPContext<const ssl: bool> {
 
             if (found := _.existingSocket(
                 client.socketVerification(),
+                client.targetVerification(),
                 hostname,
                 port,
                 bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props),

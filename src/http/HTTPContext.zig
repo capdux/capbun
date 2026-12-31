@@ -600,7 +600,7 @@ pub fn tagAsH2(socket: HTTPSocket, session: *bun.http.H2.ClientSession) void {
                 }
         }
 
-pub fn existingSocket(self: *@This(), verification: PeerVerification, hostname: []const u8, port: u16, ssl_config: ?*bun.api.server.ServerConfig.SSLConfig, want_tunnel: bool, target_hostname: []const u8, target_port: u16, proxy_auth_hash: u64, want_h2: bun.BoringSSL.c.SSL.AlpnOffer, pool_id: u64) ?ExistingSocket {
+pub fn existingSocket(self: *@This(), verification: PeerVerification, target_verification: PeerVerification, hostname: []const u8, port: u16, ssl_config: ?*bun.api.server.ServerConfig.SSLConfig, want_tunnel: bool, target_hostname: []const u8, target_port: u16, proxy_auth_hash: u64, want_h2: bun.BoringSSL.c.SSL.AlpnOffer, pool_id: u64) ?ExistingSocket {
                 if ((hostname.len > MAX_KEEPALIVE_HOSTNAME)) {
                     return null;
                 }
@@ -646,7 +646,7 @@ pub fn existingSocket(self: *@This(), verification: PeerVerification, hostname: 
                         if ((!bun.strings.eqlLong(socket.target_hostname, target_hostname, true))) {
                             continue;
                         }
-                        if ((!verification.allows(socket.proxy_tunnel.?.data.verification))) {
+                        if ((!target_verification.allows(socket.proxy_tunnel.?.data.verification))) {
                             continue;
                         }
                     }
@@ -838,7 +838,7 @@ pub fn connect(self: *@This(), client: *bun.http, hostname_: []const u8, port: u
                     const target_hostname: []const u8 = (if (want_tunnel) client.url.hostname else "");
                     const target_port: u16 = (if (want_tunnel) client.url.getPortAuto() else 0);
                     const proxy_auth_hash: u64 = (if ((want_tunnel or ssl)) client.proxyAuthHash() else 0);
-                    if (self.existingSocket(client.socketVerification(), hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), want_tunnel, target_hostname, target_port, proxy_auth_hash, (if (ssl) client.alpnOffer() else .h1), client.pool.id)) |found| {
+                    if (self.existingSocket(client.socketVerification(), client.targetVerification(), hostname, port, bun.api.server.ServerConfig.SSLConfig.rawPtr(client.tls_props), want_tunnel, target_hostname, target_port, proxy_auth_hash, (if (ssl) client.alpnOffer() else .h1), client.pool.id)) |found| {
                         _ = &found;
                         const sock = found.socket;
                         if (sock.ext(AnyPtrPtr)) |ctx| {
