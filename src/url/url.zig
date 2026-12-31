@@ -408,7 +408,7 @@ is_protocol_relative = (((base.len > 1) and (base[0] == 47)) and (base[1] == 47)
                 if ((offset > 0)) {
                     if (strings.indexOfChar(base[offset..], 64)) |first_at| {
                         _ = &first_at;
-                        const auth_end = ((strings.indexOfAny(base[offset..], "/?#\\")) orelse (std.math.maxInt(u32)));
+                        const auth_end = ((strings.indexOfAny(base[offset..], "/?#")) orelse (std.math.maxInt(u32)));
                         if ((first_at < auth_end)) {
                             offset = (offset + ((url.parseUsername(base[offset..])) orelse (0)));
                             offset = (offset + ((url.parsePassword(base[offset..])) orelse (0)));
@@ -553,24 +553,30 @@ pub fn parsePassword(url: *URL, str: []const u8) ?u31 {
             if ((str.len < "@".len)) {
                 return null;
             }
+            var last_at: ?usize = null;
+            _ = &last_at;
             var i: usize = 0;
             _ = &i;
             while ((i < str.len)) : (i = (i + 1)) {
                 switch (str[@as(usize, @intCast(i))]) {
 '@' => {
-url.password = str[0..i];
-                if (Environment.allow_assert) {
-                    _ = bun.assert(((str[i..].len < 2) or (std.mem.readInt(u16, str[i..][0..2], .little) != std.mem.readInt(u16, "//", .little))));
-                }
-                return @intCast((i + 1));
+last_at = i;
 },
-'?', '/' => {
-return null;
+'?', '/', '#' => {
+break;
 },
 else => {
 
 },
 }
+            }
+            if (last_at) |at| {
+                _ = &at;
+                url.password = str[0..at];
+                if (Environment.allow_assert) {
+                    _ = bun.assert(((str[at..].len < 2) or (std.mem.readInt(u16, str[at..][0..2], .little) != std.mem.readInt(u16, "//", .little))));
+                }
+                return @intCast((at + 1));
             }
             return null;
     }
@@ -581,6 +587,7 @@ pub fn parseHost(url: *URL, str: []const u8) ?u31 {
             url.host = "";
             url.hostname = "";
             url.port = "";
+            const is_special = (((((strings.eqlComptime(url.protocol, "http") or strings.eqlComptime(url.protocol, "https")) or strings.eqlComptime(url.protocol, "ws")) or strings.eqlComptime(url.protocol, "wss")) or strings.eqlComptime(url.protocol, "ftp")) or strings.eqlComptime(url.protocol, "file"));
             if (((str.len > 0) and (str[0] == 91))) {
                 i = 1;
                 var ipv6_i: ?u31 = null;
@@ -597,6 +604,11 @@ pub fn parseHost(url: *URL, str: []const u8) ?u31 {
                     switch (str[@as(usize, @intCast(i))]) {
 '?', '/', '#' => {
 break;
+},
+'\\' => {
+if (is_special) {
+                        break;
+                    }
 },
 else => {
 
@@ -623,6 +635,11 @@ else => {
                     switch (str[@as(usize, @intCast(i))]) {
 '?', '/', '#' => {
 break;
+},
+'\\' => {
+if (is_special) {
+                        break;
+                    }
 },
 else => {
 

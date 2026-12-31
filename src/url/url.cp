@@ -18,7 +18,7 @@ pub struct DerefGuard<T> {
     ~init() {
         _.val.deref();
     }
-};
+}
 
 pub struct SliceFreeGuard<T> {
     allocator: std.mem.Allocator,
@@ -29,7 +29,7 @@ pub struct SliceFreeGuard<T> {
             _.allocator.free(s);
         }
     }
-};
+}
 
 export struct URL {
     const log = Output.scoped(.URL, .visible);
@@ -194,7 +194,7 @@ export struct URL {
         return _.hostname.len > 0 && _.pathname.len > 0;
     }
 
-    static fn joinNormalize(*out: []u8, prefix: string, dirname: string, basename: string, extname: string): string {
+    static fn joinNormalize(out: []u8, prefix: string, dirname: string, basename: string, extname: string): string {
         let buf: bun.PathBuffer = undefined;
 
         let path_parts: [string; 10] = undefined;
@@ -290,7 +290,7 @@ export struct URL {
                     if (offset > 0) {
                         // see https://github.com/oven-sh/bun/issues/1390
                         if (first_at := strings.indexOfChar(base[offset..], '@')) {
-                            const auth_end = strings.indexOfAny(base[offset..], "/?#\\") ?? std.math.maxInt(u32);
+                            const auth_end = strings.indexOfAny(base[offset..], "/?#") ?? std.math.maxInt(u32);
                             if (first_at < auth_end) {
                                 offset += url.parseUsername(base[offset..]) ?? 0;
                                 offset += url.parsePassword(base[offset..]) ?? 0;
@@ -429,21 +429,25 @@ export struct URL {
         url.password = "";
 
         if (str.len < "@".len) return null;
+        let last_at: usize? = null;
         let i: usize = 0;
         while (i < str.len) : (i += 1) {
             switch (str[i]) {
                 '@' => {
-                    // we found a password, everything before this point in the slice is a password
-                    url.password = str[0..i];
-                    if (Environment.allow_assert) bun.assert(str[i..].len < 2 || std.mem.readInt(u16, str[i..][0..2], .little) != std.mem.readInt(u16, "//", .little));
-                    return @intCast(i + 1);
+                    last_at = i;
                 },
-                // if we reach a slash or "?", there's no password
-                '?', '/' => {
-                    return null;
+                // if we reach a slash, "?", or "#", stop searching for authority '@'
+                '?', '/', '#' => {
+                    break;
                 },
                 else => {},
             }
+        }
+        if (at := last_at) {
+            // we found a password, everything before this point in the slice is a password
+            url.password = str[0..at];
+            if (Environment.allow_assert) bun.assert(str[at..].len < 2 || std.mem.readInt(u16, str[at..][0..2], .little) != std.mem.readInt(u16, "//", .little));
+            return @intCast(at + 1);
         }
         return null;
     }
@@ -455,6 +459,13 @@ export struct URL {
         url.host = "";
         url.hostname = "";
         url.port = "";
+
+        const is_special = strings.eqlComptime(url.protocol, "http") ||
+            strings.eqlComptime(url.protocol, "https") ||
+            strings.eqlComptime(url.protocol, "ws") ||
+            strings.eqlComptime(url.protocol, "wss") ||
+            strings.eqlComptime(url.protocol, "ftp") ||
+            strings.eqlComptime(url.protocol, "file");
 
         // if starts with "[" so its IPV6
         if (str.len > 0 && str[0] == '[') {
@@ -472,6 +483,9 @@ export struct URL {
                 switch (str[i]) {
                     '?', '/', '#' => {
                         break;
+                    },
+                    '\\' => {
+                        if (is_special) break;
                     },
                     else => {},
                 }
@@ -497,6 +511,9 @@ export struct URL {
                 switch (str[i]) {
                     '?', '/', '#' => {
                         break;
+                    },
+                    '\\' => {
+                        if (is_special) break;
                     },
                     else => {},
                 }

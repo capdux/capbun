@@ -3656,7 +3656,7 @@ pub fn sendData(self: *H2FrameParser, stream: *Stream, payload: []const u8, clos
             defer if (!__send_guard_moved) { __send_guard_moved = true; const __T = @TypeOf(send_guard); if (@typeInfo(__T) == .optional) { if (send_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { send_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = send_guard; _drop_val.__cp_deinit(); } };
             const can_close = (close and (!stream.waitForTrailers));
             if ((payload.len == 0)) {
-                if ((self.hasBackpressure() or (self.outboundQueueSize > 0))) {
+                if ((self.hasBackpressure() or (!stream.dataFrameQueue.isEmpty()))) {
                     send_guard.enqueued = true;
                     _ = stream.queueFrame(self, "", callback, close);
                 } else {
@@ -3682,7 +3682,7 @@ pub fn sendData(self: *H2FrameParser, stream: *Stream, payload: []const u8, clos
                     const slice = payload[offset..(size + offset)];
                     offset = (offset + size);
                     const end_stream = ((offset >= payload.len) and can_close);
-                    if (((self.hasBackpressure() or (self.outboundQueueSize > 0)) or is_flow_control_limited)) {
+                    if (((self.hasBackpressure() or (!stream.dataFrameQueue.isEmpty())) or is_flow_control_limited)) {
                         send_guard.enqueued = true;
                         _ = stream.queueFrame(self, slice, (if ((offset >= payload.len)) callback else .js_undefined), ((offset >= payload.len) and close));
                     } else {

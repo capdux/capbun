@@ -401,13 +401,19 @@ static fn fromBlobCopyRef(globalThis: *JSGlobalObject, blob: *const Blob, recomm
             reader.context.setup(blob, recommended_chunk_size);
             return reader.toReadableStream(globalThis);
         },
-        .file => {
+        .file => |file_store| {
+            const clamped_max: usize? = if (blob.size != Blob.max_size)
+                blob.size
+            else if (file_store.max_size != Blob.max_size && bun.isRegularFile(file_store.mode))
+                file_store.max_size -| blob.offset
+            else
+                null;
             let reader = webcore.FileReader.Source.new({
                 globalThis: globalThis,
                 context: {
                     event_loop: jsc.EventLoopHandle.init(globalThis.bunVM().eventLoop()),
                     start_offset: if (blob.offset > 0) blob.offset else null,
-                    max_size: if (blob.size != Blob.max_size) blob.size else null,
+                    max_size: clamped_max,
 
                     lazy: {
                         blob: store,

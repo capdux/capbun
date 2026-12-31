@@ -557,19 +557,28 @@ pub fn handleWindowUpdate(self: *Connection, sink: anytype, hdr: FrameHeader, pa
                     _ = self.sendGoAway(sink, .ProtocolError, "WINDOW_UPDATE with 0 increment");
                     return true;
                 }
-                var was_live = false;
-                _ = &was_live;
                 if (self.streams.getPtr(hdr.stream_id)) |s| {
                     _ = &s;
-                    was_live = (s.state != .Closed);
+                    if ((s.state == .Closed)) {
+                        return false;
+                    }
+                    if ((s.state == .Idle)) {
+                        _ = self.sendGoAway(sink, .ProtocolError, "WINDOW_UPDATE on idle stream");
+                        return true;
+                    }
                     s.state = .Closed;
+                    _ = self.sendRstStream(sink, hdr.stream_id, .ProtocolError);
+                    _ = sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.ProtocolError.asU32());
+                    if (self.chargeServerReset(sink)) {
+                        return true;
+                    }
+                    return false;
                 }
-                _ = self.sendRstStream(sink, hdr.stream_id, .ProtocolError);
-                _ = sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.ProtocolError.asU32());
-                if ((was_live and self.chargeServerReset(sink))) {
-                    return true;
+                if ((sink.sinkIsLocalStream(hdr.stream_id) or self.hasExisted(sink, hdr.stream_id))) {
+                    return false;
                 }
-                return false;
+                _ = self.sendGoAway(sink, .ProtocolError, "WINDOW_UPDATE on idle stream");
+                return true;
             }
             if ((hdr.stream_id == 0)) {
                 if ((self.send_window.increase(increment) != null)) {

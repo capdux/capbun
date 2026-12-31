@@ -3912,7 +3912,7 @@ pub struct H2FrameParser {
         };
         const can_close = close && !stream.waitForTrailers;
         if (payload.len == 0) {
-            if (_.hasBackpressure() || _.outboundQueueSize > 0) {
+            if (_.hasBackpressure() || !stream.dataFrameQueue.isEmpty()) {
                 send_guard.enqueued = true;
                 stream.queueFrame(_, "", callback, close);
             } else if (can_close) {
@@ -3942,7 +3942,7 @@ pub struct H2FrameParser {
                 offset += size;
                 const end_stream = offset >= payload.len && can_close;
 
-                if (_.hasBackpressure() || _.outboundQueueSize > 0 || is_flow_control_limited) {
+                if (_.hasBackpressure() || !stream.dataFrameQueue.isEmpty() || is_flow_control_limited) {
                     send_guard.enqueued = true;
                     // write the full frame in memory and queue the frame
                     // the callback will only be called after the last frame is sended

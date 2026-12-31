@@ -6128,7 +6128,13 @@ pub struct NodeFS {
                     if (total > size && amt != 0 && (!has_max_size || total < max_size)) {
                         buf.items.len = total;
                         const grow = if (has_max_size) @min(@as(usize, 8192), max_size - total) else @as(usize, 8192);
-                        buf.ensureUnusedCapacity(grow) catch {
+                        const min_cap = total + grow;
+                        const grown = buf.capacity +| (buf.capacity / 2) +| 64;
+                        const new_cap = if (has_max_size)
+                            @min(std.mem.alignForward(usize, @max(min_cap, grown), 8), max_size)
+                        else
+                            std.mem.alignForward(usize, @max(min_cap, grown), 8);
+                        buf.ensureTotalCapacityPrecise(new_cap) catch {
                             return { err: Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) };
                         };
                         continue;
@@ -6158,7 +6164,13 @@ pub struct NodeFS {
                         if (total > size && amt != 0 && (!has_max_size || total < max_size)) {
                             buf.items.len = total;
                             const grow = if (has_max_size) @min(@as(usize, 8192), max_size - total) else @as(usize, 8192);
-                            buf.ensureUnusedCapacity(grow) catch {
+                            const min_cap = total + grow;
+                            const grown = buf.capacity +| (buf.capacity / 2) +| 64;
+                            const new_cap = if (has_max_size)
+                                @min(std.mem.alignForward(usize, @max(min_cap, grown), 8), max_size)
+                            else
+                                std.mem.alignForward(usize, @max(min_cap, grown), 8);
+                            buf.ensureTotalCapacityPrecise(new_cap) catch {
                                 return { err: Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) };
                             };
                             continue;

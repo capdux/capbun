@@ -3129,6 +3129,10 @@ class ServerHttp2Stream extends Http2Stream {
       process.nextTick(callback, err);
       return;
     }
+    if (session.destroyed) {
+      process.nextTick(callback, $ERR_HTTP2_INVALID_STREAM());
+      return;
+    }
     if (pushedStream) {
       pushedStream[kNeverAnnounced] = false;
     }

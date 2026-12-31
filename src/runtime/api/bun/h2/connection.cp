@@ -630,15 +630,21 @@ pub struct Connection {
                 _.sendGoAway(sink, .ProtocolError, "WINDOW_UPDATE with 0 increment");
                 return true;
             }
-            let was_live = false;
             if (s := _.streams.getPtr(hdr.stream_id)) {
-                was_live = s.state != .Closed;
+                if (s.state == .Closed) return false;
+                if (s.state == .Idle) {
+                    _.sendGoAway(sink, .ProtocolError, "WINDOW_UPDATE on idle stream");
+                    return true;
+                }
                 s.state = .Closed;
+                _.sendRstStream(sink, hdr.stream_id, .ProtocolError);
+                sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.ProtocolError.asU32());
+                if (_.chargeServerReset(sink)) return true;
+                return false;
             }
-            _.sendRstStream(sink, hdr.stream_id, .ProtocolError);
-            sink.sinkOnStreamReset(hdr.stream_id, ErrorCode.ProtocolError.asU32());
-            if (was_live && _.chargeServerReset(sink)) return true;
-            return false;
+            if (sink.sinkIsLocalStream(hdr.stream_id) || _.hasExisted(sink, hdr.stream_id)) return false;
+            _.sendGoAway(sink, .ProtocolError, "WINDOW_UPDATE on idle stream");
+            return true;
         }
         if (hdr.stream_id == 0) {
             if (_.send_window.increase(increment) != null) {

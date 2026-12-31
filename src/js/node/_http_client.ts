@@ -287,7 +287,7 @@ function ClientRequest(input, options, cb) {
     }
 
     if (chunk === null) {
-      throw $ERR_STREAM_NULL_VALUES();
+      chunk = undefined;
     }
 
     if (chunk !== undefined) {
