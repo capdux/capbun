@@ -716,7 +716,7 @@ static fn doResume(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject,
     if (client.flags.socket_closed || client.flags.upgraded || client.raw_response == null) return .false;
     if (client.body_read_state != .pending) { resumeSocket(client); return .true; }
     const sock: *uws.us_socket_t = unsafe { @ptrCast(client.raw_response.?.socket()) };
-    sock.setNoDeferEofOnPause(false);
+    sock.setNoDeferEofOnPause(true);
     client.setOnAbortedHandler();
     client.raw_response.?.onData(*NodeHTTPResponse, onData, client);
     client.flags.is_data_buffered_during_pause = false;
@@ -1432,7 +1432,9 @@ static fn Bun__NodeHTTPResponse_onTrailer(response: *NodeHTTPResponse, name: [*]
 }
 static fn Bun__NodeHTTPResponse_onClose(response: *NodeHTTPResponse, js_value: jsc.JSValue) callconv(.c) { response.onAbort(js_value); }
 static fn Bun__NodeHTTPResponse_setClosed(response: *NodeHTTPResponse) callconv(.c) {
-    response.flags.socket_closed = true; response.raw_response = null;
+    response.flags.socket_closed = true;
+    response.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
+    response.raw_response = null;
     if (response.body_read_ref.has) { response.body_read_ref.unref(jsc.VirtualMachine.get()); response.body_read_state = .done; }
     response.markRequestAsDoneIfNecessary();
 }

@@ -1058,7 +1058,7 @@ pub fn doResume(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, _:
         break :blk_u_13 @ptrCast(client.raw_response.?.socket());
 
 });
-        _ = sock.setNoDeferEofOnPause(false);
+        _ = sock.setNoDeferEofOnPause(true);
         _ = client.setOnAbortedHandler();
         _ = client.raw_response.?.onData(*NodeHTTPResponse, onData, client);
         client.flags.is_data_buffered_during_pause = false;
@@ -1908,6 +1908,7 @@ pub fn Bun__NodeHTTPResponse_onClose(response: *NodeHTTPResponse, js_value: jsc.
 
 pub fn Bun__NodeHTTPResponse_setClosed(response: *NodeHTTPResponse) callconv(.c) void {
         response.flags.socket_closed = true;
+        _ = response.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
         response.raw_response = null;
         if (response.body_read_ref.has) {
             _ = response.body_read_ref.unref(jsc.VirtualMachine.get());
