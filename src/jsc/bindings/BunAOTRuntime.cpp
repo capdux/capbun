@@ -309,7 +309,7 @@ extern "C" bool Bun__AOT__evaluateEntryModule(JSC::JSGlobalObject* globalObject,
         Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(val));
         return false;
     }
-    vm.drainMicrotasks();
+    defaultGlobalObject(globalObject)->drainMicrotasks();
     if (auto* ex = scope.exception()) {
         auto val = ex->value();
         (void)scope.tryClearException();

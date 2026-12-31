@@ -525,7 +525,10 @@ String sourceURL(JSC::VM& vm, const JSC::StackFrame& frame)
         return "[native code]"_s;
     }
 
-    return sourceURL(frame.codeBlock());
+    if (auto* codeBlock = frame.codeBlock()) {
+        return sourceURL(codeBlock);
+    }
+    return "[native code]"_s;
 }
 
 String sourceURL(JSC::StackVisitor& visitor)
@@ -735,7 +738,7 @@ String functionName(JSC::VM& vm, JSC::JSGlobalObject* lexicalGlobalObject, const
     }
 
     WTF::String functionName;
-    if (frame.hasLineAndColumnInfo()) {
+    if (frame.hasLineAndColumnInfo() && frame.codeBlock()) {
         auto* codeblock = frame.codeBlock();
         if (codeblock->isConstructor()) {
             isConstructor = true;
