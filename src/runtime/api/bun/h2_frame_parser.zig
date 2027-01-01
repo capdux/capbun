@@ -3231,7 +3231,15 @@ pub fn getCurrentState(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, 
             _ = result.put(globalObject, jsc.ZigString.static("effectiveLocalWindowSize"), jsc.JSValue.jsNumber(self.windowSize));
             _ = result.put(globalObject, jsc.ZigString.static("effectiveRecvDataLength"), jsc.JSValue.jsNumber((self.windowSize - self.usedWindowSize)));
             _ = result.put(globalObject, jsc.ZigString.static("nextStreamID"), jsc.JSValue.jsNumber(self.getNextStreamID()));
-            _ = result.put(globalObject, jsc.ZigString.static("lastProcStreamID"), jsc.JSValue.jsNumber(self.lastStreamID));
+            var last_proc = self.lastStreamID;
+            _ = &last_proc;
+            if (self.engine) |eng| {
+                _ = &eng;
+                if ((eng.last_stream_id > last_proc)) {
+                    last_proc = eng.last_stream_id;
+                }
+            }
+            _ = result.put(globalObject, jsc.ZigString.static("lastProcStreamID"), jsc.JSValue.jsNumber(last_proc));
             const settings: FullSettingsPayload = ((self.remoteSettings) orelse (.{}));
             _ = result.put(globalObject, jsc.ZigString.static("remoteWindowSize"), jsc.JSValue.jsNumber(settings.initialWindowSize));
             _ = result.put(globalObject, jsc.ZigString.static("localWindowSize"), jsc.JSValue.jsNumber(self.localSettings.initialWindowSize));
@@ -3275,7 +3283,9 @@ pub fn goaway(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callframe
                     if (((id < 0) or (id > MAX_STREAM_ID))) {
                         return globalObject.throw("Expected lastStreamId to be a number between 1 and 2147483647", .{});
                     }
-                    lastStreamID = @intCast(id);
+                    if ((id > 0)) {
+                        lastStreamID = @intCast(id);
+                    }
                 }
                 if ((args_list.len >= 3)) {
                     const opaque_data_arg = args_list.ptr[2];
@@ -3640,6 +3650,11 @@ pub fn rstStream(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callfr
             if (((stream_id == 0) or (stream_id > MAX_STREAM_ID))) {
                 return globalObject.throw("Invalid stream id", .{});
             }
+            if (comptime ENABLE_AUTO_CORK) {
+                if ((!self.has_nonnative_backpressure)) {
+                    _ = self.cork();
+                }
+            }
             var stream: *Stream = undefined;
             _ = &stream;
             if (self.streams.get(stream_id)) |_sv_3423| {
@@ -3773,6 +3788,11 @@ pub fn noTrailers(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callf
             if (((stream_id == 0) or (stream_id > MAX_STREAM_ID))) {
                 return globalObject.throw("Invalid stream id", .{});
             }
+            if (comptime ENABLE_AUTO_CORK) {
+                if ((!self.has_nonnative_backpressure)) {
+                    _ = self.cork();
+                }
+            }
             var stream: *Stream = undefined;
             _ = &stream;
             if (self.streams.get(@intCast(stream_id))) |_sv_3565| {
@@ -3847,6 +3867,11 @@ pub fn sendTrailers(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, cal
             const stream_id = stream_arg.toU32();
             if (((stream_id == 0) or (stream_id > MAX_STREAM_ID))) {
                 return globalObject.throw("Invalid stream id", .{});
+            }
+            if (comptime ENABLE_AUTO_CORK) {
+                if ((!self.has_nonnative_backpressure)) {
+                    _ = self.cork();
+                }
             }
             var stream: *Stream = undefined;
             _ = &stream;
@@ -4295,6 +4320,11 @@ pub fn request(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callfram
             const headers_obj = _headers_obj_opt_4119.?;
             if ((!sensitive_arg.isObject())) {
                 return globalObject.throw("Expected sensitiveHeaders to be an object", .{});
+            }
+            if (comptime ENABLE_AUTO_CORK) {
+                if ((!self.has_nonnative_backpressure)) {
+                    _ = self.cork();
+                }
             }
             const settings = ((self.remoteSettings) orelse (self.localSettings));
             _ = &settings;
@@ -5599,6 +5629,11 @@ pub fn pushPromise(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, call
                 return JSValue.jsNumber(-1);
             }
             const headers_obj = ((headers_arg.getObject()) orelse { return globalObject.throw("Expected headers to be an object", .{}); });
+            if (comptime ENABLE_AUTO_CORK) {
+                if ((!self.has_nonnative_backpressure)) {
+                    _ = self.cork();
+                }
+            }
             _ = self.ensureEngine();
             if (self.engine) |*eng| {
                 _ = &eng;

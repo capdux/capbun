@@ -2560,10 +2560,8 @@ class Http2Stream extends Duplex {
       }
       if (
         code === NGHTTP2_NO_ERROR ||
-        code === NGHTTP2_CANCEL ||
         this.pending ||
-        this._readableState?.ended ||
-        (this[bunHTTP2StreamStatus] & StreamState.RemoteEnded) !== 0
+        this._readableState?.ended
       ) {
         this.push(null);
       }
@@ -2618,12 +2616,14 @@ class Http2Stream extends Duplex {
         this[kAborted] = true;
         this.emit("aborted");
       }
-      // at this state destroyed will be true but we need to close the writable side
-      this._writableState.destroyed = false;
-      this.end();
-      if (this[bunHTTP2StreamFinal]) markWritableDone(this);
-      // we now restore the destroyed flag
-      this._writableState.destroyed = true;
+      if (!(this instanceof ServerHttp2Stream && !this.headersSent && !this.rstCode)) {
+        // at this state destroyed will be true but we need to close the writable side
+        this._writableState.destroyed = false;
+        this.end();
+        if (this[bunHTTP2StreamFinal]) markWritableDone(this);
+        // we now restore the destroyed flag
+        this._writableState.destroyed = true;
+      }
     }
 
     const session = this[bunHTTP2Session];
@@ -3880,7 +3880,7 @@ class ServerHttp2Session extends Http2Session {
     streamEnd(self: ServerHttp2Session, stream: ServerHttp2Stream, state: number) {
       if (!self || typeof stream !== "object") return;
       if (state == 6 || state == 7) {
-        if (stream.readable) {
+        if (stream.readable && !(stream.rstCode && (stream[bunHTTP2StreamStatus] & StreamState.Closed) !== 0)) {
           if (!stream.rstCode) {
             stream.rstCode = 0;
           }
@@ -4647,14 +4647,11 @@ class ClientHttp2Session extends Http2Session {
     binaryType: "buffer",
     streamStart(self: ClientHttp2Session, stream_id: number) {
       if (!self) return;
+      if (stream_id % 2 === 0) {
+        return;
+      }
       self.#connections++;
       if (self[kPerfSessionState]) self[kPerfSessionState].streamCount++;
-      if (stream_id % 2 === 0) {
-        // A pushed (even-id) stream announced by the server: its context object must be a stream,
-        // not a session. Returned to the native caller, which stores it as the stream context.
-        const stream = new ClientHttp2Stream(stream_id, self, null);
-        return stream;
-      }
     },
     streamPush(
       self: ClientHttp2Session,
@@ -4728,7 +4725,7 @@ class ClientHttp2Session extends Http2Session {
       if (!self || typeof stream !== "object") return;
 
       if (state == 6 || state == 7) {
-        if (stream.readable) {
+        if (stream.readable && !(stream.rstCode && (stream[bunHTTP2StreamStatus] & StreamState.Closed) !== 0)) {
           if (!stream.rstCode) {
             stream.rstCode = 0;
           }

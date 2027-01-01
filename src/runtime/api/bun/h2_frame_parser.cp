@@ -3474,7 +3474,11 @@ pub struct H2FrameParser {
         result.put(globalObject, jsc.ZigString.static("effectiveLocalWindowSize"), jsc.JSValue.jsNumber(_.windowSize));
         result.put(globalObject, jsc.ZigString.static("effectiveRecvDataLength"), jsc.JSValue.jsNumber(_.windowSize - _.usedWindowSize));
         result.put(globalObject, jsc.ZigString.static("nextStreamID"), jsc.JSValue.jsNumber(_.getNextStreamID()));
-        result.put(globalObject, jsc.ZigString.static("lastProcStreamID"), jsc.JSValue.jsNumber(_.lastStreamID));
+        let last_proc = _.lastStreamID;
+        if (eng := _.engine) {
+            if (eng.last_stream_id > last_proc) last_proc = eng.last_stream_id;
+        }
+        result.put(globalObject, jsc.ZigString.static("lastProcStreamID"), jsc.JSValue.jsNumber(last_proc));
 
         const settings: FullSettingsPayload = _.remoteSettings ?? {};
         result.put(globalObject, jsc.ZigString.static("remoteWindowSize"), jsc.JSValue.jsNumber(settings.initialWindowSize));
@@ -3518,7 +3522,9 @@ pub struct H2FrameParser {
                 if (id < 0 || id > MAX_STREAM_ID) {
                     return globalObject.throw("Expected lastStreamId to be a number between 1 and 2147483647", {});
                 }
-                lastStreamID = @intCast(id);
+                if (id > 0) {
+                    lastStreamID = @intCast(id);
+                }
             }
             if (args_list.len >= 3) {
                 const opaque_data_arg = args_list.ptr[2];
@@ -3894,6 +3900,11 @@ pub struct H2FrameParser {
         if (stream_id == 0 || stream_id > MAX_STREAM_ID) {
             return globalObject.throw("Invalid stream id", {});
         }
+        if (comptime ENABLE_AUTO_CORK) {
+            if (!_.has_nonnative_backpressure) {
+                _.cork();
+            }
+        }
 
         let stream: *Stream = undefined;
         if (_sv_3423 := _.streams.get(stream_id)) {
@@ -4038,6 +4049,11 @@ pub struct H2FrameParser {
         if (stream_id == 0 || stream_id > MAX_STREAM_ID) {
             return globalObject.throw("Invalid stream id", {});
         }
+        if (comptime ENABLE_AUTO_CORK) {
+            if (!_.has_nonnative_backpressure) {
+                _.cork();
+            }
+        }
 
         let stream: *Stream = undefined;
         if (_sv_3565 := _.streams.get(@intCast(stream_id))) {
@@ -4113,6 +4129,11 @@ pub struct H2FrameParser {
         const stream_id = stream_arg.toU32();
         if (stream_id == 0 || stream_id > MAX_STREAM_ID) {
             return globalObject.throw("Invalid stream id", {});
+        }
+        if (comptime ENABLE_AUTO_CORK) {
+            if (!_.has_nonnative_backpressure) {
+                _.cork();
+            }
         }
 
         let stream: *Stream = undefined;
@@ -4622,6 +4643,11 @@ pub struct H2FrameParser {
 
         if (!sensitive_arg.isObject()) {
             return globalObject.throw("Expected sensitiveHeaders to be an object", {});
+        }
+        if (comptime ENABLE_AUTO_CORK) {
+            if (!_.has_nonnative_backpressure) {
+                _.cork();
+            }
         }
         // Use remote settings maxFrameSize if available, otherwise use localSettings.
         const settings = _.remoteSettings ?? _.localSettings;
@@ -5855,6 +5881,11 @@ pub struct H2FrameParser {
         const sensitive_arg = args_list.ptr[3];
         if (promised_id > h2.MAX_STREAM_ID) { return JSValue.jsNumber(-1); }
         const headers_obj = headers_arg.getObject() ?? return globalObject.throw("Expected headers to be an object", {});
+        if (comptime ENABLE_AUTO_CORK) {
+            if (!_.has_nonnative_backpressure) {
+                _.cork();
+            }
+        }
         _.ensureEngine();
         if (*eng := _.engine) {
             eng.beginHeaderBlock();

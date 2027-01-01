@@ -990,9 +990,18 @@ pub fn jsConnect(self: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callf
             return try self.doConnect(globalObject, callframe.this());
     }
     
-pub fn jsDisconnect(self: *JSValkeyClient, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!JSValue {
+pub fn jsDisconnect(self: *JSValkeyClient, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
             if (((self.client.status == .disconnected) and (!self.client.flags.is_reconnecting))) {
                 return JSValue.js_undefined;
+            }
+            const this_jsvalue = callframe.this();
+            if ((!this_jsvalue.isUndefined())) {
+                if (js.connectionPromiseGetCached(this_jsvalue)) |promise| {
+                    _ = &promise;
+                    _ = js.connectionPromiseSetCached(this_jsvalue, globalObject, .zero);
+                    const err_val = protocol.valkeyErrorToJS(globalObject, "Connection closed", protocol.RedisError.ConnectionClosed);
+                    _ = try (promise.asPromise()).?.reject(globalObject, err_val);
+                }
             }
             _ = self.client.disconnect();
             return JSValue.js_undefined;
