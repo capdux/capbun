@@ -5636,6 +5636,10 @@ DeserializationResult CloneDeserializer::deserialize()
         arrayStartVisitMember:
             [[fallthrough]];
         case ArrayStartVisitMember: {
+            if (vm.traps().maybeNeedHandling()) [[unlikely]] {
+                if (vm.hasExceptionsAfterHandlingTraps())
+                    goto error;
+            }
             uint32_t index;
             if (!read(index)) {
                 goto error;
@@ -5687,6 +5691,10 @@ DeserializationResult CloneDeserializer::deserialize()
         objectStartVisitMember:
             [[fallthrough]];
         case ObjectStartVisitMember: {
+            if (vm.traps().maybeNeedHandling()) [[unlikely]] {
+                if (vm.hasExceptionsAfterHandlingTraps())
+                    goto error;
+            }
             CachedStringRef cachedString;
             bool wasTerminator = false;
             if (!readIdentifierData(vm, cachedString, wasTerminator)) {
@@ -5812,6 +5820,8 @@ DeserializationResult CloneDeserializer::deserialize()
     return std::make_pair(outValue, SerializationReturnCode::SuccessfullyCompleted);
 error:
     fail();
+    if (vm.hasPendingTerminationException()) [[unlikely]]
+        return std::make_pair(JSValue(), SerializationReturnCode::ExistingExceptionError);
     return std::make_pair(JSValue(), SerializationReturnCode::ValidationError);
 }
 
