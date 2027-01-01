@@ -4335,9 +4335,11 @@ pub fn warn(p: *void, timeout_resp: *Ctx.Resp) void {
                     }
                     if (valid_host) |host| {
                         _ = &host;
-                        const fmt = bun.fmt.HostFormatter{ .is_https = true, .host = host };
+                        const fmt = bun.fmt.HostFormatter{ .is_https = ssl_enabled, .host = host };
                         _ = &fmt;
-                        request_object.url = bun.handleOom(bun.String.createFormat("https://{f}{s}{s}", .{ fmt, slash_prefix, path }));
+                        const scheme = (if (ssl_enabled) "https://" else "http://");
+                        _ = &scheme;
+                        request_object.url = bun.handleOom(bun.String.createFormat("{s}{f}{s}{s}", .{ scheme, fmt, slash_prefix, path }));
                     } else {
                         if ((path[0] == 63)) {
                             request_object.url = bun.handleOom(bun.String.createFormat("/{s}", .{ path }));

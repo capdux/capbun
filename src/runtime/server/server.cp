@@ -3488,8 +3488,9 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                         }
                     }
                     if (host := valid_host) {
-                        const fmt = bun.fmt.HostFormatter{ .is_https = true, .host = host };
-                        request_object.url = bun.handleOom(bun.String.createFormat("https://{f}{s}{s}", .{ fmt, slash_prefix, path }));
+                        const fmt = bun.fmt.HostFormatter{ .is_https = ssl_enabled, .host = host };
+                        const scheme = if (ssl_enabled) "https://" else "http://";
+                        request_object.url = bun.handleOom(bun.String.createFormat("{s}{f}{s}{s}", .{ scheme, fmt, slash_prefix, path }));
                     } else if (path[0] == '?') {
                         request_object.url = bun.handleOom(bun.String.createFormat("/{s}", .{path}));
                     } else {

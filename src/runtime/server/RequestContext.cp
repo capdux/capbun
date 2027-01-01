@@ -3233,6 +3233,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (_.isAbortedOrEnded()) {
                 return jsc.WebCore.DrainResult.aborted;
             }
+            if (comptime http2) {
+                if (resp := _.resp) resp.growRequestWindow();
+            }
             if (_.request_body_buf.items.len > 0) {
                 let emptied = _.request_body_buf;
                 _.request_body_buf = std.array_list.Managed(u8).init(_.allocator);
@@ -3304,6 +3307,9 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         }
         fn onStartBuffering(*_) {
             _.flags.request_body_buffer_all = true;
+            if (comptime http2) {
+                if (resp := _.resp) resp.growRequestWindow();
+            }
             _.resumeRequestBodySocket();
             if (server := _.server) {
                 ctxLog("onStartBuffering", .{});

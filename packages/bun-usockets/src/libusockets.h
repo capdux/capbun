@@ -378,6 +378,8 @@ void *us_socket_server_name_userdata(us_socket_r s);
 void us_listen_socket_set_alpn(struct us_listen_socket_t *ls,
     const unsigned char *protocols, unsigned int length, int required);
 int us_socket_alpn_is_h2(us_socket_r s);
+int us_alpn_select_cb(struct ssl_st *ssl, const unsigned char **out, unsigned char *outlen,
+    const unsigned char *in, unsigned int inlen, void *arg);
 
 /* ── Connect ──────────────────────────────────────────────────────────────
  * Returns either us_socket_t* (fast path, *is_connecting=1) or

@@ -246,10 +246,11 @@ fn attachALPN(ssl_ptr: *BoringSSL.SSL, tls: *TLSSocket, is_server: bool) {
         * = BoringSSL.SSL_set_alpn_protos(ssl_ptr, protos.ptr, @as(c_uint, @intCast(protos.len)));
     }
 }
+@extern fn us_alpn_select_cb(ssl: (*BoringSSL.SSL)?, out: [*c][*c]const u8, outlen: [*c]u8, in_buf: [*c]const u8, inlen: c_uint, arg: *!?): c_int;
 @c
 pub fn selectALPNCallback(ssl: (*BoringSSL.SSL)?, out: [*c][*c]const u8, outlen: [*c]u8, in_buf: [*c]const u8, inlen: c_uint, _: *!?): c_int {
     const ex_data = BoringSSL.SSL_get_ex_data(ssl, getALPNExDataIndex());
-    if (ex_data == null) return BoringSSL.SSL_TLSEXT_ERR_NOACK;
+    if (ex_data == null) return us_alpn_select_cb(ssl, out, outlen, in_buf, inlen, null);
     const TLSSocketPtr = @FieldType(struct { p: *TLSSocket }, "p");
     const this_ptr = bun.cast(TLSSocketPtr, ex_data.?);
     if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) return BoringSSL.SSL_TLSEXT_ERR_NOACK;

@@ -477,6 +477,9 @@ public:
                 }
             }
         }
+        if (auto *h2 = httpContext->getSocketContextData()->http2Context) {
+            closed += h2->closeIdle(closeWhenIdle);
+        }
         return closed;
     }
 

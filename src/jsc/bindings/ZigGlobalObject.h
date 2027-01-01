@@ -466,8 +466,9 @@ public:
         jsFunctionDecideFailureRetention,
         jsFunctionSettleReplacedFactory,
 #endif
+        Count,
     };
-    static constexpr size_t promiseFunctionsSize = 54;
+    static constexpr size_t promiseFunctionsSize = static_cast<size_t>(PromiseFunctions::Count);
 
     static PromiseFunctions promiseHandlerID(SYSV_ABI EncodedJSValue (*handler)(JSC::JSGlobalObject* arg0, JSC::CallFrame* arg1));
 

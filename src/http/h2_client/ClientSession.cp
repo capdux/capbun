@@ -737,7 +737,7 @@ export @root struct ClientSession {
                 0,
             );
         } else {
-            HTTPContextTLS.closeSocket(_.socket);
+            HTTPContextTLS.terminateSocket(_.socket);
             _.deref();
         }
     }

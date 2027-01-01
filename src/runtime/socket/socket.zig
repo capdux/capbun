@@ -1024,10 +1024,12 @@ pub fn attachALPN(ssl_ptr: *BoringSSL.SSL, tls: *TLSSocket, is_server: bool) voi
         }
 }
 
+extern "c" fn us_alpn_select_cb(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [*c]u8, in_buf: [*c]const u8, inlen: c_uint, arg: ?*anyopaque) callconv(.c) c_int;
+
 pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [*c]u8, in_buf: [*c]const u8, inlen: c_uint, _: ?*anyopaque) callconv(.c) c_int {
         const ex_data = BoringSSL.SSL_get_ex_data(ssl, getALPNExDataIndex());
         if ((ex_data == null)) {
-            return BoringSSL.SSL_TLSEXT_ERR_NOACK;
+            return us_alpn_select_cb(ssl, out, outlen, in_buf, inlen, null);
         }
         const TLSSocketPtr = @FieldType(struct {
     p: *TLSSocket,

@@ -4094,6 +4094,12 @@ pub fn onStartStreamingRequestBody(self: *@This()) jsc.WebCore.DrainResult {
             if (self.isAbortedOrEnded()) {
                 return jsc.WebCore.DrainResult.aborted;
             }
+            if (comptime http2) {
+                if (self.resp) |resp| {
+                    _ = &resp;
+                    _ = resp.growRequestWindow();
+                }
+            }
             if ((self.request_body_buf.items.len > 0)) {
                 var emptied = self.request_body_buf;
                 _ = &emptied;
@@ -4177,6 +4183,12 @@ pub fn onRequestBodyStreamDrainedCallback(ptr: *anyopaque) void {
     
 pub fn onStartBuffering(self: *@This()) void {
             self.flags.request_body_buffer_all = true;
+            if (comptime http2) {
+                if (self.resp) |resp| {
+                    _ = &resp;
+                    _ = resp.growRequestWindow();
+                }
+            }
             _ = self.resumeRequestBodySocket();
             if (self.server) |server| {
                 _ = &server;

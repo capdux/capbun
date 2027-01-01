@@ -1012,7 +1012,7 @@ int us_ssl_ctx_set_verify_signature_algorithms(SSL_CTX *ctx) {
 
 /* Exported for quic.c (lsquic configures ALPN/transport-params on the SSL_CTX
  * directly) and as the body of us_ssl_ctx_from_options. */
-static int us_alpn_select_cb(SSL *ssl, const unsigned char **out, unsigned char *outlen,
+int us_alpn_select_cb(SSL *ssl, const unsigned char **out, unsigned char *outlen,
                              const unsigned char *in, unsigned int inlen, void *arg) {
   (void)arg;
   if (us_ssl_listener_ex_idx < 0) return SSL_TLSEXT_ERR_NOACK;
