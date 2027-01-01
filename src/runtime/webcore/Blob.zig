@@ -1169,6 +1169,7 @@ pub const Blob = @This();
 
 reported_estimated_size: usize = 0,
 size: BlobSizeType = 0,
+observed_size: BlobSizeType = Blob.max_size,
 offset: BlobSizeType = 0,
 store: ?*BlobStore = null,
 content_type: []const u8 = "",
@@ -2531,6 +2532,7 @@ pub fn getSize(self: *Blob, _: *JSGlobalObject) JSValue {
                     const clamped_offset = @min(store_size, self.offset);
                     const available = (store_size - clamped_offset);
                     const resolved_size = Blob.windowSize(self.size, available);
+                    self.observed_size = resolved_size;
                     return JSValue.jsNumber(resolved_size);
                 }
                 if ((((store.data.file.seekable) orelse (false)) and (store.data.file.max_size == Blob.max_size))) {
@@ -2565,13 +2567,8 @@ pub fn getSlice(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame)
         }
         var current_size: SizeType = self.size;
         _ = &current_size;
-        if (self.store) |store| {
-            _ = &store;
-            if (((store.data == .file) and (store.data.file.max_size != Blob.max_size))) {
-                const clamped_offset = @min(store.data.file.max_size, self.offset);
-                const available = (store.data.file.max_size - clamped_offset);
-                current_size = Blob.windowSize(current_size, available);
-            }
+        if ((self.observed_size != Blob.max_size)) {
+            current_size = Blob.windowSize(current_size, self.observed_size);
         }
         {
             if (args.ptr[0].isString()) {

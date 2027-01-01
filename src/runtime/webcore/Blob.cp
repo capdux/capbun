@@ -2260,6 +2260,7 @@ pub struct BlobExternalSharedDescriptor {
 @root struct Blob {
     reported_estimated_size: usize = 0,
     size: BlobSizeType = 0,
+    observed_size: BlobSizeType = Blob.max_size,
     offset: BlobSizeType = 0,
     store: (*BlobStore)? = null,
     content_type: []const u8 = "",
@@ -3562,6 +3563,7 @@ pub struct BlobExternalSharedDescriptor {
                     const clamped_offset = @min(store_size, _.offset);
                     const available = store_size - clamped_offset;
                     const resolved_size = Blob.windowSize(_.size, available);
+                    _.observed_size = resolved_size;
                     return JSValue.jsNumber(resolved_size);
                 }
                 if ((store.data.file.seekable ?? false) && store.data.file.max_size == Blob.max_size) {
@@ -3591,12 +3593,8 @@ pub struct BlobExternalSharedDescriptor {
         }
 
         let current_size: SizeType = _.size;
-        if (store := _.store) {
-            if (store.data == .file && store.data.file.max_size != Blob.max_size) {
-                const clamped_offset = @min(store.data.file.max_size, _.offset);
-                const available = store.data.file.max_size - clamped_offset;
-                current_size = Blob.windowSize(current_size, available);
-            }
+        if (_.observed_size != Blob.max_size) {
+            current_size = Blob.windowSize(current_size, _.observed_size);
         }
 
         unsafe {
