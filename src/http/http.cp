@@ -777,14 +777,21 @@ pub fn onClose(
         if (client.state.isChunkedEncoding()) {
             switch (client.state.chunked_decoder._state) {
                 .CHUNKED_IN_TRAILERS_LINE_HEAD, .CHUNKED_IN_TRAILERS_LINE_MIDDLE => {
-                    client.state.flags.received_last_chunk = true;
+                    client.state.endBody(.clean);
+                    if (client.state.encoding.isCompressed() && (client.state.compressed_body.list.items.len > 0 || client.state.decompressor != .none)) {
+                        const max_out = if (client.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
+                        * = client.state.processBodyBuffer(client.state.compressed_body, true, max_out, client.signals.isUnclaimed()) catch (e) {
+                            client.closeAndFail(e, is_ssl, socket);
+                            return;
+                        };
+                    }
                     client.progressUpdate(is_ssl, client.getSslCtx(is_ssl), socket);
                     return;
                 },
                 else => {},
             }
         } else if (client.state.content_length == null && client.state.response_stage == .body && client.flags.upgrade_state != .upgraded) {
-            client.state.flags.received_last_chunk = true;
+            client.state.endBody(.clean);
             if (client.signals.isReceivePaused() && (client.state.decompressor.hasPendingOutput() || client.state.compressed_body.list.items.len > 0)) {
                 return;
             }

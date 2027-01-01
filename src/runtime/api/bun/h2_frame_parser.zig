@@ -4220,15 +4220,11 @@ pub fn getStreamContext(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject,
             if ((!stream_id_arg.isNumber())) {
                 return globalObject.throw("Expected stream_id to be a number", .{});
             }
-            var stream: *Stream = undefined;
-            _ = &stream;
-            if (self.streams.get(stream_id_arg.to(u32))) |_sv_4003| {
-                _ = &_sv_4003;
-                stream = _sv_4003;
-            } else {
-                return globalObject.throw("Invalid stream id", .{});
+            if (self.streams.get(stream_id_arg.to(u32))) |stream| {
+                _ = &stream;
+                return ((stream.jsContext.get()) orelse (.js_undefined));
             }
-            return ((stream.jsContext.get()) orelse (.js_undefined));
+            return .js_undefined;
     }
     
 pub fn setStreamContext(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {

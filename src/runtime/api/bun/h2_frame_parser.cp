@@ -4538,14 +4538,10 @@ pub struct H2FrameParser {
             return globalObject.throw("Expected stream_id to be a number", {});
         }
 
-        let stream: *Stream = undefined;
-        if (_sv_4003 := _.streams.get(stream_id_arg.to(u32))) {
-            stream = _sv_4003;
-        } else {
-            return globalObject.throw("Invalid stream id", {});
+        if (stream := _.streams.get(stream_id_arg.to(u32))) {
+            return stream.jsContext.get() ?? .js_undefined;
         }
-
-        return stream.jsContext.get() ?? .js_undefined;
+        return .js_undefined;
     }
 
     fn setStreamContext(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
