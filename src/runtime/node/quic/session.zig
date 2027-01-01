@@ -1183,6 +1183,9 @@ const qs = ((self.liveStream(key)) orelse { return; });
                 _ = self.maybeFinishDeferredClose();
                 return;
             }
+            if (((self.conn == null) and qs.unfinishedAtClose())) {
+                return;
+            }
             _ = qs.endReadSide(global);
             const qs2 = ((self.liveStream(key)) orelse { return; });
             if (quic.callbacksGet(global, "onStreamClose")) |cb| {

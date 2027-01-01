@@ -1084,6 +1084,10 @@ pub @c struct QuicSession {
                     _.maybeFinishDeferredClose();
                     return;
                 }
+                // lsquic tore it down with its connection. Leave it registered so session.destroy(error) gives it the connection's error.
+                if (_.conn == null && qs.unfinishedAtClose()) {
+                    return;
+                }
                 qs.endReadSide(global);
                 const qs2 = _.liveStream(key) ?? return;
                 if (cb := quic.callbacksGet(global, "onStreamClose")) {

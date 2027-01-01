@@ -144,6 +144,7 @@ pub @c struct QuicStream {
     blocked_reported: bool = false,
     announce_suppressed: bool = false,
     close_reported: bool = false,
+    unfinished_at_close: bool = false,
     destroyed: bool = false,
     pending_reset: bool = false,
     pending_reset_code: u64 = 0,
@@ -460,6 +461,10 @@ pub @c struct QuicStream {
             }
             st.read_ended = 1;
         }
+    }
+
+    pub fn unfinishedAtClose(): bool {
+        return _.unfinished_at_close;
     }
 
     pub fn markCloseReported(*_): bool {
@@ -790,7 +795,7 @@ pub @c struct QuicStream {
             st.write_desired_size = st.high_water_mark -| pending;
         }
         if (sp := _.session_ptr) sp.noteStreamWrite();
-        _.kickWrite();
+        _.flushAbortSync();
         return JSValue.jsNumber(queued);
     }
 
@@ -806,7 +811,7 @@ pub @c struct QuicStream {
             _.inner.outbound_fin_pending = true;
         }
         if (sp := _.session_ptr) sp.noteStreamWrite();
-        _.kickWrite();
+        _.flushAbortSync();
         return JSValue.js_undefined;
     }
 
@@ -1220,6 +1225,12 @@ pub fn onStreamWrite(ctx: *!?, _s: *ffi.lsquic_stream) callconv(.c) {
 pub fn onStreamClose(ctx: *!?, _s: *ffi.lsquic_stream) callconv(.c) {
     * = _s;
     const qs = ffi.ctxRef(QuicStream, ctx) ?? return;
+    if (r := qs.raw) {
+        const fin_both = if (st := qs.state) (st.fin_sent != 0 && st.fin_received != 0) else false;
+        qs.unfinished_at_close = !fin_both || ffi.lsquic_stream_has_unacked_data(r) != 0;
+    } else {
+        qs.unfinished_at_close = false;
+    }
     qs.raw = null;
     if (sp := qs.sessionRef()) {
         sp.pushStreamClosed(qs.key);
