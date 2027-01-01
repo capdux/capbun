@@ -2889,6 +2889,25 @@ pub struct TestCommand {
                         buntest.wants_wakeup = false;
                         vm.wakeup();
                     }
+                    if (buntest.timer.state != .ACTIVE && !vm.hasWorkLeft()) {
+                        const wait_data = buntest.getCurrentStateData();
+                        const wait_what: []const u8 = switch (wait_data) {
+                            .collection => "A describe() callback",
+                            .execution => "A test or hook with no timeout",
+                            .done => "An un-awaited matcher's promise",
+                            else => "A test or hook with no timeout",
+                        };
+                        const err_val = vm.global.createErrorInstance("{s} never settled in '{s}'\nnote: the event loop is empty, so nothing can settle it anymore", .{ wait_what, file_title });
+                        const rej = jsc.JSPromise.rejectedPromise(vm.global, err_val);
+                        rej.setHandled();
+                        vm.unhandledRejection(vm.global, rej.result(vm.global.vm()), rej.toJS());
+                        vm.eventLoop().tick();
+                        const after_data = buntest.getCurrentStateData();
+                        if (std.meta.eql(wait_data, after_data)) {
+                            break;
+                        }
+                        continue;
+                    }
                     vm.eventLoop().autoTick();
                     if (buntest.phase == .done) break;
                     vm.eventLoop().tick();

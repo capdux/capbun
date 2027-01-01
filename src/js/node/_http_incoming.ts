@@ -35,9 +35,25 @@ const {
 const { FakeSocket } = require("internal/http/FakeSocket");
 
 const kHeaders = Symbol("kHeaders");
+const kReqShouldKeepAlive = Symbol("kReqShouldKeepAlive");
 const kHeadersDistinct = Symbol("kHeadersDistinct");
 const kRawHeaders = Symbol("kRawHeaders");
-const kRawHeadersDirty = Symbol("kRawHeadersDirty");
+const kHeaderSource = Symbol("kHeaderSource");
+const kHeadersCount = Symbol("kHeadersCount");
+const kTrailers = Symbol("kTrailers");
+const kTrailersCount = Symbol("kTrailersCount");
+
+function getRawTrailers(this: any) {
+  if (this[kRawTrailers] === undefined) {
+    if (!this.complete) return [];
+    this[kRawTrailers] = this[kHandle]?.rawTrailers ?? [];
+  }
+  return this[kRawTrailers];
+}
+
+function setRawTrailers(this: any, value: any) {
+  this[kRawTrailers] = value;
+}
 
 var defaultIncomingOpts = { type: "request" };
 const nop = () => {};
@@ -125,7 +141,13 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
   this._dumped = false;
   this.complete = false;
   this._closed = false;
-  this[kAbortController] = null;
+  this[kHeaders] = null;
+  this[kReqShouldKeepAlive] = undefined;
+  this[kRawHeaders] = null;
+  this[kHeaderSource] = undefined;
+  this[kHeadersCount] = 0;
+  this[kTrailers] = null;
+  this[kTrailersCount] = 0;
   if (req !== kHandle) {
     Object.defineProperty(this, "rawTrailers", {
       value: [],
@@ -133,7 +155,15 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
       enumerable: true,
       configurable: true,
     });
+  } else {
+    Object.defineProperty(this, "rawTrailers", {
+      get: getRawTrailers,
+      set: setRawTrailers,
+      enumerable: true,
+      configurable: true,
+    });
   }
+  this[kAbortController] = null;
 
   // (url, method, headers, rawHeaders, handle, hasBody)
   if (req === kHandle) {
@@ -141,13 +171,11 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
     this.url = arguments[1];
     this.method = arguments[2];
     if (Array.isArray(arguments[4])) {
-      this[kHeaders] = undefined;
+      this[kHeaders] = null;
       this[kRawHeaders] = arguments[4];
-      this[kRawHeadersDirty] = true;
     } else {
       this[kHeaders] = arguments[3];
       this[kRawHeaders] = arguments[4];
-      this[kRawHeadersDirty] = false;
     }
     this[kHandle] = arguments[5];
     this[noBodySymbol] = !arguments[6];
@@ -167,18 +195,20 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
       this.on("resume", onIncomingMessageResumeNodeHTTPResponse);
     }
   } else {
-    this[noBodySymbol] = false;
     Readable.$call(this);
     var { [typeSymbol]: type } = options || {};
-
-    this[webRequestOrResponse] = req;
-    this[typeSymbol] = type;
-    this[bodyStreamSymbol] = undefined;
+    const isFetch =
+      type === NodeHTTPIncomingRequestType.FetchRequest || type === NodeHTTPIncomingRequestType.FetchResponse;
     const statusText = (req as Response)?.statusText;
-    this[statusMessageSymbol] = statusText !== "" ? statusText || null : "";
-    this[statusCodeSymbol] = (req as Response)?.status || 200;
+    const statusMessage = statusText !== "" ? statusText || null : "";
+    const statusCode = (req as Response)?.status || 200;
 
-    if (type === NodeHTTPIncomingRequestType.FetchRequest || type === NodeHTTPIncomingRequestType.FetchResponse) {
+    if (isFetch) {
+      this[webRequestOrResponse] = req;
+      this[typeSymbol] = type;
+      this[bodyStreamSymbol] = undefined;
+      this[statusMessageSymbol] = statusMessage;
+      this[statusCodeSymbol] = statusCode;
       if (!assignHeaders(this, req)) {
         this[fakeSocketSymbol] = req;
       }
@@ -204,13 +234,13 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
       this.url = "";
       this.method = null;
       Object.defineProperty(this, "statusCode", {
-        value: this[statusCodeSymbol],
+        value: statusCode,
         writable: true,
         enumerable: true,
         configurable: true,
       });
       Object.defineProperty(this, "statusMessage", {
-        value: this[statusMessageSymbol],
+        value: statusMessage,
         writable: true,
         enumerable: true,
         configurable: true,
@@ -456,7 +486,7 @@ const IncomingMessagePrototype = {
     }
   },
   get headers() {
-    if (this[kRawHeadersDirty] || this[kHeaders] === undefined) {
+    if (this[kHeaders] == null) {
       const headers: Record<string, any> = {};
       const rawHeaders = this[kRawHeaders];
       if (Array.isArray(rawHeaders)) {
@@ -518,13 +548,11 @@ const IncomingMessagePrototype = {
         }
       }
       this[kHeaders] = headers;
-      this[kRawHeadersDirty] = false;
     }
     return this[kHeaders];
   },
   set headers(value) {
     this[kHeaders] = value;
-    this[kRawHeadersDirty] = false;
   },
   get headersDistinct() {
     if (this[kHeadersDistinct] === undefined) {
@@ -554,7 +582,7 @@ const IncomingMessagePrototype = {
   },
   set rawHeaders(value) {
     this[kRawHeaders] = value;
-    this[kRawHeadersDirty] = true;
+    this[kHeaders] = null;
     this[kHeadersDistinct] = undefined;
   },
   get aborted() {

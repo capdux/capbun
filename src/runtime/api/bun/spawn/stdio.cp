@@ -519,13 +519,32 @@ pub union(enum) Stdio {
                                             return;
                                         },
                                         .err => |e| {
-                                            opened_fd.close();
                                             if (e.getErrno() == .SPIPE) {
+                                                let skip: u64 = blob.Blob.offset;
+                                                let discard: [16384]u8 = undefined;
+                                                while (skip > 0) {
+                                                    const want = @min(skip, @as(u64, discard.len));
+                                                    const r = bun.sys.read(opened_fd, discard[0..@intCast(want)]);
+                                                    switch (r) {
+                                                        .result => |n| {
+                                                            if (n == 0) break;
+                                                            skip -= @as(u64, @intCast(n));
+                                                        },
+                                                        .err => |re| {
+                                                            if (re.getErrno() == .INTR) continue;
+                                                            opened_fd.close();
+                                                            let b = blob;
+                                                            b.detach();
+                                                            return globalThis.throwValue(re.toJS(globalThis)?);
+                                                        },
+                                                    }
+                                                }
                                                 let b = blob;
                                                 b.detach();
-                                                stdio.* = { path: store.data.file.pathlike.path };
+                                                stdio.* = { memfd: opened_fd };
                                                 return;
                                             }
+                                            opened_fd.close();
                                             let b = blob;
                                             b.detach();
                                             return globalThis.throwValue(e.toJS(globalThis)?);

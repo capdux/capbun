@@ -488,7 +488,7 @@ const OutgoingMessagePrototype = {
   },
 
   get writableHighWaterMark() {
-    return 16 * 1024;
+    return this[fakeSocketSymbol] ? this[fakeSocketSymbol].writableHighWaterMark : this[kHighWaterMark];
   },
 
   get writableNeedDrain() {
@@ -564,7 +564,7 @@ const OutgoingMessagePrototype = {
     return this;
   },
   get writableCorked() {
-    return this.socket.writableCorked;
+    return this[kCorked];
   },
   set writableCorked(value) {},
   cork() {

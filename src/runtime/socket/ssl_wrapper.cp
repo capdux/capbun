@@ -548,6 +548,7 @@ pub fn SSLWrapper(comptime T: type): type {
                         } else if (ssl_err == BoringSSL.SSL_ERROR_ZERO_RETURN) {
                             _.flags.received_ssl_shutdown = true;
                             _.handleEndOfRenegotiation();
+                            if (_.ssl == null || _.flags.closed_notified) return false;
                             if (read > 0) {
                                 log("triggering data callback (read {d})", .{read});
                                 _.triggerDataCallback(buffer[0..read]);
@@ -600,11 +601,13 @@ pub fn SSLWrapper(comptime T: type): type {
                     } else {
                         log("wanna read/write just break", .{});
                         _.handleEndOfRenegotiation();
+                        if (_.ssl == null || _.flags.closed_notified) return false;
                         break;
                     }
                 }
 
                 _.handleEndOfRenegotiation();
+                if (_.ssl == null || _.flags.closed_notified) return false;
 
                 read += @as(usize, @intCast(just_read));
                 if (read == buffer.len) {
