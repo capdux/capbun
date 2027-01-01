@@ -788,6 +788,12 @@ pub @c struct QuicSession {
         _.inner.streams.append(qs) catch bun.outOfMemory();
         _.bumpStreamStat(ffi.lsquic_stream_id(s), false);
         _.pushStreamReady(key, true);
+        if (code := qs.preResetCode()) {
+            _.pushStreamReset(key, code);
+        }
+        if (qs.has_peer_stop_sending) {
+            _.pushStreamStopSending(key, qs.peer_stop_sending_code);
+        }
         return unsafe { qs as *!? };
     }
 

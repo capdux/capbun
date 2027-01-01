@@ -89,11 +89,15 @@ struct Http3Response {
         if (d->backpressure.length() != 0) {
             d->backpressure.append(data.data(), data.length());
             if (writtenPtr) *writtenPtr = 0;
-            us_quic_stream_want_write((us_quic_stream_t *) this, 1);
+            if (us_quic_stream_want_write((us_quic_stream_t *) this, 1) < 0) close();
             return false;
         }
         int w = us_quic_stream_write((us_quic_stream_t *) this, data.data(), (unsigned) data.length());
-        if (w < 0) w = 0;
+        if (w < 0) {
+            if (writtenPtr) *writtenPtr = 0;
+            close();
+            return false;
+        }
         d->offset += (uint64_t) w;
         if (writtenPtr) *writtenPtr = (size_t) w;
         if ((size_t) w < data.length()) {
@@ -204,7 +208,8 @@ struct Http3Response {
         while (d->backpressure.length() != 0) {
             int w = us_quic_stream_write((us_quic_stream_t *) this,
                 d->backpressure.data(), (unsigned) d->backpressure.length());
-            if (w <= 0) return false;
+            if (w < 0) { close(); return true; }
+            if (w == 0) return false;
             d->offset += (uint64_t) w;
             d->backpressure.erase((unsigned) w);
         }
@@ -283,13 +288,16 @@ private:
             if (optional) return false;
             d->backpressure.append(data.data(), data.length());
             d->endAfterDrain = true;
-            us_quic_stream_want_write((us_quic_stream_t *) this, 1);
+            if (us_quic_stream_want_write((us_quic_stream_t *) this, 1) < 0) close();
             return false;
         }
 
         int w = data.empty() ? 0
             : us_quic_stream_write((us_quic_stream_t *) this, data.data(), (unsigned) data.length());
-        if (w < 0) w = 0;
+        if (w < 0) {
+            close();
+            return false;
+        }
         d->offset += (uint64_t) w;
         if ((size_t) w < data.length()) {
             if (optional) {

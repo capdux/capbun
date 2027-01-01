@@ -154,7 +154,7 @@ void us_quic_socket_context_on_stream_close(us_quic_socket_context_t *ctx,
  * (may be < len under flow-control backpressure). */
 int us_quic_stream_write(us_quic_stream_t *s, const char *data, unsigned int len);
 void us_quic_stream_want_read(us_quic_stream_t *s, int want);
-void us_quic_stream_want_write(us_quic_stream_t *s, int want);
+int us_quic_stream_want_write(us_quic_stream_t *s, int want);
 int us_quic_stream_send_headers(us_quic_stream_t *s,
     const struct us_quic_header_t *headers, unsigned int count, int end_stream);
 /* Send a 1xx interim HEADERS frame (`:status` only); the final response
@@ -165,9 +165,11 @@ void us_quic_stream_flush(us_quic_stream_t *s);
 void us_quic_stream_shutdown_read(us_quic_stream_t *s);
 void us_quic_stream_close(us_quic_stream_t *s);
 void us_quic_stream_reset(us_quic_stream_t *s);
+void us_quic_stream_reset_with_code(us_quic_stream_t *s, uint64_t error_code);
 int us_quic_stream_has_unacked(us_quic_stream_t *s);
 /* RFC 9114 §8.1: the server did no application processing. */
 #define US_QUIC_H3_REQUEST_REJECTED 0x10B
+#define US_QUIC_H3_INTERNAL_ERROR 0x102
 /* The code of the last RESET_STREAM or STOP_SENDING on the stream, 0 without one.
  * on_stream_close can still read it. */
 uint64_t us_quic_stream_reset_code(us_quic_stream_t *s);

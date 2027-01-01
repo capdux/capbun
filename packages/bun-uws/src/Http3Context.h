@@ -66,7 +66,7 @@ struct Http3Context {
 
         us_quic_socket_context_on_stream_writable(ctx, [](us_quic_stream_t *s) {
             Http3Response *res = (Http3Response *) s;
-            if (!res->drain()) us_quic_stream_want_write(s, 1);
+            if (!res->drain() && us_quic_stream_want_write(s, 1) < 0) res->close();
         });
 
         us_quic_socket_context_on_stream_close(ctx, [](us_quic_stream_t *s) {

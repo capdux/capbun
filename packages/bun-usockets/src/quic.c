@@ -74,6 +74,7 @@ struct us_quic_socket_context_s {
      * waiting for loop_post — keeps large bodies streaming while small
      * responses still batch. */
     unsigned int pending_write_bytes;
+    int has_pending_tick;
     struct us_quic_socket_context_s *next; /* loop->data.quic_head list */
     unsigned int stream_ext_size;
     /* Listen sockets stay reachable as lsquic peer_ctx after the UDP fd
@@ -121,6 +122,7 @@ struct us_quic_socket_s {
      * can match it against the leaf cert's SAN/CN. */
     int reject_unauthorized;
     int going_away;
+    int needs_tick;
     char *hostname;
     X509_STORE *ca_store;
     SSL_CTX *client_ssl_ctx;
@@ -192,6 +194,38 @@ static void us_quic_flush_pending_closes(us_quic_socket_context_t *ctx) {
     }
 }
 
+struct lsquic_engine_public;
+void lsquic_engine_add_conn_to_tickable(struct lsquic_engine_public *, lsquic_conn_t *);
+
+static inline void us_quic_flush_pending_ticks(us_quic_socket_context_t *ctx) {
+    if (ctx->has_pending_tick && ctx->engine) {
+        ctx->has_pending_tick = 0;
+        for (us_quic_socket_t *qs = ctx->conns; qs; qs = qs->next) {
+            if (qs->needs_tick) {
+                qs->needs_tick = 0;
+                if (qs->conn) {
+                    lsquic_engine_add_conn_to_tickable(
+                        (struct lsquic_engine_public *) ctx->engine, qs->conn);
+                }
+            }
+        }
+        ctx->processing = 1;
+        lsquic_engine_process_conns(ctx->engine);
+        ctx->processing = 0;
+    }
+}
+
+static inline void us_quic_stream_mark_dirty(us_quic_stream_t *s, unsigned int bytes) {
+    s->ctx->pending_write_bytes += bytes;
+    if (s->ctx->processing && s->stream) {
+        us_quic_socket_t *qs = (us_quic_socket_t *) lsquic_conn_get_ctx(lsquic_stream_conn(s->stream));
+        if (qs) {
+            qs->needs_tick = 1;
+            s->ctx->has_pending_tick = 1;
+        }
+    }
+}
+
 void us_quic_loop_process(struct us_loop_t *loop) {
     int min_diff = 0, have_tick = 0;
     for (us_quic_socket_context_t *ctx = loop->data.quic_head; ctx; ctx = ctx->next) {
@@ -200,6 +234,7 @@ void us_quic_loop_process(struct us_loop_t *loop) {
         ctx->pending_write_bytes = 0;
         lsquic_engine_process_conns(ctx->engine);
         ctx->processing = 0;
+        us_quic_flush_pending_ticks(ctx);
         us_quic_flush_pending_closes(ctx);
         if (ctx->pending_write_bytes != 0) {
             min_diff = 0;
@@ -243,6 +278,7 @@ static void us_quic_process(us_quic_socket_context_t *ctx) {
     ctx->processing = 1;
     lsquic_engine_process_conns(ctx->engine);
     ctx->processing = 0;
+    us_quic_flush_pending_ticks(ctx);
     us_quic_flush_pending_closes(ctx);
 }
 
@@ -1145,7 +1181,7 @@ int us_quic_stream_write(us_quic_stream_t *s, const char *data, unsigned int len
      * Http3Response method could free this stream via on_close. */
     if (w > 0) {
         lsquic_stream_flush(s->stream);
-        s->ctx->pending_write_bytes += (unsigned int) w;
+        us_quic_stream_mark_dirty(s, (unsigned int) w);
     }
     return (int) w;
 }
@@ -1154,8 +1190,8 @@ void us_quic_stream_want_read(us_quic_stream_t *s, int want) {
     if (s->stream) lsquic_stream_wantread(s->stream, want);
 }
 
-void us_quic_stream_want_write(us_quic_stream_t *s, int want) {
-    if (s->stream) lsquic_stream_wantwrite(s->stream, want);
+int us_quic_stream_want_write(us_quic_stream_t *s, int want) {
+    return s->stream ? lsquic_stream_wantwrite(s->stream, want) : -1;
 }
 
 int us_quic_stream_send_informational(us_quic_stream_t *s, const char *status3) {
@@ -1224,7 +1260,7 @@ int us_quic_stream_send_headers(us_quic_stream_t *s,
     if (end_stream && r == 0) lsquic_stream_shutdown(s->stream, 1);
     /* Mark the context dirty so drainQuicIfNecessary picks up header-only
      * responses (204/304) that never call us_quic_stream_write. */
-    if (r == 0) s->ctx->pending_write_bytes += (unsigned int) total + 1;
+    if (r == 0) us_quic_stream_mark_dirty(s, (unsigned int) total + 1);
     return r;
 }
 
@@ -1255,7 +1291,7 @@ void us_quic_stream_shutdown_read(us_quic_stream_t *s) {
 void us_quic_stream_close(us_quic_stream_t *s) {
     if (s->stream) {
         lsquic_stream_close(s->stream);
-        s->ctx->pending_write_bytes++;
+        us_quic_stream_mark_dirty(s, 1);
     }
 }
 
@@ -1272,7 +1308,14 @@ void lsquic_stream_maybe_reset(struct lsquic_stream *, uint64_t error_code, int)
 void us_quic_stream_reset(us_quic_stream_t *s) {
     if (s->stream) {
         lsquic_stream_maybe_reset(s->stream, 0x10C, 1);
-        s->ctx->pending_write_bytes++;
+        us_quic_stream_mark_dirty(s, 1);
+    }
+}
+
+void us_quic_stream_reset_with_code(us_quic_stream_t *s, uint64_t error_code) {
+    if (s->stream) {
+        lsquic_stream_maybe_reset(s->stream, error_code, 1);
+        us_quic_stream_mark_dirty(s, 1);
     }
 }
 

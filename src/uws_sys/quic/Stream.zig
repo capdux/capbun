@@ -24,8 +24,7 @@ pub fn wantRead(self: *Stream, want: bool) void {
     }
     
 pub fn requestWrite(self: *Stream) i32 {
-            _ = us_quic_stream_want_write(self, 1);
-            return 0;
+            return us_quic_stream_want_write(self, 1);
     }
     
 pub fn wantWrite(self: *Stream, want: bool) void {
@@ -117,7 +116,7 @@ extern "c" fn us_quic_stream_ext(s: *Stream) callconv(.c) *anyopaque;
 
 extern "c" fn us_quic_stream_write(s: *Stream, data: [*]const u8, len: usize) callconv(.c) c_int;
 
-extern "c" fn us_quic_stream_want_write(s: *Stream, want: c_int) callconv(.c) void;
+extern "c" fn us_quic_stream_want_write(s: *Stream, want: c_int) callconv(.c) c_int;
 
 extern "c" fn us_quic_stream_hold_window(s: *Stream, hold: c_int) callconv(.c) void;
 

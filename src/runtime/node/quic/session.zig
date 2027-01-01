@@ -815,6 +815,13 @@ pub fn onRemoteStream(self: *QuicSession, s: *ffi.lsquic_stream) ?*anyopaque {
             _ = (blk_catch_3: { break :blk_catch_3 ((self.inner.streams.append(qs)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 bun.outOfMemory(); }); });
             _ = self.bumpStreamStat(ffi.lsquic_stream_id(s), false);
             _ = self.pushStreamReady(key, true);
+            if (qs.preResetCode()) |code| {
+                _ = &code;
+                _ = self.pushStreamReset(key, code);
+            }
+            if (qs.has_peer_stop_sending) {
+                _ = self.pushStreamStopSending(key, qs.peer_stop_sending_code);
+            }
             return (blk_u_18: {
             break :blk_u_18 @as(?*anyopaque, qs);
 

@@ -125,7 +125,7 @@ void uws_h3_res_end_stream(uws_h3_res_t* res, bool close_connection)
 void uws_h3_res_force_close(uws_h3_res_t* res)
 {
     ((Http3Response*)res)->clearOnWritableAndAborted();
-    us_quic_stream_close((us_quic_stream_t*)res);
+    us_quic_stream_reset_with_code((us_quic_stream_t*)res, US_QUIC_H3_INTERNAL_ERROR);
 }
 
 bool uws_h3_res_try_end(uws_h3_res_t* res, const char* bytes, size_t len, size_t total_len, bool close)

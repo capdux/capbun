@@ -23,7 +23,7 @@ pub const H3_REQUEST_CANCELLED: u64 = 0x10C;
     fn us_quic_stream_headers_too_large(s: *Stream): c_int;
     fn us_quic_stream_ext(s: *Stream): *!;
     fn us_quic_stream_write(s: *Stream, data: [*]const u8!, len: usize): c_int;
-    fn us_quic_stream_want_write(s: *Stream, want: c_int);
+    fn us_quic_stream_want_write(s: *Stream, want: c_int): c_int;
     fn us_quic_stream_hold_window(s: *Stream, hold: c_int);
     fn us_quic_stream_send_headers(s: *Stream, h: [*]const Header!, n: c_uint, end_stream: c_int): c_int;
 }
@@ -42,12 +42,11 @@ pub const H3_REQUEST_CANCELLED: u64 = 0x10C;
     }
 
     fn requestWrite(*_): i32 {
-        us_quic_stream_want_write(_, 1);
-        return 0;
+        return us_quic_stream_want_write(_, 1);
     }
 
     fn wantWrite(*_, want: bool) {
-        us_quic_stream_want_write(_, @intFromBool(want));
+        * = us_quic_stream_want_write(_, @intFromBool(want));
     }
 
     fn sendHeaders(*_, headers: auto, end_stream: bool): i32 {
