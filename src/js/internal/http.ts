@@ -79,6 +79,9 @@ const kDeferredHeaders = Symbol("kDeferredHeaders");
 const kConnections = Symbol("kConnections");
 const isTlsSymbol = Symbol("is_tls");
 const kHandle = Symbol("handle");
+const kHeaderSource = Symbol("kHeaderSource");
+const kLeaveHttp = Symbol("kLeaveHttp");
+const kUpgradeStream = Symbol("kUpgradeStream");
 const kRealListen = Symbol("kRealListen");
 const noBodySymbol = Symbol("noBody");
 const optionsSymbol = Symbol("options");
@@ -548,8 +551,10 @@ export {
   kEmptyObject,
   kFetchRequest,
   kHandle,
+  kHeaderSource,
   kHost,
   kInternalSocketData,
+  kLeaveHttp,
   kMaxHeaderSize,
   kMaxHeadersCount,
   kMethod,
@@ -572,6 +577,7 @@ export {
   kTimeoutTimer,
   kTls,
   kUpgradeOrConnect,
+  kUpgradeStream,
   kUseDefaultPort,
   kWaitForProxyTunnel,
   noBodySymbol,
