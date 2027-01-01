@@ -40,8 +40,11 @@ comptime {
     _ = &r1;
     const r2 = CronJob.Bun__CronJob__onPromiseReject;
     _ = &r2;
+    const r3 = Bun__stopCronJobsOfGraphContext;
+    _ = &r3;
     _ = @export((&r1), .{ .name = "Bun__CronJob__onPromiseResolve" });
     _ = @export((&r2), .{ .name = "Bun__CronJob__onPromiseReject" });
+    _ = @export((&r3), .{ .name = "Bun__stopCronJobsOfGraphContext" });
 
 }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -1247,6 +1250,7 @@ pub const CronJob = struct {
     poll_ref: bun.Async.KeepAlive = .{},
     this_value: jsc.JSRef = jsc.JSRef.empty(),
     stopped: bool = false,
+    module_graph_context_id: u32 = 0,
     last_next_ms: f64 = 0,
 
 pub fn stopNow(self: *CronJob, vm: *jsc.VirtualMachine) void {
@@ -1298,6 +1302,25 @@ pub fn clearAllForVM(vm: *jsc.VirtualMachine, comptime mode: CronClearMode) void
             }
             if ((mode == .teardown)) {
                 _ = releaseOsJobsForVmTeardown(vm);
+            }
+    }
+
+pub fn stopForGraphContext(vm: *jsc.VirtualMachine, context_id: u32) void {
+            if (((context_id == 0) or (vm.rare_data == null))) {
+                return;
+            }
+            const rare = vm.rare_data.?;
+            var i: usize = 0;
+            _ = &i;
+            while ((i < rare.cron_jobs.items.len)) {
+                const job = rare.cron_jobs.items[@as(usize, @intCast(i))];
+                if ((job.module_graph_context_id == context_id)) {
+                    _ = rare.cron_jobs.swapRemove(i);
+                    _ = job.stopNow(vm);
+                    _ = job.deref();
+                } else {
+                    i = (i + 1);
+                }
             }
     }
 
@@ -1503,7 +1526,12 @@ pub fn register(globalObject: *jsc.JSGlobalObject, schedule_arg: jsc.JSValue, ca
                 return globalObject.throwInvalidArguments("Cron expression '{s}' has no future occurrences", .{ schedule_slice.slice() });
             }
             const next_time = next_time_opt.?;
-            if (((vm.hot_reload == .hot) or (vm.worker != null))) {
+            const ctx_id = (blk_u_7: {
+            break :blk_u_7 Bun__currentModuleGraphContextId(globalObject);
+
+});
+            job.module_graph_context_id = ctx_id;
+            if ((((vm.hot_reload == .hot) or (vm.worker != null)) or (ctx_id != 0))) {
                 _ = job.ref();
                 _ = bun.handleOom(vm.rareData().cron_jobs.append(job));
             }
@@ -1731,6 +1759,8 @@ pub fn getCronObject(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject) jsc.JSVa
 
 extern "c" fn Bun__CronTz__open(name: [*]const u8, len: usize) callconv(.c) ?*anyopaque;
 
+extern "c" fn Bun__currentModuleGraphContextId(globalObject: *jsc.JSGlobalObject) callconv(.c) u32;
+
 extern "c" fn Bun__CronTz__close(cal: ?*anyopaque) callconv(.c) void;
 
 extern "c" fn Bun__msToGregorianDateTimeInZone(globalObject: *jsc.JSGlobalObject, ms: f64, cal: *anyopaque, year: *i32, month: *i32, day: *i32, hour: *i32, minute: *i32, second: *i32, weekday: *i32) callconv(.c) void;
@@ -1810,17 +1840,17 @@ pub fn spawnCmdGeneric(comptime Self: type, job: *Self, argv: anytype, stdin_opt
         _ = &envp_arena_guard;
         var __envp_arena_guard_moved = false; _ = &__envp_arena_guard_moved;
         defer if (!__envp_arena_guard_moved) { __envp_arena_guard_moved = true; const __T = @TypeOf(envp_arena_guard); if (@typeInfo(__T) == .optional) { if (envp_arena_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { envp_arena_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = envp_arena_guard; _drop_val.__cp_deinit(); } };
-        const envp: [*:null]OptConstCString = (if (comptime bun.Environment.isPosix) (blk_u_8: {
-        break :blk_u_8 @ptrCast(@constCast(std.c.environ));
+        const envp: [*:null]OptConstCString = (if (comptime bun.Environment.isPosix) (blk_u_9: {
+        break :blk_u_9 @ptrCast(@constCast(std.c.environ));
 
-}) else (blk_u_9: {
-        break :blk_u_9 @ptrCast(@constCast(((blk_catch_54: { break :blk_catch_54 ((jsc.VirtualMachine.get().transpiler.env.map.createNullDelimitedEnvMap(envp_arena_guard.@"arena".allocator())) catch |__ce_54| { _ = &__ce_54; _ = job.setErr("Failed to create environment block", .{});
+}) else (blk_u_10: {
+        break :blk_u_10 @ptrCast(@constCast(((blk_catch_54: { break :blk_catch_54 ((jsc.VirtualMachine.get().transpiler.env.map.createNullDelimitedEnvMap(envp_arena_guard.@"arena".allocator())) catch |__ce_54| { _ = &__ce_54; _ = job.setErr("Failed to create environment block", .{});
         _ = job.finish();
         return; }); })).ptr));
 
 }));
-        var spawned = (blk_catch_57: { break :blk_catch_57 ((((blk_catch_55: { break :blk_catch_55 (((blk_u_10: {
-        break :blk_u_10 bun.spawn.spawnProcess((&spawn_options), @ptrCast(@constCast(argv)), envp);
+        var spawned = (blk_catch_57: { break :blk_catch_57 ((((blk_catch_55: { break :blk_catch_55 (((blk_u_11: {
+        break :blk_u_11 bun.spawn.spawnProcess((&spawn_options), @ptrCast(@constCast(argv)), envp);
 
 })) catch |e| { _ = &e; _ = job.setErr("Failed to spawn process: {s}", .{ @errorName(e) });
         _ = job.finish();
@@ -1949,8 +1979,8 @@ pub fn resolvePath(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame,
         if (comptime (!bun.Environment.isWindows)) {
             if ((std.mem.indexOfScalar(u8, path, 92) != null)) {
                 if (((path.len > 0) and (path[0] == 47))) {
-                    return (blk_u_13: {
-                    break :blk_u_13 bun.default_allocator.dupeZ(u8, path);
+                    return (blk_u_14: {
+                    break :blk_u_14 bun.default_allocator.dupeZ(u8, path);
 
 });
                 }
@@ -1965,8 +1995,8 @@ pub fn resolvePath(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame,
             return error.ModuleNotFound;
         }
         const entry_path = entry_path_opt.?;
-        return (blk_u_14: {
-        break :blk_u_14 bun.default_allocator.dupeZ(u8, entry_path.text);
+        return (blk_u_15: {
+        break :blk_u_15 bun.default_allocator.dupeZ(u8, entry_path.text);
 
 });
 }
@@ -1982,8 +2012,8 @@ pub fn xmlEscape(input: []const u8) ![]const u8 {
             }
         }
         if ((!needs_escape)) {
-            return (blk_u_16: {
-            break :blk_u_16 bun.default_allocator.dupe(u8, input);
+            return (blk_u_17: {
+            break :blk_u_17 bun.default_allocator.dupe(u8, input);
 
 });
         }
@@ -2043,8 +2073,8 @@ pub fn cronToCalendarInterval(schedule: []const u8) ![]const u8 {
         {
             var i: i32 = 0;
             _ = &i;
-            const __end_18 = 5;
-            while (i < __end_18) : (i += 1) {
+            const __end_19 = 5;
+            while (i < __end_19) : (i += 1) {
                 const field = fields[@as(usize, @intCast(i))];
                 if (bun.strings.eql(field, "*")) {
                     continue;
@@ -2090,8 +2120,8 @@ pub fn cronToCalendarInterval(schedule: []const u8) ![]const u8 {
             {
                 var i: i32 = 0;
                 _ = &i;
-                const __end_20 = 5;
-                while (i < __end_20) : (i += 1) {
+                const __end_21 = 5;
+                while (i < __end_21) : (i += 1) {
                     if (fv_guard.values[@as(usize, @intCast(i))]) |vals| {
                         _ = &vals;
                         if ((vals.len == 1)) {
@@ -2302,8 +2332,8 @@ pub fn appendDaysOfMonthXml(xml: *std.array_list.Managed(u8), days: u32) !void {
         {
             var day: i32 = 1;
             _ = &day;
-            const __end_26 = 32;
-            while (day < __end_26) : (day += 1) {
+            const __end_27 = 32;
+            while (day < __end_27) : (day += 1) {
                 if (((days & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), @as(u5, @intCast(day)))) != 0)) {
                     const line = (blk_catch_68: { break :blk_catch_68 ((std.fmt.bufPrint((&buf), "          <Day>{d}</Day>\n", .{ day })) catch |__ce_68| { _ = &__ce_68; return error.InvalidCron; }); });
                     _ = try xml.appendSlice(line);
@@ -2321,8 +2351,8 @@ pub fn appendMonthsXml(xml: *std.array_list.Managed(u8), months: u16) !void {
         {
             var mo: i32 = 1;
             _ = &mo;
-            const __end_27 = 13;
-            while (mo < __end_27) : (mo += 1) {
+            const __end_28 = 13;
+            while (mo < __end_28) : (mo += 1) {
                 if (((months & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u16, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u16, @intFromPtr(1)) else cp_cast_int(u16, 1)), @as(u4, @intCast(mo)))) != 0)) {
                     const line = (blk_catch_69: { break :blk_catch_69 ((std.fmt.bufPrint((&buf), "          <{s}/>\n", .{ month_names[@as(usize, @intCast(mo))] })) catch |__ce_69| { _ = &__ce_69; return error.InvalidCron; }); });
                     _ = try xml.appendSlice(line);
@@ -2340,8 +2370,8 @@ pub fn appendDaysOfWeekXml(xml: *std.array_list.Managed(u8), weekdays: u8) !void
         {
             var d: i32 = 0;
             _ = &d;
-            const __end_28 = 7;
-            while (d < __end_28) : (d += 1) {
+            const __end_29 = 7;
+            while (d < __end_29) : (d += 1) {
                 if (((weekdays & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u8, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(1)) else cp_cast_int(u8, 1)), @as(u3, @intCast(d)))) != 0)) {
                     const line = (blk_catch_70: { break :blk_catch_70 ((std.fmt.bufPrint((&buf), "          <{s}/>\n", .{ day_names[@as(usize, @intCast(d))] })) catch |__ce_70| { _ = &__ce_70; return error.InvalidCron; }); });
                     _ = try xml.appendSlice(line);
@@ -2401,10 +2431,10 @@ pub fn computeStepInterval(comptime T: type, bits: T, _: u7, max: u7) ?u32 {
         var remaining = bits;
         _ = &remaining;
         const first: u32 = @ctz(remaining);
-        remaining = (remaining & (remaining - (if (comptime @typeInfo(T) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(T, @enumFromInt(1)) else @as(T, 1))));
+        remaining = (remaining & (remaining - (if (comptime @typeInfo(T) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(T, @enumFromInt(1)) else if (comptime @typeInfo(T) == .int) (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(T, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(T, @intFromPtr(1)) else cp_cast_int(T, 1)) else if (comptime @typeInfo(T) == .float) cp_cast_float(T, 1) else @as(T, 1))));
         const second: u32 = @ctz(remaining);
         const step = (second - first);
-        remaining = (remaining & (remaining - (if (comptime @typeInfo(T) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(T, @enumFromInt(1)) else @as(T, 1))));
+        remaining = (remaining & (remaining - (if (comptime @typeInfo(T) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(T, @enumFromInt(1)) else if (comptime @typeInfo(T) == .int) (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(T, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(T, @intFromPtr(1)) else cp_cast_int(T, 1)) else if (comptime @typeInfo(T) == .float) cp_cast_float(T, 1) else @as(T, 1))));
         var prev = second;
         _ = &prev;
         while ((remaining != 0)) {
@@ -2413,7 +2443,7 @@ pub fn computeStepInterval(comptime T: type, bits: T, _: u7, max: u7) ?u32 {
                 return null;
             }
             prev = next;
-            remaining = (remaining & (remaining - (if (comptime @typeInfo(T) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(T, @enumFromInt(1)) else @as(T, 1))));
+            remaining = (remaining & (remaining - (if (comptime @typeInfo(T) == .@"enum" and (@typeInfo(@TypeOf(1)) == .int or @typeInfo(@TypeOf(1)) == .comptime_int)) @as(T, @enumFromInt(1)) else if (comptime @typeInfo(T) == .int) (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(T, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(T, @intFromPtr(1)) else cp_cast_int(T, 1)) else if (comptime @typeInfo(T) == .float) cp_cast_float(T, 1) else @as(T, 1))));
         }
         return step;
 }
@@ -2428,8 +2458,12 @@ pub fn makeTempPath(comptime prefix: []const u8) ![:0]const u8 {
         const name = (blk_catch_72: { break :blk_catch_72 ((bun.fs.FileSystem.tmpname((prefix ++ "tmp"), (&name_buf), bun.fastRandom())) catch |__ce_72| { _ = &__ce_72; return error.OutOfMemory; }); });
         const dir = bun.fs.FileSystem.RealFS.platformTempDir();
         const parts: [2][]const u8 = [2][]const u8{ dir, name };
-        return (blk_u_29: {
-        break :blk_u_29 bun.default_allocator.dupeZ(u8, bun.path.joinAbsString(jsc.VirtualMachine.get().transpiler.fs.top_level_dir, (&parts), .auto));
+        return (blk_u_30: {
+        break :blk_u_30 bun.default_allocator.dupeZ(u8, bun.path.joinAbsString(jsc.VirtualMachine.get().transpiler.fs.top_level_dir, (&parts), .auto));
 
 });
+}
+
+pub fn Bun__stopCronJobsOfGraphContext(globalObject: *jsc.JSGlobalObject, context_id: u32) callconv(.c) void {
+        _ = CronJob.stopForGraphContext(globalObject.bunVM(), context_id);
 }

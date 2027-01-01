@@ -1077,6 +1077,7 @@ pub struct CronJob {
     poll_ref: bun.Async.KeepAlive = {},
     this_value: jsc.JSRef = jsc.JSRef.empty(),
     stopped: bool = false,
+    module_graph_context_id: u32 = 0,
     /// Last computed wall-clock fire target (ms epoch); floors the next search
     /// so monotonic-vs-wall skew can't recompute the same minute.
     last_next_ms: f64 = 0,
@@ -1120,6 +1121,22 @@ pub struct CronJob {
         }
         if (mode == .teardown) {
             releaseOsJobsForVmTeardown(vm);
+        }
+    }
+
+    pub static fn stopForGraphContext(vm: *jsc.VirtualMachine, context_id: u32) {
+        if (context_id == 0 || vm.rare_data == null) return;
+        const rare = vm.rare_data.?;
+        let i: usize = 0;
+        while (i < rare.cron_jobs.items.len) {
+            const job = rare.cron_jobs.items[i];
+            if (job.module_graph_context_id == context_id) {
+                * = rare.cron_jobs.swapRemove(i);
+                job.stopNow(vm);
+                job.deref();
+            } else {
+                i += 1;
+            }
         }
     }
 
@@ -1320,7 +1337,9 @@ pub struct CronJob {
         // The cron_jobs list exists so --hot reload and worker teardown can
         // stop/release jobs. Main-thread VMs without --hot never enumerate it,
         // so skip the list ref + append entirely.
-        if (vm.hot_reload == .hot || vm.worker != null) {
+        const ctx_id = unsafe { Bun__currentModuleGraphContextId(globalObject) };
+        job.module_graph_context_id = ctx_id;
+        if (vm.hot_reload == .hot || vm.worker != null || ctx_id != 0) {
             job.ref(); // owned by cron_jobs entry
             bun.handleOom(vm.rareData().cron_jobs.append(job));
         }
@@ -1352,6 +1371,7 @@ pub fn getCronObject(globalThis: *jsc.JSGlobalObject, _: *jsc.JSObject): jsc.JSV
 
 @c {
     fn Bun__CronTz__open(name: [*]const u8!, len: usize): *!?;
+    fn Bun__currentModuleGraphContextId(globalObject: *jsc.JSGlobalObject): u32;
     fn Bun__CronTz__close(cal: *!?);
     fn Bun__msToGregorianDateTimeInZone(globalObject: *jsc.JSGlobalObject, ms: f64, cal: *!, year: *i32!, month: *i32!, day: *i32!, hour: *i32!, minute: *i32!, second: *i32!, weekday: *i32!);
     fn Bun__gregorianDateTimeToMSInZone(globalObject: *jsc.JSGlobalObject, year: i32, month: i32, day: i32, hour: i32, minute: i32, second: i32, millisecond: i32, cal: *!): f64;
@@ -2089,9 +2109,15 @@ const OutputReader = bun.io.BufferedReader;
 const Process = bun.spawn.Process;
 const EventLoopTimer = bun.api.Timer.EventLoopTimer;
 
+pub fn Bun__stopCronJobsOfGraphContext(globalObject: *jsc.JSGlobalObject, context_id: u32) callconv(.c) {
+    CronJob.stopForGraphContext(globalObject.bunVM(), context_id);
+}
+
 comptime {
     const r1 = CronJob.Bun__CronJob__onPromiseResolve;
     const r2 = CronJob.Bun__CronJob__onPromiseReject;
+    const r3 = Bun__stopCronJobsOfGraphContext;
     @export(&r1, .{ name: "Bun__CronJob__onPromiseResolve" });
     @export(&r2, .{ name: "Bun__CronJob__onPromiseReject" });
+    @export(&r3, .{ name: "Bun__stopCronJobsOfGraphContext" });
 }

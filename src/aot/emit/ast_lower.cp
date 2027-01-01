@@ -84,6 +84,13 @@ fn sourceMentionsTestRunnerGlobal(src: []const u8): bool {
         || std.mem.indexOf(u8, src, "assertType") != null;
 }
 
+fn sourceImportsTestModule(src: []const u8): bool {
+    return std.mem.indexOf(u8, src, "bun:test") != null
+        || std.mem.indexOf(u8, src, "vitest") != null
+        || std.mem.indexOf(u8, src, "@jest/globals") != null
+        || std.mem.indexOf(u8, src, "node:test") != null;
+}
+
 pub const FuncDef = struct {
     name: []const u8,
     name_str_id: u32,
@@ -257,6 +264,8 @@ pub const LoweredModule = struct {
     dep_paths: std.array_list.Managed([]u8),
     in_export: bool,
     runs_tests: bool,
+    imports_test_module: bool,
+    uses_require_cache: bool,
     mod_exports_val: u32,
     mod_exports_slot_pk: u32,
     test_globals_slot_pk: u32,
@@ -316,6 +325,8 @@ pub const LoweredModule = struct {
             dep_paths: std.array_list.Managed([]u8).init(allocator),
             in_export: false,
             runs_tests: false,
+            imports_test_module: false,
+            uses_require_cache: false,
             mod_exports_val: wire_records.NONE,
             mod_exports_slot_pk: wire_records.NONE,
             test_globals_slot_pk: wire_records.NONE,
@@ -655,6 +666,14 @@ pub const LoweredModule = struct {
 
     fn emitPropGet(*_, obj: u32, key_id: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_PROP_GET, 0)?;
+        _.emitWord(0)?;
+        _.emitValWord(obj)?;
+        _.emitWord(key_id)?;
+        return id;
+    }
+
+    fn emitPropHas(*_, obj: u32, key_id: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_PROP_HAS, 0)?;
         _.emitWord(0)?;
         _.emitValWord(obj)?;
         _.emitWord(key_id)?;
@@ -3132,6 +3151,7 @@ pub const LoweredModule = struct {
                         return _.parsePostfixTail(obj);
                     }
                     if (std.mem.eql(u8, sub, "cache")) {
+                        _.uses_require_cache = true;
                         obj = _.emitBuiltin(wire_records.BUILTIN_MODULE_CACHE)?;
                         return _.parsePostfixTail(obj);
                     }
@@ -3944,6 +3964,7 @@ pub const LoweredModule = struct {
                                 _.skipWsAndComments();
                                 if (_.peek() == '.' || _.peek() == '[') {
                                     if (seg_is_req_cache) {
+                                        _.uses_require_cache = true;
                                         cur_obj = _.emitBuiltin(wire_records.BUILTIN_MODULE_CACHE)?;
                                     } else if (seg_is_elem) {
                                         cur_obj = _.emitElemGet(cur_obj, seg_key)?;
@@ -4259,6 +4280,7 @@ pub const LoweredModule = struct {
                                 _.pos += 1;
                                 const sp = _.readIdent();
                                 if (si == 0 && std.mem.eql(u8, name, "require") && std.mem.eql(u8, sp, "cache")) {
+                                    _.uses_require_cache = true;
                                     cur_obj = _.emitBuiltin(wire_records.BUILTIN_MODULE_CACHE)?;
                                 } else {
                                     const spk = _.internPropKey(sp)?;
@@ -7749,6 +7771,7 @@ pub const LoweredModule = struct {
         _.bindModuleVar("module", cjs_mod_obj)?;
 
         if (_.runs_tests && sourceMentionsTestRunnerGlobal(_.source)) {
+            _.imports_test_module = sourceImportsTestModule(_.source);
             const tg_mod_obj = _.emitAwait(_.emitImportDynamic(_.emitString("bun:test")?, wire_records.NONE)?)?;
             let tg_slot_buf: [64]u8 = undefined;
             const tg_slot_name = std.fmt.bufPrint(tg_slot_buf[0..], "__bun_aot_tg_{s}", .{_.mod_hash[0..]}) catch "__bun_aot_tg";

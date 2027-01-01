@@ -251,12 +251,27 @@ void JSModuleGraph::clearRequireCache(Zig::GlobalObject* globalObject)
     m_requireCache.clear();
 }
 
+extern "C" void Bun__closeNodeSqliteDatabasesOfGraphContext(WebCore::ScriptExecutionContextIdentifier);
+extern "C" void Bun__stopCronJobsOfGraphContext(JSC::JSGlobalObject*, WebCore::ScriptExecutionContextIdentifier);
+
+extern "C" WebCore::ScriptExecutionContextIdentifier Bun__currentModuleGraphContextId(JSC::JSGlobalObject* globalObject)
+{
+    auto* zigGlobal = dynamicDowncast<Zig::GlobalObject>(globalObject);
+    if (!zigGlobal) return 0;
+    if (auto* graph = Bun::currentModuleGraph(zigGlobal))
+        return graph->context().identifier();
+    return 0;
+}
+
 void JSModuleGraph::dispose(Zig::GlobalObject* globalObject)
 {
     if (disposed()) return;
     clearRegistry();
     clearRequireCache(globalObject);
+    auto contextId = m_context->identifier();
     m_context->stopActiveDOMObjects();
+    Bun__closeNodeSqliteDatabasesOfGraphContext(contextId);
+    Bun__stopCronJobsOfGraphContext(globalObject, contextId);
 }
 
 JSPromise* JSModuleGraph::import(Zig::GlobalObject* globalObject, JSValue specifier, bool mayBecomeMain)

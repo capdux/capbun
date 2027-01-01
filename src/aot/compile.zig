@@ -1657,8 +1657,18 @@ if (((pos + 4) > code.len)) {
                 }
                 pos = (pos + 4);
 },
-wire_records.OPCODE_ELEM_DELETE, wire_records.OPCODE_PROP_HAS => {
+wire_records.OPCODE_ELEM_DELETE => {
 pos = (pos + 5);
+},
+wire_records.OPCODE_PROP_HAS => {
+if (((pos + 5) > code.len)) {
+                    return;
+                }
+                const pk = code[@as(usize, @intCast((pos + 4)))];
+                if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
+                    code[cp_cast_int(usize, (pos + 4))] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                }
+                pos = (pos + 5);
 },
 wire_records.OPCODE_RESOLVE_DYNAMIC => {
 if (((pos + 5) > code.len)) {
@@ -2403,7 +2413,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             }
             const mod_str_id: u32 = (if ((s_remap.len > 0)) s_remap[0] else 0);
             const disp_str_id: u32 = disp_str_ids[@as(usize, @intCast(mi))];
-            const has_req_cache = ((std.mem.indexOf(u8, lowered.bytes.items, "cache") != null) and (std.mem.indexOf(u8, lowered.bytes.items, "require") != null));
+            const has_req_cache = lowered.uses_require_cache;
             const per_mod_flags: u32 = ((if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (has_req_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0));
             const mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(mod_str_id, disp_str_id, fn_base, 0, 1, lowered.module_is_async, per_mod_flags);
             _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
@@ -2580,7 +2590,7 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
             const pk = wire_records.PropertyKeyRecord.text(sid);
             _ = try sections.pushRecords(.PropertyKeys, pk.words[0..wire_records.PROPERTY_KEY_WORDS], 1);
         }
-        const single_extra_flags: u32 = (if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else (if (((std.mem.indexOf(u8, lowered.bytes.items, "cache") != null) and (std.mem.indexOf(u8, lowered.bytes.items, "require") != null))) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0));
+        const single_extra_flags: u32 = ((if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (lowered.uses_require_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0));
         const mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(0, 0, 0, 0, 1, lowered.module_is_async, single_extra_flags);
         _ = try sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1);
         const fn_rec = wire_records.FunctionWireRecord.moduleBody(0, 0, 1, lowered.module_code_start, lowered.module_code_count, lowered.module_block_count, lowered.module_value_count, lowered.module_is_async);

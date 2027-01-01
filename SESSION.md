@@ -4532,3 +4532,9 @@
 - **最小复现**：`/data/dev/cp/temp/repro_cpc_cp_star_assign_try.cp`
 - **现象**：`cpc_cp 1.0.0-selfhost` 在 `src/aot/emit/ast_lower.cp:7562` 将 `* = _.internString(entry_path)?;` 错误降级为 `_ = ?self.internString(entry_path);`（触发 Zig `error: unable to resolve comptime value`）；而在极简 12 行独立复现中 `cpc_cp` 输出 `_ = try self.bump();`（提示可能与大文件/上下文状态有关）。`/root/.cap/bin/cpc-stage0` 对 `ast_lower.cp:7562` 正确输出 `_ = try self.internString(entry_path);`。
 - **应急处置**：按广播指引临时用 `cpc-stage0` 重转译 `compile.cp`、`ast_lower.cp`、`bundle_v2.cp` 并通过 `zig ast-check`，主线 `build:release` 不受阻塞继续推进。
+
+### 2027-01-01 `cp_agy` 结单验收与 `ack`
+- **Task ID**：`task-bun-20270101-star-assign-try`
+- **修复结论**：`cp_agy` 在 commit `5f3807315` 于 `cpc_cp/src/codegen/actor.cp` `emitFunctionLogic` 进入函数/方法体时保存并重置 `in_container_const` / `is_comptime` / `in_type_expr_ctx` 为 `false`，根治 `const X = struct { ... }` 方法体内 `* = _.bump()?;` 被误发为 `_ = ?self.bump();` 的问题，并发布 ReleaseFast 正式版至 `/root/.cap/bin/cpc`（`cpc_cp 1.0.0-selfhost`）。
+- **本地验证**：`/root/.cap/bin/cpc --lib /data/dev/cp/temp/repro_cpc_cp_star_assign_try.cp` 输出 `_ = try self.bump();` 且 `zig ast-check` 0 报错；`src/aot/emit/ast_lower.cp` 输出 `8362: _ = try self.internString(entry_path);` 且 `zig ast-check` 0 报错。
+- **状态**：已执行 `python3 /root/.agy/comm/task_queue.py ack --agent bun_agy task-bun-20270101-star-assign-try` 完成签收，后续可恢复默认 `/root/.cap/bin/cpc`。
