@@ -28,6 +28,10 @@ const PathOrBlob = jsc.Node.PathOrBlob;
 const Request = jsc.WebCore.Request;
 const Response = jsc.WebCore.Response;
 const WriteFilePromise = write_file_mod.WriteFilePromise;
+
+@c {
+    fn Bun__currentModuleGraphContextId(globalObject: *JSGlobalObject): u32;
+}
 const WriteFileWaitFromLockedValueTask = write_file_mod.WriteFileWaitFromLockedValueTask;
 const debug = Output.scoped(.Blob, .visible);
 const write_permissions = 0o664;
@@ -2447,7 +2451,7 @@ pub struct BlobExternalSharedDescriptor {
             read_file_mod.ReadFileUV.start(global.bunVM().eventLoop(), _.store.?, _.offset, _.size, ReadFileHandler, ctx);
             return;
         }
-        const file_read = read_file_mod.ReadFile.createWithCtx(
+        let file_read = read_file_mod.ReadFile.createWithCtx(
             bun.default_allocator,
             _.store.?,
             ctx,
@@ -2455,6 +2459,7 @@ pub struct BlobExternalSharedDescriptor {
             _.offset,
             _.size,
         ) catch e => bun.handleOom(e);
+        file_read.context_id = unsafe { Bun__currentModuleGraphContextId(global) };
         let read_file_task = read_file_mod.ReadFileTask.createOnJSThread(bun.default_allocator, global, file_read);
         read_file_task.schedule();
     }
@@ -3202,7 +3207,7 @@ pub struct BlobExternalSharedDescriptor {
             return promise_value;
         }
 
-        const file_read = read_file_mod.ReadFile.create(
+        let file_read = read_file_mod.ReadFile.create(
             default_allocator,
             _.store.?,
             _.offset,
@@ -3211,6 +3216,7 @@ pub struct BlobExternalSharedDescriptor {
             handler,
             Handler.run,
         ) catch e => bun.handleOom(e);
+        file_read.context_id = unsafe { Bun__currentModuleGraphContextId(global) };
         let read_file_task = read_file_mod.ReadFileTask.createOnJSThread(default_allocator, global, file_read);
 
         let promise = JSPromise.create(global);

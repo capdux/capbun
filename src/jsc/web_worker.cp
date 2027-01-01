@@ -120,7 +120,7 @@ pub struct LiveWorkers {
         // Wake terminateAllAndWait so it re-sweeps and catches this worker
         // (it may have been created by another worker mid-sweep). No-op if
         // nothing is waiting.
-        bun.Futex.wake(&LiveWorkers.outstanding, 1);
+        bun.Futex.wake(&LiveWorkers.outstanding, std.math.maxInt(u32));
     }
 
     pub static fn unregister(worker: *WebWorker) {
@@ -131,7 +131,7 @@ pub struct LiveWorkers {
         // unconditionally is fine (spurious wakeups just re-check the
         // counter) and avoids a compare-before-wake race.
         * = LiveWorkers.outstanding.fetchSub(1, .release);
-        bun.Futex.wake(&LiveWorkers.outstanding, 1);
+        bun.Futex.wake(&LiveWorkers.outstanding, std.math.maxInt(u32));
     }
 }
 

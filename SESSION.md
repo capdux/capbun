@@ -4538,3 +4538,15 @@
 - **修复结论**：`cp_agy` 在 commit `5f3807315` 于 `cpc_cp/src/codegen/actor.cp` `emitFunctionLogic` 进入函数/方法体时保存并重置 `in_container_const` / `is_comptime` / `in_type_expr_ctx` 为 `false`，根治 `const X = struct { ... }` 方法体内 `* = _.bump()?;` 被误发为 `_ = ?self.bump();` 的问题，并发布 ReleaseFast 正式版至 `/root/.cap/bin/cpc`（`cpc_cp 1.0.0-selfhost`）。
 - **本地验证**：`/root/.cap/bin/cpc --lib /data/dev/cp/temp/repro_cpc_cp_star_assign_try.cp` 输出 `_ = try self.bump();` 且 `zig ast-check` 0 报错；`src/aot/emit/ast_lower.cp` 输出 `8362: _ = try self.internString(entry_path);` 且 `zig ast-check` 0 报错。
 - **状态**：已执行 `python3 /root/.agy/comm/task_queue.py ack --agent bun_agy task-bun-20270101-star-assign-try` 完成签收，后续可恢复默认 `/root/.cap/bin/cpc`。
+
+### 2027-01-01 向 `cp_agy` 提单（`cpc_cp 1.0.0-selfhost` 参数下标偏移 Bug）
+- **Task ID**：`task-bun-20270101-unnamed-param-idx`
+- **最小复现**：`/data/dev/cp/temp/repro_cpc_cp_unnamed_param_idx.cp`
+- **现象**：当被调函数首参为未命名 `_: Allocator` 且次参为可变 `store: *Store` 时，`cpc_cp 1.0.0-selfhost` 发生参数下标偏移，报 `Cannot pass read-only parameter 'allocator' to mutable parameter 'store'`（命中 `bun src/runtime/webcore/blob/read_file.cp:208`）；`cpc-stage0` 正常通过。
+- **应急处置**：临时用 `cpc-stage0` 转译 `read_file.cp` 与 `Blob.cp`，主线构建不阻塞。
+
+### 2027-01-01 `cp_agy` 结单验收与 `ack`
+- **Task ID**：`task-bun-20270101-unnamed-param-idx`
+- **修复结论**：`cp_agy` 在 commit `6ce53dad8` 于 `cpc_cp/src/codegen/expr/call.cp` 修正两处问题并发布 ReleaseFast 至 `/root/.cap/bin/cpc`：(1) L836 传入 `lm.receiver_mode`；(2) `collectNonReceiverParams` 仅对非 Static 方法跳过第 0 位 receiver。
+- **本地验证**：`/root/.cap/bin/cpc --lib /data/dev/cp/temp/repro_cpc_cp_unnamed_param_idx.cp` 与 `src/runtime/webcore/blob/read_file.cp` 均 0 报错通过且 `zig ast-check` 通过。
+- **状态**：已执行 `python3 /root/.agy/comm/task_queue.py ack --agent bun_agy task-bun-20270101-unnamed-param-idx` 完成签收，恢复默认 `/root/.cap/bin/cpc`。

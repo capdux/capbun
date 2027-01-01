@@ -270,7 +270,7 @@ pub union(enum) Stdio {
         body.toBlobIfPossible();
 
         if (blob := body.tryUseAsAnyBlob()) {
-            return out_stdio.extractBlob(globalThis, blob, i);
+            return out_stdio.extractBlob(globalThis, blob, i, is_sync);
         }
 
         switch (body.*) {
@@ -373,7 +373,7 @@ pub union(enum) Stdio {
             out_stdio.* = Stdio{ fd: fd };
             return;
         } else if (blob := value.as(jsc.WebCore.Blob)) {
-            return out_stdio.extractBlob(globalThis, { Blob: blob.dupe() }, i);
+            return out_stdio.extractBlob(globalThis, { Blob: blob.dupe() }, i, is_sync);
         } else if (req := value.as(jsc.WebCore.Request)) {
             return extractBodyValue(out_stdio, globalThis, i, req.getBodyValue(), req.getBodyReadableStream(globalThis), is_sync);
         } else if (res := value.as(jsc.WebCore.Response)) {
@@ -383,7 +383,7 @@ pub union(enum) Stdio {
         if (stream_ := jsc.WebCore.ReadableStream.fromJS(value, globalThis)?) {
             let stream = stream_;
             if (blob := stream.toAnyBlob(globalThis)) {
-                return out_stdio.extractBlob(globalThis, blob, i);
+                return out_stdio.extractBlob(globalThis, blob, i, is_sync);
             }
 
             const name: []const u8 = switch (i) {
@@ -424,7 +424,7 @@ pub union(enum) Stdio {
         return globalThis.throwInvalidArguments("stdio must be an array of 'inherit', 'ignore', or null", .{});
     }
 
-    static fn extractBlob(stdio: *Stdio, globalThis: *jsc.JSGlobalObject, blob: jsc.WebCore.Blob.Any, i: i32): bun.JSError!void {
+    static fn extractBlob(stdio: *Stdio, globalThis: *jsc.JSGlobalObject, blob: jsc.WebCore.Blob.Any, i: i32, is_sync: bool): bun.JSError!void {
         const fd: bun.FD? = if (tag := bun.FD.Stdio.fromInt(i)) tag.fd() else null;
 
         if (blob.needsToReadFile()) {
@@ -464,6 +464,17 @@ pub union(enum) Stdio {
                     stdio.* = .ignore;
                     return;
                 }
+                if (!is_sync) {
+                    let b = blob;
+                    defer b.detach();
+                    const stream_val = jsc.WebCore.ReadableStream.fromBlobCopyRef(globalThis, &b.Blob, 0)?;
+                    if (stream := jsc.WebCore.ReadableStream.fromJS(stream_val, globalThis)?) {
+                        stdio.* = { readable_stream: stream };
+                    } else {
+                        stdio.* = .ignore;
+                    }
+                    return;
+                }
                 if (store := blob.store()) {
                     if (store.data.file.pathlike == .fd) {
                         const src_fd = store.data.file.pathlike.fd;
@@ -477,6 +488,42 @@ pub union(enum) Stdio {
                             const n = bun.sys.pread(src_fd, tmp[0..want], pos);
                             switch (n) {
                                 .err => |e| {
+                                    if (comptime !Environment.isWindows) {
+                                        if (e.getErrno() == .SPIPE && blob.Blob.size == jsc.WebCore.Blob.max_size) {
+                                            switch (bun.sys.dup(src_fd)) {
+                                                .err => |de| {
+                                                    let b = blob;
+                                                    b.detach();
+                                                    return globalThis.throwValue(de.toJS(globalThis)?);
+                                                },
+                                                .result => |dup_fd| {
+                                                    let skip: u64 = blob.Blob.offset;
+                                                    let discard: [16384]u8 = undefined;
+                                                    while (skip > 0) {
+                                                        const to_skip = @min(skip, @as(u64, discard.len));
+                                                        const r = bun.sys.read(dup_fd, discard[0..@intCast(to_skip)]);
+                                                        switch (r) {
+                                                            .result => |cnt| {
+                                                                if (cnt == 0) break;
+                                                                skip -= @as(u64, @intCast(cnt));
+                                                            },
+                                                            .err => |re| {
+                                                                if (re.getErrno() == .INTR) continue;
+                                                                dup_fd.close();
+                                                                let b = blob;
+                                                                b.detach();
+                                                                return globalThis.throwValue(re.toJS(globalThis)?);
+                                                            },
+                                                        }
+                                                    }
+                                                    let b = blob;
+                                                    b.detach();
+                                                    stdio.* = { memfd: dup_fd };
+                                                    return;
+                                                },
+                                            }
+                                        }
+                                    }
                                     let b = blob;
                                     b.detach();
                                     return globalThis.throwValue(e.toJS(globalThis)?);
@@ -501,7 +548,7 @@ pub union(enum) Stdio {
                         return;
                     }
                     if (comptime !Environment.isWindows) {
-                        if (store.data.file.pathlike == .path && blob.Blob.size == jsc.WebCore.Blob.max_size) {
+                        if (store.data.file.pathlike == .path) {
                             const open_res = bun.sys.openA(store.data.file.pathlike.path.slice(), bun.O.RDONLY | bun.O.CLOEXEC, 0);
                             switch (open_res) {
                                 .err => |e| {
@@ -510,14 +557,10 @@ pub union(enum) Stdio {
                                     return globalThis.throwValue(e.toJS(globalThis)?);
                                 },
                                 .result => |opened_fd| {
+                                    let hit_eof = false;
                                     const seek_res = bun.sys.lseek(opened_fd, @intCast(blob.Blob.offset), std.posix.SEEK.SET);
                                     switch (seek_res) {
-                                        .result => {
-                                            let b = blob;
-                                            b.detach();
-                                            stdio.* = { memfd: opened_fd };
-                                            return;
-                                        },
+                                        .result => @as(void, undefined),
                                         .err => |e| {
                                             if (e.getErrno() == .SPIPE) {
                                                 let skip: u64 = blob.Blob.offset;
@@ -527,7 +570,10 @@ pub union(enum) Stdio {
                                                     const r = bun.sys.read(opened_fd, discard[0..@intCast(want)]);
                                                     switch (r) {
                                                         .result => |n| {
-                                                            if (n == 0) break;
+                                                            if (n == 0) {
+                                                                hit_eof = true;
+                                                                break;
+                                                            }
                                                             skip -= @as(u64, @intCast(n));
                                                         },
                                                         .err => |re| {
@@ -539,17 +585,52 @@ pub union(enum) Stdio {
                                                         },
                                                     }
                                                 }
+                                            } else {
+                                                opened_fd.close();
                                                 let b = blob;
                                                 b.detach();
-                                                stdio.* = { memfd: opened_fd };
-                                                return;
+                                                return globalThis.throwValue(e.toJS(globalThis)?);
                                             }
-                                            opened_fd.close();
-                                            let b = blob;
-                                            b.detach();
-                                            return globalThis.throwValue(e.toJS(globalThis)?);
                                         },
                                     }
+                                    if (blob.Blob.size == jsc.WebCore.Blob.max_size) {
+                                        let b = blob;
+                                        b.detach();
+                                        stdio.* = { memfd: opened_fd };
+                                        return;
+                                    }
+                                    defer opened_fd.close();
+                                    let out = bun.ByteList.empty;
+                                    defer out.deinit(bun.default_allocator);
+                                    let remaining: usize = if (hit_eof) 0 else blob.Blob.size;
+                                    let tmp: [16384]u8 = undefined;
+                                    while (remaining > 0) {
+                                        const want = @min(remaining, tmp.len);
+                                        const r = bun.sys.read(opened_fd, tmp[0..want]);
+                                        switch (r) {
+                                            .result => |count| {
+                                                if (count == 0) break;
+                                                bun.handleOom(out.appendSlice(bun.default_allocator, tmp[0..count]));
+                                                remaining -= count;
+                                            },
+                                            .err => |re| {
+                                                if (re.getErrno() == .INTR) continue;
+                                                let b = blob;
+                                                b.detach();
+                                                return globalThis.throwValue(re.toJS(globalThis)?);
+                                            },
+                                        }
+                                    }
+                                    const bytes = out.slice();
+                                    let b = blob;
+                                    b.detach();
+                                    if (bytes.len == 0) {
+                                        stdio.* = .ignore;
+                                        return;
+                                    }
+                                    const mem_blob = jsc.WebCore.Blob.create(bytes, bun.default_allocator, globalThis, false);
+                                    stdio.* = { blob: { Blob: mem_blob } };
+                                    return;
                                 },
                             }
                         }

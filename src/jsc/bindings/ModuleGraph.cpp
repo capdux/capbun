@@ -253,6 +253,7 @@ void JSModuleGraph::clearRequireCache(Zig::GlobalObject* globalObject)
 
 extern "C" void Bun__closeNodeSqliteDatabasesOfGraphContext(WebCore::ScriptExecutionContextIdentifier);
 extern "C" void Bun__stopCronJobsOfGraphContext(JSC::JSGlobalObject*, WebCore::ScriptExecutionContextIdentifier);
+extern "C" void Bun__cancelReadFilesOfGraphContext(WebCore::ScriptExecutionContextIdentifier);
 
 extern "C" WebCore::ScriptExecutionContextIdentifier Bun__currentModuleGraphContextId(JSC::JSGlobalObject* globalObject)
 {
@@ -272,6 +273,7 @@ void JSModuleGraph::dispose(Zig::GlobalObject* globalObject)
     m_context->stopActiveDOMObjects();
     Bun__closeNodeSqliteDatabasesOfGraphContext(contextId);
     Bun__stopCronJobsOfGraphContext(globalObject, contextId);
+    Bun__cancelReadFilesOfGraphContext(contextId);
 }
 
 JSPromise* JSModuleGraph::import(Zig::GlobalObject* globalObject, JSValue specifier, bool mayBecomeMain)

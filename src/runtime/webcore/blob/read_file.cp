@@ -132,7 +132,12 @@ export class ReadFile {
     is_fifo: bool = false;
     is_tty: bool = false;
     close_after_io: bool = false;
+    leaked_epoll: bool = false;
     state: ClosingStateAtomic;
+    context_id: u32 = 0;
+    active_registered: bool = false;
+    active_prev: (*ReadFile)? = null;
+    active_next: (*ReadFile)? = null;
 
     pub const getFd = FileOpener(@This()).getFd;
     pub const doClose = FileCloser(@This()).doClose;
@@ -209,8 +214,41 @@ export class ReadFile {
         self_rf.onReady();
     }
 
+    pub fn registerActive(*_) {
+        if (_.context_id == 0) return;
+        active_read_files_lock.lock();
+        defer active_read_files_lock.unlock();
+        if (_.active_registered) return;
+        _.active_prev = null;
+        _.active_next = active_read_files_head;
+        if (head := active_read_files_head) {
+            head.active_prev = _;
+        }
+        active_read_files_head = _;
+        _.active_registered = true;
+    }
+
+    pub fn unregisterActive(*_) {
+        active_read_files_lock.lock();
+        defer active_read_files_lock.unlock();
+        if (!_.active_registered) return;
+        if (prev := _.active_prev) {
+            prev.active_next = _.active_next;
+        } else {
+            active_read_files_head = _.active_next;
+        }
+        if (next := _.active_next) {
+            next.active_prev = _.active_prev;
+        }
+        _.active_prev = null;
+        _.active_next = null;
+        _.active_registered = false;
+    }
+
     pub fn onReady(*_) {
         bloblog("ReadFile.onReady", .{});
+        if (_.leaked_epoll) return;
+        _.unregisterActive();
         _.task = .{ .callback = &doReadLoopTask };
         if (Environment.isMac) {
             _.close_after_io = _.io_request.scheduled;
@@ -220,6 +258,7 @@ export class ReadFile {
 
     pub fn onIOError(*_, err: sys.Error) {
         bloblog("ReadFile.onIOError", .{});
+        if (_.leaked_epoll) return;
         // On Linux, closing a PTY master wakes epoll_wait with EPOLLIN|EPOLLERR|EPOLLHUP
         // and io.cp maps EPOLLERR bitmask to errno=0 (SUCCESS, syscall=.epoll_ctl).
         // Route tty hangup through onReady() so doReadLoop reads remaining data / EOF / EIO.
@@ -227,6 +266,7 @@ export class ReadFile {
             _.onReady();
             return;
         }
+        _.unregisterActive();
         _.errno = errnoToZigErr(err.errno);
         _.system_error = err.toSystemError();
         _.task = .{ .callback = &doReadLoopTask };
@@ -236,10 +276,15 @@ export class ReadFile {
         WorkPool.schedule(&_.task);
     }
 
+    static fn onCancelNoop(_: *!) {}
+
     static fn onRequestReadable(request: *io.Request): io.Action {
         bloblog("ReadFile.onRequestReadable", .{});
         request.scheduled = false;
         let self_rf: *ReadFile = unsafe { @alignCast(@fieldParentPtr("io_request", request)) };
+        if (self_rf.state.load(.monotonic) == .closing) {
+            return io.Action { close = .{ .fd = invalid_fd, .poll = &self_rf.io_poll, .tag = ReadFile.io_tag, .ctx = self_rf, .onDone = &onCancelNoop } };
+        }
         return io.Action {
             readable = .{
                 .onError = unsafe { @ptrCast(&onIOError) },
@@ -265,6 +310,7 @@ export class ReadFile {
             },
         };
         _.close_after_io = true;
+        _.registerActive();
         if (Environment.isLinux && !_.is_tty) {
             _.is_tty = std.posix.isatty(_.opened_fd.cast());
         }
@@ -327,11 +373,11 @@ export class ReadFile {
 
         if (_.store == null && _.system_error != null) {
             let system_error = _.system_error.?;
-            destroy(_);
+            if (!_.leaked_epoll) destroy(_);
             cb(cb_ctx, ReadFileResultType { err = system_error });
             return;
         } else if (_.store == null) {
-            destroy(_);
+            if (!_.leaked_epoll) destroy(_);
             if (Environment.allow_assert) @panic("assertion failure - store should not be null");
             cb(cb_ctx, ReadFileResultType {
                 err = SystemError {
@@ -351,7 +397,7 @@ export class ReadFile {
         const _store_guard = DerefGuard<Store>{ ptr: store };
         let system_error = _.system_error;
         let total_size = _.total_size;
-        destroy(_);
+        if (!_.leaked_epoll) destroy(_);
 
         if (err := system_error) {
             cb(cb_ctx, ReadFileResultType { err = err });
@@ -368,6 +414,7 @@ export class ReadFile {
     fn runAsync(*_, task: *ReadFileTask) {
         if (Environment.isWindows) return;
         _.io_task = task;
+        _.registerActive();
 
         if (_.file_store.pathlike == .fd) {
             _.opened_fd = _.file_store.pathlike.fd;
@@ -380,6 +427,7 @@ export class ReadFile {
     }
 
     fn onFinish(*_) {
+        _.unregisterActive();
         let close_after_io = _.close_after_io;
         _.size = @truncate(_.buffer.items.len);
 
@@ -449,6 +497,10 @@ export class ReadFile {
     }
 
     fn runAsyncWithFD(*_, fd: FD) {
+        if (_.state.load(.monotonic) == .closing) {
+            _.onFinish();
+            return;
+        }
         if (_.errno != null) {
             _.onFinish();
             return;
@@ -813,4 +865,65 @@ export class ReadFileUV {
         self_uv.req.deinit();
         self_uv.queueRead();
     }
+}
+
+let active_read_files_lock: bun.Mutex = .{};
+let active_read_files_head: (*ReadFile)? = null;
+
+pub fn Bun__cancelReadFilesOfGraphContext(context_id: u32) callconv(.c) {
+    if (Environment.isWindows || context_id == 0) return;
+    while (true) {
+        let target: (*ReadFile)? = null;
+        {
+            active_read_files_lock.lock();
+            defer active_read_files_lock.unlock();
+            let cur = active_read_files_head;
+            while (rf := cur) {
+                if (rf.context_id == context_id) {
+                    if (prev := rf.active_prev) {
+                        prev.active_next = rf.active_next;
+                    } else {
+                        active_read_files_head = rf.active_next;
+                    }
+                    if (next := rf.active_next) {
+                        next.active_prev = rf.active_prev;
+                    }
+                    rf.active_prev = null;
+                    rf.active_next = null;
+                    rf.active_registered = false;
+                    target = rf;
+                    break;
+                }
+                cur = rf.active_next;
+            }
+        }
+        if (rf := target) {
+            rf.state.store(.closing, .seq_cst);
+            const was_polled = rf.close_after_io;
+            let unreg_ok = !was_polled;
+            if (Environment.isLinux && was_polled && rf.opened_fd != invalid_fd) {
+                switch (io.Loop.tryGet()) {
+                    .result loop => {
+                        const rc = std.os.linux.epoll_ctl(loop.pollfd().cast(), std.os.linux.EPOLL.CTL_DEL, rf.opened_fd.cast(), null);
+                        if (std.os.linux.E.init(rc) == .SUCCESS || std.os.linux.E.init(rc) == .NOENT) {
+                            unreg_ok = true;
+                        }
+                    },
+                    .err => {},
+                }
+            }
+            if (!unreg_ok) {
+                rf.leaked_epoll = true;
+            }
+            rf.close_after_io = false;
+            rf.onFinish();
+        } else {
+            break;
+        }
+    }
+}
+
+comptime {
+    const cancel_fn = Bun__cancelReadFilesOfGraphContext;
+    @export(&cancel_fn, .{ name: "Bun__cancelReadFilesOfGraphContext" });
 }

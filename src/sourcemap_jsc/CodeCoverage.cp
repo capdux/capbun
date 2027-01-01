@@ -440,7 +440,11 @@ pub struct ReportLcov {
         const filename = Report.relativeSourceUrl(base_path, report.source_url.slice());
 
         writer.writeAll("TN:\n")?;
-        writer.print("SF:{s}\n", [filename])?;
+        writer.writeAll("SF:")?;
+        for (c of filename) {
+            writer.writeByte(if (c == '\n' || c == '\r') '?' else c)?;
+        }
+        writer.writeByte('\n')?;
         writer.print("FNF:{d}\n", [report.functions.items.len])?;
         writer.print("FNH:{d}\n", [report.functions_which_have_executed.count()])?;
 

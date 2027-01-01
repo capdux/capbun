@@ -741,13 +741,13 @@ pub struct ShellAsyncSubprocessDone {
                         let blob_consumed = false;
                         defer if (!blob_consumed) blob.deinit();
                         if (_.node.redirect.stdin) {
-                            spawn_args.stdio[stdin_no].extractBlob(global, .{ .Blob = blob }, stdin_no)?;
+                            spawn_args.stdio[stdin_no].extractBlob(global, .{ .Blob = blob }, stdin_no, true)?;
                             blob_consumed = spawn_args.stdio[stdin_no] == .blob;
                         } else if (_.node.redirect.stdout) {
-                            spawn_args.stdio[stdout_no].extractBlob(global, .{ .Blob = blob }, stdout_no)?;
+                            spawn_args.stdio[stdout_no].extractBlob(global, .{ .Blob = blob }, stdout_no, true)?;
                             blob_consumed = spawn_args.stdio[stdout_no] == .blob;
                         } else if (_.node.redirect.stderr) {
-                            spawn_args.stdio[stderr_no].extractBlob(global, .{ .Blob = blob }, stderr_no)?;
+                            spawn_args.stdio[stderr_no].extractBlob(global, .{ .Blob = blob }, stderr_no, true)?;
                             blob_consumed = spawn_args.stdio[stderr_no] == .blob;
                         }
                     } else if (rstream := (jsc.WebCore.ReadableStream.fromJS(_.base.interpreter.jsobjs[val.idx], global)?)) {
@@ -760,13 +760,13 @@ pub struct ShellAsyncSubprocessDone {
                         }
                         body_value.toBlobIfPossible();
                         if (_.node.redirect.stdin) {
-                            spawn_args.stdio[stdin_no].extractBlob(global, body_value.useAsAnyBlob(), stdin_no)?;
+                            spawn_args.stdio[stdin_no].extractBlob(global, body_value.useAsAnyBlob(), stdin_no, true)?;
                         }
                         if (_.node.redirect.stdout) {
-                            spawn_args.stdio[stdout_no].extractBlob(global, body_value.useAsAnyBlob(), stdout_no)?;
+                            spawn_args.stdio[stdout_no].extractBlob(global, body_value.useAsAnyBlob(), stdout_no, true)?;
                         }
                         if (_.node.redirect.stderr) {
-                            spawn_args.stdio[stderr_no].extractBlob(global, body_value.useAsAnyBlob(), stderr_no)?;
+                            spawn_args.stdio[stderr_no].extractBlob(global, body_value.useAsAnyBlob(), stderr_no, true)?;
                         }
                     } else {
                         const jsval = _.base.interpreter.jsobjs[val.idx];

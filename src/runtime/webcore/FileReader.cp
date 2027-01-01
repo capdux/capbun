@@ -157,6 +157,7 @@ pub union(enum) Lazy {
     pending_view: []u8 = empty_u8_slice[0..0],
     fd: bun.FD = bun.invalid_fd,
     start_offset: usize? = null,
+    skip_offset: usize = 0,
     max_size: usize? = null,
     total_readed: usize = 0,
     started: bool = false,
@@ -240,12 +241,23 @@ pub union(enum) Lazy {
                 _.waiting_for_onReaderDone = true;
             }
             if (offset := _.start_offset) {
-                const start_res = _.reader.startFileOffset(_.fd, pollable, offset);
-                if (start_res == .err) {
-                    if (need_io_ref) {
-                        _.waiting_for_onReaderDone = false;
+                if (file_type == .file) {
+                    const start_res = _.reader.startFileOffset(_.fd, pollable, offset);
+                    if (start_res == .err) {
+                        if (need_io_ref) {
+                            _.waiting_for_onReaderDone = false;
+                        }
+                        return .{ .err = start_res.err };
                     }
-                    return .{ .err = start_res.err };
+                } else {
+                    _.skip_offset = offset;
+                    const start_res = _.reader.start(_.fd, pollable);
+                    if (start_res == .err) {
+                        if (need_io_ref) {
+                            _.waiting_for_onReaderDone = false;
+                        }
+                        return .{ .err = start_res.err };
+                    }
                 }
             } else {
                 const start_res = _.reader.start(_.fd, pollable);
@@ -353,6 +365,18 @@ pub union(enum) Lazy {
         const reader_ptr = unsafe { &_.reader };
         let _close_guard = CloseGuard<@TypeOf(reader_ptr.*)>{};
         let hasMore = state != .eof;
+
+        if (_.skip_offset > 0 && buf.len > 0) {
+            const skip = @min(_.skip_offset, buf.len);
+            _.skip_offset -= skip;
+            buf = buf[skip..];
+            if (buf.len == 0) {
+                if (!hasMore) {
+                    _close_guard.ptr = reader_ptr;
+                }
+                return hasMore;
+            }
+        }
 
         if (max_size := _.max_size) {
             if (_.total_readed >= max_size) {

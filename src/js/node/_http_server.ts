@@ -130,6 +130,20 @@ function emitCloseNTServer(this: Server, closeGeneration?: number) {
   process.nextTick(emitCloseServer, this, closeGeneration);
 }
 
+function emitCloseNotRunning(self: Server) {
+  self.emit("close");
+}
+
+function queueCloseNTServer(stopped, frame, onClosed: () => void) {
+  const current = $getInternalField($asyncContext, 0);
+  if (frame !== current) $putInternalField($asyncContext, 0, frame);
+  try {
+    stopped.$then(onClosed);
+  } finally {
+    if (frame !== current) $putInternalField($asyncContext, 0, current);
+  }
+}
+
 function setCloseCallback(self, callback) {
   if (callback === self[kCloseCallback]) {
     return;
@@ -1426,25 +1440,31 @@ Server.prototype.closeIdleConnections = function () {
 
 Server.prototype.close = function (optionalCallback?) {
   const server = this[serverSymbol];
-  if (!server) {
-    if (typeof optionalCallback === "function") process.nextTick(optionalCallback, $ERR_SERVER_NOT_RUNNING());
-    return this;
-  }
-  (this[kClosingServers] ??= new Set()).add(server);
-  this[serverSymbol] = undefined;
   const connectionsCheckingInterval = this[kConnectionsCheckingInterval];
   if (connectionsCheckingInterval) {
     clearInterval(connectionsCheckingInterval);
     this[kConnectionsCheckingInterval] = undefined;
   }
+  if (!server) {
+    if (typeof optionalCallback === "function") {
+      this.once("close", () => optionalCallback($ERR_SERVER_NOT_RUNNING()));
+    }
+    if ((this[kConnections]?.size ?? 0) === 0) {
+      process.nextTick(emitCloseNotRunning, this);
+    }
+    return this;
+  }
+  (this[kClosingServers] ??= new Set()).add(server);
+  this[serverSymbol] = undefined;
   if (typeof optionalCallback === "function") this.once("close", optionalCallback);
   this.listening = false;
   this.closeIdleConnections();
   const closeGeneration = this[kCloseGeneration];
   const isReplaced = activeBunServerOwners.get(server)?.deref() !== this;
+  const frame = $getInternalField($asyncContext, 0);
   server.stop();
   if (isReplaced) {
-    getBunServerAllClosedPromise(server).$then(() => {
+    queueCloseNTServer(getBunServerAllClosedPromise(server), frame, () => {
       onBunServerClosed(this, server, closeGeneration);
     });
   }
@@ -1870,7 +1890,8 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
       }
     }
     if (shouldAttachCloseHandler) {
-      getBunServerAllClosedPromise(bunServer).$then(() => {
+      const frame = $getInternalField($asyncContext, 0);
+      queueCloseNTServer(getBunServerAllClosedPromise(bunServer), frame, () => {
         const owner = activeBunServerOwners.get(bunServer)?.deref();
         activeBunServerOwners.delete(bunServer);
         if (!owner) return;

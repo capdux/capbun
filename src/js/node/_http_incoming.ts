@@ -167,7 +167,6 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
 
   // (url, method, headers, rawHeaders, handle, hasBody)
   if (req === kHandle) {
-    this[typeSymbol] = NodeHTTPIncomingRequestType.NodeHTTPResponse;
     this.url = arguments[1];
     this.method = arguments[2];
     if (Array.isArray(arguments[4])) {
@@ -583,7 +582,9 @@ const IncomingMessagePrototype = {
   set rawHeaders(value) {
     this[kRawHeaders] = value;
     this[kHeaders] = null;
-    this[kHeadersDistinct] = undefined;
+    if (this[kHeadersDistinct] !== undefined) {
+      this[kHeadersDistinct] = undefined;
+    }
   },
   get aborted() {
     return this[abortedSymbol];
