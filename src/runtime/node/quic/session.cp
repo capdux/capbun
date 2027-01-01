@@ -1298,7 +1298,13 @@ pub @c struct QuicSession {
         }
 
         const is_http = if (ep := _.endpoint_ptr) ep.isHttp(_.is_server) else false;
-        const max_dg: u16 = if (is_http) 0 else @intCast(DATAGRAM_PAYLOAD_BUDGET - DATAGRAM_FRAME_OVERHEAD);
+        const max_dg: u16 = if (snap := _.inner.hsk_snapshot)
+            (if (tp := snap.peer_transport_params)
+                @intCast(@min(tp.max_datagram_frame_size -| DATAGRAM_FRAME_OVERHEAD, DATAGRAM_PAYLOAD_BUDGET))
+            else
+                0)
+        else
+            0;
         if (st := _.state) {
             st.handshake_completed = 1;
             st.max_datagram_size = max_dg;

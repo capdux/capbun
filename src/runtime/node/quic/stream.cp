@@ -88,6 +88,7 @@ pub struct PendingHeader {
     bytes: []u8,
     count: c_int,
     eos: bool,
+    frameless: bool = false,
 }
 
 pub struct StreamInner {
@@ -133,6 +134,7 @@ pub @c struct QuicStream {
     peer_stop_sending_code: u64 = 0,
     wrote_to_lsquic: bool = false,
     headers_received: bool = false,
+    headers_sent: bool = false,
     priority_urgency: u8 = DEFAULT_PRIORITY_URGENCY,
     priority_incremental: bool = DEFAULT_PRIORITY_INCREMENTAL,
     trailers_requested: bool = false,
@@ -480,9 +482,48 @@ pub @c struct QuicStream {
         }
     }
 
+    fn mustWaitForCredit(*_, r: *ffi.lsquic_stream, frameless: bool): bool {
+        return !frameless && _.headers_sent && ffi.lsquic_stream_write_avail(r) == 0;
+    }
+
     pub fn drainOutbound(*_) {
         const r = _.raw ?? return;
-        while (_.inner.outbound_data.items.len > 0) {
+        let sent_non_eos_header = false;
+        while (_.inner.pending_headers.items.len > 0) {
+            const h = _.inner.pending_headers.items[0];
+            if (h.eos && _.inner.outbound_data.items.len > 0) break;
+            if (_.mustWaitForCredit(r, h.frameless)) {
+                _.noteWriteBlocked();
+                return;
+            }
+            const rv = ffi.us_nq_stream_send_headers(r, h.bytes.ptr, h.bytes.len, h.count, if (h.eos) 1 else 0);
+            if (rv != 0) {
+                if (bun.sys.getErrno(rv) == .AGAIN) {
+                    _.noteWriteBlocked();
+                } else {
+                    bun.freeSensitive(bun.default_allocator, h.bytes);
+                    * = _.inner.pending_headers.orderedRemove(0);
+                }
+                break;
+            }
+            bun.freeSensitive(bun.default_allocator, h.bytes);
+            * = _.inner.pending_headers.orderedRemove(0);
+            _.headers_sent = true;
+            _.wrote_to_lsquic = true;
+            if (st := _.state) st.has_outbound = 1;
+            if (h.eos) {
+                if (st := _.state) {
+                    st.fin_sent = 1;
+                    st.write_ended = 1;
+                }
+                * = ffi.lsquic_stream_shutdown(r, 1);
+                if (sp := _.session_ptr) sp.scheduleProcess();
+            } else {
+                sent_non_eos_header = true;
+                break;
+            }
+        }
+        while (!sent_non_eos_header && _.inner.outbound_data.items.len > 0) {
             const slice = _.inner.outbound_data.items;
             const n = ffi.lsquic_stream_write(r, unsafe { slice.ptr as *const ! }, slice.len);
             if (n <= 0) {
@@ -500,36 +541,6 @@ pub @c struct QuicStream {
             _.addStat(IDX_STATS_BYTES_SENT, written);
             if (written < slice.len) {
                 _.noteWriteBlocked();
-                break;
-            }
-        }
-        let sent_non_eos_header = false;
-        while (_.inner.pending_headers.items.len > 0) {
-            const h = _.inner.pending_headers.items[0];
-            if (h.eos && _.inner.outbound_data.items.len > 0) break;
-            const rv = ffi.us_nq_stream_send_headers(r, h.bytes.ptr, h.bytes.len, h.count, if (h.eos) 1 else 0);
-            if (rv != 0) {
-                if (bun.sys.getErrno(rv) == .AGAIN) {
-                    _.noteWriteBlocked();
-                } else {
-                    bun.freeSensitive(bun.default_allocator, h.bytes);
-                    * = _.inner.pending_headers.orderedRemove(0);
-                }
-                break;
-            }
-            bun.freeSensitive(bun.default_allocator, h.bytes);
-            * = _.inner.pending_headers.orderedRemove(0);
-            _.wrote_to_lsquic = true;
-            if (st := _.state) st.has_outbound = 1;
-            if (h.eos) {
-                if (st := _.state) {
-                    st.fin_sent = 1;
-                    st.write_ended = 1;
-                }
-                * = ffi.lsquic_stream_shutdown(r, 1);
-                if (sp := _.session_ptr) sp.scheduleProcess();
-            } else {
-                sent_non_eos_header = true;
                 break;
             }
         }
@@ -946,7 +957,9 @@ pub @c struct QuicStream {
             }
         }
 
-        if (_.raw == null || _.inner.pending_headers.items.len > 0) {
+        const frameless = header_count == 0 && kind != QUIC_STREAM_HEADERS_KIND_INITIAL;
+        const need_queue = _.raw == null || _.inner.pending_headers.items.len > 0 || _.mustWaitForCredit(_.raw.?, frameless);
+        if (need_queue) {
             for (ph of _.inner.pending_headers.items) {
                 if (ph.eos) {
                     bun.freeSensitive(bun.default_allocator, bytes);
@@ -963,6 +976,7 @@ pub @c struct QuicStream {
                 .bytes = bytes,
                 .count = header_count,
                 .eos = eos,
+                .frameless = frameless,
             }) catch bun.outOfMemory();
             if (st := _.state) st.has_outbound = 1;
             if (_.raw != null) _.kickWrite();
@@ -973,6 +987,7 @@ pub @c struct QuicStream {
         const rv = ffi.us_nq_stream_send_headers(r, bytes.ptr, bytes.len, header_count, if (eos) 1 else 0);
         if (rv == 0) {
             bun.freeSensitive(bun.default_allocator, bytes);
+            _.headers_sent = true;
             _.wrote_to_lsquic = true;
             if (st := _.state) st.has_outbound = 1;
             if (eos) {

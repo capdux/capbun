@@ -4056,6 +4056,9 @@ pub fn sendTrailers(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, cal
             }
             const identifier = stream.getIdentifier();
             _ = identifier.ensureStillAlive();
+            if ((stream.state == .CLOSED)) {
+                return JSValue.js_undefined;
+            }
             if ((stream.state == .HALF_CLOSED_REMOTE)) {
                 stream.state = .CLOSED;
                 _ = stream.freeResources(self, false);
@@ -4464,9 +4467,10 @@ pub fn request(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callfram
                                     _ = stream.setContext(stream_ctx_arg, globalObject);
                                 }
                                 stream.state = .CLOSED;
-                                stream.rstCode = @intFromEnum((if (too_big) ErrorCode.REFUSED_STREAM else ErrorCode.COMPRESSION_ERROR));
+                                stream.rstCode = @intFromEnum((if (too_big) ErrorCode.FRAME_SIZE_ERROR else ErrorCode.COMPRESSION_ERROR));
                                 if (too_big) {
                                     _ = self.dispatchWith2Extra(.onFrameError, stream.getIdentifier(), jsc.JSValue.jsNumber(@intFromEnum(FrameType.HTTP_FRAME_HEADERS)), jsc.JSValue.jsNumber(@intFromEnum(ErrorCode.FRAME_SIZE_ERROR)));
+                                    _ = self.endStream(stream, ErrorCode.FRAME_SIZE_ERROR);
                                 }
                                 _ = self.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
                                 return (if (too_big) jsc.JSValue.jsNumber(stream_id) else JSValue.js_undefined); }); });
@@ -4509,9 +4513,10 @@ pub fn request(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callfram
                                 if (((!stream_ctx_arg.isEmptyOrUndefinedOrNull()) and stream_ctx_arg.isObject())) {
                                     _ = stream.setContext(stream_ctx_arg, globalObject);
                                 }
-                                stream.rstCode = @intFromEnum((if (too_big) ErrorCode.REFUSED_STREAM else ErrorCode.COMPRESSION_ERROR));
+                                stream.rstCode = @intFromEnum((if (too_big) ErrorCode.FRAME_SIZE_ERROR else ErrorCode.COMPRESSION_ERROR));
                                 if (too_big) {
                                     _ = self.dispatchWith2Extra(.onFrameError, stream.getIdentifier(), jsc.JSValue.jsNumber(@intFromEnum(FrameType.HTTP_FRAME_HEADERS)), jsc.JSValue.jsNumber(@intFromEnum(ErrorCode.FRAME_SIZE_ERROR)));
+                                    _ = self.endStream(stream, ErrorCode.FRAME_SIZE_ERROR);
                                 }
                                 _ = self.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
                                 return jsc.JSValue.jsNumber(stream_id); }); });
@@ -4661,7 +4666,7 @@ else => .none,
                     }
                 }
             }
-            if (self.isOverSessionMemoryLimit()) {
+            if (((!self.isServer) and self.isOverSessionMemoryLimit())) {
                 stream.state = .CLOSED;
                 stream.rstCode = @intFromEnum(ErrorCode.ENHANCE_YOUR_CALM);
                 self.rejectedStreams = (self.rejectedStreams + 1);
@@ -4681,8 +4686,9 @@ else => .none,
             _ = log("request encoded_size {}", .{ encoded_size });
             if (((self.maxSendHeaderBlockLength != 0) and (encoded_size > self.maxSendHeaderBlockLength))) {
                 stream.state = .CLOSED;
-                stream.rstCode = @intFromEnum(ErrorCode.REFUSED_STREAM);
+                stream.rstCode = @intFromEnum(ErrorCode.FRAME_SIZE_ERROR);
                 _ = self.dispatchWith2Extra(.onFrameError, stream.getIdentifier(), jsc.JSValue.jsNumber(@intFromEnum(FrameType.HTTP_FRAME_HEADERS)), jsc.JSValue.jsNumber(@intFromEnum(ErrorCode.FRAME_SIZE_ERROR)));
+                _ = self.endStream(stream, ErrorCode.FRAME_SIZE_ERROR);
                 _ = self.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
                 return jsc.JSValue.jsNumber(stream_id);
             }
@@ -5373,6 +5379,9 @@ pub fn setStreamReading(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject,
             if (self.streams.get(stream_id)) |stream| {
                 _ = &stream;
                 stream.reading_paused = (!reading);
+                if ((stream.state == .CLOSED)) {
+                    return JSValue.js_undefined;
+                }
             } else {
                 return JSValue.js_undefined;
             }
@@ -5662,6 +5671,14 @@ pub fn pushPromise(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, call
             const sensitive_arg = args_list.ptr[3];
             if ((promised_id > h2.MAX_STREAM_ID)) {
                 return JSValue.jsNumber(-1);
+            }
+            if (self.streams.get(parent_id)) |parent| {
+                _ = &parent;
+                if ((parent.state == .CLOSED)) {
+                    return globalObject.ERR(.HTTP2_INVALID_STREAM, "The stream has been destroyed", .{}).throw();
+                }
+            } else {
+                return globalObject.ERR(.HTTP2_INVALID_STREAM, "The stream has been destroyed", .{}).throw();
             }
             const headers_obj = ((headers_arg.getObject()) orelse { return globalObject.throw("Expected headers to be an object", .{}); });
             if (comptime ENABLE_AUTO_CORK) {

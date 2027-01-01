@@ -215,6 +215,7 @@ pub @c {
     fn lsquic_stream_read(s: *lsquic_stream, buf: *!, len: usize): isize;
     fn lsquic_stream_write(s: *lsquic_stream, buf: *const !, len: usize): isize;
     fn lsquic_stream_flush(s: *lsquic_stream): c_int;
+    fn lsquic_stream_write_avail(s: *lsquic_stream): usize;
     fn lsquic_stream_shutdown(s: *lsquic_stream, how: c_int): c_int;
     fn lsquic_stream_shutdown_internal(s: *lsquic_stream);
     fn lsquic_stream_close(s: *lsquic_stream): c_int;

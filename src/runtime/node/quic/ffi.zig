@@ -331,6 +331,8 @@ pub extern "c" fn lsquic_stream_write(s: *lsquic_stream, buf: *const anyopaque, 
 
 pub extern "c" fn lsquic_stream_flush(s: *lsquic_stream) callconv(.c) c_int;
 
+pub extern "c" fn lsquic_stream_write_avail(s: *lsquic_stream) callconv(.c) usize;
+
 pub extern "c" fn lsquic_stream_shutdown(s: *lsquic_stream, how: c_int) callconv(.c) c_int;
 
 pub extern "c" fn lsquic_stream_shutdown_internal(s: *lsquic_stream) callconv(.c) void;
