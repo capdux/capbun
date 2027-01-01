@@ -163,6 +163,7 @@ let empty_stmts: [0]Stmt = undefined;
 pub struct FnBody {
     loc: logger.Loc,
     stmts: StmtNodeList,
+    close_brace_loc: logger.Loc = logger.Loc.Empty,
 
     static fn initReturnExpr(allocator: std.mem.Allocator, expr: Expr): !FnBody {
         const ret_stmt: [1]Stmt = [Stmt.alloc(S.Return, .{

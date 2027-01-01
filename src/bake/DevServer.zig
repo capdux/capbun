@@ -1572,22 +1572,22 @@ pub fn init(options: Options) bun.JSOOM!*DevServer {
         _ = &lock_guard;
         var __lock_guard_moved = false; _ = &__lock_guard_moved;
         defer if (!__lock_guard_moved) { __lock_guard_moved = true; cp_drop(lock_guard); };
-        const generic_action: [:0]const u8 = "while initializing development server";
-        const fs = (blk_catch_5: { break :blk_catch_5 ((bun.fs.FileSystem.init(options.root)) catch |e| { _ = &e; return global.throwError(e, generic_action); }); });
+        const generic_action: [:0]const u8 = "Failed to start the development server";
+        const fs = (blk_catch_5: { break :blk_catch_5 ((bun.fs.FileSystem.init(options.root)) catch |e| { _ = &e; return global.throw("{s}: {s}", .{ generic_action, @errorName(e) }); }); });
         dev.bun_watcher = (blk_catch_6: { break :blk_catch_6 ((Watcher.init(DevServer, dev, fs, bun.default_allocator)) catch |e| { _ = &e; const msg: []const u8 = (__sw_blk_9: { const __disc_9 = e; _ = &__disc_9; if ((!cp_has_ok_val(__disc_9) and !cp_is_null_val(__disc_9))) { const __err_v_9 = cp_unwrap_err_val(__disc_9); _ = &__err_v_9; if (cp_match_tag(__err_v_9, .ProcessFdQuotaExceeded)) {  break :__sw_blk_9 cp_val("Failed to start the file watcher of the development server: EMFILE"); } } {  break :__sw_blk_9 cp_val("Failed to start the file watcher of the development server"); }  unreachable; });
         return global.throw("{s}", .{ msg }); }); });
         init_guard.deinit_watcher = true;
         _ = (blk_catch_7: { break :blk_catch_7 ((dev.bun_watcher.start()) catch |e| { _ = &e; return global.throwError(e, "while initializing file watcher thread for development server"); }); });
         dev.watcher_atomics = WatcherAtomics.init(dev);
         const transpiler_allocator = bun.default_allocator;
-        _ = (blk_catch_8: { break :blk_catch_8 ((dev.framework.initTranspiler(transpiler_allocator, (&dev.log), .development, .server, (&dev.server_transpiler), (&dev.bundler_options.server))) catch |e| { _ = &e; return global.throwError(e, generic_action); }); });
+        _ = (blk_catch_8: { break :blk_catch_8 ((dev.framework.initTranspiler(transpiler_allocator, (&dev.log), .development, .server, (&dev.server_transpiler), (&dev.bundler_options.server))) catch |e| { _ = &e; return global.throw("{s}: {s}", .{ generic_action, @errorName(e) }); }); });
         dev.server_transpiler.options.dev_server = dev;
-        _ = (blk_catch_9: { break :blk_catch_9 ((dev.framework.initTranspiler(transpiler_allocator, (&dev.log), .development, .client, (&dev.client_transpiler), (&dev.bundler_options.client))) catch |e| { _ = &e; return global.throwError(e, generic_action); }); });
+        _ = (blk_catch_9: { break :blk_catch_9 ((dev.framework.initTranspiler(transpiler_allocator, (&dev.log), .development, .client, (&dev.client_transpiler), (&dev.bundler_options.client))) catch |e| { _ = &e; return global.throw("{s}: {s}", .{ generic_action, @errorName(e) }); }); });
         dev.client_transpiler.options.dev_server = dev;
         dev.server_transpiler.resolver.watcher = dev.bun_watcher.getResolveWatcher();
         dev.client_transpiler.resolver.watcher = dev.bun_watcher.getResolveWatcher();
         if (separate_ssr_graph) {
-            _ = (blk_catch_10: { break :blk_catch_10 ((dev.framework.initTranspiler(transpiler_allocator, (&dev.log), .development, .ssr, (&dev.ssr_transpiler), (&dev.bundler_options.ssr))) catch |e| { _ = &e; return global.throwError(e, generic_action); }); });
+            _ = (blk_catch_10: { break :blk_catch_10 ((dev.framework.initTranspiler(transpiler_allocator, (&dev.log), .development, .ssr, (&dev.ssr_transpiler), (&dev.bundler_options.ssr))) catch |e| { _ = &e; return global.throw("{s}: {s}", .{ generic_action, @errorName(e) }); }); });
             dev.ssr_transpiler.options.dev_server = dev;
             dev.ssr_transpiler.resolver.watcher = dev.bun_watcher.getResolveWatcher();
         }
@@ -3925,10 +3925,16 @@ const route = dev.router.routePtr(fw.route_index);
                     const resp_opt: ?DevResponse = (switch (req.handler) {
 .aborted => null,
 .server_handler => |*saved| brk: {
+                    const saved_ctx = saved.ctx;
                     const r = saved.response;
-                    _ = saved.deinit();
                     req.handler = .aborted;
-                    break :brk DevResponse{ .http = r };
+                    const still_open = (!saved_ctx.isAbortedOrEnded());
+                    if (still_open) {
+                        _ = saved_ctx.detachResponse();
+                    }
+                    _ = saved.deinit();
+                    _ = saved_ctx.deref();
+                    break :brk (if (still_open) DevResponse{ .http = r } else null);
 },
 .bundled_html_page => |ram| brk: {
                     req.handler = .aborted;
@@ -4591,7 +4597,16 @@ pub fn onWebSocketUpgrade(dev: *DevServer, res: anytype, req: *Request, upgrade_
         }
         const dw = HmrSocket.new(dev, res);
         _ = bun.handleOom(dev.active_websocket_connections.put(dev.allocator(), dw, undefined));
-        _ = res.upgrade(HmrSocketPtr, dw, ((req.header("sec-websocket-key")) orelse (@as([]const u8, ""))), ((req.header("sec-websocket-protocol")) orelse (@as([]const u8, ""))), ((req.header("sec-websocket-extension")) orelse (@as([]const u8, ""))), upgrade_ctx);
+        const srv = dev.server.?;
+        _ = srv.onPendingRequest();
+        defer {
+        _ = srv.onRequestComplete();
+        }
+        const upgraded = res.upgrade(HmrSocketPtr, dw, ((req.header("sec-websocket-key")) orelse (@as([]const u8, ""))), ((req.header("sec-websocket-protocol")) orelse (@as([]const u8, ""))), ((req.header("sec-websocket-extension")) orelse (@as([]const u8, ""))), upgrade_ctx);
+        if ((upgraded == null)) {
+            _ = dev.active_websocket_connections.remove(dw);
+            _ = dev.allocator().destroy(dw);
+        }
 }
 
 pub fn routeToBundleIndexSlow(dev: *DevServer, pattern: []const u8) ?RouteBundle.Index {

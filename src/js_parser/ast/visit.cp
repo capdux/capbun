@@ -101,7 +101,7 @@ pub fn Visit(
                 }
             }
 
-            func.body = G.FnBody{ stmts: stmts.items, loc: body.loc };
+            func.body = G.FnBody{ stmts: stmts.items, loc: body.loc, close_brace_loc: body.close_brace_loc };
 
             p.popScope();
             p.popScope();
@@ -745,15 +745,17 @@ pub fn Visit(
                                             const name = arg_symbol.original_name;
                                             const arg_ident = p.newExpr(E.Identifier{ @"ref": id.ref }, arg.binding.loc);
 
-                                            const insert_idx: usize = if (super_index != null) j + super_index.? + 1 else j;
-                                            stmts.insert(insert_idx, Stmt.assign(
-                                                p.newExpr(E.Dot{
-                                                    target: p.newExpr(E.This{}, arg.binding.loc),
-                                                    name: name,
-                                                    name_loc: arg.binding.loc,
-                                                }, arg.binding.loc),
-                                                arg_ident,
-                                            )) catch unreachable;
+                                            if (cls.@"extends" == null || super_index != null) {
+                                                const insert_idx: usize = if (super_index != null) j + super_index.? + 1 else j;
+                                                stmts.insert(insert_idx, Stmt.assign(
+                                                    p.newExpr(E.Dot{
+                                                        target: p.newExpr(E.This{}, arg.binding.loc),
+                                                        name: name,
+                                                        name_loc: arg.binding.loc,
+                                                    }, arg.binding.loc),
+                                                    arg_ident,
+                                                )) catch unreachable;
+                                            }
                                             if (p.options.use_define_for_class_fields) {
                                                 // O(N)
                                                 class_body.items.len += 1;

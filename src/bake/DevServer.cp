@@ -763,9 +763,9 @@ pub fn init(options: Options): bun.JSOOM!*DevServer {
     dev.graph_safety_lock.lock();
     const lock_guard = GraphSafetyLockGuard{ lock: unsafe { &dev.graph_safety_lock } };
 
-    const generic_action: [:0]const u8 = "while initializing development server";
+    const generic_action: [:0]const u8 = "Failed to start the development server";
     const fs = bun.fs.FileSystem.init(options.root) catch e =>
-        return global.throwError(e, generic_action);
+        return global.throw("{s}: {s}", .{ generic_action, @errorName(e) });
 
     dev.bun_watcher = Watcher.init(DevServer, dev, fs, bun.default_allocator) catch e => {
         const msg: []const u8 = switch (e) {
@@ -785,7 +785,7 @@ pub fn init(options: Options): bun.JSOOM!*DevServer {
     const transpiler_allocator = bun.default_allocator;
 
     dev.framework.initTranspiler(transpiler_allocator, &dev.log, .development, .server, &dev.server_transpiler, &dev.bundler_options.server) catch e =>
-        return global.throwError(e, generic_action);
+        return global.throw("{s}: {s}", .{ generic_action, @errorName(e) });
     dev.server_transpiler.options.dev_server = dev;
     dev.framework.initTranspiler(
         transpiler_allocator,
@@ -795,7 +795,7 @@ pub fn init(options: Options): bun.JSOOM!*DevServer {
         &dev.client_transpiler,
         &dev.bundler_options.client,
     ) catch e =>
-        return global.throwError(e, generic_action);
+        return global.throw("{s}: {s}", .{ generic_action, @errorName(e) });
     dev.client_transpiler.options.dev_server = dev;
 
     dev.server_transpiler.resolver.watcher = dev.bun_watcher.getResolveWatcher();
@@ -803,7 +803,7 @@ pub fn init(options: Options): bun.JSOOM!*DevServer {
 
     if (separate_ssr_graph) {
         dev.framework.initTranspiler(transpiler_allocator, &dev.log, .development, .ssr, &dev.ssr_transpiler, &dev.bundler_options.ssr) catch e =>
-            return global.throwError(e, generic_action);
+            return global.throw("{s}: {s}", .{ generic_action, @errorName(e) });
         dev.ssr_transpiler.options.dev_server = dev;
         dev.ssr_transpiler.resolver.watcher = dev.bun_watcher.getResolveWatcher();
     }
@@ -3676,10 +3676,17 @@ pub fn finalizeBundle(
                 const resp_opt: DevResponse? = switch (req.handler) {
                     .aborted => null,
                     .server_handler => |*saved| brk: {
+                        const saved_ctx = saved.ctx;
                         const r = saved.response;
-                        saved.deinit();
                         req.handler = .aborted;
-                        break :brk DevResponse{ .http = r };
+                        const still_open = !saved_ctx.isAbortedOrEnded();
+                        if (still_open) {
+                            saved_ctx.detachResponse();
+                        }
+                        saved.deinit();
+                        // Drop the extra ref taken in deferRequest so RequestContext.deinit()/onRequestComplete() runs.
+                        saved_ctx.deref();
+                        break :brk if (still_open) DevResponse{ .http = r } else null;
                     },
                     .bundled_html_page => |ram| brk: {
                         req.handler = .aborted;
@@ -4572,7 +4579,11 @@ pub fn onWebSocketUpgrade(
 
     const dw = HmrSocket.new(dev, res);
     bun.handleOom(dev.active_websocket_connections.put(dev.allocator(), dw, undefined));
-    * = res.upgrade(
+    // Hold a pending request across upgrade so HmrSocket.onOpen sets underlying before dev.deinit().
+    const srv = dev.server.?;
+    srv.onPendingRequest();
+    defer srv.onRequestComplete();
+    const upgraded = res.upgrade(
         HmrSocketPtr,
         dw,
         req.header("sec-websocket-key") ?? "",
@@ -4580,6 +4591,10 @@ pub fn onWebSocketUpgrade(
         req.header("sec-websocket-extension") ?? "",
         upgrade_ctx,
     );
+    if (upgraded == null) {
+        * = dev.active_websocket_connections.remove(dw);
+        dev.allocator().destroy(dw);
+    }
 }
 
 /// Every message is to use `.binary`/`ArrayBuffer` transport mode. The first byte

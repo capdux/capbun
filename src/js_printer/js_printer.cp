@@ -1601,7 +1601,7 @@ fn NewPrinter(
         static fn printFunc(p: *Printer, func: G.Fn) {
             p.printFnArgs(func.open_parens_loc, func.args, func.flags.contains(.has_rest_arg), false);
             p.printSpace();
-            p.printBlock(func.body.loc, func.body.stmts, null, TopLevel.init(.no));
+            p.printBlock(func.body.loc, func.body.stmts, func.body.close_brace_loc, TopLevel.init(.no));
         }
 
         static fn printClass(p: *Printer, cls: G.Class) {
@@ -2868,7 +2868,7 @@ fn NewPrinter(
                     }
 
                     if (!wasPrinted) {
-                        p.printBlock(e.body.loc, e.body.stmts, null, TopLevel.init(.no));
+                        p.printBlock(e.body.loc, e.body.stmts, e.body.close_brace_loc, TopLevel.init(.no));
                     }
 
                     if (wrap) {
@@ -2983,7 +2983,7 @@ fn NewPrinter(
                     p.print("{");
                     const props = expr.data.e_object.properties.slice();
                     if (props.len > 0) {
-                        if (!e.is_single_line) {
+                        if (!e.is_single_line || is_json) {
                             p.indent();
                         }
 
@@ -4334,12 +4334,14 @@ fn NewPrinter(
 
                     const import_record = p.importRecord(s.import_record_index);
                     p.printImportRecordPath(import_record);
+                    p.printImportAttributes(import_record);
                     p.printSemicolonAfterStatement();
 
                     if (may_have_module_info) {
                         if (mi := p.moduleInfo()) {
                             const irp_id = moduleInfoRecordSpecifier(mi, import_record);
-                            bun.handleOom(mi.requestModule(irp_id, .none));
+                            const fetch_parameters = importRecordFetchParameters(mi, import_record);
+                            bun.handleOom(mi.requestModule(irp_id, fetch_parameters));
                             if (alias := s.alias) {
                                 bun.handleOom(mi.addExportInfoNamespace(bun.handleOom(mi.str(alias.original_name)), irp_id));
                             } else {
@@ -4563,12 +4565,14 @@ fn NewPrinter(
 
                     p.printWhitespacer(ws("} from "));
                     p.printImportRecordPath(import_record);
+                    p.printImportAttributes(import_record);
                     p.printSemicolonAfterStatement();
 
                     if (may_have_module_info) {
                         if (mi := p.moduleInfo()) {
                             const irp_id = moduleInfoRecordSpecifier(mi, import_record);
-                            bun.handleOom(mi.requestModule(irp_id, .none));
+                            const fetch_parameters = importRecordFetchParameters(mi, import_record);
+                            bun.handleOom(mi.requestModule(irp_id, fetch_parameters));
                             for (item of s.items) {
                                 const name = p.renamer.nameForSymbol(item.name.ref.?);
                                 bun.handleOom(mi.addExportInfoIndirect(bun.handleOom(mi.str(item.alias)), bun.handleOom(mi.str(name)), irp_id));
@@ -4996,61 +5000,13 @@ fn NewPrinter(
                     p.printImportRecordPath(record);
 
                     // backwards compatibility: previously, we always stripped type
-                    if (comptime is_bun_platform) if (loader := record.loader) switch (loader) {
-                        .jsx => p.printWhitespacer(ws(" with { type: \"jsx\" }")),
-                        .js => p.printWhitespacer(ws(" with { type: \"js\" }")),
-                        .ts => p.printWhitespacer(ws(" with { type: \"ts\" }")),
-                        .tsx => p.printWhitespacer(ws(" with { type: \"tsx\" }")),
-                        .css => p.printWhitespacer(ws(" with { type: \"css\" }")),
-                        .file => p.printWhitespacer(ws(" with { type: \"file\" }")),
-                        .json => p.printWhitespacer(ws(" with { type: \"json\" }")),
-                        .jsonc => p.printWhitespacer(ws(" with { type: \"jsonc\" }")),
-                        .toml => p.printWhitespacer(ws(" with { type: \"toml\" }")),
-                        .yaml => p.printWhitespacer(ws(" with { type: \"yaml\" }")),
-                        .json5 => p.printWhitespacer(ws(" with { type: \"json5\" }")),
-                        .wasm => p.printWhitespacer(ws(" with { type: \"wasm\" }")),
-                        .napi => p.printWhitespacer(ws(" with { type: \"napi\" }")),
-                        .base64 => p.printWhitespacer(ws(" with { type: \"base64\" }")),
-                        .dataurl => p.printWhitespacer(ws(" with { type: \"dataurl\" }")),
-                        .text => p.printWhitespacer(ws(" with { type: \"text\" }")),
-                        .bunsh => p.printWhitespacer(ws(" with { type: \"sh\" }")),
-                        .sqlite, .sqlite_embedded => p.printWhitespacer(ws(" with { type: \"sqlite\" }")),
-                        .html => p.printWhitespacer(ws(" with { type: \"html\" }")),
-                        .md => p.printWhitespacer(ws(" with { type: \"md\" }")),
-                        .xml => p.printWhitespacer(ws(" with { type: \"xml\" }")),
-                        .empty => {},
-                        .copy => p.printWhitespacer(ws(" with { type: \"file\" }")),
-                    };
+                    p.printImportAttributes(record);
                     p.printSemicolonAfterStatement();
 
                     if (may_have_module_info) {
                         if (mi := p.moduleInfo()) {
                             const irp_id = moduleInfoRecordSpecifier(mi, record);
-                            let fetch_parameters: analyze_transpiled_module.ModuleInfo.FetchParameters = .none;
-                            if (comptime is_bun_platform) if (loader := record.loader) { fetch_parameters = switch (loader) {
-                                .json => .json,
-                                .jsx => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("jsx"))),
-                                .js => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("js"))),
-                                .ts => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("ts"))),
-                                .tsx => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("tsx"))),
-                                .css => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("css"))),
-                                .file => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("file"))),
-                                .jsonc => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("jsonc"))),
-                                .toml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("toml"))),
-                                .yaml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("yaml"))),
-                                .wasm => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("wasm"))),
-                                .napi => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("napi"))),
-                                .base64 => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("base64"))),
-                                .dataurl => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("dataurl"))),
-                                .text => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("text"))),
-                                .bunsh => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("sh"))),
-                                .sqlite, .sqlite_embedded => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("sqlite"))),
-                                .html => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("html"))),
-                                .json5 => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("json5"))),
-                                .md => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("md"))),
-                                .xml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("xml"))),
-                                .empty, .copy => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("file"))),
-                            }; }
+                            const fetch_parameters = importRecordFetchParameters(mi, record);
                             bun.handleOom(mi.requestModule(irp_id, fetch_parameters));
 
                             if (name := s.default_name) {
@@ -5167,6 +5123,63 @@ fn NewPrinter(
 
         static fn printModuleExportSymbol(p: *Printer) {
             p.print("module.exports");
+        }
+
+        static fn printImportAttributes(p: *Printer, record: *const ImportRecord) {
+            if (comptime is_bun_platform) if (loader := record.loader) switch (loader) {
+                .jsx => p.printWhitespacer(ws(" with { type: \"jsx\" }")),
+                .js => p.printWhitespacer(ws(" with { type: \"js\" }")),
+                .ts => p.printWhitespacer(ws(" with { type: \"ts\" }")),
+                .tsx => p.printWhitespacer(ws(" with { type: \"tsx\" }")),
+                .css => p.printWhitespacer(ws(" with { type: \"css\" }")),
+                .file => p.printWhitespacer(ws(" with { type: \"file\" }")),
+                .json => p.printWhitespacer(ws(" with { type: \"json\" }")),
+                .jsonc => p.printWhitespacer(ws(" with { type: \"jsonc\" }")),
+                .toml => p.printWhitespacer(ws(" with { type: \"toml\" }")),
+                .yaml => p.printWhitespacer(ws(" with { type: \"yaml\" }")),
+                .json5 => p.printWhitespacer(ws(" with { type: \"json5\" }")),
+                .wasm => p.printWhitespacer(ws(" with { type: \"wasm\" }")),
+                .napi => p.printWhitespacer(ws(" with { type: \"napi\" }")),
+                .base64 => p.printWhitespacer(ws(" with { type: \"base64\" }")),
+                .dataurl => p.printWhitespacer(ws(" with { type: \"dataurl\" }")),
+                .text => p.printWhitespacer(ws(" with { type: \"text\" }")),
+                .bunsh => p.printWhitespacer(ws(" with { type: \"sh\" }")),
+                .sqlite, .sqlite_embedded => p.printWhitespacer(ws(" with { type: \"sqlite\" }")),
+                .html => p.printWhitespacer(ws(" with { type: \"html\" }")),
+                .md => p.printWhitespacer(ws(" with { type: \"md\" }")),
+                .xml => p.printWhitespacer(ws(" with { type: \"xml\" }")),
+                .empty => {},
+                .copy => p.printWhitespacer(ws(" with { type: \"file\" }")),
+            };
+        }
+
+        static fn importRecordFetchParameters(mi: *analyze_transpiled_module.ModuleInfo, record: *const ImportRecord): analyze_transpiled_module.ModuleInfo.FetchParameters {
+            let fetch_parameters: analyze_transpiled_module.ModuleInfo.FetchParameters = .none;
+            if (comptime is_bun_platform) if (loader := record.loader) { fetch_parameters = switch (loader) {
+                .json => .json,
+                .jsx => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("jsx"))),
+                .js => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("js"))),
+                .ts => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("ts"))),
+                .tsx => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("tsx"))),
+                .css => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("css"))),
+                .file => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("file"))),
+                .jsonc => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("jsonc"))),
+                .toml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("toml"))),
+                .yaml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("yaml"))),
+                .wasm => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("wasm"))),
+                .napi => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("napi"))),
+                .base64 => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("base64"))),
+                .dataurl => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("dataurl"))),
+                .text => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("text"))),
+                .bunsh => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("sh"))),
+                .sqlite, .sqlite_embedded => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("sqlite"))),
+                .html => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("html"))),
+                .json5 => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("json5"))),
+                .md => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("md"))),
+                .xml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("xml"))),
+                .empty, .copy => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("file"))),
+            }; }
+            return fetch_parameters;
         }
 
         static fn printImportRecordPath(p: *Printer, import_record: *const ImportRecord) {
@@ -6022,11 +6035,11 @@ fn NewPrinter(
                                 handled_body = true;
                                 p.printBlockBody(body_stmts[0 .. body_stmts.len - 1], TopLevel.init(.no));
                                 p.printSemicolonIfNeeded();
-                                p.printIndent();
                                 const arrow_stmts = ret_val.data.e_arrow.body.stmts;
                                 if (arrow_stmts.len > 0) {
                                     p.addSourceMapping(arrow_stmts[0].loc);
                                 }
+                                p.printIndent();
                                 p.print("return ");
                                 p.printExpr(ret_val, .assign, .{});
                                 p.printSemicolonAfterStatement();

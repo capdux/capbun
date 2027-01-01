@@ -5567,6 +5567,7 @@ pub fn NewParser_(
                     let class_properties = ListManaged(Property).init(p.allocator);
                     let has_private_member: bool = false;
 
+                    let key_var_stmts = ListManaged(Stmt).init(p.allocator);
                     for (*prop of cls.properties) {
                         if (prop.key != null && prop.key.?.data == .e_private_identifier) {
                             has_private_member = true;
@@ -5605,9 +5606,33 @@ pub fn NewParser_(
 
                         // TODO: prop.kind == .declare and prop.value == null
 
+                        let hoisted_key_ref: Ref? = null;
+                        if (prop.ts_decorators.len > 0 && prop.flags.contains(.is_computed)) {
+                            const orig_key = prop.key.?;
+                            const is_simple_const = switch (orig_key.data) {
+                                .e_string, .e_number, .e_big_int, .e_boolean, .e_null, .e_undefined => true,
+                                .e_dot => |dot| dot.target.data == .e_identifier,
+                                else => false,
+                            };
+                            if (!is_simple_const) {
+                                const key_name = std.fmt.allocPrint(p.allocator, "_key{d}", .{key_var_stmts.items.len}) catch unreachable;
+                                const key_ref = p.newSymbol(.other, key_name) catch unreachable;
+                                p.recordDeclaredSymbol(key_ref) catch unreachable;
+                                bun.handleOom(p.current_scope.generated.append(p.allocator, key_ref));
+                                let key_decls = ListManaged(G.Decl).initCapacity(p.allocator, 1) catch unreachable;
+                                key_decls.appendAssumeCapacity(G.Decl{ binding: p.b(B.Identifier{ @"ref": key_ref }, orig_key.loc) });
+                                key_var_stmts.append(p.s(S.Local{ kind: .k_var, decls: Decl.List.moveFromList(&key_decls) }, orig_key.loc)) catch unreachable;
+                                hoisted_key_ref = key_ref;
+                            }
+                        }
+
                         if (prop.ts_decorators.len > 0) {
-                            const descriptor_key = prop.key.?;
+                            let descriptor_key = prop.key.?;
                             const loc = descriptor_key.loc;
+                            if (key_ref := hoisted_key_ref) {
+                                p.recordUsage(key_ref);
+                                descriptor_key = p.newExpr(E.Identifier{ @"ref": key_ref }, loc);
+                            }
 
                             // TODO: when we have the `accessor` modifier, add `and !prop.flags.contains(.has_accessor_modifier)` to
                             // the if statement.
@@ -5732,7 +5757,17 @@ pub fn NewParser_(
 
                         if (prop.kind != .class_static_block && !prop.flags.contains(.is_method) && prop.key.?.data != .e_private_identifier && prop.ts_decorators.len > 0) {
                             // remove decorated fields without initializers to avoid assigning undefined.
-                            if (prop.initializer == null) continue;
+                            if (prop.kind == .declare || prop.kind == .abstract || prop.initializer == null) {
+                                if (key_ref := hoisted_key_ref) {
+                                    const orig_key = prop.key.?;
+                                    p.recordUsage(key_ref);
+                                    static_members.append(Stmt.assign(
+                                        p.newExpr(E.Identifier{ @"ref": key_ref }, orig_key.loc),
+                                        orig_key,
+                                    )) catch unreachable;
+                                }
+                                continue;
+                            }
                             const initializer = prop.initializer.?;
 
                             let target: Expr = undefined;
@@ -5750,6 +5785,17 @@ pub fn NewParser_(
                                     name: prop_key.data.e_string.data,
                                     name_loc: prop_key.loc,
                                 }, prop_key.loc);
+                            } else if (key_ref := hoisted_key_ref) {
+                                p.recordUsage(key_ref);
+                                p.recordUsage(key_ref);
+                                static_members.append(Stmt.assign(
+                                    p.newExpr(E.Identifier{ @"ref": key_ref }, prop_key.loc),
+                                    prop_key,
+                                )) catch unreachable;
+                                target = p.newExpr(E.Index{
+                                    target: target,
+                                    index: p.newExpr(E.Identifier{ @"ref": key_ref }, prop_key.loc),
+                                }, prop_key.loc);
                             } else {
                                 target = p.newExpr(E.Index{
                                     target: target,
@@ -5764,6 +5810,16 @@ pub fn NewParser_(
                                 instance_members.append(Stmt.assign(target, initializer)) catch unreachable;
                             }
                             continue;
+                        }
+
+                        if (key_ref := hoisted_key_ref) {
+                            const orig_key = prop.key.?;
+                            p.recordUsage(key_ref);
+                            prop.key = p.newExpr(E.Binary{
+                                op: .bin_assign,
+                                left: p.newExpr(E.Identifier{ @"ref": key_ref }, orig_key.loc),
+                                right: orig_key,
+                            }, orig_key.loc);
                         }
 
                         class_properties.append(prop) catch unreachable;
@@ -5894,15 +5950,17 @@ pub fn NewParser_(
                         cls.properties = props_with_block.items;
 
                         let stmts = ListManaged(Stmt).init(p.allocator);
+                        stmts.appendSlice(key_var_stmts.items) catch unreachable;
                         if (dvs := dec_var_stmt) stmts.append(dvs) catch unreachable;
                         stmts.append(stmt) catch unreachable;
                         if (cds := cls_dec_stmt) stmts.append(cds) catch unreachable;
                         return stmts.items;
                     }
 
-                    let stmts_count: usize = 1 + static_members.items.len + instance_decorators.items.len + static_decorators.items.len;
+                    let stmts_count: usize = 1 + key_var_stmts.items.len + static_members.items.len + instance_decorators.items.len + static_decorators.items.len;
                     if (cls.ts_decorators.len > 0) stmts_count += 1;
                     let stmts = ListManaged(Stmt).initCapacity(p.allocator, stmts_count) catch unreachable;
+                    stmts.appendSliceAssumeCapacity(key_var_stmts.items);
                     stmts.appendAssumeCapacity(stmt);
                     stmts.appendSliceAssumeCapacity(static_members.items);
                     stmts.appendSliceAssumeCapacity(instance_decorators.items);

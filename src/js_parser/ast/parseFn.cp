@@ -427,13 +427,14 @@ pub fn ParseFn(
             p.lexer.expect(.t_open_brace)?;
             let opts = ParseStatementOptions{};
             const stmts = p.parseStmtsUpTo(.t_close_brace, &opts)?;
+            const close_brace_loc = p.lexer.loc();
             p.lexer.next()?;
 
             if (pushedScopeForFunctionBody) p.popScope();
 
             p.allow_in = oldAllowIn;
             p.fn_or_arrow_data_parse = oldFnOrArrowData;
-            return G.FnBody{ loc: loc, stmts: stmts };
+            return G.FnBody{ loc: loc, stmts: stmts, close_brace_loc: close_brace_loc };
         }
 
         static fn parseArrowBody(p: *P, args: []js_ast.G.Arg, data: *FnOrArrowDataParse): E.Arrow! {

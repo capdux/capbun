@@ -48,6 +48,7 @@ fn cbSetSignalAborted(comptime _: type, ctx: auto, r: bun.jsc.CommonAbortReason)
 fn cbDevServer(comptime _: type, ctx: auto): (*bun.bake.DevServer)? { return ctx.devServer(); }
 fn cbDeref(comptime _: type, ctx: auto) { ctx.deref(); }
 fn cbDetachResponse(comptime _: type, ctx: auto) { if (@hasDecl(@TypeOf(ctx.*), "detachResponse")) ctx.detachResponse(); }
+fn cbIsAbortedOrEnded(comptime _: type, ctx: auto): bool { return if (@hasDecl(@TypeOf(ctx.*), "isAbortedOrEnded")) ctx.isAbortedOrEnded() else false; }
 fn cbEndWithInternalServerError(comptime _: type, ctx: auto) { if (@hasDecl(@TypeOf(ctx.*), "endWithInternalServerError")) ctx.endWithInternalServerError(); }
 fn cbOnStartBuffering(comptime _: type, ctx: auto) { if (@hasDecl(@TypeOf(ctx.*), "onStartBuffering")) ctx.onStartBuffering(); }
 fn cbOnFileStreamComplete(comptime _: type, ctx: auto) { if (@hasDecl(@TypeOf(ctx.*), "onFileStreamComplete")) ctx.onFileStreamComplete(); }
@@ -92,6 +93,7 @@ pub struct AnyRequestContextRef {
     fn devServer(): (*bun.bake.DevServer)? { return _.dispatch(OptDevServerPtr, null, cbDevServer, .{}); }
     fn deref() { _.dispatch(void, undefined, cbDeref, .{}); }
     fn detachResponse() { _.dispatch(void, undefined, cbDetachResponse, .{}); }
+    fn isAbortedOrEnded(): bool { return _.dispatch(bool, false, cbIsAbortedOrEnded, .{}); }
     fn endWithInternalServerError() { _.dispatch(void, undefined, cbEndWithInternalServerError, .{}); }
     fn onStartBuffering() { _.dispatch(void, undefined, cbOnStartBuffering, .{}); }
     fn onFileStreamComplete() { _.dispatch(void, undefined, cbOnFileStreamComplete, .{}); }
