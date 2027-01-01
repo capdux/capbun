@@ -59,6 +59,12 @@ pub struct Handlers {
     getOrigin: *const fn (*!) jsc.JSValue?,
 }
 
+pub struct TestingAPIs {
+    static fn upgradedDuplexLiveCount(_: *jsc.JSGlobalObject, _: *jsc.CallFrame): jsc.JSValue ! bun.JSError {
+        return jsc.JSValue.jsNumber(live_count.load(.monotonic));
+    }
+}
+
 pub const WrapperType = SSLWrapper(*UpgradedDuplex);
 
 @root struct UpgradedDuplex {
@@ -122,8 +128,8 @@ pub const WrapperType = SSLWrapper(*UpgradedDuplex);
         if (_.transport_eof && _.wrapper == null) {
             _.handlers.onEnd(_.handlers.ctx);
         }
-        _.callWriteOrEnd(null, false);
         _.handlers.onClose(_.handlers.ctx);
+        _.callWriteOrEnd(null, false);
     }
 
     fn callWriteOrEnd(_: *UpgradedDuplex, data: string?, msg_more: bool) {

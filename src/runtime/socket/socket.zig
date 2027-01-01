@@ -424,6 +424,7 @@ pub fn leaveCallback(self: *DuplexUpgradeContext) void {
                     _ = BoringSSL.SSL_CTX_free(ctx);
                 }
                 _ = self.upgrade.deinit();
+                _ = uws.UpgradedDuplex.live_count.fetchSub(1, .monotonic);
                 _ = bun.destroy(self);
             }
     }
@@ -683,6 +684,7 @@ pub fn release(self: *DuplexUpgradeContext) void {
                     _ = BoringSSL.SSL_CTX_free(ctx);
                 }
                 _ = self.upgrade.deinit();
+                _ = uws.UpgradedDuplex.live_count.fetchSub(1, .monotonic);
                 _ = bun.destroy(self);
             }
     }
@@ -3774,6 +3776,7 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
         }
         var duplexContext = DuplexUpgradeContext.new(.{ .upgrade = undefined, .tls = tls, .tls_for_slots = tls, .vm = globalObject.bunVM(), .task = undefined, .ssl_config = final_ssl_config, .owned_ctx = _ctx_guard.ctx, .mode = (if (is_server) .duplex_server else .client) });
         _ = &duplexContext;
+        _ = uws.UpgradedDuplex.live_count.fetchAdd(1, .monotonic);
         _ctx_guard.ctx = null;
         if ((duplexContext.ssl_config == null)) {
             if (socket_config) |cfg_cleanup| {

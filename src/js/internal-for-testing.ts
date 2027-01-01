@@ -387,6 +387,14 @@ export const fileSinkInternals = {
   liveCount: $newZigFunction("runtime/webcore/FileSink.zig", "TestingAPIs.fileSinkLiveCount", 0) as () => number,
 };
 
+export const duplexTLSInternals = {
+  liveCount: $newZigFunction(
+    "runtime/socket/UpgradedDuplex.zig",
+    "TestingAPIs.upgradedDuplexLiveCount",
+    0,
+  ) as () => number,
+};
+
 export const byteStreamInternals = {
   cancelOnDrain: $newZigFunction("runtime/webcore/ByteStream.zig", "TestingAPIs.cancelOnDrain", 1) as (
     stream: ReadableStream,

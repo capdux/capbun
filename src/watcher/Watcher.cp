@@ -469,7 +469,6 @@ pub struct PathBufferGuard {
 
         const fd = brk: {
             if (stored_fd.isValid()) break :brk stored_fd;
-            if (comptime !requires_file_descriptors) break :brk bun.invalid_fd;
             break :brk switch (bun.sys.openA(file_path, bun.O.CLOEXEC, 0)) {
                 .err => |e| return { err: e },
                 .result => |opened_fd| opened_fd,

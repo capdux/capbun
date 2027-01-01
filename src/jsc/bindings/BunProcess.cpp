@@ -1659,6 +1659,7 @@ extern "C" void Bun__ensureSignalHandler();
 extern "C" bool Bun__isMainThreadVM();
 extern "C" void Bun__onPosixSignal(int signalNumber);
 extern "C" void Bun__onSignalListenerCountChanged(int signalNumber, int listenerCount);
+extern "C" const char* Bun__Node__RedirectWarnings;
 extern "C" void Bun__setSigsysJSListener(bool enabled);
 
 #if !OS(WINDOWS)
@@ -1956,7 +1957,10 @@ JSC_DEFINE_HOST_FUNCTION(jsFunction_onWarning, (JSC::JSGlobalObject * lexicalGlo
     }
 
 #if !OS(WINDOWS)
-    if (const char* redirectPath = ::getenv("NODE_REDIRECT_WARNINGS"); redirectPath && redirectPath[0] != '\0') {
+    const char* redirectPath = (Bun__Node__RedirectWarnings && Bun__Node__RedirectWarnings[0] != '\0')
+        ? Bun__Node__RedirectWarnings
+        : ::getenv("NODE_REDIRECT_WARNINGS");
+    if (redirectPath && redirectPath[0] != '\0') {
         int fd = ::open(redirectPath, O_WRONLY | O_CREAT | O_APPEND, 0666);
         if (fd >= 0) {
             msg.append('\n');

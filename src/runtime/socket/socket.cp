@@ -2702,6 +2702,7 @@ pub class DuplexUpgradeContext {
                 BoringSSL.SSL_CTX_free(ctx);
             }
             _.upgrade.deinit();
+            * = uws.UpgradedDuplex.live_count.fetchSub(1, .monotonic);
             bun.destroy(_);
         }
     }
@@ -2906,6 +2907,7 @@ pub class DuplexUpgradeContext {
                 BoringSSL.SSL_CTX_free(ctx);
             }
             _.upgrade.deinit();
+            * = uws.UpgradedDuplex.live_count.fetchSub(1, .monotonic);
             bun.destroy(_);
         }
     }
@@ -3100,6 +3102,7 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
         .owned_ctx = _ctx_guard.ctx,
         .mode = if (is_server) .duplex_server else .client,
     });
+    * = uws.UpgradedDuplex.live_count.fetchAdd(1, .monotonic);
     _ctx_guard.ctx = null;
     if (duplexContext.ssl_config == null) {
         if (cfg_cleanup := socket_config) cfg_cleanup.deinit();

@@ -80,6 +80,7 @@ pub const cliPkg = @import("../../cli.zig");
 pub const CoordinatorPkg = @import("./Coordinator.zig");
 pub const test_command = @import("../../test_command.zig");
 pub const bun = @import("bun");
+pub const hardcoded_module_mod = @import("../../../resolve_builtins/HardcodedModule.zig");
 pub fn DeinitGuard(comptime T: type) type {
     return struct {
         ptr: ?*T,
@@ -511,11 +512,6 @@ pub fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context) !@F
             _ = try argv.append(arena_alloc, "--extension-order");
             _ = try argv.append(arena_alloc, try dupeZPtr(arena_alloc, value));
         }
-        for (cp_iter_slice(ctx.args.env_files)) |value| {
-            _ = &value;
-            _ = try argv.append(arena_alloc, "--env-file");
-            _ = try argv.append(arena_alloc, try dupeZPtr(arena_alloc, value));
-        }
         for (cp_iter_slice(ctx.args.feature_flags)) |value| {
             _ = &value;
             _ = try argv.append(arena_alloc, "--feature");
@@ -532,6 +528,73 @@ pub fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context) !@F
         }
         if (ctx.runtime_options.experimental_http3_fetch) {
             _ = try argv.append(arena_alloc, "--experimental-http3-fetch");
+        }
+        if (cliPkg.Arguments.Bun__Node__InsecureHttpParser) {
+            _ = try argv.append(arena_alloc, "--insecure-http-parser");
+        }
+        if (bun.jsc.ModuleLoader.is_allowed_to_use_internal_testing_apis) {
+            _ = try argv.append(arena_alloc, "--expose-internals");
+        }
+        if (cliPkg.Arguments.Bun__Node__ProcessPendingDeprecation) {
+            _ = try argv.append(arena_alloc, "--pending-deprecation");
+        }
+        if (cliPkg.Arguments.Bun__Node__ProcessNoWarnings) {
+            _ = try argv.append(arena_alloc, "--no-warnings");
+        }
+        if (cliPkg.Arguments.Bun__Node__ProcessTraceWarnings) {
+            _ = try argv.append(arena_alloc, "--trace-warnings");
+        }
+        if (cliPkg.Arguments.Bun__Node__ZeroFillBuffers) {
+            _ = try argv.append(arena_alloc, "--zero-fill-buffers");
+        }
+        if (ctx.args.unhandled_rejections) |ur| {
+            _ = &ur;
+            const ur_str: ?[:0]const u8 = (switch (ur) {
+.strict => "--unhandled-rejections=strict",
+.throw => "--unhandled-rejections=throw",
+.warn => "--unhandled-rejections=warn",
+.none => "--unhandled-rejections=none",
+.warn_with_error_code => "--unhandled-rejections=warn-with-error-code",
+.bun => null,
+});
+            if (ur_str) |s| {
+                _ = &s;
+                _ = try argv.append(arena_alloc, s);
+            }
+        }
+        if (ctx.runtime_options.console_depth) |d| {
+            _ = &d;
+            _ = try argv.append(arena_alloc, try printZ(arena_alloc, "--console-depth={d}", .{ d }));
+        }
+        for (cliPkg.Arguments.disabled_warnings.items) |w| {
+            _ = &w;
+            _ = try argv.append(arena_alloc, try printZ(arena_alloc, "--disable-warning={s}", .{ w }));
+        }
+        if (hardcoded_module_mod.streamIterEnabled()) {
+            _ = try argv.append(arena_alloc, "--experimental-stream-iter");
+        }
+        if ((bun.http.max_http_header_size != (16 * 1024))) {
+            _ = try argv.append(arena_alloc, try printZ(arena_alloc, "--max-http-header-size={d}", .{ bun.http.max_http_header_size }));
+        }
+        if (cliPkg.Arguments.Bun__Node__ProcessNoDeprecation) {
+            _ = try argv.append(arena_alloc, "--no-deprecation");
+        }
+        if (cliPkg.Arguments.redirect_warnings) |rw| {
+            _ = &rw;
+            _ = try argv.append(arena_alloc, try printZ(arena_alloc, "--redirect-warnings={s}", .{ rw }));
+        }
+        if (cliPkg.Arguments.Bun__Node__ProcessThrowDeprecation) {
+            _ = try argv.append(arena_alloc, "--throw-deprecation");
+        }
+        if (cliPkg.Bun__Node__ProcessTitle) |t| {
+            _ = &t;
+            _ = try argv.append(arena_alloc, try printZ(arena_alloc, "--title={s}", .{ t }));
+        }
+        if (cliPkg.Arguments.Bun__Node__ProcessTraceDeprecation) {
+            _ = try argv.append(arena_alloc, "--trace-deprecation");
+        }
+        if ((bun.http.overridden_default_user_agent.len > 0)) {
+            _ = try argv.append(arena_alloc, try printZ(arena_alloc, "--user-agent={s}", .{ bun.http.overridden_default_user_agent }));
         }
         if ((cliPkg.Arguments.Bun__Node__CAStore == .openssl)) {
             _ = try argv.append(arena_alloc, "--use-openssl-ca");

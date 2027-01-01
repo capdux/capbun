@@ -183,6 +183,8 @@ pub const runtime_params_ = [
     clap.parseParam("--pending-deprecation             Emit pending deprecation warnings.") catch unreachable,
     clap.parseParam("--no-warnings                     Silence all process warnings.") catch unreachable,
     clap.parseParam("--disable-warning <STR>...        Silence specific process warnings by code or type.") catch unreachable,
+    clap.parseParam("--redirect-warnings <STR>         Write process warnings to the given file instead of printing to stderr") catch unreachable,
+    clap.parseParam("--insecure-http-parser            Use an insecure HTTP parser that accepts invalid HTTP headers") catch unreachable,
     clap.parseParam("--title <STR>                     Set the process title") catch unreachable,
     clap.parseParam("--zero-fill-buffers                Boolean to force Buffer.allocUnsafe(size) to be zero-filled.") catch unreachable,
     clap.parseParam("--redis-preconnect                Preconnect to $REDIS_URL at startup") catch unreachable,
@@ -1546,6 +1548,15 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         if (args.flag("--zero-fill-buffers")) {
             Bun__Node__ZeroFillBuffers = true;
         }
+        if (args.flag("--insecure-http-parser")) {
+            Bun__Node__InsecureHttpParser = true;
+        }
+        if (rw := args.option("--redirect-warnings")) {
+            if (rw.len > 0) {
+                redirect_warnings = rw;
+                Bun__Node__RedirectWarnings = (bun.default_allocator.dupeZ(u8, rw) catch bun.outOfMemory()).ptr;
+            }
+        }
         if (comptime cmd != .TestCommand) {
             if (fd_str := args.option("--aot-graph-fd")) {
                 const parsed_fd = std.fmt.parseInt(i32, fd_str, 10) catch {
@@ -2584,8 +2595,11 @@ export let Bun__Node__ProcessTraceDeprecation = false;
 export let Bun__Node__ProcessTraceWarnings = false;
 export let Bun__Node__ProcessPendingDeprecation = false;
 export let Bun__Node__ProcessNoWarnings = false;
+export let Bun__Node__InsecureHttpParser = false;
+export let Bun__Node__RedirectWarnings: ([*:0]const u8)? = null;
 
-let disabled_warnings: std.ArrayListUnmanaged([]const u8) = .empty;
+pub let redirect_warnings: ([]const u8)? = null;
+pub let disabled_warnings: std.ArrayListUnmanaged([]const u8) = .empty;
 
 @export pub fn Bun__Node__isWarningDisabled(name_ptr: [*]const u8, name_len: usize, code_ptr: [*]const u8, code_len: usize): bool {
     if (disabled_warnings.items.len == 0) return false;
