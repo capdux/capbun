@@ -1293,8 +1293,10 @@ pub fn releaseSocketWithPool(self: *@This(), socket: HTTPSocket, did_have_handsh
                 if (h2_session) |s| {
                     _ = &s;
                     _ = s.deref();
+                    _ = @This().terminateSocket(socket);
+                } else {
+                    _ = @This().closeSocket(socket);
                 }
-                _ = @This().closeSocket(socket);
         }
         pub const is_ssl: bool = ssl;
         pub const HTTPSocket = SocketHandler(ssl);

@@ -1255,8 +1255,12 @@ export class HTTPContext<const ssl: bool> {
             tunnel.?.shutdown();
             tunnel.?.detachAndDeref();
         }
-        if (s := h2_session) s.deref();
-        @This().closeSocket(socket);
+        if (s := h2_session) {
+            s.deref();
+            @This().terminateSocket(socket);
+        } else {
+            @This().closeSocket(socket);
+        }
     }
 
     ref_count: RefCount,

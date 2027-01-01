@@ -719,7 +719,7 @@ export @root struct ClientSession {
             return;
         }
         _.ctx.unregisterH2(_);
-        if (_.canPool() && !_.socket.isClosedOrHasError()) {
+        if (_.canPool()) {
             _.ctx.releaseSocketWithPool(
                 _.socket,
                 _.did_have_handshaking_error,
