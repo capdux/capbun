@@ -2540,24 +2540,29 @@ int us_internal_ssl_write(struct us_socket_t *s, const char *data, int length) {
 void us_internal_ssl_shutdown(struct us_socket_t *s) {
   if (us_socket_is_closed(s) || us_internal_ssl_is_shut_down(s)) return;
 
-    struct loop_ssl_data *loop_ssl_data = (struct loop_ssl_data *)s->group->loop->data.ssl_data;
+  struct loop_ssl_data *loop_ssl_data = (struct loop_ssl_data *)s->group->loop->data.ssl_data;
+  char *saved_input = loop_ssl_data->ssl_read_input;
+  unsigned int saved_length = loop_ssl_data->ssl_read_input_length;
+  unsigned int saved_offset = loop_ssl_data->ssl_read_input_offset;
+  struct us_socket_t *saved_socket = loop_ssl_data->ssl_socket;
   loop_ssl_data->ssl_read_input_length = 0;
+  loop_ssl_data->ssl_read_input_offset = 0;
   loop_ssl_data->ssl_socket = s;
 
   ssl_flush_spill(s);
   if (s->ssl_has_spill || s->ssl_in_open) {
     s->ssl_shutdown_pending = 1;
-    return;
+    goto restore;
   }
   if (SSL_in_init(s_ssl(s))) {
     us_internal_socket_raw_shutdown(s);
-    return;
+    goto restore;
   }
   int ret = SSL_shutdown(s_ssl(s));
 
   if (SSL_get_quiet_shutdown(s_ssl(s))) {
     us_internal_socket_raw_shutdown(s);
-    return;
+    goto restore;
   }
   if (ret < 0) {
     int err = SSL_get_error(s_ssl(s), ret);
@@ -2568,9 +2573,17 @@ void us_internal_ssl_shutdown(struct us_socket_t *s) {
   }
   if (s->ssl_has_spill || s->ssl_in_open) {
     s->ssl_shutdown_pending = 1;
-    return;
+    goto restore;
   }
-  us_internal_socket_raw_shutdown(s);
+  if (ret == 1 || (SSL_get_shutdown(s_ssl(s)) & SSL_RECEIVED_SHUTDOWN) || s->ssl_fatal_error) {
+    us_internal_socket_raw_shutdown(s);
+  }
+
+restore:
+  loop_ssl_data->ssl_read_input = saved_input;
+  loop_ssl_data->ssl_read_input_length = saved_length;
+  loop_ssl_data->ssl_read_input_offset = saved_offset;
+  loop_ssl_data->ssl_socket = saved_socket;
 }
 
 void us_internal_ssl_handshake_abort(struct us_socket_t *s) {

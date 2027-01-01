@@ -1758,6 +1758,7 @@ pub fn onBeforeExit(client: *VirtualMachine) void {
             break;
         }
         _ = uws.Loop.get().flush();
+        _ = uws.Loop.get().drainQuicIfNecessary();
 }
 
 pub fn scriptExecutionStatus(client: *const VirtualMachine) callconv(.c) jsc.ScriptExecutionStatus {
@@ -1879,6 +1880,7 @@ pub fn globalExit(client: *VirtualMachine) noreturn {
         _ = bun.assert(client.isShuttingDown());
         _ = client.forbidScript();
         _ = uws.Loop.get().flush();
+        _ = uws.Loop.get().drainQuicIfNecessary();
         if (client.shouldDestructMainThreadOnExit()) {
             if (client.eventLoop().forever_timer) |t| {
                 _ = &t;

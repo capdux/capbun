@@ -943,7 +943,9 @@ void us_quic_socket_context_shutdown(us_quic_socket_context_t *ctx) {
     ctx->closing = 1;
     /* GOAWAY every conn and flush; loop_post keeps ticking so in-flight
      * streams drain. New conns are rejected in on_new_conn while closing. */
-    lsquic_engine_cooldown(ctx->engine);
+    for (us_quic_socket_t *qs = ctx->conns; qs; qs = qs->next) {
+        if (qs->conn) lsquic_conn_going_away(qs->conn);
+    }
     if (!ctx->processing && ctx->conn_count == 0) {
         lsquic_engine_send_unsent_packets(ctx->engine);
         us_quic_process(ctx);
