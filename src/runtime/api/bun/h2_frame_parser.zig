@@ -4093,6 +4093,18 @@ pub fn writeStream(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, call
             } else {
                 return globalObject.throw("Invalid stream id", .{});
             }
+            if (comptime ENABLE_AUTO_CORK) {
+                if ((!self.has_nonnative_backpressure)) {
+                    _ = self.cork();
+                }
+            }
+            if (self.streams.get(@intCast(stream_id))) |_sv_3890_after| {
+                _ = &_sv_3890_after;
+                stream = _sv_3890_after;
+            } else {
+                _ = self.dispatchWriteCallback(callback_arg);
+                return JSValue.@"false";
+            }
             if ((!stream.canSendData())) {
                 _ = self.dispatchWriteCallback(callback_arg);
                 return JSValue.@"false";
@@ -4466,13 +4478,14 @@ pub fn request(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callfram
                                 if (((!stream_ctx_arg.isEmptyOrUndefinedOrNull()) and stream_ctx_arg.isObject())) {
                                     _ = stream.setContext(stream_ctx_arg, globalObject);
                                 }
-                                stream.state = .CLOSED;
                                 stream.rstCode = @intFromEnum((if (too_big) ErrorCode.FRAME_SIZE_ERROR else ErrorCode.COMPRESSION_ERROR));
                                 if (too_big) {
                                     _ = self.dispatchWith2Extra(.onFrameError, stream.getIdentifier(), jsc.JSValue.jsNumber(@intFromEnum(FrameType.HTTP_FRAME_HEADERS)), jsc.JSValue.jsNumber(@intFromEnum(ErrorCode.FRAME_SIZE_ERROR)));
                                     _ = self.endStream(stream, ErrorCode.FRAME_SIZE_ERROR);
+                                } else {
+                                    stream.state = .CLOSED;
+                                    _ = self.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
                                 }
-                                _ = self.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
                                 return (if (too_big) jsc.JSValue.jsNumber(stream_id) else JSValue.js_undefined); }); });
                             }
                         } else {
@@ -4509,7 +4522,6 @@ pub fn request(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callfram
                                 } else {
                                     return jsc.JSValue.jsNumber(-1);
                                 }
-                                stream.state = .CLOSED;
                                 if (((!stream_ctx_arg.isEmptyOrUndefinedOrNull()) and stream_ctx_arg.isObject())) {
                                     _ = stream.setContext(stream_ctx_arg, globalObject);
                                 }
@@ -4517,8 +4529,10 @@ pub fn request(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callfram
                                 if (too_big) {
                                     _ = self.dispatchWith2Extra(.onFrameError, stream.getIdentifier(), jsc.JSValue.jsNumber(@intFromEnum(FrameType.HTTP_FRAME_HEADERS)), jsc.JSValue.jsNumber(@intFromEnum(ErrorCode.FRAME_SIZE_ERROR)));
                                     _ = self.endStream(stream, ErrorCode.FRAME_SIZE_ERROR);
+                                } else {
+                                    stream.state = .CLOSED;
+                                    _ = self.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
                                 }
-                                _ = self.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
                                 return jsc.JSValue.jsNumber(stream_id); }); });
                             }
                         }
@@ -4685,11 +4699,9 @@ else => .none,
             }
             _ = log("request encoded_size {}", .{ encoded_size });
             if (((self.maxSendHeaderBlockLength != 0) and (encoded_size > self.maxSendHeaderBlockLength))) {
-                stream.state = .CLOSED;
                 stream.rstCode = @intFromEnum(ErrorCode.FRAME_SIZE_ERROR);
                 _ = self.dispatchWith2Extra(.onFrameError, stream.getIdentifier(), jsc.JSValue.jsNumber(@intFromEnum(FrameType.HTTP_FRAME_HEADERS)), jsc.JSValue.jsNumber(@intFromEnum(ErrorCode.FRAME_SIZE_ERROR)));
                 _ = self.endStream(stream, ErrorCode.FRAME_SIZE_ERROR);
-                _ = self.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
                 return jsc.JSValue.jsNumber(stream_id);
             }
             const actual_max_frame_size = (((self.remoteSettings) orelse (self.localSettings))).maxFrameSize;

@@ -3112,6 +3112,15 @@ class ServerHttp2Stream extends Http2Stream {
     }
     // getNextStream() created the pushed ServerHttp2Stream via the streamStart handler.
     const pushedStream = parser.getStreamContext(pushId);
+    if (session.destroyed || session.closed) {
+      if (pushedStream && !pushedStream.destroyed) {
+        pushedStream[kNeverAnnounced] = true;
+        session[kReleaseUnannouncedStream](pushId);
+        pushedStream.destroy();
+      }
+      process.nextTick(callback, $ERR_HTTP2_PUSH_DISABLED());
+      return;
+    }
     if (pushedStream && pushedStream[bunHTTP2Headers] == null) {
       pushedStream[bunHTTP2Headers] = headers;
     }
@@ -3785,6 +3794,7 @@ class ServerHttp2Session extends Http2Session {
   /// close indicates that the session is shutting down (close() or destroy() was called)
   #closed: boolean = false;
   #destroyed: boolean = false;
+  #destroyCode: number | undefined = undefined;
   #timeoutTimer: ReturnType<typeof setTimeout> | null = null;
   /// closeCalled tracks whether close() specifically was called: `session.closed` only reports a
   /// graceful close() in node — destroy() leaves it false while `session.destroyed` flips to true.
@@ -4497,6 +4507,7 @@ class ServerHttp2Session extends Http2Session {
     if (code === undefined && error != null) {
       code = constants.NGHTTP2_INTERNAL_ERROR;
     }
+    this.#destroyCode = code !== undefined ? code : constants.NGHTTP2_CANCEL;
     if (error) {
       // Streams torn down by this destroy surface the same session error (node semantics).
       this[kSessionDestroyError] = error;
@@ -4597,6 +4608,7 @@ class ClientHttp2Session extends Http2Session {
   /// close indicates that the session is shutting down (close() or destroy() was called)
   #closed: boolean = false;
   #destroyed: boolean = false;
+  #destroyCode: number | undefined = undefined;
   #timeoutTimer: ReturnType<typeof setTimeout> | null = null;
   /// closeCalled tracks whether close() specifically was called: `session.closed` only reports a
   /// graceful close() in node — destroy() leaves it false while `session.destroyed` flips to true.
@@ -5430,6 +5442,7 @@ class ClientHttp2Session extends Http2Session {
     if (code === undefined && error != null) {
       code = constants.NGHTTP2_INTERNAL_ERROR;
     }
+    this.#destroyCode = code !== undefined ? code : constants.NGHTTP2_CANCEL;
     if (error) {
       // Streams torn down by this destroy surface the same session error (node semantics).
       this[kSessionDestroyError] = error;
@@ -5829,6 +5842,27 @@ class ClientHttp2Session extends Http2Session {
 
       connectionsCounted = true;
       let stream_id: number = this.#parser.getNextStream();
+      if (this.destroyed || !this.#parser || this.closed || this[kReceivedGoaway]) {
+        const req = new ClientHttp2Stream(undefined, this, headers);
+        req.authority = authority;
+        req[kHeadRequest] = method === HTTP2_METHOD_HEAD;
+        if (options?.endStream) {
+          req.end();
+        }
+        if (this[kReceivedGoaway] || (this.closed && !this.destroyed)) {
+          process.nextTick(streamRejectedByGoawaySession, req);
+        } else {
+          const destroyError = this[kSessionDestroyError] ?? createPendingStreamCancelError();
+          const destroyCode = this.#destroyCode ?? constants.NGHTTP2_CANCEL;
+          process.nextTick(() => {
+            if (!req.destroyed) {
+              if (req.rstCode === undefined) req.rstCode = destroyCode;
+              req.destroy(destroyError);
+            }
+          });
+        }
+        return req;
+      }
       if (stream_id < 0) {
         const req = new ClientHttp2Stream(undefined, this, headers);
         process.nextTick(emitOutofStreamErrorNT, req);
@@ -5837,12 +5871,6 @@ class ClientHttp2Session extends Http2Session {
       const req = new ClientHttp2Stream(stream_id, this, headers);
       req.authority = authority;
       req[kHeadRequest] = method === HTTP2_METHOD_HEAD;
-      if (this.destroyed || !this.#parser) {
-        process.nextTick(() => {
-          if (!req.destroyed) req.destroy(this[kSessionDestroyError] ?? createPendingStreamCancelError());
-        });
-        return req;
-      }
       const wireHeaders = rawHeadersList !== null ? rawHeadersList : headers;
       this.#inRequest = true;
       try {
@@ -5922,6 +5950,7 @@ class ClientHttp2Session extends Http2Session {
       const { req, headers, wireHeaders, sensitiveNames, options } = queue.shift();
       if (req.destroyed || req.closed) continue;
       const stream_id: number = parser.getNextStream();
+      if (req.destroyed || req.closed || this.destroyed || !this.#parser) continue;
       if (stream_id < 0) {
         process.nextTick(emitOutofStreamErrorNT, req);
         continue;

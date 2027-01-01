@@ -4405,6 +4405,17 @@ pub struct H2FrameParser {
         } else {
             return globalObject.throw("Invalid stream id", {});
         }
+        if (comptime ENABLE_AUTO_CORK) {
+            if (!_.has_nonnative_backpressure) {
+                _.cork();
+            }
+        }
+        if (_sv_3890_after := _.streams.get(@intCast(stream_id))) {
+            stream = _sv_3890_after;
+        } else {
+            _.dispatchWriteCallback(callback_arg);
+            return JSValue.false;
+        }
         if (!stream.canSendData()) {
             _.dispatchWriteCallback(callback_arg);
             return JSValue.false;
@@ -4779,13 +4790,14 @@ pub struct H2FrameParser {
                             if (!stream_ctx_arg.isEmptyOrUndefinedOrNull() && stream_ctx_arg.isObject()) {
                                 stream.setContext(stream_ctx_arg, globalObject);
                             }
-                            stream.state = .CLOSED;
                             stream.rstCode = @intFromEnum(if (too_big) ErrorCode.FRAME_SIZE_ERROR else ErrorCode.COMPRESSION_ERROR);
                             if (too_big) {
                                 _.dispatchWith2Extra(.onFrameError, stream.getIdentifier(), jsc.JSValue.jsNumber(@intFromEnum(FrameType.HTTP_FRAME_HEADERS)), jsc.JSValue.jsNumber(@intFromEnum(ErrorCode.FRAME_SIZE_ERROR)));
                                 _.endStream(stream, ErrorCode.FRAME_SIZE_ERROR);
+                            } else {
+                                stream.state = .CLOSED;
+                                _.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
                             }
-                            _.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
                             return if (too_big) jsc.JSValue.jsNumber(stream_id) else JSValue.js_undefined;
                         };
                     }
@@ -4825,7 +4837,6 @@ pub struct H2FrameParser {
                         } else {
                             return jsc.JSValue.jsNumber(-1);
                         }
-                        stream.state = .CLOSED;
                         if (!stream_ctx_arg.isEmptyOrUndefinedOrNull() && stream_ctx_arg.isObject()) {
                             stream.setContext(stream_ctx_arg, globalObject);
                         }
@@ -4833,8 +4844,10 @@ pub struct H2FrameParser {
                         if (too_big) {
                             _.dispatchWith2Extra(.onFrameError, stream.getIdentifier(), jsc.JSValue.jsNumber(@intFromEnum(FrameType.HTTP_FRAME_HEADERS)), jsc.JSValue.jsNumber(@intFromEnum(ErrorCode.FRAME_SIZE_ERROR)));
                             _.endStream(stream, ErrorCode.FRAME_SIZE_ERROR);
+                        } else {
+                            stream.state = .CLOSED;
+                            _.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
                         }
-                        _.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
                         return jsc.JSValue.jsNumber(stream_id);
                     };
                 }
@@ -4997,7 +5010,6 @@ pub struct H2FrameParser {
 
         // Check if headers block exceeds maxSendHeaderBlockLength
         if (_.maxSendHeaderBlockLength != 0 && encoded_size > _.maxSendHeaderBlockLength) {
-            stream.state = .CLOSED;
             stream.rstCode = @intFromEnum(ErrorCode.FRAME_SIZE_ERROR);
 
             _.dispatchWith2Extra(
@@ -5007,8 +5019,6 @@ pub struct H2FrameParser {
                 jsc.JSValue.jsNumber(@intFromEnum(ErrorCode.FRAME_SIZE_ERROR)),
             );
             _.endStream(stream, ErrorCode.FRAME_SIZE_ERROR);
-
-            _.dispatchWithExtra(.onStreamError, stream.getIdentifier(), jsc.JSValue.jsNumber(stream.rstCode));
             return jsc.JSValue.jsNumber(stream_id);
         }
 
