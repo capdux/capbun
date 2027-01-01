@@ -444,6 +444,19 @@ pub fn writeBytes(self: *BufferOutputInputSink, bytes: bun.ByteList, comptime de
                 _ = self.owner.endInput(is_async);
                 return (if (comptime deinit_) jsc.WebCore.streams.Result.Writable{ .owned_and_done = len } else jsc.WebCore.streams.Result.Writable{ .temporary_and_done = len });
             }
+            if (comptime (!is_done)) {
+                if (self.owner.byte_stream) |bs| {
+                    _ = &bs;
+                    if (bs.pipe_paused) {
+                        bs.on_drained = (&BufferOutputSinkImpl.onByteStreamDrained);
+                        bs.on_drained_ctx = self.owner;
+                        self.owner.input_pending.consumed = len;
+                        self.owner.input_pending.result = (if (comptime deinit_) jsc.WebCore.streams.Result.Writable{ .owned = len } else jsc.WebCore.streams.Result.Writable{ .temporary = len });
+                        self.owner.input_pending.state = .pending;
+                        return .{ .pending = (&self.owner.input_pending) };
+                    }
+                }
+            }
             return (if (comptime deinit_) jsc.WebCore.streams.Result.Writable{ .owned = len } else jsc.WebCore.streams.Result.Writable{ .temporary = len });
     }
     
@@ -509,6 +522,7 @@ pub const BufferOutputSinkImpl = struct {
     input_sink_handler: BufferOutputInputSink = undefined,
     in_input_write: bool = false,
     input_sink: jsc.WebCore.Sink = undefined,
+    input_pending: jsc.WebCore.streams.WritablePending = .{},
     
 pub fn init(context: *LOLHTMLContext, global: *JSGlobalObject, original: *Response, builder: *LOLHTML.HTMLRewriter.Builder, throw_on_sync_error: bool) bun.JSError!jsc.JSValue {
             var sink = bun.new(BufferOutputSinkImpl, .{ .ref_count = .init(), .global = global, .bytes = bun.MutableString.initEmpty(bun.default_allocator), .rewriter = null, .context = context, .response = undefined });
@@ -616,6 +630,25 @@ pub fn clearStreamCancelHandler(self: *BufferOutputSinkImpl) void {
                     parent.cancel_handler = null;
                     parent.cancel_ctx = null;
                 }
+                if ((bs.on_drained_ctx == @as(?*anyopaque, self))) {
+                    bs.on_drained = null;
+                    bs.on_drained_ctx = null;
+                }
+            }
+    }
+    
+pub fn onByteStreamDrained(ctx: *anyopaque) void {
+            var sink = bun.cast(*BufferOutputSinkImpl, ctx);
+            _ = &sink;
+            if (sink.byte_stream) |bs| {
+                _ = &bs;
+                if ((bs.on_drained_ctx == @as(?*anyopaque, sink))) {
+                    bs.on_drained = null;
+                    bs.on_drained_ctx = null;
+                }
+            }
+            if ((sink.input_pending.state == .pending)) {
+                _ = sink.input_pending.run();
             }
     }
     
@@ -1291,6 +1324,7 @@ pub fn write(self: *BufferOutputSinkImpl, bytes: []const u8) void {
     }
     
 pub fn deinit(self: *BufferOutputSinkImpl) void {
+            _ = self.input_pending.deinit();
             _ = self.bytes.deinit();
             _ = self.clearStreamCancelHandler();
             self.byte_stream = null;

@@ -255,6 +255,21 @@ pub struct BufferOutputInputSink {
             else
                 jsc.WebCore.streams.Result.Writable{ temporary_and_done: len };
         }
+        if (comptime !is_done) {
+            if (bs := _.owner.byte_stream) {
+                if (bs.pipe_paused) {
+                    bs.on_drained = &BufferOutputSinkImpl.onByteStreamDrained;
+                    bs.on_drained_ctx = _.owner;
+                    _.owner.input_pending.consumed = len;
+                    _.owner.input_pending.result = if (comptime deinit_)
+                        jsc.WebCore.streams.Result.Writable{ owned: len }
+                    else
+                        jsc.WebCore.streams.Result.Writable{ temporary: len };
+                    _.owner.input_pending.state = .pending;
+                    return .{ .pending = &_.owner.input_pending };
+                }
+            }
+        }
         return if (comptime deinit_)
             jsc.WebCore.streams.Result.Writable{ owned: len }
         else
@@ -311,6 +326,7 @@ pub struct BufferOutputSinkImpl {
     input_sink_handler: BufferOutputInputSink = undefined,
     in_input_write: bool = false,
     input_sink: jsc.WebCore.Sink = undefined,
+    input_pending: jsc.WebCore.streams.WritablePending = .{},
     // const log = bun.Output.scoped(.BufferOutputSink, .visible);
     static fn init(context: *LOLHTMLContext, global: *JSGlobalObject, original: *Response, builder: *LOLHTML.HTMLRewriter.Builder, throw_on_sync_error: bool): jsc.JSValue ! bun.JSError {
         let sink = bun.new(BufferOutputSinkImpl, {
@@ -462,6 +478,22 @@ pub struct BufferOutputSinkImpl {
                 parent.cancel_handler = null;
                 parent.cancel_ctx = null;
             }
+            if (bs.on_drained_ctx == @as(*!?, _)) {
+                bs.on_drained = null;
+                bs.on_drained_ctx = null;
+            }
+        }
+    }
+    static fn onByteStreamDrained(ctx: *!) {
+        let sink = bun.cast(*BufferOutputSinkImpl, ctx);
+        if (bs := sink.byte_stream) {
+            if (bs.on_drained_ctx == @as(*!?, sink)) {
+                bs.on_drained = null;
+                bs.on_drained_ctx = null;
+            }
+        }
+        if (sink.input_pending.state == .pending) {
+            sink.input_pending.run();
         }
     }
     static fn onStreamCancelled(ctx: *!?) {
@@ -1040,6 +1072,7 @@ pub struct BufferOutputSinkImpl {
         bun.handleOom(_.bytes.append(bytes));
     }
     fn deinit(*_) {
+        _.input_pending.deinit();
         _.bytes.deinit();
         _.clearStreamCancelHandler();
         _.byte_stream = null;
