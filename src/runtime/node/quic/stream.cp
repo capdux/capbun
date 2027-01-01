@@ -42,6 +42,7 @@ pub @c struct StreamState {
     wants_block: u8 = 0,
     wants_headers: u8 = 0,
     wants_reset: u8 = 0,
+    wants_stop_sending: u8 = 0,
     wants_trailers: u8 = 0,
     received_early_data: u8 = 0,
     write_desired_size: u32 = 0,
@@ -427,10 +428,20 @@ pub @c struct QuicStream {
     pub fn applyPeerStopSending(*_, code: u64) {
         const read_ended = if (st := _.state) st.read_ended != 0 else false;
         const local_uni = (_.streamId() & STREAM_ID_UNI_BIT) != 0 && read_ended;
+        _.inner.outbound_data.clearRetainingCapacity();
+        _.inner.outbound_fin_pending = false;
+        _.inner.outbound_trailers_pending = false;
         if (st := _.state) {
             st.write_ended = 1;
             if (local_uni && code != 0 && st.reset_code == 0) {
                 st.reset_code = code;
+            }
+        }
+        if (r := _.raw) {
+            if (read_ended) {
+                ffi.lsquic_stream_shutdown_internal(r);
+            } else {
+                * = ffi.lsquic_stream_shutdown(r, 1);
             }
         }
     }
@@ -470,6 +481,11 @@ pub @c struct QuicStream {
 
     pub fn wantsReset(): bool {
         if (st := _.state) return st.wants_reset != 0;
+        return false;
+    }
+
+    pub fn wantsStopSending(): bool {
+        if (st := _.state) return st.wants_stop_sending != 0;
         return false;
     }
 

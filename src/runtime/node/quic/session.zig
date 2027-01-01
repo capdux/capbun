@@ -1109,6 +1109,19 @@ const qs = ((self.liveStream(sr.key)) orelse { return; });
 .stream_stop_sending => |ss| {
 const qs = ((self.liveStream(ss.key)) orelse { return; });
             _ = qs.applyPeerStopSending(ss.code);
+            if (((!qs.wantsStopSending()) or qs.isAnnounceSuppressed())) {
+                return;
+            }
+            const err_val = (blk_catch_11: { break :blk_catch_11 ((makeApplicationError(global, ss.code)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+            return; }); });
+            if (quic.callbacksGet(global, "onStreamStopSending")) |cb| {
+                _ = &cb;
+                const args: [1]JSValue = [1]JSValue{ err_val };
+                _ = vm.eventLoop().runCallback(cb, global, qs.handle(), (blk_u_27: {
+                break :blk_u_27 (&args);
+
+}));
+            }
 },
 .stream_wants_trailers => |key| {
 const qs = ((self.liveStream(key)) orelse { return; });
@@ -1125,7 +1138,7 @@ defer {
             if (((!qs.wantsHeaders()) or qs.isAnnounceSuppressed())) {
                 return;
             }
-            var arr = (blk_catch_11: { break :blk_catch_11 ((JSValue.createEmptyArray(global, 0)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+            var arr = (blk_catch_12: { break :blk_catch_12 ((JSValue.createEmptyArray(global, 0)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             _ = &arr;
             var it = std.mem.splitScalar(u8, sh.raw_bytes, 0);
@@ -1137,17 +1150,17 @@ defer {
                 if ((sh.raw_bytes.len == 0)) {
                     break;
                 }
-                const s = (blk_catch_12: { break :blk_catch_12 ((bun.String.cloneLatin1(part).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+                const s = (blk_catch_13: { break :blk_catch_13 ((bun.String.cloneLatin1(part).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
                 return; }); });
-                _ = (blk_catch_13: { break :blk_catch_13 ((arr.putIndex(global, idx, s)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+                _ = (blk_catch_14: { break :blk_catch_14 ((arr.putIndex(global, idx, s)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
                 return; }); });
                 idx = (idx + 1);
             }
             if (quic.callbacksGet(global, "onStreamHeaders")) |cb| {
                 _ = &cb;
                 const args: [3]JSValue = [3]JSValue{ arr, JSValue.jsNumber(sh.kind), JSValue.jsNumber(0) };
-                _ = vm.eventLoop().runCallback(cb, global, qs.handle(), (blk_u_27: {
-                break :blk_u_27 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, qs.handle(), (blk_u_28: {
+                break :blk_u_28 (&args);
 
 }));
             }
@@ -1168,8 +1181,8 @@ const qs = ((self.liveStream(key)) orelse { return; });
             if (quic.callbacksGet(global, "onStreamClose")) |cb| {
                 _ = &cb;
                 const args: [1]JSValue = [1]JSValue{ JSValue.js_undefined };
-                _ = vm.eventLoop().runCallback(cb, global, qs2.handle(), (blk_u_28: {
-                break :blk_u_28 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, qs2.handle(), (blk_u_29: {
+                break :blk_u_29 (&args);
 
 }));
             }
@@ -1192,20 +1205,20 @@ defer {
             if (((!self.hasListener(LISTENER_FLAG_DATAGRAM)) or self.peer_cert_rejected)) {
                 return;
             }
-            const buf = (blk_catch_14: { break :blk_catch_14 ((jsc.ArrayBuffer.createBuffer(global, dg.payload)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+            const buf = (blk_catch_15: { break :blk_catch_15 ((jsc.ArrayBuffer.createBuffer(global, dg.payload)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             if (quic.callbacksGet(global, "onSessionDatagram")) |cb| {
                 _ = &cb;
                 const args: [2]JSValue = [2]JSValue{ buf, JSValue.jsBoolean(dg.early) };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_29: {
-                break :blk_u_29 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_30: {
+                break :blk_u_30 (&args);
 
 }));
             }
 },
 .datagram_status => |ds| {
 if (ds.sent) {
-                _ = (blk_catch_15: { break :blk_catch_15 ((self.inner.inflight_datagrams.append(ds.id)) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 bun.outOfMemory(); }); });
+                _ = (blk_catch_16: { break :blk_catch_16 ((self.inner.inflight_datagrams.append(ds.id)) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 bun.outOfMemory(); }); });
                 _ = self.addStat(IDX_STATS_SESSION_DATAGRAMS_SENT, 1);
                 return;
             }
@@ -1213,13 +1226,13 @@ if (ds.sent) {
                 return;
             }
             const id_js = JSValue.fromUInt64NoTruncate(global, ds.id);
-            const status_js = (blk_catch_16: { break :blk_catch_16 ((bun.String.static("abandoned").toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+            const status_js = (blk_catch_17: { break :blk_catch_17 ((bun.String.static("abandoned").toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             if (quic.callbacksGet(global, "onSessionDatagramStatus")) |cb| {
                 _ = &cb;
                 const args: [2]JSValue = [2]JSValue{ id_js, status_js };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_30: {
-                break :blk_u_30 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_31: {
+                break :blk_u_31 (&args);
 
 }));
             }
@@ -1261,13 +1274,13 @@ const status_str = (if (das.acked) "acknowledged" else "lost");
                     continue;
                 }
                 const id_js = JSValue.fromUInt64NoTruncate(global, id);
-                const status_js = (blk_catch_17: { break :blk_catch_17 ((bun.String.static(status_str).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+                const status_js = (blk_catch_18: { break :blk_catch_18 ((bun.String.static(status_str).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
                 return; }); });
                 if (quic.callbacksGet(global, "onSessionDatagramStatus")) |cb| {
                     _ = &cb;
                     const args: [2]JSValue = [2]JSValue{ id_js, status_js };
-                    _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_33: {
-                    break :blk_u_33 (&args);
+                    _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_34: {
+                    break :blk_u_34 (&args);
 
 }));
                 }
@@ -1280,27 +1293,27 @@ defer {
             if ((!self.has_verneg)) {
                 return;
             }
-            var req_arr = (blk_catch_18: { break :blk_catch_18 ((JSValue.createEmptyArray(global, server_versions.len)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+            var req_arr = (blk_catch_19: { break :blk_catch_19 ((JSValue.createEmptyArray(global, server_versions.len)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             _ = &req_arr;
             var idx: u32 = 0;
             _ = &idx;
             for (cp_iter_slice(server_versions)) |v| {
                 _ = &v;
-                _ = (blk_catch_19: { break :blk_catch_19 ((req_arr.putIndex(global, idx, JSValue.jsNumber(v))) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+                _ = (blk_catch_20: { break :blk_catch_20 ((req_arr.putIndex(global, idx, JSValue.jsNumber(v))) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
                 return; }); });
                 idx = (idx + 1);
             }
-            var sup_arr = (blk_catch_20: { break :blk_catch_20 ((JSValue.createEmptyArray(global, 2)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+            var sup_arr = (blk_catch_21: { break :blk_catch_21 ((JSValue.createEmptyArray(global, 2)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             _ = &sup_arr;
-            _ = (blk_catch_21: { break :blk_catch_21 ((sup_arr.putIndex(global, 0, JSValue.jsNumber(self.verneg_min))) catch |__ce_21| { _ = &__ce_21;  }); });
-            _ = (blk_catch_22: { break :blk_catch_22 ((sup_arr.putIndex(global, 1, JSValue.jsNumber(self.verneg_requested))) catch |__ce_22| { _ = &__ce_22;  }); });
+            _ = (blk_catch_22: { break :blk_catch_22 ((sup_arr.putIndex(global, 0, JSValue.jsNumber(self.verneg_min))) catch |__ce_22| { _ = &__ce_22;  }); });
+            _ = (blk_catch_23: { break :blk_catch_23 ((sup_arr.putIndex(global, 1, JSValue.jsNumber(self.verneg_requested))) catch |__ce_23| { _ = &__ce_23;  }); });
             if (quic.callbacksGet(global, "onSessionVersionNegotiation")) |cb| {
                 _ = &cb;
                 const args: [3]JSValue = [3]JSValue{ JSValue.jsNumber(self.verneg_requested), req_arr, sup_arr };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_35: {
-                break :blk_u_35 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_36: {
+                break :blk_u_36 (&args);
 
 }));
             }
@@ -1312,7 +1325,7 @@ defer {
             if ((!self.hasListener(LISTENER_FLAG_ORIGIN))) {
                 return;
             }
-            var arr = (blk_catch_23: { break :blk_catch_23 ((JSValue.createEmptyArray(global, 0)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+            var arr = (blk_catch_24: { break :blk_catch_24 ((JSValue.createEmptyArray(global, 0)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             _ = &arr;
             var off: usize = 0;
@@ -1325,9 +1338,9 @@ defer {
                 if (((off + n) > payload.len)) {
                     break;
                 }
-                const s = (blk_catch_24: { break :blk_catch_24 ((bun.String.cloneUTF8(payload[off..(off + n)]).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+                const s = (blk_catch_25: { break :blk_catch_25 ((bun.String.cloneUTF8(payload[off..(off + n)]).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
                 return; }); });
-                _ = (blk_catch_25: { break :blk_catch_25 ((arr.putIndex(global, idx, s)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+                _ = (blk_catch_26: { break :blk_catch_26 ((arr.putIndex(global, idx, s)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
                 return; }); });
                 idx = (idx + 1);
                 off = (off + n);
@@ -1335,8 +1348,8 @@ defer {
             if (quic.callbacksGet(global, "onSessionOrigin")) |cb| {
                 _ = &cb;
                 const args: [1]JSValue = [1]JSValue{ arr };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_36: {
-                break :blk_u_36 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_37: {
+                break :blk_u_37 (&args);
 
 }));
             }
@@ -1346,7 +1359,7 @@ if ((!self.hasListener(LISTENER_FLAG_PATH_VALIDATION))) {
                 return;
             }
             const result_str = (if (pv.validated) "success" else "aborted");
-            const result_js = (blk_catch_26: { break :blk_catch_26 ((bun.String.static(result_str).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
+            const result_js = (blk_catch_27: { break :blk_catch_27 ((bun.String.static(result_str).toJS(global)) catch |e| { _ = &e; _ = global.reportUncaughtExceptionFromError(e);
             return; }); });
             const old_local_js = (if (self.is_server) pv.old_local.toJSSocketAddress(global) else JSValue.js_undefined);
             const old_remote_js = (if (self.is_server) pv.old_remote.toJSSocketAddress(global) else JSValue.js_undefined);
@@ -1354,8 +1367,8 @@ if ((!self.hasListener(LISTENER_FLAG_PATH_VALIDATION))) {
             if (quic.callbacksGet(global, "onSessionPathValidation")) |cb| {
                 _ = &cb;
                 const args: [6]JSValue = [6]JSValue{ result_js, pv.new_local.toJSSocketAddress(global), pv.new_remote.toJSSocketAddress(global), old_local_js, old_remote_js, preferred_js };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_37: {
-                break :blk_u_37 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_38: {
+                break :blk_u_38 (&args);
 
 }));
             }
@@ -1396,11 +1409,11 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                 _ = &c;
                 if (ffi.lsquic_conn_get_sni(c)) |sni_ptr| {
                     _ = &sni_ptr;
-                    sni = (blk_catch_27: { break :blk_catch_27 ((bun.String.cloneUTF8(std.mem.span(sni_ptr)).toJS(global)) catch |__ce_27| { _ = &__ce_27; break :blk_catch_27 JSValue.js_undefined; }); });
+                    sni = (blk_catch_28: { break :blk_catch_28 ((bun.String.cloneUTF8(std.mem.span(sni_ptr)).toJS(global)) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 JSValue.js_undefined; }); });
                 }
                 if (ffi.lsquic_conn_crypto_cipher(c)) |cip_ptr| {
                     _ = &cip_ptr;
-                    cipher = (blk_catch_28: { break :blk_catch_28 ((bun.String.cloneUTF8(std.mem.span(cip_ptr)).toJS(global)) catch |__ce_28| { _ = &__ce_28; break :blk_catch_28 JSValue.js_undefined; }); });
+                    cipher = (blk_catch_29: { break :blk_catch_29 ((bun.String.cloneUTF8(std.mem.span(cip_ptr)).toJS(global)) catch |__ce_29| { _ = &__ce_29; break :blk_catch_29 JSValue.js_undefined; }); });
                 }
                 const ssl_ptr = self.connSsl();
                 if (tls.negotiatedAlpn(ssl_ptr)) |alpn_b| {
@@ -1408,7 +1421,7 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                     defer {
                     _ = bun.freeSensitive(bun.default_allocator, alpn_b);
                     }
-                    alpn = (blk_catch_29: { break :blk_catch_29 ((bun.String.cloneUTF8(alpn_b).toJS(global)) catch |__ce_29| { _ = &__ce_29; break :blk_catch_29 JSValue.js_undefined; }); });
+                    alpn = (blk_catch_30: { break :blk_catch_30 ((bun.String.cloneUTF8(alpn_b).toJS(global)) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 JSValue.js_undefined; }); });
                 } else {
                     if (self.endpoint_ptr) |ep| {
                         _ = &ep;
@@ -1417,7 +1430,7 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                             defer {
                             _ = bun.freeSensitive(bun.default_allocator, cfg_alpn);
                             }
-                            alpn = (blk_catch_30: { break :blk_catch_30 ((bun.String.cloneUTF8(cfg_alpn).toJS(global)) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 JSValue.js_undefined; }); });
+                            alpn = (blk_catch_31: { break :blk_catch_31 ((bun.String.cloneUTF8(cfg_alpn).toJS(global)) catch |__ce_31| { _ = &__ce_31; break :blk_catch_31 JSValue.js_undefined; }); });
                         }
                     }
                 }
@@ -1431,13 +1444,13 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                 }
                 if (tls.validationError(ssl_ptr)) |val| {
                     _ = &val;
-                    verify_code = (blk_catch_31: { break :blk_catch_31 ((bun.String.cloneUTF8(val.name).toJS(global)) catch |__ce_31| { _ = &__ce_31; break :blk_catch_31 JSValue.js_undefined; }); });
-                    verify_reason = (blk_catch_32: { break :blk_catch_32 ((bun.String.cloneUTF8(val.reason).toJS(global)) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 JSValue.js_undefined; }); });
+                    verify_code = (blk_catch_32: { break :blk_catch_32 ((bun.String.cloneUTF8(val.name).toJS(global)) catch |__ce_32| { _ = &__ce_32; break :blk_catch_32 JSValue.js_undefined; }); });
+                    verify_reason = (blk_catch_33: { break :blk_catch_33 ((bun.String.cloneUTF8(val.reason).toJS(global)) catch |__ce_33| { _ = &__ce_33; break :blk_catch_33 JSValue.js_undefined; }); });
                 } else {
                     if ((self.is_server and (!have_peer_cert))) {
                         const pair = tls.validationErrorStrings(tls.X509_V_ERR_UNSPECIFIED);
-                        verify_code = (blk_catch_33: { break :blk_catch_33 ((bun.String.cloneUTF8(pair.name).toJS(global)) catch |__ce_33| { _ = &__ce_33; break :blk_catch_33 JSValue.js_undefined; }); });
-                        verify_reason = (blk_catch_34: { break :blk_catch_34 ((bun.String.cloneUTF8(pair.reason).toJS(global)) catch |__ce_34| { _ = &__ce_34; break :blk_catch_34 JSValue.js_undefined; }); });
+                        verify_code = (blk_catch_34: { break :blk_catch_34 ((bun.String.cloneUTF8(pair.name).toJS(global)) catch |__ce_34| { _ = &__ce_34; break :blk_catch_34 JSValue.js_undefined; }); });
+                        verify_reason = (blk_catch_35: { break :blk_catch_35 ((bun.String.cloneUTF8(pair.reason).toJS(global)) catch |__ce_35| { _ = &__ce_35; break :blk_catch_35 JSValue.js_undefined; }); });
                     }
                 }
             } else {
@@ -1445,28 +1458,28 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                     _ = &snap;
                     if (snap.sni) |b| {
                         _ = &b;
-                        sni = (blk_catch_35: { break :blk_catch_35 ((bun.String.cloneUTF8(b).toJS(global)) catch |__ce_35| { _ = &__ce_35; break :blk_catch_35 JSValue.js_undefined; }); });
+                        sni = (blk_catch_36: { break :blk_catch_36 ((bun.String.cloneUTF8(b).toJS(global)) catch |__ce_36| { _ = &__ce_36; break :blk_catch_36 JSValue.js_undefined; }); });
                     }
                     if (snap.cipher) |b| {
                         _ = &b;
-                        cipher = (blk_catch_36: { break :blk_catch_36 ((bun.String.cloneUTF8(b).toJS(global)) catch |__ce_36| { _ = &__ce_36; break :blk_catch_36 JSValue.js_undefined; }); });
+                        cipher = (blk_catch_37: { break :blk_catch_37 ((bun.String.cloneUTF8(b).toJS(global)) catch |__ce_37| { _ = &__ce_37; break :blk_catch_37 JSValue.js_undefined; }); });
                     }
                     if (snap.alpn) |b| {
                         _ = &b;
-                        alpn = (blk_catch_37: { break :blk_catch_37 ((bun.String.cloneUTF8(b).toJS(global)) catch |__ce_37| { _ = &__ce_37; break :blk_catch_37 JSValue.js_undefined; }); });
+                        alpn = (blk_catch_38: { break :blk_catch_38 ((bun.String.cloneUTF8(b).toJS(global)) catch |__ce_38| { _ = &__ce_38; break :blk_catch_38 JSValue.js_undefined; }); });
                     }
                     early_attempted = snap.early_data_attempted;
                     early_accepted = snap.early_data_accepted;
                     have_peer_cert = (snap.peer_cert_der != null);
                     if (snap.validation) |val| {
                         _ = &val;
-                        verify_code = (blk_catch_38: { break :blk_catch_38 ((bun.String.cloneUTF8((if (@typeInfo(@TypeOf(val)) == .@"enum" or @typeInfo(@TypeOf(val)) == .@"union") @tagName(val) else if (@typeInfo(@TypeOf(val)) == .pointer and @typeInfo(@TypeOf(val)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(val)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(val)).pointer.child) == .@"union")) @tagName(val.*) else val.name)).toJS(global)) catch |__ce_38| { _ = &__ce_38; break :blk_catch_38 JSValue.js_undefined; }); });
-                        verify_reason = (blk_catch_39: { break :blk_catch_39 ((bun.String.cloneUTF8(val.reason).toJS(global)) catch |__ce_39| { _ = &__ce_39; break :blk_catch_39 JSValue.js_undefined; }); });
+                        verify_code = (blk_catch_39: { break :blk_catch_39 ((bun.String.cloneUTF8((if (@typeInfo(@TypeOf(val)) == .@"enum" or @typeInfo(@TypeOf(val)) == .@"union") @tagName(val) else if (@typeInfo(@TypeOf(val)) == .pointer and @typeInfo(@TypeOf(val)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(val)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(val)).pointer.child) == .@"union")) @tagName(val.*) else val.name)).toJS(global)) catch |__ce_39| { _ = &__ce_39; break :blk_catch_39 JSValue.js_undefined; }); });
+                        verify_reason = (blk_catch_40: { break :blk_catch_40 ((bun.String.cloneUTF8(val.reason).toJS(global)) catch |__ce_40| { _ = &__ce_40; break :blk_catch_40 JSValue.js_undefined; }); });
                     } else {
                         if ((self.is_server and (!have_peer_cert))) {
                             const pair = tls.validationErrorStrings(tls.X509_V_ERR_UNSPECIFIED);
-                            verify_code = (blk_catch_40: { break :blk_catch_40 ((bun.String.cloneUTF8(pair.name).toJS(global)) catch |__ce_40| { _ = &__ce_40; break :blk_catch_40 JSValue.js_undefined; }); });
-                            verify_reason = (blk_catch_41: { break :blk_catch_41 ((bun.String.cloneUTF8(pair.reason).toJS(global)) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 JSValue.js_undefined; }); });
+                            verify_code = (blk_catch_41: { break :blk_catch_41 ((bun.String.cloneUTF8(pair.name).toJS(global)) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 JSValue.js_undefined; }); });
+                            verify_reason = (blk_catch_42: { break :blk_catch_42 ((bun.String.cloneUTF8(pair.reason).toJS(global)) catch |__ce_42| { _ = &__ce_42; break :blk_catch_42 JSValue.js_undefined; }); });
                         }
                     }
                 }
@@ -1487,18 +1500,18 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                     st.headers_supported = 2;
                 }
             }
-            const cipher_version = (blk_catch_42: { break :blk_catch_42 ((bun.String.static("TLSv1.3").toJS(global)) catch |__ce_42| { _ = &__ce_42; break :blk_catch_42 JSValue.js_undefined; }); });
+            const cipher_version = (blk_catch_43: { break :blk_catch_43 ((bun.String.static("TLSv1.3").toJS(global)) catch |__ce_43| { _ = &__ce_43; break :blk_catch_43 JSValue.js_undefined; }); });
             if (quic.callbacksGet(global, "onSessionHandshake")) |cb| {
                 _ = &cb;
                 const args: [8]JSValue = [8]JSValue{ sni, alpn, cipher, cipher_version, verify_reason, verify_code, JSValue.jsBoolean(early_attempted), JSValue.jsBoolean(early_accepted) };
-                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_38: {
-                break :blk_u_38 (&args);
+                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_39: {
+                break :blk_u_39 (&args);
 
 }));
             }
             if (self.qlog_enabled) {
                 const t = (quic.nowNs() / 1000000);
-                const chunk = (blk_catch_43: { break :blk_catch_43 ((std.fmt.allocPrint(bun.default_allocator, "\x1e{{\"qlog_version\":\"0.3\",\"qlog_format\":\"JSON-SEQ\",\"title\":\"bun node:quic\"}}\n\x1e{{\"time\":{d},\"name\":\"connectivity:connection_started\",\"data\":{{}}}}\n", .{ t })) catch |__ce_43| { _ = &__ce_43; break :blk_catch_43 bun.outOfMemory(); }); });
+                const chunk = (blk_catch_44: { break :blk_catch_44 ((std.fmt.allocPrint(bun.default_allocator, "\x1e{{\"qlog_version\":\"0.3\",\"qlog_format\":\"JSON-SEQ\",\"title\":\"bun node:quic\"}}\n\x1e{{\"time\":{d},\"name\":\"connectivity:connection_started\",\"data\":{{}}}}\n", .{ t })) catch |__ce_44| { _ = &__ce_44; break :blk_catch_44 bun.outOfMemory(); }); });
                 defer {
                 _ = bun.freeSensitive(bun.default_allocator, chunk);
                 }
@@ -1561,8 +1574,8 @@ pub fn captureHskSnapshot(self: *QuicSession, conn_opt: ?*ffi.lsquic_conn) void 
             _ = &tp_val;
             var tp_tmp = ffi.NqTransportParams{  };
             _ = &tp_tmp;
-            if ((ffi.us_nq_conn_transport_params(c, 1, (blk_u_39: {
-            break :blk_u_39 (&tp_tmp);
+            if ((ffi.us_nq_conn_transport_params(c, 1, (blk_u_40: {
+            break :blk_u_40 (&tp_tmp);
 
 })) == 1)) {
                 tp_val = tp_tmp;
@@ -1577,12 +1590,12 @@ pub fn emitQlog(self: *QuicSession, global: *JSGlobalObject, data: []const u8, f
             if (fin) {
                 self.qlog_fin_sent = true;
             }
-            const data_js = (blk_catch_44: { break :blk_catch_44 ((bun.String.cloneUTF8(data).toJS(global)) catch |__ce_44| { _ = &__ce_44; break :blk_catch_44 JSValue.js_undefined; }); });
+            const data_js = (blk_catch_45: { break :blk_catch_45 ((bun.String.cloneUTF8(data).toJS(global)) catch |__ce_45| { _ = &__ce_45; break :blk_catch_45 JSValue.js_undefined; }); });
             if (quic.callbacksGet(global, "onSessionQlog")) |cb| {
                 _ = &cb;
                 const args: [2]JSValue = [2]JSValue{ data_js, JSValue.jsBoolean(fin) };
-                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_40: {
-                break :blk_u_40 (&args);
+                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_41: {
+                break :blk_u_41 (&args);
 
 }));
             }
@@ -1632,8 +1645,8 @@ pub fn reportClose(self: *QuicSession, global: *JSGlobalObject) void {
                     } else {
                         var buf: [CONN_STATUS_ERRBUF_LEN]u8 = @splat(0);
                         _ = &buf;
-                        const status = ffi.lsquic_conn_status(self.conn.?, (blk_u_41: {
-                        break :blk_u_41 @as([*]u8, @ptrCast(@alignCast(&(buf))));
+                        const status = ffi.lsquic_conn_status(self.conn.?, (blk_u_42: {
+                        break :blk_u_42 @as([*]u8, @ptrCast(@alignCast(&(buf))));
 
 }), buf.len);
                         const msg_slice = std.mem.sliceTo((&buf), 0);
@@ -1651,7 +1664,7 @@ pub fn reportClose(self: *QuicSession, global: *JSGlobalObject) void {
             if (reason) |r| {
                 _ = &r;
                 if ((r.len > 0)) {
-                    reason_js = (blk_catch_45: { break :blk_catch_45 ((bun.String.cloneUTF8(r).toJS(global)) catch |__ce_45| { _ = &__ce_45; break :blk_catch_45 JSValue.js_undefined; }); });
+                    reason_js = (blk_catch_46: { break :blk_catch_46 ((bun.String.cloneUTF8(r).toJS(global)) catch |__ce_46| { _ = &__ce_46; break :blk_catch_46 JSValue.js_undefined; }); });
                 }
                 _ = bun.freeSensitive(bun.default_allocator, r);
             }
@@ -1662,8 +1675,8 @@ pub fn reportClose(self: *QuicSession, global: *JSGlobalObject) void {
             if (quic.callbacksGet(global, "onSessionClose")) |cb| {
                 _ = &cb;
                 const args: [4]JSValue = [4]JSValue{ JSValue.jsNumber(error_type), code_js, reason_js, JSValue.js_undefined };
-                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_42: {
-                break :blk_u_42 (&args);
+                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_43: {
+                break :blk_u_43 (&args);
 
 }));
             }
@@ -1832,8 +1845,8 @@ pub fn applyClose(self: *QuicSession, app: bool, code: u64, reason: []const u8) 
                 defer {
                 _ = bun.freeSensitive(bun.default_allocator, nul_reason);
                 }
-                const r_ptr: [*:0]const u8 = (if ((reason.len > 0)) (blk_u_45: {
-                break :blk_u_45 @as([*:0]const u8, @ptrCast(@alignCast(nul_reason.ptr)));
+                const r_ptr: [*:0]const u8 = (if ((reason.len > 0)) (blk_u_46: {
+                break :blk_u_46 @as([*:0]const u8, @ptrCast(@alignCast(nul_reason.ptr)));
 
 }) else "close");
                 _ = ffi.lsquic_conn_abort_error(c, (if (app) 1 else 0), @intCast(@min(code, std.math.maxInt(u32))), r_ptr);
@@ -1963,7 +1976,7 @@ pub fn destroy(self: *QuicSession, global: *JSGlobalObject, frame: *CallFrame) J
             if (((!self.close_reported) and (self.conn != null))) {
                 const options = frame.argument(0);
                 if (options.isObject()) {
-                    _ = (blk_catch_46: { break :blk_catch_46 ((self.closeWithOptions(global, options)) catch |e| { _ = &e; break :blk_catch_46 @as(void, global.reportUncaughtExceptionFromError(e)); }); });
+                    _ = (blk_catch_47: { break :blk_catch_47 ((self.closeWithOptions(global, options)) catch |e| { _ = &e; break :blk_catch_47 @as(void, global.reportUncaughtExceptionFromError(e)); }); });
                     if (self.endpoint_ptr) |ep| {
                         _ = &ep;
                         _ = ep.driveEnginesOnce();
@@ -1998,16 +2011,16 @@ pub fn openStream(self: *QuicSession, global: *JSGlobalObject, frame: *CallFrame
             const key = self.allocStreamKey();
             const qs = try stream.QuicStream.create(global, self.vtable, self, key, frame.this(), null);
             if (uni) {
-                _ = (blk_catch_47: { break :blk_catch_47 ((self.inner.pending_local_uni.append(qs)) catch |__ce_47| { _ = &__ce_47; break :blk_catch_47 bun.outOfMemory(); }); });
+                _ = (blk_catch_48: { break :blk_catch_48 ((self.inner.pending_local_uni.append(qs)) catch |__ce_48| { _ = &__ce_48; break :blk_catch_48 bun.outOfMemory(); }); });
             } else {
-                _ = (blk_catch_48: { break :blk_catch_48 ((self.inner.pending_local_bidi.append(qs)) catch |__ce_48| { _ = &__ce_48; break :blk_catch_48 bun.outOfMemory(); }); });
+                _ = (blk_catch_49: { break :blk_catch_49 ((self.inner.pending_local_bidi.append(qs)) catch |__ce_49| { _ = &__ce_49; break :blk_catch_49 bun.outOfMemory(); }); });
             }
-            _ = (blk_catch_49: { break :blk_catch_49 ((self.inner.streams.append(qs)) catch |__ce_49| { _ = &__ce_49; break :blk_catch_49 bun.outOfMemory(); }); });
+            _ = (blk_catch_50: { break :blk_catch_50 ((self.inner.streams.append(qs)) catch |__ce_50| { _ = &__ce_50; break :blk_catch_50 bun.outOfMemory(); }); });
             _ = self.bumpStreamStat((if (uni) STREAM_ID_UNI_BIT else 0), true);
             if (body.asArrayBuffer(global)) |ab| {
                 _ = &ab;
                 qs.inner.outbound_started = true;
-                _ = (blk_catch_50: { break :blk_catch_50 ((qs.inner.outbound_data.appendSlice(ab.byteSlice())) catch |__ce_50| { _ = &__ce_50; break :blk_catch_50 bun.outOfMemory(); }); });
+                _ = (blk_catch_51: { break :blk_catch_51 ((qs.inner.outbound_data.appendSlice(ab.byteSlice())) catch |__ce_51| { _ = &__ce_51; break :blk_catch_51 bun.outOfMemory(); }); });
                 qs.inner.outbound_fin_pending = true;
                 if (qs.state) |st| {
                     _ = &st;
@@ -2063,7 +2076,7 @@ pub fn sendDatagram(self: *QuicSession, global: *JSGlobalObject, frame: *CallFra
                 }
             }
             const copy = dupeBytes(bytes);
-            _ = (blk_catch_51: { break :blk_catch_51 ((self.inner.datagram_queue.append(DatagramItem{ .id = id, .payload = copy })) catch |__ce_51| { _ = &__ce_51; break :blk_catch_51 bun.outOfMemory(); }); });
+            _ = (blk_catch_52: { break :blk_catch_52 ((self.inner.datagram_queue.append(DatagramItem{ .id = id, .payload = copy })) catch |__ce_52| { _ = &__ce_52; break :blk_catch_52 bun.outOfMemory(); }); });
             if (self.state) |st| {
                 _ = &st;
                 st.last_datagram_id = id;
@@ -2155,8 +2168,8 @@ pub fn getEphemeralKey(self: *QuicSession, global: *JSGlobalObject, frame: *Call
     
 pub fn connSsl(self: *const QuicSession) ?*ssl.SSL {
             const c = ((self.conn) orelse { return null; });
-            return (blk_u_48: {
-            break :blk_u_48 @ptrCast(ffi.lsquic_conn_get_ssl(c));
+            return (blk_u_49: {
+            break :blk_u_49 @ptrCast(ffi.lsquic_conn_get_ssl(c));
 
 });
     }
@@ -2211,11 +2224,11 @@ pub fn transportParamsToJS(global: *JSGlobalObject, tp: *const ffi.NqTransportPa
 pub fn localTransportParams(self: *QuicSession, global: *JSGlobalObject, frame: *CallFrame) bun.JSError!JSValue {
             _ = &frame;
             const ep = ((self.endpoint_ptr) orelse { return JSValue.js_undefined; });
-            const tp = (if (self.is_server) (blk_u_49: {
-            break :blk_u_49 (&ep.server_local_tp);
+            const tp = (if (self.is_server) (blk_u_50: {
+            break :blk_u_50 (&ep.server_local_tp);
 
-}) else (blk_u_50: {
-            break :blk_u_50 (&ep.client_local_tp);
+}) else (blk_u_51: {
+            break :blk_u_51 (&ep.client_local_tp);
 
 }));
             return QuicSession.transportParamsToJS(global, tp);
@@ -2227,12 +2240,12 @@ pub fn remoteTransportParams(self: *QuicSession, global: *JSGlobalObject, frame:
                 _ = &c;
                 var tp = ffi.NqTransportParams{  };
                 _ = &tp;
-                if ((ffi.us_nq_conn_transport_params(c, 1, (blk_u_51: {
-                break :blk_u_51 (&tp);
+                if ((ffi.us_nq_conn_transport_params(c, 1, (blk_u_52: {
+                break :blk_u_52 (&tp);
 
 })) == 1)) {
-                    return QuicSession.transportParamsToJS(global, (blk_u_52: {
-                    break :blk_u_52 (&tp);
+                    return QuicSession.transportParamsToJS(global, (blk_u_53: {
+                    break :blk_u_53 (&tp);
 
 }));
                 }
@@ -2241,8 +2254,8 @@ pub fn remoteTransportParams(self: *QuicSession, global: *JSGlobalObject, frame:
                 _ = &snap;
                 if (snap.peer_transport_params) |tp| {
                     _ = &tp;
-                    return QuicSession.transportParamsToJS(global, (blk_u_53: {
-                    break :blk_u_53 (&tp);
+                    return QuicSession.transportParamsToJS(global, (blk_u_54: {
+                    break :blk_u_54 (&tp);
 
 }));
                 }
@@ -2496,8 +2509,8 @@ pub fn onConnClosed(ctx: ?*anyopaque) callconv(.c) void {
             _ = &c;
             var buf: [CONN_STATUS_ERRBUF_LEN]u8 = @splat(0);
             _ = &buf;
-            const status = ffi.lsquic_conn_status(c, (blk_u_54: {
-            break :blk_u_54 @as([*]u8, @ptrCast(@alignCast(&(buf))));
+            const status = ffi.lsquic_conn_status(c, (blk_u_55: {
+            break :blk_u_55 @as([*]u8, @ptrCast(@alignCast(&(buf))));
 
 }), buf.len);
             const msg = dupeBytes(std.mem.sliceTo((&buf), 0));
@@ -2526,8 +2539,8 @@ pub fn onConncloseframe(ctx: ?*anyopaque, app_error: c_int, code: u64, reason_pt
         if (reason_ptr) |p| {
             _ = &p;
             if ((reason_len > 0)) {
-                const r_slice = (blk_u_55: {
-                break :blk_u_55 @as([*]const u8, @ptrCast(@alignCast(p)))[0..@intCast(reason_len)];
+                const r_slice = (blk_u_56: {
+                break :blk_u_56 @as([*]const u8, @ptrCast(@alignCast(p)))[0..@intCast(reason_len)];
 
 });
                 reason = dupeBytes(r_slice);
@@ -2541,8 +2554,8 @@ pub fn onNewToken(ctx: ?*anyopaque, token_ptr: ?[*]const u8, token_size: usize) 
         if (((token_ptr == null) or (token_size == 0))) {
             return;
         }
-        const copy = dupeBytes((blk_u_56: {
-        break :blk_u_56 token_ptr.?[0..token_size];
+        const copy = dupeBytes((blk_u_57: {
+        break :blk_u_57 token_ptr.?[0..token_size];
 
 }));
         _ = sess.pushEvent(SessionEvent{ .new_token = copy });
@@ -2553,8 +2566,8 @@ pub fn onSessResume(ctx: ?*anyopaque, blob_ptr: ?[*]const u8, blob_size: usize) 
         if (((blob_ptr == null) or (blob_size == 0))) {
             return;
         }
-        const copy = dupeBytes((blk_u_57: {
-        break :blk_u_57 blob_ptr.?[0..blob_size];
+        const copy = dupeBytes((blk_u_58: {
+        break :blk_u_58 blob_ptr.?[0..blob_size];
 
 }));
         _ = sess.pushEvent(SessionEvent{ .session_resume = copy });
@@ -2588,8 +2601,8 @@ pub fn onDgWrite(ctx: ?*anyopaque, buf: ?*anyopaque, buf_sz: usize) callconv(.c)
         defer {
         _ = bun.freeSensitive(bun.default_allocator, item.payload);
         }
-        const dst = (blk_u_58: {
-        break :blk_u_58 @as([*]u8, @ptrCast(@alignCast(out_buf)))[0..item.payload.len];
+        const dst = (blk_u_59: {
+        break :blk_u_59 @as([*]u8, @ptrCast(@alignCast(out_buf)))[0..item.payload.len];
 
 });
         _ = @memcpy(dst, item.payload);
@@ -2613,7 +2626,7 @@ pub fn onDatagramStatus(ctx: ?*anyopaque, count: c_uint, acked: c_int) callconv(
 
 pub fn onEarlyDataFailed(ctx: ?*anyopaque) callconv(.c) void {
         const sess = ((ffi.ctxRef(QuicSession, ctx)) orelse { return; });
-        _ = (blk_catch_52: { break :blk_catch_52 ((sess.inner.events.insert(0, SessionEvent.early_data_failed)) catch |__ce_52| { _ = &__ce_52; break :blk_catch_52 bun.outOfMemory(); }); });
+        _ = (blk_catch_53: { break :blk_catch_53 ((sess.inner.events.insert(0, SessionEvent.early_data_failed)) catch |__ce_53| { _ = &__ce_53; break :blk_catch_53 bun.outOfMemory(); }); });
         _ = sess.scheduleProcess();
 }
 
@@ -2623,14 +2636,14 @@ pub fn onOrigin(ctx: ?*anyopaque, chunk: ?[*]const u8, len: usize, fin: c_int) c
             const room = (MAX_ORIGIN_BYTES -| sess.inner.origin_buf.items.len);
             const n = @min(len, room);
             if ((n > 0)) {
-                _ = (blk_catch_53: { break :blk_catch_53 ((sess.inner.origin_buf.appendSlice((blk_u_59: {
-                break :blk_u_59 chunk.?[0..n];
+                _ = (blk_catch_54: { break :blk_catch_54 ((sess.inner.origin_buf.appendSlice((blk_u_60: {
+                break :blk_u_60 chunk.?[0..n];
 
-}))) catch |__ce_53| { _ = &__ce_53; break :blk_catch_53 bun.outOfMemory(); }); });
+}))) catch |__ce_54| { _ = &__ce_54; break :blk_catch_54 bun.outOfMemory(); }); });
             }
         }
         if ((fin != 0)) {
-            const payload = (blk_catch_54: { break :blk_catch_54 ((sess.inner.origin_buf.toOwnedSlice()) catch |__ce_54| { _ = &__ce_54; break :blk_catch_54 bun.outOfMemory(); }); });
+            const payload = (blk_catch_55: { break :blk_catch_55 ((sess.inner.origin_buf.toOwnedSlice()) catch |__ce_55| { _ = &__ce_55; break :blk_catch_55 bun.outOfMemory(); }); });
             _ = sess.pushEvent(SessionEvent{ .origin = payload });
         }
 }
@@ -2644,8 +2657,8 @@ pub fn onDatagram(ctx: ?*anyopaque, buf: ?*const anyopaque, sz: usize) callconv(
         const sess = ((ffi.ctxRef(QuicSession, ctx)) orelse { return; });
         const b = ((buf) orelse { return; });
         const n = sz;
-        const payload = dupeBytes((blk_u_60: {
-        break :blk_u_60 @as([*]const u8, @ptrCast(@alignCast(b)))[0..n];
+        const payload = dupeBytes((blk_u_61: {
+        break :blk_u_61 @as([*]const u8, @ptrCast(@alignCast(b)))[0..n];
 
 }));
         const early = (if (sess.conn) |c| (ffi.lsquic_conn_datagram_early(c) != 0) else false);

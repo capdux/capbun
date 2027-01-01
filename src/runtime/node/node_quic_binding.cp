@@ -176,6 +176,7 @@ pub fn createNodeQuicBinding(global: *JSGlobalObject): bun.JSError!JSValue {
     putNum(obj, global, "IDX_STATE_STREAM_WANTS_BLOCK", @offsetOf(quic.stream.StreamState, "wants_block"));
     putNum(obj, global, "IDX_STATE_STREAM_WANTS_HEADERS", @offsetOf(quic.stream.StreamState, "wants_headers"));
     putNum(obj, global, "IDX_STATE_STREAM_WANTS_RESET", @offsetOf(quic.stream.StreamState, "wants_reset"));
+    putNum(obj, global, "IDX_STATE_STREAM_WANTS_STOP_SENDING", @offsetOf(quic.stream.StreamState, "wants_stop_sending"));
     putNum(obj, global, "IDX_STATE_STREAM_WANTS_TRAILERS", @offsetOf(quic.stream.StreamState, "wants_trailers"));
     putNum(obj, global, "IDX_STATE_STREAM_RECEIVED_EARLY_DATA", @offsetOf(quic.stream.StreamState, "received_early_data"));
     putNum(obj, global, "IDX_STATE_STREAM_WRITE_DESIRED_SIZE", @offsetOf(quic.stream.StreamState, "write_desired_size"));

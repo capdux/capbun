@@ -74,6 +74,7 @@ pub const StreamState = extern struct {
     wants_block: u8 = 0,
     wants_headers: u8 = 0,
     wants_reset: u8 = 0,
+    wants_stop_sending: u8 = 0,
     wants_trailers: u8 = 0,
     received_early_data: u8 = 0,
     write_desired_size: u32 = 0,
@@ -438,11 +439,22 @@ pub fn cancelEarlyRejected(self: *QuicStream, code: u64) void {
 pub fn applyPeerStopSending(self: *QuicStream, code: u64) void {
             const read_ended = (if (self.state) |st| (st.read_ended != 0) else false);
             const local_uni = (((self.streamId() & STREAM_ID_UNI_BIT) != 0) and read_ended);
+            _ = self.inner.outbound_data.clearRetainingCapacity();
+            self.inner.outbound_fin_pending = false;
+            self.inner.outbound_trailers_pending = false;
             if (self.state) |st| {
                 _ = &st;
                 st.write_ended = 1;
                 if (((local_uni and (code != 0)) and (st.reset_code == 0))) {
                     st.reset_code = code;
+                }
+            }
+            if (self.raw) |r| {
+                _ = &r;
+                if (read_ended) {
+                    _ = ffi.lsquic_stream_shutdown_internal(r);
+                } else {
+                    _ = ffi.lsquic_stream_shutdown(r, 1);
                 }
             }
     }
@@ -493,6 +505,14 @@ pub fn wantsReset(self: QuicStream) bool {
             if (self.state) |st| {
                 _ = &st;
                 return (st.wants_reset != 0);
+            }
+            return false;
+    }
+    
+pub fn wantsStopSending(self: QuicStream) bool {
+            if (self.state) |st| {
+                _ = &st;
+                return (st.wants_stop_sending != 0);
             }
             return false;
     }

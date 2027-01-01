@@ -269,6 +269,7 @@ const {
   kPathValidation,
   kPrivateConstructor,
   kReset,
+  kStopSending,
   kSendHeaders,
   kSessionTicket,
   kTrailers,
@@ -1074,6 +1075,14 @@ setCallbacks({
     this[kOwner][kReset](error);
   },
 
+  onStreamStopSending(error) {
+    if (error !== undefined) {
+      error = convertQuicError(error);
+    }
+    debug("stream stop sending callback", this[kOwner], error);
+    this[kOwner][kStopSending](error);
+  },
+
   onStreamHeaders(headers, kind) {
     debug(`stream ${this[kOwner].id} headers callback`, headers, kind);
     this[kOwner][kHeaders](headers, kind);
@@ -1598,6 +1607,7 @@ class QuicStream {
     onerror: undefined,
     onblocked: undefined,
     onreset: undefined,
+    onstopsending: undefined,
     onheaders: undefined,
     ontrailers: undefined,
     oninfo: undefined,
@@ -1782,6 +1792,25 @@ class QuicStream {
       validateFunction(fn, "onreset");
       inner.onreset = FunctionPrototypeBind(fn, this);
       inner.state.wantsReset = true;
+    }
+  }
+
+  /** @type {OnStreamErrorCallback} */
+  get onstopsending() {
+    assertIsQuicStream(this);
+    return this.#inner.onstopsending;
+  }
+
+  set onstopsending(fn) {
+    assertIsQuicStream(this);
+    const inner = this.#inner;
+    if (fn === undefined) {
+      inner.onstopsending = undefined;
+      inner.state.wantsStopSending = false;
+    } else {
+      validateFunction(fn, "onstopsending");
+      inner.onstopsending = FunctionPrototypeBind(fn, this);
+      inner.state.wantsStopSending = true;
     }
   }
 
@@ -2512,6 +2541,12 @@ class QuicStream {
       });
     }
     safeCallbackInvoke(inner.onreset, this, error);
+  }
+
+  [kStopSending](error) {
+    const inner = this.#inner;
+    assert(inner.onstopsending, "Unexpected stream stop sending event");
+    safeCallbackInvoke(inner.onstopsending, this, error);
   }
 
   [kHeaders](headers, kind) {

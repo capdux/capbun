@@ -1026,6 +1026,15 @@ pub @c struct QuicSession {
             .stream_stop_sending ss => {
                 const qs = _.liveStream(ss.key) ?? return;
                 qs.applyPeerStopSending(ss.code);
+                if (!qs.wantsStopSending() || qs.isAnnounceSuppressed()) return;
+                const err_val = makeApplicationError(global, ss.code) catch |e| {
+                    global.reportUncaughtExceptionFromError(e);
+                    return;
+                };
+                if (cb := quic.callbacksGet(global, "onStreamStopSending")) {
+                    const args: [1]JSValue = [err_val];
+                    vm.eventLoop().runCallback(cb, global, qs.handle(), unsafe { &args });
+                }
             },
             .stream_wants_trailers key => {
                 const qs = _.liveStream(key) ?? return;

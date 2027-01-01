@@ -30,6 +30,7 @@ const kPrivateConstructor = Symbol("kPrivateConstructor");
 const kRemoveSession = Symbol("kRemoveSession");
 const kRemoveStream = Symbol("kRemoveStream");
 const kReset = Symbol("kReset");
+const kStopSending = Symbol("kStopSending");
 const kSendHeaders = Symbol("kSendHeaders");
 const kSessionTicket = Symbol("kSessionTicket");
 const kTrailers = Symbol("kTrailers");
@@ -65,6 +66,7 @@ export default {
   kRemoveSession,
   kRemoveStream,
   kReset,
+  kStopSending,
   kSendHeaders,
   kSessionTicket,
   kTrailers,
