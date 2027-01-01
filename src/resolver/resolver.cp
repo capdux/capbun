@@ -1463,7 +1463,7 @@ pub struct Resolver {
             }
 
             if (tsconfig := dir.enclosing_tsconfig_json) {
-                result.jsx = tsconfig.mergeJSX(result.jsx);
+                result.jsx = tsconfig.mergeJSXIfUnstated(result.jsx);
                 result.flags.emit_decorator_metadata = result.flags.emit_decorator_metadata || tsconfig.emit_decorator_metadata;
                 result.flags.experimental_decorators = result.flags.experimental_decorators || tsconfig.experimental_decorators;
                 if (v := tsconfig.use_define_for_class_fields) {
@@ -1559,7 +1559,7 @@ pub struct Resolver {
                                     package_json: res.package_json,
                                     dirname_fd: res.dirname_fd,
                                     file_fd: res.file_fd,
-                                    jsx: tsconfig.mergeJSX(result.jsx),
+                                    jsx: tsconfig.mergeJSXIfUnstated(result.jsx),
                                 },
                             };
                         }

@@ -1124,7 +1124,12 @@ pub struct String {
 
     fn javascriptLength(): u32? {
         if (_.rope_len > 0) {
-            // We only support ascii ropes for now
+            if (!strings.isAllASCII(_.data)) return null;
+            let cur = _.next;
+            while (node := cur) {
+                if (!node.isUTF8() || !strings.isAllASCII(node.data)) return null;
+                cur = node.next;
+            }
             return _.rope_len;
         }
 

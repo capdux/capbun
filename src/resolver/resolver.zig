@@ -1323,7 +1323,7 @@ pub fn finalizeResult(r: *ThisResolver, result: *Result, kind: ast.ImportKind) !
                 }
                 if (dir.enclosing_tsconfig_json) |tsconfig| {
                     _ = &tsconfig;
-                    result.jsx = tsconfig.mergeJSX(result.jsx);
+                    result.jsx = tsconfig.mergeJSXIfUnstated(result.jsx);
                     result.flags.emit_decorator_metadata = (result.flags.emit_decorator_metadata or tsconfig.emit_decorator_metadata);
                     result.flags.experimental_decorators = (result.flags.experimental_decorators or tsconfig.experimental_decorators);
                     if (tsconfig.use_define_for_class_fields) |v| {
@@ -1385,7 +1385,7 @@ pub fn resolveWithoutSymlinks(r: *ThisResolver, source_dir: []const u8, input_im
                         if ((tsconfig.paths.count() > 0)) {
                             if (r.matchTSConfigPaths(tsconfig, import_path, kind)) |res| {
                                 _ = &res;
-                                return .{ .success = Result{ .path_pair = res.path_pair, .diff_case = res.diff_case, .package_json = res.package_json, .dirname_fd = res.dirname_fd, .file_fd = res.file_fd, .jsx = tsconfig.mergeJSX(result.jsx) } };
+                                return .{ .success = Result{ .path_pair = res.path_pair, .diff_case = res.diff_case, .package_json = res.package_json, .dirname_fd = res.dirname_fd, .file_fd = res.file_fd, .jsx = tsconfig.mergeJSXIfUnstated(result.jsx) } };
                             }
                         }
                     }
