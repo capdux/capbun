@@ -68,6 +68,12 @@ pub const ModuleBinding = struct {
     import_prop_pk: u32 = wire_records.NONE,
     is_default_import: bool = false,
     export_prop_pk: u32 = wire_records.NONE,
+    export_var_id: u32 = wire_records.NONE,
+};
+pub const ModuleExportEntry = struct {
+    name: []const u8,
+    name_str_id: u32,
+    var_id: u32,
 };
 pub const CallArgs = struct {
     args: std.array_list.Managed(u32),
@@ -209,6 +215,7 @@ pub const LoweredModule = struct {
     blocks: std.array_list.Managed(IRBlock),
     locals: std.array_list.Managed(LocalBinding),
     module_bindings: std.array_list.Managed(ModuleBinding),
+    exports: std.array_list.Managed(ModuleExportEntry),
     functions: std.array_list.Managed(FuncDef),
     class_fields: std.array_list.Managed(ClassFieldEntry),
     capture_names: std.array_list.Managed([]const u8),
@@ -259,7 +266,7 @@ pub const LoweredModule = struct {
     __cp_dropped: bool = false,
     
 pub fn init(allocator: std.mem.Allocator, source: []const u8) LoweredModule {
-            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .string_map = .empty, .prop_keys = std.array_list.Managed(u32).init(allocator), .prop_key_map = .empty, .function_map = .empty, .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .capture_names = std.array_list.Managed([]const u8).init(allocator), .capture_boxed = std.array_list.Managed(bool).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .cur_gen_buf = wire_records.NONE, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48))), .dep_paths = std.array_list.Managed([]u8).init(allocator), .in_export = false, .runs_tests = false, .imports_test_module = false, .uses_require_cache = false, .mod_exports_val = wire_records.NONE, .mod_exports_slot_pk = wire_records.NONE, .test_globals_slot_pk = wire_records.NONE, .import_ns_counter = 0, .pending_label = "", .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
+            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .string_map = .empty, .prop_keys = std.array_list.Managed(u32).init(allocator), .prop_key_map = .empty, .function_map = .empty, .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .exports = std.array_list.Managed(ModuleExportEntry).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .capture_names = std.array_list.Managed([]const u8).init(allocator), .capture_boxed = std.array_list.Managed(bool).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .cur_gen_buf = wire_records.NONE, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48))), .dep_paths = std.array_list.Managed([]u8).init(allocator), .in_export = false, .runs_tests = false, .imports_test_module = false, .uses_require_cache = false, .mod_exports_val = wire_records.NONE, .mod_exports_slot_pk = wire_records.NONE, .test_globals_slot_pk = wire_records.NONE, .import_ns_counter = 0, .pending_label = "", .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
     }
     
 pub fn __cp_deinit(self: *@This()) void {
@@ -280,6 +287,7 @@ pub fn __cp_deinit(self: *@This()) void {
             _ = self.code.deinit();
             _ = self.locals.deinit();
             _ = self.module_bindings.deinit();
+            _ = self.exports.deinit();
             _ = self.functions.deinit();
             _ = self.class_fields.deinit();
             _ = self.capture_names.deinit();
@@ -1163,12 +1171,35 @@ pub fn findModuleBinding(self: @This(), name: []const u8) ?u32 {
             return null;
     }
     
+pub fn emitPutModuleVariable(self: *@This(), var_id: u32, val_id: u32) !u32 {
+            const id = try self.beginInst(wire_records.OPCODE_PUT_MODULE_VARIABLE, 0);
+            _ = try self.emitWord(var_id);
+            _ = try self.emitValWord(val_id);
+            return id;
+    }
+    
+pub fn ensureExportVar(self: *@This(), name: []const u8) !u32 {
+            var ei: usize = 0;
+            _ = &ei;
+            while ((ei < self.exports.items.len)) : (ei = (ei + 1)) {
+                if (std.mem.eql(u8, (if (@typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])) == .@"enum" or @typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])) == .@"union") @tagName(self.exports.items[@as(usize, @intCast(ei))]) else if (@typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])) == .pointer and @typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])).pointer.child) == .@"union")) @tagName(self.exports.items[@as(usize, @intCast(ei))].*) else self.exports.items[@as(usize, @intCast(ei))].name), name)) {
+                    return self.exports.items[@as(usize, @intCast(ei))].var_id;
+                }
+            }
+            const var_id = @as(u32, @intCast(self.exports.items.len));
+            const name_sid = try self.internString(name);
+            _ = try self.exports.append(ModuleExportEntry{ .name = name, .name_str_id = name_sid, .var_id = var_id });
+            return var_id;
+    }
+    
 pub fn emitExportProp(self: *@This(), name: []const u8, val_id: u32) !void {
             if (((self.mod_exports_val == wire_records.NONE) or (name.len == 0))) {
                 return;
             }
             const pk = try self.internPropKey(name);
             _ = try self.emitPropSet(self.mod_exports_val, pk, 0, val_id);
+            const var_id = try self.ensureExportVar(name);
+            _ = try self.emitPutModuleVariable(var_id, val_id);
     }
     
 pub fn bindModuleVar(self: *@This(), name: []const u8, val_id: u32) !void {
@@ -1182,6 +1213,7 @@ pub fn bindModuleVar(self: *@This(), name: []const u8, val_id: u32) !void {
                 self.module_bindings.items[@as(usize, @intCast(idx))].is_default_import = false;
                 if ((exp_pk != wire_records.NONE)) {
                     self.module_bindings.items[@as(usize, @intCast(idx))].export_prop_pk = exp_pk;
+                    self.module_bindings.items[@as(usize, @intCast(idx))].export_var_id = try self.ensureExportVar(name);
                 }
             } else {
                 var key_buf = std.array_list.Managed(u8).init(self.allocator);
@@ -1194,7 +1226,8 @@ pub fn bindModuleVar(self: *@This(), name: []const u8, val_id: u32) !void {
                 _ = try key_buf.append(95);
                 _ = try key_buf.appendSlice(name);
                 slot_pk = try self.internPropKey(key_buf.items);
-                _ = try self.module_bindings.append(ModuleBinding{ .name = name, .slot_pk = slot_pk, .import_prop_pk = wire_records.NONE, .is_default_import = false, .export_prop_pk = exp_pk });
+                const exp_var_id: u32 = (if ((exp_pk != wire_records.NONE)) try self.ensureExportVar(name) else wire_records.NONE);
+                _ = try self.module_bindings.append(ModuleBinding{ .name = name, .slot_pk = slot_pk, .import_prop_pk = wire_records.NONE, .is_default_import = false, .export_prop_pk = exp_pk, .export_var_id = exp_var_id });
             }
             const g = try self.emitGlobalThis();
             _ = try self.emitPropSet(g, slot_pk, 0, val_id);
@@ -1341,6 +1374,9 @@ pub fn assignVar(self: *@This(), name: []const u8, val_id: u32) !void {
                 if (((mb.export_prop_pk != wire_records.NONE) and (self.mod_exports_slot_pk != wire_records.NONE))) {
                     const exp_obj = try self.emitPropGet(g, self.mod_exports_slot_pk);
                     _ = try self.emitPropSet(exp_obj, mb.export_prop_pk, 0, val_id);
+                }
+                if ((mb.export_var_id != wire_records.NONE)) {
+                    _ = try self.emitPutModuleVariable(mb.export_var_id, val_id);
                 }
                 return;
             }
@@ -8534,7 +8570,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             _ = &hi;
             while ((hi < 16)) : (hi = (hi + 1)) {
                 const shift: u6 = @as(u6, @intCast(((15 - hi) * 4)));
-                self.mod_hash[@as(usize, @intCast(hi))] = hex_digits[@as(usize, @intCast(@as(usize, @intCast((cp_shr(hval, shift) & 15)))))];
+                self.mod_hash[@as(usize, @intCast(hi))] = hex_digits[@as(usize, @intCast((cp_shr(hval, shift) & 15)))];
             }
             const init_fi = self.functions.items.len;
             self.init_fn_id = @as(u32, @intCast((1 + init_fi)));

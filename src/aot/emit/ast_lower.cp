@@ -22,6 +22,13 @@ pub const ModuleBinding = struct {
     import_prop_pk: u32 = wire_records.NONE,
     is_default_import: bool = false,
     export_prop_pk: u32 = wire_records.NONE,
+    export_var_id: u32 = wire_records.NONE,
+};
+
+pub const ModuleExportEntry = struct {
+    name: []const u8,
+    name_str_id: u32,
+    var_id: u32,
 };
 
 pub const CallArgs = struct {
@@ -241,6 +248,7 @@ pub const LoweredModule = struct {
     blocks: std.array_list.Managed(IRBlock),
     locals: std.array_list.Managed(LocalBinding),
     module_bindings: std.array_list.Managed(ModuleBinding),
+    exports: std.array_list.Managed(ModuleExportEntry),
     functions: std.array_list.Managed(FuncDef),
     class_fields: std.array_list.Managed(ClassFieldEntry),
     capture_names: std.array_list.Managed([]const u8),
@@ -302,6 +310,7 @@ pub const LoweredModule = struct {
             blocks: std.array_list.Managed(IRBlock).init(allocator),
             locals: std.array_list.Managed(LocalBinding).init(allocator),
             module_bindings: std.array_list.Managed(ModuleBinding).init(allocator),
+            exports: std.array_list.Managed(ModuleExportEntry).init(allocator),
             functions: std.array_list.Managed(FuncDef).init(allocator),
             class_fields: std.array_list.Managed(ClassFieldEntry).init(allocator),
             capture_names: std.array_list.Managed([]const u8).init(allocator),
@@ -367,6 +376,7 @@ pub const LoweredModule = struct {
         _.code.deinit();
         _.locals.deinit();
         _.module_bindings.deinit();
+        _.exports.deinit();
         _.functions.deinit();
         _.class_fields.deinit();
         _.capture_names.deinit();
@@ -1182,10 +1192,36 @@ pub const LoweredModule = struct {
         return null;
     }
 
+    fn emitPutModuleVariable(*_, var_id: u32, val_id: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_PUT_MODULE_VARIABLE, 0)?;
+        _.emitWord(var_id)?;
+        _.emitValWord(val_id)?;
+        return id;
+    }
+
+    fn ensureExportVar(*_, name: []const u8): u32! {
+        let ei: usize = 0;
+        while (ei < _.exports.items.len) : (ei += 1) {
+            if (std.mem.eql(u8, _.exports.items[ei].name, name)) {
+                return _.exports.items[ei].var_id;
+            }
+        }
+        const var_id = @as(u32, @intCast(_.exports.items.len));
+        const name_sid = _.internString(name)?;
+        _.exports.append(ModuleExportEntry{
+            name: name,
+            name_str_id: name_sid,
+            var_id: var_id,
+        })?;
+        return var_id;
+    }
+
     fn emitExportProp(*_, name: []const u8, val_id: u32)! {
         if (_.mod_exports_val == wire_records.NONE || name.len == 0) return;
         const pk = _.internPropKey(name)?;
         * = _.emitPropSet(_.mod_exports_val, pk, 0, val_id)?;
+        const var_id = _.ensureExportVar(name)?;
+        * = _.emitPutModuleVariable(var_id, val_id)?;
     }
 
     fn bindModuleVar(*_, name: []const u8, val_id: u32)! {
@@ -1197,6 +1233,7 @@ pub const LoweredModule = struct {
             _.module_bindings.items[idx].is_default_import = false;
             if (exp_pk != wire_records.NONE) {
                 _.module_bindings.items[idx].export_prop_pk = exp_pk;
+                _.module_bindings.items[idx].export_var_id = _.ensureExportVar(name)?;
             }
         } else {
             let key_buf = std.array_list.Managed(u8).init(_.allocator);
@@ -1206,12 +1243,14 @@ pub const LoweredModule = struct {
             key_buf.append('_')?;
             key_buf.appendSlice(name)?;
             slot_pk = _.internPropKey(key_buf.items)?;
+            const exp_var_id: u32 = if (exp_pk != wire_records.NONE) _.ensureExportVar(name)? else wire_records.NONE;
             _.module_bindings.append(ModuleBinding{
                 name: name,
                 slot_pk: slot_pk,
                 import_prop_pk: wire_records.NONE,
                 is_default_import: false,
                 export_prop_pk: exp_pk,
+                export_var_id: exp_var_id,
             })?;
         }
         const g = _.emitGlobalThis()?;
@@ -1350,6 +1389,9 @@ pub const LoweredModule = struct {
             if (mb.export_prop_pk != wire_records.NONE && _.mod_exports_slot_pk != wire_records.NONE) {
                 const exp_obj = _.emitPropGet(g, _.mod_exports_slot_pk)?;
                 * = _.emitPropSet(exp_obj, mb.export_prop_pk, 0, val_id)?;
+            }
+            if (mb.export_var_id != wire_records.NONE) {
+                * = _.emitPutModuleVariable(mb.export_var_id, val_id)?;
             }
             return;
         }

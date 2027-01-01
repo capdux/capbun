@@ -87,6 +87,8 @@ pub const OPCODE_NEW_DICTIONARY: u32 = 18;
 pub const OPCODE_FINISH_OBJECT: u32 = 19;
 pub const OPCODE_NEW_ARRAY: u32 = 20;
 pub const OPCODE_APPEND_ELEMENT: u32 = 21;
+pub const OPCODE_GET_MODULE_VARIABLE: u32 = 12;
+pub const OPCODE_PUT_MODULE_VARIABLE: u32 = 13;
 pub const OPCODE_APPEND_SPREAD: u32 = 22;
 pub const OPCODE_APPEND_HOLE: u32 = 23;
 pub const OPCODE_NEW_REG_EXP: u32 = 24;
@@ -219,6 +221,54 @@ pub struct DeclaredCaptureRecord {
 
     static fn untyped(): DeclaredCaptureRecord {
         return DeclaredCaptureRecord.init(TYPE_ANYTHING, NONE, 0, NONE);
+    }
+}
+
+pub const VARIABLE_WORDS: usize = 10;
+pub const MODULE_EXPORT_WORDS: usize = 14;
+pub const VAR_INIT_UNINITIALIZED: u32 = 0;
+pub const VAR_INIT_UNDEFINED: u32 = 1;
+pub const EXPORT_KIND_VARIABLE: u32 = 0;
+
+pub struct VariableRecord {
+    words: [10]u32,
+
+    static fn init(name_sid: u32, module_id: u32, init_kind: u32): VariableRecord {
+        let w: [10]u32 = @splat(@as(u32, 0));
+        w[0] = name_sid;      // name (Option<StringId>)
+        w[1] = module_id;     // module (ModuleId)
+        w[2] = TYPE_ANYTHING; // declared.ty (TypeId)
+        w[3] = NONE;          // declared.site
+        w[4] = 0;             // declared.flags
+        w[5] = init_kind;     // initialization
+        w[6] = NONE;          // function
+        w[7] = NONE;          // owner
+        w[8] = 0;             // flags
+        w[9] = NONE;          // place
+        return VariableRecord{ words: w };
+    }
+}
+
+pub struct ModuleExportRecord {
+    words: [14]u32,
+
+    static fn variable(name_sid: u32, var_id: u32): ModuleExportRecord {
+        let w: [14]u32 = @splat(@as(u32, 0));
+        w[0] = name_sid;             // name (StringId)
+        w[1] = EXPORT_KIND_VARIABLE; // kind
+        w[2] = var_id;               // variable (Option<VariableId>)
+        w[3] = NONE;                 // module
+        w[4] = NONE;                 // import_name
+        w[5] = 0;                    // phase (Evaluation)
+        w[6] = 0;                    // is_from_star_export
+        w[7] = 0;                    // is_hidden_until_initialized
+        w[8] = 0;                    // is_omitted
+        w[9] = NONE;                 // writer
+        w[10] = NONE;                // layout
+        w[11] = NONE;                // field
+        w[12] = NONE;                // link
+        w[13] = NONE;                // requested
+        return ModuleExportRecord{ words: w };
     }
 }
 

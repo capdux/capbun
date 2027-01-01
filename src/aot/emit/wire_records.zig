@@ -104,6 +104,50 @@ pub fn untyped() DeclaredCaptureRecord {
     }
 };
 
+pub const VariableRecord = struct {
+    words: [10]u32,
+    
+pub fn init(name_sid: u32, module_id: u32, init_kind: u32) VariableRecord {
+            var w: [10]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
+            _ = &w;
+            w[0] = name_sid;
+            w[1] = module_id;
+            w[2] = TYPE_ANYTHING;
+            w[3] = NONE;
+            w[4] = 0;
+            w[5] = init_kind;
+            w[6] = NONE;
+            w[7] = NONE;
+            w[8] = 0;
+            w[9] = NONE;
+            return VariableRecord{ .words = w };
+    }
+};
+
+pub const ModuleExportRecord = struct {
+    words: [14]u32,
+    
+pub fn variable(name_sid: u32, var_id: u32) ModuleExportRecord {
+            var w: [14]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
+            _ = &w;
+            w[0] = name_sid;
+            w[1] = EXPORT_KIND_VARIABLE;
+            w[2] = var_id;
+            w[3] = NONE;
+            w[4] = NONE;
+            w[5] = 0;
+            w[6] = 0;
+            w[7] = 0;
+            w[8] = 0;
+            w[9] = NONE;
+            w[10] = NONE;
+            w[11] = NONE;
+            w[12] = NONE;
+            w[13] = NONE;
+            return ModuleExportRecord{ .words = w };
+    }
+};
+
 pub const ModuleRecord = struct {
     words: [37]u32,
     
@@ -273,6 +317,8 @@ pub const OPCODE_NEW_DICTIONARY: u32 = 18;
 pub const OPCODE_FINISH_OBJECT: u32 = 19;
 pub const OPCODE_NEW_ARRAY: u32 = 20;
 pub const OPCODE_APPEND_ELEMENT: u32 = 21;
+pub const OPCODE_GET_MODULE_VARIABLE: u32 = 12;
+pub const OPCODE_PUT_MODULE_VARIABLE: u32 = 13;
 pub const OPCODE_APPEND_SPREAD: u32 = 22;
 pub const OPCODE_APPEND_HOLE: u32 = 23;
 pub const OPCODE_NEW_REG_EXP: u32 = 24;
@@ -344,6 +390,11 @@ pub const PROPERTY_KEY_WORDS: usize = 6;
 pub const MINIMAL_BODY_CODE_WORDS: usize = 12;
 pub const CONSOLE_LOG_HELLO_CODE_WORDS: usize = 41;
 pub const CONSOLE_LOG_HELLO_VALUE_COUNT: u32 = 6;
+pub const VARIABLE_WORDS: usize = 10;
+pub const MODULE_EXPORT_WORDS: usize = 14;
+pub const VAR_INIT_UNINITIALIZED: u32 = 0;
+pub const VAR_INIT_UNDEFINED: u32 = 1;
+pub const EXPORT_KIND_VARIABLE: u32 = 0;
 
 pub fn writeWellKnownTypes(sections: *tables.SectionWriter) !void {
         const i32_min: u64 = (cp_shl((if (comptime @typeInfo(@TypeOf(4294967295)) == .@"enum") cp_cast_int(u64, @intFromEnum(4294967295)) else if (comptime @typeInfo(@TypeOf(4294967295)) == .pointer and @typeInfo(@TypeOf(4294967295)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(4294967295)) else cp_cast_int(u64, 4294967295)), 32) | 2147483648);

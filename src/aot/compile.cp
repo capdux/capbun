@@ -1446,7 +1446,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
     return move out;
 }
 
-fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32, mod_id: u32, dep_fn_remap: []const u32, dep_mod_remap: []const u32) {
+fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32, mod_id: u32, dep_fn_remap: []const u32, dep_mod_remap: []const u32, var_base: u32) {
     const none = wire_records.NONE;
     let pos: usize = 0;
     while (pos < code.len) {
@@ -1490,6 +1490,16 @@ fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32
                 wire_records.OPCODE_CATCH_EXCEPTION,
                 => {
                     pos += 3;
+                },
+                wire_records.OPCODE_GET_MODULE_VARIABLE => {
+                    if (pos + 3 > code.len) return;
+                    if (code[pos + 2] != none) code[pos + 2] += var_base;
+                    pos += 3;
+                },
+                wire_records.OPCODE_PUT_MODULE_VARIABLE => {
+                    if (pos + 4 > code.len) return;
+                    if (code[pos + 2] != none) code[pos + 2] += var_base;
+                    pos += 4;
                 },
                 wire_records.OPCODE_STRING => {
                     if (pos + 3 > code.len) return;
@@ -2109,6 +2119,16 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     const bytes_total = dedup_bytes.items.len;
     const str_count = dedup_strings.items.len;
     const pk_count = dedup_pks.items.len;
+    let var_total: u64 = 0;
+    let export_total: u64 = 0;
+    {
+        let vm_i: usize = 0;
+        while (vm_i < mod_count) : (vm_i += 1) {
+            const vl = &output.program.modules.items[vm_i].lowered.?;
+            var_total += @as(u64, @intCast(vl.exports.items.len));
+            export_total += @as(u64, @intCast(vl.exports.items.len));
+        }
+    }
     const entry_count: u64 = @as(u64, @intCast(if (output.entry_points.items.len > 0) output.entry_points.items.len else mod_count));
 
     let totals: emit_layout.ListCounts = @splat(@as(u64, 0));
@@ -2120,7 +2140,9 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     totals[@intFromEnum(emit_layout.ProgramList.ClassParts)] = 1;
     totals[@intFromEnum(emit_layout.ProgramList.DeclaredTypes)] = @as(u64, @intCast(dt_count));
     totals[@intFromEnum(emit_layout.ProgramList.DeclaredCaptures)] = @as(u64, @intCast(dc_count));
+    totals[@intFromEnum(emit_layout.ProgramList.Variables)] = var_total;
     totals[@intFromEnum(emit_layout.ProgramList.Modules)] = @as(u64, @intCast(mod_count));
+    totals[@intFromEnum(emit_layout.ProgramList.ModuleExports)] = export_total;
     totals[@intFromEnum(emit_layout.ProgramList.Functions)] = @as(u64, @intCast(fn_count));
     totals[@intFromEnum(emit_layout.ProgramList.Code)] = @as(u64, @intCast(code_count));
     totals[@intFromEnum(emit_layout.ProgramList.Entries)] = entry_count;
@@ -2164,6 +2186,8 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     let dc_base: u32 = 0;
     let dt_base: u32 = 0;
     let code_base: u32 = 0;
+    let var_base: u32 = 0;
+    let export_base: u32 = 0;
 
     let mi: usize = 0;
     while (mi < mod_count) : (mi += 1) {
@@ -2185,7 +2209,49 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         const disp_str_id: u32 = disp_str_ids[mi];
         const has_req_cache = lowered.uses_require_cache;
         const per_mod_flags: u32 = (if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (has_req_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0);
-        const mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(mod_str_id, disp_str_id, fn_base, 0, 1, lowered.module_is_async, per_mod_flags);
+        let mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(mod_str_id, disp_str_id, fn_base, 0, 1, lowered.module_is_async, per_mod_flags);
+        const mod_exp_count = @as(u32, @intCast(lowered.exports.items.len));
+        if (mod_exp_count > 0) {
+            mod_rec.words[17] = export_base;
+            mod_rec.words[18] = mod_exp_count;
+            let ei: usize = 0;
+            while (ei < lowered.exports.items.len) : (ei += 1) {
+                const exp_ent = lowered.exports.items[ei];
+                const exp_sid = if (exp_ent.name_str_id != wire_records.NONE && @as(usize, exp_ent.name_str_id) < s_remap.len)
+                    s_remap[@as(usize, exp_ent.name_str_id)]
+                else
+                    wire_records.NONE;
+                const vrec = wire_records.VariableRecord.init(exp_sid, mod_idx, wire_records.VAR_INIT_UNDEFINED);
+                sections.pushRecords(.Variables, vrec.words[0..wire_records.VARIABLE_WORDS], 1)?;
+            }
+            let sorted_exps = allocator.alloc(usize, lowered.exports.items.len)?;
+            defer allocator.free(sorted_exps);
+            let si_i: usize = 0;
+            while (si_i < sorted_exps.len) : (si_i += 1) {
+                sorted_exps[si_i] = si_i;
+            }
+            // Insertion sort strictly by export name bytes (matches UTF-16 order for BMP/ASCII).
+            let a_i: usize = 1;
+            while (a_i < sorted_exps.len) : (a_i += 1) {
+                const key_idx = sorted_exps[a_i];
+                const key_name = lowered.exports.items[key_idx].name;
+                let j: usize = a_i;
+                while (j > 0 && std.mem.order(u8, lowered.exports.items[sorted_exps[j - 1]].name, key_name) == .gt) : (j -= 1) {
+                    sorted_exps[j] = sorted_exps[j - 1];
+                }
+                sorted_exps[j] = key_idx;
+            }
+            let se_i: usize = 0;
+            while (se_i < sorted_exps.len) : (se_i += 1) {
+                const exp_ent = lowered.exports.items[sorted_exps[se_i]];
+                const exp_sid = if (exp_ent.name_str_id != wire_records.NONE && @as(usize, exp_ent.name_str_id) < s_remap.len)
+                    s_remap[@as(usize, exp_ent.name_str_id)]
+                else
+                    wire_records.NONE;
+                const erec = wire_records.ModuleExportRecord.variable(exp_sid, var_base + exp_ent.var_id);
+                sections.pushRecords(.ModuleExports, erec.words[0..wire_records.MODULE_EXPORT_WORDS], 1)?;
+            }
+        }
         sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1)?;
 
         const fn_rec = wire_records.FunctionWireRecord.moduleBody(
@@ -2236,7 +2302,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 dep_fn_remap[di] = path_to_init_fn.get(lowered.dep_paths.items[di]) ?? wire_records.NONE;
                 dep_mod_remap[di] = path_to_mod_id.get(lowered.dep_paths.items[di]) ?? wire_records.NONE;
             }
-            let needs_reloc = fn_base != 0 || mod_idx != 0 || lowered.dep_paths.items.len > 0;
+            let needs_reloc = fn_base != 0 || mod_idx != 0 || var_base != 0 || lowered.dep_paths.items.len > 0;
             if (!needs_reloc) {
                 let si: usize = 0;
                 while (si < s_remap.len) : (si += 1) {
@@ -2261,7 +2327,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 const mod_code = allocator.alloc(u32, lowered.code.items.len)?;
                 defer allocator.free(mod_code);
                 @memcpy(mod_code, lowered.code.items);
-                relocateModuleCode(mod_code, s_remap, p_remap, fn_base, mod_idx, dep_fn_remap, dep_mod_remap);
+                relocateModuleCode(mod_code, s_remap, p_remap, fn_base, mod_idx, dep_fn_remap, dep_mod_remap, var_base);
                 sections.pushRecords(.Code, mod_code, mod_code.len)?;
             }
         }
@@ -2270,6 +2336,8 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         dc_base += @as(u32, @intCast(lowered.capture_names.items.len));
         dt_base += lowered.declared_type_count;
         code_base += @as(u32, @intCast(lowered.code.items.len));
+        var_base += mod_exp_count;
+        export_base += mod_exp_count;
     }
 
     if (output.entry_points.items.len > 0) {
