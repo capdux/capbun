@@ -3919,7 +3919,8 @@ JSC::Identifier GlobalObject::moduleLoaderResolve(JSGlobalObject* jsGlobalObject
     bool hasModuleMocks = globalObject->onLoadPlugins.hasVirtualModules();
     WTF::String resolved;
     if (hasModuleMocks) {
-        if (auto resolvedString = globalObject->onLoadPlugins.resolveVirtualModule(keyString, referrerString)) {
+        const WTF::String lookupKey = queryOfFileURL.isNull() ? keyString : makeString(keyString, queryOfFileURL);
+        if (auto resolvedString = globalObject->onLoadPlugins.resolveVirtualModule(lookupKey, referrerString)) {
             resolved = resolvedString.value();
         }
     } else {
@@ -4048,7 +4049,16 @@ JSC::JSPromise* GlobalObject::moduleLoaderImportModule(JSGlobalObject* jsGlobalO
     }
 
     if (globalObject->onLoadPlugins.hasVirtualModules()) {
-        if (auto resolution = globalObject->onLoadPlugins.resolveVirtualModule(moduleName, sourceURL.protocolIsFile() ? sourceOriginStringHolder : String())) {
+        WTF::String lookupName = moduleName;
+        if (moduleName.startsWith("file://"_s)) {
+            auto url = WTF::URL(moduleName);
+            if (url.isValid() && !url.isEmpty()) {
+                auto pathAndQuery = Bun::pathAndQueryOfFileURL(url);
+                if (!pathAndQuery.isNull())
+                    lookupName = pathAndQuery;
+            }
+        }
+        if (auto resolution = globalObject->onLoadPlugins.resolveVirtualModule(lookupName, sourceURL.protocolIsFile() ? sourceOriginStringHolder : String())) {
             resolvedIdentifier = JSC::Identifier::fromString(vm, resolution.value());
 
             auto result = JSC::importModule(globalObject, resolvedIdentifier, JSC::Identifier(), parameters, nullptr, phase);
