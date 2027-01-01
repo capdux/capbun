@@ -29,6 +29,7 @@ const {
   kAbortController,
   kPausedByReadStop,
   kRawTrailers,
+  kHeaderSource,
   NodeHTTPResponseFlags,
 } = require("internal/http");
 
@@ -38,7 +39,6 @@ const kHeaders = Symbol("kHeaders");
 const kReqShouldKeepAlive = Symbol("kReqShouldKeepAlive");
 const kHeadersDistinct = Symbol("kHeadersDistinct");
 const kRawHeaders = Symbol("kRawHeaders");
-const kHeaderSource = Symbol("kHeaderSource");
 const kHeadersCount = Symbol("kHeadersCount");
 const kTrailers = Symbol("kTrailers");
 const kTrailersCount = Symbol("kTrailersCount");
