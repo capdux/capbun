@@ -2445,7 +2445,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         let default_fragment = "".*;
         let default_import_source = "".*;
         if (opts.jsx == null) {
-            let resolved_runtime = Api.JsxRuntime.automatic;
+            let resolved_runtime = Api.JsxRuntime._none;
             if (runtime := jsx_runtime) {
                 resolved_runtime = resolve_jsx_runtime(runtime)?;
             }
@@ -2455,6 +2455,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                 import_source: (jsx_import_source ?? &default_import_source),
                 runtime: resolved_runtime,
                 development: false,
+                development_origin: .default,
                 side_effects: jsx_side_effects,
             };
         } else {
@@ -2467,7 +2468,8 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                 fragment: (jsx_fragment ?? opts.jsx.?.fragment),
                 import_source: (jsx_import_source ?? opts.jsx.?.import_source),
                 runtime: resolved_runtime,
-                development: false,
+                development: opts.jsx.?.development,
+                development_origin: opts.jsx.?.development_origin,
                 side_effects: jsx_side_effects,
             };
         }

@@ -1159,6 +1159,13 @@ function attachExternalSocketParser(
       res[kQueued] = true;
       res.socket = null;
       externalPipelineQueue.push({ req, res, shouldKeepAlive });
+      if (
+        !socket[kPipelineBackpressurePaused] &&
+        (socket._writableState?.needDrain || socket._httpMessage?.[kNeedDrain])
+      ) {
+        socket[kPipelineBackpressurePaused] = true;
+        socket.pause();
+      }
       emitExternalRequest(req, res);
     } else {
       const res = createExternalRes(req, shouldKeepAlive);
@@ -2423,6 +2430,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       }
     }
 
+    const wasSocketUpgraded = Boolean(this[kUpgraded] || this[kHandle]?.upgraded);
     const queue = this[kPipelineQueue];
     if (queue) {
       this[kPipelineQueue] = undefined;
@@ -2433,7 +2441,7 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         entry.handle?.setClosed?.();
         http_res[kHandle]?.setClosed?.();
         http_res[kQueued] = false;
-        if (http_req && !http_req.destroyed && !http_req[kHandle]?.upgraded) {
+        if (http_req && !http_req.destroyed && !wasSocketUpgraded) {
           const reqIncomplete = !http_req.complete;
           http_req[kHandle] = undefined;
           if (reqIncomplete && http_req.listenerCount("error") > 0) {
@@ -3795,6 +3803,16 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       handle,
       canUseInternalAssignSocket,
     });
+    if (
+      !socket[kPipelineBackpressurePaused] &&
+      (socket._writableState?.needDrain ||
+        (socket[kActiveResponseHandle]?.bufferedAmount ?? 0) > 0 ||
+        socket._httpMessage?.[kNeedDrain] ||
+        (socket[kPipelineQueuedBytes] || 0) >= (socket.writableHighWaterMark || 16384))
+    ) {
+      socket[kPipelineBackpressurePaused] = true;
+      socket[kActiveResponseHandle]?.pauseReads?.();
+    }
   } else if (!is_upgrade) {
     if (canUseInternalAssignSocket) {
       // ~10% performance improvement in JavaScriptCore due to avoiding .once("close", ...) and removing a listener

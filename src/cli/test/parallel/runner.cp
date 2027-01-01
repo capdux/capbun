@@ -478,7 +478,9 @@ fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context): !@Fiel
         if (jsx.import_source.len > 0) {
             argv.append(arena_alloc, printZ(arena_alloc, "--jsx-import-source={s}", .{jsx.import_source})?)?;
         }
-        argv.append(arena_alloc, printZ(arena_alloc, "--jsx-runtime={s}", .{@tagName(jsx.runtime)})?)?;
+        if (jsx.runtime != ._none) {
+            argv.append(arena_alloc, printZ(arena_alloc, "--jsx-runtime={s}", .{@tagName(jsx.runtime)})?)?;
+        }
         if (jsx.side_effects) {
             argv.append(arena_alloc, "--jsx-side-effects")?;
         }

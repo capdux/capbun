@@ -2220,13 +2220,13 @@ else => {
             var default_import_source = ("").*;
             _ = &default_import_source;
             if ((opts.jsx == null)) {
-                var resolved_runtime = Api.JsxRuntime.automatic;
+                var resolved_runtime = Api.JsxRuntime._none;
                 _ = &resolved_runtime;
                 if (jsx_runtime) |runtime| {
                     _ = &runtime;
                     resolved_runtime = try resolve_jsx_runtime(runtime);
                 }
-                opts.jsx = Api.Jsx{ .factory = ((jsx_factory) orelse ((&default_factory))), .fragment = ((jsx_fragment) orelse ((&default_fragment))), .import_source = ((jsx_import_source) orelse ((&default_import_source))), .runtime = resolved_runtime, .development = false, .side_effects = jsx_side_effects };
+                opts.jsx = Api.Jsx{ .factory = ((jsx_factory) orelse ((&default_factory))), .fragment = ((jsx_fragment) orelse ((&default_fragment))), .import_source = ((jsx_import_source) orelse ((&default_import_source))), .runtime = resolved_runtime, .development = false, .development_origin = .default, .side_effects = jsx_side_effects };
             } else {
                 var resolved_runtime = opts.jsx.?.runtime;
                 _ = &resolved_runtime;
@@ -2234,7 +2234,7 @@ else => {
                     _ = &runtime;
                     resolved_runtime = try resolve_jsx_runtime(runtime);
                 }
-                opts.jsx = Api.Jsx{ .factory = ((jsx_factory) orelse (opts.jsx.?.factory)), .fragment = ((jsx_fragment) orelse (opts.jsx.?.fragment)), .import_source = ((jsx_import_source) orelse (opts.jsx.?.import_source)), .runtime = resolved_runtime, .development = false, .side_effects = jsx_side_effects };
+                opts.jsx = Api.Jsx{ .factory = ((jsx_factory) orelse (opts.jsx.?.factory)), .fragment = ((jsx_fragment) orelse (opts.jsx.?.fragment)), .import_source = ((jsx_import_source) orelse (opts.jsx.?.import_source)), .runtime = resolved_runtime, .development = opts.jsx.?.development, .development_origin = opts.jsx.?.development_origin, .side_effects = jsx_side_effects };
             }
         }
         if ((cmd == .BuildCommand)) {

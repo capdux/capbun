@@ -1335,22 +1335,29 @@ pub struct BunfigParser {
                 }
             }
 
+            let has_jsx = false;
+            let has_jsx_runtime = false;
             let jsx_factory: string = "";
             let jsx_fragment: string = "";
             let jsx_import_source: string = "";
-            let jsx_runtime = api.JsxRuntime.automatic;
-            let jsx_dev = true;
+            let jsx_runtime = api.JsxRuntime._none;
+            let jsx_dev = false;
+            let jsx_dev_origin = api.JsxOrigin.default;
 
             if (expr := json.get("jsx")) {
                 if (value := expr.asString(allocator)) {
+                    has_jsx = true;
+                    has_jsx_runtime = true;
                     if (strings.eqlComptime(value, "react")) {
                         jsx_runtime = api.JsxRuntime.classic;
                     } else if (strings.eqlComptime(value, "react-jsx")) {
                         jsx_runtime = api.JsxRuntime.automatic;
                         jsx_dev = false;
+                        jsx_dev_origin = api.JsxOrigin.stated;
                     } else if (strings.eqlComptime(value, "react-jsxDEV")) {
                         jsx_runtime = api.JsxRuntime.automatic;
                         jsx_dev = true;
+                        jsx_dev_origin = api.JsxOrigin.stated;
                     } else {
                         _.addError(expr.loc, "Invalid jsx runtime, only 'react', 'react-jsx', and 'react-jsxDEV' are supported")?;
                     }
@@ -1359,45 +1366,56 @@ pub struct BunfigParser {
 
             if (expr := json.get("jsxImportSource")) {
                 if (value := expr.asString(allocator)) {
+                    has_jsx = true;
                     jsx_import_source = allocator.dupe(u8, value)?;
                 }
             }
 
             if (expr := json.get("jsxFragment")) {
                 if (value := expr.asString(allocator)) {
+                    has_jsx = true;
                     jsx_fragment = allocator.dupe(u8, value)?;
                 }
             }
 
             if (expr := json.get("jsxFactory")) {
                 if (value := expr.asString(allocator)) {
+                    has_jsx = true;
                     jsx_factory = allocator.dupe(u8, value)?;
                 }
             }
 
-            if (_.bunfig.jsx == null) {
-                _.bunfig.jsx = unsafe {
-                    api.Jsx{
-                        factory: @constCast(jsx_factory),
-                        fragment: @constCast(jsx_fragment),
-                        import_source: @constCast(jsx_import_source),
-                        runtime: jsx_runtime,
-                        development: jsx_dev,
+            if (has_jsx) {
+                if (_.bunfig.jsx == null) {
+                    _.bunfig.jsx = unsafe {
+                        api.Jsx{
+                            factory: @constCast(jsx_factory),
+                            fragment: @constCast(jsx_fragment),
+                            import_source: @constCast(jsx_import_source),
+                            runtime: jsx_runtime,
+                            development: jsx_dev,
+                            development_origin: jsx_dev_origin,
+                        }
+                    };
+                } else {
+                    let jsx: *api.Jsx = &_.bunfig.jsx.?;
+                    if (jsx_factory.len > 0) {
+                        jsx.factory = jsx_factory;
                     }
-                };
-            } else {
-                let jsx: *api.Jsx = &_.bunfig.jsx.?;
-                if (jsx_factory.len > 0) {
-                    jsx.factory = jsx_factory;
+                    if (jsx_fragment.len > 0) {
+                        jsx.fragment = jsx_fragment;
+                    }
+                    if (jsx_import_source.len > 0) {
+                        jsx.import_source = jsx_import_source;
+                    }
+                    if (has_jsx_runtime) {
+                        jsx.runtime = jsx_runtime;
+                        if (jsx_dev_origin == .stated) {
+                            jsx.development = jsx_dev;
+                            jsx.development_origin = jsx_dev_origin;
+                        }
+                    }
                 }
-                if (jsx_fragment.len > 0) {
-                    jsx.fragment = jsx_fragment;
-                }
-                if (jsx_import_source.len > 0) {
-                    jsx.import_source = jsx_import_source;
-                }
-                jsx.runtime = jsx_runtime;
-                jsx.development = jsx_dev;
             }
 
             if (expr := json.get("debug")) {

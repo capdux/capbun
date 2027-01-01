@@ -26,7 +26,7 @@ pub struct FreeSliceGuard<T> {
             unsafe { _.allocator.free(s); }
         }
     }
-};
+}
 
 pub struct FreeConstSliceGuard<T> {
     allocator: std.mem.Allocator,
@@ -41,7 +41,7 @@ pub struct FreeConstSliceGuard<T> {
             unsafe { _.allocator.free(s); }
         }
     }
-};
+}
 
 pub struct PathsMapFreeGuard {
     paths: (*PathsMap)?,
@@ -55,7 +55,7 @@ pub struct PathsMapFreeGuard {
             p.deinit();
         }
     }
-};
+}
 
 fn FlagSet(comptime Type: type): type {
     return std.EnumSet(std.meta.FieldEnum(Type));
@@ -82,7 +82,7 @@ pub struct PathsWildcardMatch {
     prefix: string,
     suffix: string,
     original_paths: []const string,
-};
+}
 
 pub struct TSConfigJSON {
     pub const @"new" = bun.TrivialNew(TSConfigJSON);
@@ -162,7 +162,8 @@ pub struct TSConfigJSON {
         return false;
     }
 
-    pub fn mergeJSX(let current: options.JSX.Pragma): options.JSX.Pragma {
+    pub fn mergeJSX(current_in: options.JSX.Pragma): options.JSX.Pragma {
+        let current = current_in;
         if (_.jsx_flags.contains(.factory)) {
             current.factory = _.jsx.factory;
         }
@@ -181,6 +182,32 @@ pub struct TSConfigJSON {
         }
 
         if (_.jsx_flags.contains(.development)) {
+            current.development = _.jsx.development;
+        }
+
+        return current;
+    }
+
+    pub fn mergeJSXIfUnstated(current_in: options.JSX.Pragma): options.JSX.Pragma {
+        let current = current_in;
+        if (_.jsx_flags.contains(.factory) && !current.stated.factory) {
+            current.factory = _.jsx.factory;
+        }
+
+        if (_.jsx_flags.contains(.fragment) && !current.stated.fragment) {
+            current.fragment = _.jsx.fragment;
+        }
+
+        if (_.jsx_flags.contains(.import_source) && !current.stated.import_source) {
+            current.import_source = _.jsx.import_source;
+            current.package_name = _.jsx.package_name;
+        }
+
+        if (_.jsx_flags.contains(.runtime) && !current.stated.runtime) {
+            current.runtime = _.jsx.runtime;
+        }
+
+        if (_.jsx_flags.contains(.development) && !current.stated.development) {
             current.development = _.jsx.development;
         }
 

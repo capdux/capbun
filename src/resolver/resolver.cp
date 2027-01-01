@@ -2043,7 +2043,6 @@ pub struct Resolver {
                         )) {
                             if (remap.len == 0) {
                                 result.path_pair.primary.is_disabled = true;
-                                result.path_pair.primary = Fs.Path.initWithNamespace(remap, "file");
                             } else {
                                 switch (r.resolveWithoutRemapping(browser_scope, remap, kind, global_cache)) {
                                     .success => |remapped| {
@@ -4329,29 +4328,23 @@ pub struct Resolver {
 
                 const total_length: u32? = strings.indexOfChar(original_path, '*');
                 const prefix_len = total_length ?? original_path.len;
-                let prefix_parts = [abs_base_url, original_path[0..prefix_len]];
+                const orig_prefix = original_path[0..prefix_len];
+                const suffix = if (total_length != null) std.mem.trimLeft(u8, original_path[total_length.? ..], "*") else "";
 
-                // Concatenate the matched text with the suffix from the wildcard path
-                let matched_text_with_suffix = bufs(.tsconfig_match_full_buf3);
-                let matched_text_with_suffix_len: usize = 0;
+                // Concatenate prefix + matched_text + suffix BEFORE path-joining with abs_base_url
+                // so that "./test3-succ*s.ts" + "es" => "./test3-success.ts" (not "./test3-succ/ess.ts").
+                let substituted = bufs(.tsconfig_match_full_buf3);
+                const substituted_len: usize = orig_prefix.len + (if (total_length != null) matched_text.len + suffix.len else 0);
+                if (substituted_len > substituted.len) continue;
                 if (total_length != null) {
-                    const suffix = std.mem.trimLeft(u8, original_path[total_length.? ..], "*");
-                    matched_text_with_suffix_len = matched_text.len + suffix.len;
-                    if (matched_text_with_suffix_len > matched_text_with_suffix.len) continue;
-                    bun.concat(u8, matched_text_with_suffix, &.{ matched_text, suffix });
+                    bun.concat(u8, substituted, &.{ orig_prefix, matched_text, suffix });
+                } else {
+                    @memcpy(substituted[0..orig_prefix.len], orig_prefix);
                 }
 
-                // 1. Normalize the base path
-                // so that "/Users/foo/project/", "../components/*" => "/Users/foo/components/""
-                const prefix_opt = r.fs.absBufChecked(&prefix_parts, bufs(.tsconfig_match_full_buf2));
-                if (prefix_opt == null) continue;
-                const prefix = prefix_opt.?;
-
-                // 2. Join the new base path with the matched result
-                // so that "/Users/foo/components/", "/foo/bar" => /Users/foo/components/foo/bar
                 let parts: [2][]const u8 = [
-                    prefix,
-                    if (matched_text_with_suffix_len > 0) std.mem.trimLeft(u8, matched_text_with_suffix[0..matched_text_with_suffix_len], "/") else "",
+                    abs_base_url,
+                    substituted[0..substituted_len],
                 ];
                 const absolute_original_path_opt = r.fs.absBufChecked(
                     &parts,

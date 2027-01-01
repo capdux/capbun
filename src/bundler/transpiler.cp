@@ -364,9 +364,7 @@ pub struct Transpiler {
             if (root_dir := transpiler.resolver.readDirInfo(transpiler.fs.top_level_dir) catch null) {
                 if (tsconfig := root_dir.tsconfig_json) {
                     // If we don't explicitly pass JSX, try to get it from the root tsconfig
-                    if (transpiler.options.transform_options.jsx == null) {
-                        transpiler.options.jsx = tsconfig.jsx;
-                    }
+                    transpiler.options.jsx = tsconfig.mergeJSXIfUnstated(transpiler.options.jsx);
                     transpiler.options.emit_decorator_metadata = tsconfig.emit_decorator_metadata;
                     transpiler.options.experimental_decorators = tsconfig.experimental_decorators;
                     if (v := tsconfig.use_define_for_class_fields) {
@@ -405,7 +403,7 @@ pub struct Transpiler {
                 const dir_info = dir_info_opt.?;
 
                 if (tsconfig := dir_info.tsconfig_json) {
-                    _.options.jsx = tsconfig.mergeJSX(_.options.jsx);
+                    _.options.jsx = tsconfig.mergeJSXIfUnstated(_.options.jsx);
                 }
 
                 // Snapshot the directory listing under entries_mutex so concurrent

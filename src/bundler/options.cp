@@ -1502,6 +1502,14 @@ pub struct JSXImportSource {
     production: string = "react/jsx-runtime",
 }
 
+pub struct JSXStatedFlags {
+    factory: bool = false,
+    fragment: bool = false,
+    runtime: bool = false,
+    import_source: bool = false,
+    development: bool = false,
+}
+
 pub struct JSXPragma {
     // these need to be arrays
     factory: []const string = JSXDefaults.Factory,
@@ -1522,6 +1530,7 @@ pub struct JSXPragma {
     development: bool = true,
     parse: bool = true,
     side_effects: bool = false,
+    stated: JSXStatedFlags = {},
 
     pub const ImportSource = JSXImportSource;
     pub const Defaults = JSXDefaults;
@@ -1636,22 +1645,31 @@ pub struct JSXPragma {
 
         if (jsx.fragment.len > 0) {
             pragma.fragment = memberListToComponentsIfDifferent(allocator, pragma.fragment, jsx.fragment)?;
+            pragma.stated.fragment = true;
         }
 
         if (jsx.factory.len > 0) {
             pragma.factory = memberListToComponentsIfDifferent(allocator, pragma.factory, jsx.factory)?;
+            pragma.stated.factory = true;
         }
 
-        pragma.runtime = jsx.runtime;
+        if (jsx.runtime != ._none) {
+            pragma.runtime = jsx.runtime;
+            pragma.stated.runtime = true;
+        }
         pragma.side_effects = jsx.side_effects;
 
         if (jsx.import_source.len > 0) {
             pragma.package_name = jsx.import_source;
             JSXPragma.setImportSource(&pragma, allocator);
             pragma.classic_import_source = pragma.package_name;
+            pragma.stated.import_source = true;
         }
 
-        pragma.development = jsx.development;
+        if (jsx.development_origin == .stated) {
+            pragma.development = jsx.development;
+            pragma.stated.development = true;
+        }
         pragma.parse = true;
         return pragma;
     }
