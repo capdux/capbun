@@ -23,6 +23,12 @@ fn is_cp_result(comptime __T: type) bool {
 fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
+comptime {
+    const close_duplex_fn = Bun__closeDuplexTLSOfGraphContext;
+    _ = &close_duplex_fn;
+    _ = @export((&close_duplex_fn), .{ .name = "Bun__closeDuplexTLSOfGraphContext" });
+
+}
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -384,10 +390,14 @@ pub const DuplexUpgradeContext = struct {
     in_callback: u32 = 0,
     released: bool = false,
     task_queued: bool = false,
+    graph_context_id: u32 = 0,
+    graph_linked: bool = false,
+    graph_prev: ?*DuplexUpgradeContext = null,
+    graph_next: ?*DuplexUpgradeContext = null,
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.tls_for_slots = null; self_ptr.task_event = .StartTLS; self_ptr.owned_ctx = null; self_ptr.is_open = false; self_ptr.mode = .client; self_ptr.in_callback = 0; self_ptr.released = false; self_ptr.task_queued = false; return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.tls_for_slots = null; self_ptr.task_event = .StartTLS; self_ptr.owned_ctx = null; self_ptr.is_open = false; self_ptr.mode = .client; self_ptr.in_callback = 0; self_ptr.released = false; self_ptr.task_queued = false; self_ptr.graph_context_id = 0; self_ptr.graph_linked = false; self_ptr.graph_prev = null; self_ptr.graph_next = null; return self_ptr; }
     
-pub fn init(self: *DuplexUpgradeContext, upgrade: uws.UpgradedDuplex, tls: ?*TLSSocket, tls_for_slots: ?*TLSSocket, vm: *jsc.VirtualMachine, task: jsc.AnyTask, task_event: DuplexUpgradeEventState, ssl_config: ?jsc.API.ServerConfig.SSLConfig, owned_ctx: ?*BoringSSL.SSL_CTX, is_open: bool, mode: SocketMode, in_callback: u32, released: bool, task_queued: bool) void {
+pub fn init(self: *DuplexUpgradeContext, upgrade: uws.UpgradedDuplex, tls: ?*TLSSocket, tls_for_slots: ?*TLSSocket, vm: *jsc.VirtualMachine, task: jsc.AnyTask, task_event: DuplexUpgradeEventState, ssl_config: ?jsc.API.ServerConfig.SSLConfig, owned_ctx: ?*BoringSSL.SSL_CTX, is_open: bool, mode: SocketMode, in_callback: u32, released: bool, task_queued: bool, graph_context_id: u32, graph_linked: bool, graph_prev: ?*DuplexUpgradeContext, graph_next: ?*DuplexUpgradeContext) void {
         var __upgrade_moved = false; _ = &__upgrade_moved;
         defer if (!__upgrade_moved) { __upgrade_moved = true; cp_drop(upgrade); };
         var __task_moved = false; _ = &__task_moved;
@@ -413,6 +423,10 @@ pub fn init(self: *DuplexUpgradeContext, upgrade: uws.UpgradedDuplex, tls: ?*TLS
             self.in_callback = in_callback;
             self.released = released;
             self.task_queued = task_queued;
+            self.graph_context_id = graph_context_id;
+            self.graph_linked = graph_linked;
+            self.graph_prev = graph_prev;
+            self.graph_next = graph_next;
     }
     
 pub fn leaveCallback(self: *DuplexUpgradeContext) void {
@@ -423,6 +437,7 @@ pub fn leaveCallback(self: *DuplexUpgradeContext) void {
                     self.owned_ctx = null;
                     _ = BoringSSL.SSL_CTX_free(ctx);
                 }
+                _ = unlinkDuplexContext(self);
                 _ = self.upgrade.deinit();
                 _ = uws.UpgradedDuplex.live_count.fetchSub(1, .monotonic);
                 _ = bun.destroy(self);
@@ -683,6 +698,7 @@ pub fn release(self: *DuplexUpgradeContext) void {
                     self.owned_ctx = null;
                     _ = BoringSSL.SSL_CTX_free(ctx);
                 }
+                _ = unlinkDuplexContext(self);
                 _ = self.upgrade.deinit();
                 _ = uws.UpgradedDuplex.live_count.fetchSub(1, .monotonic);
                 _ = bun.destroy(self);
@@ -712,6 +728,7 @@ pub const WindowsNamedPipeContext = (if (Environment.isWindows) @import("./Windo
 pub const TCPSocket = NewSocket(false);
 pub const TLSSocket = NewSocket(true);
 const log = Output.scoped(.Socket, .visible);
+var live_duplex_head: ?*DuplexUpgradeContext = null;
 const H2FrameParser = _h2_frame_parser.H2FrameParser;
 const Async = bun.Async;
 const Environment = bun.Environment;
@@ -3569,6 +3586,61 @@ pub fn tcp_socket_function_that_returns_null(self: *@This(), _: *jsc.JSGlobalObj
 };
 }
 
+extern "c" fn Bun__currentModuleGraphContextId(globalObject: *jsc.JSGlobalObject) callconv(.c) u32;
+
+pub fn linkDuplexContext(ctx: *DuplexUpgradeContext) void {
+        if ((ctx.graph_context_id == 0)) {
+            return;
+        }
+        ctx.graph_prev = null;
+        ctx.graph_next = live_duplex_head;
+        if (live_duplex_head) |head| {
+            _ = &head;
+            head.graph_prev = ctx;
+        }
+        live_duplex_head = ctx;
+}
+
+pub fn unlinkDuplexContext(ctx: *DuplexUpgradeContext) void {
+        if ((!ctx.graph_linked)) {
+            return;
+        }
+        ctx.graph_linked = false;
+        if (ctx.graph_prev) |prev| {
+            _ = &prev;
+            prev.graph_next = ctx.graph_next;
+        } else {
+            live_duplex_head = ctx.graph_next;
+        }
+        if (ctx.graph_next) |next| {
+            _ = &next;
+            next.graph_prev = ctx.graph_prev;
+        }
+        ctx.graph_prev = null;
+        ctx.graph_next = null;
+}
+
+pub fn Bun__closeDuplexTLSOfGraphContext(context_id: u32) callconv(.c) void {
+        if ((context_id == 0)) {
+            return;
+        }
+        var cur = live_duplex_head;
+        _ = &cur;
+        while (cur) |ctx| {
+            _ = &ctx;
+            cur = ctx.graph_next;
+            if ((ctx.graph_context_id == context_id)) {
+                _ = unlinkDuplexContext(ctx);
+                if (ctx.tls) |tls| {
+                    _ = &tls;
+                    _ = tls.poll_ref.unref(ctx.vm);
+                    tls.socket = TLSSocket.Socket{ .socket = .detached };
+                }
+                _ = ctx.release();
+            }
+        }
+}
+
 pub fn hasCustomCheckServerIdentity(globalObject: *jsc.JSGlobalObject, opts: JSValue) bool {
         if ((!opts.isObject())) {
             return false;
@@ -3774,8 +3846,10 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
         if (((_ctx_guard.ctx == null) and (socket_config != null))) {
             final_ssl_config = (socket_config.?).*;
         }
-        var duplexContext = DuplexUpgradeContext.new(.{ .upgrade = undefined, .tls = tls, .tls_for_slots = tls, .vm = globalObject.bunVM(), .task = undefined, .ssl_config = final_ssl_config, .owned_ctx = _ctx_guard.ctx, .mode = (if (is_server) .duplex_server else .client) });
+        const graph_ctx_id = Bun__currentModuleGraphContextId(globalObject);
+        var duplexContext = DuplexUpgradeContext.new(.{ .upgrade = undefined, .tls = tls, .tls_for_slots = tls, .vm = globalObject.bunVM(), .task = undefined, .ssl_config = final_ssl_config, .owned_ctx = _ctx_guard.ctx, .mode = (if (is_server) .duplex_server else .client), .graph_context_id = graph_ctx_id, .graph_linked = (graph_ctx_id != 0) });
         _ = &duplexContext;
+        _ = linkDuplexContext(duplexContext);
         _ = uws.UpgradedDuplex.live_count.fetchAdd(1, .monotonic);
         _ctx_guard.ctx = null;
         if ((duplexContext.ssl_config == null)) {

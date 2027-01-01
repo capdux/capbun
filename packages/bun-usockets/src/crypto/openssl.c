@@ -1012,6 +1012,18 @@ int us_ssl_ctx_set_verify_signature_algorithms(SSL_CTX *ctx) {
 
 /* Exported for quic.c (lsquic configures ALPN/transport-params on the SSL_CTX
  * directly) and as the body of us_ssl_ctx_from_options. */
+static int us_alpn_select_cb(SSL *ssl, const unsigned char **out, unsigned char *outlen,
+                             const unsigned char *in, unsigned int inlen, void *arg) {
+  (void)arg;
+  if (us_ssl_listener_ex_idx < 0) return SSL_TLSEXT_ERR_NOACK;
+  struct us_listen_socket_t *ls = (struct us_listen_socket_t *)SSL_get_ex_data(ssl, us_ssl_listener_ex_idx);
+  if (!ls || !ls->alpn || ls->alpn_length == 0) return SSL_TLSEXT_ERR_NOACK;
+  if (SSL_select_next_proto((unsigned char **)out, outlen, ls->alpn, ls->alpn_length, in, inlen) == OPENSSL_NPN_NEGOTIATED) {
+    return SSL_TLSEXT_ERR_OK;
+  }
+  return ls->alpn_required ? SSL_TLSEXT_ERR_ALERT_FATAL : SSL_TLSEXT_ERR_NOACK;
+}
+
 SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
                               enum create_bun_socket_error_t *err) {
   ERR_clear_error();
@@ -1422,6 +1434,7 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
     SSL_CTX_set_session_psk_dhe_timeout(ssl_context, options.session_timeout);
   }
   SSL_CTX_sess_set_new_cb(ssl_context, us_ssl_new_session_cb);
+  SSL_CTX_set_alpn_select_cb(ssl_context, us_alpn_select_cb, NULL);
   us_ssl_ctx_reject_blocked_keys(ssl_context);
 
   return ssl_context;
@@ -2848,6 +2861,34 @@ void *us_internal_ssl_sni_userdata(struct us_socket_t *s) {
   return us_socket_server_name_userdata(s);
 }
 
+void us_listen_socket_set_alpn(struct us_listen_socket_t *ls,
+                               const unsigned char *protocols, unsigned int length, int required) {
+  if (ls->alpn) {
+    us_free(ls->alpn);
+    ls->alpn = NULL;
+    ls->alpn_length = 0;
+  }
+  if (protocols && length > 0) {
+    unsigned char *copy = (unsigned char *)us_malloc(length);
+    if (copy) {
+      memcpy(copy, protocols, length);
+      ls->alpn = copy;
+      ls->alpn_length = length;
+      ls->alpn_required = required;
+    }
+  } else {
+    ls->alpn_required = 0;
+  }
+}
+
+int us_socket_alpn_is_h2(struct us_socket_t *s) {
+  if (!s->ssl) return 0;
+  const unsigned char *proto = NULL;
+  unsigned int len = 0;
+  SSL_get0_alpn_selected(s_ssl(s), &proto, &len);
+  return len == 2 && proto[0] == 'h' && proto[1] == '2';
+}
+
 void us_internal_listen_socket_ssl_free(struct us_listen_socket_t *ls) {
   /* Accepted sockets carry `ls` in per-SSL ex_data so sni_cb can reach the
    * listener's SNI tree. Those sockets may outlive the listener (server.close()
@@ -2881,6 +2922,11 @@ void us_internal_listen_socket_ssl_free(struct us_listen_socket_t *ls) {
   if (ls->ssl_ctx) {
     us_internal_ssl_ctx_unref(ls->ssl_ctx);
     ls->ssl_ctx = NULL;
+  }
+  if (ls->alpn) {
+    us_free(ls->alpn);
+    ls->alpn = NULL;
+    ls->alpn_length = 0;
   }
   if (ls->sni) {
     if (--ls->sni->refs == 0) {

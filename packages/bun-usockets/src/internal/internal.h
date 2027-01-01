@@ -447,6 +447,10 @@ struct us_listen_socket_t {
   /* SNI hostname → {SSL_CTX*, user*} tree. Owned (refcounted). */
   struct us_sni_tree_t *sni;
   void (*on_server_name)(struct us_socket_t *, const char *hostname);
+  /* Wire-format ALPN protocol list (e.g. "\x02h2\x08http/1.1"). Owned. */
+  unsigned char *alpn;
+  unsigned int alpn_length;
+  int alpn_required;
   unsigned int socket_ext_size;
   /* kind to stamp on accepted sockets. */
   unsigned char accept_kind;

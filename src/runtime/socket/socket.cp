@@ -2675,6 +2675,55 @@ pub enum DuplexUpgradeEventState(u8) {
     Close,
 }
 
+@extern fn Bun__currentModuleGraphContextId(globalObject: *jsc.JSGlobalObject): u32;
+let live_duplex_head: (*DuplexUpgradeContext)? = null;
+
+fn linkDuplexContext(ctx: *DuplexUpgradeContext) {
+    if (ctx.graph_context_id == 0) return;
+    ctx.graph_prev = null;
+    ctx.graph_next = live_duplex_head;
+    if (head := live_duplex_head) {
+        head.graph_prev = ctx;
+    }
+    live_duplex_head = ctx;
+}
+
+fn unlinkDuplexContext(ctx: *DuplexUpgradeContext) {
+    if (!ctx.graph_linked) return;
+    ctx.graph_linked = false;
+    if (prev := ctx.graph_prev) {
+        prev.graph_next = ctx.graph_next;
+    } else {
+        live_duplex_head = ctx.graph_next;
+    }
+    if (next := ctx.graph_next) {
+        next.graph_prev = ctx.graph_prev;
+    }
+    ctx.graph_prev = null;
+    ctx.graph_next = null;
+}
+
+pub fn Bun__closeDuplexTLSOfGraphContext(context_id: u32) callconv(.c) {
+    if (context_id == 0) return;
+    let cur = live_duplex_head;
+    while (ctx := cur) {
+        cur = ctx.graph_next;
+        if (ctx.graph_context_id == context_id) {
+            unlinkDuplexContext(ctx);
+            if (tls := ctx.tls) {
+                tls.poll_ref.unref(ctx.vm);
+                tls.socket = TLSSocket.Socket{ .socket = .detached };
+            }
+            ctx.release();
+        }
+    }
+}
+
+comptime {
+    const close_duplex_fn = Bun__closeDuplexTLSOfGraphContext;
+    @export(&close_duplex_fn, .{ name: "Bun__closeDuplexTLSOfGraphContext" });
+}
+
 pub class DuplexUpgradeContext {
     upgrade: uws.UpgradedDuplex,
     tls: (*TLSSocket)?,
@@ -2689,6 +2738,10 @@ pub class DuplexUpgradeContext {
     in_callback: u32 = 0,
     released: bool = false,
     task_queued: bool = false,
+    graph_context_id: u32 = 0,
+    graph_linked: bool = false,
+    graph_prev: (*DuplexUpgradeContext)? = null,
+    graph_next: (*DuplexUpgradeContext)? = null,
 
     pub const EventState = DuplexUpgradeEventState;
 
@@ -2701,6 +2754,7 @@ pub class DuplexUpgradeContext {
                 _.owned_ctx = null;
                 BoringSSL.SSL_CTX_free(ctx);
             }
+            unlinkDuplexContext(_);
             _.upgrade.deinit();
             * = uws.UpgradedDuplex.live_count.fetchSub(1, .monotonic);
             bun.destroy(_);
@@ -2906,6 +2960,7 @@ pub class DuplexUpgradeContext {
                 _.owned_ctx = null;
                 BoringSSL.SSL_CTX_free(ctx);
             }
+            unlinkDuplexContext(_);
             _.upgrade.deinit();
             * = uws.UpgradedDuplex.live_count.fetchSub(1, .monotonic);
             bun.destroy(_);
@@ -3092,6 +3147,7 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
         final_ssl_config = socket_config.?.*;
     }
 
+    const graph_ctx_id = Bun__currentModuleGraphContextId(globalObject);
     let duplexContext = DuplexUpgradeContext.new(.{
         .upgrade = undefined,
         .tls = tls,
@@ -3101,7 +3157,10 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
         .ssl_config = final_ssl_config,
         .owned_ctx = _ctx_guard.ctx,
         .mode = if (is_server) .duplex_server else .client,
+        .graph_context_id = graph_ctx_id,
+        .graph_linked = graph_ctx_id != 0,
     });
+    linkDuplexContext(duplexContext);
     * = uws.UpgradedDuplex.live_count.fetchAdd(1, .monotonic);
     _ctx_guard.ctx = null;
     if (duplexContext.ssl_config == null) {

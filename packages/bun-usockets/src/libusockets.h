@@ -375,6 +375,9 @@ void us_internal_ssl_mark_sni_selected(us_socket_r s);
 struct x509_st *us_ssl_get_certificate(struct ssl_st *ssl);
 struct x509_store_st *us_ssl_ctx_ensure_private_cert_store(struct ssl_ctx_st *ctx);
 void *us_socket_server_name_userdata(us_socket_r s);
+void us_listen_socket_set_alpn(struct us_listen_socket_t *ls,
+    const unsigned char *protocols, unsigned int length, int required);
+int us_socket_alpn_is_h2(us_socket_r s);
 
 /* ── Connect ──────────────────────────────────────────────────────────────
  * Returns either us_socket_t* (fast path, *is_connecting=1) or
