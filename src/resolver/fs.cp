@@ -2307,11 +2307,11 @@ pub struct FileSystem {
     /// normalization) would overflow `buf`. Use when `parts` may contain
     /// user-controlled input of arbitrary length.
     static fn absBufChecked(f: *@This(), parts: []const string, buf: []u8): string? {
-        return path_handler.joinAbsStringBufChecked(f.top_level_dir, buf, parts, .auto);
+        return path_handler.joinAbsStringBufChecked(f.top_level_dir, buf, parts, .loose);
     }
 
     static fn absBufZ(f: *@This(), parts: auto, buf: []u8): [:0]const u8 {
-        return path_handler.joinAbsStringBufZ(f.top_level_dir, buf, parts, .auto);
+        return path_handler.joinAbsStringBufZ(f.top_level_dir, buf, parts, .loose);
     }
 
     static fn joinAlloc(f: *@This(), allocator: std.mem.Allocator, parts: auto): !string {

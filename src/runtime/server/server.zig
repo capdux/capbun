@@ -5425,6 +5425,15 @@ pub fn freeThreadLocalRequestPools() void {
                     }
                 }
             }
+            if (Server.H2RequestContext.pool) |pool| {
+                _ = &pool;
+                if ((!pool.isInUse())) {
+                    {
+                        _ = bun.default_allocator.destroy(pool);
+                    }
+                    Server.H2RequestContext.pool = null;
+                }
+            }
         }
 }
 

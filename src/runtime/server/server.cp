@@ -4544,6 +4544,12 @@ pub fn freeThreadLocalRequestPools() {
                 }
             }
         }
+        if (pool := Server.H2RequestContext.pool) {
+            if (!pool.isInUse()) {
+                unsafe { bun.default_allocator.destroy(pool); }
+                Server.H2RequestContext.pool = null;
+            }
+        }
     }
 }
 pub union(enum) _AnyUserRouteList {
