@@ -1086,7 +1086,12 @@ fn HTTPServerWritableProto(comptime ssl: bool, comptime http3: bool, comptime ht
                     return true;
                 }
             } else {
-                if (!_.send(chunk)) { return false; }
+                if (!_.send(chunk)) {
+                    if (_.end_len == 0 && to_write > 0) {
+                        _.handleWrote(to_write);
+                    }
+                    return false;
+                }
                 total_written = chunk.len;
                 if (_.requested_end) {
                     if (res := _.res) { res.clearOnWritable(); }

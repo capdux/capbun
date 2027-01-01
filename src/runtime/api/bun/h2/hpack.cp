@@ -46,6 +46,10 @@ pub struct Coder {
         return _.hpack.encode(name, value, never_index, dst, offset);
     }
 
+    fn setDecoderMaxCapacity(*_, capacity: u32) {
+        _.hpack.setDecoderMaxCapacity(capacity);
+    }
+
     /// Decode one header. Result aliases a shared buffer; copy before the next call.
     fn decode(*_, src: []const u8): !DecodeResult {
         return _.hpack.decode(src);

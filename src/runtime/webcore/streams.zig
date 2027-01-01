@@ -1423,6 +1423,9 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
                 }
             } else {
                 if ((!self.send(chunk))) {
+                    if (((self.end_len == 0) and (to_write > 0))) {
+                        _ = self.handleWrote(to_write);
+                    }
                     return false;
                 }
                 total_written = chunk.len;

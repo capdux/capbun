@@ -187,6 +187,7 @@ pub struct Connection {
     strict_field_whitespace: bool = true,
     acked_local_initial_window: u32 = 65_535,
     pending_local_window_acks: std.array_list.Managed(u32),
+    pending_local_table_acks: std.array_list.Managed(u32),
     invalid_frame_count: u32 = 0,
     max_settings: u32 = 32,
 
@@ -231,6 +232,7 @@ pub struct Connection {
             local_settings: local,
             remote_settings: Settings.initDefault(),
             pending_local_window_acks: std.array_list.Managed(u32).init(allocator),
+            pending_local_table_acks: std.array_list.Managed(u32).init(allocator),
             send_window: SendWindow.initDefault(),
             recv_window: RecvWindow.initDefault(),
             hpack_coder: hpack.Coder.init(local.header_table_size),
@@ -252,6 +254,7 @@ pub struct Connection {
         _.replenish_order.deinit();
         _.evict_buf.deinit();
         _.pending_local_window_acks.deinit();
+        _.pending_local_table_acks.deinit();
     }
 
     // ---- Outbound -------------------------------------------------------
@@ -278,6 +281,7 @@ pub struct Connection {
         let buf: [42]u8 = undefined; // Settings.STANDARD_COUNT * 6
         const n = _.local_settings.packStandard(&buf);
         _.pending_local_window_acks.append(_.local_settings.initial_window_size) catch {};
+        _.pending_local_table_acks.append(_.local_settings.header_table_size) catch {};
         * = _.writeFrame(sink, .Settings, 0, 0, buf[0..n]);
     }
 
@@ -527,6 +531,11 @@ pub struct Connection {
                 _.acked_local_initial_window = _.pending_local_window_acks.orderedRemove(0);
             } else {
                 _.acked_local_initial_window = _.local_settings.initial_window_size;
+            }
+            if (_.pending_local_table_acks.items.len > 0) {
+                _.hpack_coder.setDecoderMaxCapacity(_.pending_local_table_acks.orderedRemove(0));
+            } else {
+                _.hpack_coder.setDecoderMaxCapacity(_.local_settings.header_table_size);
             }
             const snapshot = _.local_settings;
             sink.sinkOnLocalSettings(&snapshot);

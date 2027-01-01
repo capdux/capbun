@@ -18,6 +18,8 @@ export fn lshpack_wrapper_init(alloc: MallocFn?, free: FreeFn?, capacity: usize)
 @extern("c")
 export fn lshpack_wrapper_enc_set_max_capacity(*_: *HPACK, max_capacity: u32);
 @extern("c")
+export fn lshpack_wrapper_dec_set_max_capacity(*_: *HPACK, max_capacity: u32);
+@extern("c")
 export fn lshpack_wrapper_deinit(*_: *HPACK);
 @extern("c")
 export fn lshpack_wrapper_decode(*_: *HPACK, src: [*]const u8, src_len: usize, output: *lshpack_header): usize;
@@ -47,9 +49,13 @@ export struct HPACK {
         if (offset == 0) return error.UnableToDecode;
         if (header.name_len == 0) return error.EmptyHeaderName;
         const name_ptr = header.name ?? return error.UnableToDecode;
+        let value_slice: string = "";
+        if (v := header.value) {
+            value_slice = unsafe { v[0..header.value_len] };
+        }
         return DecodeResult{
-            name: name_ptr[0..header.name_len],
-            value: if (v := header.value) v[0..header.value_len] else "",
+            name: unsafe { name_ptr[0..header.name_len] },
+            value: value_slice,
             next: offset,
             never_index: header.never_index,
             well_know: header.hpack_index,
@@ -65,6 +71,10 @@ export struct HPACK {
 
     fn setEncoderMaxCapacity(*_, max_capacity: u32) {
         lshpack_wrapper_enc_set_max_capacity(_, max_capacity);
+    }
+
+    fn setDecoderMaxCapacity(*_, max_capacity: u32) {
+        lshpack_wrapper_dec_set_max_capacity(_, max_capacity);
     }
 
     fn release(*_) {
