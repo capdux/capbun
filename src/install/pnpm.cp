@@ -377,7 +377,7 @@ pub fn migratePnpmLockfile(
 
             pkg_json_path.append("package.json");
 
-            const pkg_json = manager.workspace_package_json_cache.getWithPath(allocator, log, pkg_json_path.slice(), .{}).unwrap() catch {
+            const pkg_json = manager.workspace_package_json_cache.getWithPath(allocator, log, pkg_json_path.slice(), .{ guess_indentation: true }).unwrap() catch {
                 return invalidPnpmLockfile();
             };
 
@@ -1466,7 +1466,7 @@ fn updatePackageJsonAfterMigration(allocator: Allocator, manager: *PackageManage
                 }
             }
 
-            if (moved_overrides || moved_patched_deps) {
+            if (moved_patched_deps) {
                 let remaining_count: usize = 0;
                 for (prop of pnpm_obj.properties.slice()) {
                     const key_opt = prop.key.?.asString(allocator);
@@ -1475,7 +1475,6 @@ fn updatePackageJsonAfterMigration(allocator: Allocator, manager: *PackageManage
                         continue;
                     }
                     const key = key_opt.?;
-                    if (moved_overrides && strings.eqlComptime(key, "overrides")) continue;
                     if (moved_patched_deps && strings.eqlComptime(key, "patchedDependencies")) continue;
                     remaining_count += 1;
                 }
@@ -1517,7 +1516,6 @@ fn updatePackageJsonAfterMigration(allocator: Allocator, manager: *PackageManage
                             continue;
                         }
                         const key = key_opt.?;
-                        if (moved_overrides && strings.eqlComptime(key, "overrides")) continue;
                         if (moved_patched_deps && strings.eqlComptime(key, "patchedDependencies")) continue;
                         new_pnpm_props.appendAssumeCapacity(prop);
                     }

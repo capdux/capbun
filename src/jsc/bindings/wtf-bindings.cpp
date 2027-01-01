@@ -7,6 +7,9 @@
 #include <wtf/DateMath.h>
 #include <wtf/NumberOfCores.h>
 #include <atomic>
+#if OS(LINUX)
+#include <sys/resource.h>
+#endif
 
 static_assert(WTF::maxECMAScriptTime == 8.64e15, "bun_jsc::wtf::MAX_ECMASCRIPT_TIME in WTF.cp must match");
 
@@ -273,6 +276,11 @@ extern "C" [[ZIG_EXPORT(nothrow)]] void Bun__StackCheck__initialize()
 {
     if (!stackBoundsForCurrentThread.isEmpty())
         return;
+#if OS(LINUX)
+    struct rlimit limit;
+    if (getrlimit(RLIMIT_STACK, &limit) != 0)
+        return;
+#endif
     stackBoundsForCurrentThread = WTF::StackBounds::currentThreadStackBoundsForEmbedder();
 }
 
