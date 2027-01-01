@@ -696,7 +696,6 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
 .json => "json",
 .toml => "toml",
 .text => "text",
-.bytes => "bytes",
 else => null,
 });
                             if (with_type) |wt| {
@@ -1009,6 +1008,12 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
         _ = &_guard_bytes_in_output;
         var ___guard_bytes_in_output_moved = false; _ = &___guard_bytes_in_output_moved;
         defer if (!___guard_bytes_in_output_moved) { ___guard_bytes_in_output_moved = true; cp_drop(_guard_bytes_in_output); };
+        var chunk_outputs = bun.StringHashMap(void).init(allocator);
+        _ = &chunk_outputs;
+        var _guard_chunk_outputs = DeinitGuard(bun.StringHashMap(void)){ .ptr = (&chunk_outputs) };
+        _ = &_guard_chunk_outputs;
+        var ___guard_chunk_outputs_moved = false; _ = &___guard_chunk_outputs_moved;
+        defer if (!___guard_chunk_outputs_moved) { ___guard_chunk_outputs_moved = true; cp_drop(_guard_chunk_outputs); };
         var output_iter_first = outputs.object.iterator();
         _ = &output_iter_first;
         while (output_iter_first.next()) |out_entry| {
@@ -1016,6 +1021,26 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
             const output = out_entry.value_ptr.*;
             if ((output != .object)) {
                 continue;
+            }
+            if (output.object.get("imports")) |out_imps| {
+                _ = &out_imps;
+                if ((out_imps == .array)) {
+                    for (out_imps.array.items) |imp| {
+                        _ = &imp;
+                        if ((imp != .object)) {
+                            continue;
+                        }
+                        if ((imp.object.get("external") != null)) {
+                            continue;
+                        }
+                        if (imp.object.get("path")) |imp_path| {
+                            _ = &imp_path;
+                            if ((imp_path == .@"string")) {
+                                _ = try chunk_outputs.put(imp_path.string, @as(void, undefined));
+                            }
+                        }
+                    }
+                }
             }
             if (output.object.get("inputs")) |output_inputs| {
                 _ = &output_inputs;
@@ -1169,7 +1194,9 @@ pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8)
                 if (entry.value_ptr.object.get("entryPoint")) |_| {
                     entry_point_count = (entry_point_count + 1);
                 } else {
-                    chunk_count = (chunk_count + 1);
+                    if (chunk_outputs.contains(entry.key_ptr.*)) {
+                        chunk_count = (chunk_count + 1);
+                    }
                 }
             }
         }

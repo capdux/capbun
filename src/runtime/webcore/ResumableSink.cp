@@ -182,8 +182,15 @@ pub fn ResumableSink(
                 if (sink.status != .done) {
                     sink.status = .done;
                     sink.detachJS();
-                    const err_val: JSValue = if (assign_result.isTerminationException()) .js_undefined else exc.value();
-                    onEnd(sink.context, err_val);
+                    if (assign_result.isTerminationException()) {
+                        if (comptime @hasDecl(Context, "writeTerminated")) {
+                            Context.writeTerminated(sink.context);
+                        } else {
+                            onEnd(sink.context, .js_undefined);
+                        }
+                    } else {
+                        onEnd(sink.context, exc.value());
+                    }
                 }
             }
 
