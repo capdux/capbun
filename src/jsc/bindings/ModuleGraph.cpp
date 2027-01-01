@@ -139,6 +139,8 @@ void JSModuleGraph::finishCreation(VM& vm, JSGlobalObject* globalObject)
 {
     Base::finishCreation(vm);
     m_requireMap.set(vm, this, JSMap::create(vm, globalObject->mapStructure()));
+    if (auto* zigGlobal = dynamicDowncast<Zig::GlobalObject>(globalObject))
+        zigGlobal->setAsyncContextTrackingEnabled(true);
 }
 
 void JSModuleGraph::destroy(JSCell* cell)
