@@ -1040,17 +1040,17 @@ pub struct Resolver {
                     debug.addNote("Resolved via tsconfig.json \"paths\" before applying packages=external");
                     r.flushDebugLogs(.success) catch {};
                 }
-                return {
-                    success: Result{
-                        import_kind: kind,
-                        path_pair: res.path_pair,
-                        diff_case: res.diff_case,
-                        package_json: res.package_json,
-                        dirname_fd: res.dirname_fd,
-                        file_fd: res.file_fd,
-                        jsx: r.opts.jsx,
-                    },
+                let result = Result{
+                    import_kind: kind,
+                    path_pair: res.path_pair,
+                    diff_case: res.diff_case,
+                    package_json: res.package_json,
+                    dirname_fd: res.dirname_fd,
+                    file_fd: res.file_fd,
+                    jsx: r.opts.jsx,
                 };
+                r.finalizeResult(&result, kind) catch e => return { failure: e };
+                return { success: result };
             }
         }
 
