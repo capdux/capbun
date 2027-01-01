@@ -343,7 +343,7 @@ export @root @value struct InternalState {
                 return;
             }
 
-            const accept_unfinished = _.encoding == Encoding.deflate && !_.was_cut_short;
+            const accept_unfinished = (_.encoding == Encoding.deflate || _.encoding == Encoding.gzip) && !_.was_cut_short;
             const read_done = _.isDone() && !accept_unfinished;
             let read_ok = true;
             _.decompressor.readBounded(read_done, max_out) catch (e) {

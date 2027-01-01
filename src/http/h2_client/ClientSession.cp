@@ -82,6 +82,7 @@ export @root struct ClientSession {
     remote_max_concurrent_streams: u32 = 100,
     remote_initial_window_size: u32 = H2FrameParser.DEFAULT_WINDOW_SIZE,
     pending_hpack_enc_capacity: u32? = null,
+    pending_hpack_enc_final: u32? = null,
     conn_send_window: i32 = H2FrameParser.DEFAULT_WINDOW_SIZE,
     conn_unacked_bytes: u32 = 0,
     registry_index: u32 = 4294967295,
@@ -256,17 +257,13 @@ export @root struct ClientSession {
         };
         const request = client.buildRequest(client.bodyLenForSend());
         encode.writeRequest(_, client, stream, request) catch (e) {
-            if (e != error.UnableToEncode) {
-                _.encoder_poisoned = true;
-            }
+            _.encoder_poisoned = true;
             _.streams.swapRemove(stream.id);
             stream.deinit();
             client.h2 = null;
             client.failFromH2(e);
-            if (_.encoder_poisoned) {
-                for (c of _.pending_attach.items) c.retryAfterH2Coalesce();
-                _.pending_attach.clearRetainingCapacity();
-            }
+            for (c of _.pending_attach.items) c.retryAfterH2Coalesce();
+            _.pending_attach.clearRetainingCapacity();
             _.flush() catch {};
             return;
         };
@@ -371,6 +368,16 @@ export @root struct ClientSession {
             if (client := stream.client) {
                 if (client.async_http_id != async_http_id) continue;
                 client.drainResponseBody(true, _.socket);
+                const waits_for_origin = !client.holdsOffReceiving();
+                _.replenishWindow();
+                if (waits_for_origin) {
+                    _.rearmTimeout();
+                }
+                const flushed = _.flush() catch (e) {
+                    _.failAll(e);
+                    return;
+                };
+                * = flushed;
                 return;
             }
         }
@@ -594,6 +601,10 @@ export @root struct ClientSession {
 
     fn onTimeout(*_) {
         if (!_.awaiting_ping_ack) {
+            if (!_.waitsForOrigin()) {
+                _.socket.setTimeout(0);
+                return;
+            }
             _.onClose(error.Timeout);
             return;
         }
@@ -747,7 +758,9 @@ export @root struct ClientSession {
         if (err := stream.fatal_error) {
             stream.client = null;
             client.h2 = null;
-            if (err == error.HTTP2RefusedStream &&
+            if (stream.http1_required && stream.status_code == 0 && client.canRetryOverHttp1()) {
+                client.retryOverHttp1();
+            } else if (err == error.HTTP2RefusedStream &&
                 stream.status_code == 0 &&
                 client.h2_retries < bun.http.max_h2_retries &&
                 client.state.original_request_body == .bytes)
@@ -854,6 +867,13 @@ export @root struct ClientSession {
             stream.client = null;
             client.h2 = null;
             client.state.flags.received_last_chunk = true;
+            if (client.state.encoding.isCompressed() && (client.state.compressed_body.list.items.len > 0 || client.state.decompressor != .none)) {
+                const max_out = if (client.signals.isBoundedDecode()) bun.http.Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
+                * = client.state.processBodyBuffer(client.state.compressed_body, true, max_out, client.signals.isUnclaimed()) catch (e) {
+                    client.failFromH2(e);
+                    return true;
+                };
+            }
             return _.finishStream(stream, client);
         }
 

@@ -832,6 +832,8 @@ pub fn onTimeout(
     socket: NewHTTPContext(is_ssl).HTTPSocket,
 )  {
     if (client.flags.disable_timeout) return;
+    client.maybePauseReceive(is_ssl, socket);
+    if (client.receive_paused) return;
     bun.Output.scoped(.fetch, .visible)("Timeout  {s}\n", .{client.url.href});
 
     const _sock_guard = TerminateSocketGuard<NewHTTPContext(is_ssl), NewHTTPContext(is_ssl).HTTPSocket>{ socket: socket };

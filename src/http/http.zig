@@ -3769,6 +3769,10 @@ pub fn onTimeout(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPCont
         if (client.flags.disable_timeout) {
             return;
         }
+        _ = client.maybePauseReceive(is_ssl, socket);
+        if (client.receive_paused) {
+            return;
+        }
         _ = bun.Output.scoped(.fetch, .visible)("Timeout  {s}\n", .{ client.url.href });
         var _sock_guard = TerminateSocketGuard(NewHTTPContext(is_ssl), NewHTTPContext(is_ssl).HTTPSocket){ .socket = socket };
         _ = &_sock_guard;
