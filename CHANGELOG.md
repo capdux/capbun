@@ -5259,3 +5259,8 @@
 - `packages/bun-usockets/src/crypto/openssl.c`: clear `ssl_deferred_close` on `FAST_SHUTDOWN`.
 - `src/js/node/_http_server.ts`: order `kPipelineQueue` drain before `httpAllowHalfOpen` `socket.end()` -> `node-http-server-socket-end-drain.test.ts` **90/6 -> 94/2**.
 - `src/cli/test/parallel/{Worker,Coordinator,Channel}.{cp,zig}`: non-reaping `waitid` `isExited()`, `.ready` shutdown reply, validate `Frame.Kind` before waiting for payload -> `parallel.test.ts` **60/9 -> 62/7**.
+
+## 2027-01-01 (2,930 PASS milestone)
+- `src/uws_sys/Response.{cp,zig}`: add `setRawOnData(tcp_cb, ssl_cb)` (passes `optional_data = null`).
+- `src/runtime/server/NodeHTTPResponse.{cp,zig}`: add `has_discard_on_data` flag and stateless `onDiscardDataTCP/SSL` callbacks invoking `handle.onactivity()` when upload bytes arrive after `req.destroy()`.
+- `src/js/node/_http_server.ts`: attach `handle.onactivity = () => { this._unrefTimer(); }` -> `node-http-server-socket-end-drain.test.ts` **96/0/0 FULL PASS**.

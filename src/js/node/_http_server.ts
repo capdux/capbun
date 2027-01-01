@@ -2281,6 +2281,9 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     this[kHandle] = handle;
     this._secureEstablished = !!handle?.secureEstablished;
     handle.onclose = this[kOnClose].bind(this);
+    handle.onactivity = () => {
+      this._unrefTimer();
+    };
     handle.onheadersstart = this.#onHeadersStart.bind(this);
     handle.onend = () => {
       if (!this.readableEnded && !this.destroyed) {

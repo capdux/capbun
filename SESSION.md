@@ -4607,3 +4607,4 @@
 - **[MILESTONE]** `node-http-server-abort-events.test.ts` **`144/0/0 FULL PASS`** (`rc=0`, `1.3s`, **`2,928 PASS`**, `72` left to `3,000`).
 - **[MILESTONE]** `node-http-server-close-drain.test.ts` **`69/0/0 FULL PASS`** (`rc=0`, `2.8s`, **`2,929 PASS`**, `71` left to `3,000`); `react-spa.test.ts` `6/4 -> 8/2`; `parallel.test.ts` `57/12 -> 60/9`; `bake/dev/css.test.ts` `17/8 -> 18/7`.
 - **[MILESTONE]** `node-http-server-socket-end-drain.test.ts` `90/6 -> 94/2` (HTTPS 8 MiB backpressure + `httpAllowHalfOpen` fixed); `parallel.test.ts` `60/9 -> 62/7` (`exited worker` x2 + `unknown kind` fixed).
+- **[MILESTONE]** `node-http-server-socket-end-drain.test.ts` **`96/0/0 FULL PASS`** (`rc=0`, `1.4s`, **`2,930 PASS`**, `70` left to `3,000`).

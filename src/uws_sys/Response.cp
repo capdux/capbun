@@ -207,6 +207,7 @@ pub fn NewResponse(comptime ssl_flag: i32): type {
             unsafe { uws_res_on_data(ssl_flag, _.downcast(), ResOnDataWrap(SelfPtr, handler).callback, @ptrCast(ud)); }
         }
         fn clearOnData(*_) { uws_res_on_data(ssl_flag, _.downcast(), null, null); }
+        fn setRawOnData(*_, cb: ResDataHandler) { uws_res_on_data(ssl_flag, _.downcast(), cb, null); }
 
         fn getRemoteAddressAsText(*_): string? {
             let buf: [*]const u8! = undefined;
@@ -484,6 +485,7 @@ export enum AnyResponse {
     fn clearTimeout() { switch (_) { .TCP(r) => r.clearTimeout(), .SSL(r) => r.clearTimeout(), .H3(r) => r.clearTimeout() } }
     fn clearOnWritable() { switch (_) { .TCP(r) => r.clearOnWritable(), .SSL(r) => r.clearOnWritable(), .H3(r) => r.clearOnWritable() } }
     fn clearOnData() { switch (_) { .TCP(r) => r.clearOnData(), .SSL(r) => r.clearOnData(), .H3(r) => r.clearOnData() } }
+    fn setRawOnData(tcp_cb: ResDataHandler, ssl_cb: ResDataHandler) { switch (_) { .TCP(r) => r.setRawOnData(tcp_cb), .SSL(r) => r.setRawOnData(ssl_cb), .H3(r) => r.clearOnData() } }
     fn isConnectRequest(): bool { return switch (_) { .TCP(r) => r.isConnectRequest(), .SSL(r) => r.isConnectRequest(), .H3(r) => r.isConnectRequest() }; }
     fn isAncientRequest(): bool { return switch (_) { .TCP(r) => r.isAncientRequest(), .SSL(r) => r.isAncientRequest(), .H3 => false }; }
     fn endStream(close_connection: bool) { switch (_) { .TCP(r) => r.endStream(close_connection), .SSL(r) => r.endStream(close_connection), .H3(r) => r.endStream(close_connection) } }

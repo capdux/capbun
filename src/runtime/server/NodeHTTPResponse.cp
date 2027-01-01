@@ -66,7 +66,8 @@ pub @packed(u16) struct Flags {
     pending_abort: bool = false,
     socket_destroyed: bool = false,
     has_raw_socket_write: bool = false,
-    _padding: u4 = 0,
+    has_discard_on_data: bool = false,
+    _padding: u3 = 0,
     /// Did the user end the request?
     fn isRequestedCompletedOrEnded(): bool {
         return _.request_has_completed || _.ended;
@@ -1187,13 +1188,38 @@ static fn getUpgraded(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject): jsc.JS
 static fn setHasCustomOnData(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, value: JSValue) {
     client.flags.hasCustomOnData = value.toBoolean();
 }
+static fn onDiscardDataCommon(is_ssl: bool, res_: *uws.uws_res, length: usize) {
+    if (length == 0) return;
+    const socket_val = unsafe { Bun__getNodeHTTPServerSocketThisValue(is_ssl, @ptrCast(res_)) };
+    if (socket_val == .zero || !socket_val.isObject()) return;
+    const vm = jsc.VirtualMachine.get();
+    const global = vm.global;
+    if (unref_fn := socket_val.get(global, "onactivity") catch null) {
+        if (unref_fn.isCallable()) {
+            const empty_args: [0]JSValue = undefined;
+            vm.eventLoop().runCallback(unref_fn, global, socket_val, empty_args[0..0]);
+        }
+    }
+}
+static fn onDiscardDataTCP(res_: *uws.uws_res, _data: [*c]const u8, length: usize, _last: bool, _user_data: *!?) callconv(.c) {
+    * = _data;
+    * = _last;
+    * = _user_data;
+    onDiscardDataCommon(false, res_, length);
+}
+static fn onDiscardDataSSL(res_: *uws.uws_res, _data: [*c]const u8, length: usize, _last: bool, _user_data: *!?) callconv(.c) {
+    * = _data;
+    * = _last;
+    * = _user_data;
+    onDiscardDataCommon(true, res_, length);
+}
 fn clearOnDataCallback(*_, thisValue: jsc.JSValue, globalObject: *jsc.JSGlobalObject) {
     log("clearOnDataCallback", {});
     if (_.body_read_state != .none) {
         if (thisValue != .zero) {
             js.onDataSetCached(thisValue, globalObject, .js_undefined);
         }
-        if (!_.flags.socket_closed && !_.flags.upgraded) {
+        if (!_.flags.socket_closed && !_.flags.upgraded && !_.flags.has_discard_on_data) {
             log("clearOnData", {});
             if (raw_response := _.raw_response) {
                 raw_response.clearOnData();
@@ -1214,9 +1240,16 @@ static fn setOnData(client: *NodeHTTPResponse, thisValue: jsc.JSValue, globalObj
         switch (client.body_read_state) {
             .pending => {
                 if (!client.flags.request_has_completed && !client.flags.socket_closed && !client.flags.upgraded) {
-                    log("clearOnData", {});
-                    if (raw_response := client.raw_response) {
-                        raw_response.clearOnData();
+                    if (value.isUndefinedOrNull()) {
+                        if (raw_response := client.raw_response) {
+                            raw_response.setRawOnData(&onDiscardDataTCP, &onDiscardDataSSL);
+                            client.flags.has_discard_on_data = true;
+                        }
+                    } else {
+                        log("clearOnData", {});
+                        if (raw_response := client.raw_response) {
+                            raw_response.clearOnData();
+                        }
                     }
                 }
                 client.body_read_state = .done;

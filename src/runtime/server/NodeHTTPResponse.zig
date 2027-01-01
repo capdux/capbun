@@ -256,7 +256,8 @@ pub const Flags = packed struct(u16) {
     pending_abort: bool = false,
     socket_destroyed: bool = false,
     has_raw_socket_write: bool = false,
-    _padding: u4 = 0,
+    has_discard_on_data: bool = false,
+    _padding: u3 = 0,
     
 pub fn isRequestedCompletedOrEnded(self: Flags) bool {
             return (self.request_has_completed or self.ended);
@@ -1567,13 +1568,49 @@ pub fn setHasCustomOnData(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, val
         client.flags.hasCustomOnData = value.toBoolean();
 }
 
+pub fn onDiscardDataCommon(is_ssl: bool, res_: *uws.uws_res, length: usize) void {
+        if ((length == 0)) {
+            return;
+        }
+        const socket_val = (blk_u_15: {
+        break :blk_u_15 Bun__getNodeHTTPServerSocketThisValue(is_ssl, @ptrCast(res_));
+
+});
+        if (((socket_val == .zero) or (!socket_val.isObject()))) {
+            return;
+        }
+        const vm = jsc.VirtualMachine.get();
+        const global = vm.global;
+        if (((socket_val.get(global, "onactivity")) catch null)) |unref_fn| {
+            _ = &unref_fn;
+            if (unref_fn.isCallable()) {
+                const empty_args: [0]JSValue = undefined;
+                _ = vm.eventLoop().runCallback(unref_fn, global, socket_val, empty_args[0..0]);
+            }
+        }
+}
+
+pub fn onDiscardDataTCP(res_: *uws.uws_res, _data: [*c]const u8, length: usize, _last: bool, _user_data: ?*anyopaque) callconv(.c) void {
+        _ = &_data;
+        _ = &_last;
+        _ = &_user_data;
+        _ = onDiscardDataCommon(false, res_, length);
+}
+
+pub fn onDiscardDataSSL(res_: *uws.uws_res, _data: [*c]const u8, length: usize, _last: bool, _user_data: ?*anyopaque) callconv(.c) void {
+        _ = &_data;
+        _ = &_last;
+        _ = &_user_data;
+        _ = onDiscardDataCommon(true, res_, length);
+}
+
 pub fn clearOnDataCallback(self: *NodeHTTPResponse, thisValue: jsc.JSValue, globalObject: *jsc.JSGlobalObject) void {
         _ = log("clearOnDataCallback", .{});
         if ((self.body_read_state != .none)) {
             if ((thisValue != .zero)) {
                 _ = js.onDataSetCached(thisValue, globalObject, .js_undefined);
             }
-            if (((!self.flags.socket_closed) and (!self.flags.upgraded))) {
+            if ((((!self.flags.socket_closed) and (!self.flags.upgraded)) and (!self.flags.has_discard_on_data))) {
                 _ = log("clearOnData", .{});
                 if (self.raw_response) |raw_response| {
                     _ = &raw_response;
@@ -1596,10 +1633,18 @@ pub fn setOnData(client: *NodeHTTPResponse, thisValue: jsc.JSValue, globalObject
             switch (client.body_read_state) {
 .pending => {
 if ((((!client.flags.request_has_completed) and (!client.flags.socket_closed)) and (!client.flags.upgraded))) {
-                _ = log("clearOnData", .{});
-                if (client.raw_response) |raw_response| {
-                    _ = &raw_response;
-                    _ = raw_response.clearOnData();
+                if (value.isUndefinedOrNull()) {
+                    if (client.raw_response) |raw_response| {
+                        _ = &raw_response;
+                        _ = raw_response.setRawOnData((&onDiscardDataTCP), (&onDiscardDataSSL));
+                        client.flags.has_discard_on_data = true;
+                    }
+                } else {
+                    _ = log("clearOnData", .{});
+                    if (client.raw_response) |raw_response| {
+                        _ = &raw_response;
+                        _ = raw_response.clearOnData();
+                    }
                 }
             }
             client.body_read_state = .done;
@@ -1679,7 +1724,7 @@ pub fn getBytesWritten(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *js
 }
 
 pub fn handleCorked(globalObject: *jsc.JSGlobalObject, function: jsc.JSValue, result: *JSValue, is_exception: *bool) void {
-        result.* = (blk_catch_4: { break :blk_catch_4 ((function.call(globalObject, .js_undefined, &.{})) catch |e| { _ = &e; result.* = globalObject.takeException(e);
+        result.* = (blk_catch_5: { break :blk_catch_5 ((function.call(globalObject, .js_undefined, &.{})) catch |e| { _ = &e; result.* = globalObject.takeException(e);
         is_exception.* = true;
         return; }); });
 }
@@ -1737,8 +1782,8 @@ pub fn pauseReads(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.Cal
         client.flags.paused_by_write_backpressure = true;
         if ((!Environment.isWindows)) {
             if ((client.body_read_state == .pending)) {
-                const sock: *uws.us_socket_t = (blk_u_15: {
-                break :blk_u_15 @ptrCast(client.raw_response.?.socket());
+                const sock: *uws.us_socket_t = (blk_u_16: {
+                break :blk_u_16 @ptrCast(client.raw_response.?.socket());
 
 });
                 _ = sock.setNoDeferEofOnPause(false);
@@ -1861,12 +1906,12 @@ pub fn Bun__NodeHTTPResponse_setHasRawSocketWrite(response: *NodeHTTPResponse, p
 pub fn Bun__NodeHTTPResponse_onTrailer(response: *NodeHTTPResponse, name: [*]const u8, name_len: usize, value: [*]const u8, value_len: usize) callconv(.c) void {
         const nl = name_len;
         const vl = value_len;
-        const name_slice = (blk_u_17: {
-        break :blk_u_17 name[0..nl];
+        const name_slice = (blk_u_18: {
+        break :blk_u_18 name[0..nl];
 
 });
-        const value_slice = (blk_u_18: {
-        break :blk_u_18 value[0..vl];
+        const value_slice = (blk_u_19: {
+        break :blk_u_19 value[0..vl];
 
 });
         const name_copy = bun.handleOom(dupeBytes(name_slice));
@@ -1949,14 +1994,14 @@ pub fn Bun__NodeHTTPResponse_activatePipeline(response: *NodeHTTPResponse, is_co
             const use_ancient = (response.is_ancient_http or is_ancient_http);
             switch (raw_response) {
 .TCP => |r| {
-_ = NodeHTTPResponse__resetForPipeline(0, (blk_u_19: {
-            break :blk_u_19 @ptrCast(r);
+_ = NodeHTTPResponse__resetForPipeline(0, (blk_u_20: {
+            break :blk_u_20 @ptrCast(r);
 
 }), use_close, use_ancient);
 },
 .SSL => |r| {
-_ = NodeHTTPResponse__resetForPipeline(1, (blk_u_20: {
-            break :blk_u_20 @ptrCast(r);
+_ = NodeHTTPResponse__resetForPipeline(1, (blk_u_21: {
+            break :blk_u_21 @ptrCast(r);
 
 }), use_close, use_ancient);
 },
@@ -2026,8 +2071,8 @@ pub fn freeSlice(comptime T: type, alloc: std.mem.Allocator, s: []const T) void 
         if ((s.len == 0)) {
             return;
         }
-        var list = std.array_list.Managed(T).fromOwnedSlice(alloc, (blk_u_21: {
-        break :blk_u_21 @constCast(s);
+        var list = std.array_list.Managed(T).fromOwnedSlice(alloc, (blk_u_22: {
+        break :blk_u_22 @constCast(s);
 
 }));
         _ = &list;
