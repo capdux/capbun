@@ -3482,6 +3482,8 @@ const Cipher Cipher::FromName(WTF::StringView name)
         if (remain == "256"_s) return Cipher::AES_256_CBC();
     }
 
+    if (WTF::equalIgnoringASCIICase(name, "des3"_s)) return Cipher::FromNid(NID_des_ede3_cbc);
+
     auto nameUtf8 = tryMakeUTF8CString(name);
     if (!nameUtf8) return Cipher();
     return Cipher(EVP_get_cipherbyname(nameUtf8->legacyCStringPointer()));
