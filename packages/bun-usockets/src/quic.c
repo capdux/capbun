@@ -123,6 +123,7 @@ struct us_quic_socket_s {
      * can match it against the leaf cert's SAN/CN. */
     int reject_unauthorized;
     int going_away;
+    int peer_refused;
     int needs_tick;
     char *hostname;
     X509_STORE *ca_store;
@@ -199,7 +200,7 @@ struct lsquic_engine_public;
 void lsquic_engine_add_conn_to_tickable(struct lsquic_engine_public *, lsquic_conn_t *);
 
 static inline void us_quic_flush_pending_ticks(us_quic_socket_context_t *ctx) {
-    if (ctx->has_pending_tick && ctx->engine) {
+    while (ctx->has_pending_tick && ctx->engine) {
         ctx->has_pending_tick = 0;
         for (us_quic_socket_t *qs = ctx->conns; qs; qs = qs->next) {
             if (qs->needs_tick) {
@@ -718,6 +719,19 @@ static void us_quic_on_goaway_received(lsquic_conn_t *conn) {
     if (qs->ctx->on_goaway) qs->ctx->on_goaway(qs);
 }
 
+static void us_quic_on_conncloseframe_received(
+    lsquic_conn_t *conn, int app_error, uint64_t error_code,
+    const char *reason, int reason_len) {
+    (void) reason;
+    (void) reason_len;
+    us_quic_socket_t *qs = (us_quic_socket_t *) lsquic_conn_get_ctx(conn);
+    if (!qs) return;
+    /* RFC 9000 §20.1: transport error 0x02 is CONNECTION_REFUSED. */
+    if (app_error == 0 && error_code == 2) {
+        qs->peer_refused = 1;
+    }
+}
+
 static lsquic_stream_ctx_t *us_quic_on_new_stream(void *if_ctx, lsquic_stream_t *stream) {
     us_quic_socket_context_t *ctx = (us_quic_socket_context_t *) if_ctx;
     if (stream == NULL) return NULL; /* going-away */
@@ -825,6 +839,7 @@ static const struct lsquic_stream_if us_quic_stream_if = {
     .on_conn_closed = us_quic_on_conn_closed,
     .on_hsk_done = us_quic_on_hsk_done,
     .on_goaway_received = us_quic_on_goaway_received,
+    .on_conncloseframe_received = us_quic_on_conncloseframe_received,
     .on_new_stream = us_quic_on_new_stream,
     .on_read = us_quic_on_read,
     .on_write = us_quic_on_write,
@@ -1219,7 +1234,7 @@ int us_quic_stream_send_informational(us_quic_stream_t *s, const char *status3) 
     int r = lsquic_stream_send_headers(s->stream, &lh, 0);
     if (r == 0) {
         lsquic_stream_flush(s->stream);
-        s->ctx->pending_write_bytes++;
+        us_quic_stream_mark_dirty(s, 1);
     } else {
         s->flush_on_write = 0;
         lsquic_stream_wantwrite(s->stream, 0);
@@ -1280,7 +1295,7 @@ void us_quic_stream_shutdown(us_quic_stream_t *s) {
     if (s->stream) {
         lsquic_stream_shutdown(s->stream, 1);
         lsquic_stream_flush(s->stream);
-        s->ctx->pending_write_bytes++;
+        us_quic_stream_mark_dirty(s, 1);
     }
 }
 
@@ -1289,14 +1304,14 @@ void us_quic_stream_shutdown(us_quic_stream_t *s) {
 void us_quic_stream_flush(us_quic_stream_t *s) {
     if (s->stream) {
         lsquic_stream_flush(s->stream);
-        s->ctx->pending_write_bytes++;
+        us_quic_stream_mark_dirty(s, 1);
     }
 }
 
 void us_quic_stream_shutdown_read(us_quic_stream_t *s) {
     if (s->stream) {
         lsquic_stream_shutdown(s->stream, 0);
-        s->ctx->pending_write_bytes++;
+        us_quic_stream_mark_dirty(s, 1);
     }
 }
 
@@ -1805,6 +1820,10 @@ unsigned us_quic_socket_streams_avail(us_quic_socket_t *s) {
 int us_quic_socket_status(us_quic_socket_t *s, char *buf, unsigned int len) {
     if (!s->conn) return -1;
     return (int) lsquic_conn_status(s->conn, buf, (size_t) len);
+}
+
+int us_quic_socket_peer_refused(us_quic_socket_t *s) {
+    return s && s->peer_refused;
 }
 
 void us_quic_stream_hold_window(us_quic_stream_t *s, int hold) {

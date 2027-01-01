@@ -124,6 +124,7 @@ void us_quic_pending_connect_cancel(struct us_quic_pending_connect_s *pc);
 void us_quic_socket_make_stream(us_quic_socket_t *s);
 unsigned us_quic_socket_streams_avail(us_quic_socket_t *s);
 int us_quic_socket_status(us_quic_socket_t *s, char *buf, unsigned int len);
+int us_quic_socket_peer_refused(us_quic_socket_t *s);
 
 /* Connection-level callbacks */
 void us_quic_socket_context_on_open(us_quic_socket_context_t *ctx,

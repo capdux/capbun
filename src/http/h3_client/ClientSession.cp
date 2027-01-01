@@ -246,6 +246,11 @@ export @root struct ClientSession {
             if (done) {
                 let err_kind: anyerror = error.ConnectionClosed;
                 if (stream.status_code == 0) {
+                    if (qs := _.qsocket) {
+                        if (qs.peerRefused()) {
+                            return _.fail(stream, error.HTTP3HandshakeFailed);
+                        }
+                    }
                     err_kind = error.HTTP3StreamReset;
                 }
                 return _.retryOrFail(stream, err_kind);

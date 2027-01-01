@@ -331,6 +331,12 @@ pub fn deliver(self: *ClientSession, stream: *Stream, done: bool) void {
                 var err_kind: anyerror = error.ConnectionClosed;
                 _ = &err_kind;
                 if ((stream.status_code == 0)) {
+                    if (self.qsocket) |qs| {
+                        _ = &qs;
+                        if (qs.peerRefused()) {
+                            return self.fail(stream, error.HTTP3HandshakeFailed);
+                        }
+                    }
                     err_kind = error.HTTP3StreamReset;
                 }
                 return self.retryOrFail(stream, err_kind);
