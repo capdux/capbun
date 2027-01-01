@@ -4485,6 +4485,11 @@ pub struct H2FrameParser {
 
     fn getNextStream(*_, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
         jsc.markBinding(@src());
+        if (comptime ENABLE_AUTO_CORK) {
+            if (!_.has_nonnative_backpressure) {
+                _.cork();
+            }
+        }
 
         const id = _.getNextStreamID();
         if (id > MAX_STREAM_ID) { return jsc.JSValue.jsNumber(-1); }
@@ -5789,8 +5794,19 @@ pub struct H2FrameParser {
                     headers_obj.put(g, "cookie", js_val);
                 }
             } else {
-                const existing = headers_obj.getOwn(g, entry.name)?;
-                if (existing == null) { headers_obj.put(g, entry.name, js_val); }
+                if (existing := headers_obj.getOwn(g, entry.name)?) {
+                    if (SingleValueHeaders.indexOf(entry.name) == null) {
+                        const prev = existing.toSlice(g, _.allocator)?;
+                        defer prev.deinit();
+                        const joined = std.fmt.allocPrint(_.allocator, "{s}, {s}", .{ prev.slice(), entry.value }) catch null;
+                        if (j := joined) {
+                            defer unsafe { _.allocator.free(j); }
+                            headers_obj.put(g, entry.name, jsc.ZigString.init(j).toJS(g));
+                        }
+                    }
+                } else {
+                    headers_obj.put(g, entry.name, js_val);
+                }
             }
         }
 
@@ -5902,9 +5918,6 @@ pub struct H2FrameParser {
                 };
                 const js_val = iter.value;
                 if (js_val.isEmptyOrUndefinedOrNull()) continue;
-                const val_str = js_val.toJSString(globalObject)?;
-                const val_slice = val_str.toSlice(globalObject, bun.default_allocator);
-                defer val_slice.deinit();
                 let never_index = false;
                 if (!sensitive_arg.isEmptyOrUndefinedOrNull()) {
                     if (sv := sensitive_arg.getTruthy(globalObject, validated_name)?) {
@@ -5912,7 +5925,21 @@ pub struct H2FrameParser {
                         never_index = true;
                     }
                 }
-                * = eng.encodeHeader(validated_name, val_slice.slice(), never_index);
+                if (js_val.jsType().isArray()) {
+                    let value_iter = js_val.arrayIterator(globalObject)?;
+                    while (item := value_iter.next()?) {
+                        if (item.isEmptyOrUndefinedOrNull()) continue;
+                        const item_str = item.toJSString(globalObject)?;
+                        const item_slice = item_str.toSlice(globalObject, bun.default_allocator);
+                        defer item_slice.deinit();
+                        * = eng.encodeHeader(validated_name, item_slice.slice(), never_index);
+                    }
+                } else {
+                    const val_str = js_val.toJSString(globalObject)?;
+                    const val_slice = val_str.toSlice(globalObject, bun.default_allocator);
+                    defer val_slice.deinit();
+                    * = eng.encodeHeader(validated_name, val_slice.slice(), never_index);
+                }
             }
             eng.sendPushPromise(_, parent_id, promised_id);
             * = _.flush();
