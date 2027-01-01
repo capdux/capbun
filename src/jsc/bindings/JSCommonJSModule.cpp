@@ -71,6 +71,7 @@
 #include "ZigSourceProvider.h"
 #include <JavaScriptCore/FunctionPrototype.h>
 #include "JSCommonJSModule.h"
+#include "ModuleGraph.h"
 #include <JavaScriptCore/JSModuleNamespaceObject.h>
 #include <JavaScriptCore/JSSourceCode.h>
 #include <JavaScriptCore/LazyPropertyInlines.h>
@@ -1506,7 +1507,8 @@ static JSC::SourceCode commonJSModuleSyntheticSourceCode(const SourceOrigin& sou
 static JSC::SourceCode commonJSModuleSyntheticSourceCode(
     const SourceOrigin& sourceOrigin,
     const WTF::String& sourceURL,
-    JSC::Strong<JSCommonJSModule> standaloneModule = {});
+    JSC::Strong<JSCommonJSModule> standaloneModule = {},
+    JSC::Strong<Bun::JSModuleGraph> moduleGraph = {});
 
 std::optional<JSC::SourceCode> createCommonJSModule(
     Zig::GlobalObject* globalObject,
@@ -1586,20 +1588,23 @@ std::optional<JSC::SourceCode> createCommonJSModule(
 
     moduleObject->ignoreESModuleAnnotation = ignoreESModuleAnnotation;
 
+    auto* curGraph = Bun::currentModuleGraph(globalObject);
     return commonJSModuleSyntheticSourceCode(
         sourceOrigin,
         sourceURL,
-        keepExistingRequireMapEntry ? JSC::Strong<JSCommonJSModule>(vm, moduleObject) : JSC::Strong<JSCommonJSModule>());
+        keepExistingRequireMapEntry ? JSC::Strong<JSCommonJSModule>(vm, moduleObject) : JSC::Strong<JSCommonJSModule>(),
+        curGraph ? JSC::Strong<Bun::JSModuleGraph>(vm, curGraph) : JSC::Strong<Bun::JSModuleGraph>());
 }
 
 static JSC::SourceCode commonJSModuleSyntheticSourceCode(
     const SourceOrigin& sourceOrigin,
     const WTF::String& sourceURL,
-    JSC::Strong<JSCommonJSModule> standaloneModule)
+    JSC::Strong<JSCommonJSModule> standaloneModule,
+    JSC::Strong<Bun::JSModuleGraph> moduleGraph)
 {
     return JSC::SourceCode(
         JSC::SyntheticSourceProvider::create(
-            [standaloneModule = WTF::move(standaloneModule)](JSC::JSGlobalObject* lexicalGlobalObject,
+            [standaloneModule = WTF::move(standaloneModule), moduleGraph = WTF::move(moduleGraph)](JSC::JSGlobalObject* lexicalGlobalObject,
                 const JSC::Identifier& moduleKey,
                 Vector<JSC::Identifier, 4>& exportNames,
                 JSC::MarkedArgumentBuffer& exportValues) mutable -> void {
@@ -1620,6 +1625,7 @@ static JSC::SourceCode commonJSModuleSyntheticSourceCode(
 
                 if (moduleObject) {
                     if (!moduleObject->hasEvaluated) {
+                        Bun::ModuleGraphContextScope graphScope(globalObject, moduleGraph.get());
                         evaluateCommonJSModuleOnce(
                             vm,
                             globalObject,
@@ -1713,10 +1719,12 @@ std::optional<JSC::SourceCode> createCommonJSModule(
 
     moduleObject->ignoreESModuleAnnotation = ignoreESModuleAnnotation;
 
+    auto* curGraph = Bun::currentModuleGraph(globalObject);
     return commonJSModuleSyntheticSourceCode(
         sourceOrigin,
         sourceURL,
-        keepExistingRequireMapEntry ? JSC::Strong<JSCommonJSModule>(vm, moduleObject) : JSC::Strong<JSCommonJSModule>());
+        keepExistingRequireMapEntry ? JSC::Strong<JSCommonJSModule>(vm, moduleObject) : JSC::Strong<JSCommonJSModule>(),
+        curGraph ? JSC::Strong<Bun::JSModuleGraph>(vm, curGraph) : JSC::Strong<Bun::JSModuleGraph>());
 }
 
 JSObject* JSCommonJSModule::createBoundRequireFunction(VM& vm, JSGlobalObject* lexicalGlobalObject, const WTF::String& pathString, Bun::JSModuleGraph*)

@@ -3923,3 +3923,5 @@
 - **[ModuleGraph SIGSEGV 0x5 + close-drain 69/0]**: `frame->getDirect(vm, 'storage')` returns empty `JSValue()` (`0x0`); Release `isObject()` omits `!isEmpty()` so `0x0` dereferenced `JSCell::m_type` at `+0x5`. Fixed with `storageVal && storageVal.isObject()`. Paired with `activeBunServerCloseFrames` `WeakMap` + `AnyServer.refIfClosingWithConnections()` to reach `69/0/0 FULL PASS`.
 
 - **[socket-end-drain 96/0]**: After `for await (...) break` destroys `req`, `setOnData(undefined)` clears `inStream` so subsequent upload bytes never reset the socket timer. Passing a stateless `uws_res_on_data(..., null)` callback calling `handle.onactivity()` keeps zero `NodeHTTPResponse*` references (zero UAF), skips trailers (`userData == null`), avoids holding `body_read_ref`, and closes the suite in 1.4s.
+
+- **[ModuleGraph Async CJS/ESM Context]**: `PendingAsyncFetch` and `commonJSModuleSyntheticSourceCode` now retain `Strong<JSModuleGraph>` only for the in-flight import lifetime, entering `ModuleGraphContextScope` in both `Bun__onFulfillAsyncModule` and `SyntheticSourceProvider`. Closed `require-extensions.test.ts` (`28/0/1 FULL PASS`).

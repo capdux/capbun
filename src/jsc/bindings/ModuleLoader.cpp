@@ -3,6 +3,7 @@
 #include "headers-handwritten.h"
 #include "JavaScriptCore/JSGlobalObject.h"
 #include "ModuleLoader.h"
+#include "ModuleGraph.h"
 #include "JavaScriptCore/Identifier.h"
 #include "ZigGlobalObject.h"
 #include <JavaScriptCore/JSCInlines.h>
@@ -512,7 +513,11 @@ static JSValue handleVirtualModuleResult(
 // m_fetchPromise, making entry->provideFetch() a no-op). Resolving the pending
 // embedder promise directly lets pipeFrom drive the entire JSC loader pipeline
 // synchronously without double-fulfilling m_fetchPromise.
-using PendingAsyncFetchMap = WTF::HashMap<Zig::GlobalObject*, WTF::HashMap<WTF::String, WTF::Vector<JSC::Weak<JSC::JSPromise>>>>;
+struct PendingAsyncFetch {
+    JSC::Weak<JSC::JSPromise> promise;
+    JSC::Strong<Bun::JSModuleGraph> graph;
+};
+using PendingAsyncFetchMap = WTF::HashMap<Zig::GlobalObject*, WTF::HashMap<WTF::String, WTF::Vector<PendingAsyncFetch>>>;
 static thread_local PendingAsyncFetchMap* s_pendingAsyncFetches = nullptr;
 
 static PendingAsyncFetchMap& pendingAsyncFetches()
@@ -527,33 +532,43 @@ static void registerPendingAsyncFetch(Zig::GlobalObject* globalObject, const WTF
     if (!globalObject || !promise || key.isEmpty())
         return;
     auto& byKey = pendingAsyncFetches().ensure(globalObject, [] {
-        return WTF::HashMap<WTF::String, WTF::Vector<JSC::Weak<JSC::JSPromise>>>();
+        return WTF::HashMap<WTF::String, WTF::Vector<PendingAsyncFetch>>();
     }).iterator->value;
     auto& list = byKey.ensure(key, [] {
-        return WTF::Vector<JSC::Weak<JSC::JSPromise>>();
+        return WTF::Vector<PendingAsyncFetch>();
     }).iterator->value;
-    list.removeAllMatching([](const JSC::Weak<JSC::JSPromise>& w) { return !w; });
-    list.append(JSC::Weak<JSC::JSPromise>(promise));
+    list.removeAllMatching([](const PendingAsyncFetch& w) { return !w.promise; });
+    auto* graph = Bun::currentModuleGraph(globalObject);
+    list.append(PendingAsyncFetch {
+        JSC::Weak<JSC::JSPromise>(promise),
+        graph ? JSC::Strong<Bun::JSModuleGraph>(globalObject->vm(), graph) : JSC::Strong<Bun::JSModuleGraph>(),
+    });
 }
 
-static void unregisterPendingAsyncFetch(Zig::GlobalObject* globalObject, const WTF::String& key, JSC::JSPromise* promise)
+static Bun::JSModuleGraph* unregisterPendingAsyncFetch(Zig::GlobalObject* globalObject, const WTF::String& key, JSC::JSPromise* promise)
 {
     if (!s_pendingAsyncFetches || !globalObject || key.isEmpty())
-        return;
+        return nullptr;
     auto globalIt = s_pendingAsyncFetches->find(globalObject);
     if (globalIt == s_pendingAsyncFetches->end())
-        return;
+        return nullptr;
     auto keyIt = globalIt->value.find(key);
     if (keyIt == globalIt->value.end())
-        return;
-    keyIt->value.removeAllMatching([promise](const JSC::Weak<JSC::JSPromise>& w) {
-        return !w || w.get() == promise;
+        return nullptr;
+    Bun::JSModuleGraph* graph = nullptr;
+    keyIt->value.removeAllMatching([promise, &graph](const PendingAsyncFetch& w) {
+        if (w.promise.get() == promise) {
+            graph = w.graph.get();
+            return true;
+        }
+        return !w.promise;
     });
     if (keyIt->value.isEmpty()) {
         globalIt->value.remove(keyIt);
         if (globalIt->value.isEmpty())
             s_pendingAsyncFetches->remove(globalIt);
     }
+    return graph;
 }
 
 static WTF::Vector<JSC::JSPromise*> takePendingAsyncFetches(Zig::GlobalObject* globalObject, const WTF::String& key)
@@ -568,7 +583,7 @@ static WTF::Vector<JSC::JSPromise*> takePendingAsyncFetches(Zig::GlobalObject* g
     if (keyIt == globalIt->value.end())
         return result;
     for (auto& w : keyIt->value) {
-        if (auto* p = w.get())
+        if (auto* p = w.promise.get())
             result.append(p);
     }
     globalIt->value.remove(keyIt);
@@ -589,7 +604,8 @@ extern "C" void Bun__onFulfillAsyncModule(
     auto scope = DECLARE_THROW_SCOPE(vm);
     JSC::JSPromise* promise = uncheckedDowncast<JSC::JSPromise>(JSC::JSValue::decode(encodedPromiseValue));
 
-    unregisterPendingAsyncFetch(globalObject, specifier->toWTFString(BunString::ZeroCopy), promise);
+    Bun::JSModuleGraph* graph = unregisterPendingAsyncFetch(globalObject, specifier->toWTFString(BunString::ZeroCopy), promise);
+    Bun::ModuleGraphContextScope graphScope(globalObject, graph);
 
     // If a synchronous require() already resolved this embedder fetch promise,
     // do not resolve or reject it a second time.

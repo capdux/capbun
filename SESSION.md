@@ -4612,3 +4612,4 @@
 - **[MILESTONE]** `test/cli/watch/watch.test.ts` `13/13 -> 15/11` (`clear_screen` shared across threads + `execve ENOENT` error message).
 - **[FIX]** `src/jsc/bindings/uv-posix-polyfills.c`: replace `getcwd(NULL, 0)` (glibc malloc) + `free()` (mimalloc `mi_free` SIGSEGV) with `getcwd(buffer, *size)` + `malloc`/`free` growth loop -> `test/napi/uv.test.ts` no longer crashes (`SIGILL rc=-4` -> `12/60`).
 - **[MILESTONE]** `test/js/node/module/require-extensions.test.ts` `20/8 -> 27/1/1` (6 null-byte checks, `module._compile` message, `new Bun.ModuleGraph().import()` ESM context).
+- **[MILESTONE]** `test/js/node/module/require-extensions.test.ts` **`28/0/1 FULL PASS`** (`rc=0`, `0.7s`, **`2,932 PASS`**, `68` left to `3,000`).

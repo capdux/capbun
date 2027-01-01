@@ -5279,3 +5279,6 @@
 - `src/jsc/bindings/JSCommonJSModule.cpp`: match Node message `module._compile is not a function`.
 - `src/jsc/bindings/JSCommonJSExtensions.cpp`: reject `'\0'` in `builtinLoader` with `ERR_INVALID_ARG_VALUE`.
 - `src/jsc/bindings/ModuleGraph.{h,cpp}`, `src/jsc/bindings/ZigGlobalObject.cpp`: track `graphsByLoader` `WeakGCMap` and enter `ModuleGraphContextScope` in `moduleLoaderEvaluate`.
+
+## 2027-01-01 (2,932 PASS milestone)
+- `src/jsc/bindings/ModuleLoader.cpp`, `src/jsc/bindings/JSCommonJSModule.cpp`: hold `Strong<JSModuleGraph>` across async fetch and synthetic CJS evaluation (prevents temporary `new Bun.ModuleGraph().import()` from being collected mid-import) -> `require-extensions.test.ts` **28/0/1 FULL PASS**.
