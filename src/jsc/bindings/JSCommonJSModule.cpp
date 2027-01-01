@@ -1522,6 +1522,14 @@ std::optional<JSC::SourceCode> createCommonJSModule(
     bool keepExistingRequireMapEntry = false;
     WTF::String sourceURL = source.source_url.toWTFString();
 
+    auto* curGraph = Bun::currentModuleGraph(globalObject);
+    if (auto& keys = keysOfFileURLsOf(globalObject, curGraph); !keys.isEmpty()) [[unlikely]] {
+        WTF::String key = requireMapKey->value(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (auto found = keys.find(key); found != keys.end())
+            requireMapKey = JSC::jsString(vm, key.left(found->value.pathLength));
+    }
+
     JSValue entry = globalObject->requireMap()->get(globalObject, requireMapKey);
     RETURN_IF_EXCEPTION(scope, {});
     bool ignoreESModuleAnnotation = source.tag == ResolvedSourceTagPackageJSONTypeModule;
@@ -1588,7 +1596,6 @@ std::optional<JSC::SourceCode> createCommonJSModule(
 
     moduleObject->ignoreESModuleAnnotation = ignoreESModuleAnnotation;
 
-    auto* curGraph = Bun::currentModuleGraph(globalObject);
     return commonJSModuleSyntheticSourceCode(
         sourceOrigin,
         sourceURL,
@@ -1616,6 +1623,13 @@ static JSC::SourceCode commonJSModuleSyntheticSourceCode(
                 const bool isStandalone = moduleObject != nullptr;
                 if (!isStandalone) {
                     JSValue keyValue = identifierToJSValue(vm, moduleKey);
+                    if (auto& keys = keysOfFileURLsOf(globalObject, moduleGraph.get()); !keys.isEmpty()) [[unlikely]] {
+                        const WTF::String& key = moduleKey.string();
+                        if (auto found = keys.find(key); found != keys.end()) {
+                            keyValue = JSC::jsString(vm, key.left(found->value.pathLength));
+                            found->value.hasRun = true;
+                        }
+                    }
                     JSValue entry = globalObject->requireMap()->get(globalObject, keyValue);
                     RETURN_IF_EXCEPTION(scope, void());
                     if (entry) {
@@ -1675,6 +1689,14 @@ std::optional<JSC::SourceCode> createCommonJSModule(
     WTF::String sourceURL = sourceProvider->sourceURL();
     SourceOrigin sourceOrigin = sourceProvider->sourceOrigin();
 
+    auto* curGraph = Bun::currentModuleGraph(globalObject);
+    if (auto& keys = keysOfFileURLsOf(globalObject, curGraph); !keys.isEmpty()) [[unlikely]] {
+        WTF::String key = requireMapKey->value(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (auto found = keys.find(key); found != keys.end())
+            requireMapKey = JSC::jsString(vm, key.left(found->value.pathLength));
+    }
+
     JSValue entry = globalObject->requireMap()->get(globalObject, requireMapKey);
     RETURN_IF_EXCEPTION(scope, {});
 
@@ -1719,7 +1741,6 @@ std::optional<JSC::SourceCode> createCommonJSModule(
 
     moduleObject->ignoreESModuleAnnotation = ignoreESModuleAnnotation;
 
-    auto* curGraph = Bun::currentModuleGraph(globalObject);
     return commonJSModuleSyntheticSourceCode(
         sourceOrigin,
         sourceURL,

@@ -69,6 +69,7 @@
 #include "GeneratedBunObject.h"
 #include "BunPlugin.h"
 #include "ModuleGraph.h"
+#include "PathInlines.h"
 #include "BunProcess.h"
 #include "BunSecureContextCache.h"
 #include "NodeV8.h"
@@ -3860,6 +3861,17 @@ extern "C" void JSC__JSGlobalObject__queueMicrotaskCallback(Zig::GlobalObject* g
     globalObject->vm().queueMicrotask(WTF::move(task));
 }
 
+// The files that `bun test --aot` and `bun run --aot` compile are on disk, where each can change.
+static bool isInExecutable(const WTF::String& path)
+{
+#if ENABLE(AOT)
+    return Bun::isFileInExecutable(path) || (!Bun::runsCompiledModules() && Bun::isCompiledModule(path));
+#else
+    UNUSED_PARAM(path);
+    return false;
+#endif
+}
+
 JSC::Identifier GlobalObject::moduleLoaderResolve(JSGlobalObject* jsGlobalObject,
     JSModuleLoader* loader, JSValue key,
     JSValue referrer, RefPtr<JSC::ScriptFetcher>, bool)
@@ -3871,14 +3883,17 @@ JSC::Identifier GlobalObject::moduleLoaderResolve(JSGlobalObject* jsGlobalObject
 
     BunString keyZ;
     String keyHolder;
+    String queryOfFileURL;
     if (key.isString()) {
         WTF::String moduleName = uncheckedDowncast<JSString>(key)->value(globalObject);
         if (moduleName.startsWith("file://"_s)) {
             auto url = WTF::URL(moduleName);
             if (url.isValid() && !url.isEmpty()) {
-                keyHolder = Bun::pathAndQueryOfFileURL(url);
-                if (keyHolder.isNull())
-                    keyHolder = url.fileSystemPath();
+                keyHolder = url.fileSystemPath();
+                if (!keyHolder.isNull() && !url.query().isEmpty())
+                    queryOfFileURL = url.queryWithLeadingQuestionMark().toString();
+                else if (keyHolder.isNull())
+                    keyHolder = Bun::pathAndQueryOfFileURL(url);
                 keyZ = Bun::toStringRef(keyHolder);
             } else {
                 keyZ = Bun::toStringRef(moduleName);
@@ -3940,13 +3955,28 @@ JSC::Identifier GlobalObject::moduleLoaderResolve(JSGlobalObject* jsGlobalObject
             throwException(scope, res.result.err, globalObject);
             return vm.propertyNames->emptyIdentifier;
         }
+        resolved = res.result.value.toWTFString();
+        res.result.value.deref();
+        const auto keysOfFileURLs = [&]() -> auto& { return Bun::keysOfFileURLsOf(globalObject, Bun::moduleGraphOfLoader(globalObject, loader)); };
+        const auto isInRegistry = [&] { return !!loader->registryEntry(Identifier::fromString(vm, resolved)); };
         if (!queryString.isEmpty()) {
-            resolved = makeString(res.result.value.toWTFString(BunString::ZeroCopy), queryString.toWTFString(BunString::ZeroCopy));
-            res.result.value.deref();
+            resolved = makeString(resolved, queryString.toWTFString(BunString::ZeroCopy));
             queryString.deref();
-        } else {
-            resolved = res.result.value.toWTFString(BunString::ZeroCopy);
-            res.result.value.deref();
+            // The registry has no entry yet for a module that is being fetched.
+            if (auto& keys = keysOfFileURLs(); !keys.isEmpty() && loader) [[unlikely]] {
+                auto found = keys.find(resolved);
+                if (found != keys.end() && found->value.hasRun && !isInRegistry())
+                    keys.remove(found);
+            }
+        } else if (!queryOfFileURL.isNull() && isAbsolutePath(resolved) && !isInExecutable(resolved)
+#if ENABLE(AOT)
+            && !Bun::isCompiledCommonJSModule(resolved)
+#endif
+        ) {
+            unsigned pathLength = resolved.length();
+            resolved = makeString(resolved, queryOfFileURL);
+            if (loader && !isInRegistry())
+                keysOfFileURLs().set(resolved, BunPlugin::OnLoad::KeyOfFileURL { .pathLength = pathLength });
         }
     } else {
         keyZ.deref();
@@ -4040,12 +4070,15 @@ JSC::JSPromise* GlobalObject::moduleLoaderImportModule(JSGlobalObject* jsGlobalO
 
         BunString moduleNameZ;
         String moduleStringHolder;
+        String queryOfFileURL;
         if (moduleName.startsWith("file://"_s)) {
             auto url = WTF::URL(moduleName);
             if (url.isValid() && !url.isEmpty()) {
-                moduleStringHolder = Bun::pathAndQueryOfFileURL(url);
-                if (moduleStringHolder.isNull())
-                    moduleStringHolder = url.fileSystemPath();
+                moduleStringHolder = url.fileSystemPath();
+                if (!moduleStringHolder.isNull() && !url.query().isEmpty())
+                    queryOfFileURL = url.queryWithLeadingQuestionMark().toString();
+                else if (moduleStringHolder.isNull())
+                    moduleStringHolder = Bun::pathAndQueryOfFileURL(url);
                 moduleNameZ = Bun::toStringRef(moduleStringHolder);
             } else {
                 moduleNameZ = Bun::toStringRef(moduleName);
@@ -4072,14 +4105,31 @@ JSC::JSPromise* GlobalObject::moduleLoaderImportModule(JSGlobalObject* jsGlobalO
             return JSC::JSPromise::rejectedPromiseWithCaughtException(globalObject, scope);
         }
 
-        if (queryString.isEmpty()) {
-            resolvedIdentifier = JSC::Identifier::fromString(vm, resolved.result.value.toWTFString());
-        } else {
-            resolvedIdentifier = JSC::Identifier::fromString(vm, makeString(resolved.result.value.toWTFString(BunString::ZeroCopy), queryString.toWTFString(BunString::ZeroCopy)));
-            queryString.deref();
-        }
-
+        WTF::String resolvedPath = resolved.result.value.toWTFString();
         resolved.result.value.deref();
+        const auto keysOfFileURLs = [&]() -> auto& { return Bun::keysOfFileURLsOf(globalObject, Bun::moduleGraphOfLoader(globalObject, loader)); };
+        const auto isInRegistry = [&] { return !!loader->registryEntry(JSC::Identifier::fromString(vm, resolvedPath)); };
+        if (!queryString.isEmpty()) {
+            resolvedPath = makeString(resolvedPath, queryString.toWTFString(BunString::ZeroCopy));
+            queryString.deref();
+            // The registry has no entry yet for a module that is being fetched.
+            if (auto& keys = keysOfFileURLs(); !keys.isEmpty() && loader) [[unlikely]] {
+                auto found = keys.find(resolvedPath);
+                if (found != keys.end() && found->value.hasRun && !isInRegistry())
+                    keys.remove(found);
+            }
+        } else if (!queryOfFileURL.isNull() && isAbsolutePath(resolvedPath) && !isInExecutable(resolvedPath)
+#if ENABLE(AOT)
+            && !Bun::isCompiledCommonJSModule(resolvedPath)
+#endif
+        ) {
+            unsigned pathLength = resolvedPath.length();
+            resolvedPath = makeString(resolvedPath, queryOfFileURL);
+            if (loader && !isInRegistry())
+                keysOfFileURLs().set(resolvedPath, BunPlugin::OnLoad::KeyOfFileURL { .pathLength = pathLength });
+        }
+        resolvedIdentifier = JSC::Identifier::fromString(vm, resolvedPath);
+
         moduleNameZ.deref();
         sourceOriginZ.deref();
     }
