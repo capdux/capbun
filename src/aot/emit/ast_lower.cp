@@ -8023,9 +8023,11 @@ pub const LoweredModule = struct {
         const init_args: [1]u32 = [ call_undef ];
         const init_res = _.emitCallDirect(_.init_fn_id, init_args[0..1])?;
         if (_.module_is_async) {
-            * = _.emitAwait(init_res)?;
+            const awaited = _.emitAwait(init_res)?;
+            _.setReturn(entry_id, awaited);
+        } else {
+            _.setReturn(entry_id, init_res);
         }
-        _.setReturn(entry_id, call_undef);
         _.module_code_start = @as(u32, @intCast(_.code.items.len));
         _.module_code_count = _.flattenCurrentBlocks()?;
         _.module_block_count = _.block_count;

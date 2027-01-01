@@ -8832,9 +8832,11 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             const init_args: [1]u32 = [1]u32{ call_undef };
             const init_res = try self.emitCallDirect(self.init_fn_id, init_args[0..1]);
             if (self.module_is_async) {
-                _ = try self.emitAwait(init_res);
+                const awaited = try self.emitAwait(init_res);
+                _ = self.setReturn(entry_id, awaited);
+            } else {
+                _ = self.setReturn(entry_id, init_res);
             }
-            _ = self.setReturn(entry_id, call_undef);
             self.module_code_start = @as(u32, @intCast(self.code.items.len));
             self.module_code_count = try self.flattenCurrentBlocks();
             self.module_block_count = self.block_count;
