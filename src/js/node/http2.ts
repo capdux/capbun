@@ -2580,7 +2580,7 @@ class Http2Stream extends Duplex {
         this.end();
       }
       if (!this.pending) {
-        if (this.writableFinished || code) {
+        if (this.writableFinished || code || this[kPush]) {
           this[bunHTTP2StreamStatus] |= StreamState.ResetScheduled;
           setImmediate(rstNextTick.bind(session, this.#id, code));
         } else {
@@ -2590,7 +2590,7 @@ class Http2Stream extends Duplex {
       // node destroys the stream once both halves have finished; without this a stream closed
       // while idle never emits 'close'.
       const closeErr = code !== NGHTTP2_NO_ERROR && code !== NGHTTP2_CANCEL ? streamErrorFromCode(code) : undefined;
-      if (this.writableFinished || this.pending) {
+      if (this.writableFinished || this.pending || this[kPush]) {
         scheduleDestroyIfNotDestroyed(this, closeErr);
       } else {
         this.once("finish", scheduleDestroyIfNotDestroyed.bind(null, this, closeErr));
@@ -4678,7 +4678,12 @@ class ClientHttp2Session extends Http2Session {
       flags: number,
     ) {
       if (!self) return;
-      if (self.#reservedStreamsCount >= self.#maxReservedRemoteStreams || self.listenerCount("stream") === 0) {
+      if (
+        self[kReceivedGoaway] ||
+        self.closed ||
+        self.#reservedStreamsCount >= self.#maxReservedRemoteStreams ||
+        self.listenerCount("stream") === 0
+      ) {
         // Too many reserved (pushed) streams: refuse this one (node cancels it instead of
         // surfacing it).
         self.#parser?.rstStream(pushId, constants.NGHTTP2_CANCEL);

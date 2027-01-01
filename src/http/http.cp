@@ -3638,9 +3638,11 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     // request to the same origin may be h3-eligible even if this
                     // one was pinned/proxied/sendfile.
                     if (_.isHTTPS() && _.unix_socket_path.length() == 0 && !is_connect_reply && h3AltSvcEnabled()) {
-                        saw_alt_svc = true;
-                        if (H3.AltSvc.record(_.url.hostname, _.url.getPortAuto(), header.value)) {
-                            kept_h3 = true;
+                        if (strings.trim(header.value, " \t").len > 0) {
+                            saw_alt_svc = true;
+                            if (H3.AltSvc.record(_.url.hostname, _.url.getPortAuto(), header.value)) {
+                                kept_h3 = true;
+                            }
                         }
                     }
                 }

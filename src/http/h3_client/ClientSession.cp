@@ -31,7 +31,7 @@ export @root struct ClientSession {
     pub const ref = RefCount.ref;
     pub const deref = RefCount.deref;
 
-    ref_count: RefCount,
+    ref_count: RefCount = .init(),
     qsocket: (*quic.Socket)? = null,
     hostname: [:0]const u8,
     port: u16,
@@ -113,6 +113,12 @@ export @root struct ClientSession {
         for (stream of _.pending.items) {
             if (client := stream.client) {
                 if (client.async_http_id != async_http_id) continue;
+                if (qs := stream.qstream) {
+                    if (!client.holdsOffReceiving() && stream.read_paused) {
+                        stream.read_paused = false;
+                        qs.wantRead(true);
+                    }
+                }
                 if (client.state.original_request_body != .stream) return;
                 client.state.original_request_body.stream.ended = ended;
                 if (qs := stream.qstream) {

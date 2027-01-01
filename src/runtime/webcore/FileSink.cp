@@ -382,6 +382,7 @@ pub struct TestingAPIs {
             _.writer.force_sync = prev_force_sync;
             return .{ .err = start_res.err };
         }
+        _.fd = fd;
         if (Environment.isPosix) {
             if (_.pollable && prev_fd != bun.invalid_fd && prev_fd != fd) {
                 prev_fd.close();

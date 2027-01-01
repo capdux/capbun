@@ -476,10 +476,12 @@ pub fn getPeerCertificate(self: *This, globalObject: *jsc.JSGlobalObject, callfr
         _ = &detailed;
         if ((args.len > 0)) {
             const arg = args.ptr[0];
-            if ((!arg.isBoolean())) {
-                return globalObject.throw("Expected detailed to be a boolean", .{});
+            if ((!arg.isUndefined())) {
+                if ((!arg.isBoolean())) {
+                    return globalObject.throw("Expected detailed to be a boolean", .{});
+                }
+                detailed = arg.toBoolean();
             }
-            detailed = arg.toBoolean();
         }
         const ssl_ptr_opt = self.socket.ssl();
         if ((ssl_ptr_opt == null)) {
@@ -738,7 +740,7 @@ pub fn exportKeyingMaterial(self: *This, globalObject: *jsc.JSGlobalObject, call
         _ = &_arena_guard;
         var ___arena_guard_moved = false; _ = &___arena_guard_moved;
         defer if (!___arena_guard_moved) { ___arena_guard_moved = true; cp_drop(_arena_guard); };
-        var has_context = (args.len > 2);
+        var has_context = ((args.len > 2) and (!args.ptr[2].isUndefined()));
         _ = &has_context;
         var context_sb: ?jsc.Node.StringOrBuffer = null;
         _ = &context_sb;

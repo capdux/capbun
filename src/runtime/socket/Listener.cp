@@ -153,7 +153,8 @@ struct NamedPipeCtxErrGuard {
         this_keepalive.set(globalObject, callframe.this());
         defer this_keepalive.deinit();
         const args = callframe.arguments_old(1);
-        if (args.len < 1 || (_.listener == .none && _.handlers.active_connections == 0)) return globalObject.throw("Expected 1 argument", .{});
+        if (args.len < 1) return globalObject.throw("Expected 1 argument", .{});
+        if (_.listener == .none && _.handlers.active_connections == 0) return globalObject.throw("Listener is closed", .{});
         const opts = args.ptr[0];
         if (opts.isEmptyOrUndefinedOrNull() || opts.isBoolean() || !opts.isObject()) return globalObject.throwValue(globalObject.toInvalidArguments("Expected options object", .{}));
         const socket_obj_opt = opts.get(globalObject, "socket")?;

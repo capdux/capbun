@@ -514,12 +514,32 @@ export class S3UploadStreamWrapper {
         }
     }
 
+    pub fn writeTerminated(*_) {
+        log("writeTerminated", .{});
+        const _self_guard = DerefGuard<S3UploadStreamWrapper>{ ptr: _ };
+        _.detachSink();
+        _.endPromise.deinit();
+        _.endPromise = .empty;
+        if (!_.task.ended) {
+            _.task.fail(.{
+                .code = "UnknownError",
+                .message = "ReadableStream ended with an error",
+            }) catch {};
+        }
+    }
+
     pub fn writeLateEnd(*_, js_err: JSValue) {
         log("writeLateEnd", .{});
         _.detachLateSink();
         if (_.endPromise.hasValue()) {
             _.endPromise.reject(_.global, js_err) catch {};
             _.endPromise = .empty;
+        }
+        if (!_.task.ended) {
+            _.task.fail(.{
+                .code = "UnknownError",
+                .message = "ReadableStream ended with an error",
+            }) catch {};
         }
     }
 

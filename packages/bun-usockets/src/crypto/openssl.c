@@ -2019,7 +2019,6 @@ static void ssl_update_handshake(struct us_socket_t *s) {
     if (corking && s->ssl_has_spill) ssl_flush_spill(s);
     s->ssl_handshake_state = HANDSHAKE_PENDING;
     s->ssl_write_wants_read = 1;
-    s->flags.last_write_failed = 1;
     return;
   }
 

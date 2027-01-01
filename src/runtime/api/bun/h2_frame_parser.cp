@@ -998,6 +998,7 @@ struct Stream {
     closeAfterDrain: bool = false,
     endAfterHeaders: bool = false,
     isWaitingMoreHeaders: bool = false,
+    continuationCount: u8 = 0,
     hasReceivedHeaders: bool = false,
     expectedContentLength: u64? = null,
     receivedContentLength: u64 = 0,
@@ -2828,6 +2829,11 @@ pub struct H2FrameParser {
             _.sendGoAway(frame.streamIdentifier, ErrorCode.PROTOCOL_ERROR, "Continuation without headers", _.lastStreamID, true);
             return data.len;
         }
+        stream.continuationCount +|= 1;
+        if (stream.continuationCount > 8) {
+            _.sendGoAway(frame.streamIdentifier, ErrorCode.INTERNAL_ERROR, "Too many CONTINUATION frames following a HEADER frame", _.lastStreamID, true);
+            return data.len;
+        }
         if (frame.length > _.localSettings.maxFrameSize) {
             _.sendGoAway(frame.streamIdentifier, ErrorCode.FRAME_SIZE_ERROR, "invalid Continuation frame size", _.lastStreamID, true);
             return data.len;
@@ -2932,6 +2938,7 @@ pub struct H2FrameParser {
             const end_headers = (frame.flags & @intFromEnum(HeadersFrameFlags.END_HEADERS)) != 0;
             if (!end_headers) {
                 stream.isWaitingMoreHeaders = true;
+                stream.continuationCount = 0;
                 stream.headerBlockBuffer.clearRetainingCapacity();
                 bun.handleOom(stream.headerBlockBuffer.appendSlice(payload[offset..end]));
                 if (stream.endAfterHeaders) { stream.state = .HALF_CLOSED_REMOTE; }

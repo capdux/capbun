@@ -7,6 +7,7 @@
 #include "Http3Request.h"
 #include "Http3Response.h"
 #include "Http3ResponseData.h"
+#include "Utilities.h"
 
 namespace uWS {
 
@@ -26,6 +27,10 @@ struct Http3Context {
             Http3ContextData *cd = (Http3ContextData *) us_quic_socket_context_ext(us_quic_stream_context(s));
             Http3Response *res = (Http3Response *) s;
             Http3ResponseData *rd = res->getHttpResponseData();
+            if (rd->state != 0) {
+                /* Subsequent HEADERS frame is the trailer section. */
+                return;
+            }
             rd->reset();
 
             if (us_quic_stream_headers_too_large(s)) {
@@ -33,8 +38,19 @@ struct Http3Context {
                 return;
             }
 
-            Http3Request req(s);
-            if (req.getHeader("expect") == "100-continue") res->writeContinue();
+            unsigned int headerCount = us_quic_stream_header_count(s);
+            Http3Request req(headerCount ? us_quic_stream_header(s, 0) : nullptr, headerCount);
+            if (req.isMalformed()) {
+                res->writeStatus("400 Bad Request")->end("", false);
+                return;
+            }
+            if (!isKnownMethod(req.getCaseSensitiveMethod())) {
+                res->writeStatus("501 Not Implemented")->end("", false);
+                return;
+            }
+            if (req.getExpectsContinue()) {
+                res->writeContinue();
+            }
             cd->router.getUserData() = {res, &req};
             if (!cd->router.route(req.getCaseSensitiveMethod(), req.getUrl())) {
                 res->writeStatus("404 Not Found")->end();

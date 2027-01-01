@@ -2883,9 +2883,11 @@ pub fn handleResponseMetadata(self: *HTTPClient, response: *picohttp.Response) !
                                             } else {
                                                 if ((header_hash == alt_svc_header_hash)) {
                                                     if ((((self.isHTTPS() and (self.unix_socket_path.length() == 0)) and (!is_connect_reply)) and h3AltSvcEnabled())) {
-                                                        saw_alt_svc = true;
-                                                        if (H3.AltSvc.record(self.url.hostname, self.url.getPortAuto(), (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value))) {
-                                                            kept_h3 = true;
+                                                        if ((strings.trim((if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value), " \t").len > 0)) {
+                                                            saw_alt_svc = true;
+                                                            if (H3.AltSvc.record(self.url.hostname, self.url.getPortAuto(), (if (@typeInfo(@TypeOf(header)) == .@"enum") @intFromEnum(header) else header.value))) {
+                                                                kept_h3 = true;
+                                                            }
                                                         }
                                                     }
                                                 }

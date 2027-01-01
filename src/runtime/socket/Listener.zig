@@ -296,8 +296,11 @@ pub fn reload(self: *Listener, globalObject: *jsc.JSGlobalObject, callframe: *js
         _ = this_keepalive.deinit();
         }
         const args = callframe.arguments_old(1);
-        if (((args.len < 1) or ((self.listener == .none) and (self.handlers.active_connections == 0)))) {
+        if ((args.len < 1)) {
             return globalObject.throw("Expected 1 argument", .{});
+        }
+        if (((self.listener == .none) and (self.handlers.active_connections == 0))) {
+            return globalObject.throw("Listener is closed", .{});
         }
         const opts = args.ptr[0];
         if (((opts.isEmptyOrUndefinedOrNull() or opts.isBoolean()) or (!opts.isObject()))) {

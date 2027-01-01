@@ -201,6 +201,10 @@ void us_quic_loop_process(struct us_loop_t *loop) {
         lsquic_engine_process_conns(ctx->engine);
         ctx->processing = 0;
         us_quic_flush_pending_closes(ctx);
+        if (ctx->pending_write_bytes != 0) {
+            min_diff = 0;
+            have_tick = 1;
+        }
         int diff;
         if (lsquic_engine_earliest_adv_tick(ctx->engine, &diff)) {
             if (!have_tick || diff < min_diff) min_diff = diff;
@@ -536,13 +540,15 @@ static int us_quic_hsi_process(void *hset_p, struct lsxpack_header *hdr) {
     if (hdr == NULL) return 0; /* end of headers */
     const char *name_p = h->buf + hdr->name_offset;
     const char *val_p = h->buf + hdr->val_offset;
-    for (unsigned int i = 0; i < hdr->name_len; i++) {
-        char c = name_p[i];
-        if (c == '\r' || c == '\n' || c == '\0') return -1;
-    }
-    for (unsigned int i = 0; i < hdr->val_len; i++) {
-        char c = val_p[i];
-        if (c == '\r' || c == '\n' || c == '\0') return -1;
+    if (!h->is_server) {
+        for (unsigned int i = 0; i < hdr->name_len; i++) {
+            char c = name_p[i];
+            if (c == '\r' || c == '\n' || c == '\0') return -1;
+        }
+        for (unsigned int i = 0; i < hdr->val_len; i++) {
+            char c = val_p[i];
+            if (c == '\r' || c == '\n' || c == '\0') return -1;
+        }
     }
     h->size += (size_t) hdr->name_len + hdr->val_len + 32;
     h->fields++;
@@ -606,7 +612,7 @@ static void us_quic_hsi_discard(void *hset_p) {
 static lsquic_conn_ctx_t *us_quic_on_new_conn(void *if_ctx, lsquic_conn_t *conn) {
     us_quic_socket_context_t *ctx = (us_quic_socket_context_t *) if_ctx;
     if (ctx->closing) {
-        lsquic_conn_close(conn);
+        lsquic_conn_abort_error(conn, 0, 2 /* CONNECTION_REFUSED */, NULL);
         return NULL;
     }
     us_quic_socket_t *qs = (us_quic_socket_t *)

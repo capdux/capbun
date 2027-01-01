@@ -66,8 +66,87 @@ function eos(stream, options, callback) {
   const readable = options.readable ?? isReadableNodeStream(stream);
   const writable = options.writable ?? isWritableNodeStream(stream);
 
+  // TODO (ronag): Improve soft detection to include core modules and
+  // common ecosystem modules that do properly emit 'close' but fail
+  // this generic check.
+  let willEmitClose =
+    _willEmitClose(stream) && isReadableNodeStream(stream) === readable && isWritableNodeStream(stream) === writable;
+  let writableFinished = isWritableFinished(stream, false);
+  let readableFinished = isReadableFinished(stream, false);
+
   const wState = stream._writableState;
   const rState = stream._readableState;
+
+  const getEosErrored = () => {
+    const errored = isWritableErrored(stream) || isReadableErrored(stream);
+    return (typeof errored !== "boolean" && errored) || null;
+  };
+
+  const getEosOnCloseError = () => {
+    const errored = getEosErrored();
+    if (errored) {
+      return errored;
+    }
+
+    if (readable && !readableFinished && isReadableNodeStream(stream, true)) {
+      if (!isReadableFinished(stream, false)) return $ERR_STREAM_PREMATURE_CLOSE();
+    }
+    if (writable && !writableFinished) {
+      if (!isWritableFinished(stream, false)) return $ERR_STREAM_PREMATURE_CLOSE();
+    }
+
+    return null;
+  };
+
+  let closed = isClosed(stream);
+  let immediateResult;
+  if (closed) {
+    immediateResult = getEosOnCloseError();
+  } else if (wState?.errorEmitted || rState?.errorEmitted) {
+    if (!willEmitClose) {
+      immediateResult = getEosErrored();
+    }
+  } else if (
+    !readable &&
+    (!willEmitClose || isReadable(stream)) &&
+    (writableFinished || isWritable(stream) === false) &&
+    (wState == null || wState.pendingcb === undefined || wState.pendingcb === 0)
+  ) {
+    immediateResult = getEosErrored();
+  } else if (
+    !writable &&
+    (!willEmitClose || isWritable(stream)) &&
+    (readableFinished || isReadable(stream) === false)
+  ) {
+    immediateResult = getEosErrored();
+  } else if (rState && stream.req && stream.aborted) {
+    immediateResult = getEosErrored();
+  }
+
+  let immediateCleanup = () => {
+    callback = nop;
+  };
+  if (immediateResult !== undefined) {
+    if (options.error !== false) {
+      stream.on("error", nop);
+      immediateCleanup = () => {
+        callback = nop;
+        stream.removeListener("error", nop);
+      };
+    }
+  } else if (options.signal?.aborted) {
+    immediateResult = $makeAbortError(undefined, { cause: options.signal.reason });
+  }
+  if (immediateResult !== undefined) {
+    process.nextTick(() => {
+      if (immediateResult === null) {
+        callback.$call(stream);
+      } else {
+        callback.$call(stream, immediateResult);
+      }
+    });
+    return immediateCleanup;
+  }
 
   const onlegacyfinish = () => {
     if (!stream.writable) {
@@ -75,13 +154,6 @@ function eos(stream, options, callback) {
     }
   };
 
-  // TODO (ronag): Improve soft detection to include core modules and
-  // common ecosystem modules that do properly emit 'close' but fail
-  // this generic check.
-  let willEmitClose =
-    _willEmitClose(stream) && isReadableNodeStream(stream) === readable && isWritableNodeStream(stream) === writable;
-
-  let writableFinished = isWritableFinished(stream, false);
   const onfinish = () => {
     writableFinished = true;
     // Stream should not be destroyed here. If it is that
@@ -100,7 +172,6 @@ function eos(stream, options, callback) {
     }
   };
 
-  let readableFinished = isReadableFinished(stream, false);
   const onend = () => {
     readableFinished = true;
     // Stream should not be destroyed here. If it is that
@@ -123,36 +194,12 @@ function eos(stream, options, callback) {
     callback.$call(stream, err);
   };
 
-  let closed = isClosed(stream);
-
   const onclose = () => {
     closed = true;
-
-    const errored = isWritableErrored(stream) || isReadableErrored(stream);
-
-    if (errored && typeof errored !== "boolean") {
-      return callback.$call(stream, errored);
+    const err = getEosOnCloseError();
+    if (err) {
+      return callback.$call(stream, err);
     }
-
-    if (readable && !readableFinished && isReadableNodeStream(stream, true)) {
-      if (!isReadableFinished(stream, false)) return callback.$call(stream, $ERR_STREAM_PREMATURE_CLOSE());
-    }
-    if (writable && !writableFinished) {
-      if (!isWritableFinished(stream, false)) return callback.$call(stream, $ERR_STREAM_PREMATURE_CLOSE());
-    }
-
-    callback.$call(stream);
-  };
-
-  const onclosed = () => {
-    closed = true;
-
-    const errored = isWritableErrored(stream) || isReadableErrored(stream);
-
-    if (errored && typeof errored !== "boolean") {
-      return callback.$call(stream, errored);
-    }
-
     callback.$call(stream);
   };
 
@@ -188,36 +235,14 @@ function eos(stream, options, callback) {
   }
   stream.on("close", onclose);
 
-  if (closed) {
-    process.nextTick(onclose);
-  } else if (wState?.errorEmitted || rState?.errorEmitted) {
-    if (!willEmitClose) {
-      process.nextTick(onclosed);
-    }
-  } else if (
-    !readable &&
-    (!willEmitClose || isReadable(stream)) &&
-    (writableFinished || isWritable(stream) === false) &&
-    (wState == null || wState.pendingcb === undefined || wState.pendingcb === 0)
-  ) {
-    process.nextTick(onclosed);
-  } else if (
-    !writable &&
-    (!willEmitClose || isWritable(stream)) &&
-    (readableFinished || isReadable(stream) === false)
-  ) {
-    process.nextTick(onclosed);
-  } else if (rState && stream.req && stream.aborted) {
-    process.nextTick(onclosed);
-  }
-
   const cleanup = () => {
     callback = nop;
     stream.removeListener("aborted", onclose);
     stream.removeListener("complete", onfinish);
     stream.removeListener("abort", onclose);
     stream.removeListener("request", onrequest);
-    if (stream.req) stream.req.removeListener("finish", onfinish);
+    const streamReq = stream.req;
+    if (streamReq) streamReq.removeListener("finish", onfinish);
     stream.removeListener("end", onlegacyfinish);
     stream.removeListener("close", onlegacyfinish);
     stream.removeListener("finish", onfinish);

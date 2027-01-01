@@ -259,10 +259,12 @@ pub fn getPeerCertificate(*_: *This, globalObject: *jsc.JSGlobalObject, callfram
     let detailed = false;
     if (args.len > 0) {
         const arg = args.ptr[0];
-        if (!arg.isBoolean()) {
-            return globalObject.throw("Expected detailed to be a boolean", .{});
+        if (!arg.isUndefined()) {
+            if (!arg.isBoolean()) {
+                return globalObject.throw("Expected detailed to be a boolean", .{});
+            }
+            detailed = arg.toBoolean();
         }
-        detailed = arg.toBoolean();
     }
 
     const ssl_ptr_opt = _.socket.ssl();
@@ -466,7 +468,7 @@ pub fn exportKeyingMaterial(*_: *This, globalObject: *jsc.JSGlobalObject, callfr
     // that closes the socket, so do it before fetching the SSL*.
     let arena_alloc: bun.ArenaAllocator = bun.ArenaAllocator.init(bun.default_allocator);
     let _arena_guard = DeinitGuard<bun.ArenaAllocator>{ ptr: unsafe { &arena_alloc } };
-    let has_context = args.len > 2;
+    let has_context = args.len > 2 && !args.ptr[2].isUndefined();
     let context_sb: jsc.Node.StringOrBuffer? = null;
     if (has_context) {
         const context_arg = args.ptr[2];

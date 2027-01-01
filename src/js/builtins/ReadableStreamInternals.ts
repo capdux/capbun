@@ -1382,6 +1382,8 @@ export function onPullDirectStream(controller: ReadableStreamDirectController, i
   // without the HTTP server or anything else
   try {
     var pendingReadBefore = controller._pendingRead;
+    var shouldRepull = false;
+    var readAtStart = pendingReadBefore;
     var pullMethod = controller._pullMethod;
     var result = pullMethod ? pullMethod.$call(controller.$underlyingSource, controller) : undefined;
 
@@ -1398,7 +1400,8 @@ export function onPullDirectStream(controller: ReadableStreamDirectController, i
             controller.$sink &&
             $getByIdDirectPrivate(stream, "state") === $streamReadable &&
             (controller._pendingRead !== undefined ||
-              $getByIdDirectPrivate($getByIdDirectPrivate(stream, "reader"), "readRequests")?.isNotEmpty())
+              $getByIdDirectPrivate($getByIdDirectPrivate(stream, "reader"), "readRequests")?.isNotEmpty()) &&
+            controller._pendingRead !== readAtStart
           ) {
             $onPullDirectStream(controller, true);
           }
@@ -1415,7 +1418,7 @@ export function onPullDirectStream(controller: ReadableStreamDirectController, i
       controller._pendingRead !== undefined &&
       controller._pendingRead !== pendingReadBefore
     ) {
-      $onPullDirectStream(controller, true);
+      shouldRepull = true;
     }
   } catch (e) {
     if (isInternalPull) {
@@ -1438,9 +1441,14 @@ export function onPullDirectStream(controller: ReadableStreamDirectController, i
   if (!isInternalPull) {
     if (controller._pendingRead === undefined) {
       controller._pendingRead = promiseToReturn = $newPromise();
+      if (readAtStart === undefined) readAtStart = promiseToReturn;
     } else {
       promiseToReturn = $readableStreamAddReadRequest(stream);
     }
+  }
+
+  if (shouldRepull && deferClose !== 1) {
+    $onPullDirectStream(controller, true);
   }
 
   // they called close during $pull()
@@ -2415,11 +2423,18 @@ export function isReadableStreamDisturbed(stream) {
 
 $visibility = "Private";
 export function readableStreamDefaultReaderRelease(reader) {
+  const stream = $getByIdDirectPrivate(reader, "ownerReadableStream");
+  const err = $ERR_STREAM_RELEASE_LOCK("Stream reader cancelled via releaseLock()");
   $readableStreamReaderGenericRelease(reader);
-  $readableStreamDefaultReaderErrorReadRequests(
-    reader,
-    $ERR_STREAM_RELEASE_LOCK("Stream reader cancelled via releaseLock()"),
-  );
+  if (stream) {
+    const controller = $getByIdDirectPrivate(stream, "readableStreamController");
+    if (controller?._pendingRead && $isPromise(controller._pendingRead)) {
+      const pendingRead = controller._pendingRead;
+      controller._pendingRead = undefined;
+      $rejectPromise(pendingRead, err);
+    }
+  }
+  $readableStreamDefaultReaderErrorReadRequests(reader, err);
 }
 
 $visibility = "Private";
