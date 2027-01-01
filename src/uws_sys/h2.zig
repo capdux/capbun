@@ -260,8 +260,18 @@ pub fn socketPtr(self: *Response) *anyopaque {
     }
     
 pub fn getRemoteSocketInfo(self: *Response) ?bun.uws.SocketAddress {
-            _ = self;
-            return null;
+            var addr = bun.uws.SocketAddress{ .ip = undefined, .port = undefined, .is_ipv6 = undefined };
+            _ = &addr;
+            var ip_ptr: [*]const u8 = undefined;
+            _ = &ip_ptr;
+            const len = uws_h2_res_get_remote_address_info(self, (&ip_ptr), (&addr.port), (&addr.is_ipv6));
+            if ((len == 0)) {
+                return null;
+            }
+            {
+                addr.ip = ip_ptr[0..len];
+            }
+            return addr;
     }
     
 pub fn forceClose(self: *Response) void {
@@ -529,6 +539,8 @@ extern "c" fn uws_h2_res_on_data(res: *Response, h: DataHandler, ud: ?*anyopaque
 extern "c" fn uws_h2_res_cork(res: *Response, ud: ?*anyopaque, h: CorkHandler) callconv(.c) void;
 
 extern "c" fn uws_h2_res_socket(res: *Response) callconv(.c) *anyopaque;
+
+extern "c" fn uws_h2_res_get_remote_address_info(res: *Response, dest: *[*]const u8, port: *i32, is_ipv6: *bool) callconv(.c) u64;
 
 pub fn H2OnWritableWrap(comptime handler: anytype) type {
         return struct {

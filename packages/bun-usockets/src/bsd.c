@@ -702,6 +702,36 @@ void bsd_shutdown_socket_read(LIBUS_SOCKET_DESCRIPTOR fd) {
 #endif
 }
 
+int bsd_socket_delivered_bytes(LIBUS_SOCKET_DESCRIPTOR fd, uint64_t *bytes) {
+#if defined(__linux__)
+    struct {
+        uint8_t u8[8];
+        uint32_t u32[24];
+        uint64_t pacing_rate;
+        uint64_t max_pacing_rate;
+        uint64_t bytes_acked;
+    } info;
+    socklen_t len = sizeof(info);
+    if (getsockopt(fd, IPPROTO_TCP, TCP_INFO, &info, &len) != 0 || len < sizeof(info)) {
+        return -1;
+    }
+    *bytes = info.bytes_acked;
+    return 0;
+#elif defined(__APPLE__)
+    struct tcp_connection_info info;
+    socklen_t len = sizeof(info);
+    if (getsockopt(fd, IPPROTO_TCP, TCP_CONNECTION_INFO, &info, &len) != 0) {
+        return -1;
+    }
+    *bytes = info.tcpi_txbytes;
+    return 0;
+#else
+    (void)fd;
+    (void)bytes;
+    return -1;
+#endif
+}
+
 void internal_finalize_bsd_addr(struct bsd_addr_t *addr) {
     // parse, so to speak, the address
     if (addr->mem.ss_family == AF_INET6) {

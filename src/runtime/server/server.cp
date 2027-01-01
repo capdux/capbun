@@ -1220,6 +1220,12 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             };
 
             let upgrader = request.request_context.get(RequestContext) ?? {
+                if (h2_upgrader := request.request_context.get(H2RequestContext)) {
+                    if (h2_upgrader.server != _) {
+                        return globalThis.throwInvalidArguments("upgrade() must be called on the same server that received the request", .{});
+                    }
+                    return JSValue.false;
+                }
                 if (comptime has_h3) {
                     if (h3_upgrader := request.request_context.get(H3RequestContext)) {
                         if (h3_upgrader.server != _) {
@@ -2838,6 +2844,26 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             resp.end("", false);
         }
 
+        fn initH2App(*_, app_ptr: *!): bool {
+            if (!_.config.http2) return true;
+            if (_.config.is_node_http || _.dev_server != null) {
+                const why = if (_.dev_server != null)
+                    "while the development server (HTML imports with HMR) is active"
+                else
+                    "for node:http servers";
+                if (!_.config.http1) {
+                    switch (_.globalThis.throwInvalidArguments("http1: false with http2: true is not supported {s}", .{why})) { else => {} }
+                    return false;
+                }
+                bun.Output.warn("http2: true is ignored {s}", .{why});
+                return true;
+            }
+            const h2a = uws.H2.App.create(ssl_enabled, app_ptr, _.config.http1, _.config.idleTimeout, _.config.max_request_body_size);
+            _.h2_app = h2a;
+            if (h := h2a) h.onScheduleDrain(onH2ScheduleDrain, _);
+            return true;
+        }
+
         pub static fn onH2ScheduleDrain(ud: *!?, _: *!?) callconv(.c) {
             const server = bun.cast(*ThisServer, ud.?);
             if (server.flags.h2_drain_scheduled || server.h2_app == null) return;
@@ -3510,7 +3536,14 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                     if (host := valid_host) {
                         const fmt = bun.fmt.HostFormatter{ .is_https = ssl_enabled, .host = host };
                         const scheme = if (ssl_enabled) "https://" else "http://";
-                        request_object.url = bun.handleOom(bun.String.createFormat("{s}{f}{s}{s}", .{ scheme, fmt, slash_prefix, path }));
+                        let raw_url = bun.handleOom(bun.String.createFormat("{s}{f}{s}{s}", .{ scheme, fmt, slash_prefix, path }));
+                        const href = jsc.URL.hrefFromString(raw_url);
+                        if (!href.isEmpty()) {
+                            raw_url.deref();
+                            request_object.url = href;
+                        } else {
+                            request_object.url = raw_url;
+                        }
                     } else if (path[0] == '?') {
                         request_object.url = bun.handleOom(bun.String.createFormat("/{s}", .{path}));
                     } else {
@@ -3540,7 +3573,13 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 // HTTP/3 (RFC 9114 §4.2.2): Content-Length is optional and
                 // Transfer-Encoding is forbidden; the body is terminated by
                 // the QUIC stream FIN, so always arm onData for body methods.
-                if (req_len > 0 || ctx.flags.is_transfer_encoding || (comptime Ctx.is_h3 && req.header("content-length") == null)) {
+                const mux_may_have_body = if (comptime Ctx.is_h2)
+                    (req.header("content-length") == null && !resp.requestBodyEnded())
+                else if (comptime Ctx.is_h3)
+                    (req.header("content-length") == null)
+                else
+                    false;
+                if (req_len > 0 || ctx.flags.is_transfer_encoding || mux_may_have_body) {
                     // we defer pre-allocating the body until we receive the first chunk
                     // that way if the client is lying about how big the body is or the client aborts
                     // we don't waste memory
@@ -4133,10 +4172,9 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 _.app = ssl_app;
                 ssl_app.filter(ThisServer.onConnectionFilter, _);
 
-                if (_.config.http2) {
-                    const h2a = uws.H2.App.create(true, unsafe { @ptrCast(ssl_app) }, _.config.http1, _.config.idleTimeout, _.config.max_request_body_size);
-                    _.h2_app = h2a;
-                    if (h := h2a) h.onScheduleDrain(onH2ScheduleDrain, _);
+                if (!_.initH2App(unsafe { @ptrCast(ssl_app) })) {
+                    _.deinit();
+                    return .zero;
                 }
 
                 if (comptime has_h3) {
@@ -4229,10 +4267,9 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 _.app = plain_app;
                 plain_app.filter(ThisServer.onConnectionFilter, _);
 
-                if (_.config.http2) {
-                    const h2a = uws.H2.App.create(false, unsafe { @ptrCast(plain_app) }, _.config.http1, _.config.idleTimeout, _.config.max_request_body_size);
-                    _.h2_app = h2a;
-                    if (h := h2a) h.onScheduleDrain(onH2ScheduleDrain, _);
+                if (!_.initH2App(unsafe { @ptrCast(plain_app) })) {
+                    _.deinit();
+                    return .zero;
                 }
 
                 route_list_value = _.setRoutes();

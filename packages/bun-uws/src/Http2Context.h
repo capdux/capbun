@@ -326,6 +326,7 @@ struct Http2Connection {
     uint32_t lastProcessedStreamId = 0;
     bool goawaySent = false;
     bool goawayReceived = false;
+    bool closing = false;
     double resetTokens = http2::RESET_BURST;
     std::chrono::steady_clock::time_point resetRefilledAt = std::chrono::steady_clock::now();
 
@@ -932,6 +933,7 @@ private:
         /* on_writable */         &onWritable,
         /* on_close */            &onClose,
         /* on_timeout */          &onTimeout,
+        /* on_long_timeout */     nullptr,
         /* on_end */              &onEnd,
         /* on_connect_error */    nullptr,
         /* on_connecting_error */ nullptr,
@@ -1122,6 +1124,7 @@ inline void Http2Connection::streamMaybeClosed(Http2Response *stream) {
 }
 
 inline bool Http2Connection::connectionError(http2::ErrorCode code) {
+    closing = true;
     if (!goawaySent) writeGoaway(code);
     flush();
     us_socket_shutdown(s);
@@ -1155,7 +1158,7 @@ inline void Http2Connection::onData(const char *data, size_t length) {
 
 inline bool Http2Connection::parse(const char *data, size_t length) {
     /* While a TLS close waits for unsent records, the socket still delivers reads and is neither closed nor shut down. */
-    if (us_socket_ssl_close_waits_for_spill(s)) return false;
+    if (closed || closing || us_socket_ssl_close_waits_for_spill(s)) return false;
 
     if (prefaceOffset < http2::CLIENT_PREFACE_LEN) {
         size_t n = std::min<size_t>(http2::CLIENT_PREFACE_LEN - prefaceOffset, length);

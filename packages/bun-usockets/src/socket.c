@@ -466,6 +466,18 @@ int us_socket_write2(struct us_socket_t *s, const char *header, int header_lengt
     return written < 0 ? 0 : written;
 }
 
+int us_socket_delivered_bytes(struct us_socket_t *s, uint64_t *bytes) {
+    if (us_socket_is_closed(s)) return -1;
+    return bsd_socket_delivered_bytes(us_poll_fd(&s->p), bytes);
+}
+
+int us_socket_delivered_since(struct us_socket_t *s, uint64_t *mark, uint64_t min_bytes) {
+    uint64_t now;
+    if (us_socket_delivered_bytes(s, &now) != 0 || now < *mark || now - *mark < min_bytes) return 0;
+    *mark = now;
+    return 1;
+}
+
 struct us_socket_t *us_socket_from_fd(struct us_socket_group_t *group, unsigned char kind, struct ssl_ctx_st *ssl_ctx, int socket_ext_size, LIBUS_SOCKET_DESCRIPTOR fd, int ipc) {
 #if defined(LIBUS_USE_LIBUV) || defined(WIN32)
     return 0;

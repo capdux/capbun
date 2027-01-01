@@ -29,15 +29,6 @@ comptime {
     _ = (&fn_destroy);
 
 }
-comptime {
-    _ = bun.assert((@typeInfo(Tag).@"enum".fields.len <= (tag_mask + 1)));
-    _ = bun.assert((@alignOf(server.HTTPServer.RequestContext) > tag_mask));
-    _ = bun.assert((@alignOf(server.HTTPSServer.RequestContext) > tag_mask));
-    _ = bun.assert((@alignOf(server.DebugHTTPServer.RequestContext) > tag_mask));
-    _ = bun.assert((@alignOf(server.DebugHTTPSServer.RequestContext) > tag_mask));
-    _ = bun.assert((@alignOf(bun.webcore.Body.ValueBufferer) > tag_mask));
-
-}
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
 fn CpValType(comptime __T: type) type { if (is_string_like(__T)) return []const u8; if (__T == comptime_int) return i32; if (__T == comptime_float) return f32; return __T; }
@@ -109,31 +100,29 @@ pub fn fromType(comptime T: type) Tag {
 };
 
 pub const DeferredDerefTask = struct {
+    ctx: *anyopaque,
+    tag: Tag,
     
 pub fn schedule(ctx: *anyopaque, tag: Tag) void {
             const vm = jsc.VirtualMachine.get();
             if (vm.isShuttingDown()) {
                 return;
             }
-            const addr = (blk_u_0: {
-            break :blk_u_0 @intFromPtr(ctx);
-
-});
-            _ = bun.debugAssert(((addr & tag_mask) == 0));
-            var marker: DeferredDerefTask = undefined;
-            _ = &marker;
-            var task = jsc.Task.init((&marker));
-            _ = &task;
-            _ = task.setUintptr(@truncate((addr | @intFromEnum(tag))));
-            _ = vm.eventLoop().enqueueTask(task);
+            const node = bun.handleOom(bun.default_allocator.create(DeferredDerefTask));
+            node.* = .{ .ctx = ctx, .tag = tag };
+            _ = vm.eventLoop().enqueueTask(jsc.Task.init(node));
     }
     
 pub fn runFromJSThread(packed_ptr: usize) void {
-            const tag: Tag = @enumFromInt((packed_ptr & tag_mask));
-            const ctx: *anyopaque = (blk_u_1: {
-            break :blk_u_1 @ptrFromInt((packed_ptr & (~tag_mask)));
+            const node: *DeferredDerefTask = (blk_u_0: {
+            break :blk_u_0 @ptrFromInt(packed_ptr);
 
 });
+            const ctx = node.ctx;
+            const tag = node.tag;
+            {
+                _ = bun.default_allocator.destroy(node);
+            }
             {
                 switch (tag) {
 .HTTPServerRequestContext => {
@@ -179,7 +168,6 @@ _ = @as(*HTMLRewriter.BufferOutputSink, @ptrCast(@alignCast(ctx))).deref();
 };
 
 pub const NativePromiseContext = @This();
-const tag_mask: usize = 7;
 const jsc = bun.jsc;
 const server = bun.api.server;
 const HTMLRewriter = bun.api.HTMLRewriter.HTMLRewriter;

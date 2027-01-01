@@ -281,13 +281,14 @@ function Readable(options): void {
   this._readableState = new ReadableState(options, this, false);
 
   if (options) {
-    if (typeof options.read === "function") this._read = options.read;
+    const { read, destroy, construct, signal } = options;
+    if (typeof read === "function") this._read = read;
 
-    if (typeof options.destroy === "function") this._destroy = options.destroy;
+    if (typeof destroy === "function") this._destroy = destroy;
 
-    if (typeof options.construct === "function") this._construct = options.construct;
+    if (typeof construct === "function") this._construct = construct;
 
-    if (options.signal) addAbortSignal(options.signal, this);
+    if (signal) addAbortSignal(signal, this);
   }
 
   Stream.$call(this, options);
@@ -353,11 +354,12 @@ function readableAddChunkUnshiftByteMode(stream, state, chunk, encoding) {
 
   if (typeof chunk === "string") {
     encoding ||= state.defaultEncoding;
-    if (state.encoding !== encoding) {
-      if (state.encoding) {
+    const stateEncoding = state.encoding;
+    if (stateEncoding !== encoding) {
+      if (stateEncoding) {
         // When unshifting, if state.encoding is set, we have to save
         // the string in the BufferList with the state encoding.
-        chunk = Buffer.from(chunk, encoding).toString(state.encoding);
+        chunk = Buffer.from(chunk, encoding).toString(stateEncoding);
       } else {
         chunk = Buffer.from(chunk, encoding);
       }
@@ -603,14 +605,15 @@ Readable.prototype.read = function (n) {
   // If we're doing read(0) to trigger a readable event, but we
   // already have a bunch of data in the buffer, then just trigger
   // the 'readable' event and move on.
+  const stateLength = state.length;
   if (
     n === 0 &&
     (state[kState] & kNeedReadable) !== 0 &&
-    ((state.highWaterMark !== 0 ? state.length >= state.highWaterMark : state.length > 0) ||
+    ((state.highWaterMark !== 0 ? stateLength >= state.highWaterMark : stateLength > 0) ||
       (state[kState] & kEnded) !== 0)
   ) {
     $debug("read: emitReadable");
-    if (state.length === 0 && (state[kState] & kEnded) !== 0) endReadable(this);
+    if (stateLength === 0 && (state[kState] & kEnded) !== 0) endReadable(this);
     else emitReadable(this);
     return null;
   }

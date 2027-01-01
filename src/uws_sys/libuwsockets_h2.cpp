@@ -192,4 +192,33 @@ void uws_h2_res_cork(uws_h2_res_t* res, void* ctx, void (*corker)(void*))
 
 us_socket_t* uws_h2_res_socket(uws_h2_res_t* res) { return ((Http2Response*)res)->conn->s; }
 
+uint64_t uws_h2_res_get_remote_address_info(uws_h2_res_t* res, const char** dest, int* port, bool* is_ipv6)
+{
+    static thread_local char b[64];
+    Http2Response* r = (Http2Response*)res;
+    if (!r->conn || !r->conn->s) {
+        *dest = b;
+        *port = 0;
+        *is_ipv6 = false;
+        return 0;
+    }
+    int ipv6 = 0;
+    auto length = us_get_remote_address_info(b, r->conn->s, dest, port, &ipv6);
+    if (length == 0) {
+        *dest = b;
+        *is_ipv6 = false;
+        return 0;
+    }
+    if (length == 4) {
+        ares_inet_ntop(AF_INET, b, &b[4], 64 - 4);
+        *dest = &b[4];
+        *is_ipv6 = false;
+    } else {
+        ares_inet_ntop(AF_INET6, b, &b[16], 64 - 16);
+        *dest = &b[16];
+        *is_ipv6 = true;
+    }
+    return (uint64_t)strlen(*dest);
+}
+
 } // extern "C"

@@ -1593,7 +1593,7 @@ const files = self.bundled_files.values();
             out.* = .{ .dev_allocator = self.dev_allocator(), .ref_count = ref_count, .paths = taken_paths.items, .files = taken_maps, .overlapping_memory_cost = @intCast(overlapping_memory_cost) };
 },
 .server => {
-var file_paths = OptDeinitWithAllocGuard(ArrayListUnmanaged([]const u8)){ .value = try ArrayListUnmanaged([]const u8).initCapacity(gpa, self.current_chunk_parts.items.len), .alloc = gpa };
+var file_paths = OptDeinitWithAllocGuard(ArrayListUnmanaged([]const u8)){ .value = try ArrayListUnmanaged([]const u8).initCapacity(gpa, self.current_chunk_source_maps.items.len), .alloc = gpa };
             _ = &file_paths;
             var __file_paths_moved = false; _ = &__file_paths_moved;
             defer if (!__file_paths_moved) { __file_paths_moved = true; cp_drop(file_paths); };
@@ -1601,7 +1601,7 @@ var file_paths = OptDeinitWithAllocGuard(ArrayListUnmanaged([]const u8)){ .value
             _ = &contained_maps;
             var __contained_maps_moved = false; _ = &__contained_maps_moved;
             defer if (!__contained_maps_moved) { __contained_maps_moved = true; cp_drop(contained_maps); };
-            _ = try (if (@typeInfo(@TypeOf(contained_maps)) == .@"enum") @intFromEnum(contained_maps) else contained_maps.value).?.ensureTotalCapacity(gpa, self.current_chunk_parts.items.len);
+            _ = try (if (@typeInfo(@TypeOf(contained_maps)) == .@"enum") @intFromEnum(contained_maps) else contained_maps.value).?.ensureTotalCapacity(gpa, self.current_chunk_source_maps.items.len);
             var overlapping_memory_cost: u32 = 0;
             _ = &overlapping_memory_cost;
             for (self.current_chunk_source_maps.items) |item| {

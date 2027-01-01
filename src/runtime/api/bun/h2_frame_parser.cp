@@ -1277,6 +1277,7 @@ struct Stream {
     }
 
     fn cleanQueue(*_, client: *H2FrameParser, comptime finalizing: bool) {
+        * = finalizing;
         h2_log("cleanQueue len: {} front: {} outboundQueueSize: {}", .{ _.dataFrameQueue.len, _.dataFrameQueue.front, client.outboundQueueSize });
 
         let queue_guard = DeinitWithAllocGuard<PendingQueue>{ val: _.dataFrameQueue, alloc: client.allocator };
@@ -2008,6 +2009,19 @@ pub struct H2FrameParser {
                     defer _.writing = false;
                     const output_value = _.handlers.binary_type.toJS(tmp, _.handlers.globalObject) catch .zero; // TODO: properly propagate exception upwards
                     const result = _.call(.onWrite, output_value);
+                    if (result.isNumber() && result.to(i32) == -1) {
+                        if (_.writeBuffer.len == 0) {
+                            * = bun.handleOom(_.writeBuffer.write(_.allocator, tmp));
+                        } else {
+                            const tail = bun.handleOom(_.allocator.dupe(u8, _.writeBuffer.slice()));
+                            defer _.allocator.free(tail);
+                            _.writeBuffer.clearRetainingCapacity();
+                            * = bun.handleOom(_.writeBuffer.write(_.allocator, tmp));
+                            * = bun.handleOom(_.writeBuffer.write(_.allocator, tail));
+                        }
+                        _.has_nonnative_backpressure = true;
+                        return total_written;
+                    }
                     const blocked = (result.isBoolean() && !result.toBoolean()) || (result.isNumber() && result.to(i32) <= 0);
                     total_written += saved_len;
                     if (blocked) {
@@ -2756,7 +2770,7 @@ pub struct H2FrameParser {
                 _.sendGoAway(stream.id, ErrorCode.PROTOCOL_ERROR, "Priority frame with self dependency", _.lastStreamID, true);
                 return content.end;
             }
-            stream.streamDependency = stream_identifier.uint31;
+            stream.streamDependency = @as(u32, stream_identifier.uint31);
             stream.exclusive = stream_identifier.reserved;
             stream.weight = priority.weight;
 

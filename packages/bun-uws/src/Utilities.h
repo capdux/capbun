@@ -128,14 +128,27 @@ static inline ResponseField classifyResponseField(std::string_view name, std::st
 static constexpr uint8_t timeoutAfterStop(unsigned int idleTimeout) {
     return idleTimeout && idleTimeout < 10 ? (uint8_t) idleTimeout : 10;
 }
+static constexpr uint64_t HTTP_MIN_THROUGHPUT_BYTES_PER_SECOND = 16 * 1024;
 struct IdleTimeout {
-    void arm(::us_socket_t *s, unsigned int seconds) {
+    template <typename S = ::us_socket_t>
+    void arm(S *s, unsigned int seconds) {
         us_socket_timeout(s, seconds);
+        if (s->flags.last_write_failed) [[unlikely]] {
+            if (!seconds || us_socket_delivered_bytes(s, &deliveredBytes) != 0) {
+                deliveredBytes = UINT64_MAX;
+            }
+        }
     }
-    bool rearmIfPeerStillReads(::us_socket_t *s, unsigned int seconds) {
-        (void)s; (void)seconds;
-        return false;
+    template <typename S = ::us_socket_t>
+    bool rearmIfPeerStillReads(S *s, unsigned int seconds) {
+        if (!s->flags.last_write_failed || !us_socket_delivered_since(s, &deliveredBytes, HTTP_MIN_THROUGHPUT_BYTES_PER_SECOND * seconds)) {
+            return false;
+        }
+        us_socket_timeout(s, seconds);
+        return true;
     }
+private:
+    uint64_t deliveredBytes = UINT64_MAX;
 };
 inline bool isStatusWithoutBody(std::string_view status) {
     return utils::isStatusWithoutBody(status);

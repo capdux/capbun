@@ -2069,6 +2069,13 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
 });
             _ = &request;
             var upgrader = ((request.request_context.get(RequestContext)) orelse {
+            if (request.request_context.get(H2RequestContext)) |h2_upgrader| {
+                _ = &h2_upgrader;
+                if ((h2_upgrader.server != self)) {
+                    return globalThis.throwInvalidArguments("upgrade() must be called on the same server that received the request", .{});
+                }
+                return JSValue.@"false";
+            }
             if (comptime has_h3) {
                 if (request.request_context.get(H3RequestContext)) |h3_upgrader| {
                     _ = &h3_upgrader;
@@ -3730,6 +3737,32 @@ pub fn onH2404(_: *ThisServer, _: *uws.H2.Request, resp: *uws.H2.Response) void 
             _ = resp.end("", false);
     }
     
+pub fn initH2App(self: *@This(), app_ptr: *anyopaque) bool {
+            if ((!self.config.http2)) {
+                return true;
+            }
+            if ((self.config.is_node_http or (self.dev_server != null))) {
+                const why = (if ((self.dev_server != null)) "while the development server (HTML imports with HMR) is active" else "for node:http servers");
+                if ((!self.config.http1)) {
+                    switch (self.globalThis.throwInvalidArguments("http1: false with http2: true is not supported {s}", .{ why })) {
+else => {
+
+},
+}
+                    return false;
+                }
+                _ = bun.Output.warn("http2: true is ignored {s}", .{ why });
+                return true;
+            }
+            const h2a = uws.H2.App.create(ssl_enabled, app_ptr, self.config.http1, self.config.idleTimeout, self.config.max_request_body_size);
+            self.h2_app = h2a;
+            if (h2a) |h| {
+                _ = &h;
+                _ = h.onScheduleDrain(onH2ScheduleDrain, self);
+            }
+            return true;
+    }
+    
 pub fn onH2ScheduleDrain(ud: ?*anyopaque, _: ?*anyopaque) callconv(.c) void {
             const server = bun.cast(*ThisServer, ud.?);
             if ((server.flags.h2_drain_scheduled or (server.h2_app == null))) {
@@ -4362,7 +4395,16 @@ pub fn warn(p: *void, timeout_resp: *Ctx.Resp) void {
                         _ = &fmt;
                         const scheme = (if (ssl_enabled) "https://" else "http://");
                         _ = &scheme;
-                        request_object.url = bun.handleOom(bun.String.createFormat("{s}{f}{s}{s}", .{ scheme, fmt, slash_prefix, path }));
+                        var raw_url = bun.handleOom(bun.String.createFormat("{s}{f}{s}{s}", .{ scheme, fmt, slash_prefix, path }));
+                        _ = &raw_url;
+                        const href = jsc.URL.hrefFromString(raw_url);
+                        _ = &href;
+                        if ((!href.isEmpty())) {
+                            _ = raw_url.deref();
+                            request_object.url = href;
+                        } else {
+                            request_object.url = raw_url;
+                        }
                     } else {
                         if ((path[0] == 63)) {
                             request_object.url = bun.handleOom(bun.String.createFormat("/{s}", .{ path }));
@@ -4390,7 +4432,9 @@ pub fn warn(p: *void, timeout_resp: *Ctx.Resp) void {
                 _ = &req_len;
                 ctx.request_body_content_len = req_len;
                 ctx.flags.is_transfer_encoding = req.isTransferEncoding();
-                if ((((req_len > 0) or ctx.flags.is_transfer_encoding) or ((comptime Ctx.is_h3) and (req.header("content-length") == null)))) {
+                const mux_may_have_body = (if (comptime Ctx.is_h2) ((req.header("content-length") == null) and (!resp.requestBodyEnded())) else (if (comptime Ctx.is_h3) (req.header("content-length") == null) else false));
+                _ = &mux_may_have_body;
+                if ((((req_len > 0) or ctx.flags.is_transfer_encoding) or mux_may_have_body)) {
                     ctx.request_body.?.value = .{ .Locked = .{ .task = ctx, .global = self.globalThis, .onStartBuffering = Ctx.onStartBufferingCallback, .onStartStreaming = Ctx.onStartStreamingRequestBodyCallback, .onReadableStreamAvailable = Ctx.onRequestBodyReadableStreamAvailable } };
                     ctx.flags.is_waiting_for_request_body = true;
                     _ = resp.onData(ctx, Ctx.onBufferedBodyChunk);
@@ -4955,16 +4999,12 @@ else => {
                 self.ssl_ctx = ssl_ctx;
                 self.app = ssl_app;
                 _ = ssl_app.filter(ThisServer.onConnectionFilter, self);
-                if (self.config.http2) {
-                    const h2a = uws.H2.App.create(true, (blk_u_62: {
-                    break :blk_u_62 @ptrCast(ssl_app);
+                if ((!self.initH2App((blk_u_62: {
+                break :blk_u_62 @ptrCast(ssl_app);
 
-}), self.config.http1, self.config.idleTimeout, self.config.max_request_body_size);
-                    self.h2_app = h2a;
-                    if (h2a) |h| {
-                        _ = &h;
-                        _ = h.onScheduleDrain(onH2ScheduleDrain, self);
-                    }
+})))) {
+                    _ = self.deinit();
+                    return .zero;
                 }
                 if (comptime has_h3) {
                     if (self.config.http3) {
@@ -5075,16 +5115,12 @@ else => {
 });
                 self.app = plain_app;
                 _ = plain_app.filter(ThisServer.onConnectionFilter, self);
-                if (self.config.http2) {
-                    const h2a = uws.H2.App.create(false, (blk_u_68: {
-                    break :blk_u_68 @ptrCast(plain_app);
+                if ((!self.initH2App((blk_u_68: {
+                break :blk_u_68 @ptrCast(plain_app);
 
-}), self.config.http1, self.config.idleTimeout, self.config.max_request_body_size);
-                    self.h2_app = h2a;
-                    if (h2a) |h| {
-                        _ = &h;
-                        _ = h.onScheduleDrain(onH2ScheduleDrain, self);
-                    }
+})))) {
+                    _ = self.deinit();
+                    return .zero;
                 }
                 route_list_value = self.setRoutes();
             }

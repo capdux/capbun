@@ -2033,14 +2033,14 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
                 },
                 .server => {
                     let file_paths = OptDeinitWithAllocGuard<ArrayListUnmanaged([]const u8)>{
-                        value: ArrayListUnmanaged([]const u8).initCapacity(gpa, _.current_chunk_parts.items.len)?,
+                        value: ArrayListUnmanaged([]const u8).initCapacity(gpa, _.current_chunk_source_maps.items.len)?,
                         alloc: gpa,
                     };
                     let contained_maps = OptDeinitWithAllocGuard<bun.MultiArrayList(PackedMap.Shared)>{
                         value: .empty,
                         alloc: gpa,
                     };
-                    contained_maps.value.?.ensureTotalCapacity(gpa, _.current_chunk_parts.items.len)?;
+                    contained_maps.value.?.ensureTotalCapacity(gpa, _.current_chunk_source_maps.items.len)?;
 
                     let overlapping_memory_cost: u32 = 0;
 

@@ -263,11 +263,13 @@ private:
         }
 
         HttpResponseData<SSL> *httpResponseData = (HttpResponseData<SSL> *) us_socket_ext(s);
+        std::string h2Replay;
 
         if constexpr (!SSL) {
             if (httpContextData->onHttp2 && !httpResponseData->socketData && httpResponseData->h2PrefaceMatched < 24 && httpResponseData->inStream == nullptr) {
                 static constexpr std::string_view kH2Preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
-                unsigned matched = httpResponseData->h2PrefaceMatched;
+                unsigned prevMatched = httpResponseData->h2PrefaceMatched;
+                unsigned matched = prevMatched;
                 int consumed = 0;
                 while (matched < 24 && consumed < length && data[consumed] == kH2Preface[matched]) {
                     matched++;
@@ -280,14 +282,24 @@ private:
                 }
                 if (consumed == length && matched > 0) {
                     httpResponseData->h2PrefaceMatched = (unsigned char) matched;
+                    httpResponseData->isIdle = false;
                     us_socket_unref(s);
                     return s;
                 }
                 if (!httpContextData->allowHttp1) {
+                    static constexpr std::string_view k505 = "HTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+                    us_socket_write(s, k505.data(), (int) k505.size());
                     us_socket_unref(s);
                     return us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, nullptr);
                 }
                 httpResponseData->h2PrefaceMatched = 24;
+                if (prevMatched > 0) {
+                    h2Replay.reserve(prevMatched + (size_t) length);
+                    h2Replay.append(kH2Preface.data(), prevMatched);
+                    h2Replay.append(data, (size_t) length);
+                    data = h2Replay.data();
+                    length = (int) h2Replay.size();
+                }
             }
         }
 

@@ -1295,11 +1295,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         if (p := _.tls_props) {
             const cfg = p.get();
             if (!cfg.requires_custom_request_ctx) return false;
-            return cfg.cert != null ||
-                cfg.key != null ||
-                cfg.key_file_name != null ||
-                cfg.cert_file_name != null ||
-                cfg.sigalgs != null ||
+            return cfg.sigalgs != null ||
                 cfg.ecdh_curve != null ||
                 cfg.session_timeout != 0 ||
                 cfg.allow_partial_trust_chain != 0 ||

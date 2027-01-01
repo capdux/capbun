@@ -229,6 +229,7 @@ int bsd_connect_fd(LIBUS_SOCKET_DESCRIPTOR fd, struct sockaddr_storage *addr);
 
 LIBUS_SOCKET_DESCRIPTOR bsd_create_connect_socket_unix(const char *server_path, size_t pathlen, int options);
 int bsd_peer_ended(LIBUS_SOCKET_DESCRIPTOR fd);
+int bsd_socket_delivered_bytes(LIBUS_SOCKET_DESCRIPTOR fd, uint64_t *bytes);
 
 #ifndef MSG_DONTWAIT
 #define MSG_DONTWAIT 0

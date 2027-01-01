@@ -82,6 +82,7 @@ pub const ScheduleDrainHandler = *const @TypeOf(_h2_cb_sigs.schedule_drain);
     fn uws_h2_res_on_data(res: *Response, h: DataHandler, ud: *!?);
     fn uws_h2_res_cork(res: *Response, ud: *!?, h: CorkHandler);
     fn uws_h2_res_socket(res: *Response): *!;
+    fn uws_h2_res_get_remote_address_info(res: *Response, dest: *[*]const u8!, port: *i32, is_ipv6: *bool): u64;
 }
 
 fn H2OnWritableWrap(comptime handler: auto): type {
@@ -174,8 +175,12 @@ export @opaque struct Response {
     fn getSocketData(*_): *!? { return uws_h2_res_get_socket_data(_); }
     fn socketPtr(*_): *! { return uws_h2_res_socket(_); }
     fn getRemoteSocketInfo(*_): bun.uws.SocketAddress? {
-        * = _;
-        return null;
+        let addr = bun.uws.SocketAddress{ ip: undefined, port: undefined, is_ipv6: undefined };
+        let ip_ptr: [*]const u8! = undefined;
+        const len = uws_h2_res_get_remote_address_info(_, &ip_ptr, &addr.port, &addr.is_ipv6);
+        if (len == 0) return null;
+        unsafe { addr.ip = ip_ptr[0..len]; }
+        return addr;
     }
 
     fn forceClose(*_) { uws_h2_res_force_close(_); }

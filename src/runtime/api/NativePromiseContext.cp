@@ -115,64 +115,26 @@ comptime {
     * = &fn_destroy;
 }
 
-const tag_mask: usize = 0b111;
-
-comptime {
-    // Low 3 bits hold the tag; verify both capacity and alignment
-    // slack so adding a tag or a packed field can't silently break
-    // the packing.
-    bun.assert(@typeInfo(Tag).@"enum".fields.len <= tag_mask + 1);
-    bun.assert(@alignOf(server.HTTPServer.RequestContext) > tag_mask);
-    bun.assert(@alignOf(server.HTTPSServer.RequestContext) > tag_mask);
-    bun.assert(@alignOf(server.DebugHTTPServer.RequestContext) > tag_mask);
-    bun.assert(@alignOf(server.DebugHTTPSServer.RequestContext) > tag_mask);
-    bun.assert(@alignOf(bun.webcore.Body.ValueBufferer) > tag_mask);
-}
-
-/// Defers the GC-triggered deref to the next event-loop tick so it runs
-/// outside the sweep phase.
-///
-/// Zero-allocation: the ctx pointer and our Tag are packed into the task's
-/// `_ptr` slot (pointer in high bits, tag in low 3 bits — the target types
-/// are all >= 8-byte aligned). See PosixSignalTask for the same trick with
-/// signal numbers.
-///
-/// Layout inside jsc.Task's packed u64 after setUintptr:
-///
-///     bits 63..49  bits 48..3           bits 2..0
-///     ┌──────────┬────────────────────┬─────────┐
-///     │ data=u15 │ ctx ptr (aligned)  │ our Tag │
-///     └──────────┴────────────────────┴─────────┘
-///          ▲              ▲                 ▲
-///          │              └─────────┬───────┘
-///      Task union           _ptr (u49) — set by setUintptr
-///      discriminant
-///      (set by init,
-///       untouched)
-///
-/// setUintptr only writes _ptr; the Task discriminant in data that
-/// Task.init(&marker) stamped stays put. @truncate to u49 keeps the low
-/// bits, so both the ctx pointer (bits 3..48) and our Tag (bits 0..2)
-/// survive.
 pub struct DeferredDerefTask {
+    ctx: *!,
+    tag: Tag,
+
     static fn schedule(ctx: *!, tag: Tag) {
         const vm = jsc.VirtualMachine.get();
         // Process is dying; the leak no longer matters and the task
         // queue won't drain.
         if (vm.isShuttingDown()) return;
 
-        const addr = unsafe { @intFromPtr(ctx) };
-        bun.debugAssert((addr & tag_mask) == 0);
-
-        let marker: DeferredDerefTask = undefined;
-        let task = jsc.Task.init(&marker);
-        task.setUintptr(@truncate(addr | @intFromEnum(tag)));
-        vm.eventLoop().enqueueTask(task);
+        const node = bun.handleOom(bun.default_allocator.create(DeferredDerefTask));
+        node.* = .{ .ctx = ctx, .tag = tag };
+        vm.eventLoop().enqueueTask(jsc.Task.init(node));
     }
 
     static fn runFromJSThread(packed_ptr: usize) {
-        const tag: Tag = @enumFromInt(packed_ptr & tag_mask);
-        const ctx: *! = unsafe { @ptrFromInt(packed_ptr & ~tag_mask) };
+        const node: *DeferredDerefTask = unsafe { @ptrFromInt(packed_ptr) };
+        const ctx = node.ctx;
+        const tag = node.tag;
+        unsafe { bun.default_allocator.destroy(node); }
         unsafe {
             switch (tag) {
                 .HTTPServerRequestContext => @as(*server.HTTPServer.RequestContext, ctx).deref(),
