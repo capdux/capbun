@@ -646,12 +646,11 @@ pub fn handleReading(self: *@This(), buffer: *[BUFFER_SIZE]u8) bool {
                                         return false;
                                     }
                                 }
-                                if (self.flags.sent_ssl_shutdown) {
-                                    var alert_buf: [BUFFER_SIZE]u8 = undefined;
-                                    _ = &alert_buf;
-                                    _ = self.handleWriting((&alert_buf));
-                                    _ = self.triggerCloseCallback();
-                                }
+                                _ = self.shutdown(false);
+                                var alert_buf: [BUFFER_SIZE]u8 = undefined;
+                                _ = &alert_buf;
+                                _ = self.handleWriting((&alert_buf));
+                                _ = self.triggerCloseCallback();
                                 return false;
                             }
                         }

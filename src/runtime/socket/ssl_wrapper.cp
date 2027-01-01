@@ -554,11 +554,10 @@ pub fn SSLWrapper(comptime T: type): type {
                                 _.triggerDataCallback(buffer[0..read]);
                                 if (_.ssl == null || _.flags.closed_notified) return false;
                             }
-                            if (_.flags.sent_ssl_shutdown) {
-                                let alert_buf: [BUFFER_SIZE]u8 = undefined;
-                                _.handleWriting(&alert_buf);
-                                _.triggerCloseCallback();
-                            }
+                            * = _.shutdown(false);
+                            let alert_buf: [BUFFER_SIZE]u8 = undefined;
+                            _.handleWriting(&alert_buf);
+                            _.triggerCloseCallback();
                             return false;
                         }
                     _.flags.fatal_error = ssl_err == BoringSSL.SSL_ERROR_SSL || ssl_err == BoringSSL.SSL_ERROR_SYSCALL;

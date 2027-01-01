@@ -59,7 +59,11 @@ export function initializeDecompressionStream(this, format) {
     pendingResolve = null;
     pendingReject = null;
     if (err) {
-      if (isBrotli) {
+      if (err.code === "Z_BUF_ERROR") {
+        const typeErr = new TypeError(err.message);
+        Object.defineProperty(typeErr, "cause", { value: err, writable: true, configurable: true });
+        err = typeErr;
+      } else if (isBrotli) {
         let code = err.code;
         let msg = err.message;
         if (typeof code === "string" && code.startsWith("ERR__")) {
@@ -83,8 +87,6 @@ export function initializeDecompressionStream(this, format) {
         Object.defineProperty(typeErr, "cause", { value: err, writable: true, configurable: true });
         typeErr.code = "ERR_TRAILING_JUNK_AFTER_STREAM_END";
         err = typeErr;
-      } else if (isZstd && err.code === "Z_BUF_ERROR") {
-        // leave `err` as "unexpected end of file" (Z_BUF_ERROR)
       } else if (isZstd) {
         const typeErr = new TypeError("zstd decode failed");
         Object.defineProperty(typeErr, "cause", { value: err, writable: true, configurable: true });

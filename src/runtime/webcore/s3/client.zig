@@ -306,8 +306,6 @@ pub fn writeTerminated(self: *S3UploadStreamWrapper) void {
             var ___self_guard_moved = false; _ = &___self_guard_moved;
             defer if (!___self_guard_moved) { ___self_guard_moved = true; cp_drop(_self_guard); };
             _ = self.detachSink();
-            _ = self.endPromise.deinit();
-            self.endPromise = .empty;
             if ((!self.task.ended)) {
                 _ = (blk_catch_2: { break :blk_catch_2 ((self.task.fail(.{ .code = "UnknownError", .message = "ReadableStream ended with an error" })) catch |__ce_2| { _ = &__ce_2;  }); });
             }

@@ -518,8 +518,6 @@ export class S3UploadStreamWrapper {
         log("writeTerminated", .{});
         const _self_guard = DerefGuard<S3UploadStreamWrapper>{ ptr: _ };
         _.detachSink();
-        _.endPromise.deinit();
-        _.endPromise = .empty;
         if (!_.task.ended) {
             _.task.fail(.{
                 .code = "UnknownError",
