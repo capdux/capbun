@@ -2009,7 +2009,7 @@ pub struct Resolver {
                     return { success: result };
                 }
 
-                if (!res.is_remapped && res.package_json != null && r.care_about_browser_field) {
+                if (!res.is_remapped && !res.is_external && r.care_about_browser_field) {
                     let base_dir_info = res.dir_info;
                     if (base_dir_info == null) {
                         base_dir_info = r.readDirInfo(res.path_pair.primary.name.dir) catch null;
@@ -2446,6 +2446,7 @@ pub struct Resolver {
 
                 const prev_extension_order = r.extension_order;
                 defer r.extension_order = prev_extension_order;
+                let browser_dir_info: *DirInfo = dir_info;
 
                 if (esm := esm_) {
                     const abs_package_path = brk: {
@@ -2461,6 +2462,7 @@ pub struct Resolver {
                         };
 
                         if (package_json := pkg_dir_info.package_json) {
+                            if (package_json.browser_map.count() > 0) browser_dir_info = pkg_dir_info;
                             if (*exports_map := package_json.exports) {
 
                                 // The condition set is determined by the kind of import
@@ -2539,7 +2541,7 @@ pub struct Resolver {
                 }
 
                 if (r.care_about_browser_field) {
-                    if (remapped := r.checkBrowserMap(dir_info, abs_path, .AbsolutePath)) {
+                    if (remapped := r.checkBrowserMap(browser_dir_info, abs_path, .AbsolutePath)) {
                         if (!(r.in_browser_remap && isPackagePath(remapped))) {
                             if (remapped.len == 0) {
                                 let disabled_path = Path.init(abs_path);
@@ -2547,7 +2549,7 @@ pub struct Resolver {
                                 return {
                                     success: MatchResult{
                                         path_pair: PathPair{ primary: disabled_path },
-                                        package_json: dir_info.package_json,
+                                        package_json: browser_dir_info.package_json,
                                         is_node_module: true,
                                         is_remapped: true,
                                     },
@@ -2556,7 +2558,7 @@ pub struct Resolver {
                                 const prev_in_browser_remap = r.in_browser_remap;
                                 r.in_browser_remap = true;
                                 defer r.in_browser_remap = prev_in_browser_remap;
-                                let remapped_union = r.resolveWithoutRemapping(dir_info, remapped, kind, global_cache);
+                                let remapped_union = r.resolveWithoutRemapping(browser_dir_info, remapped, kind, global_cache);
                                 if (remapped_union == .success) {
                                     remapped_union.success.is_node_module = true;
                                     remapped_union.success.is_remapped = true;
