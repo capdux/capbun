@@ -83,6 +83,8 @@ export function initializeDecompressionStream(this, format) {
         Object.defineProperty(typeErr, "cause", { value: err, writable: true, configurable: true });
         typeErr.code = "ERR_TRAILING_JUNK_AFTER_STREAM_END";
         err = typeErr;
+      } else if (isZstd && err.code === "Z_BUF_ERROR") {
+        // leave `err` as "unexpected end of file" (Z_BUF_ERROR)
       } else if (isZstd) {
         const typeErr = new TypeError("zstd decode failed");
         Object.defineProperty(typeErr, "cause", { value: err, writable: true, configurable: true });

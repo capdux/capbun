@@ -58,7 +58,18 @@ pub fn convertStmtsForChunkForDevServer(
         switch (stmt.data) {
             .s_import st => {
                 const record = ast.import_records.mut(st.import_record_index);
-                if (record.path.is_disabled) continue;
+                if (record.path.is_disabled) {
+                    if (st.star_name_loc != null || st.items.len > 0 || st.default_name != null) {
+                        stmts.inside_wrapper_prefix.appendNonDependency(Stmt.alloc(S.Local, .{
+                            kind: .k_var,
+                            decls: G.Decl.List.fromSlice(allocator, &[ G.Decl{
+                                binding: Binding.alloc(allocator, B.Identifier{ ref: st.namespace_ref }, stmt.loc),
+                                value: Expr.init(E.Object, .{}, stmt.loc),
+                            } ])?,
+                        }, stmt.loc))?;
+                    }
+                    continue;
+                }
 
                 if (record.flags.is_unused) {
                     // Barrel optimization: this import was deferred (unused submodule).

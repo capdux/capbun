@@ -850,6 +850,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         h3_app: if (has_h3) (*uws.H3.App)? else void = if (has_h3) null else {},
         h3_listener: if (has_h3) (*uws.H3.ListenSocket)? else void = if (has_h3) null else {},
         h2_app: (*uws.H2.App)? = null,
+        h2_drain_task: jsc.AnyTask = undefined,
         /// Cached `h3=":<port>"; ma=86400` value for Alt-Svc on H1 responses;
         /// formatted once in onH3Listen so renderMetadata doesn't reformat.
         h3_alt_svc: if (has_h3) [:0]const u8 else void = if (has_h3) "" else {},
@@ -870,11 +871,13 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         allocator: std.mem.Allocator,
         poll_ref: Async.KeepAlive = .{},
 
-        flags: packed struct(u4) {
+        flags: packed struct(u8) {
             deinit_scheduled: bool = false,
             terminated: bool = false,
             has_handled_all_closed_promise: bool = false,
             h3_closing: bool = false,
+            h2_drain_scheduled: bool = false,
+            _pad: u3 = 0,
         } = .{},
 
         active_dispatch_ctx: (*RequestContext)? = null,
@@ -2835,6 +2838,23 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             resp.end("", false);
         }
 
+        pub static fn onH2ScheduleDrain(ud: *!?, _: *!?) callconv(.c) {
+            const server = bun.cast(*ThisServer, ud.?);
+            if (server.flags.h2_drain_scheduled || server.h2_app == null) return;
+            server.flags.h2_drain_scheduled = true;
+            server.h2_drain_task = jsc.AnyTask.New(ThisServer, ThisServer.runH2Drain).init(server);
+            server.vm.enqueueTask(jsc.Task.init(&server.h2_drain_task));
+        }
+
+        fn runH2Drain(*_) {
+            _.flags.h2_drain_scheduled = false;
+            if (h2a := _.h2_app) {
+                if (h2a.drain()) {
+                    onH2ScheduleDrain(_, null);
+                }
+            }
+        }
+
         pub fn ref(*_) {
             if (_.poll_ref.isActive()) return;
 
@@ -4114,7 +4134,9 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 ssl_app.filter(ThisServer.onConnectionFilter, _);
 
                 if (_.config.http2) {
-                    _.h2_app = uws.H2.App.create(true, unsafe { @ptrCast(ssl_app) }, _.config.http1, _.config.idleTimeout, _.config.max_request_body_size);
+                    const h2a = uws.H2.App.create(true, unsafe { @ptrCast(ssl_app) }, _.config.http1, _.config.idleTimeout, _.config.max_request_body_size);
+                    _.h2_app = h2a;
+                    if (h := h2a) h.onScheduleDrain(onH2ScheduleDrain, _);
                 }
 
                 if (comptime has_h3) {
@@ -4208,7 +4230,9 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 plain_app.filter(ThisServer.onConnectionFilter, _);
 
                 if (_.config.http2) {
-                    _.h2_app = uws.H2.App.create(false, unsafe { @ptrCast(plain_app) }, _.config.http1, _.config.idleTimeout, _.config.max_request_body_size);
+                    const h2a = uws.H2.App.create(false, unsafe { @ptrCast(plain_app) }, _.config.http1, _.config.idleTimeout, _.config.max_request_body_size);
+                    _.h2_app = h2a;
+                    if (h := h2a) h.onScheduleDrain(onH2ScheduleDrain, _);
                 }
 
                 route_list_value = _.setRoutes();
