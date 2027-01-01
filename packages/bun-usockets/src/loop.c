@@ -663,6 +663,8 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
             }
             /* The group can change after calling a callback but the loop is always the same */
             struct us_loop_t* loop = s->group->loop;
+            /* Captured before the read loop folds recv()==0 into `eof`; error events keep the error path. */
+            const int hangup = eof && !error;
             if ((events & LIBUS_SOCKET_WRITABLE) && !error && !((events & LIBUS_SOCKET_READABLE) && eof)) {
                 s->flags.last_write_failed = 0;
                 #ifdef LIBUS_USE_KQUEUE
@@ -883,7 +885,7 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                     s = us_internal_socket_close_raw(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL);
                     return;
                 }
-                if(s->flags.allow_half_open) {
+                if(s->flags.allow_half_open && !hangup) {
                     /* We got a Error but is EOF and we allow half open so stop polling for readable and keep going*/
                     if (s->flags.last_write_failed || (s->ssl && s->ssl_has_spill)) {
                         us_poll_change(&s->p, loop, LIBUS_SOCKET_WRITABLE);
