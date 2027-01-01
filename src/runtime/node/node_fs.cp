@@ -1,6 +1,8 @@
 // Source: bun-v1.5.0 src/runtime/node/node_fs.rs | Eco: bun-only
 extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): u8;
 extern fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue);
+extern fn JSC__JSValue__findWasmMemory(v: jsc.JSValue, out_offset: *usize): jsc.JSValue;
+extern fn JSC__JSValue__arrayBufferExtent(v: jsc.JSValue, out_ptr: *([*]u8!), out_len: *usize);
 
 pub enum RealpathVariant { native, emulated }
 pub enum ResolvedLinkType { file, dir, junction }
@@ -2972,17 +2974,36 @@ pub struct _ArgumentsRead {
     position: ReadPosition? = null,
     pinned: bool = false,
     scratch: ([]u8)? = null,
+    wasm_target: jsc.JSValue = .zero,
+    wasm_offset: usize = 0,
 
     static fn deinit(_: *const @This()) {}
 
     fn toThreadSafe() {
         _.buffer.buffer.value.protect();
+        if (_.wasm_target != .zero) {
+            _.wasm_target.protect();
+        }
     }
 
     fn commitToJS(*_, ctx: *jsc.JSGlobalObject, bytes_read: u52) {
         if (s := _.scratch) {
             const n = @min(@as(usize, bytes_read), s.len);
             if (n == 0) return;
+            if (_.wasm_target != .zero) {
+                let ptr: [*]u8! = undefined;
+                let len: usize = 0;
+                unsafe { JSC__JSValue__arrayBufferExtent(_.wasm_target, &ptr, &len); }
+                if (len > 0) {
+                    const live = unsafe { ptr[0..len] };
+                    const off = _.wasm_offset + @as(usize, @intCast(_.offset));
+                    if (off < live.len) {
+                        const copy_len = @min(n, live.len - off);
+                        @memcpy(live[off..][0..copy_len], s[0..copy_len]);
+                    }
+                }
+                return;
+            }
             if (b := Buffer.fromJS(ctx, _.buffer.buffer.value)) {
                 if (b.buffer.isDetached()) return;
                 const dst = b.slice();
@@ -2998,6 +3019,10 @@ pub struct _ArgumentsRead {
         if (s := _.scratch) {
             unsafe { bun.default_allocator.free(s); }
             _.scratch = null;
+        }
+        if (_.wasm_target != .zero) {
+            _.wasm_target.unprotect();
+            _.wasm_target = .zero;
         }
         if (_.pinned) {
             unsafe { JSC__JSValue__unpinArrayBuffer(_.buffer.buffer.value); }
@@ -3116,9 +3141,12 @@ pub struct _ArgumentsRead {
 
         let pinned = false;
         let scratch: ([]u8)? = null;
+        let wasm_target: jsc.JSValue = .zero;
+        let wasm_offset: usize = 0;
         if (arguments.will_be_async) {
             if (buffer.buffer.canBeFreedWhilePinned()) {
                 scratch = bun.handleOom(unsafe { bun.default_allocator.alloc(u8, @intCast(length)) });
+                wasm_target = unsafe { JSC__JSValue__findWasmMemory(buffer_value, &wasm_offset) };
             } else {
                 pinned = unsafe { JSC__JSValue__pinArrayBuffer(buffer_value) } == 1;
                 if (pinned) {
@@ -3137,6 +3165,8 @@ pub struct _ArgumentsRead {
             position: position,
             pinned: pinned,
             scratch: scratch,
+            wasm_target: wasm_target,
+            wasm_offset: wasm_offset,
         };
     }
 }
@@ -4946,16 +4976,20 @@ pub struct NodeFS {
                 err: Syscall.Error{
                     errno: @as(Syscall.Error.Int, @truncate(@intFromEnum(bun.sys.E.INVAL))),
                     syscall: .mkdtemp,
-                    path: "",
+                    path: "XXXXX",
                 },
             };
         }
         if (prefix_slice.len + 7 > prefix_buf.len) {
+            const full_len = prefix_slice.len + 6;
+            const full_buf = bun.handleOom(unsafe { bun.default_allocator.alloc(u8, full_len) });
+            @memcpy(full_buf[0..prefix_slice.len], prefix_slice);
+            @memcpy(full_buf[prefix_slice.len..][0..6], "XXXXXX");
             return {
                 err: Syscall.Error{
                     errno: @as(Syscall.Error.Int, @truncate(@intFromEnum(bun.sys.E.NAMETOOLONG))),
                     syscall: .mkdtemp,
-                    path: prefix_slice,
+                    path: full_buf,
                 },
             };
         }

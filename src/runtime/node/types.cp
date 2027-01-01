@@ -7,22 +7,22 @@ fn dupeBytesAlloc(allocator: std.mem.Allocator, bytes: []const u8): std.mem.Allo
     return list.toOwnedSlice();
 }
 fn dupeBytesDefault(bytes: []const u8): []u8 { return bun.handleOom(dupeBytesAlloc(bun.default_allocator, bytes)); }
-struct DeinitGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deinit(); } } };
-struct ErrDeinitGuard<T> { ptr: *T!, armed: bool, fn disarm(*_) { _.armed = false; } ~init() { if (_.armed) unsafe { _.ptr.deinit(); } } };
+struct DeinitGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deinit(); } } }
+struct ErrDeinitGuard<T> { ptr: *T!, armed: bool, fn disarm(*_) { _.armed = false; } ~init() { if (_.armed) unsafe { _.ptr.deinit(); } } }
 
 struct DerefGuard<T> {
     ptr: *const T!,
     ~init() {
         unsafe { _.ptr.deref(); }
     }
-};
+}
 
 struct DetachGuard<T> {
     ptr: *T!,
     ~init() {
         unsafe { _.ptr.detach(); }
     }
-};
+}
 
 struct ReportExtraMemoryGuard<T> {
     vm: T,
@@ -30,7 +30,7 @@ struct ReportExtraMemoryGuard<T> {
     ~init() {
         _.vm.reportExtraMemory(_.len);
     }
-};
+}
 
 struct EncodedSliceResetGuard<T> {
     ptr: *T!,
@@ -40,14 +40,14 @@ struct EncodedSliceResetGuard<T> {
             _.ptr.* = .{};
         }
     }
-};
+}
 
 struct PathBufferPoolGuard<T> {
     buf: T,
     ~init() {
         bun.path_buffer_pool.put(_.buf);
     }
-};
+}
 
 pub union(enum) BlobOrStringOrBuffer {
     blob: jsc.WebCore.Blob,
@@ -938,10 +938,14 @@ pub struct Valid {
 
 extern fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue): u8;
 extern fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue);
+extern fn JSC__JSValue__findWasmMemory(v: jsc.JSValue, out_offset: *usize): jsc.JSValue;
+extern fn JSC__JSValue__arrayBufferExtent(v: jsc.JSValue, out_ptr: *([*]u8!), out_len: *usize);
 
 pub struct VectorScratchEntry {
     index: usize,
     slice: []u8,
+    wasm_target: jsc.JSValue = .zero,
+    wasm_offset: usize = 0,
 }
 
 pub struct VectorArrayBuffer {
@@ -959,6 +963,9 @@ pub struct VectorArrayBuffer {
 
     fn release(*_) {
         for (entry of _.scratches.items) {
+            if (entry.wasm_target != .zero) {
+                entry.wasm_target.unprotect();
+            }
             bun.freeSensitive(bun.default_allocator, entry.slice);
         }
         _.scratches.deinit();
@@ -984,7 +991,18 @@ pub struct VectorArrayBuffer {
             if (s_idx < _.scratches.items.len && _.scratches.items[s_idx].index == b_idx) {
                 const entry = _.scratches.items[s_idx];
                 s_idx += 1;
-                if (b := Buffer.fromJS(ctx, _.views.items[b_idx])) {
+                if (entry.wasm_target != .zero) {
+                    let ptr: [*]u8! = undefined;
+                    let len: usize = 0;
+                    unsafe { JSC__JSValue__arrayBufferExtent(entry.wasm_target, &ptr, &len); }
+                    if (len > 0) {
+                        const live = unsafe { ptr[0..len] };
+                        if (entry.wasm_offset < live.len) {
+                            const n = @min(to_copy, @min(live.len - entry.wasm_offset, entry.slice.len));
+                            if (n > 0) @memcpy(live[entry.wasm_offset..][0..n], entry.slice[0..n]);
+                        }
+                    }
+                } else if (b := Buffer.fromJS(ctx, _.views.items[b_idx])) {
                     if (!b.buffer.isDetached()) {
                         const dst = b.slice();
                         const n = @min(to_copy, @min(dst.len, entry.slice.len));
@@ -1058,7 +1076,12 @@ pub struct VectorArrayBuffer {
                         continue;
                     }
                     const duped = dupeBytesDefault(array_buf_opt.?.byteSlice());
-                    bun.handleOom(out.scratches.append({ index: cur_idx, slice: duped }));
+                    let wasm_offset: usize = 0;
+                    const wasm_target = unsafe { JSC__JSValue__findWasmMemory(element, &wasm_offset) };
+                    if (wasm_target != .zero) {
+                        wasm_target.protect();
+                    }
+                    bun.handleOom(out.scratches.append({ index: cur_idx, slice: duped, wasm_target: wasm_target, wasm_offset: wasm_offset }));
                     bun.handleOom(out.buffers.append(bun.platformIOVecCreate(duped)));
                     continue;
                 }

@@ -17,17 +17,20 @@ export CFLAGS="-pipe"
 export CXXFLAGS="-pipe"
 export LDFLAGS="-fuse-ld=lld"
 
-# === 3. 缓存目录控制 ===
-export ZIG_GLOBAL_CACHE_DIR="$(pwd)/.zig-cache/global"
-export ZIG_LOCAL_CACHE_DIR="$(pwd)/.zig-cache/local"
-export CCACHE_DIR="$(pwd)/.zig-cache/ccache"
-export CCACHE_MAXSIZE=8G
+# === 3. 缓存与临时目录控制（全部落 /data，避免占满 /） ===
+export ZIG_GLOBAL_CACHE_DIR="/data/bun-cache/zig/global"
+export ZIG_LOCAL_CACHE_DIR="/data/bun-cache/zig/local"
+export CCACHE_DIR="/data/ccache"
+export CCACHE_MAXSIZE=15G
+export BUN_INSTALL_CACHE_DIR="/data/bun-cache/install"
+export XDG_CACHE_HOME="/data/cache"
 
-mkdir -p "$(pwd)/tmp" && chmod 1777 "$(pwd)/tmp"
-export TMPDIR="$(pwd)/tmp"
-export BUN_TMPDIR="$(pwd)/tmp"
-export TEMP="$(pwd)/tmp"
-export TMP="$(pwd)/tmp"
+export TMPDIR="/data/tmp"
+export BUN_TMPDIR="/data/tmp"
+export TEMP="/data/tmp"
+export TMP="/data/tmp"
+mkdir -p "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR" "$CCACHE_DIR" "$BUN_INSTALL_CACHE_DIR" "$XDG_CACHE_HOME" "$TMPDIR"
+chmod 1777 "$TMPDIR"
 
 # === 4. 工具链路径劫持与版本锁定 ===
 # 注意顺序：先劫持本地 clang，再加载 zig 0.15.2，确保优先级

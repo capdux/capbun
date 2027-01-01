@@ -1201,6 +1201,8 @@ pub fn pathNullBytes(slice: []const u8, global: *jsc.JSGlobalObject) !void {
 pub const VectorScratchEntry = struct {
     index: usize,
     slice: []u8,
+    wasm_target: jsc.JSValue = .zero,
+    wasm_offset: usize = 0,
 };
 
 pub const VectorArrayBuffer = struct {
@@ -1219,6 +1221,9 @@ pub fn toJS(self: *VectorArrayBuffer, _: *jsc.JSGlobalObject) jsc.JSValue {
 pub fn release(self: *VectorArrayBuffer) void {
             for (self.scratches.items) |entry| {
                 _ = &entry;
+                if ((entry.wasm_target != .zero)) {
+                    _ = entry.wasm_target.unprotect();
+                }
                 _ = bun.freeSensitive(bun.default_allocator, entry.slice);
             }
             _ = self.scratches.deinit();
@@ -1253,13 +1258,35 @@ pub fn commitRead(self: *VectorArrayBuffer, ctx: *jsc.JSGlobalObject, bytes_read
                 if (((s_idx < self.scratches.items.len) and (self.scratches.items[@as(usize, @intCast(s_idx))].index == b_idx))) {
                     const entry = self.scratches.items[@as(usize, @intCast(s_idx))];
                     s_idx = (s_idx + 1);
-                    if (Buffer.fromJS(ctx, self.views.items[@as(usize, @intCast(b_idx))])) |b| {
-                        _ = &b;
-                        if ((!b.buffer.isDetached())) {
-                            const dst = b.slice();
-                            const n = @min(to_copy, @min(dst.len, entry.slice.len));
-                            if ((n > 0)) {
-                                _ = @memcpy(dst[0..n], entry.slice[0..n]);
+                    if ((entry.wasm_target != .zero)) {
+                        var ptr: [*]u8 = undefined;
+                        _ = &ptr;
+                        var len: usize = 0;
+                        _ = &len;
+                        {
+                            _ = JSC__JSValue__arrayBufferExtent(entry.wasm_target, (&ptr), (&len));
+                        }
+                        if ((len > 0)) {
+                            const live = (blk_u_7: {
+                            break :blk_u_7 ptr[0..len];
+
+});
+                            if ((entry.wasm_offset < live.len)) {
+                                const n = @min(to_copy, @min((live.len - entry.wasm_offset), entry.slice.len));
+                                if ((n > 0)) {
+                                    _ = @memcpy(live[entry.wasm_offset..][0..n], entry.slice[0..n]);
+                                }
+                            }
+                        }
+                    } else {
+                        if (Buffer.fromJS(ctx, self.views.items[@as(usize, @intCast(b_idx))])) |b| {
+                            _ = &b;
+                            if ((!b.buffer.isDetached())) {
+                                const dst = b.slice();
+                                const n = @min(to_copy, @min(dst.len, entry.slice.len));
+                                if ((n > 0)) {
+                                    _ = @memcpy(dst[0..n], entry.slice[0..n]);
+                                }
                             }
                         }
                     }
@@ -1322,7 +1349,16 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, val: jsc.JSValue, allocator: st
                             continue;
                         }
                         const duped = dupeBytesDefault(array_buf_opt.?.byteSlice());
-                        _ = bun.handleOom(out.scratches.append(.{ .index = cur_idx, .slice = duped }));
+                        var wasm_offset: usize = 0;
+                        _ = &wasm_offset;
+                        const wasm_target = (blk_u_9: {
+                        break :blk_u_9 JSC__JSValue__findWasmMemory(element, (&wasm_offset));
+
+});
+                        if ((wasm_target != .zero)) {
+                            _ = wasm_target.protect();
+                        }
+                        _ = bun.handleOom(out.scratches.append(.{ .index = cur_idx, .slice = duped, .wasm_target = wasm_target, .wasm_offset = wasm_offset }));
                         _ = bun.handleOom(out.buffers.append(bun.platformIOVecCreate(duped)));
                         continue;
                     }
@@ -1529,6 +1565,10 @@ pub fn CallbackTask(comptime Result: type) type {
 extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) u8;
 
 extern "c" fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue) callconv(.c) void;
+
+extern "c" fn JSC__JSValue__findWasmMemory(v: jsc.JSValue, out_offset: *usize) callconv(.c) jsc.JSValue;
+
+extern "c" fn JSC__JSValue__arrayBufferExtent(v: jsc.JSValue, out_ptr: *[*]u8, out_len: *usize) callconv(.c) void;
 
 pub fn modeFromJS(ctx: *jsc.JSGlobalObject, value: jsc.JSValue) bun.JSError!?Mode {
         var mode_int: u32 = 0;

@@ -670,12 +670,17 @@ var b = blob;
 },
 .err => |e| {
 _ = opened_fd.close();
-                                if ((e.getErrno() != .SPIPE)) {
+                                if ((e.getErrno() == .SPIPE)) {
                                     var b = blob;
                                     _ = &b;
                                     _ = b.detach();
-                                    return globalThis.throwValue(try e.toJS(globalThis));
+                                    stdio.* = .{ .path = store.data.file.pathlike.path };
+                                    return;
                                 }
+                                var b = blob;
+                                _ = &b;
+                                _ = b.detach();
+                                return globalThis.throwValue(try e.toJS(globalThis));
 },
 }
 },

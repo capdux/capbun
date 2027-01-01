@@ -50,6 +50,7 @@
 #include "JavaScriptCore/SymbolConstructor.h"
 #include "JavaScriptCore/WeakMapConstructor.h"
 #include "JavaScriptCore/WeakSetConstructor.h"
+#include <JavaScriptCore/SubspaceInlines.h>
 #include "JSBuffer.h"
 #include "JavaScriptCore/TemporalDuration.h"
 #include "JavaScriptCore/TemporalEnums.h"
@@ -4667,6 +4668,61 @@ CPP_DECL bool JSC__JSValue__isWasmMemory(JSC::EncodedJSValue v)
     if (auto* buf = arrayBufferImpl(JSC::JSValue::decode(v)))
         return buf->isWasmMemory();
     return false;
+}
+
+CPP_DECL JSC::EncodedJSValue JSC__JSValue__findWasmMemory(JSC::EncodedJSValue v, size_t* out_offset)
+{
+#if ENABLE(WEBASSEMBLY)
+    auto value = JSC::JSValue::decode(v);
+    auto* buf = arrayBufferImpl(value);
+    if (!buf || !buf->isWasmMemory() || buf->isShared())
+        return {};
+    auto* view = dynamicDowncast<JSC::JSArrayBufferView>(value);
+    *out_offset = view ? view->byteOffset() : 0;
+
+    auto* space = value.asCell()->vm().heap.webAssemblyMemorySpace<JSC::SubspaceAccess::OnMainThread>();
+    JSC::JSWebAssemblyMemory* found = nullptr;
+    space->forEachDirectory([](JSC::BlockDirectory& directory) { directory.stopAllocating(); });
+    space->forEachLiveCell([&](JSC::HeapCell* cell, JSC::HeapCell::Kind) {
+        auto* memory = static_cast<JSC::JSWebAssemblyMemory*>(static_cast<JSC::JSCell*>(cell));
+        if (memory->basePointer() == buf->data())
+            found = memory;
+    });
+    space->forEachDirectory([](JSC::BlockDirectory& directory) { directory.resumeAllocating(); });
+    return JSC::JSValue::encode(found);
+#else
+    UNUSED_PARAM(v);
+    UNUSED_PARAM(out_offset);
+    return {};
+#endif
+}
+
+CPP_DECL void JSC__JSValue__arrayBufferExtent(JSC::EncodedJSValue v, uint8_t** out_ptr, size_t* out_len)
+{
+    auto value = JSC::JSValue::decode(v);
+    if (auto* view = dynamicDowncast<JSC::JSArrayBufferView>(value)) {
+        if (!view->isOutOfBounds()) {
+            *out_ptr = static_cast<uint8_t*>(view->vector());
+            *out_len = view->byteLength();
+            return;
+        }
+    } else if (auto* jb = dynamicDowncast<JSC::JSArrayBuffer>(value)) {
+        auto* buf = jb->impl();
+        if (buf && !buf->isDetached()) {
+            *out_ptr = static_cast<uint8_t*>(buf->data());
+            *out_len = buf->byteLength();
+            return;
+        }
+    }
+#if ENABLE(WEBASSEMBLY)
+    else if (auto* memory = dynamicDowncast<JSC::JSWebAssemblyMemory>(value)) {
+        *out_ptr = static_cast<uint8_t*>(memory->basePointer());
+        *out_len = memory->memory().size();
+        return;
+    }
+#endif
+    *out_ptr = nullptr;
+    *out_len = 0;
 }
 
 // Borrow `v`'s byte storage for off-thread reading. Splits out only the

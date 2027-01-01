@@ -2830,12 +2830,17 @@ pub const _ArgumentsRead = struct {
     position: ?ReadPosition = null,
     pinned: bool = false,
     scratch: ?[]u8 = null,
+    wasm_target: jsc.JSValue = .zero,
+    wasm_offset: usize = 0,
 
 pub fn deinit(_: *const @This()) void {
     }
 
 pub fn toThreadSafe(self: _ArgumentsRead) void {
             _ = (if (@typeInfo(@TypeOf(self.buffer.buffer)) == .@"enum") @intFromEnum(self.buffer.buffer) else self.buffer.buffer.value).protect();
+            if ((self.wasm_target != .zero)) {
+                _ = self.wasm_target.protect();
+            }
     }
 
 pub fn commitToJS(self: *_ArgumentsRead, ctx: *jsc.JSGlobalObject, bytes_read: u52) void {
@@ -2843,6 +2848,27 @@ pub fn commitToJS(self: *_ArgumentsRead, ctx: *jsc.JSGlobalObject, bytes_read: u
                 _ = &s;
                 const n = @min((if (comptime @typeInfo(@TypeOf(bytes_read)) == .@"enum") cp_cast_int(usize, @intFromEnum(bytes_read)) else if (comptime @typeInfo(@TypeOf(bytes_read)) == .pointer and @typeInfo(@TypeOf(bytes_read)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(bytes_read)) else cp_cast_int(usize, bytes_read)), s.len);
                 if ((n == 0)) {
+                    return;
+                }
+                if ((self.wasm_target != .zero)) {
+                    var ptr: [*]u8 = undefined;
+                    _ = &ptr;
+                    var len: usize = 0;
+                    _ = &len;
+                    {
+                        _ = JSC__JSValue__arrayBufferExtent(self.wasm_target, (&ptr), (&len));
+                    }
+                    if ((len > 0)) {
+                        const live = (blk_u_26: {
+                        break :blk_u_26 ptr[0..len];
+
+});
+                        const off = (self.wasm_offset + @as(usize, @intCast(self.offset)));
+                        if ((off < live.len)) {
+                            const copy_len = @min(n, (live.len - off));
+                            _ = @memcpy(live[off..][0..copy_len], s[0..copy_len]);
+                        }
+                    }
                     return;
                 }
                 if (Buffer.fromJS(ctx, (if (@typeInfo(@TypeOf(self.buffer.buffer)) == .@"enum") @intFromEnum(self.buffer.buffer) else self.buffer.buffer.value))) |b| {
@@ -2866,6 +2892,10 @@ pub fn deinitAndUnprotect(self: *_ArgumentsRead) void {
                     _ = bun.default_allocator.free(s);
                 }
                 self.scratch = null;
+            }
+            if ((self.wasm_target != .zero)) {
+                _ = self.wasm_target.unprotect();
+                self.wasm_target = .zero;
             }
             if (self.pinned) {
                 {
@@ -2962,15 +2992,23 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
             _ = &pinned;
             var scratch: ?[]u8 = null;
             _ = &scratch;
+            var wasm_target: jsc.JSValue = .zero;
+            _ = &wasm_target;
+            var wasm_offset: usize = 0;
+            _ = &wasm_offset;
             if (arguments.will_be_async) {
                 if (buffer.buffer.canBeFreedWhilePinned()) {
-                    scratch = bun.handleOom((blk_u_26: {
-                    break :blk_u_26 bun.default_allocator.alloc(u8, @intCast(length));
+                    scratch = bun.handleOom((blk_u_27: {
+                    break :blk_u_27 bun.default_allocator.alloc(u8, @intCast(length));
 
 }));
+                    wasm_target = (blk_u_28: {
+                    break :blk_u_28 JSC__JSValue__findWasmMemory(buffer_value, (&wasm_offset));
+
+});
                 } else {
-                    pinned = ((blk_u_27: {
-                    break :blk_u_27 JSC__JSValue__pinArrayBuffer(buffer_value);
+                    pinned = ((blk_u_29: {
+                    break :blk_u_29 JSC__JSValue__pinArrayBuffer(buffer_value);
 
 }) == 1);
                     if (pinned) {
@@ -2981,7 +3019,7 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
                     }
                 }
             }
-            return .{ .fd = fd, .buffer = buffer, .offset = offset, .length = length, .position = position, .pinned = pinned, .scratch = scratch };
+            return .{ .fd = fd, .buffer = buffer, .offset = offset, .length = length, .position = position, .pinned = pinned, .scratch = scratch, .wasm_target = wasm_target, .wasm_offset = wasm_offset };
     }
 };
 
@@ -3206,14 +3244,14 @@ pub fn fromJSWithDefaultFlag(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlic
             _ = &pinned;
             if ((arguments.will_be_async and (data == .buffer))) {
                 if (data.buffer.buffer.canBeFreedWhilePinned()) {
-                    const duped = bun.handleOom((blk_u_28: {
-                    break :blk_u_28 bun.default_allocator.dupe(u8, data.slice());
+                    const duped = bun.handleOom((blk_u_30: {
+                    break :blk_u_30 bun.default_allocator.dupe(u8, data.slice());
 
 }));
                     data = .{ .encoded_slice = jsc.ZigString.Slice.init(bun.default_allocator, duped) };
                 } else {
-                    if (((blk_u_29: {
-                    break :blk_u_29 JSC__JSValue__pinArrayBuffer(data_value);
+                    if (((blk_u_31: {
+                    break :blk_u_31 JSC__JSValue__pinArrayBuffer(data_value);
 
 }) == 1)) {
                         pinned = true;
@@ -3863,8 +3901,8 @@ pub noinline fn copyFileUsingReadWriteLoop(src: [:0]const u8, dest: [:0]const u8
             _ = maybe_allocate_large_temp_buf: {
             if ((stat_size > (stack_buf.len * 16))) {
                 const clamped_size: usize = @min(stat_size, ((8 * 1024) * 1024));
-                const buf_ = (blk_catch_4: { break :blk_catch_4 (((blk_u_32: {
-                break :blk_u_32 bun.default_allocator.alloc(u8, clamped_size);
+                const buf_ = (blk_catch_4: { break :blk_catch_4 (((blk_u_34: {
+                break :blk_u_34 bun.default_allocator.alloc(u8, clamped_size);
 
 })) catch |__ce_4| { _ = &__ce_4; break :maybe_allocate_large_temp_buf; }); });
                 buf = buf_;
@@ -4011,8 +4049,8 @@ return .{ .err = e.withPath(args.src.slice()) };
 return .{ .err = e.withPath(args.dest.slice()) };
 },
 });
-                        var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_33: {
-                        break :blk_u_33 (&wrote);
+                        var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_35: {
+                        break :blk_u_35 (&wrote);
 
 }), .mode = stat_.mode };
                         _ = &_dest_fd_guard;
@@ -4171,8 +4209,8 @@ return .{ .err = e };
                     }
                     _ = bun.disable_ioctl_ficlone();
                 }
-                var _dest_fd_guard = DestFdLinuxGuard{ .fd = dest_fd, .wrote = (blk_u_34: {
-                break :blk_u_34 (&wrote);
+                var _dest_fd_guard = DestFdLinuxGuard{ .fd = dest_fd, .wrote = (blk_u_36: {
+                break :blk_u_36 (&wrote);
 
 }), .mode = stat_.mode };
                 _ = &_dest_fd_guard;
@@ -4373,8 +4411,8 @@ pub fn futimes(self: *NodeFS, args: Arguments.Futimes, _: Flavor) Maybe(Return.F
             if (comptime Environment.isWindows) {
                 var req: uv.fs_t = uv.fs_t.uninitialized;
                 _ = &req;
-                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_35: {
-                break :blk_u_35 (&req);
+                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_37: {
+                break :blk_u_37 (&req);
 
 }) };
                 _ = &_req_guard;
@@ -4442,8 +4480,8 @@ pub fn link(self: *NodeFS, args: Arguments.Link, _: Flavor) Maybe(Return.Link) {
 
 pub fn lstat(self: *NodeFS, args: Arguments.Lstat, _: Flavor) Maybe(Return.Lstat) {
             if ((Environment.isLinux and Syscall.supports_statx_on_linux.load(.monotonic))) {
-                return (switch (Syscall.lstatx((blk_u_36: {
-                break :blk_u_36 @constCast(args.path.sliceZ((&self.sync_error_buf)).ptr);
+                return (switch (Syscall.lstatx((blk_u_38: {
+                break :blk_u_38 @constCast(args.path.sliceZ((&self.sync_error_buf)).ptr);
 
 }), (&.{ .@"type", .mode, .nlink, .uid, .gid, .atime, .mtime, .ctime, .btime, .ino, .size, .blocks }))) {
 .result => |result| .{ .result = .{ .stats = .init((&result), args.big_int) } },
@@ -4546,8 +4584,8 @@ if ((Ctx != void)) {
             return .{ .result = .{ .string = bun.String.createFromOSPath(path) } };
 },
 }
-            var working_mem: *bun.OSPathBuffer = (blk_u_37: {
-            break :blk_u_37 @ptrCast(@alignCast((&self.sync_error_buf)));
+            var working_mem: *bun.OSPathBuffer = (blk_u_39: {
+            break :blk_u_39 @ptrCast(@alignCast((&self.sync_error_buf)));
 
 });
             _ = &working_mem;
@@ -4652,10 +4690,17 @@ pub fn mkdtemp(self: *NodeFS, args: Arguments.MkdirTemp, flavor: Flavor) Maybe(R
             _ = &prefix_buf;
             const prefix_slice = args.prefix.slice();
             if ((prefix_slice.len == 0)) {
-                return .{ .err = Syscall.Error{ .errno = @as(Syscall.Error.Int, @truncate(@intFromEnum(bun.sys.E.INVAL))), .syscall = .mkdtemp, .path = "" } };
+                return .{ .err = Syscall.Error{ .errno = @as(Syscall.Error.Int, @truncate(@intFromEnum(bun.sys.E.INVAL))), .syscall = .mkdtemp, .path = "XXXXX" } };
             }
             if (((prefix_slice.len + 7) > prefix_buf.len)) {
-                return .{ .err = Syscall.Error{ .errno = @as(Syscall.Error.Int, @truncate(@intFromEnum(bun.sys.E.NAMETOOLONG))), .syscall = .mkdtemp, .path = prefix_slice } };
+                const full_len = (prefix_slice.len + 6);
+                const full_buf = bun.handleOom((blk_u_40: {
+                break :blk_u_40 bun.default_allocator.alloc(u8, full_len);
+
+}));
+                _ = @memcpy(full_buf[0..prefix_slice.len], prefix_slice);
+                _ = @memcpy(full_buf[prefix_slice.len..][0..6], "XXXXXX");
+                return .{ .err = Syscall.Error{ .errno = @as(Syscall.Error.Int, @truncate(@intFromEnum(bun.sys.E.NAMETOOLONG))), .syscall = .mkdtemp, .path = full_buf } };
             }
             const len = prefix_slice.len;
             _ = @memcpy(prefix_buf[0..len], prefix_slice[0..len]);
@@ -4664,23 +4709,23 @@ pub fn mkdtemp(self: *NodeFS, args: Arguments.MkdirTemp, flavor: Flavor) Maybe(R
             if (Environment.isWindows) {
                 var req: uv.fs_t = uv.fs_t.uninitialized;
                 _ = &req;
-                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_38: {
-                break :blk_u_38 (&req);
+                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_41: {
+                break :blk_u_41 (&req);
 
 }) };
                 _ = &_req_guard;
                 var ___req_guard_moved = false; _ = &___req_guard_moved;
                 defer if (!___req_guard_moved) { ___req_guard_moved = true; const __T = @TypeOf(_req_guard); if (@typeInfo(__T) == .optional) { if (_req_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _req_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _req_guard; _drop_val.__cp_deinit(); } };
-                const rc = uv.uv_fs_mkdtemp(bun.Async.Loop.get(), (&req), (blk_u_39: {
-                break :blk_u_39 @ptrCast(prefix_buf.ptr);
+                const rc = uv.uv_fs_mkdtemp(bun.Async.Loop.get(), (&req), (blk_u_42: {
+                break :blk_u_42 @ptrCast(prefix_buf.ptr);
 
 }), null);
                 if (rc.errno()) |errno| {
                     _ = &errno;
                     return .{ .err = .{ .errno = errno, .syscall = .mkdtemp, .path = prefix_buf[0..(len + 6)] } };
                 }
-                return .initResult(.{ .bytes = bun.handleOom((blk_u_40: {
-                break :blk_u_40 bun.default_allocator.dupe(u8, bun.sliceTo(req.path, 0));
+                return .initResult(.{ .bytes = bun.handleOom((blk_u_43: {
+                break :blk_u_43 bun.default_allocator.dupe(u8, bun.sliceTo(req.path, 0));
 
 })), .encoding = args.encoding });
             }
@@ -4688,8 +4733,8 @@ pub fn mkdtemp(self: *NodeFS, args: Arguments.MkdirTemp, flavor: Flavor) Maybe(R
                 const rc = c.mkdtemp(prefix_buf);
                 if (rc) |ptr| {
                     _ = &ptr;
-                    return .initResult(.{ .bytes = bun.handleOom((blk_u_41: {
-                    break :blk_u_41 bun.default_allocator.dupe(u8, bun.sliceTo(ptr, 0));
+                    return .initResult(.{ .bytes = bun.handleOom((blk_u_44: {
+                    break :blk_u_44 bun.default_allocator.dupe(u8, bun.sliceTo(ptr, 0));
 
 })), .encoding = args.encoding });
                 }
@@ -4878,8 +4923,8 @@ pub fn pwritevInner(self: *NodeFS, args: Arguments.Writev) Maybe(Return.Write) {
         _ = self;
             var position: isize = @intCast(args.position.?);
             _ = &position;
-            const items: []const bun.PlatformIOVecConst = (blk_u_42: {
-            break :blk_u_42 @ptrCast(args.buffers.buffers.items);
+            const items: []const bun.PlatformIOVecConst = (blk_u_45: {
+            break :blk_u_45 @ptrCast(args.buffers.buffers.items);
 
 });
             const iov_max: usize = (if (Environment.isWindows) 1024 else std.posix.IOV_MAX);
@@ -4918,8 +4963,8 @@ total = (total + amt);
 
 pub fn writevInner(self: *NodeFS, args: Arguments.Writev) Maybe(Return.Write) {
         _ = self;
-            const items: []std.posix.iovec = (blk_u_43: {
-            break :blk_u_43 @ptrCast(args.buffers.buffers.items);
+            const items: []std.posix.iovec = (blk_u_46: {
+            break :blk_u_46 @ptrCast(args.buffers.buffers.items);
 
 });
             const iov_max: usize = (if (Environment.isWindows) 1024 else std.posix.IOV_MAX);
@@ -4978,8 +5023,8 @@ pub fn readdirWithEntries(args: Arguments.Readdir, fd: bun.FD, basename: [:0]con
             const is_u16 = ((comptime Environment.isWindows) and ((ExpectedType == bun.String) or (ExpectedType == bun.jsc.Node.Dirent)));
             var dirent_path: bun.String = bun.String.dead;
             _ = &dirent_path;
-            var _dirent_path_guard = BunStringPtrGuard{ .str = (blk_u_44: {
-            break :blk_u_44 (&dirent_path);
+            var _dirent_path_guard = BunStringPtrGuard{ .str = (blk_u_47: {
+            break :blk_u_47 (&dirent_path);
 
 }) };
             _ = &_dirent_path_guard;
@@ -5109,8 +5154,8 @@ else => {
             _ = &entry;
             var dirent_path_prev: bun.String = bun.String.empty;
             _ = &dirent_path_prev;
-            var _dirent_prev_guard = BunStringPtrGuard{ .str = (blk_u_46: {
-            break :blk_u_46 (&dirent_path_prev);
+            var _dirent_prev_guard = BunStringPtrGuard{ .str = (blk_u_49: {
+            break :blk_u_49 (&dirent_path_prev);
 
 }) };
             _ = &_dirent_prev_guard;
@@ -5137,8 +5182,8 @@ else => {
                 const utf8_name = (if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).slice();
                 const name_to_copy: [:0]const u8 = brk: {
                 if ((async_task.root_path.sliceAssumeZ().ptr == basename.ptr)) {
-                    break :brk (blk_u_47: {
-                    break :blk_u_47 @ptrCast(utf8_name);
+                    break :brk (blk_u_50: {
+                    break :blk_u_50 @ptrCast(utf8_name);
 
 });
                 }
@@ -5149,18 +5194,18 @@ else => {
                 _ = &effective_kind;
                 _ = enqueue: {
                 break :enqueue (switch (current.kind) {
-.sym_link, .directory => blk_sw_arm_48: {
+.sym_link, .directory => blk_sw_arm_51: {
 if (((((if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).len + 1) + name_to_copy.len) > bun.MAX_PATH_BYTES)) {
                     break :enqueue;
                 }
-                break :blk_sw_arm_48 async_task.enqueue(name_to_copy);
+                break :blk_sw_arm_51 async_task.enqueue(name_to_copy);
 },
-.unknown => blk_sw_arm_49: {
+.unknown => blk_sw_arm_52: {
 if (((((if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).len + 1) + name_to_copy.len) > bun.MAX_PATH_BYTES)) {
                     break :enqueue;
                 }
                 const stat_result = bun.sys.lstatat(fd, (if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).sliceAssumeZ());
-                break :blk_sw_arm_49 (switch (stat_result) {
+                break :blk_sw_arm_52 (switch (stat_result) {
 .result => |st| {
 const real_kind = bun.sys.kindFromMode(@intCast(st.mode));
                 effective_kind = real_kind;
@@ -5211,8 +5256,8 @@ pub fn readdirWithEntriesRecursiveSync(buf: *bun.PathBuffer, args: Arguments.Rea
             var basename_stack = std.heap.stackFallback((8192 * 2), bun.default_allocator);
             _ = &basename_stack;
             const basename_allocator = basename_stack.get();
-            var _stack_guard = ReaddirSyncStackGuard{ .stack = (blk_u_50: {
-            break :blk_u_50 (&stack);
+            var _stack_guard = ReaddirSyncStackGuard{ .stack = (blk_u_53: {
+            break :blk_u_53 (&stack);
 
 }), .allocator = basename_allocator };
             _ = &_stack_guard;
@@ -5232,11 +5277,11 @@ pub fn readdirWithEntriesRecursiveSync(buf: *bun.PathBuffer, args: Arguments.Rea
                 defer if (!___basename_guard_moved) { ___basename_guard_moved = true; const __T = @TypeOf(_basename_guard); if (@typeInfo(__T) == .optional) { if (_basename_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _basename_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _basename_guard; _drop_val.__cp_deinit(); } };
                 const flags = (bun.O.DIRECTORY | bun.O.RDONLY);
                 const fd = (switch (Syscall.openat((if ((root_fd == bun.invalid_fd)) bun.FD.cwd() else root_fd), basename, flags, 0)) {
-.err => |e| blk_sw_arm_51: {
+.err => |e| blk_sw_arm_54: {
 if ((root_fd == bun.invalid_fd)) {
                     return .{ .err = e.withPath(args.path.slice()) };
                 }
-                break :blk_sw_arm_51 (switch (e.getErrno()) {
+                break :blk_sw_arm_54 (switch (e.getErrno()) {
 .NOENT, .NOTDIR, .PERM => continue,
 else => {
 return .{ .err = e };
@@ -5260,8 +5305,8 @@ return .{ .err = e };
                 _ = &entry;
                 var dirent_path_prev: bun.String = bun.String.dead;
                 _ = &dirent_path_prev;
-                var _dirent_prev_guard = BunStringPtrGuard{ .str = (blk_u_52: {
-                break :blk_u_52 (&dirent_path_prev);
+                var _dirent_prev_guard = BunStringPtrGuard{ .str = (blk_u_55: {
+                break :blk_u_55 (&dirent_path_prev);
 
 }) };
                 _ = &_dirent_prev_guard;
@@ -5295,27 +5340,27 @@ else => {
                     _ = &effective_kind;
                     _ = enqueue: {
                     break :enqueue (switch (current.kind) {
-.sym_link, .directory => blk_sw_arm_53: {
+.sym_link, .directory => blk_sw_arm_56: {
 if (((((if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).len + 1) + name_to_copy.len) > bun.MAX_PATH_BYTES)) {
                         break :enqueue;
                     }
-                    break :blk_sw_arm_53 (blk_catch_10: { break :blk_catch_10 ((stack.writeItem((blk_catch_9: { break :blk_catch_9 (((blk_u_54: {
-                    break :blk_u_54 basename_allocator.dupeZ(u8, name_to_copy);
+                    break :blk_sw_arm_56 (blk_catch_10: { break :blk_catch_10 ((stack.writeItem((blk_catch_9: { break :blk_catch_9 (((blk_u_57: {
+                    break :blk_u_57 basename_allocator.dupeZ(u8, name_to_copy);
 
 })) catch |__ce_9| { _ = &__ce_9; break :enqueue; }); }))) catch |__ce_10| { _ = &__ce_10; break :enqueue; }); });
 },
-.unknown => blk_sw_arm_55: {
+.unknown => blk_sw_arm_58: {
 if (((((if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).len + 1) + name_to_copy.len) > bun.MAX_PATH_BYTES)) {
                         break :enqueue;
                     }
                     const stat_result = bun.sys.lstatat(fd, (if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).sliceAssumeZ());
-                    break :blk_sw_arm_55 (switch (stat_result) {
+                    break :blk_sw_arm_58 (switch (stat_result) {
 .result => |st| {
 const real_kind = bun.sys.kindFromMode(@intCast(st.mode));
                     effective_kind = real_kind;
                     if (((real_kind == .directory) or (real_kind == .sym_link))) {
-                        if (stack.writeItem((blk_catch_11: { break :blk_catch_11 (((blk_u_56: {
-                        break :blk_u_56 basename_allocator.dupeZ(u8, name_to_copy);
+                        if (stack.writeItem((blk_catch_11: { break :blk_catch_11 (((blk_u_59: {
+                        break :blk_u_59 basename_allocator.dupeZ(u8, name_to_copy);
 
 })) catch |__ce_11| { _ = &__ce_11; break :enqueue; }); }))) |_| {} else |__ce_12| { _ = &__ce_12; break :enqueue; }
                     }
@@ -5479,8 +5524,8 @@ if ((str.tag == .Dead)) {
             return .{ .result = .{ .string = .{ .underlying = str } } };
 },
 .string => brk: {
-            const str = bun.SliceWithUnderlyingString.transcodeFromOwnedSlice((blk_u_59: {
-            break :blk_u_59 @constCast(ret.result.string);
+            const str = bun.SliceWithUnderlyingString.transcodeFromOwnedSlice((blk_u_62: {
+            break :blk_u_62 @constCast(ret.result.string);
 
 }), args.encoding);
             if (((str.underlying.tag == .Dead) and (str.utf8.len == 0))) {
@@ -5505,8 +5550,8 @@ pub fn readFileWithOptions(self: *NodeFS, args: Arguments.ReadFile, comptime fla
                     _ = &file;
                     const bytes_out: []const u8 = (if (((file.encoding == .utf16) and (file.contents.len >= 2))) brk_utf8: {
                     const u16_len = (file.contents.len / 2);
-                    const u16_buf = bun.handleOom((blk_u_60: {
-                    break :blk_u_60 bun.default_allocator.alloc(u16, u16_len);
+                    const u16_buf = bun.handleOom((blk_u_63: {
+                    break :blk_u_63 bun.default_allocator.alloc(u16, u16_len);
 
 }));
                     defer {
@@ -5525,19 +5570,19 @@ pub fn readFileWithOptions(self: *NodeFS, args: Arguments.ReadFile, comptime fla
                     }
                     }
                     if ((args.encoding == .buffer)) {
-                        return .{ .result = .{ .buffer = Buffer.fromBytes(bun.handleOom((blk_u_61: {
-                        break :blk_u_61 bun.default_allocator.dupe(u8, bytes_out);
+                        return .{ .result = .{ .buffer = Buffer.fromBytes(bun.handleOom((blk_u_64: {
+                        break :blk_u_64 bun.default_allocator.dupe(u8, bytes_out);
 
 })), bun.default_allocator, .Uint8Array) } };
                     } else {
                         if (comptime (string_type == .default)) {
-                            return .{ .result = .{ .string = bun.handleOom((blk_u_62: {
-                            break :blk_u_62 bun.default_allocator.dupe(u8, bytes_out);
+                            return .{ .result = .{ .string = bun.handleOom((blk_u_65: {
+                            break :blk_u_65 bun.default_allocator.dupe(u8, bytes_out);
 
 })) } };
                         } else {
-                            return .{ .result = .{ .null_terminated = bun.handleOom((blk_u_63: {
-                            break :blk_u_63 bun.default_allocator.dupeZ(u8, bytes_out);
+                            return .{ .result = .{ .null_terminated = bun.handleOom((blk_u_66: {
+                            break :blk_u_66 bun.default_allocator.dupeZ(u8, bytes_out);
 
 })) } };
                         }
@@ -5620,8 +5665,8 @@ if (comptime ((flavor == .sync) and (string_type == .default))) {
                         return .{ .result = .{ .buffer = jsc.MarkedArrayBuffer{ .buffer = ab } } };
                     }
                 }
-                return .{ .result = .{ .buffer = Buffer.fromBytes((blk_catch_18: { break :blk_catch_18 (((blk_u_64: {
-                break :blk_u_64 bun.default_allocator.dupe(u8, temporary_read_buffer);
+                return .{ .result = .{ .buffer = Buffer.fromBytes((blk_catch_18: { break :blk_catch_18 (((blk_u_67: {
+                break :blk_u_67 bun.default_allocator.dupe(u8, temporary_read_buffer);
 
 })) catch |__ce_18| { _ = &__ce_18; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); }), bun.default_allocator, .Uint8Array) } };
 },
@@ -5629,8 +5674,8 @@ else => {
 if (comptime (string_type == .default)) {
                     return .{ .result = .{ .transcoded_string = jsc.WebCore.encoding.toBunString(temporary_read_buffer, args.encoding) } };
                 } else {
-                    return .{ .result = .{ .null_terminated = (blk_catch_19: { break :blk_catch_19 (((blk_u_65: {
-                    break :blk_u_65 bun.default_allocator.dupeZ(u8, temporary_read_buffer);
+                    return .{ .result = .{ .null_terminated = (blk_catch_19: { break :blk_catch_19 (((blk_u_68: {
+                    break :blk_u_68 bun.default_allocator.dupeZ(u8, temporary_read_buffer);
 
 })) catch |__ce_19| { _ = &__ce_19; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); }) } };
                 }
@@ -5659,8 +5704,8 @@ return .{ .err = e };
             }
             var buf = std.array_list.Managed(u8).init(bun.default_allocator);
             _ = &buf;
-            var _buf_guard = ByteArrayListGuard{ .list = (blk_u_66: {
-            break :blk_u_66 (&buf);
+            var _buf_guard = ByteArrayListGuard{ .list = (blk_u_69: {
+            break :blk_u_69 (&buf);
 
 }) };
             _ = &_buf_guard;
@@ -5935,8 +5980,8 @@ pub fn realpathInner(self: *NodeFS, args: Arguments.Realpath, variant: RealpathV
             if (Environment.isWindows) {
                 var req: uv.fs_t = uv.fs_t.uninitialized;
                 _ = &req;
-                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_67: {
-                break :blk_u_67 (&req);
+                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_70: {
+                break :blk_u_70 (&req);
 
 }) };
                 _ = &_req_guard;
@@ -6218,22 +6263,22 @@ else => .FAULT,
             if (std.posix.unlinkZ(dest)) |_| {} else |err1| { _ = &err1; _ = bun.handleErrorReturnTrace(err1, @errorReturnTrace());
             if ((args.recursive and (((err1 == error.IsDir) or (err1 == error.NotDir)) or (err1 == error.AccessDenied)))) {
                 if (std.posix.rmdirZ(dest)) |_| {} else |err2| { _ = &err2; _ = bun.handleErrorReturnTrace(err2, @errorReturnTrace());
-                const code: E = (__sw_blk_68: { const __disc_68 = err2; _ = &__disc_68; if ((!cp_has_ok_val(__disc_68) and !cp_is_null_val(__disc_68))) { const __err_v_68 = cp_unwrap_err_val(__disc_68); _ = &__err_v_68; if (cp_match_tag(__err_v_68, .AccessDenied)) {  break :__sw_blk_68 cp_val(.ACCES); } } if ((!cp_has_ok_val(__disc_68) and !cp_is_null_val(__disc_68))) { const __err_v_68 = cp_unwrap_err_val(__disc_68); _ = &__err_v_68; if (cp_match_tag(__err_v_68, .SymLinkLoop)) {  break :__sw_blk_68 cp_val(.LOOP); } } if ((!cp_has_ok_val(__disc_68) and !cp_is_null_val(__disc_68))) { const __err_v_68 = cp_unwrap_err_val(__disc_68); _ = &__err_v_68; if (cp_match_tag(__err_v_68, .NameTooLong)) {  break :__sw_blk_68 cp_val(.NAMETOOLONG); } } if ((!cp_has_ok_val(__disc_68) and !cp_is_null_val(__disc_68))) { const __err_v_68 = cp_unwrap_err_val(__disc_68); _ = &__err_v_68; if (cp_match_tag(__err_v_68, .SystemResources)) {  break :__sw_blk_68 cp_val(.NOMEM); } } if ((!cp_has_ok_val(__disc_68) and !cp_is_null_val(__disc_68))) { const __err_v_68 = cp_unwrap_err_val(__disc_68); _ = &__err_v_68; if (cp_match_tag(__err_v_68, .ReadOnlyFileSystem)) {  break :__sw_blk_68 cp_val(.ROFS); } } if ((!cp_has_ok_val(__disc_68) and !cp_is_null_val(__disc_68))) { const __err_v_68 = cp_unwrap_err_val(__disc_68); _ = &__err_v_68; if (cp_match_tag(__err_v_68, .FileBusy)) {  break :__sw_blk_68 cp_val(.BUSY); } } if ((!cp_has_ok_val(__disc_68) and !cp_is_null_val(__disc_68))) { const __err_v_68 = cp_unwrap_err_val(__disc_68); _ = &__err_v_68; if (cp_match_tag(__err_v_68, .FileNotFound)) {  break :__sw_blk_68 cp_val(brk: {
+                const code: E = (__sw_blk_71: { const __disc_71 = err2; _ = &__disc_71; if ((!cp_has_ok_val(__disc_71) and !cp_is_null_val(__disc_71))) { const __err_v_71 = cp_unwrap_err_val(__disc_71); _ = &__err_v_71; if (cp_match_tag(__err_v_71, .AccessDenied)) {  break :__sw_blk_71 cp_val(.ACCES); } } if ((!cp_has_ok_val(__disc_71) and !cp_is_null_val(__disc_71))) { const __err_v_71 = cp_unwrap_err_val(__disc_71); _ = &__err_v_71; if (cp_match_tag(__err_v_71, .SymLinkLoop)) {  break :__sw_blk_71 cp_val(.LOOP); } } if ((!cp_has_ok_val(__disc_71) and !cp_is_null_val(__disc_71))) { const __err_v_71 = cp_unwrap_err_val(__disc_71); _ = &__err_v_71; if (cp_match_tag(__err_v_71, .NameTooLong)) {  break :__sw_blk_71 cp_val(.NAMETOOLONG); } } if ((!cp_has_ok_val(__disc_71) and !cp_is_null_val(__disc_71))) { const __err_v_71 = cp_unwrap_err_val(__disc_71); _ = &__err_v_71; if (cp_match_tag(__err_v_71, .SystemResources)) {  break :__sw_blk_71 cp_val(.NOMEM); } } if ((!cp_has_ok_val(__disc_71) and !cp_is_null_val(__disc_71))) { const __err_v_71 = cp_unwrap_err_val(__disc_71); _ = &__err_v_71; if (cp_match_tag(__err_v_71, .ReadOnlyFileSystem)) {  break :__sw_blk_71 cp_val(.ROFS); } } if ((!cp_has_ok_val(__disc_71) and !cp_is_null_val(__disc_71))) { const __err_v_71 = cp_unwrap_err_val(__disc_71); _ = &__err_v_71; if (cp_match_tag(__err_v_71, .FileBusy)) {  break :__sw_blk_71 cp_val(.BUSY); } } if ((!cp_has_ok_val(__disc_71) and !cp_is_null_val(__disc_71))) { const __err_v_71 = cp_unwrap_err_val(__disc_71); _ = &__err_v_71; if (cp_match_tag(__err_v_71, .FileNotFound)) {  break :__sw_blk_71 cp_val(brk: {
                 if (args.force) {
                     return .success;
                 }
                 break :brk .NOENT;
-}); } } if ((!cp_has_ok_val(__disc_68) and !cp_is_null_val(__disc_68))) { const __err_v_68 = cp_unwrap_err_val(__disc_68); _ = &__err_v_68; if (cp_match_tag(__err_v_68, .InvalidUtf8)) {  break :__sw_blk_68 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_68) and !cp_is_null_val(__disc_68))) { const __err_v_68 = cp_unwrap_err_val(__disc_68); _ = &__err_v_68; if (cp_match_tag(__err_v_68, .InvalidWtf8)) {  break :__sw_blk_68 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_68) and !cp_is_null_val(__disc_68))) { const __err_v_68 = cp_unwrap_err_val(__disc_68); _ = &__err_v_68; if (cp_match_tag(__err_v_68, .BadPathName)) {  break :__sw_blk_68 cp_val(.INVAL); } } {  break :__sw_blk_68 cp_val(.FAULT); }  unreachable; });
+}); } } if ((!cp_has_ok_val(__disc_71) and !cp_is_null_val(__disc_71))) { const __err_v_71 = cp_unwrap_err_val(__disc_71); _ = &__err_v_71; if (cp_match_tag(__err_v_71, .InvalidUtf8)) {  break :__sw_blk_71 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_71) and !cp_is_null_val(__disc_71))) { const __err_v_71 = cp_unwrap_err_val(__disc_71); _ = &__err_v_71; if (cp_match_tag(__err_v_71, .InvalidWtf8)) {  break :__sw_blk_71 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_71) and !cp_is_null_val(__disc_71))) { const __err_v_71 = cp_unwrap_err_val(__disc_71); _ = &__err_v_71; if (cp_match_tag(__err_v_71, .BadPathName)) {  break :__sw_blk_71 cp_val(.INVAL); } } {  break :__sw_blk_71 cp_val(.FAULT); }  unreachable; });
                 return .{ .err = bun.sys.Error.fromCode(code, .rm).withPath(args.path.slice()) }; }
                 return .success;
             }
             {
-                const code: E = (__sw_blk_69: { const __disc_69 = err1; _ = &__disc_69; if ((!cp_has_ok_val(__disc_69) and !cp_is_null_val(__disc_69))) { const __err_v_69 = cp_unwrap_err_val(__disc_69); _ = &__err_v_69; if (cp_match_tag(__err_v_69, .IsDir)) {  break :__sw_blk_69 cp_val(.ISDIR); } } if ((!cp_has_ok_val(__disc_69) and !cp_is_null_val(__disc_69))) { const __err_v_69 = cp_unwrap_err_val(__disc_69); _ = &__err_v_69; if (cp_match_tag(__err_v_69, .AccessDenied)) {  break :__sw_blk_69 cp_val(.ACCES); } } if ((!cp_has_ok_val(__disc_69) and !cp_is_null_val(__disc_69))) { const __err_v_69 = cp_unwrap_err_val(__disc_69); _ = &__err_v_69; if (cp_match_tag(__err_v_69, .SymLinkLoop)) {  break :__sw_blk_69 cp_val(.LOOP); } } if ((!cp_has_ok_val(__disc_69) and !cp_is_null_val(__disc_69))) { const __err_v_69 = cp_unwrap_err_val(__disc_69); _ = &__err_v_69; if (cp_match_tag(__err_v_69, .NameTooLong)) {  break :__sw_blk_69 cp_val(.NAMETOOLONG); } } if ((!cp_has_ok_val(__disc_69) and !cp_is_null_val(__disc_69))) { const __err_v_69 = cp_unwrap_err_val(__disc_69); _ = &__err_v_69; if (cp_match_tag(__err_v_69, .SystemResources)) {  break :__sw_blk_69 cp_val(.NOMEM); } } if ((!cp_has_ok_val(__disc_69) and !cp_is_null_val(__disc_69))) { const __err_v_69 = cp_unwrap_err_val(__disc_69); _ = &__err_v_69; if (cp_match_tag(__err_v_69, .ReadOnlyFileSystem)) {  break :__sw_blk_69 cp_val(.ROFS); } } if ((!cp_has_ok_val(__disc_69) and !cp_is_null_val(__disc_69))) { const __err_v_69 = cp_unwrap_err_val(__disc_69); _ = &__err_v_69; if (cp_match_tag(__err_v_69, .FileBusy)) {  break :__sw_blk_69 cp_val(.BUSY); } } if ((!cp_has_ok_val(__disc_69) and !cp_is_null_val(__disc_69))) { const __err_v_69 = cp_unwrap_err_val(__disc_69); _ = &__err_v_69; if (cp_match_tag(__err_v_69, .InvalidUtf8)) {  break :__sw_blk_69 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_69) and !cp_is_null_val(__disc_69))) { const __err_v_69 = cp_unwrap_err_val(__disc_69); _ = &__err_v_69; if (cp_match_tag(__err_v_69, .InvalidWtf8)) {  break :__sw_blk_69 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_69) and !cp_is_null_val(__disc_69))) { const __err_v_69 = cp_unwrap_err_val(__disc_69); _ = &__err_v_69; if (cp_match_tag(__err_v_69, .BadPathName)) {  break :__sw_blk_69 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_69) and !cp_is_null_val(__disc_69))) { const __err_v_69 = cp_unwrap_err_val(__disc_69); _ = &__err_v_69; if (cp_match_tag(__err_v_69, .FileNotFound)) {  break :__sw_blk_69 cp_val(brk: {
+                const code: E = (__sw_blk_72: { const __disc_72 = err1; _ = &__disc_72; if ((!cp_has_ok_val(__disc_72) and !cp_is_null_val(__disc_72))) { const __err_v_72 = cp_unwrap_err_val(__disc_72); _ = &__err_v_72; if (cp_match_tag(__err_v_72, .IsDir)) {  break :__sw_blk_72 cp_val(.ISDIR); } } if ((!cp_has_ok_val(__disc_72) and !cp_is_null_val(__disc_72))) { const __err_v_72 = cp_unwrap_err_val(__disc_72); _ = &__err_v_72; if (cp_match_tag(__err_v_72, .AccessDenied)) {  break :__sw_blk_72 cp_val(.ACCES); } } if ((!cp_has_ok_val(__disc_72) and !cp_is_null_val(__disc_72))) { const __err_v_72 = cp_unwrap_err_val(__disc_72); _ = &__err_v_72; if (cp_match_tag(__err_v_72, .SymLinkLoop)) {  break :__sw_blk_72 cp_val(.LOOP); } } if ((!cp_has_ok_val(__disc_72) and !cp_is_null_val(__disc_72))) { const __err_v_72 = cp_unwrap_err_val(__disc_72); _ = &__err_v_72; if (cp_match_tag(__err_v_72, .NameTooLong)) {  break :__sw_blk_72 cp_val(.NAMETOOLONG); } } if ((!cp_has_ok_val(__disc_72) and !cp_is_null_val(__disc_72))) { const __err_v_72 = cp_unwrap_err_val(__disc_72); _ = &__err_v_72; if (cp_match_tag(__err_v_72, .SystemResources)) {  break :__sw_blk_72 cp_val(.NOMEM); } } if ((!cp_has_ok_val(__disc_72) and !cp_is_null_val(__disc_72))) { const __err_v_72 = cp_unwrap_err_val(__disc_72); _ = &__err_v_72; if (cp_match_tag(__err_v_72, .ReadOnlyFileSystem)) {  break :__sw_blk_72 cp_val(.ROFS); } } if ((!cp_has_ok_val(__disc_72) and !cp_is_null_val(__disc_72))) { const __err_v_72 = cp_unwrap_err_val(__disc_72); _ = &__err_v_72; if (cp_match_tag(__err_v_72, .FileBusy)) {  break :__sw_blk_72 cp_val(.BUSY); } } if ((!cp_has_ok_val(__disc_72) and !cp_is_null_val(__disc_72))) { const __err_v_72 = cp_unwrap_err_val(__disc_72); _ = &__err_v_72; if (cp_match_tag(__err_v_72, .InvalidUtf8)) {  break :__sw_blk_72 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_72) and !cp_is_null_val(__disc_72))) { const __err_v_72 = cp_unwrap_err_val(__disc_72); _ = &__err_v_72; if (cp_match_tag(__err_v_72, .InvalidWtf8)) {  break :__sw_blk_72 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_72) and !cp_is_null_val(__disc_72))) { const __err_v_72 = cp_unwrap_err_val(__disc_72); _ = &__err_v_72; if (cp_match_tag(__err_v_72, .BadPathName)) {  break :__sw_blk_72 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_72) and !cp_is_null_val(__disc_72))) { const __err_v_72 = cp_unwrap_err_val(__disc_72); _ = &__err_v_72; if (cp_match_tag(__err_v_72, .FileNotFound)) {  break :__sw_blk_72 cp_val(brk: {
                 if (args.force) {
                     return .success;
                 }
                 break :brk .NOENT;
-}); } } {  break :__sw_blk_69 cp_val(.FAULT); }  unreachable; });
+}); } } {  break :__sw_blk_72 cp_val(.FAULT); }  unreachable; });
                 return .{ .err = bun.sys.Error.fromCode(code, .rm).withPath(args.path.slice()) };
             } }
             return .success;
@@ -6416,8 +6461,8 @@ pub fn utimes(self: *NodeFS, args: Arguments.Utimes, _: Flavor) Maybe(Return.Uti
             if (comptime Environment.isWindows) {
                 var req: uv.fs_t = uv.fs_t.uninitialized;
                 _ = &req;
-                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_70: {
-                break :blk_u_70 (&req);
+                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_73: {
+                break :blk_u_73 (&req);
 
 }) };
                 _ = &_req_guard;
@@ -6445,8 +6490,8 @@ pub fn lutimes(self: *NodeFS, args: Arguments.Lutimes, _: Flavor) Maybe(Return.L
             if (comptime Environment.isWindows) {
                 var req: uv.fs_t = uv.fs_t.uninitialized;
                 _ = &req;
-                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_71: {
-                break :blk_u_71 (&req);
+                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_74: {
+                break :blk_u_74 (&req);
 
 }) };
                 _ = &_req_guard;
@@ -6485,15 +6530,15 @@ pub fn cp(self: *NodeFS, args: Arguments.Cp, _: Flavor) Maybe(Return.Cp) {
             _ = &dest_buf;
             const src = args.src.osPath((&src_buf));
             const dest = args.dest.osPath((&dest_buf));
-            if ((blk_u_72: {
-            break :blk_u_72 (@intFromPtr(src.ptr) != @intFromPtr((&src_buf)));
+            if ((blk_u_75: {
+            break :blk_u_75 (@intFromPtr(src.ptr) != @intFromPtr((&src_buf)));
 
 })) {
                 _ = @memcpy(src_buf[0..src.len], src);
                 src_buf[cp_cast_int(usize, src.len)] = 0;
             }
-            if ((blk_u_73: {
-            break :blk_u_73 (@intFromPtr(dest.ptr) != @intFromPtr((&dest_buf)));
+            if ((blk_u_76: {
+            break :blk_u_76 (@intFromPtr(dest.ptr) != @intFromPtr((&dest_buf)));
 
 })) {
                 _ = @memcpy(dest_buf[0..dest.len], dest);
@@ -6820,8 +6865,8 @@ break :dest_fd result;
 });
 
 };
-                        var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_74: {
-                        break :blk_u_74 (&wrote);
+                        var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_77: {
+                        break :blk_u_77 (&wrote);
 
 }), .mode = stat_.mode };
                         _ = &_dest_fd_guard;
@@ -6915,8 +6960,8 @@ break :dest_fd result;
                     }
                     _ = bun.disable_ioctl_ficlone();
                 }
-                var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_75: {
-                break :blk_u_75 (&wrote);
+                var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_78: {
+                break :blk_u_78 (&wrote);
 
 }), .mode = stat_.mode };
                 _ = &_dest_fd_guard;
@@ -7047,8 +7092,8 @@ break :dest_fd result;
                         return .{ .err = .{ .errno = @intFromEnum(SystemErrno.EINVAL), .syscall = .copyfile, .path = self.sync_error_buf[0..src.len] } };
                     }
                 }
-                var _dest_fd_guard = DestFdSyscall64Guard{ .fd = dest_fd, .wrote = (blk_u_76: {
-                break :blk_u_76 (&wrote);
+                var _dest_fd_guard = DestFdSyscall64Guard{ .fd = dest_fd, .wrote = (blk_u_79: {
+                break :blk_u_79 (&wrote);
 
 }), .mode = stat_.mode };
                 _ = &_dest_fd_guard;
@@ -7226,6 +7271,10 @@ const system = std.posix.system;
 extern "c" fn JSC__JSValue__pinArrayBuffer(v: jsc.JSValue) callconv(.c) u8;
 
 extern "c" fn JSC__JSValue__unpinArrayBuffer(v: jsc.JSValue) callconv(.c) void;
+
+extern "c" fn JSC__JSValue__findWasmMemory(v: jsc.JSValue, out_offset: *usize) callconv(.c) jsc.JSValue;
+
+extern "c" fn JSC__JSValue__arrayBufferExtent(v: jsc.JSValue, out_ptr: *[*]u8, out_len: *usize) callconv(.c) void;
 
 pub fn NewAsyncCpSingleTask(comptime ThisAsyncCpTask: type) type {
         return struct {
@@ -7954,8 +8003,8 @@ pub fn zigDeleteTreeMinStackSizeWithKindHint(client: std.fs.Dir, sub_path: []con
             _ = &_parent_guard;
             var ___parent_guard_moved = false; _ = &___parent_guard_moved;
             defer if (!___parent_guard_moved) { ___parent_guard_moved = true; const __T = @TypeOf(_parent_guard); if (@typeInfo(__T) == .optional) { if (_parent_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__OptT).pointer), "is_const")) !@typeInfo(__OptT).pointer.is_const else !@typeInfo(__OptT).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (if (@hasField(@TypeOf(@typeInfo(__T).pointer), "is_const")) !@typeInfo(__T).pointer.is_const else !@typeInfo(__T).pointer.attrs.@"const")) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _parent_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _parent_guard; _drop_val.__cp_deinit(); } };
-            var _dir_guard = StdDirPtrGuard{ .dir = (blk_u_78: {
-            break :blk_u_78 (&dir);
+            var _dir_guard = StdDirPtrGuard{ .dir = (blk_u_81: {
+            break :blk_u_81 (&dir);
 
 }) };
             _ = &_dir_guard;

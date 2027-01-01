@@ -520,11 +520,15 @@ pub union(enum) Stdio {
                                         },
                                         .err => |e| {
                                             opened_fd.close();
-                                            if (e.getErrno() != .SPIPE) {
+                                            if (e.getErrno() == .SPIPE) {
                                                 let b = blob;
                                                 b.detach();
-                                                return globalThis.throwValue(e.toJS(globalThis)?);
+                                                stdio.* = { path: store.data.file.pathlike.path };
+                                                return;
                                             }
+                                            let b = blob;
+                                            b.detach();
+                                            return globalThis.throwValue(e.toJS(globalThis)?);
                                         },
                                     }
                                 },

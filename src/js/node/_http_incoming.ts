@@ -114,6 +114,7 @@ function onIncomingMessageResumeNodeHTTPResponse(this: IncomingMessage) {
       }
       this.push(resumed);
     }
+    this.socket?.resume?.();
   }
 }
 
@@ -151,6 +152,8 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
     this[kHandle] = arguments[5];
     this[noBodySymbol] = !arguments[6];
     this.socket = arguments[7];
+    this.client = arguments[7];
+    this.upgrade = null;
     Readable.$call(this, arguments[8]);
 
     if (!this[noBodySymbol]) {
@@ -570,6 +573,10 @@ const IncomingMessagePrototype = {
       this[kAbortController] = controller;
       if (this.destroyed) {
         controller.abort();
+      } else {
+        this.once("close", () => {
+          controller.abort();
+        });
       }
     }
     return controller.signal;
@@ -640,16 +647,16 @@ const IncomingMessagePrototype = {
     // noop
   },
   setTimeout(msecs, callback) {
+    if (callback !== undefined && typeof callback !== "function") {
+      throw $ERR_INVALID_ARG_TYPE("callback", "function", callback);
+    }
+
     const socket = this.socket;
     if (socket && !(socket instanceof FakeSocket)) {
-      socket.setTimeout(msecs);
       if (callback !== undefined) {
-        if (msecs === 0) {
-          this.removeListener("timeout", callback);
-        } else {
-          this.once("timeout", callback);
-        }
+        this.on("timeout", callback);
       }
+      socket.setTimeout(msecs);
       return this;
     }
 
@@ -657,14 +664,10 @@ const IncomingMessagePrototype = {
     const req = this[kHandle] || this[webRequestOrResponse];
 
     if (req) {
-      setRequestTimeout(req, Math.ceil(msecs / 1000));
-      if (typeof callback === "function") {
-        if (msecs === 0) {
-          this.removeListener("timeout", callback);
-        } else {
-          this.once("timeout", callback);
-        }
+      if (callback !== undefined) {
+        this.on("timeout", callback);
       }
+      setRequestTimeout(req, Math.ceil(msecs / 1000));
     }
     return this;
   },
