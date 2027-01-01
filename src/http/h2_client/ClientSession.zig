@@ -416,6 +416,14 @@ pub fn drainResponseBodyByHttpId(self: *ClientSession, async_http_id: u32) void 
                     _ = self.maybeRelease();
                     return;
                 }
+                if ((stream.remoteClosed() and (client.state.stage == .done))) {
+                    stream.client = null;
+                    client.h2 = null;
+                    _ = self.removeStream(stream);
+                    _ = self.rearmTimeout();
+                    _ = self.maybeRelease();
+                    return;
+                }
                 const waits_for_origin = (!client.holdsOffReceiving());
                 _ = self.replenishWindow();
                 if (waits_for_origin) {
@@ -900,27 +908,34 @@ pub fn deliverStream(self: *ClientSession, stream: *Stream) bool {
                 }
             }
             const terminal = stream.remoteClosed();
-            if ((((!terminal) and client.holdsOffReceiving()) and (client.state.encoding != .identity))) {
+            if ((client.holdsOffReceiving() and (client.state.encoding != .identity))) {
                 _ = bun.handleOom(client.state.compressed_body.append(stream.body_buffer.items));
                 _ = stream.body_buffer.clearRetainingCapacity();
+                if (terminal) {
+                    client.state.flags.received_last_chunk = true;
+                }
                 return false;
             }
             if (terminal) {
                 client.state.flags.received_last_chunk = true;
-                stream.client = null;
-                client.h2 = null;
             }
             const report = (blk_catch_20: { break :blk_catch_20 ((client.handleResponseBody(stream.body_buffer.items, false)) catch |e| { _ = &e; _ = stream.body_buffer.clearRetainingCapacity();
             _ = stream.rst(.CANCEL);
             _ = (blk_catch_21: { break :blk_catch_21 ((self.flush()) catch |__ce_21| { _ = &__ce_21;  }); });
-            if ((!terminal)) {
-                stream.client = null;
-                client.h2 = null;
-            }
+            stream.client = null;
+            client.h2 = null;
             _ = client.failFromH2(e);
             return true; }); });
             _ = stream.body_buffer.clearRetainingCapacity();
             if (terminal) {
+                if (client.state.hasPendingCompressed()) {
+                    if (report) {
+                        _ = client.progressUpdate(true, self.ctx, self.socket);
+                    }
+                    return false;
+                }
+                stream.client = null;
+                client.h2 = null;
                 return self.finishStream(stream, client);
             }
             if (report) {

@@ -1137,9 +1137,8 @@ const addr = ZigString.initUTF8(u).toJS(globalObject);
                     _ = listen_socket.addServerName(server_name, secure, null);
                 }
             }
-            if (ssl_config.protos) |raw_protos| {
-                _ = &raw_protos;
-                const protos = std.mem.span(raw_protos);
+            if (this_ptr.protos) |protos| {
+                _ = &protos;
                 if ((protos.len > 0)) {
                     _ = listen_socket.setAlpn(protos, true);
                 }

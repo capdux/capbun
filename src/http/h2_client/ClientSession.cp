@@ -373,6 +373,14 @@ export @root struct ClientSession {
                     _.maybeRelease();
                     return;
                 }
+                if (stream.remoteClosed() && client.state.stage == .done) {
+                    stream.client = null;
+                    client.h2 = null;
+                    _.removeStream(stream);
+                    _.rearmTimeout();
+                    _.maybeRelease();
+                    return;
+                }
                 const waits_for_origin = !client.holdsOffReceiving();
                 _.replenishWindow();
                 if (waits_for_origin) {
@@ -836,29 +844,34 @@ export @root struct ClientSession {
                 }
             }
             const terminal = stream.remoteClosed();
-            if (!terminal && client.holdsOffReceiving() && client.state.encoding != .identity) {
+            if (client.holdsOffReceiving() && client.state.encoding != .identity) {
                 bun.handleOom(client.state.compressed_body.append(stream.body_buffer.items));
                 stream.body_buffer.clearRetainingCapacity();
+                if (terminal) {
+                    client.state.flags.received_last_chunk = true;
+                }
                 return false;
             }
             if (terminal) {
                 client.state.flags.received_last_chunk = true;
-                stream.client = null;
-                client.h2 = null;
             }
             const report = client.handleResponseBody(stream.body_buffer.items, false) catch (e) {
                 stream.body_buffer.clearRetainingCapacity();
                 stream.rst(.CANCEL);
                 _.flush() catch {};
-                if (!terminal) {
-                    stream.client = null;
-                    client.h2 = null;
-                }
+                stream.client = null;
+                client.h2 = null;
                 client.failFromH2(e);
                 return true;
             };
             stream.body_buffer.clearRetainingCapacity();
             if (terminal) {
+                if (client.state.hasPendingCompressed()) {
+                    if (report) client.progressUpdate(true, _.ctx, _.socket);
+                    return false;
+                }
+                stream.client = null;
+                client.h2 = null;
                 return _.finishStream(stream, client);
             }
             if (report) {

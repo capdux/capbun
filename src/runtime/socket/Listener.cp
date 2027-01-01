@@ -658,8 +658,7 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
                 * = listen_socket.addServerName(server_name, secure, null);
             }
         }
-        if (raw_protos := ssl_config.protos) {
-            const protos = std.mem.span(raw_protos);
+        if (protos := this_ptr.protos) {
             if (protos.len > 0) {
                 listen_socket.setAlpn(protos, true);
             }

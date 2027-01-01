@@ -4511,19 +4511,20 @@ class ServerHttp2Session extends Http2Session {
     }
     this.#closed = true;
     this.#destroyed = true;
-    this.#connected = false;
     const parser = this.#parser;
     if (parser) {
       this.#lastState = parser.getCurrentState();
       if (socket && !socket._handle && !socket.writableEnded && !error && !code) {
         parser.flush(true, true);
       }
+      this.#connected = false;
       // Like Node's Http2Stream._destroy: a received GOAWAY's code takes
       // precedence over the destroy code when streams are torn down.
       parser.emitErrorToAllStreams(this[kGoawayCode] || code || constants.NGHTTP2_NO_ERROR);
       parser.detach();
       this.#parser = null;
     }
+    this.#connected = false;
     if (socket) {
       if (!socket._handle && !error && !code && !socket.writableEnded) {
         socket.end();
@@ -5443,7 +5444,6 @@ class ClientHttp2Session extends Http2Session {
     }
     this.#closed = true;
     this.#destroyed = true;
-    this.#connected = false;
     {
       // Requests still queued behind the concurrency limit never reached the wire; cancel them with
       // ERR_HTTP2_STREAM_CANCEL (carrying the session error, if any, as its cause) like node.
@@ -5468,6 +5468,7 @@ class ClientHttp2Session extends Http2Session {
       if (socket && !socket._handle && !socket.writableEnded && !error && !code) {
         parser.flush(true, true);
       }
+      this.#connected = false;
       // node cancels streams still open when their session is destroyed: each gets
       // ERR_HTTP2_STREAM_CANCEL (or the session error when one was provided), with the CANCEL
       // rst code.
@@ -5479,6 +5480,7 @@ class ClientHttp2Session extends Http2Session {
       parser.emitErrorToAllStreams(this[kGoawayCode] || (code !== undefined ? code : constants.NGHTTP2_CANCEL));
       parser.detach();
     }
+    this.#connected = false;
     if (socket) {
       if (!socket._handle && !error && !code && !socket.writableEnded) {
         socket.end();
