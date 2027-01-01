@@ -21,6 +21,7 @@ pub type OptOnServerNameCb = OnServerNameFn?;
     fn us_listen_socket_remove_server_name(ls: *ListenSocket, hostname: cstr);
     fn us_listen_socket_find_server_name_userdata(ls: *ListenSocket, hostname: cstr): *!?;
     fn us_listen_socket_on_server_name(ls: *ListenSocket, cb: OptOnServerNameCb);
+    fn us_listen_socket_set_alpn(ls: *ListenSocket, protos: [*]const u8, len: u32, required: i32);
 }
 
 /// RAII handle owning a `ListenSocket`; closes it automatically on drop (`~init()`).
@@ -116,5 +117,9 @@ export @opaque class ListenSocket {
 
     pub fn onServerName(*_, cb: OptOnServerNameCb) {
         us_listen_socket_on_server_name(_, cb);
+    }
+
+    pub fn setAlpn(*_, protos: []const u8, required: bool) {
+        us_listen_socket_set_alpn(_, protos.ptr, @intCast(protos.len), if (required) 1 else 0);
     }
 }

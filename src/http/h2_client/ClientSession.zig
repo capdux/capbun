@@ -900,6 +900,11 @@ pub fn deliverStream(self: *ClientSession, stream: *Stream) bool {
                 }
             }
             const terminal = stream.remoteClosed();
+            if ((((!terminal) and client.holdsOffReceiving()) and (client.state.encoding != .identity))) {
+                _ = bun.handleOom(client.state.compressed_body.append(stream.body_buffer.items));
+                _ = stream.body_buffer.clearRetainingCapacity();
+                return false;
+            }
             if (terminal) {
                 client.state.flags.received_last_chunk = true;
                 stream.client = null;

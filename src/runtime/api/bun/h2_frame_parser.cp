@@ -1973,6 +1973,10 @@ pub struct H2FrameParser {
     }
 
     fn flush(*_): usize {
+        return _.flushWithOptions(false, false);
+    }
+
+    fn flushWithOptions(*_, clear_backpressure: bool, force_queue: bool): usize {
         const TLSSocketPtr = @FieldType(struct { p: *TLSSocket }, "p");
         const TCPSocketPtr = @FieldType(struct { p: *TCPSocket }, "p");
         log("flush", {});
@@ -1990,10 +1994,14 @@ pub struct H2FrameParser {
                 if (_.writing) {
                     return 0;
                 }
+                if (_.has_nonnative_backpressure && !clear_backpressure) {
+                    return 0;
+                }
                 // consider that backpressure is gone and flush data queue
                 _.has_nonnative_backpressure = false;
                 let total_written: usize = 0;
-                while (!_.has_nonnative_backpressure && _.writeBuffer.len > 0) {
+                let aborted_write: bool = false;
+                while ((!_.has_nonnative_backpressure || force_queue) && _.writeBuffer.len > 0) {
                     const bytes = _.writeBuffer.slice();
                     const saved_len = bytes.len;
                     let tmp = bun.handleOom(_.allocator.dupe(u8, bytes));
@@ -2020,17 +2028,26 @@ pub struct H2FrameParser {
                             * = bun.handleOom(_.writeBuffer.write(_.allocator, tail));
                         }
                         _.has_nonnative_backpressure = true;
-                        return total_written;
+                        aborted_write = true;
+                        break;
                     }
                     const blocked = (result.isBoolean() && !result.toBoolean()) || (result.isNumber() && result.to(i32) <= 0);
                     total_written += saved_len;
                     if (blocked) {
                         _.has_nonnative_backpressure = true;
-                        return total_written;
+                        if (!force_queue) {
+                            return total_written;
+                        }
                     }
                 }
 
-                return total_written + _.flushStreamQueue();
+                if (!aborted_write && (!_.has_nonnative_backpressure || force_queue)) {
+                    total_written += _.flushStreamQueue();
+                }
+                if (!aborted_write && force_queue && _.writeBuffer.len > 0) {
+                    total_written += _.flushWithOptions(true, true);
+                }
+                return total_written;
             },
         };
         // if no backpressure flush data queue
@@ -2138,6 +2155,12 @@ pub struct H2FrameParser {
     fn write(*_, bytes: []const u8): bool {
         jsc.markBinding(@src());
         log("write {}", .{bytes.len});
+        if (_.has_nonnative_backpressure) {
+            if (CORK_OFFSET != 0) {
+                _.uncork();
+            }
+            return _._write(bytes);
+        }
         if (comptime ENABLE_AUTO_CORK) {
             _.cork();
             const available = CORK_BUFFER[CORK_OFFSET..];
@@ -4561,10 +4584,12 @@ pub struct H2FrameParser {
         return JSValue.js_undefined;
     }
 
-    fn flushFromJS(*_, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
+    fn flushFromJS(*_, _: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
         jsc.markBinding(@src());
-
-        return jsc.JSValue.jsNumber(_.flush());
+        const args = callframe.arguments_old(2);
+        const clear_backpressure = args.len >= 1 && args.ptr[0].toBoolean();
+        const force_queue = args.len >= 2 && args.ptr[1].toBoolean();
+        return jsc.JSValue.jsNumber(_.flushWithOptions(clear_backpressure, force_queue));
     }
 
     fn request(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {

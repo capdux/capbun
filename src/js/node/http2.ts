@@ -4139,7 +4139,7 @@ class ServerHttp2Session extends Http2Session {
   #onDrain() {
     const parser = this.#parser;
     if (parser) {
-      parser.flush();
+      parser.flush(true);
     }
   }
   altsvc(alt: string, originOrStream) {
@@ -4515,6 +4515,9 @@ class ServerHttp2Session extends Http2Session {
     const parser = this.#parser;
     if (parser) {
       this.#lastState = parser.getCurrentState();
+      if (socket && !socket._handle && !socket.writableEnded && !error && !code) {
+        parser.flush(true, true);
+      }
       // Like Node's Http2Stream._destroy: a received GOAWAY's code takes
       // precedence over the destroy code when streams are torn down.
       parser.emitErrorToAllStreams(this[kGoawayCode] || code || constants.NGHTTP2_NO_ERROR);
@@ -4522,7 +4525,11 @@ class ServerHttp2Session extends Http2Session {
       this.#parser = null;
     }
     if (socket) {
-      socket.destroy();
+      if (!socket._handle && !error && !code && !socket.writableEnded) {
+        socket.end();
+      } else {
+        socket.destroy();
+      }
     }
     emitHttp2SessionPerfEntry(
       this,
@@ -5027,7 +5034,7 @@ class ClientHttp2Session extends Http2Session {
     }
     if (this.#closed) {
       process.nextTick(emitConnectNT, this, socket);
-      this.#parser.flush();
+      this.#parser.flush(true);
       // close() was called while the socket was still connecting: requests made in the meantime
       // never reached the peer, so node rejects them with ERR_HTTP2_GOAWAY_SESSION once the
       // connect completes and then lets the session finish closing.
@@ -5041,7 +5048,7 @@ class ClientHttp2Session extends Http2Session {
       }
       this.destroy();
     } else {
-      this.#parser.flush();
+      this.#parser.flush(true);
       process.nextTick(() => {
         emitConnectNT(this, socket);
         if (!this.destroyed && !this.#closed) {
@@ -5084,7 +5091,7 @@ class ClientHttp2Session extends Http2Session {
   #onDrain() {
     const parser = this.#parser;
     if (parser) {
-      parser.flush();
+      parser.flush(true);
     }
   }
   get connecting() {
@@ -5458,6 +5465,9 @@ class ClientHttp2Session extends Http2Session {
     const parser = this.#parser;
     if (parser) {
       this.#lastState = parser.getCurrentState();
+      if (socket && !socket._handle && !socket.writableEnded && !error && !code) {
+        parser.flush(true, true);
+      }
       // node cancels streams still open when their session is destroyed: each gets
       // ERR_HTTP2_STREAM_CANCEL (or the session error when one was provided), with the CANCEL
       // rst code.
@@ -5470,7 +5480,11 @@ class ClientHttp2Session extends Http2Session {
       parser.detach();
     }
     if (socket) {
-      socket.destroy();
+      if (!socket._handle && !error && !code && !socket.writableEnded) {
+        socket.end();
+      } else {
+        socket.destroy();
+      }
     }
     emitHttp2SessionPerfEntry(
       this,

@@ -836,6 +836,11 @@ export @root struct ClientSession {
                 }
             }
             const terminal = stream.remoteClosed();
+            if (!terminal && client.holdsOffReceiving() && client.state.encoding != .identity) {
+                bun.handleOom(client.state.compressed_body.append(stream.body_buffer.items));
+                stream.body_buffer.clearRetainingCapacity();
+                return false;
+            }
             if (terminal) {
                 client.state.flags.received_last_chunk = true;
                 stream.client = null;
