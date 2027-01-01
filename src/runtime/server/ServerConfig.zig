@@ -544,6 +544,29 @@ var iter = m.iterator();
 }
 }
 
+pub fn applyStaticRouteH2(server: AnyServer, app: *uws.H2.App, comptime T: type, entry: T, path: []const u8, method: HTTP.Method.Optional) void {
+        entry.server = server;
+        const handler_wrap = _H2HandlerWrap(T);
+        switch (method) {
+.@"any" => {
+_ = app.head(path, entry, handler_wrap.HEAD);
+        _ = app.@"any"(path, entry, handler_wrap.handler);
+},
+.method => |*m| {
+var iter = m.iterator();
+        _ = &iter;
+        while (iter.next()) |method_| {
+            _ = &method_;
+            if ((method_ == .HEAD)) {
+                _ = app.head(path, entry, handler_wrap.HEAD);
+            } else {
+                _ = app.method(method_, path, entry, handler_wrap.handler);
+            }
+        }
+},
+}
+}
+
 pub fn applyStaticRouteH3(server: AnyServer, app: *uws.H3.App, comptime T: type, entry: T, path: []const u8, method: HTTP.Method.Optional) void {
         entry.server = server;
         const handler_wrap = _H3HandlerWrap(T);
@@ -1343,11 +1366,11 @@ else => {
                     return global.throwInvalidArguments("HTTP/3 requires 'tls' to be set", .{});
                 }
             } else {
-                if ((!args.http1)) {
-                    return global.throwInvalidArguments("Cannot disable http1 without enabling http3", .{});
+                if (((!args.http1) and (!args.http2))) {
+                    return global.throwInvalidArguments("Cannot disable http1 without enabling http2 or http3", .{});
                 }
             }
-            if (((!args.http1) and (args.address == .unix))) {
+            if ((((!args.http1) and (!args.http2)) and (args.address == .unix))) {
                 return global.throwInvalidArguments("Cannot disable http1 with a unix socket - HTTP/3 over AF_UNIX is not supported", .{});
             }
         } else {
@@ -1492,6 +1515,19 @@ pub fn handler(route: T, req: *uws.H3.Request, resp: *uws.H3.Response) void {
     
 pub fn HEAD(route: T, req: *uws.H3.Request, resp: *uws.H3.Response) void {
             _ = route.onHEADRequest(.{ .h3 = req }, .{ .H3 = resp });
+    }
+};
+}
+
+pub fn _H2HandlerWrap(comptime T: type) type {
+        return struct {
+    
+pub fn handler(route: T, req: *uws.H2.Request, resp: *uws.H2.Response) void {
+            _ = route.onRequest(.{ .h3 = req }, .{ .H2 = resp });
+    }
+    
+pub fn HEAD(route: T, req: *uws.H2.Request, resp: *uws.H2.Response) void {
+            _ = route.onHEADRequest(.{ .h3 = req }, .{ .H2 = resp });
     }
 };
 }

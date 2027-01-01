@@ -100,7 +100,7 @@ pub struct HpackBuffer {
     fn decode(*_, decoder: *Decoder, block: []const u8, limits: Limits): Status {
         _.bytes.resize(limits.size, 0);
         _.fields.clear();
-        let room = _.bytes.sliceMut();
+        let room = CopyRoom{ slice: _.bytes.sliceMut() };
         let size: usize = 0;
         let count: usize = 0;
         let fields_iter = decoder.decode(block, *_.scratch);
@@ -118,10 +118,10 @@ pub struct HpackBuffer {
             if (size > limits.hard_size || count > limits.hard_fields) return .OverHardLimit;
             if (size <= limits.size && count <= limits.fields) {
                 const name = if (field.static_index == 0)
-                    copyTo(*room, field.name)
+                    copyTo(&room, field.name)
                 else
                     hpack_mod.staticName(field.static_index);
-                let hdr = Header.init(name, copyTo(*room, field.value), null);
+                let hdr = Header.init(name, copyTo(&room, field.value), null);
                 hdr.qpack_index = @as(i32, field.static_index);
                 _.fields.push(hdr);
             }
@@ -145,11 +145,15 @@ pub enum Status: u8 { Complete = 0, OverLimit = 1, OverHardLimit = 2, Malformed 
 @c pub struct Decoded { fields: ([*]const Header!)?, count: u32, status: Status }
 @c pub struct Encoded { bytes: ([*]const u8!)?, len: usize }
 
-fn copyTo(room: *([]u8), bytes: []const u8): []const u8 {
-    const cur = room.*;
+struct CopyRoom {
+    slice: []u8,
+}
+
+fn copyTo(room: *CopyRoom, bytes: []const u8): []const u8 {
+    const cur = room.slice;
     const copy = cur[0..bytes.len];
     @memcpy(copy, bytes);
-    room.* = cur[bytes.len..];
+    room.slice = cur[bytes.len..];
     return copy;
 }
 
@@ -216,4 +220,21 @@ pub fn Bun__Hpack__encode(hpack: *Hpack!, buffer: *HpackBuffer!, bytes: ([*]cons
     unsafe { mut_b.encode(*mut_h.encoder, sliceFromRaw(u8, bytes, len), sliceFromRaw(HeaderRef, fields, count), indexing); }
     const out = unsafe { mut_b.bytes.slice() };
     return Encoded{ bytes: if (out.len == 0) null else out.ptr, len: out.len };
+}
+
+comptime {
+    const f_create = Bun__Hpack__create;
+    const f_destroy = Bun__Hpack__destroy;
+    const f_buf_create = Bun__HpackBuffer__create;
+    const f_buf_destroy = Bun__HpackBuffer__destroy;
+    const f_set_table = Bun__Hpack__setPeerTableSize;
+    const f_decode = Bun__Hpack__decode;
+    const f_encode = Bun__Hpack__encode;
+    @export(&f_create, .{ name: "Bun__Hpack__create" });
+    @export(&f_destroy, .{ name: "Bun__Hpack__destroy" });
+    @export(&f_buf_create, .{ name: "Bun__HpackBuffer__create" });
+    @export(&f_buf_destroy, .{ name: "Bun__HpackBuffer__destroy" });
+    @export(&f_set_table, .{ name: "Bun__Hpack__setPeerTableSize" });
+    @export(&f_decode, .{ name: "Bun__Hpack__decode" });
+    @export(&f_encode, .{ name: "Bun__Hpack__encode" });
 }

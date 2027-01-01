@@ -1709,6 +1709,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 })),
     h3_listener: if (has_h3) ?*uws.H3.ListenSocket else void = (if (has_h3) null else ({
 })),
+    h2_app: ?*uws.H2.App = null,
     h3_alt_svc: if (has_h3) [:0]const u8 else void = (if (has_h3) "" else ({
 })),
     js_value: jsc.JSRef = jsc.JSRef.empty(),
@@ -1721,6 +1722,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
     request_pool_allocator: *RequestContext.RequestContextStackAllocator = undefined,
     h3_request_pool_allocator: if (has_h3) *H3RequestContext.RequestContextStackAllocator else void = (if (has_h3) undefined else ({
 })),
+    h2_request_pool_allocator: *H2RequestContext.RequestContextStackAllocator = undefined,
     all_closed_promise: jsc.JSPromise.Strong = .{},
     listen_callback: jsc.AnyTask = undefined,
     allocator: std.mem.Allocator,
@@ -2442,6 +2444,10 @@ pub fn onReloadFromZig(self: *@This(), new_config: *ServerConfig, globalThis: *j
                     _ = h3a.clearRoutes();
                 }
             }
+            if (self.h2_app) |h2a| {
+                _ = &h2a;
+                _ = h2a.clearRoutes();
+            }
             if (((self.config.onRequest != new_config.onRequest) and ((new_config.onRequest != .zero) and (!new_config.onRequest.isUndefined())))) {
                 self.config.onRequest = new_config.onRequest;
                 if (self.js_value.tryGet()) |server_js_value| {
@@ -2601,6 +2607,10 @@ pub fn reloadStaticRoutes(self: *@This()) !bool {
                     _ = &h3a;
                     _ = h3a.clearRoutes();
                 }
+            }
+            if (self.h2_app) |h2a| {
+                _ = &h2a;
+                _ = h2a.clearRoutes();
             }
             const route_list_value = self.setRoutes();
             _ = self.reloadDomainRoutes();
@@ -3398,6 +3408,11 @@ pub fn deinit(self: *@This()) void {
             _ = self.on_clienterror.deinit();
             _ = self.on_tls_clienterror.deinit();
             _ = self.on_connection.deinit();
+            if (self.h2_app) |h2a| {
+                _ = &h2a;
+                self.h2_app = null;
+                _ = h2a.destroy();
+            }
             if (comptime has_h3) {
                 if (self.h3_app) |h3a| {
                     _ = &h3a;
@@ -3460,6 +3475,12 @@ pub fn init(config: *ServerConfig, global: *JSGlobalObject) bun.JSOOM!*ThisServe
                 }
                 server.h3_request_pool_allocator = H3RequestContext.pool.?;
             }
+            if ((H2RequestContext.pool == null)) {
+                const pool = bun.handleOom(server.allocator.create(H2RequestContext.RequestContextStackAllocator));
+                _ = pool.initInPlace(bun.typedAllocator(H2RequestContext));
+                H2RequestContext.pool = pool;
+            }
+            server.h2_request_pool_allocator = H2RequestContext.pool.?;
             if (comptime ssl_enabled) {
                 analytics.Features.https_server = (analytics.Features.https_server + 1);
             } else {
@@ -3676,6 +3697,32 @@ pub fn onH3404(_: *ThisServer, _: *uws.H3.Request, resp: *uws.H3.Response) void 
             if (comptime (!has_h3)) {
                 _ = unreachable;
             }
+            _ = resp.writeStatus("404 Not Found");
+            _ = resp.end("", false);
+    }
+    
+pub fn onH2Request(self: *@This(), req: *uws.H2.Request, resp: *uws.H2.Response) void {
+            const loop = self.vm.eventLoop();
+            _ = loop.enter();
+            defer {
+            _ = loop.exit();
+            }
+            if ((self.config.onRequest == .zero)) {
+                return onH2404(self, req, resp);
+            }
+            _ = self.onRequestFor(H2RequestContext, req, resp);
+    }
+    
+pub fn onH2UserRouteRequest(user_route: *UserRoute, req: *uws.H2.Request, resp: *uws.H2.Response) void {
+            const loop = user_route.server.vm.eventLoop();
+            _ = loop.enter();
+            defer {
+            _ = loop.exit();
+            }
+            _ = onUserRouteRequestFor(H2RequestContext, user_route, req, resp);
+    }
+    
+pub fn onH2404(_: *ThisServer, _: *uws.H2.Request, resp: *uws.H2.Response) void {
             _ = resp.writeStatus("404 Not Found");
             _ = resp.end("", false);
     }
@@ -4239,7 +4286,7 @@ pub fn warn(p: *void, timeout_resp: *Ctx.Resp) void {
     }
 }).warn);
             }
-            const pool_allocator = (if (comptime Ctx.is_h3) self.h3_request_pool_allocator else self.request_pool_allocator);
+            const pool_allocator = (if (comptime Ctx.is_h2) self.h2_request_pool_allocator else (if (comptime Ctx.is_h3) self.h3_request_pool_allocator else self.request_pool_allocator));
             _ = &pool_allocator;
             const ctx = bun.handleOom(pool_allocator.tryGet());
             _ = &ctx;
@@ -4567,6 +4614,10 @@ _ = app.any((user_route.*).route.path, (&(user_route.*)), onUserRouteRequest);
                         _ = h3_app.any((user_route.*).route.path, (&(user_route.*)), onH3UserRouteRequest);
                     }
                 }
+                if (self.h2_app) |h2_app| {
+                    _ = &h2_app;
+                    _ = h2_app.any((user_route.*).route.path, (&(user_route.*)), onH2UserRouteRequest);
+                }
                 if (is_star_path) {
                     star_methods_covered_by_user = .initFull();
                 }
@@ -4585,6 +4636,10 @@ _ = app.method(method_val, (user_route.*).route.path, (&(user_route.*)), onUserR
                         _ = &h3_app;
                         _ = h3_app.method(method_val, (user_route.*).route.path, (&(user_route.*)), onH3UserRouteRequest);
                     }
+                }
+                if (self.h2_app) |h2_app| {
+                    _ = &h2_app;
+                    _ = h2_app.method(method_val, (user_route.*).route.path, (&(user_route.*)), onH2UserRouteRequest);
                 }
                 if (is_star_path) {
                     _ = star_methods_covered_by_user.insert(method_val);
@@ -4630,6 +4685,16 @@ _ = app.head(route_path, self, onNodeHTTPRequest);
                         }
                     }
                 }
+                if (self.h2_app) |h2_app| {
+                    _ = &h2_app;
+                    if ((self.config.onRequest != .zero)) {
+                        _ = h2_app.head(route_path, self, onH2Request);
+                        _ = h2_app.any(route_path, self, onH2Request);
+                    } else {
+                        _ = h2_app.head(route_path, self, onH2404);
+                        _ = h2_app.any(route_path, self, onH2404);
+                    }
+                }
             }
             var needs_plugins = (dev_server != null);
             _ = &needs_plugins;
@@ -4660,6 +4725,10 @@ _ = ServerConfig.applyStaticRoute(any_server, ssl_enabled, self.app.?, _Ptrs.Sta
                             _ = ServerConfig.applyStaticRouteH3(any_server, h3_app, _Ptrs.StaticRoutePtr, static_route, (entry.*).path, (entry.*).method);
                         }
                     }
+                    if (self.h2_app) |h2_app| {
+                        _ = &h2_app;
+                        _ = ServerConfig.applyStaticRouteH2(any_server, h2_app, _Ptrs.StaticRoutePtr, static_route, (entry.*).path, (entry.*).method);
+                    }
 },
 .file => |file_route| {
 _ = ServerConfig.applyStaticRoute(any_server, ssl_enabled, self.app.?, _Ptrs.FileRoutePtr, file_route, (entry.*).path, (entry.*).method);
@@ -4668,6 +4737,10 @@ _ = ServerConfig.applyStaticRoute(any_server, ssl_enabled, self.app.?, _Ptrs.Fil
                             _ = &h3_app;
                             _ = ServerConfig.applyStaticRouteH3(any_server, h3_app, _Ptrs.FileRoutePtr, file_route, (entry.*).path, (entry.*).method);
                         }
+                    }
+                    if (self.h2_app) |h2_app| {
+                        _ = &h2_app;
+                        _ = ServerConfig.applyStaticRouteH2(any_server, h2_app, _Ptrs.FileRoutePtr, file_route, (entry.*).path, (entry.*).method);
                     }
 },
 .directory => |dir_route| {
@@ -4678,6 +4751,10 @@ _ = ServerConfig.applyStaticRoute(any_server, ssl_enabled, self.app.?, _Ptrs.Dir
                             _ = ServerConfig.applyStaticRouteH3(any_server, h3_app, _Ptrs.DirectoryRoutePtr, dir_route, (entry.*).path, (entry.*).method);
                         }
                     }
+                    if (self.h2_app) |h2_app| {
+                        _ = &h2_app;
+                        _ = ServerConfig.applyStaticRouteH2(any_server, h2_app, _Ptrs.DirectoryRoutePtr, dir_route, (entry.*).path, (entry.*).method);
+                    }
 },
 .html => |html_bundle_route| {
 _ = ServerConfig.applyStaticRoute(any_server, ssl_enabled, self.app.?, _Ptrs.HTMLBundleRoutePtr, html_bundle_route.data, (entry.*).path, (entry.*).method);
@@ -4686,6 +4763,10 @@ _ = ServerConfig.applyStaticRoute(any_server, ssl_enabled, self.app.?, _Ptrs.HTM
                             _ = &h3_app;
                             _ = ServerConfig.applyStaticRouteH3(any_server, h3_app, _Ptrs.HTMLBundleRoutePtr, html_bundle_route.data, (entry.*).path, (entry.*).method);
                         }
+                    }
+                    if (self.h2_app) |h2_app| {
+                        _ = &h2_app;
+                        _ = ServerConfig.applyStaticRouteH2(any_server, h2_app, _Ptrs.HTMLBundleRoutePtr, html_bundle_route.data, (entry.*).path, (entry.*).method);
                     }
                     if (dev_server) |dev| {
                         _ = &dev;
@@ -4755,6 +4836,17 @@ _ = app.any("/*", self, onNodeHTTPRequest);
                         } else {
                             _ = h3_app.any("/*", self, onH3404);
                         }
+                    }
+                }
+            }
+            if (self.h2_app) |h2_app| {
+                _ = &h2_app;
+                if (h3_star_covered.eql(bun.http.Method.Set.initFull())) {
+                } else {
+                    if ((self.config.onRequest != .zero)) {
+                        _ = h2_app.any("/*", self, onH2Request);
+                    } else {
+                        _ = h2_app.any("/*", self, onH2404);
                     }
                 }
             }
@@ -4838,6 +4930,12 @@ else => {
                 self.ssl_ctx = ssl_ctx;
                 self.app = ssl_app;
                 _ = ssl_app.filter(ThisServer.onConnectionFilter, self);
+                if (self.config.http2) {
+                    self.h2_app = uws.H2.App.create(true, (blk_u_62: {
+                    break :blk_u_62 @ptrCast(ssl_app);
+
+}), self.config.http1, self.config.idleTimeout, self.config.max_request_body_size);
+                }
                 if (comptime has_h3) {
                     if (self.config.http3) {
                         self.h3_app = ((uws.H3.App.create(ssl_options, self.config.idleTimeout)) orelse {
@@ -4858,8 +4956,8 @@ else => {
                     _ = &server_name_ptr;
                     const server_name: [:0]const u8 = std.mem.span(server_name_ptr);
                     if ((server_name.len > 0)) {
-                        _ = (blk_catch_39: { break :blk_catch_39 ((self.app.?.addServerNameWithOptions((blk_u_62: {
-                        break :blk_u_62 @constCast(server_name.ptr);
+                        _ = (blk_catch_39: { break :blk_catch_39 ((self.app.?.addServerNameWithOptions((blk_u_63: {
+                        break :blk_u_63 @constCast(server_name.ptr);
 
 }), ssl_options)) catch |__ce_39| { _ = &__ce_39; if ((!globalThis.hasException())) {
                             if ((!throwSSLErrorIfNecessary(globalThis))) {
@@ -4876,8 +4974,8 @@ else => {
                             _ = self.deinit();
                             return .zero;
                         }
-                        _ = self.app.?.domain((blk_u_63: {
-                        break :blk_u_63 @constCast(server_name.ptr);
+                        _ = self.app.?.domain((blk_u_64: {
+                        break :blk_u_64 @constCast(server_name.ptr);
 
 }));
                         if (throwSSLErrorIfNecessary(globalThis)) {
@@ -4907,8 +5005,8 @@ else => {
                                     return .zero; }); });
                                 }
                             }
-                            _ = (blk_catch_41: { break :blk_catch_41 ((self.app.?.addServerNameWithOptions((blk_u_65: {
-                            break :blk_u_65 @constCast(sni_servername.ptr);
+                            _ = (blk_catch_41: { break :blk_catch_41 ((self.app.?.addServerNameWithOptions((blk_u_66: {
+                            break :blk_u_66 @constCast(sni_servername.ptr);
 
 }), (sni_ssl_config.*).asUSockets())) catch |__ce_41| { _ = &__ce_41; if ((!globalThis.hasException())) {
                                 if ((!throwSSLErrorIfNecessary(globalThis))) {
@@ -4921,8 +5019,8 @@ else => {
                             }
                             _ = self.deinit();
                             return .zero; }); });
-                            _ = self.app.?.domain((blk_u_66: {
-                            break :blk_u_66 @constCast(sni_servername.ptr);
+                            _ = self.app.?.domain((blk_u_67: {
+                            break :blk_u_67 @constCast(sni_servername.ptr);
 
 }));
                             if (throwSSLErrorIfNecessary(globalThis)) {
@@ -4947,6 +5045,12 @@ else => {
 });
                 self.app = plain_app;
                 _ = plain_app.filter(ThisServer.onConnectionFilter, self);
+                if (self.config.http2) {
+                    self.h2_app = uws.H2.App.create(false, (blk_u_68: {
+                    break :blk_u_68 @ptrCast(plain_app);
+
+}), self.config.http1, self.config.idleTimeout, self.config.max_request_body_size);
+                }
                 route_list_value = self.setRoutes();
             }
             if ((self.config.onNodeHTTPRequest != .zero)) {
@@ -4976,8 +5080,8 @@ var host: ?[*:0]const u8 = null;
                     const inner = hostname[1..(hostname.len - 1)];
                     if ((inner.len < host_buff.len)) {
                         const written = ((std.fmt.bufPrint((&host_buff), "{s}\x00", .{ inner })) catch unreachable);
-                        host = (blk_u_67: {
-                        break :blk_u_67 @ptrCast(written.ptr);
+                        host = (blk_u_69: {
+                        break :blk_u_69 @ptrCast(written.ptr);
 
 });
                     } else {
@@ -4990,13 +5094,13 @@ var host: ?[*:0]const u8 = null;
                 }
             }
             if (comptime has_h3) {
-                if ((((tcp.port == 0) and self.config.http1) and (self.h3_app != null))) {
+                if ((((tcp.port == 0) and (self.config.http1 or self.config.http2)) and (self.h3_app != null))) {
                     const h3_app = self.h3_app.?;
                     var attempt: usize = 0;
                     _ = &attempt;
                     while ((attempt < 16)) : (attempt = (attempt + 1)) {
-                        _ = h3_app.listenWithConfig(self, onH3Listen, .{ .port = 0, .host = (blk_u_68: {
-                        break :blk_u_68 @constCast(host);
+                        _ = h3_app.listenWithConfig(self, onH3Listen, .{ .port = 0, .host = (blk_u_70: {
+                        break :blk_u_70 @constCast(host);
 
 }), .options = self.config.getUsocketsOptions() });
                         if ((self.h3_listener == null)) {
@@ -5005,8 +5109,8 @@ var host: ?[*:0]const u8 = null;
                         const h3l = self.h3_listener.?;
                         const local_port = h3l.getLocalPort();
                         const h3_port: u16 = (if ((local_port >= 0)) @intCast(local_port) else 0);
-                        _ = self.app.?.listenWithConfig(self, onListenOptional, .{ .port = h3_port, .host = (blk_u_69: {
-                        break :blk_u_69 @constCast(host);
+                        _ = self.app.?.listenWithConfig(self, onListenOptional, .{ .port = h3_port, .host = (blk_u_71: {
+                        break :blk_u_71 @constCast(host);
 
 }), .options = self.config.getUsocketsOptions() });
                         if ((self.listener != null)) {
@@ -5032,17 +5136,17 @@ var host: ?[*:0]const u8 = null;
                         return .zero;
                     }
                 } else {
-                    if (self.config.http1) {
-                        _ = self.app.?.listenWithConfig(self, onListen, .{ .port = tcp.port, .host = (blk_u_70: {
-                        break :blk_u_70 @constCast(host);
+                    if ((self.config.http1 or self.config.http2)) {
+                        _ = self.app.?.listenWithConfig(self, onListen, .{ .port = tcp.port, .host = (blk_u_72: {
+                        break :blk_u_72 @constCast(host);
 
 }), .options = self.config.getUsocketsOptions() });
                     }
                 }
             } else {
-                if (self.config.http1) {
-                    _ = self.app.?.listenWithConfig(self, onListen, .{ .port = tcp.port, .host = (blk_u_71: {
-                    break :blk_u_71 @constCast(host);
+                if ((self.config.http1 or self.config.http2)) {
+                    _ = self.app.?.listenWithConfig(self, onListen, .{ .port = tcp.port, .host = (blk_u_73: {
+                    break :blk_u_73 @constCast(host);
 
 }), .options = self.config.getUsocketsOptions() });
                 }
@@ -5059,8 +5163,8 @@ var host: ?[*:0]const u8 = null;
                                 h3_port = @intCast(local_port);
                             }
                         }
-                        _ = h3_app.listenWithConfig(self, onH3Listen, .{ .port = h3_port, .host = (blk_u_72: {
-                        break :blk_u_72 @constCast(host);
+                        _ = h3_app.listenWithConfig(self, onH3Listen, .{ .port = h3_port, .host = (blk_u_74: {
+                        break :blk_u_74 @constCast(host);
 
 }), .options = self.config.getUsocketsOptions() });
                         if ((self.h3_listener == null)) {
@@ -5207,8 +5311,8 @@ pub fn onTlsClientErrorCallback(self: *@This(), socket: *uws.Socket, code: []con
     
 pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque) callconv(.c) void {
             const ud = ((user_data) orelse { return; });
-            const srv: *ThisServer = (blk_u_73: {
-            break :blk_u_73 @ptrCast(@alignCast(ud));
+            const srv: *ThisServer = (blk_u_75: {
+            break :blk_u_75 @ptrCast(@alignCast(ud));
 
 });
             if ((opened == -1)) {
@@ -5229,8 +5333,8 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
             if (srv.on_connection.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_53: { break :blk_catch_53 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk_u_74: {
-                break :blk_u_74 @ptrCast(res);
+                const node_socket = (blk_catch_53: { break :blk_catch_53 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk_u_76: {
+                break :blk_u_76 @ptrCast(res);
 
 }), srv.globalThis })) catch |__ce_53| { _ = &__ce_53; return; }); });
                 if (node_socket.isUndefinedOrNull()) {
@@ -5261,9 +5365,10 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
     pub const ssl_enabled = (protocol_enum == .https);
     pub const debug_mode = (development_kind == .debug);
     const ThisServer = @This();
-    pub const RequestContext = NewRequestContext(ssl_enabled, debug_mode, @This(), false);
+    pub const RequestContext = NewRequestContext(ssl_enabled, debug_mode, @This(), false, false);
     const has_h3 = ssl_enabled;
-    pub const H3RequestContext = (if (has_h3) NewRequestContext(ssl_enabled, debug_mode, @This(), true) else void);
+    pub const H3RequestContext = (if (has_h3) NewRequestContext(ssl_enabled, debug_mode, @This(), true, false) else void);
+    pub const H2RequestContext = NewRequestContext(ssl_enabled, debug_mode, @This(), false, true);
     pub const App = uws.NewApp(ssl_enabled);
     pub const doStop = host_fn.wrapInstanceMethod(ThisServer, "stopFromJS", false);
     pub const dispose = host_fn.wrapInstanceMethod(ThisServer, "disposeFromJS", false);

@@ -838,9 +838,10 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         pub const debug_mode = development_kind == .debug;
 
         const ThisServer = @This();
-        pub const RequestContext = NewRequestContext(ssl_enabled, debug_mode, @This(), false);
+        pub const RequestContext = NewRequestContext(ssl_enabled, debug_mode, @This(), false, false);
         const has_h3 = ssl_enabled;
-        pub const H3RequestContext = if (has_h3) NewRequestContext(ssl_enabled, debug_mode, @This(), true) else void;
+        pub const H3RequestContext = if (has_h3) NewRequestContext(ssl_enabled, debug_mode, @This(), true, false) else void;
+        pub const H2RequestContext = NewRequestContext(ssl_enabled, debug_mode, @This(), false, true);
 
         pub const App = uws.NewApp(ssl_enabled);
         app: (*App)? = null,
@@ -848,6 +849,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         listener: (*uws.ListenSocket)? = null,
         h3_app: if (has_h3) (*uws.H3.App)? else void = if (has_h3) null else {},
         h3_listener: if (has_h3) (*uws.H3.ListenSocket)? else void = if (has_h3) null else {},
+        h2_app: (*uws.H2.App)? = null,
         /// Cached `h3=":<port>"; ma=86400` value for Alt-Svc on H1 responses;
         /// formatted once in onH3Listen so renderMetadata doesn't reformat.
         h3_alt_svc: if (has_h3) [:0]const u8 else void = if (has_h3) "" else {},
@@ -861,6 +863,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
         active_connection_count: usize = 0,
         request_pool_allocator: *RequestContext.RequestContextStackAllocator = undefined,
         h3_request_pool_allocator: if (has_h3) *H3RequestContext.RequestContextStackAllocator else void = if (has_h3) undefined else {},
+        h2_request_pool_allocator: *H2RequestContext.RequestContextStackAllocator = undefined,
         all_closed_promise: jsc.JSPromise.Strong = .{},
 
         listen_callback: jsc.AnyTask = undefined,
@@ -1606,6 +1609,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             _.app.?.clearRoutes();
             if (comptime has_h3) if (h3a := _.h3_app) h3a.clearRoutes();
+            if (h2a := _.h2_app) h2a.clearRoutes();
 
             // only reload those two, but ignore if they're not specified.
             if (_.config.onRequest != new_config.onRequest && (new_config.onRequest != .zero && !new_config.onRequest.isUndefined())) {
@@ -1747,6 +1751,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             _.config = _.config.cloneForReloadingStaticRoutes()?;
             _.app.?.clearRoutes();
             if (comptime has_h3) if (h3a := _.h3_app) h3a.clearRoutes();
+            if (h2a := _.h2_app) h2a.clearRoutes();
             const route_list_value = _.setRoutes();
             _.reloadDomainRoutes();
             if (route_list_value != .zero) {
@@ -2512,6 +2517,10 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             _.on_clienterror.deinit();
             _.on_tls_clienterror.deinit();
             _.on_connection.deinit();
+            if (h2a := _.h2_app) {
+                _.h2_app = null;
+                h2a.destroy();
+            }
             if (comptime has_h3) {
                 if (h3a := _.h3_app) {
                     _.h3_app = null;
@@ -2580,6 +2589,13 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 }
                 server.h3_request_pool_allocator = H3RequestContext.pool.?;
             }
+
+            if (H2RequestContext.pool == null) {
+                const pool = bun.handleOom(server.allocator.create(H2RequestContext.RequestContextStackAllocator));
+                pool.initInPlace(bun.typedAllocator(H2RequestContext));
+                H2RequestContext.pool = pool;
+            }
+            server.h2_request_pool_allocator = H2RequestContext.pool.?;
 
             if (comptime ssl_enabled) {
                 analytics.Features.https_server += 1;
@@ -2795,6 +2811,26 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
         pub static fn onH3404(_: *ThisServer, _: *uws.H3.Request, resp: *uws.H3.Response) {
             if (comptime !has_h3) unreachable;
+            resp.writeStatus("404 Not Found");
+            resp.end("", false);
+        }
+
+        pub fn onH2Request(*_, req: *uws.H2.Request, resp: *uws.H2.Response) {
+            const loop = _.vm.eventLoop();
+            loop.enter();
+            defer loop.exit();
+            if (_.config.onRequest == .zero) return onH2404(_, req, resp);
+            _.onRequestFor(H2RequestContext, req, resp);
+        }
+
+        pub static fn onH2UserRouteRequest(user_route: *UserRoute, req: *uws.H2.Request, resp: *uws.H2.Response) {
+            const loop = user_route.server.vm.eventLoop();
+            loop.enter();
+            defer loop.exit();
+            onUserRouteRequestFor(H2RequestContext, user_route, req, resp);
+        }
+
+        pub static fn onH2404(_: *ThisServer, _: *uws.H2.Request, resp: *uws.H2.Response) {
             resp.writeStatus("404 Not Found");
             resp.end("", false);
         }
@@ -3399,7 +3435,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 }.warn);
             }
 
-            const pool_allocator = if (comptime Ctx.is_h3) _.h3_request_pool_allocator else _.request_pool_allocator;
+            const pool_allocator = if (comptime Ctx.is_h2) _.h2_request_pool_allocator else if (comptime Ctx.is_h3) _.h3_request_pool_allocator else _.request_pool_allocator;
             const ctx = bun.handleOom(pool_allocator.tryGet());
             ctx.create(_, req, resp, should_deinit_context, method);
             _.vm.jsc_vm.reportExtraMemory(@sizeOf(Ctx));
@@ -3772,6 +3808,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                         if (comptime has_h3) {
                             if (h3_app := _.h3_app) h3_app.any(user_route.route.path, &user_route, onH3UserRouteRequest);
                         }
+                        if (h2_app := _.h2_app) h2_app.any(user_route.route.path, &user_route, onH2UserRouteRequest);
                         if (is_star_path) {
                             star_methods_covered_by_user = .initFull();
                         }
@@ -3793,6 +3830,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                         if (comptime has_h3) {
                             if (h3_app := _.h3_app) h3_app.method(method_val, user_route.route.path, &user_route, onH3UserRouteRequest);
                         }
+                        if (h2_app := _.h2_app) h2_app.method(method_val, user_route.route.path, &user_route, onH2UserRouteRequest);
                         if (is_star_path) {
                             star_methods_covered_by_user.insert(method_val);
                         }
@@ -3842,6 +3880,15 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                         }
                     }
                 }
+                if (h2_app := _.h2_app) {
+                    if (_.config.onRequest != .zero) {
+                        h2_app.head(route_path, _, onH2Request);
+                        h2_app.any(route_path, _, onH2Request);
+                    } else {
+                        h2_app.head(route_path, _, onH2404);
+                        h2_app.any(route_path, _, onH2404);
+                    }
+                }
             }
 
             // --- 5. Register static routes & Track "/*" Coverage ---
@@ -3870,18 +3917,22 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                         .static => |static_route| {
                             ServerConfig.applyStaticRoute(any_server, ssl_enabled, _.app.?, _Ptrs.StaticRoutePtr, static_route, entry.path, entry.method);
                             if (comptime has_h3) if (h3_app := _.h3_app) ServerConfig.applyStaticRouteH3(any_server, h3_app, _Ptrs.StaticRoutePtr, static_route, entry.path, entry.method);
+                            if (h2_app := _.h2_app) ServerConfig.applyStaticRouteH2(any_server, h2_app, _Ptrs.StaticRoutePtr, static_route, entry.path, entry.method);
                         },
                         .file => |file_route| {
                             ServerConfig.applyStaticRoute(any_server, ssl_enabled, _.app.?, _Ptrs.FileRoutePtr, file_route, entry.path, entry.method);
                             if (comptime has_h3) if (h3_app := _.h3_app) ServerConfig.applyStaticRouteH3(any_server, h3_app, _Ptrs.FileRoutePtr, file_route, entry.path, entry.method);
+                            if (h2_app := _.h2_app) ServerConfig.applyStaticRouteH2(any_server, h2_app, _Ptrs.FileRoutePtr, file_route, entry.path, entry.method);
                         },
                         .directory => |dir_route| {
                             ServerConfig.applyStaticRoute(any_server, ssl_enabled, _.app.?, _Ptrs.DirectoryRoutePtr, dir_route, entry.path, entry.method);
                             if (comptime has_h3) if (h3_app := _.h3_app) ServerConfig.applyStaticRouteH3(any_server, h3_app, _Ptrs.DirectoryRoutePtr, dir_route, entry.path, entry.method);
+                            if (h2_app := _.h2_app) ServerConfig.applyStaticRouteH2(any_server, h2_app, _Ptrs.DirectoryRoutePtr, dir_route, entry.path, entry.method);
                         },
                         .html => |html_bundle_route| {
                             ServerConfig.applyStaticRoute(any_server, ssl_enabled, _.app.?, _Ptrs.HTMLBundleRoutePtr, html_bundle_route.data, entry.path, entry.method);
                             if (comptime has_h3) if (h3_app := _.h3_app) ServerConfig.applyStaticRouteH3(any_server, h3_app, _Ptrs.HTMLBundleRoutePtr, html_bundle_route.data, entry.path, entry.method);
+                            if (h2_app := _.h2_app) ServerConfig.applyStaticRouteH2(any_server, h2_app, _Ptrs.HTMLBundleRoutePtr, html_bundle_route.data, entry.path, entry.method);
                             if (dev := dev_server) {
                                 bun.handleOom(dev.html_router.put(dev.allocator(), entry.path, html_bundle_route.data));
                             }
@@ -3969,6 +4020,18 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 }
             }
 
+            if (h2_app := _.h2_app) {
+                if (h3_star_covered.eql(bun.http.Method.Set.initFull())) {
+                    // user/static "/*" already covers every method
+                } else {
+                    if (_.config.onRequest != .zero) {
+                        h2_app.any("/*", _, onH2Request);
+                    } else {
+                        h2_app.any("/*", _, onH2404);
+                    }
+                }
+            }
+
             if (should_add_chrome_devtools_json_route) {
                 app.get(chrome_devtools_route, _, onChromeDevToolsJSONRequest);
             }
@@ -4048,6 +4111,10 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 _.ssl_ctx = ssl_ctx;
                 _.app = ssl_app;
                 ssl_app.filter(ThisServer.onConnectionFilter, _);
+
+                if (_.config.http2) {
+                    _.h2_app = uws.H2.App.create(true, unsafe { @ptrCast(ssl_app) }, _.config.http1, _.config.idleTimeout, _.config.max_request_body_size);
+                }
 
                 if (comptime has_h3) {
                     if (_.config.http3) {
@@ -4139,6 +4206,10 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 _.app = plain_app;
                 plain_app.filter(ThisServer.onConnectionFilter, _);
 
+                if (_.config.http2) {
+                    _.h2_app = uws.H2.App.create(false, unsafe { @ptrCast(plain_app) }, _.config.http1, _.config.idleTimeout, _.config.max_request_body_size);
+                }
+
                 route_list_value = _.setRoutes();
             }
 
@@ -4176,7 +4247,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                     }
 
                     if (comptime has_h3) {
-                        if (tcp.port == 0 && _.config.http1 && _.h3_app != null) {
+                        if (tcp.port == 0 && (_.config.http1 || _.config.http2) && _.h3_app != null) {
                             const h3_app = _.h3_app.?;
                             let attempt: usize = 0;
                             while (attempt < 16) : (attempt += 1) {
@@ -4212,14 +4283,14 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                                 _.deinit();
                                 return .zero;
                             }
-                        } else if (_.config.http1) {
+                        } else if (_.config.http1 || _.config.http2) {
                             _.app.?.listenWithConfig(_, onListen, .{
                                 .port = tcp.port,
                                 .host = unsafe { @constCast(host) }, // TODO(cpc): [task-bun-20261120-sentinel-ptr-const]
                                 .options = _.config.getUsocketsOptions(),
                             });
                         }
-                    } else if (_.config.http1) {
+                    } else if (_.config.http1 || _.config.http2) {
                         _.app.?.listenWithConfig(_, onListen, .{
                             .port = tcp.port,
                             .host = unsafe { @constCast(host) }, // TODO(cpc): [task-bun-20261120-sentinel-ptr-const]

@@ -126,18 +126,21 @@ struct RequestPathnameFormatter<RC> {
         writer.writeAll("/")?;
     }
 }
-pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, comptime ThisServer: type, comptime http3: bool) : type {
+const H3AppWrapper = struct { pub const Response = uws.H3.Response; };
+const H2AppWrapper = struct { pub const Response = uws.H2.Response; };
+
+pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, comptime ThisServer: type, comptime http3: bool, comptime http2: bool) : type {
     return struct {
         const RequestContext = @This();
-        const App = if (http3) struct {
-            pub const Response = uws.H3.Response;
-        } else uws.NewApp(ssl_enabled);
-        pub const Req = if (http3) uws.H3.Request else uws.Request;
+        const is_mux = http3 || http2;
+        const App = if (http3) H3AppWrapper else if (http2) H2AppWrapper else uws.NewApp(ssl_enabled);
+        pub const Req = if (is_mux) uws.H3.Request else uws.Request;
         pub const Resp = App.Response;
-        pub const is_h3 = http3;
-        const resp_kind = uws.ResponseKind.from(ssl_enabled, http3);
+        pub const is_h3 = is_mux;
+        pub const is_h2 = http2;
+        const resp_kind = if (http2) uws.ResponseKind.h2 else uws.ResponseKind.from(ssl_enabled, http3);
         pub threadlocal let pool: (*RequestContext.RequestContextStackAllocator)? = null;
-        pub const ResponseStream = jsc.WebCore.HTTPServerWritable(ssl_enabled, http3);
+        pub const ResponseStream = if (http2) jsc.WebCore.HTTPServerWritableH2(ssl_enabled) else jsc.WebCore.HTTPServerWritable(ssl_enabled, http3);
         pub const RequestContextStackAllocator = bun.HiveArray(RequestContext, if (bun.heap_breakdown.enabled) 0 else 2048).Fallback;
         server: (*ThisServer)?,
         resp: (*App.Response)?,
@@ -215,7 +218,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (_.flags.has_abort_handler) return;
             if (resp := _.resp) {
                 _.flags.has_abort_handler = true;
-                if (!http3 && (resp.isClosed() || (_.server != null && _.server.?.flags.terminated))) {
+                if (!is_mux && (resp.isClosed() || (_.server != null && _.server.?.flags.terminated))) {
                     if (req := _.req) {
                         if (request := _.request_weakref.get()) {
                             _.toAsyncWithoutAbortHandler(req, request);
@@ -422,7 +425,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             }
             if (server := _.server) {
                 _.server = null;
-                if (comptime http3) server.h3_request_pool_allocator.put(_) else server.request_pool_allocator.put(_);
+                if (comptime http2) server.h2_request_pool_allocator.put(_) else if (comptime http3) server.h3_request_pool_allocator.put(_) else server.request_pool_allocator.put(_);
                 server.onRequestComplete();
             }
         }
@@ -768,10 +771,10 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             return _.sendWritableBytesForCompleteResponseBuffer(_.response_buf_owned.items, write_offset, resp);
         }
         static inline fn anyResponse(r: *App.Response): uws.AnyResponse {
-            return if (comptime http3) .{ .H3 = r } else if (comptime ssl_enabled) .{ .SSL = r } else .{ .TCP = r };
+            return if (comptime http2) .{ .H2 = r } else if (comptime http3) .{ .H3 = r } else if (comptime ssl_enabled) .{ .SSL = r } else .{ .TCP = r };
         }
         fn create(*_, server: *ThisServer, req: *Req, resp: *App.Response, should_deinit_context: (*bool)?, method: bun.http.Method?) {
-            const range = RangeRequest.rawFromRequest(if (comptime http3) .{ .h3 = req } else .{ .h1 = req });
+            const range = RangeRequest.rawFromRequest(if (comptime is_mux) .{ .h3 = req } else .{ .h1 = req });
             let final_range = range;
             let if_range: ([]const u8)? = null;
             if (range != .none) {
@@ -817,7 +820,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         fn onAbort(*_, resp: *App.Response) {
             ctxLog("onAbort", .{});
             assert(_.resp == resp);
-            if (comptime http3) {
+            if (comptime is_mux) {
                 if (App.Response.hasResponded(resp)) {
                     _.resp = null;
                     _.flags.has_abort_handler = false;
@@ -1011,7 +1014,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         }
         static fn onFileStreamAbort(ctx: *!, resp: uws.AnyResponse) {
             const req_ctx: *RequestContext = unsafe { @ptrCast(@alignCast(ctx)) };
-            req_ctx.onAbort(if (comptime http3) resp.H3 else if (comptime ssl_enabled) resp.SSL else resp.TCP);
+            req_ctx.onAbort(if (comptime http2) resp.H2 else if (comptime http3) resp.H3 else if (comptime ssl_enabled) resp.SSL else resp.TCP);
         }
         static fn onFileStreamError(ctx: *!, resp: uws.AnyResponse, _: bun.sys.Error) {
             onFileStreamComplete(ctx, resp);
@@ -1563,12 +1566,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
         }
         static fn toAsyncWithoutAbortHandler(ctx: *RequestContext, req: *Req, request_object: *Request) {
             assert(ctx.server != null);
-            if (comptime !http3) request_object.request_context.setRequest(req);
+            if (comptime !is_mux) request_object.request_context.setRequest(req);
             request_object.ensureURL() catch {
                 request_object.url = bun.String.empty;
             };
             if (!request_object.hasFetchHeaders()) {
-                if (comptime !http3) request_object.setFetchHeaders(.createFromUWS(req));
+                if (comptime !is_mux) request_object.setFetchHeaders(.createFromUWS(req));
             }
             request_object.request_context.detachRequest();
         }
@@ -1695,7 +1698,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 else => true,
             };
             if (!body_decides_framing) if (headers := response.getFetchHeaders()) {
-                if (comptime !http3) if (headers.fastHas(.TransferEncoding)) {
+                if (comptime !is_mux) if (headers.fastHas(.TransferEncoding)) {
                     req_ctx.renderMetadata();
                     if (!App.Response.isAncientRequest(resp)) App.Response.writeHeader(resp, "transfer-encoding", "chunked");
                     App.Response.writeMark(resp);
@@ -1764,7 +1767,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                 },
                 .Locked => {
                     req_ctx.renderMetadata();
-                    if (comptime !http3) if (!App.Response.isAncientRequest(resp)) App.Response.writeHeader(resp, "transfer-encoding", "chunked");
+                    if (comptime !is_mux) if (!App.Response.isAncientRequest(resp)) App.Response.writeHeader(resp, "transfer-encoding", "chunked");
                     App.Response.writeMark(resp);
                     cancelUnreadBody(response, globalThis);
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
@@ -1776,12 +1779,12 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     req_ctx.endWithoutBody(req_ctx.shouldCloseConnection());
                 },
                 .Used, .Null, .Error => {
-                    const has_conn = if (comptime !http3)
+                    const has_conn = if (comptime !is_mux)
                         (if (h := response.getFetchHeaders()) h.fastHas(.Connection) else false)
                     else
                         false;
                     req_ctx.renderMetadata();
-                    if (comptime !http3) {
+                    if (comptime !is_mux) {
                         if (!req_ctx.shouldCloseConnection() && !has_conn) {
                             App.Response.writeHeader(resp, "connection", "keep-alive");
                         }
@@ -2906,7 +2909,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     }
                 }
             }
-            if (comptime http3) {
+            if (comptime is_mux) {
                 headers.fastRemove(.Connection);
                 headers.fastRemove(.KeepAlive);
                 headers.fastRemove(.ProxyConnection);
@@ -3038,7 +3041,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     if (_.resp != null && !resp.hasResponded() && !_.flags.has_written_status && !resp.state().isHttpStatusCalled()) {
                         _.flags.has_written_status = true;
                         resp.writeStatus("413 Payload Too Large");
-                        _.endWithoutBody(comptime !http3);
+                        _.endWithoutBody(comptime !is_mux);
                     } else if (_.resp != null) {
                         if (bs := _.byte_stream) {
                             _.byte_stream = null;
@@ -3142,7 +3145,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
                     if (_.resp != null && !resp.hasResponded() && !_.flags.has_written_status && !resp.state().isHttpStatusCalled()) {
                         _.flags.has_written_status = true;
                         resp.writeStatus("413 Payload Too Large");
-                        _.endWithoutBody(comptime !http3);
+                        _.endWithoutBody(comptime !is_mux);
                     } else if (_.resp != null) {
                         if (bs := _.byte_stream) {
                             _.byte_stream = null;
@@ -3257,7 +3260,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (_.flags.request_body_paused || !_.flags.is_waiting_for_request_body) return;
             if (resp := _.liveResp()) {
                 _.flags.request_body_paused = true;
-                if (comptime !http3) {
+                if (comptime !is_mux) {
                     resp.downcastSocket().setNoDeferEofOnPause(false);
                 }
                 resp.pause();
@@ -3268,7 +3271,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             _.flags.request_body_paused = false;
             if (resp := _.liveResp()) {
                 resp.@"resume"();
-                if (comptime !http3) {
+                if (comptime !is_mux) {
                     resp.downcastSocket().setNoDeferEofOnPause(true);
                 }
             }
@@ -3304,7 +3307,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             _.resumeRequestBodySocket();
             if (server := _.server) {
                 ctxLog("onStartBuffering", .{});
-                if (!http3 && _.flags.is_transfer_encoding == false && _.request_body_content_len == 0) {
+                if (!is_mux && _.flags.is_transfer_encoding == false && _.request_body_content_len == 0) {
                     if (_.request_body != null) {
                         let body = _.request_body.?;
                         let old = body.value;
@@ -3352,7 +3355,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             return false;
         }
         comptime {
-            const export_prefix = "Bun__HTTPRequestContext" ++ (if (debug_mode) "Debug" else "") ++ (if (http3) "H3" else if (ThisServer.ssl_enabled) "TLS" else "");
+            const export_prefix = "Bun__HTTPRequestContext" ++ (if (debug_mode) "Debug" else "") ++ (if (http2) (if (ThisServer.ssl_enabled) "H2TLS" else "H2") else if (http3) "H3" else if (ThisServer.ssl_enabled) "TLS" else "");
             if (bun.Environment.export_cpp_apis) {
                 @export(&jsc.toJSHostFn(onResolve), .{ .name = export_prefix ++ "__onResolve" });
                 @export(&jsc.toJSHostFn(onReject), .{ .name = export_prefix ++ "__onReject" });

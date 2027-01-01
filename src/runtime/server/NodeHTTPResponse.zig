@@ -807,6 +807,7 @@ pub fn writeHeadInternal(response: uws.AnyResponse, globalObject: *jsc.JSGlobalO
 
 }), send_date),
 .H3 => bun.Output.panic("node:http does not support HTTP/3 responses", .{}),
+.H2 => bun.Output.panic("node:http does not support HTTP/2 responses", .{}),
 });
 }
 
@@ -869,6 +870,9 @@ _ = NodeHTTPResponse__writeInformational_https(bytes.ptr, bytes.len, (blk_u_10: 
 }));
 },
 .H3 => {
+
+},
+.H2 => {
 
 },
 }
@@ -1419,7 +1423,7 @@ if (((!state.isHttpWriteCalled()) or (bytes.len > 0))) {
                     _ = r.endStreamWithTrailers(trailers_bytes, state.isHttpConnectionClose());
                 }
 },
-.H3 => {
+.H3, .H2 => {
 if (((!state.isHttpWriteCalled()) or (bytes.len > 0))) {
                     _ = raw_response.end(bytes, state.isHttpConnectionClose());
                 } else {
@@ -2006,6 +2010,9 @@ _ = NodeHTTPResponse__resetForPipeline(1, (blk_u_21: {
 }), use_close, use_ancient);
 },
 .H3 => {
+
+},
+.H2 => {
 
 },
 }

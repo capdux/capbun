@@ -22,6 +22,7 @@ import ListenSocket_mod from "../uws_sys/ListenSocket.zig";
 import udp_mod from "../uws_sys/udp.zig";
 import BodyReaderMixin_mod from "../uws_sys/BodyReaderMixin.zig";
 import h3_mod from "../uws_sys/h3.zig";
+import h2_mod from "../uws_sys/h2.zig";
 import quic_mod from "../uws_sys/quic.zig";
 import uws_jsc_mod from "../runtime/socket/uws_jsc.zig";
 
@@ -61,12 +62,14 @@ pub const Loop = Loop_mod.Loop;
 pub const udp = udp_mod;
 pub const BodyReaderMixin = BodyReaderMixin_mod.BodyReaderMixin;
 pub const H3 = h3_mod;
+pub const H2 = h2_mod;
 pub const quic = quic_mod;
 
 pub enum ResponseKind: i32 {
     tcp = 0,
     ssl = 1,
     h3 = 2,
+    h2 = 3,
 
     pub static fn from(@comptime ssl: bool, @comptime http3: bool): ResponseKind {
         if (http3) {

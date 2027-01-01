@@ -43,6 +43,7 @@ pub enum StartTag {
     HTTPSResponseSink,
     HTTPResponseSink,
     H3ResponseSink,
+    H2ResponseSink,
     NetworkSink,
     ready,
     owned_and_done,
@@ -58,6 +59,7 @@ pub union(enum) Start {
     HTTPSResponseSink: void,
     HTTPResponseSink: void,
     H3ResponseSink: void,
+    H2ResponseSink: void,
     NetworkSink: void,
     ready: void,
     owned_and_done: ByteList,
@@ -195,7 +197,7 @@ pub union(enum) Start {
                     .chunk_size = chunk_size,
                 },
             };
-        } else if (comptime tag == .NetworkSink || tag == .HTTPSResponseSink || tag == .HTTPResponseSink || tag == .H3ResponseSink) {
+        } else if (comptime tag == .NetworkSink || tag == .HTTPSResponseSink || tag == .HTTPResponseSink || tag == .H3ResponseSink || tag == .H2ResponseSink) {
             let empty = true;
             let chunk_size: Blob.SizeType = @as(Blob.SizeType, 2048);
 
@@ -898,8 +900,16 @@ pub type OnFirstWriteFn = *const fn (*!?) void;
 pub type OnEndFn = *const fn (*!) void;
 
 pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
+    return HTTPServerWritableProto(ssl, http3, false);
+}
+
+pub fn HTTPServerWritableH2(comptime _: bool): type {
+    return HTTPServerWritableProto(true, false, true);
+}
+
+fn HTTPServerWritableProto(comptime ssl: bool, comptime http3: bool, comptime http2: bool): type {
     return struct {
-        const UWSResponse = if (http3) uws.H3.Response else uws.NewApp(ssl).Response;
+        const UWSResponse = if (http3) uws.H3.Response else if (http2) uws.H2.Response else uws.NewApp(ssl).Response;
         res: (*UWSResponse)?,
         buffer: bun.ByteList,
         pooled_buffer: (*WebCore.ByteListPool.Node)? = null,
@@ -1474,7 +1484,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
             }
         }
 
-        pub const name = if (http3) "H3ResponseSink" else if (ssl) "HTTPSResponseSink" else "HTTPResponseSink";
+        pub const name = if (http3) "H3ResponseSink" else if (http2) "H2ResponseSink" else if (ssl) "HTTPSResponseSink" else "HTTPResponseSink";
         pub const JSSink = Sink.JSSink(@This(), name);
     };
 }
@@ -1482,6 +1492,7 @@ pub fn HTTPServerWritable(comptime ssl: bool, comptime http3: bool): type {
 pub const HTTPSResponseSink = HTTPServerWritable(true, false);
 pub const HTTPResponseSink = HTTPServerWritable(false, false);
 pub const H3ResponseSink = HTTPServerWritable(true, true);
+pub const H2ResponseSink = HTTPServerWritableH2(true);
 
 pub union(enum) BufferAction {
     text: jsc.JSPromise.Strong,

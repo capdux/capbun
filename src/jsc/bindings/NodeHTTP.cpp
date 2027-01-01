@@ -1296,7 +1296,8 @@ JSValue createNodeHTTPInternalBinding(Zig::GlobalObject* globalObject)
     return obj;
 }
 
-static void writeFetchHeadersToH3Response(WebCore::FetchHeaders& headers, uWS::Http3Response* res)
+template<typename Res, typename ResData>
+static void writeFetchHeadersToMuxResponse(WebCore::FetchHeaders& headers, Res* res)
 {
     auto& internalHeaders = headers.internalHeaders();
     auto* data = res->getHttpResponseData();
@@ -1322,16 +1323,14 @@ static void writeFetchHeadersToH3Response(WebCore::FetchHeaders& headers, uWS::H
 
     for (const auto& header : internalHeaders.commonHeaders()) {
         if (header.key == WebCore::HTTPHeaderName::ContentLength) {
-            if (!(data->state & uWS::Http3ResponseData::HTTP_WROTE_CONTENT_LENGTH_HEADER)) {
-                data->state |= uWS::Http3ResponseData::HTTP_WROTE_CONTENT_LENGTH_HEADER;
+            if (!(data->state & ResData::HTTP_WROTE_CONTENT_LENGTH_HEADER)) {
+                data->state |= ResData::HTTP_WROTE_CONTENT_LENGTH_HEADER;
                 res->writeMark();
             }
         }
         if (header.key == WebCore::HTTPHeaderName::Date) {
-            data->state |= uWS::Http3ResponseData::HTTP_WROTE_DATE_HEADER;
+            data->state |= ResData::HTTP_WROTE_DATE_HEADER;
         }
-        // HTTP/3 has no Transfer-Encoding; if a user header reaches here it
-        // was already stripped by doWriteHeaders().
         writeOne(WebCore::httpHeaderNameString(header.key), header.value);
     }
 
@@ -1350,7 +1349,10 @@ extern "C" void WebCore__FetchHeaders__toUWSResponse(WebCore::FetchHeaders* arg0
         writeFetchHeadersToUWSResponse<true>(nullptr, *arg0, nullptr, reinterpret_cast<uWS::HttpResponse<true>*>(arg2));
         break;
     case UWSResponseKind::H3:
-        writeFetchHeadersToH3Response(*arg0, reinterpret_cast<uWS::Http3Response*>(arg2));
+        writeFetchHeadersToMuxResponse<uWS::Http3Response, uWS::Http3ResponseData>(*arg0, reinterpret_cast<uWS::Http3Response*>(arg2));
+        break;
+    case UWSResponseKind::H2:
+        writeFetchHeadersToMuxResponse<uWS::Http2Response, uWS::Http2ResponseData>(*arg0, reinterpret_cast<uWS::Http2Response*>(arg2));
         break;
     }
 }

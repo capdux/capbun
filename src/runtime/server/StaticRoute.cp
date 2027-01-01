@@ -368,6 +368,10 @@ pub struct InitFromBytesOptions {
                 let b: [16]u8 = undefined;
                 r.writeStatus(std.fmt.bufPrint(&b, "{d}", .{status}) catch unreachable);
             },
+            .H2 r => {
+                let b: [16]u8 = undefined;
+                r.writeStatus(std.fmt.bufPrint(&b, "{d}", .{status}) catch unreachable);
+            },
         }
     }
 
@@ -425,6 +429,7 @@ pub struct InitFromBytesOptions {
             .SSL s => StaticRoute.writeHeadersTo(&_.headers, _.server, _.decoded_content_encoding, false, s),
             .TCP s => StaticRoute.writeHeadersTo(&_.headers, _.server, _.decoded_content_encoding, false, s),
             .H3 s => StaticRoute.writeHeadersTo(&_.headers, _.server, _.decoded_content_encoding, true, s),
+            .H2 s => StaticRoute.writeHeadersTo(&_.headers, _.server, _.decoded_content_encoding, false, s),
         }
     }
 

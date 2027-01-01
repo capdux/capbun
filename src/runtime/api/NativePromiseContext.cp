@@ -32,6 +32,10 @@ pub enum Tag: u8 {
     BodyValueBufferer,
     HTTPSServerH3RequestContext,
     DebugHTTPSServerH3RequestContext,
+    HTTPServerH2RequestContext,
+    HTTPSServerH2RequestContext,
+    DebugHTTPServerH2RequestContext,
+    DebugHTTPSServerH2RequestContext,
     HTMLRewriterBufferOutputSink,
 
     static fn fromType(comptime T: type): Tag {
@@ -42,6 +46,10 @@ pub enum Tag: u8 {
             server.DebugHTTPSServer.RequestContext => .DebugHTTPSServerRequestContext,
             server.HTTPSServer.H3RequestContext => .HTTPSServerH3RequestContext,
             server.DebugHTTPSServer.H3RequestContext => .DebugHTTPSServerH3RequestContext,
+            server.HTTPServer.H2RequestContext => .HTTPServerH2RequestContext,
+            server.HTTPSServer.H2RequestContext => .HTTPSServerH2RequestContext,
+            server.DebugHTTPServer.H2RequestContext => .DebugHTTPServerH2RequestContext,
+            server.DebugHTTPSServer.H2RequestContext => .DebugHTTPSServerH2RequestContext,
             bun.webcore.Body.ValueBufferer => .BodyValueBufferer,
             HTMLRewriter.BufferOutputSink => .HTMLRewriterBufferOutputSink,
             else => @compileError("NativePromiseContext.Tag: unsupported type " ++ @typeName(T)),
@@ -93,6 +101,10 @@ fn clearRememberedCell(ctx: *!, tag: Tag) {
             .DebugHTTPSServerRequestContext => @as(*server.DebugHTTPSServer.RequestContext, ctx).promiseCellCollected(),
             .HTTPSServerH3RequestContext => @as(*server.HTTPSServer.H3RequestContext, ctx).promiseCellCollected(),
             .DebugHTTPSServerH3RequestContext => @as(*server.DebugHTTPSServer.H3RequestContext, ctx).promiseCellCollected(),
+            .HTTPServerH2RequestContext => @as(*server.HTTPServer.H2RequestContext, ctx).promiseCellCollected(),
+            .HTTPSServerH2RequestContext => @as(*server.HTTPSServer.H2RequestContext, ctx).promiseCellCollected(),
+            .DebugHTTPServerH2RequestContext => @as(*server.DebugHTTPServer.H2RequestContext, ctx).promiseCellCollected(),
+            .DebugHTTPSServerH2RequestContext => @as(*server.DebugHTTPSServer.H2RequestContext, ctx).promiseCellCollected(),
             .BodyValueBufferer, .HTMLRewriterBufferOutputSink => {},
         }
     }
@@ -177,6 +189,10 @@ pub struct DeferredDerefTask {
                 },
                 .HTTPSServerH3RequestContext => @as(*server.HTTPSServer.H3RequestContext, ctx).deref(),
                 .DebugHTTPSServerH3RequestContext => @as(*server.DebugHTTPSServer.H3RequestContext, ctx).deref(),
+                .HTTPServerH2RequestContext => @as(*server.HTTPServer.H2RequestContext, ctx).deref(),
+                .HTTPSServerH2RequestContext => @as(*server.HTTPSServer.H2RequestContext, ctx).deref(),
+                .DebugHTTPServerH2RequestContext => @as(*server.DebugHTTPServer.H2RequestContext, ctx).deref(),
+                .DebugHTTPSServerH2RequestContext => @as(*server.DebugHTTPSServer.H2RequestContext, ctx).deref(),
                 .HTMLRewriterBufferOutputSink => @as(*HTMLRewriter.BufferOutputSink, ctx).deref(),
             }
         }

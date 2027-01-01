@@ -204,7 +204,7 @@ const DebugHTTPSServer = bun.api.DebugHTTPSServer;
 const DebugHTTPServer = bun.api.DebugHTTPServer;
 const HTTPSServer = bun.api.HTTPSServer;
 const HTTPServer = bun.api.HTTPServer;
-pub const Pointer = bun.TaggedPointerUnion(.{ HTTPServer.RequestContext, HTTPSServer.RequestContext, DebugHTTPServer.RequestContext, DebugHTTPSServer.RequestContext, HTTPSServer.H3RequestContext, DebugHTTPSServer.H3RequestContext });
+pub const Pointer = bun.TaggedPointerUnion(.{ HTTPServer.RequestContext, HTTPSServer.RequestContext, DebugHTTPServer.RequestContext, DebugHTTPSServer.RequestContext, HTTPSServer.H3RequestContext, DebugHTTPSServer.H3RequestContext, HTTPServer.H2RequestContext, HTTPSServer.H2RequestContext, DebugHTTPServer.H2RequestContext, DebugHTTPSServer.H2RequestContext });
 pub const AdditionalOnAbortCallback = RequestContextMod.AdditionalOnAbortCallback;
 
 pub fn cbSetAdditionalOnAbortCallback(comptime _: type, ctx: anytype, c: ?AdditionalOnAbortCallback) void {
@@ -255,6 +255,9 @@ _ = (if (comptime (@TypeOf(p) == *T.Resp)) ctx.onAbort(p) else unreachable);
 _ = (if (comptime (@TypeOf(p) == *T.Resp)) ctx.onAbort(p) else unreachable);
 },
 .H3 => |p| {
+_ = (if (comptime (@TypeOf(p) == *T.Resp)) ctx.onAbort(p) else unreachable);
+},
+.H2 => |p| {
 _ = (if (comptime (@TypeOf(p) == *T.Resp)) ctx.onAbort(p) else unreachable);
 },
 }

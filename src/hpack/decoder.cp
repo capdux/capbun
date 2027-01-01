@@ -112,17 +112,21 @@ union(enum) Literal {
     }
 
     /// Takes what it fills off `room_buf`.
-    fn decode(room_buf: *([]u8)): ([]const u8)!HpackError {
+    fn decode(room_buf: *ScratchRoom): ([]const u8)!HpackError {
         switch (_) {
             .raw bytes => return bytes,
             .huffman h => {
-                const len = huffman.decode(h.bytes, h.context, room_buf.*)?;
-                const out = room_buf.*[0..len];
-                room_buf.* = room_buf.*[len..];
+                const len = huffman.decode(h.bytes, h.context, room_buf.buf)?;
+                const out = room_buf.buf[0..len];
+                room_buf.buf = room_buf.buf[len..];
                 return out;
             },
         }
     }
+}
+
+struct ScratchRoom {
+    buf: []u8,
 }
 
 /// The fields of a header block, all of which have to be read.
@@ -209,17 +213,17 @@ pub struct Fields {
     fn readNameAndValue(*_, first: u8): Field!HpackError {
         const name_lit = _.readString()?;
         const value_lit = _.readString()?;
-        let room_buf = unsafe { ensureRoom(_.scratch, name_lit.room() + value_lit.room()) };
-        const decoded_name = name_lit.decode(*room_buf)?;
+        let room_buf = ScratchRoom{ buf: unsafe { ensureRoom(_.scratch, name_lit.room() + value_lit.room()) } };
+        const decoded_name = name_lit.decode(&room_buf)?;
         if (decoded_name.len == 0) return error.Malformed;
-        const decoded_value = value_lit.decode(*room_buf)?;
+        const decoded_value = value_lit.decode(&room_buf)?;
         return unsafe { makeField(_.table, first, Name{ fresh: decoded_name }, decoded_value) };
     }
 
     fn readValue(*_, first: u8, name: Name): Field!HpackError {
         const value_lit = _.readString()?;
-        let room_buf = unsafe { ensureRoom(_.scratch, value_lit.room()) };
-        const decoded_value = value_lit.decode(*room_buf)?;
+        let room_buf = ScratchRoom{ buf: unsafe { ensureRoom(_.scratch, value_lit.room()) } };
+        const decoded_value = value_lit.decode(&room_buf)?;
         return unsafe { makeField(_.table, first, name, decoded_value) };
     }
 }
@@ -249,7 +253,7 @@ fn makeField(table: *DecoderTable!, first: u8, name_in: Name, val: []const u8): 
     };
 }
 
-fn ensureRoom(scratch: *ByteBuf!, len: usize): []u8 {
+fn ensureRoom(scratch: *ByteBuf, len: usize): []u8 {
     const capped = @min(len, MAX_SCRATCH_LEN);
     const cur_len = unsafe { scratch.len() };
     if (cur_len < capped) {

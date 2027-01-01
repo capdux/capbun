@@ -370,24 +370,21 @@ function overflowWarning(emitter, type, handlers) {
 }
 
 function _onceWrap(target, type, listener) {
-  const state = { fired: false, wrapFn: undefined, target, type, listener };
-  const wrapped = onceWrapper.bind(state);
+  let fired = false;
+  const wrapped = function onceWrapper() {
+    if (!fired) {
+      fired = true;
+      const t = target;
+      const l = listener;
+      target = undefined;
+      listener = undefined;
+      t.removeListener(type, wrapped);
+      if (arguments.length === 0) return l.$call(t);
+      return l.$apply(t, arguments);
+    }
+  };
   wrapped.listener = listener;
-  state.wrapFn = wrapped;
   return wrapped;
-}
-
-function onceWrapper() {
-  if (!this.fired) {
-    const { target, listener } = this;
-    target.removeListener(this.type, this.wrapFn);
-    this.fired = true;
-    this.target = undefined;
-    this.wrapFn = undefined;
-    this.listener = undefined;
-    if (arguments.length === 0) return listener.$call(target);
-    return listener.$apply(target, arguments);
-  }
 }
 
 EventEmitterPrototype.once = function once(type, fn) {

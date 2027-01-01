@@ -176,6 +176,7 @@ pub const AnyResponse = union(enum) {
     TCP: *ResponseTCP,
     SSL: *ResponseTLS,
     H3: *H3Response,
+    H2: *H2Response,
     pub fn has(s: []const u8) bool { if (comptime @typeInfo(@This()).@"union".tag_type) |TagType| { return std.meta.stringToEnum(TagType, s) != null; } return false; }
     pub fn name(self: @This()) []const u8 { return @tagName(self); }
     
@@ -184,6 +185,7 @@ pub fn assertSSL(self: *const AnyResponse) *ResponseTLS {
 .SSL => |resp| resp,
 .TCP => bun.Output.panic("Expected SSL response, got TCP response", .{}),
 .H3 => bun.Output.panic("Expected SSL response, got H3 response", .{}),
+.H2 => bun.Output.panic("Expected SSL response, got H2 response", .{}),
 });
     }
     
@@ -192,6 +194,7 @@ pub fn assertNoSSL(self: *const AnyResponse) *ResponseTCP {
 .SSL => bun.Output.panic("Expected TCP response, got SSL response", .{}),
 .TCP => |resp| resp,
 .H3 => bun.Output.panic("Expected TCP response, got H3 response", .{}),
+.H2 => bun.Output.panic("Expected TCP response, got H2 response", .{}),
 });
     }
     
@@ -204,6 +207,9 @@ _ = uws_res_request_writable(r.downcast());
 
 },
 .H3 => {
+
+},
+.H2 => {
 
 },
 }
@@ -220,6 +226,9 @@ _ = r.markFixedLengthFileBody();
 .H3 => {
 
 },
+.H2 => {
+
+},
 }
     }
     
@@ -232,6 +241,9 @@ _ = r.markNeedsMore();
 _ = r.markNeedsMore();
 },
 .H3 => |r| {
+_ = r.markNeedsMore();
+},
+.H2 => |r| {
 _ = r.markNeedsMore();
 },
 }
@@ -248,6 +260,9 @@ _ = r.writeMark();
 .H3 => |r| {
 _ = r.writeMark();
 },
+.H2 => |r| {
+_ = r.writeMark();
+},
 }
     }
     
@@ -260,6 +275,9 @@ _ = r.markWroteContentLengthHeader();
 _ = r.markWroteContentLengthHeader();
 },
 .H3 => |r| {
+_ = r.markWroteContentLengthHeader();
+},
+.H2 => |r| {
 _ = r.markWroteContentLengthHeader();
 },
 }
@@ -276,6 +294,9 @@ _ = r.setCloseDelimited(close_delimited, close_connection, suppress_connection_h
 .H3 => {
 
 },
+.H2 => {
+
+},
 }
     }
     
@@ -290,12 +311,18 @@ _ = r.flushHeaders(immediate);
 .H3 => |r| {
 _ = r.flushHeaders(immediate);
 },
+.H2 => |r| {
+_ = r.flushHeaders(immediate);
+},
 }
     }
     
 pub fn commitHead(self: AnyResponse) void {
             switch (self) {
 .H3 => {
+return;
+},
+.H2 => {
 return;
 },
 else => {
@@ -316,6 +343,7 @@ pub fn isCorked(self: AnyResponse) bool {
 .TCP => |r| r.isCorked(),
 .SSL => |r| r.isCorked(),
 .H3 => |r| r.isCorked(),
+.H2 => |r| r.isCorked(),
 });
     }
     
@@ -328,6 +356,9 @@ _ = r.uncork();
 _ = r.uncork();
 },
 .H3 => |r| {
+_ = r.uncork();
+},
+.H2 => |r| {
 _ = r.uncork();
 },
 }
@@ -344,6 +375,9 @@ _ = r.sendCorked();
 .H3 => {
 
 },
+.H2 => {
+
+},
 }
     }
     
@@ -358,16 +392,28 @@ _ = r.sendWhenComplete();
 .H3 => {
 
 },
+.H2 => {
+
+},
 }
     }
     
 pub fn requestBodyEnded(self: AnyResponse) bool {
-        _ = self;
-            return false;
+            return (switch (self) {
+.H2 => |r| r.requestBodyEnded(),
+else => false,
+});
     }
     
 pub fn growRequestWindow(self: AnyResponse) void {
-        _ = self;
+            switch (self) {
+.H2 => |r| {
+_ = r.growRequestWindow();
+},
+else => {
+
+},
+}
     }
     
 pub fn getWriteOffset(self: AnyResponse) u64 {
@@ -375,6 +421,7 @@ pub fn getWriteOffset(self: AnyResponse) u64 {
 .TCP => |r| r.getWriteOffset(),
 .SSL => |r| r.getWriteOffset(),
 .H3 => |r| r.getWriteOffset(),
+.H2 => |r| r.getWriteOffset(),
 });
     }
     
@@ -383,6 +430,7 @@ pub fn getBufferedAmount(self: AnyResponse) u64 {
 .TCP => |r| r.getBufferedAmount(),
 .SSL => |r| r.getBufferedAmount(),
 .H3 => |r| r.getBufferedAmount(),
+.H2 => |r| r.getBufferedAmount(),
 });
     }
     
@@ -391,6 +439,7 @@ pub fn hasFullyDrained(self: AnyResponse) bool {
 .TCP => |r| r.hasFullyDrained(),
 .SSL => |r| r.hasFullyDrained(),
 .H3 => |r| (r.getBufferedAmount() == 0),
+.H2 => |r| (r.getBufferedAmount() == 0),
 });
     }
     
@@ -403,6 +452,9 @@ _ = r.writeContinue();
 _ = r.writeContinue();
 },
 .H3 => |r| {
+_ = r.writeContinue();
+},
+.H2 => |r| {
 _ = r.writeContinue();
 },
 }
@@ -419,6 +471,9 @@ _ = r.writeInformational(data);
 .H3 => |r| {
 _ = r.writeInformational(data);
 },
+.H2 => |r| {
+_ = r.writeInformational(data);
+},
 }
     }
     
@@ -427,6 +482,7 @@ pub fn state(self: AnyResponse) State {
 .TCP => |r| r.state(),
 .SSL => |r| r.state(),
 .H3 => |r| r.state(),
+.H2 => |r| r.state(),
 });
     }
     
@@ -440,12 +496,16 @@ pub fn init(response: anytype) AnyResponse {
             if ((@TypeOf(response) == H3ResponsePtr)) {
                 return .{ .H3 = response };
             }
+            if ((@TypeOf(response) == H2ResponsePtr)) {
+                return .{ .H2 = response };
+            }
             _ = unreachable;
     }
     
 pub fn socket(self: *const AnyResponse) *uws_res {
             return (switch (self.*) {
 .H3 => bun.Output.panic("socket() is not available for HTTP/3 responses", .{}),
+.H2 => bun.Output.panic("socket() is not available for HTTP/2 responses", .{}),
 .TCP => |r| r.downcast(),
 .SSL => |r| r.downcast(),
 });
@@ -465,6 +525,10 @@ pub fn asPtr(self: *const AnyResponse) *anyopaque {
             break :blk_u_2 @ptrCast(r);
 
 }),
+.H2 => |r| (blk_u_3: {
+            break :blk_u_3 @ptrCast(r);
+
+}),
 });
     }
     
@@ -473,6 +537,7 @@ pub fn getRemoteSocketInfo(self: AnyResponse) ?bun.uws.SocketAddress {
 .TCP => |r| r.getRemoteSocketInfo(),
 .SSL => |r| r.getRemoteSocketInfo(),
 .H3 => |r| r.getRemoteSocketInfo(),
+.H2 => |r| r.getRemoteSocketInfo(),
 });
     }
     
@@ -481,6 +546,7 @@ pub fn getSocketData(self: *const AnyResponse) ?*anyopaque {
 .TCP => |r| r.getSocketData(),
 .SSL => |r| r.getSocketData(),
 .H3 => |r| r.getSocketData(),
+.H2 => |r| r.getSocketData(),
 });
     }
     
@@ -493,6 +559,9 @@ _ = r.endSendFile(write_offset, close_connection);
 _ = r.endSendFile(write_offset, close_connection);
 },
 .H3 => |r| {
+_ = r.endSendFile(write_offset, close_connection);
+},
+.H2 => |r| {
 _ = r.endSendFile(write_offset, close_connection);
 },
 }
@@ -509,6 +578,9 @@ _ = r.closeIfDoneAndMarked();
 .H3 => |r| {
 _ = r.closeIfDoneAndMarked();
 },
+.H2 => |r| {
+_ = r.closeIfDoneAndMarked();
+},
 }
     }
     
@@ -521,6 +593,9 @@ _ = r.timeout(seconds);
 _ = r.timeout(seconds);
 },
 .H3 => |r| {
+_ = r.timeout(seconds);
+},
+.H2 => |r| {
 _ = r.timeout(seconds);
 },
 }
@@ -537,6 +612,9 @@ _ = r.resetTimeout();
 .H3 => |r| {
 _ = r.resetTimeout();
 },
+.H2 => |r| {
+_ = r.resetTimeout();
+},
 }
     }
     
@@ -549,6 +627,9 @@ _ = r.suspendTimeout();
 _ = r.suspendTimeout();
 },
 .H3 => {
+
+},
+.H2 => {
 
 },
 }
@@ -565,6 +646,9 @@ _ = r.writeStatus(status);
 .H3 => |r| {
 _ = r.writeStatus(status);
 },
+.H2 => |r| {
+_ = r.writeStatus(status);
+},
 }
     }
     
@@ -579,6 +663,9 @@ _ = r.writeHeader(key, value);
 .H3 => |r| {
 _ = r.writeHeader(key, value);
 },
+.H2 => |r| {
+_ = r.writeHeader(key, value);
+},
 }
     }
     
@@ -587,6 +674,7 @@ pub fn write(self: AnyResponse, data: []const u8) WriteResult {
 .TCP => |r| r.write(data),
 .SSL => |r| r.write(data),
 .H3 => |r| r.write(data),
+.H2 => |r| r.write(data),
 });
     }
     
@@ -595,6 +683,7 @@ pub fn tryWriteBody(self: AnyResponse, data: []const u8, is_first: bool) usize {
 .TCP => |r| r.tryWriteBody(data, is_first),
 .SSL => |r| r.tryWriteBody(data, is_first),
 .H3 => |r| r.tryWriteBody(data, is_first),
+.H2 => |r| r.tryWriteBody(data, is_first),
 });
     }
     
@@ -607,6 +696,9 @@ _ = r.spillBody(data);
 _ = r.spillBody(data);
 },
 .H3 => |r| {
+_ = r.spillBody(data);
+},
+.H2 => |r| {
 _ = r.spillBody(data);
 },
 }
@@ -623,6 +715,9 @@ _ = r.end(data, close_connection);
 .H3 => |r| {
 _ = r.end(data, close_connection);
 },
+.H2 => |r| {
+_ = r.end(data, close_connection);
+},
 }
     }
     
@@ -631,6 +726,7 @@ pub fn shouldCloseConnection(self: AnyResponse) bool {
 .TCP => |r| r.shouldCloseConnection(),
 .SSL => |r| r.shouldCloseConnection(),
 .H3 => |r| r.shouldCloseConnection(),
+.H2 => |r| r.shouldCloseConnection(),
 });
     }
     
@@ -639,6 +735,7 @@ pub fn isClosed(self: AnyResponse) bool {
 .TCP => |r| r.isClosed(),
 .SSL => |r| r.isClosed(),
 .H3 => |r| r.isClosed(),
+.H2 => |r| r.isClosed(),
 });
     }
     
@@ -647,6 +744,7 @@ pub fn canUpgrade(self: AnyResponse) bool {
 .TCP => |r| r.canUpgrade(),
 .SSL => |r| r.canUpgrade(),
 .H3 => false,
+.H2 => false,
 });
     }
     
@@ -655,6 +753,7 @@ pub fn hasResponded(self: AnyResponse) bool {
 .TCP => |r| r.hasResponded(),
 .SSL => |r| r.hasResponded(),
 .H3 => |r| r.hasResponded(),
+.H2 => |r| r.hasResponded(),
 });
     }
     
@@ -663,6 +762,7 @@ pub fn tryEnd(self: AnyResponse, data: []const u8, total_size: usize, close_conn
 .TCP => |r| r.tryEnd(data, total_size, close_connection),
 .SSL => |r| r.tryEnd(data, total_size, close_connection),
 .H3 => |r| r.tryEnd(data, total_size, close_connection),
+.H2 => |r| r.tryEnd(data, total_size, close_connection),
 });
     }
     
@@ -675,6 +775,9 @@ _ = r.pause();
 _ = r.pause();
 },
 .H3 => |r| {
+_ = r.pause();
+},
+.H2 => |r| {
 _ = r.pause();
 },
 }
@@ -691,6 +794,9 @@ _ = r.resumeResponse();
 .H3 => |r| {
 _ = r.@"resume"();
 },
+.H2 => |r| {
+_ = r.@"resume"();
+},
 }
     }
     
@@ -705,6 +811,9 @@ _ = r.resumeResponse();
 .H3 => |r| {
 _ = r.@"resume"();
 },
+.H2 => |r| {
+_ = r.@"resume"();
+},
 }
     }
     
@@ -713,6 +822,7 @@ pub fn isPaused(self: AnyResponse) bool {
 .TCP => |r| r.isPaused(),
 .SSL => |r| r.isPaused(),
 .H3 => false,
+.H2 => false,
 });
     }
     
@@ -727,6 +837,9 @@ _ = r.onData(optional_data, wrapper.tcp_cb);
 },
 .H3 => |r| {
 _ = r.onData(optional_data, wrapper.h3_cb);
+},
+.H2 => |r| {
+_ = r.onData(optional_data, wrapper.h2_cb);
 },
 }
     }
@@ -743,6 +856,9 @@ _ = r.onWritable(optional_data, wrapper.tcp_cb);
 .H3 => |r| {
 _ = r.onWritable(optional_data, wrapper.h3_cb);
 },
+.H2 => |r| {
+_ = r.onWritable(optional_data, wrapper.h2_cb);
+},
 }
     }
     
@@ -757,6 +873,9 @@ _ = r.onTimeout(optional_data, wrapper.tcp_cb);
 },
 .H3 => |r| {
 _ = r.onTimeout(optional_data, wrapper.h3_cb);
+},
+.H2 => |r| {
+_ = r.onTimeout(optional_data, wrapper.h2_cb);
 },
 }
     }
@@ -773,6 +892,9 @@ _ = r.onAborted(optional_data, wrapper.tcp_cb);
 .H3 => |r| {
 _ = r.onAborted(optional_data, wrapper.h3_cb);
 },
+.H2 => |r| {
+_ = r.onAborted(optional_data, wrapper.h2_cb);
+},
 }
     }
     
@@ -785,6 +907,9 @@ _ = r.corked(handler, args_tuple);
 _ = r.corked(handler, args_tuple);
 },
 .H3 => |r| {
+_ = r.corked(handler, args_tuple);
+},
+.H2 => |r| {
 _ = r.corked(handler, args_tuple);
 },
 }
@@ -801,6 +926,9 @@ _ = r.writeHeaderInt(key, value);
 .H3 => |r| {
 _ = r.writeHeaderInt(key, value);
 },
+.H2 => |r| {
+_ = r.writeHeaderInt(key, value);
+},
 }
     }
     
@@ -815,6 +943,9 @@ _ = r.endWithoutBody(close_connection);
 .H3 => |r| {
 _ = r.endWithoutBody(close_connection);
 },
+.H2 => |r| {
+_ = r.endWithoutBody(close_connection);
+},
 }
     }
     
@@ -823,6 +954,7 @@ pub fn acceptRequestBody(self: AnyResponse) bool {
 .TCP => |r| r.acceptRequestBody(),
 .SSL => |r| r.acceptRequestBody(),
 .H3 => |r| r.acceptRequestBody(),
+.H2 => |r| r.acceptRequestBody(),
 });
     }
     
@@ -835,6 +967,9 @@ _ = r.endHeadOfStream(close_connection);
 _ = r.endHeadOfStream(close_connection);
 },
 .H3 => |r| {
+_ = r.endWithoutBody(close_connection);
+},
+.H2 => |r| {
 _ = r.endWithoutBody(close_connection);
 },
 }
@@ -851,6 +986,9 @@ _ = r.abandon();
 .H3 => {
 
 },
+.H2 => {
+
+},
 }
     }
     
@@ -865,6 +1003,9 @@ _ = r.clearHandlersOf(user_data);
 .H3 => {
 
 },
+.H2 => {
+
+},
 }
     }
     
@@ -873,6 +1014,7 @@ pub fn closeAfterMessageIfParsing(self: AnyResponse, drop_corked: bool) bool {
 .TCP => |r| r.closeAfterMessageIfParsing(drop_corked),
 .SSL => |r| r.closeAfterMessageIfParsing(drop_corked),
 .H3 => false,
+.H2 => false,
 });
     }
     
@@ -887,6 +1029,9 @@ _ = r.downcastSocket().close(.failure);
 .H3 => |r| {
 _ = r.forceClose();
 },
+.H2 => |r| {
+_ = r.forceClose();
+},
 }
     }
     
@@ -895,6 +1040,7 @@ pub fn isParsingThis(self: AnyResponse) bool {
 .TCP => |r| r.isParsingThis(),
 .SSL => |r| r.isParsingThis(),
 .H3 => false,
+.H2 => false,
 });
     }
     
@@ -909,12 +1055,16 @@ _ = r.deferForceClose();
 .H3 => |r| {
 _ = r.forceClose();
 },
+.H2 => |r| {
+_ = r.forceClose();
+},
 }
     }
     
 pub fn getNativeHandle(self: AnyResponse) bun.FD {
             return (switch (self) {
 .H3 => bun.invalid_fd,
+.H2 => bun.invalid_fd,
 .TCP => |r| r.getNativeHandle(),
 .SSL => |r| r.getNativeHandle(),
 });
@@ -931,6 +1081,9 @@ _ = r.prepareForSendfile();
 .H3 => |r| {
 _ = r.prepareForSendfile();
 },
+.H2 => |r| {
+_ = r.prepareForSendfile();
+},
 }
     }
     
@@ -943,6 +1096,9 @@ _ = r.clearAborted();
 _ = r.clearAborted();
 },
 .H3 => |r| {
+_ = r.clearAborted();
+},
+.H2 => |r| {
 _ = r.clearAborted();
 },
 }
@@ -959,6 +1115,9 @@ _ = r.clearTimeout();
 .H3 => |r| {
 _ = r.clearTimeout();
 },
+.H2 => |r| {
+_ = r.clearTimeout();
+},
 }
     }
     
@@ -971,6 +1130,9 @@ _ = r.clearOnWritable();
 _ = r.clearOnWritable();
 },
 .H3 => |r| {
+_ = r.clearOnWritable();
+},
+.H2 => |r| {
 _ = r.clearOnWritable();
 },
 }
@@ -987,6 +1149,9 @@ _ = r.clearOnData();
 .H3 => |r| {
 _ = r.clearOnData();
 },
+.H2 => |r| {
+_ = r.clearOnData();
+},
 }
     }
     
@@ -1001,6 +1166,9 @@ _ = r.setRawOnData(ssl_cb);
 .H3 => |r| {
 _ = r.clearOnData();
 },
+.H2 => |r| {
+_ = r.clearOnData();
+},
 }
     }
     
@@ -1009,6 +1177,7 @@ pub fn isConnectRequest(self: AnyResponse) bool {
 .TCP => |r| r.isConnectRequest(),
 .SSL => |r| r.isConnectRequest(),
 .H3 => |r| r.isConnectRequest(),
+.H2 => |r| r.isConnectRequest(),
 });
     }
     
@@ -1017,6 +1186,7 @@ pub fn isAncientRequest(self: AnyResponse) bool {
 .TCP => |r| r.isAncientRequest(),
 .SSL => |r| r.isAncientRequest(),
 .H3 => false,
+.H2 => false,
 });
     }
     
@@ -1029,6 +1199,9 @@ _ = r.endStream(close_connection);
 _ = r.endStream(close_connection);
 },
 .H3 => |r| {
+_ = r.endStream(close_connection);
+},
+.H2 => |r| {
 _ = r.endStream(close_connection);
 },
 }
@@ -1086,7 +1259,9 @@ pub const Response = NewResponse;
 pub const ResponseTCP = NewResponse(0);
 pub const ResponseTLS = NewResponse(1);
 pub const H3Response = bun.uws.H3.Response;
+pub const H2Response = bun.uws.H2.Response;
 pub const H3ResponsePtr = *H3Response;
+pub const H2ResponsePtr = *H2Response;
 
 extern "c" fn uws_res_mark_wrote_content_length_header(ssl: i32, res: *uws_res) callconv(.c) void;
 
@@ -1218,8 +1393,8 @@ pub inline fn downcast(self: *@This()) *uws_res {
     }
     
 pub inline fn downcastSocket(self: *@This()) *bun.uws.us_socket_t {
-            return (blk_u_3: {
-            break :blk_u_3 @as(*bun.uws.us_socket_t, @alignCast(@ptrCast(self)));
+            return (blk_u_4: {
+            break :blk_u_4 @as(*bun.uws.us_socket_t, @alignCast(@ptrCast(self)));
 
 });
     }
@@ -1468,8 +1643,8 @@ pub fn getRemoteAddressAsText(self: *@This()) ?[]const u8 {
             var buf: [*]const u8 = undefined;
             _ = &buf;
             const size = uws_res_get_remote_address_as_text(ssl_flag, self.downcast(), (&buf));
-            return (if ((size > 0)) (blk_u_4: {
-            break :blk_u_4 buf[0..size];
+            return (if ((size > 0)) (blk_u_5: {
+            break :blk_u_5 buf[0..size];
 
 }) else null);
     }
@@ -1485,8 +1660,8 @@ pub fn getRemoteAddress(self: *@This(), dest: []u8) ?[]const u8 {
             if ((len == 0)) {
                 return null;
             }
-            const slice = (blk_u_5: {
-            break :blk_u_5 ptr[0..len];
+            const slice = (blk_u_6: {
+            break :blk_u_6 ptr[0..len];
 
 });
             if ((slice.len > dest.len)) {
@@ -1510,13 +1685,13 @@ pub fn getRemoteSocketInfo(self: *@This()) ?bun.uws.SocketAddress {
 pub fn getNativeHandle(self: *@This()) bun.FD {
             const handle = uws_res_get_native_handle(ssl_flag, self.downcast());
             if (comptime bun.Environment.isWindows) {
-                return (blk_u_6: {
-                break :blk_u_6 bun.FD.fromNative(@ptrCast(handle));
+                return (blk_u_7: {
+                break :blk_u_7 bun.FD.fromNative(@ptrCast(handle));
 
 });
             }
-            return (blk_u_7: {
-            break :blk_u_7 bun.FD.fromNative(@intCast(@intFromPtr(handle)));
+            return (blk_u_8: {
+            break :blk_u_8 bun.FD.fromNative(@intCast(@intFromPtr(handle)));
 
 });
     }
@@ -1642,6 +1817,10 @@ pub fn tcp_cb(user_data: UserDataType, _: *ResponseTCP, data: []const u8, last: 
 pub fn h3_cb(user_data: UserDataType, _: *H3Response, data: []const u8, last: bool) void {
             _ = @call(bun.callmod_inline, handler, .{ user_data, data, last });
     }
+    
+pub fn h2_cb(user_data: UserDataType, _: *H2Response, data: []const u8, last: bool) void {
+            _ = @call(bun.callmod_inline, handler, .{ user_data, data, last });
+    }
 };
 }
 
@@ -1659,6 +1838,10 @@ pub fn tcp_cb(user_data: UserDataType, offset: u64, resp: *ResponseTCP) bool {
 pub fn h3_cb(user_data: UserDataType, offset: u64, resp: *H3Response) bool {
             return handler(user_data, offset, AnyResponse{ .H3 = resp });
     }
+    
+pub fn h2_cb(user_data: UserDataType, offset: u64, resp: *H2Response) bool {
+            return handler(user_data, offset, AnyResponse{ .H2 = resp });
+    }
 };
 }
 
@@ -1675,6 +1858,10 @@ pub fn tcp_cb(user_data: UserDataType, resp: *ResponseTCP) void {
     
 pub fn h3_cb(user_data: UserDataType, resp: *H3Response) void {
             _ = handler(user_data, AnyResponse{ .H3 = resp });
+    }
+    
+pub fn h2_cb(user_data: UserDataType, resp: *H2Response) void {
+            _ = handler(user_data, AnyResponse{ .H2 = resp });
     }
 };
 }

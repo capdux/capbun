@@ -567,6 +567,7 @@ static fn writeHeadInternal(response: uws.AnyResponse, globalObject: *jsc.JSGlob
         .TCP => NodeHTTPServer__writeHead_http(globalObject, status_message.ptr, status_message.len, headers, unsafe { @ptrCast(response.TCP) }, send_date),
         .SSL => NodeHTTPServer__writeHead_https(globalObject, status_message.ptr, status_message.len, headers, unsafe { @ptrCast(response.SSL) }, send_date),
         .H3 => bun.Output.panic("node:http does not support HTTP/3 responses", {}),
+        .H2 => bun.Output.panic("node:http does not support HTTP/2 responses", {}),
     };
 }
 static fn setCloseDelimited(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
@@ -606,6 +607,7 @@ static fn writeInformational(client: *NodeHTTPResponse, globalObject: *jsc.JSGlo
         .TCP => NodeHTTPResponse__writeInformational_http(bytes.ptr, bytes.len, unsafe { @ptrCast(raw_response.TCP) }),
         .SSL => NodeHTTPResponse__writeInformational_https(bytes.ptr, bytes.len, unsafe { @ptrCast(raw_response.SSL) }),
         .H3 => {},
+        .H2 => {},
     };
     return .js_undefined;
 }
@@ -1056,7 +1058,7 @@ fn writeOrEnd(
                         r.endStreamWithTrailers(trailers_bytes, state.isHttpConnectionClose());
                     }
                 },
-                .H3 => {
+                .H3, .H2 => {
                     if (!state.isHttpWriteCalled() || bytes.len > 0) {
                         raw_response.end(bytes, state.isHttpConnectionClose());
                     } else {
@@ -1517,6 +1519,7 @@ static fn Bun__NodeHTTPResponse_activatePipeline(response: *NodeHTTPResponse, is
             .TCP => |r| NodeHTTPResponse__resetForPipeline(0, unsafe { @ptrCast(r) }, use_close, use_ancient),
             .SSL => |r| NodeHTTPResponse__resetForPipeline(1, unsafe { @ptrCast(r) }, use_close, use_ancient),
             .H3 => {},
+            .H2 => {},
         }
         response.setOnAbortedHandler();
         return true;

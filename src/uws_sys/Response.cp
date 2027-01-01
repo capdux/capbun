@@ -274,9 +274,11 @@ pub const Response = NewResponse;
 pub const ResponseTCP = NewResponse(0);
 pub const ResponseTLS = NewResponse(1);
 pub const H3Response = bun.uws.H3.Response;
+pub const H2Response = bun.uws.H2.Response;
 pub type ResponseTLSPtr = *ResponseTLS;
 pub type ResponseTCPPtr = *ResponseTCP;
 pub const H3ResponsePtr = *H3Response;
+pub const H2ResponsePtr = *H2Response;
 
 export struct ResponseCell {
     inner: AnyResponse? = null,
@@ -290,12 +292,14 @@ export enum AnyResponse {
     TCP(*ResponseTCP),
     SSL(*ResponseTLS),
     H3(*H3Response),
+    H2(*H2Response),
 
     fn assertSSL(): *ResponseTLS {
         return switch (_) {
             .SSL(resp) => resp,
             .TCP => bun.Output.panic("Expected SSL response, got TCP response", .{}),
             .H3 => bun.Output.panic("Expected SSL response, got H3 response", .{}),
+            .H2 => bun.Output.panic("Expected SSL response, got H2 response", .{}),
         };
     }
     fn assertNoSSL(): *ResponseTCP {
@@ -303,6 +307,7 @@ export enum AnyResponse {
             .SSL => bun.Output.panic("Expected TCP response, got SSL response", .{}),
             .TCP(resp) => resp,
             .H3 => bun.Output.panic("Expected TCP response, got H3 response", .{}),
+            .H2 => bun.Output.panic("Expected TCP response, got H2 response", .{}),
         };
     }
     fn requestWritable() {
@@ -310,33 +315,36 @@ export enum AnyResponse {
             .TCP(r) => uws_res_request_writable(r.downcast()),
             .SSL => {},
             .H3 => {},
+            .H2 => {},
         }
     }
     fn markFixedLengthFileBody() {
-        switch (_) { .TCP(r) => r.markFixedLengthFileBody(), .SSL(r) => r.markFixedLengthFileBody(), .H3 => {} }
+        switch (_) { .TCP(r) => r.markFixedLengthFileBody(), .SSL(r) => r.markFixedLengthFileBody(), .H3 => {}, .H2 => {} }
     }
     fn markNeedsMore() {
-        switch (_) { .TCP(r) => r.markNeedsMore(), .SSL(r) => r.markNeedsMore(), .H3(r) => r.markNeedsMore() }
+        switch (_) { .TCP(r) => r.markNeedsMore(), .SSL(r) => r.markNeedsMore(), .H3(r) => r.markNeedsMore(), .H2(r) => r.markNeedsMore() }
     }
     fn writeMark() {
-        switch (_) { .TCP(r) => r.writeMark(), .SSL(r) => r.writeMark(), .H3(r) => r.writeMark() }
+        switch (_) { .TCP(r) => r.writeMark(), .SSL(r) => r.writeMark(), .H3(r) => r.writeMark(), .H2(r) => r.writeMark() }
     }
     fn markWroteContentLengthHeader() {
-        switch (_) { .TCP(r) => r.markWroteContentLengthHeader(), .SSL(r) => r.markWroteContentLengthHeader(), .H3(r) => r.markWroteContentLengthHeader() }
+        switch (_) { .TCP(r) => r.markWroteContentLengthHeader(), .SSL(r) => r.markWroteContentLengthHeader(), .H3(r) => r.markWroteContentLengthHeader(), .H2(r) => r.markWroteContentLengthHeader() }
     }
     fn setCloseDelimited(close_delimited: bool, close_connection: bool, suppress_connection_header: bool) {
         switch (_) {
             .TCP(r) => r.setCloseDelimited(close_delimited, close_connection, suppress_connection_header),
             .SSL(r) => r.setCloseDelimited(close_delimited, close_connection, suppress_connection_header),
             .H3 => {},
+            .H2 => {},
         }
     }
     fn flushHeaders(immediate: bool) {
-        switch (_) { .TCP(r) => r.flushHeaders(immediate), .SSL(r) => r.flushHeaders(immediate), .H3(r) => r.flushHeaders(immediate) }
+        switch (_) { .TCP(r) => r.flushHeaders(immediate), .SSL(r) => r.flushHeaders(immediate), .H3(r) => r.flushHeaders(immediate), .H2(r) => r.flushHeaders(immediate) }
     }
     fn commitHead() {
         switch (_) {
             .H3 => { return; },
+            .H2 => { return; },
             else => {},
         }
         const st = @intFromEnum(_.state());
@@ -345,37 +353,40 @@ export enum AnyResponse {
         if ((st & (open_head | head_is_out)) != open_head) return;
         _.flushHeaders(false);
     }
-    fn isCorked(): bool { return switch (_) { .TCP(r) => r.isCorked(), .SSL(r) => r.isCorked(), .H3(r) => r.isCorked() }; }
-    fn uncork() { switch (_) { .TCP(r) => r.uncork(), .SSL(r) => r.uncork(), .H3(r) => r.uncork() } }
-    fn sendCorked() { switch (_) { .TCP(r) => r.sendCorked(), .SSL(r) => r.sendCorked(), .H3 => {} } }
-    fn sendWhenComplete() { switch (_) { .TCP(r) => r.sendWhenComplete(), .SSL(r) => r.sendWhenComplete(), .H3 => {} } }
-    fn requestBodyEnded(): bool { return false; }
-    fn growRequestWindow() {}
-    fn getWriteOffset(): u64 { return switch (_) { .TCP(r) => r.getWriteOffset(), .SSL(r) => r.getWriteOffset(), .H3(r) => r.getWriteOffset() }; }
-    fn getBufferedAmount(): u64 { return switch (_) { .TCP(r) => r.getBufferedAmount(), .SSL(r) => r.getBufferedAmount(), .H3(r) => r.getBufferedAmount() }; }
+    fn isCorked(): bool { return switch (_) { .TCP(r) => r.isCorked(), .SSL(r) => r.isCorked(), .H3(r) => r.isCorked(), .H2(r) => r.isCorked() }; }
+    fn uncork() { switch (_) { .TCP(r) => r.uncork(), .SSL(r) => r.uncork(), .H3(r) => r.uncork(), .H2(r) => r.uncork() } }
+    fn sendCorked() { switch (_) { .TCP(r) => r.sendCorked(), .SSL(r) => r.sendCorked(), .H3 => {}, .H2 => {} } }
+    fn sendWhenComplete() { switch (_) { .TCP(r) => r.sendWhenComplete(), .SSL(r) => r.sendWhenComplete(), .H3 => {}, .H2 => {} } }
+    fn requestBodyEnded(): bool { return switch (_) { .H2(r) => r.requestBodyEnded(), else => false }; }
+    fn growRequestWindow() { switch (_) { .H2(r) => r.growRequestWindow(), else => {} } }
+    fn getWriteOffset(): u64 { return switch (_) { .TCP(r) => r.getWriteOffset(), .SSL(r) => r.getWriteOffset(), .H3(r) => r.getWriteOffset(), .H2(r) => r.getWriteOffset() }; }
+    fn getBufferedAmount(): u64 { return switch (_) { .TCP(r) => r.getBufferedAmount(), .SSL(r) => r.getBufferedAmount(), .H3(r) => r.getBufferedAmount(), .H2(r) => r.getBufferedAmount() }; }
     fn hasFullyDrained(): bool {
         return switch (_) {
             .TCP(r) => r.hasFullyDrained(),
             .SSL(r) => r.hasFullyDrained(),
             .H3(r) => r.getBufferedAmount() == 0,
+            .H2(r) => r.getBufferedAmount() == 0,
         };
     }
-    fn writeContinue() { switch (_) { .TCP(r) => r.writeContinue(), .SSL(r) => r.writeContinue(), .H3(r) => r.writeContinue() } }
+    fn writeContinue() { switch (_) { .TCP(r) => r.writeContinue(), .SSL(r) => r.writeContinue(), .H3(r) => r.writeContinue(), .H2(r) => r.writeContinue() } }
     fn writeInformational(data: string) {
-        switch (_) { .TCP(r) => r.writeInformational(data), .SSL(r) => r.writeInformational(data), .H3(r) => r.writeInformational(data) }
+        switch (_) { .TCP(r) => r.writeInformational(data), .SSL(r) => r.writeInformational(data), .H3(r) => r.writeInformational(data), .H2(r) => r.writeInformational(data) }
     }
-    fn state(): State { return switch (_) { .TCP(r) => r.state(), .SSL(r) => r.state(), .H3(r) => r.state() }; }
+    fn state(): State { return switch (_) { .TCP(r) => r.state(), .SSL(r) => r.state(), .H3(r) => r.state(), .H2(r) => r.state() }; }
 
     static fn init(response: auto): AnyResponse {
         if (@TypeOf(response) == ResponseTLSPtr) return .{ .SSL = response };
         if (@TypeOf(response) == ResponseTCPPtr) return .{ .TCP = response };
         if (@TypeOf(response) == H3ResponsePtr) return .{ .H3 = response };
+        if (@TypeOf(response) == H2ResponsePtr) return .{ .H2 = response };
         unreachable;
     }
 
     fn socket(): *uws_res {
         return switch (_) {
             .H3 => bun.Output.panic("socket() is not available for HTTP/3 responses", .{}),
+            .H2 => bun.Output.panic("socket() is not available for HTTP/2 responses", .{}),
             .TCP(r) => r.downcast(),
             .SSL(r) => r.downcast(),
         };
@@ -385,89 +396,94 @@ export enum AnyResponse {
             .TCP(r) => unsafe { @ptrCast(r) },
             .SSL(r) => unsafe { @ptrCast(r) },
             .H3(r) => unsafe { @ptrCast(r) },
+            .H2(r) => unsafe { @ptrCast(r) },
         };
     }
     fn getRemoteSocketInfo(): bun.uws.SocketAddress? {
-        return switch (_) { .TCP(r) => r.getRemoteSocketInfo(), .SSL(r) => r.getRemoteSocketInfo(), .H3(r) => r.getRemoteSocketInfo() };
+        return switch (_) { .TCP(r) => r.getRemoteSocketInfo(), .SSL(r) => r.getRemoteSocketInfo(), .H3(r) => r.getRemoteSocketInfo(), .H2(r) => r.getRemoteSocketInfo() };
     }
     fn getSocketData(): *!? {
-        return switch (_) { .TCP(r) => r.getSocketData(), .SSL(r) => r.getSocketData(), .H3(r) => r.getSocketData() };
+        return switch (_) { .TCP(r) => r.getSocketData(), .SSL(r) => r.getSocketData(), .H3(r) => r.getSocketData(), .H2(r) => r.getSocketData() };
     }
     fn endSendFile(write_offset: u64, close_connection: bool) {
         switch (_) {
             .TCP(r) => r.endSendFile(write_offset, close_connection),
             .SSL(r) => r.endSendFile(write_offset, close_connection),
             .H3(r) => r.endSendFile(write_offset, close_connection),
+            .H2(r) => r.endSendFile(write_offset, close_connection),
         }
     }
     fn closeIfDoneAndMarked() {
-        switch (_) { .TCP(r) => r.closeIfDoneAndMarked(), .SSL(r) => r.closeIfDoneAndMarked(), .H3(r) => r.closeIfDoneAndMarked() }
+        switch (_) { .TCP(r) => r.closeIfDoneAndMarked(), .SSL(r) => r.closeIfDoneAndMarked(), .H3(r) => r.closeIfDoneAndMarked(), .H2(r) => r.closeIfDoneAndMarked() }
     }
-    fn timeout(seconds: u8) { switch (_) { .TCP(r) => r.timeout(seconds), .SSL(r) => r.timeout(seconds), .H3(r) => r.timeout(seconds) } }
-    fn resetTimeout() { switch (_) { .TCP(r) => r.resetTimeout(), .SSL(r) => r.resetTimeout(), .H3(r) => r.resetTimeout() } }
-    fn suspendTimeout() { switch (_) { .TCP(r) => r.suspendTimeout(), .SSL(r) => r.suspendTimeout(), .H3 => {} } }
-    fn writeStatus(status: string) { switch (_) { .TCP(r) => r.writeStatus(status), .SSL(r) => r.writeStatus(status), .H3(r) => r.writeStatus(status) } }
-    fn writeHeader(key: string, value: string) { switch (_) { .TCP(r) => r.writeHeader(key, value), .SSL(r) => r.writeHeader(key, value), .H3(r) => r.writeHeader(key, value) } }
-    fn write(data: string): WriteResult { return switch (_) { .TCP(r) => r.write(data), .SSL(r) => r.write(data), .H3(r) => r.write(data) }; }
+    fn timeout(seconds: u8) { switch (_) { .TCP(r) => r.timeout(seconds), .SSL(r) => r.timeout(seconds), .H3(r) => r.timeout(seconds), .H2(r) => r.timeout(seconds) } }
+    fn resetTimeout() { switch (_) { .TCP(r) => r.resetTimeout(), .SSL(r) => r.resetTimeout(), .H3(r) => r.resetTimeout(), .H2(r) => r.resetTimeout() } }
+    fn suspendTimeout() { switch (_) { .TCP(r) => r.suspendTimeout(), .SSL(r) => r.suspendTimeout(), .H3 => {}, .H2 => {} } }
+    fn writeStatus(status: string) { switch (_) { .TCP(r) => r.writeStatus(status), .SSL(r) => r.writeStatus(status), .H3(r) => r.writeStatus(status), .H2(r) => r.writeStatus(status) } }
+    fn writeHeader(key: string, value: string) { switch (_) { .TCP(r) => r.writeHeader(key, value), .SSL(r) => r.writeHeader(key, value), .H3(r) => r.writeHeader(key, value), .H2(r) => r.writeHeader(key, value) } }
+    fn write(data: string): WriteResult { return switch (_) { .TCP(r) => r.write(data), .SSL(r) => r.write(data), .H3(r) => r.write(data), .H2(r) => r.write(data) }; }
     fn tryWriteBody(data: string, is_first: bool): usize {
-        return switch (_) { .TCP(r) => r.tryWriteBody(data, is_first), .SSL(r) => r.tryWriteBody(data, is_first), .H3(r) => r.tryWriteBody(data, is_first) };
+        return switch (_) { .TCP(r) => r.tryWriteBody(data, is_first), .SSL(r) => r.tryWriteBody(data, is_first), .H3(r) => r.tryWriteBody(data, is_first), .H2(r) => r.tryWriteBody(data, is_first) };
     }
-    fn spillBody(data: string) { switch (_) { .TCP(r) => r.spillBody(data), .SSL(r) => r.spillBody(data), .H3(r) => r.spillBody(data) } }
-    fn end(data: string, close_connection: bool) { switch (_) { .TCP(r) => r.end(data, close_connection), .SSL(r) => r.end(data, close_connection), .H3(r) => r.end(data, close_connection) } }
-    fn shouldCloseConnection(): bool { return switch (_) { .TCP(r) => r.shouldCloseConnection(), .SSL(r) => r.shouldCloseConnection(), .H3(r) => r.shouldCloseConnection() }; }
-    fn isClosed(): bool { return switch (_) { .TCP(r) => r.isClosed(), .SSL(r) => r.isClosed(), .H3(r) => r.isClosed() }; }
-    fn canUpgrade(): bool { return switch (_) { .TCP(r) => r.canUpgrade(), .SSL(r) => r.canUpgrade(), .H3 => false }; }
-    fn hasResponded(): bool { return switch (_) { .TCP(r) => r.hasResponded(), .SSL(r) => r.hasResponded(), .H3(r) => r.hasResponded() }; }
+    fn spillBody(data: string) { switch (_) { .TCP(r) => r.spillBody(data), .SSL(r) => r.spillBody(data), .H3(r) => r.spillBody(data), .H2(r) => r.spillBody(data) } }
+    fn end(data: string, close_connection: bool) { switch (_) { .TCP(r) => r.end(data, close_connection), .SSL(r) => r.end(data, close_connection), .H3(r) => r.end(data, close_connection), .H2(r) => r.end(data, close_connection) } }
+    fn shouldCloseConnection(): bool { return switch (_) { .TCP(r) => r.shouldCloseConnection(), .SSL(r) => r.shouldCloseConnection(), .H3(r) => r.shouldCloseConnection(), .H2(r) => r.shouldCloseConnection() }; }
+    fn isClosed(): bool { return switch (_) { .TCP(r) => r.isClosed(), .SSL(r) => r.isClosed(), .H3(r) => r.isClosed(), .H2(r) => r.isClosed() }; }
+    fn canUpgrade(): bool { return switch (_) { .TCP(r) => r.canUpgrade(), .SSL(r) => r.canUpgrade(), .H3 => false, .H2 => false }; }
+    fn hasResponded(): bool { return switch (_) { .TCP(r) => r.hasResponded(), .SSL(r) => r.hasResponded(), .H3(r) => r.hasResponded(), .H2(r) => r.hasResponded() }; }
     fn tryEnd(data: string, total_size: usize, close_connection: bool): bool {
         return switch (_) {
             .TCP(r) => r.tryEnd(data, total_size, close_connection),
             .SSL(r) => r.tryEnd(data, total_size, close_connection),
             .H3(r) => r.tryEnd(data, total_size, close_connection),
+            .H2(r) => r.tryEnd(data, total_size, close_connection),
         };
     }
-    fn pause() { switch (_) { .TCP(r) => r.pause(), .SSL(r) => r.pause(), .H3(r) => r.pause() } }
-    fn resumeResponse() { switch (_) { .TCP(r) => r.resumeResponse(), .SSL(r) => r.resumeResponse(), .H3(r) => r.@"resume"() } }
-    fn @"resume"() { switch (_) { .TCP(r) => r.resumeResponse(), .SSL(r) => r.resumeResponse(), .H3(r) => r.@"resume"() } }
-    fn isPaused(): bool { return switch (_) { .TCP(r) => r.isPaused(), .SSL(r) => r.isPaused(), .H3 => false }; }
+    fn pause() { switch (_) { .TCP(r) => r.pause(), .SSL(r) => r.pause(), .H3(r) => r.pause(), .H2(r) => r.pause() } }
+    fn resumeResponse() { switch (_) { .TCP(r) => r.resumeResponse(), .SSL(r) => r.resumeResponse(), .H3(r) => r.@"resume"(), .H2(r) => r.@"resume"() } }
+    fn @"resume"() { switch (_) { .TCP(r) => r.resumeResponse(), .SSL(r) => r.resumeResponse(), .H3(r) => r.@"resume"(), .H2(r) => r.@"resume"() } }
+    fn isPaused(): bool { return switch (_) { .TCP(r) => r.isPaused(), .SSL(r) => r.isPaused(), .H3 => false, .H2 => false }; }
 
     fn onData(comptime UserDataType: type, comptime handler: auto, optional_data: UserDataType) {
         const wrapper = AnyResOnDataWrap(UserDataType, handler);
-        switch (_) { .SSL(r) => r.onData(optional_data, wrapper.ssl_cb), .TCP(r) => r.onData(optional_data, wrapper.tcp_cb), .H3(r) => r.onData(optional_data, wrapper.h3_cb) }
+        switch (_) { .SSL(r) => r.onData(optional_data, wrapper.ssl_cb), .TCP(r) => r.onData(optional_data, wrapper.tcp_cb), .H3(r) => r.onData(optional_data, wrapper.h3_cb), .H2(r) => r.onData(optional_data, wrapper.h2_cb) }
     }
     fn onWritable(comptime UserDataType: type, comptime handler: auto, optional_data: UserDataType) {
         const wrapper = AnyResOnWritableWrap(UserDataType, handler);
-        switch (_) { .SSL(r) => r.onWritable(optional_data, wrapper.ssl_cb), .TCP(r) => r.onWritable(optional_data, wrapper.tcp_cb), .H3(r) => r.onWritable(optional_data, wrapper.h3_cb) }
+        switch (_) { .SSL(r) => r.onWritable(optional_data, wrapper.ssl_cb), .TCP(r) => r.onWritable(optional_data, wrapper.tcp_cb), .H3(r) => r.onWritable(optional_data, wrapper.h3_cb), .H2(r) => r.onWritable(optional_data, wrapper.h2_cb) }
     }
     fn onTimeout(comptime UserDataType: type, comptime handler: auto, optional_data: UserDataType) {
         const wrapper = AnyResCbWrap(UserDataType, handler);
-        switch (_) { .SSL(r) => r.onTimeout(optional_data, wrapper.ssl_cb), .TCP(r) => r.onTimeout(optional_data, wrapper.tcp_cb), .H3(r) => r.onTimeout(optional_data, wrapper.h3_cb) }
+        switch (_) { .SSL(r) => r.onTimeout(optional_data, wrapper.ssl_cb), .TCP(r) => r.onTimeout(optional_data, wrapper.tcp_cb), .H3(r) => r.onTimeout(optional_data, wrapper.h3_cb), .H2(r) => r.onTimeout(optional_data, wrapper.h2_cb) }
     }
     fn onAborted(comptime UserDataType: type, comptime handler: auto, optional_data: UserDataType) {
         const wrapper = AnyResCbWrap(UserDataType, handler);
-        switch (_) { .SSL(r) => r.onAborted(optional_data, wrapper.ssl_cb), .TCP(r) => r.onAborted(optional_data, wrapper.tcp_cb), .H3(r) => r.onAborted(optional_data, wrapper.h3_cb) }
+        switch (_) { .SSL(r) => r.onAborted(optional_data, wrapper.ssl_cb), .TCP(r) => r.onAborted(optional_data, wrapper.tcp_cb), .H3(r) => r.onAborted(optional_data, wrapper.h3_cb), .H2(r) => r.onAborted(optional_data, wrapper.h2_cb) }
     }
     fn corked(comptime handler: auto, args_tuple: std.meta.ArgsTuple(@TypeOf(handler))) {
-        switch (_) { .TCP(r) => r.corked(handler, args_tuple), .SSL(r) => r.corked(handler, args_tuple), .H3(r) => r.corked(handler, args_tuple) }
+        switch (_) { .TCP(r) => r.corked(handler, args_tuple), .SSL(r) => r.corked(handler, args_tuple), .H3(r) => r.corked(handler, args_tuple), .H2(r) => r.corked(handler, args_tuple) }
     }
-    fn writeHeaderInt(key: string, value: u64) { switch (_) { .TCP(r) => r.writeHeaderInt(key, value), .SSL(r) => r.writeHeaderInt(key, value), .H3(r) => r.writeHeaderInt(key, value) } }
-    fn endWithoutBody(close_connection: bool) { switch (_) { .TCP(r) => r.endWithoutBody(close_connection), .SSL(r) => r.endWithoutBody(close_connection), .H3(r) => r.endWithoutBody(close_connection) } }
-    fn acceptRequestBody(): bool { return switch (_) { .TCP(r) => r.acceptRequestBody(), .SSL(r) => r.acceptRequestBody(), .H3(r) => r.acceptRequestBody() }; }
+    fn writeHeaderInt(key: string, value: u64) { switch (_) { .TCP(r) => r.writeHeaderInt(key, value), .SSL(r) => r.writeHeaderInt(key, value), .H3(r) => r.writeHeaderInt(key, value), .H2(r) => r.writeHeaderInt(key, value) } }
+    fn endWithoutBody(close_connection: bool) { switch (_) { .TCP(r) => r.endWithoutBody(close_connection), .SSL(r) => r.endWithoutBody(close_connection), .H3(r) => r.endWithoutBody(close_connection), .H2(r) => r.endWithoutBody(close_connection) } }
+    fn acceptRequestBody(): bool { return switch (_) { .TCP(r) => r.acceptRequestBody(), .SSL(r) => r.acceptRequestBody(), .H3(r) => r.acceptRequestBody(), .H2(r) => r.acceptRequestBody() }; }
     fn endHeadOfStream(close_connection: bool) {
         switch (_) {
             .TCP(r) => r.endHeadOfStream(close_connection),
             .SSL(r) => r.endHeadOfStream(close_connection),
             .H3(r) => r.endWithoutBody(close_connection),
+            .H2(r) => r.endWithoutBody(close_connection),
         }
     }
-    fn abandon() { switch (_) { .TCP(r) => r.abandon(), .SSL(r) => r.abandon(), .H3 => {} } }
+    fn abandon() { switch (_) { .TCP(r) => r.abandon(), .SSL(r) => r.abandon(), .H3 => {}, .H2 => {} } }
     fn clearHandlersOf(user_data: *!?) {
-        switch (_) { .TCP(r) => r.clearHandlersOf(user_data), .SSL(r) => r.clearHandlersOf(user_data), .H3 => {} }
+        switch (_) { .TCP(r) => r.clearHandlersOf(user_data), .SSL(r) => r.clearHandlersOf(user_data), .H3 => {}, .H2 => {} }
     }
     fn closeAfterMessageIfParsing(drop_corked: bool): bool {
         return switch (_) {
             .TCP(r) => r.closeAfterMessageIfParsing(drop_corked),
             .SSL(r) => r.closeAfterMessageIfParsing(drop_corked),
             .H3 => false,
+            .H2 => false,
         };
     }
     fn forceClose() {
@@ -475,20 +491,21 @@ export enum AnyResponse {
             .TCP(r) => r.downcastSocket().close(.failure),
             .SSL(r) => r.downcastSocket().close(.failure),
             .H3(r) => r.forceClose(),
+            .H2(r) => r.forceClose(),
         }
     }
-    fn isParsingThis(): bool { return switch (_) { .TCP(r) => r.isParsingThis(), .SSL(r) => r.isParsingThis(), .H3 => false }; }
-    fn deferForceClose() { switch (_) { .TCP(r) => r.deferForceClose(), .SSL(r) => r.deferForceClose(), .H3(r) => r.forceClose() } }
-    fn getNativeHandle(): bun.FD { return switch (_) { .H3 => bun.invalid_fd, .TCP(r) => r.getNativeHandle(), .SSL(r) => r.getNativeHandle() }; }
-    fn prepareForSendfile() { switch (_) { .TCP(r) => r.prepareForSendfile(), .SSL(r) => r.prepareForSendfile(), .H3(r) => r.prepareForSendfile() } }
-    fn clearAborted() { switch (_) { .TCP(r) => r.clearAborted(), .SSL(r) => r.clearAborted(), .H3(r) => r.clearAborted() } }
-    fn clearTimeout() { switch (_) { .TCP(r) => r.clearTimeout(), .SSL(r) => r.clearTimeout(), .H3(r) => r.clearTimeout() } }
-    fn clearOnWritable() { switch (_) { .TCP(r) => r.clearOnWritable(), .SSL(r) => r.clearOnWritable(), .H3(r) => r.clearOnWritable() } }
-    fn clearOnData() { switch (_) { .TCP(r) => r.clearOnData(), .SSL(r) => r.clearOnData(), .H3(r) => r.clearOnData() } }
-    fn setRawOnData(tcp_cb: ResDataHandler, ssl_cb: ResDataHandler) { switch (_) { .TCP(r) => r.setRawOnData(tcp_cb), .SSL(r) => r.setRawOnData(ssl_cb), .H3(r) => r.clearOnData() } }
-    fn isConnectRequest(): bool { return switch (_) { .TCP(r) => r.isConnectRequest(), .SSL(r) => r.isConnectRequest(), .H3(r) => r.isConnectRequest() }; }
-    fn isAncientRequest(): bool { return switch (_) { .TCP(r) => r.isAncientRequest(), .SSL(r) => r.isAncientRequest(), .H3 => false }; }
-    fn endStream(close_connection: bool) { switch (_) { .TCP(r) => r.endStream(close_connection), .SSL(r) => r.endStream(close_connection), .H3(r) => r.endStream(close_connection) } }
+    fn isParsingThis(): bool { return switch (_) { .TCP(r) => r.isParsingThis(), .SSL(r) => r.isParsingThis(), .H3 => false, .H2 => false }; }
+    fn deferForceClose() { switch (_) { .TCP(r) => r.deferForceClose(), .SSL(r) => r.deferForceClose(), .H3(r) => r.forceClose(), .H2(r) => r.forceClose() } }
+    fn getNativeHandle(): bun.FD { return switch (_) { .H3 => bun.invalid_fd, .H2 => bun.invalid_fd, .TCP(r) => r.getNativeHandle(), .SSL(r) => r.getNativeHandle() }; }
+    fn prepareForSendfile() { switch (_) { .TCP(r) => r.prepareForSendfile(), .SSL(r) => r.prepareForSendfile(), .H3(r) => r.prepareForSendfile(), .H2(r) => r.prepareForSendfile() } }
+    fn clearAborted() { switch (_) { .TCP(r) => r.clearAborted(), .SSL(r) => r.clearAborted(), .H3(r) => r.clearAborted(), .H2(r) => r.clearAborted() } }
+    fn clearTimeout() { switch (_) { .TCP(r) => r.clearTimeout(), .SSL(r) => r.clearTimeout(), .H3(r) => r.clearTimeout(), .H2(r) => r.clearTimeout() } }
+    fn clearOnWritable() { switch (_) { .TCP(r) => r.clearOnWritable(), .SSL(r) => r.clearOnWritable(), .H3(r) => r.clearOnWritable(), .H2(r) => r.clearOnWritable() } }
+    fn clearOnData() { switch (_) { .TCP(r) => r.clearOnData(), .SSL(r) => r.clearOnData(), .H3(r) => r.clearOnData(), .H2(r) => r.clearOnData() } }
+    fn setRawOnData(tcp_cb: ResDataHandler, ssl_cb: ResDataHandler) { switch (_) { .TCP(r) => r.setRawOnData(tcp_cb), .SSL(r) => r.setRawOnData(ssl_cb), .H3(r) => r.clearOnData(), .H2(r) => r.clearOnData() } }
+    fn isConnectRequest(): bool { return switch (_) { .TCP(r) => r.isConnectRequest(), .SSL(r) => r.isConnectRequest(), .H3(r) => r.isConnectRequest(), .H2(r) => r.isConnectRequest() }; }
+    fn isAncientRequest(): bool { return switch (_) { .TCP(r) => r.isAncientRequest(), .SSL(r) => r.isAncientRequest(), .H3 => false, .H2 => false }; }
+    fn endStream(close_connection: bool) { switch (_) { .TCP(r) => r.endStream(close_connection), .SSL(r) => r.endStream(close_connection), .H3(r) => r.endStream(close_connection), .H2(r) => r.endStream(close_connection) } }
 }
 
 fn ResOnWritableWrap(comptime SelfPtr: type, comptime handler: auto): type {
@@ -543,6 +560,7 @@ fn AnyResOnDataWrap(comptime UserDataType: type, comptime handler: auto): type {
         static fn ssl_cb(user_data: UserDataType, _: *ResponseTLS, data: []const u8, last: bool) { @call(bun.callmod_inline, handler, .{ user_data, data, last }); }
         static fn tcp_cb(user_data: UserDataType, _: *ResponseTCP, data: []const u8, last: bool) { @call(bun.callmod_inline, handler, .{ user_data, data, last }); }
         static fn h3_cb(user_data: UserDataType, _: *H3Response, data: []const u8, last: bool) { @call(bun.callmod_inline, handler, .{ user_data, data, last }); }
+        static fn h2_cb(user_data: UserDataType, _: *H2Response, data: []const u8, last: bool) { @call(bun.callmod_inline, handler, .{ user_data, data, last }); }
     };
 }
 
@@ -551,6 +569,7 @@ fn AnyResOnWritableWrap(comptime UserDataType: type, comptime handler: auto): ty
         static fn ssl_cb(user_data: UserDataType, offset: u64, resp: *ResponseTLS): bool { return handler(user_data, offset, AnyResponse{ .SSL = resp }); }
         static fn tcp_cb(user_data: UserDataType, offset: u64, resp: *ResponseTCP): bool { return handler(user_data, offset, AnyResponse{ .TCP = resp }); }
         static fn h3_cb(user_data: UserDataType, offset: u64, resp: *H3Response): bool { return handler(user_data, offset, AnyResponse{ .H3 = resp }); }
+        static fn h2_cb(user_data: UserDataType, offset: u64, resp: *H2Response): bool { return handler(user_data, offset, AnyResponse{ .H2 = resp }); }
     };
 }
 
@@ -559,5 +578,6 @@ fn AnyResCbWrap(comptime UserDataType: type, comptime handler: auto): type {
         static fn ssl_cb(user_data: UserDataType, resp: *ResponseTLS) { handler(user_data, AnyResponse{ .SSL = resp }); }
         static fn tcp_cb(user_data: UserDataType, resp: *ResponseTCP) { handler(user_data, AnyResponse{ .TCP = resp }); }
         static fn h3_cb(user_data: UserDataType, resp: *H3Response) { handler(user_data, AnyResponse{ .H3 = resp }); }
+        static fn h2_cb(user_data: UserDataType, resp: *H2Response) { handler(user_data, AnyResponse{ .H2 = resp }); }
     };
 }

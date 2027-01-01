@@ -305,6 +305,17 @@ fn _H3HandlerWrap(comptime T: type): type {
     };
 }
 
+fn _H2HandlerWrap(comptime T: type): type {
+    return struct {
+        pub static fn handler(route: T, req: *uws.H2.Request, resp: *uws.H2.Response) {
+            route.onRequest(.{ .h3 = req }, .{ .H2 = resp });
+        }
+        pub static fn HEAD(route: T, req: *uws.H2.Request, resp: *uws.H2.Response) {
+            route.onHEADRequest(.{ .h3 = req }, .{ .H2 = resp });
+        }
+    };
+}
+
 pub struct _FromJSOptions {
     allow_bake_config: bool = true,
     is_fetch_required: bool = true,
@@ -439,6 +450,27 @@ pub fn appendStaticRoute(*_, path: []const u8, route: AnyRoute, method: HTTP.Met
 pub static fn applyStaticRoute(server: AnyServer, comptime ssl: bool, app: *uws.NewApp(ssl), comptime T: type, entry: T, path: []const u8, method: HTTP.Method.Optional) {
     entry.server = server;
     const handler_wrap = _HandlerWrap(ssl, T);
+    switch (method) {
+        .@"any" => {
+            app.head(path, entry, handler_wrap.HEAD);
+            app.@"any"(path, entry, handler_wrap.handler);
+        },
+        .method => |*m| {
+            let iter = m.iterator();
+            while (method_ := iter.next()) {
+                if (method_ == .HEAD) {
+                    app.head(path, entry, handler_wrap.HEAD);
+                } else {
+                    app.method(method_, path, entry, handler_wrap.handler);
+                }
+            }
+        },
+    }
+}
+
+pub static fn applyStaticRouteH2(server: AnyServer, app: *uws.H2.App, comptime T: type, entry: T, path: []const u8, method: HTTP.Method.Optional) {
+    entry.server = server;
+    const handler_wrap = _H2HandlerWrap(T);
     switch (method) {
         .@"any" => {
             app.head(path, entry, handler_wrap.HEAD);
@@ -1231,10 +1263,10 @@ pub static fn fromJS(
             if (args.ssl_config == null) {
                 return global.throwInvalidArguments("HTTP/3 requires 'tls' to be set", .{});
             }
-        } else if (!args.http1) {
-            return global.throwInvalidArguments("Cannot disable http1 without enabling http3", .{});
+        } else if (!args.http1 && !args.http2) {
+            return global.throwInvalidArguments("Cannot disable http1 without enabling http2 or http3", .{});
         }
-        if (!args.http1 && args.address == .unix) {
+        if (!args.http1 && !args.http2 && args.address == .unix) {
             return global.throwInvalidArguments("Cannot disable http1 with a unix socket - HTTP/3 over AF_UNIX is not supported", .{});
         }
     } else {

@@ -497,6 +497,10 @@ fn writeAnyStatus(resp: AnyResponse, status_code: u16) {
             let b: [16]u8 = undefined;
             r.writeStatus(std.fmt.bufPrint(&b, "{d}", .{status_code}) catch unreachable);
         },
+        .H2 => |r| {
+            let b: [16]u8 = undefined;
+            r.writeStatus(std.fmt.bufPrint(&b, "{d}", .{status_code}) catch unreachable);
+        },
     }
 }
 

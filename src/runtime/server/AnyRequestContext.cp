@@ -17,6 +17,10 @@ pub const Pointer = bun.TaggedPointerUnion(.{
     DebugHTTPSServer.RequestContext,
     HTTPSServer.H3RequestContext,
     DebugHTTPSServer.H3RequestContext,
+    HTTPServer.H2RequestContext,
+    HTTPSServer.H2RequestContext,
+    DebugHTTPServer.H2RequestContext,
+    DebugHTTPSServer.H2RequestContext,
 });
 
 pub const AdditionalOnAbortCallback = RequestContextMod.AdditionalOnAbortCallback;
@@ -41,6 +45,7 @@ fn cbOnAbort(comptime T: type, ctx: auto, r: uws.AnyResponse) {
         .TCP(p) => if (comptime @TypeOf(p) == *T.Resp) ctx.onAbort(p) else unreachable,
         .SSL(p) => if (comptime @TypeOf(p) == *T.Resp) ctx.onAbort(p) else unreachable,
         .H3(p) => if (comptime @TypeOf(p) == *T.Resp) ctx.onAbort(p) else unreachable,
+        .H2(p) => if (comptime @TypeOf(p) == *T.Resp) ctx.onAbort(p) else unreachable,
     }
 }
 fn cbRef(comptime _: type, ctx: auto) { ctx.ref(); }
