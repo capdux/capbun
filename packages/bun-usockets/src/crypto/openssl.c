@@ -1861,13 +1861,15 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
     ssl_discard_spill(s);
     s->ssl_fatal_error = 1;
   }
-  if ((code == LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN || code == LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN) &&
+  if (code == LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN &&
       !reason && !s->ssl_deferred_close && !s->ssl_fatal_error && !us_socket_is_closed(s)) {
     if (s->ssl_has_spill && !ssl_flush_spill(s)) {
       s->ssl_deferred_close = 1;
       s->ssl_deferred_close_code = (unsigned char)code;
       return s;
     }
+  } else if (code != LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN && s->ssl_has_spill) {
+    ssl_discard_spill(s);
   }
   int shutdown_done = (code == LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN) ? ssl_handle_shutdown(s) : 1;
   if (s->ssl_deferred_close) {

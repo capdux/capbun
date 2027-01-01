@@ -2594,8 +2594,8 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         req &&
         !req.complete &&
         ((req.upgrade) ||
-          (!req._consuming &&
-            req._readableState?.flowing === null &&
+          ((!req._consuming || req._readableState?.flowing === false) &&
+            (req._readableState?.flowing === null || req._readableState?.flowing === false) &&
             req.readableLength >= req.readableHighWaterMark))
       ) {
         if (req.upgrade) {
@@ -3679,7 +3679,7 @@ ServerResponse.prototype.detachSocket = function (socket) {
     if (handle && !(handle.flags & NodeHTTPResponseFlags.closed_or_completed)) {
       socket[kNeedsPipelineReset] = true;
     }
-    const closingConnection = !this.shouldKeepAlive || (!this.useChunkedEncodingByDefault && !this.hasHeader("content-length"));
+    const closingConnection = !this.shouldKeepAlive || (!this.useChunkedEncodingByDefault && !this.hasHeader("content-length")) || socket.writableEnded;
     if (socket[kHandle]?.upgraded || closingConnection) {
       clearNodeHTTPPipelineQueue(socket);
     } else if (socket[kPipelineQueue]?.length > 0) {
@@ -4047,6 +4047,7 @@ function drainNodeHTTPPipeline(socket) {
     http_res[kQueued] = false;
     if (
       socket.destroyed ||
+      socket.writableEnded ||
       !socket[kHandle] ||
       socket[kHandle].upgraded ||
       http_res.destroyed ||
