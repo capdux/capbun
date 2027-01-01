@@ -414,7 +414,7 @@ pub fn decompressBytes(self: *InternalState, buffer: []const u8, body_out: *bun.
                 should_reset_compressed = false;
                 return;
             }
-            const accept_unfinished = (((self.encoding == Encoding.deflate) or (self.encoding == Encoding.gzip)) and (!self.was_cut_short));
+            const accept_unfinished = self.encoding.isCompressed();
             const read_done = (self.isDone() and (!accept_unfinished));
             var read_ok = true;
             _ = &read_ok;
@@ -426,6 +426,8 @@ pub fn decompressBytes(self: *InternalState, buffer: []const u8, body_out: *bun.
             }
             break :blk_catch_0 (switch (self.decompressor) {
 .zlib => |z| z.has_pending_output = false,
+.brotli => |b| b.has_pending_output = false,
+.zstd => |z| z.has_pending_output = false,
 else => {
 
 },

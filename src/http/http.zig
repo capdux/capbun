@@ -3742,10 +3742,11 @@ pub fn onClose(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContex
             return;
         }
         if ((in_progress and (tunnel_err == error.ConnectionClosed))) {
+            const end = (if ((client.state.request_stage != .done)) InternalState.TransportEnd.failed else InternalState.TransportEnd.clean);
             if (client.state.isChunkedEncoding()) {
                 switch (client.state.chunked_decoder._state) {
 .CHUNKED_IN_TRAILERS_LINE_HEAD, .CHUNKED_IN_TRAILERS_LINE_MIDDLE => {
-_ = client.state.endBody(.clean);
+_ = client.state.endBody(end);
                 if ((client.state.encoding.isCompressed() and ((client.state.compressed_body.list.items.len > 0) or (client.state.decompressor != .none)))) {
                     const max_out = (if (client.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
                     _ = (blk_catch_92: { break :blk_catch_92 ((client.state.processBodyBuffer(client.state.compressed_body, true, max_out, client.signals.isUnclaimed())) catch |e| { _ = &e; _ = client.closeAndFail(e, is_ssl, socket);
@@ -3760,7 +3761,7 @@ else => {
 }
             } else {
                 if ((((client.state.content_length == null) and (client.state.response_stage == .body)) and (client.flags.upgrade_state != .upgraded))) {
-                    _ = client.state.endBody(.clean);
+                    _ = client.state.endBody(end);
                     if ((client.signals.isReceivePaused() and (client.state.decompressor.hasPendingOutput() or (client.state.compressed_body.list.items.len > 0)))) {
                         return;
                     }
