@@ -253,6 +253,8 @@ export async function configure(partial: PartialConfig): Promise<ConfigureResult
     const targets = [defaultTarget, "check"];
     if (output.dsym !== undefined) targets.push(n.rel(output.dsym));
     n.default(targets);
+  } else if (cfg.mode === "codegen") {
+    n.default(["codegen"]);
   }
 
   // Write build.ninja (only if changed).

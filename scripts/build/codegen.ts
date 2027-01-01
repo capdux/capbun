@@ -587,7 +587,7 @@ function emitErrorCode({ n, cfg, o, dirStamp }: Ctx): void {
     orderOnlyInputs: [dirStamp],
     vars: {
       cwd: cfg.cwd,
-      desc: "ErrorCode.{zig,h}",
+      desc: "ErrorCode+*.h",
       args: shJoin(cfg, ["run", script, cfg.codegenDir]),
     },
   });

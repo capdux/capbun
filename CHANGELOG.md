@@ -5264,3 +5264,6 @@
 - `src/uws_sys/Response.{cp,zig}`: add `setRawOnData(tcp_cb, ssl_cb)` (passes `optional_data = null`).
 - `src/runtime/server/NodeHTTPResponse.{cp,zig}`: add `has_discard_on_data` flag and stateless `onDiscardDataTCP/SSL` callbacks invoking `handle.onactivity()` when upload bytes arrive after `req.destroy()`.
 - `src/js/node/_http_server.ts`: attach `handle.onactivity = () => { this._unrefTimer(); }` -> `node-http-server-socket-end-drain.test.ts` **96/0/0 FULL PASS**.
+
+## 2027-01-01 (2,931 PASS milestone)
+- `scripts/build.ts`, `scripts/build/configure.ts`, `scripts/build/codegen.ts`: narrow ninja short-flag regex (`-nope`), isolate `isQueryOnly` (`-n`/`-t targets`) in a temp dir, set default `codegen` target, update `ErrorCode+*.h` desc -> `build-cli-config-flags.test.ts` **19/0/0 FULL PASS**.

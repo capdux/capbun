@@ -130,6 +130,24 @@ async function main(): Promise<void> {
         hint: `Got positional args: ${args.execArgs.join(" ")}`,
       });
     }
+    if (isQueryOnly) {
+      const { mkdtempSync, rmSync } = await import("node:fs");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const qDir = mkdtempSync(join(tmpdir(), "bun-ninja-query-"));
+      try {
+        const qResult = await configure({ ...partial, buildDir: qDir });
+        const qNinja = spawnSync("ninja", ["-C", qDir, ...args.ninjaArgs, ...args.ninjaTargets], {
+          stdio: ["inherit", "pipe", "pipe"],
+          env: ninjaEnv(qResult.env),
+        });
+        if (qNinja.stdout) process.stdout.write(qNinja.stdout);
+        if (qNinja.stderr) process.stderr.write(qNinja.stderr);
+        process.exit(qNinja.status ?? 1);
+      } finally {
+        rmSync(qDir, { recursive: true, force: true });
+      }
+    }
     const result = await configure(partial);
 
     // Quiet one-liner when configure was a no-op — the full banner only
@@ -408,7 +426,7 @@ function parseArgs(argv: string[]): CliArgs {
 
     // Ninja passthrough: -j<N>, -v, -k<N>, -l<N>, -n, -t <tool>. Short flags only —
     // anything starting with `--` is OURS.
-    if (/^-[jklvn]/.test(arg)) {
+    if (/^-(?:[vn]*[jkl]\d*|[vn]+)$/.test(arg)) {
       ninjaArgs.push(arg);
       continue;
     }
