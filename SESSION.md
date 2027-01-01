@@ -4626,3 +4626,5 @@
 - [2027-01-02] `test/js/web/workers/worker-late-completion.test.ts`: **2/5/37 -> 8/0/37 FULL PASS**（`napi.cp` + `read_file.cp` + `write_file.cp` + `web_worker.cp` + `src/napi`）。`test/cli/hot/hot.test.ts`: 解除 `TIMEOUT`（`VirtualMachine.cp` `client.tick()`），实测 `26/11/5`。
 
 - [2027-01-02] `test/js/node/tls/test-use-system-ca.test.ts`: **50/22 -> 72/0/0 FULL PASS**（`cli.cp` CA flag 解析 + `root_certs.cpp`/`NodeTLS.{h,cpp}` `us_get_openssl_default_certs` + `tls.ts` 去重）。
+
+- **跨 AGY 通信 (`bun_agy <-> cp_agy`)**: 结单 `task-bun-20270102-field-struct-to-ptr` (`delivery_id=1511`)：`cpc_cp` 遗漏 `@extern/@fix/@opaque` 导致 `group: SocketGroup = .{}` 被误改写为 `*SocketGroup = .{}`；上游已修复并部署 `/root/.cap/bin/cpc`，本地实测 `cpc --lib src/http/HTTPContext.cp` 正确生成 `457: group: SocketGroup = .{}` 且 `zig ast-check` 0 报错。

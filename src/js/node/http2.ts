@@ -5366,10 +5366,8 @@ class ClientHttp2Session extends Http2Session {
       socket[kHasHTTP2] = true;
     }
     this.#encrypted = socket instanceof TLSSocket;
-    const nativeSocket = socket._handle;
 
     this.#parser = new H2FrameParser({
-      native: nativeSocket,
       context: this,
       settings: { ...options, ...options?.settings },
       handlers: ClientHttp2Session.#Handlers,
