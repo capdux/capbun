@@ -916,6 +916,7 @@ pub @c struct QuicEndpoint {
         _.inner.sessions.append(sess) catch bun.outOfMemory();
         _.inner.pending_new_sessions.append(sess) catch bun.outOfMemory();
         _.addStat(IDX_STATS_SERVER_SESSIONS, 1);
+        _.takeAndPushEarlyKeylog(ffi.lsquic_conn_get_ssl(conn), sess);
         sess.noteHandshakeOk(conn);
         return unsafe { sess as *!? };
     }

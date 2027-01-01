@@ -917,6 +917,7 @@ pub fn onNewConn(self: *QuicEndpoint, conn: *ffi.lsquic_conn) ?*anyopaque {
             _ = (blk_catch_3: { break :blk_catch_3 ((self.inner.sessions.append(sess)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 bun.outOfMemory(); }); });
             _ = (blk_catch_4: { break :blk_catch_4 ((self.inner.pending_new_sessions.append(sess)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 bun.outOfMemory(); }); });
             _ = self.addStat(IDX_STATS_SERVER_SESSIONS, 1);
+            _ = self.takeAndPushEarlyKeylog(ffi.lsquic_conn_get_ssl(conn), sess);
             _ = sess.noteHandshakeOk(conn);
             return (blk_u_31: {
             break :blk_u_31 @as(?*anyopaque, sess);
