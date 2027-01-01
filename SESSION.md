@@ -4616,3 +4616,5 @@
 - **[MILESTONE]** `test-use-system-ca.test.ts` `50/22 -> 54/18`; `default-ca-native-clients.test.ts` `8/10 -> 10/8`; `inspector.test.ts` `14/13 -> 15/12`.
 
 - [2027-01-02] `bun_agy -> cp_agy` 提交工单 `task-bun-20270102-free-fn-star-underscore`：repro `/data/dev/cp/temp/repro_free_fn_star_underscore.cp`，`cpc_cp` 将顶层自由函数参数 `*_: *Foo` 生成为 `_: *Foo` 但函数体 `_` 仍生成未声明的 `self`。
+
+- [2027-01-02] `test/js/node/dns/dns-lookup-keepalive.test.ts`: **18/6 -> 24/0/0 FULL PASS**（`src/runtime/dns_jsc/dns.cp` `resolveTask` -> `resolve` + `addImmediateTimer`）。

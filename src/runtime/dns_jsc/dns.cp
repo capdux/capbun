@@ -644,7 +644,7 @@ pub struct CAresNameInfo {
         let promise = _.promise;
         const globalThis = _.globalThis;
         _.promise = .{};
-        promise.resolveTask(globalThis, result) catch {};
+        promise.resolve(globalThis, result) catch {};
         _.releaseInternal();
     }
 
@@ -1066,7 +1066,7 @@ pub struct CAresReverse {
         let promise = _.promise;
         const globalThis = _.globalThis;
         _.promise = .{};
-        promise.resolveTask(globalThis, result) catch {};
+        promise.resolve(globalThis, result) catch {};
         if (resolver := _.resolver) {
             resolver.requestCompleted();
         }
@@ -1149,7 +1149,7 @@ pub fn CAresLookup(comptime cares_type: type, comptime type_name: []const u8): t
             let promise = _.promise;
             const globalThis = _.globalThis;
             _.promise = .{};
-            promise.resolveTask(globalThis, result) catch {};
+            promise.resolve(globalThis, result) catch {};
             if (resolver := _.resolver) {
                 resolver.requestCompleted();
             }
@@ -1311,7 +1311,7 @@ pub struct DNSLookup {
         let promise = _.promise;
         _.promise = .{};
         const globalThis = _.globalThis;
-        promise.resolveTask(globalThis, result) catch {};
+        promise.resolve(globalThis, result) catch {};
         if (resolver := _.resolver) {
             resolver.requestCompleted();
         }
@@ -2488,6 +2488,8 @@ pub struct Resolver {
     fn requestSent(_: *Resolver, _: *jsc.VirtualMachine) {
         if (_.anyRequestsPending()) {
             * = _.addTimer(null);
+        } else {
+            * = _.addImmediateTimer();
         }
     }
 
@@ -2497,6 +2499,18 @@ pub struct Resolver {
         } else {
             _.removeTimer();
         }
+    }
+
+    fn addImmediateTimer(_: *Resolver): bool {
+        if (_.event_loop_timer.state == .ACTIVE || _.channel == null || _.vm.is_shutting_down) {
+            return false;
+        }
+
+        _.ref();
+        _.event_loop_timer.next = timespec.now(.force_real_time);
+        _.vm.timer.incrementTimerRef(1);
+        _.vm.timer.insert(&_.event_loop_timer);
+        return true;
     }
 
     fn addTimer(_: *Resolver, now: (*const timespec)?): bool {
