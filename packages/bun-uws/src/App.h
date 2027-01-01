@@ -57,6 +57,7 @@ namespace uWS {
 #include "WebSocketContext.h"
 #include "WebSocket.h"
 #include "PerMessageDeflate.h"
+#include "Http2Context.h"
 
 namespace uWS {
 
@@ -283,6 +284,9 @@ public:
     ~TemplatedApp() {
         /* Let's just put everything here */
         if (httpContext) {
+            if (auto *h2 = httpContext->getSocketContextData()->http2Context) {
+                h2->detach(httpContext->getSocketContextData());
+            }
             httpContext->free();
 
             /* Free all our webSocketContexts in a type less way */
@@ -402,6 +406,9 @@ public:
     TemplatedApp &&close() {
         /* close_all() walks head_listen_sockets first, so listeners are closed
          * here without us holding raw pointers to them across loop ticks. */
+        if (auto *h2 = httpContext->getSocketContextData()->http2Context) {
+            h2->closeAll(false);
+        }
         if (auto *group = httpContext->getSocketGroup()) {
             while (group->head_listen_sockets) {
                 us_listen_socket_close(group->head_listen_sockets);
@@ -797,13 +804,31 @@ private:
             if (httpContext->getSocketContextData()->missingServerNameHandler) {
                 us_listen_socket_on_server_name(ls, &onMissingServerName);
             }
+            offerHttp2(ls);
         }
         return ls;
+    }
+
+    void offerHttp2(us_listen_socket_t *ls) {
+        auto *data = httpContext->getSocketContextData();
+        if (data->http2Context) {
+            us_listen_socket_set_alpn(ls, (const unsigned char *) "\x02h2\x08http/1.1", data->allowHttp1 ? 12 : 3, !data->allowHttp1);
+        }
     }
 
     struct ssl_ctx_st *sslCtxOrNull() { return SSL ? sslCtx : nullptr; }
 
 public:
+    void attachHttp2(Http2Context *ctx, bool allowHttp1) {
+        ctx->attach(httpContext->getSocketContextData(), allowHttp1);
+        if constexpr (SSL) {
+            if (auto *group = httpContext->getSocketGroup()) {
+                for (us_listen_socket_t *ls = group->head_listen_sockets; ls; ls = ls->next) {
+                    offerHttp2(ls);
+                }
+            }
+        }
+    }
     /* Host, port, callback */
     TemplatedApp &&listen(const std::string &host, int port, MoveOnlyFunction<void(us_listen_socket_t *)> &&handler) {
         if (host.empty()) {

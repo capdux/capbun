@@ -43,6 +43,13 @@ struct BackPressure {
             pendingRemoval = 0;
         }
     }
+    void consume(size_t n) {
+        pendingRemoval += (unsigned int) n;
+        if (pendingRemoval >= buffer.length()) {
+            pendingRemoval = 0;
+            buffer.clear();
+        }
+    }
     size_t length() {
         return buffer.length() - pendingRemoval;
     }

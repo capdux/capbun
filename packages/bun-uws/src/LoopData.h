@@ -192,6 +192,10 @@ public:
             tstruct.tm_sec % 99);
     }
 
+    ALWAYS_INLINE std::string_view dateHeader() {
+        return std::string_view(date, 29);
+    }
+
     char date[32];
 
     /* Be silent */

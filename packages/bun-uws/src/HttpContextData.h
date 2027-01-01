@@ -26,6 +26,7 @@
 namespace uWS {
 template<bool> struct HttpResponse;
 struct HttpRequest;
+struct Http2Context;
 
 struct HttpFlags {
     bool isParsingHttp: 1 = false;
@@ -45,6 +46,7 @@ struct alignas(16) HttpContextData {
     template <bool> friend struct HttpContext;
     template <bool> friend struct HttpResponse;
     template <bool> friend struct TemplatedApp;
+    friend struct Http2Context;
 private:
     std::vector<MoveOnlyFunction<void(HttpResponse<SSL> *, int)>> filterHandlers;
     using OnSocketDataCallback = void (*)(void* userData, int is_ssl, struct us_socket_t *rawSocket, const char *data, int length, bool last);
@@ -85,6 +87,10 @@ private:
 
     uint64_t maxHeaderSize = 0; // 0 means no limit
     uint64_t maxHeadersCount = 0; // 0 means no limit (bounded by UWS_HTTP_MAX_HEADERS_COUNT)
+    uint64_t maxRequestBodySize = UINT64_MAX;
+    Http2Context *http2Context = nullptr;
+    us_socket_t *(*onHttp2)(void *http2Context, us_socket_t *s, char *data, int length, unsigned prefaceConsumed) = nullptr;
+    bool allowHttp1 = true;
 
     // TODO: SNI
     void clearRoutes() {

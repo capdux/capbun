@@ -151,6 +151,11 @@ private:
             for (auto &f : httpContextData->filterHandlers) {
                 f((HttpResponse<SSL> *) s, 1);
             }
+
+            if (httpContextData->onHttp2 && !us_socket_is_closed(s) && us_socket_alpn_is_h2(s)) {
+                httpContextData->onHttp2(httpContextData->http2Context, s, nullptr, 0, 0);
+                return;
+            }
         }
     }
 
@@ -258,6 +263,33 @@ private:
         }
 
         HttpResponseData<SSL> *httpResponseData = (HttpResponseData<SSL> *) us_socket_ext(s);
+
+        if constexpr (!SSL) {
+            if (httpContextData->onHttp2 && !httpResponseData->socketData && httpResponseData->h2PrefaceMatched < 24 && httpResponseData->inStream == nullptr) {
+                static constexpr std::string_view kH2Preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+                unsigned matched = httpResponseData->h2PrefaceMatched;
+                int consumed = 0;
+                while (matched < 24 && consumed < length && data[consumed] == kH2Preface[matched]) {
+                    matched++;
+                    consumed++;
+                }
+                if (matched == 24) {
+                    us_socket_t *ns = httpContextData->onHttp2(httpContextData->http2Context, s, data + consumed, length - consumed, 24);
+                    us_socket_unref(s);
+                    return ns;
+                }
+                if (consumed == length && matched > 0) {
+                    httpResponseData->h2PrefaceMatched = (unsigned char) matched;
+                    us_socket_unref(s);
+                    return s;
+                }
+                if (!httpContextData->allowHttp1) {
+                    us_socket_unref(s);
+                    return us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, nullptr);
+                }
+                httpResponseData->h2PrefaceMatched = 24;
+            }
+        }
 
         if (!httpResponseData->socketData
             && (httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) != 0

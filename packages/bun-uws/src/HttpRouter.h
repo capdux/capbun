@@ -86,6 +86,7 @@ static constexpr auto supportedHttpMethods = makeArray<std::string_view>(
 template <typename UserDataType>
 struct HttpRouter {
     static constexpr std::string_view ANY_METHOD_TOKEN = "*";
+    static constexpr std::array<std::string_view, 10> ANY_METHOD_TREES = {"get", "post", "put", "delete", "patch", "head", "options", "connect", "trace", ANY_METHOD_TOKEN};
     static constexpr uint32_t HIGH_PRIORITY = 0xd0000000, MEDIUM_PRIORITY = 0xe0000000, LOW_PRIORITY = 0xf0000000;
 
 private:

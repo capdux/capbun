@@ -3,8 +3,10 @@
 
 #include "quic.h"
 #include "QueryParser.h"
+#include "Utilities.h"
 
 #include <cctype>
+#include <span>
 #include <string_view>
 #include <utility>
 
@@ -15,8 +17,9 @@ namespace uWS {
  * headers (:method, :path, :authority) become method/url/host. */
 struct Http3Request {
 
-    Http3Request(us_quic_stream_t *s) : stream(s) {
-        unsigned int n = us_quic_stream_header_count(s);
+    Http3Request(us_quic_stream_t *s) : stream(s), headers(us_quic_stream_header_count(s) ? us_quic_stream_header(s, 0) : nullptr), headerCount(us_quic_stream_header_count(s)) {
+        malformed = false;
+        unsigned int n = headerCount;
         for (unsigned int i = 0; i < n; i++) {
             const us_quic_header_t *h = us_quic_stream_header(s, i);
             std::string_view name{h->name, h->name_len};
@@ -33,15 +36,84 @@ struct Http3Request {
             } else if (name == ":authority") {
                 authority = value;
             } else if (authority.empty() && name.size() == 4 && equalsIgnoreCase(name, "host")) {
-                /* RFC 9114 §4.3.1: a request must contain :authority OR a
-                 * Host field. Promote the literal Host so getHeader("host"),
-                 * req.url, and the forEachHeader synthesis all agree. QPACK
-                 * delivers pseudo-headers first, so :authority (if any)
-                 * always wins. */
                 authority = value;
             }
         }
     }
+
+    Http3Request(const us_quic_header_t *list, unsigned int count) : stream(nullptr), headers(list), headerCount(count) {
+        bool sawRegular = false;
+        unsigned int seen = 0;
+        std::string_view host;
+        for (unsigned int i = 0; i < headerCount; i++) {
+            const us_quic_header_t *h = &headers[i];
+            std::string_view name{h->name, h->name_len};
+            std::string_view value{h->value, h->value_len};
+            Field field = classify(h->qpack_index, name);
+            if ((field == Field::Other && !validFieldName(name)) || !validFieldValue(value)) return;
+            if (name[0] == ':') {
+                if (field > Field::Authority || sawRegular || (seen & bit(field)) || value.empty()) return;
+                seen |= bit(field);
+            } else {
+                sawRegular = true;
+            }
+            switch (field) {
+            case Field::Method: method = value; break;
+            case Field::Path: {
+                fullUrl = value;
+                size_t q = value.find('?');
+                url = q == std::string_view::npos ? value : value.substr(0, q);
+                query = q == std::string_view::npos ? std::string_view{} : value.substr(q);
+                break;
+            }
+            case Field::Authority: authority = value; break;
+            case Field::Host:
+                if (!host.empty()) return;
+                host = value;
+                break;
+            case Field::ContentLength:
+                if (contentLength != NO_CONTENT_LENGTH || (contentLength = parseContentLength(value)) == NO_CONTENT_LENGTH) return;
+                break;
+            case Field::Te:
+                if (!(value.size() == 8 && asciiIEquals(value, "trailers"))) return;
+                break;
+            case Field::Expect: expectsContinue = isExpect100Continue(value); break;
+            case Field::ConnectionSpecific: return;
+            case Field::Scheme:
+            case Field::Other: break;
+            }
+        }
+        const unsigned int required = bit(Field::Method) | bit(Field::Scheme) | bit(Field::Path);
+        if (method == "CONNECT" ? seen != (bit(Field::Method) | bit(Field::Authority)) : (seen & required) != required) return;
+        if (!isToken(method)) return;
+        if (seen & bit(Field::Path)) {
+            if (fullUrl[0] != '/' && !(fullUrl == "*" && method == "OPTIONS")) return;
+            for (unsigned char c : fullUrl) if (c <= 0x20) return;
+        }
+        if (authority.find('@') != std::string_view::npos) return;
+        if (authority.empty()) authority = host;
+        else if (!host.empty() && host != authority) return;
+        if (authority.empty()) return;
+        size_t n = method.size() < sizeof(methodLower) ? method.size() : sizeof(methodLower);
+        for (size_t i = 0; i < n; i++) {
+            char c = method[i];
+            methodLower[i] = (char) (c | ((unsigned char) (c - 'A') < 26 ? 0x20 : 0));
+        }
+        malformed = false;
+    }
+
+    static bool validTrailers(const us_quic_header_t *list, size_t count) {
+        for (size_t i = 0; i < count; i++) {
+            std::string_view name{list[i].name, list[i].name_len};
+            if (!validFieldName(name) || name[0] == ':' || !validFieldValue({list[i].value, list[i].value_len})) return false;
+        }
+        return true;
+    }
+
+    bool isMalformed() { return malformed; }
+    bool getExpectsContinue() { return expectsContinue; }
+    uint64_t getContentLength() { return contentLength; }
+    std::span<const us_quic_header_t> getHeaders() { return {headers, headerCount}; }
 
     bool isAncient() { return false; }
     bool getYield() { return yield; }
@@ -68,9 +140,9 @@ struct Http3Request {
 
     std::string_view getHeader(std::string_view lowerCasedHeader) {
         if (lowerCasedHeader == "host") return authority;
-        unsigned int n = us_quic_stream_header_count(stream);
+        unsigned int n = stream ? us_quic_stream_header_count(stream) : headerCount;
         for (unsigned int i = 0; i < n; i++) {
-            const us_quic_header_t *h = us_quic_stream_header(stream, i);
+            const us_quic_header_t *h = stream ? us_quic_stream_header(stream, i) : &headers[i];
             if (h->name_len == lowerCasedHeader.size() &&
                 equalsIgnoreCase({h->name, h->name_len}, lowerCasedHeader)) {
                 return {h->value, h->value_len};
@@ -80,15 +152,11 @@ struct Http3Request {
     }
 
     template <typename Fn> void forEachHeader(Fn &&fn) {
-        unsigned int n = us_quic_stream_header_count(stream);
+        unsigned int n = stream ? us_quic_stream_header_count(stream) : headerCount;
         for (unsigned int i = 0; i < n; i++) {
-            const us_quic_header_t *h = us_quic_stream_header(stream, i);
+            const us_quic_header_t *h = stream ? us_quic_stream_header(stream, i) : &headers[i];
             std::string_view name{h->name, h->name_len};
             if (!name.empty() && name[0] == ':') continue;
-            /* RFC 9114 §4.3.1: a request MAY include both :authority and a
-             * literal Host. :authority is synthesized as host below; drop
-             * the literal so req.headers.get('host') matches req.url and
-             * isn't comma-joined. */
             if (!authority.empty() && name.size() == 4 && equalsIgnoreCase(name, "host")) continue;
             fn(name, std::string_view{h->value, h->value_len});
         }
@@ -111,11 +179,62 @@ private:
         return true;
     }
 
+    enum class Field : uint8_t { Method, Scheme, Path, Authority, Host, ContentLength, Te, Expect, ConnectionSpecific, Other };
+    static constexpr unsigned int bit(Field field) { return 1u << (unsigned int) field; }
+
+    static Field classify(int hpackIndex, std::string_view name) {
+        switch (hpackIndex) {
+        case -1: case 0: break;
+        case 1: return Field::Authority;
+        case 2: case 3: return Field::Method;
+        case 4: case 5: return Field::Path;
+        case 6: case 7: return Field::Scheme;
+        case 28: return Field::ContentLength;
+        case 35: return Field::Expect;
+        case 38: return Field::Host;
+        case 57: return Field::ConnectionSpecific;
+        default: return Field::Other;
+        }
+        switch (name.size()) {
+        case 2: if (name == "te") return Field::Te; break;
+        case 4: if (name == "host") return Field::Host; break;
+        case 5: if (name == ":path") return Field::Path; break;
+        case 6: if (name == "expect") return Field::Expect; break;
+        case 7: if (name == ":method") return Field::Method; if (name == ":scheme") return Field::Scheme; if (name == "upgrade") return Field::ConnectionSpecific; break;
+        case 10: if (name == ":authority") return Field::Authority; if (name == "connection") return Field::ConnectionSpecific; if (name == "keep-alive") return Field::ConnectionSpecific; break;
+        case 14: if (name == "content-length") return Field::ContentLength; break;
+        case 16: if (name == "proxy-connection") return Field::ConnectionSpecific; break;
+        case 17: if (name == "transfer-encoding") return Field::ConnectionSpecific; break;
+        }
+        return Field::Other;
+    }
+
+    static bool validFieldName(std::string_view name) {
+        size_t i = !name.empty() && name[0] == ':';
+        if (i == name.size()) return false;
+        for (; i < name.size(); i++) {
+            unsigned char c = (unsigned char) name[i];
+            if (!isTokenByte(c) || (c >= 'A' && c <= 'Z')) return false;
+        }
+        return true;
+    }
+
+    static bool validFieldValue(std::string_view value) {
+        if (!value.empty() && (value.front() == ' ' || value.front() == '\t' || value.back() == ' ' || value.back() == '\t')) return false;
+        for (unsigned char c : value) if (c < 0x20 && c != '\t') return false;
+        return true;
+    }
+
     us_quic_stream_t *stream;
+    const us_quic_header_t *headers = nullptr;
+    unsigned int headerCount = 0;
     std::string_view method, url, fullUrl, query, authority;
+    uint64_t contentLength = NO_CONTENT_LENGTH;
     std::pair<int, std::string_view *> params{-1, nullptr};
     char methodLower[32];
     bool yield = false;
+    bool malformed = true;
+    bool expectsContinue = false;
 };
 
 }
