@@ -344,10 +344,12 @@ pub fn __cp_deinit(self: *FlushQueueGuard) void {
                     }
                     if (_frame.callback.get()) |callback_value| {
                         _ = &callback_value;
+                        _ = self.client.uncork();
                         _ = self.client.dispatchWriteCallback(callback_value);
                     }
                     if (self.stream.dataFrameQueue.isEmpty()) {
                         if (_frame.end_stream) {
+                            _ = self.client.uncork();
                             if (self.stream.waitForTrailers) {
                                 _ = self.client.dispatch(.onWantTrailers, self.stream.getIdentifier());
                             } else {

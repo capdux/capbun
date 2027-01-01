@@ -79,9 +79,13 @@ pub struct FlushQueueGuard {
             if (dequeued_frame := _.stream.dataFrameQueue.dequeue()) {
                 let _frame = dequeued_frame;
                 if (_.client.outboundQueueSize > 0) _.client.outboundQueueSize -= 1;
-                if (callback_value := _frame.callback.get()) _.client.dispatchWriteCallback(callback_value);
+                if (callback_value := _frame.callback.get()) {
+                    _.client.uncork();
+                    _.client.dispatchWriteCallback(callback_value);
+                }
                 if (_.stream.dataFrameQueue.isEmpty()) {
                     if (_frame.end_stream) {
+                        _.client.uncork();
                         if (_.stream.waitForTrailers) {
                             _.client.dispatch(.onWantTrailers, _.stream.getIdentifier());
                         } else {
