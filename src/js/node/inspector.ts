@@ -48,10 +48,12 @@ let consoleHookInstalled = false;
 let isEmittingConsoleEvent = false;
 
 function emitInspectorWarning(err: unknown) {
-  if (err instanceof Error) {
-    process.emitWarning(err);
-    return;
-  }
+  try {
+    if (err instanceof Error) {
+      process.emitWarning(err);
+      return;
+    }
+  } catch {}
   let msg: string;
   try {
     msg = StringCtor(err);

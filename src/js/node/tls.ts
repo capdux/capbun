@@ -1673,7 +1673,7 @@ function cacheDefaultCACertificates() {
     for (let i = 0; i < bundled.length; ++i) {
       ArrayPrototypePush.$call(defaultCACertificates, bundled[i]);
     }
-    if (store === 2 || process.env.NODE_USE_SYSTEM_CA === "1" || process.env.NODE_USE_SYSTEM_CA === "true") {
+    if (store === 2) {
       const system = cacheSystemCACertificates();
       for (let i = 0; i < system.length; ++i) {
         ArrayPrototypePush.$call(defaultCACertificates, system[i]);

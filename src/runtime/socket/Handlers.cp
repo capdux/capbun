@@ -329,6 +329,11 @@ pub struct SocketConfig {
                 } else {},
                 .object s => {
                     ssl = SSLConfig.fromGenerated(vm, global, unsafe { &s })?;
+                    if (!is_server && ssl == null) {
+                        let cfg = SSLConfig.zero;
+                        cfg.reject_unauthorized = @intFromBool(vm.getTLSRejectUnauthorized());
+                        ssl = cfg;
+                    }
                     if (is_server && ssl != null) ssl.?.applyServerDefaults();
                 },
             }

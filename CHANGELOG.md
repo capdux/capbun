@@ -5282,3 +5282,9 @@
 
 ## 2027-01-01 (2,932 PASS milestone)
 - `src/jsc/bindings/ModuleLoader.cpp`, `src/jsc/bindings/JSCommonJSModule.cpp`: hold `Strong<JSModuleGraph>` across async fetch and synthetic CJS evaluation (prevents temporary `new Bun.ModuleGraph().import()` from being collected mid-import) -> `require-extensions.test.ts` **28/0/1 FULL PASS**.
+
+## 2027-01-01 (TLS + inspector +7)
+- `packages/bun-usockets/src/crypto/openssl.c`: drop `:!kRSA` from default cipher list.
+- `src/js/node/tls.ts`: align `getCACertificates('default')` with native `getUseSystemCA()` -> `test-use-system-ca.test.ts` **50/22 -> 54/18**.
+- `src/runtime/socket/Handlers.{cp,zig}`: default `!is_server && tls: {}` to `SSLConfig.zero` with `vm.getTLSRejectUnauthorized()` -> `default-ca-native-clients.test.ts` **8/10 -> 10/8**.
+- `src/js/node/inspector.ts`: guard `instanceof Error` in `emitInspectorWarning` for revoked `Proxy` -> `inspector.test.ts` **14/13 -> 15/12**.

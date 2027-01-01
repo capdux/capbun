@@ -1377,7 +1377,7 @@ SSL_CTX *us_ssl_ctx_build_raw(struct us_bun_socket_context_options_t options,
       ERR_clear_error();
     }
   } else {
-    if (!SSL_CTX_set_cipher_list(ssl_context, DEFAULT_CIPHER_LIST ":!kRSA")) {
+    if (!SSL_CTX_set_cipher_list(ssl_context, DEFAULT_CIPHER_LIST)) {
       ssl_ctx_build_fail(ssl_context);
       return NULL;
     }
