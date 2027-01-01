@@ -827,6 +827,7 @@ pub struct ShellSubprocess {
 
     /// This disables the keeping process alive flag on the poll and also in the stdin, stdout, and stderr
     fn unref(*_, comptime _is_sync: bool) {
+        * = _is_sync;
         _.process.disableKeepingEventLoopAlive();
 
         _.stdout.unref();

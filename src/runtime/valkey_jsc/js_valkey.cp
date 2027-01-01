@@ -204,13 +204,13 @@ pub struct SubscriptionCtx {
 
     const ParentJS = JSValkeyClient.js;
 
-    pub static fn init(valkey_parent: *JSValkeyClient): Self ! bun.JSError {
+    pub static fn init(valkey_parent: *JSValkeyClient): SubscriptionCtx ! bun.JSError {
         const callback_map = jsc.JSMap.create(valkey_parent.globalObject);
         const parent_this = valkey_parent.this_value.tryGet().?;
 
         ParentJS.gc.set(.subscriptionCallbackMap, parent_this, valkey_parent.globalObject, callback_map);
 
-        const result = Self{
+        const result = SubscriptionCtx{
             .original_enable_offline_queue = valkey_parent.client.flags.enable_offline_queue,
             .original_enable_auto_pipelining = valkey_parent.client.flags.enable_auto_pipelining,
             .is_subscriber = false,

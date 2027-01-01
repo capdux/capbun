@@ -186,19 +186,44 @@ struct FindImportedPartsVisitor {
 
         const records = _.import_records[source_index].slice();
 
+        const is_page = _.c.parse_graph.input_files.items(.loader)[source_index] == .html;
+        const css_asts = _.c.graph.ast.items(.css);
+        let calls_wrapper = false;
+        if (is_page) {
+            for (i of 0..records.len) {
+                if (_.c.wrappedScript(&records[i]) != null) {
+                    calls_wrapper = true;
+                    break;
+                }
+            }
+            if (!calls_wrapper) {
+                for (i of 0..records.len) {
+                    const record: *const ImportRecord = &records[i];
+                    if (record.source_index.isValid() && css_asts[record.source_index.get()] == null) {
+                        _.visit(record.source_index.get(), with_code_splitting, with_scb);
+                    }
+                }
+            }
+        }
+
         let part_index: u32 = 0;
         for (part of parts) {
             defer part_index += 1;
             const is_part_in_this_chunk = is_file_in_chunk && part.is_live;
-            for (record_id of part.import_record_indices.slice()) {
-                const record: *const ImportRecord = &records[record_id];
-                if (record.source_index.isValid() && (record.kind == .stmt || is_part_in_this_chunk)) {
-                    if (_.c.isExternalDynamicImport(record, source_index)) {
-                        // Don't follow import() dependencies
-                        continue;
-                    }
+            if (!(is_page && !calls_wrapper)) {
+                for (record_id of part.import_record_indices.slice()) {
+                    const record: *const ImportRecord = &records[record_id];
+                    if (record.source_index.isValid() && (record.kind == .stmt || is_page || is_part_in_this_chunk)) {
+                        if (is_page && css_asts[record.source_index.get()] != null) {
+                            continue;
+                        }
+                        if (_.c.isExternalDynamicImport(record, source_index)) {
+                            // Don't follow import() dependencies
+                            continue;
+                        }
 
-                    _.visit(record.source_index.get(), with_code_splitting, with_scb);
+                        _.visit(record.source_index.get(), with_code_splitting, with_scb);
+                    }
                 }
             }
 

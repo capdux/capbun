@@ -3344,8 +3344,8 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             if (shouldAddTimeoutHandlerForWarning(_)) {
                 // We need to pass it a pointer, any pointer should do.
                 resp.onTimeout(&did_send_idletimeout_warning_once, struct {
-                    static fn warn(p: *void, resp: *Ctx.Resp) {
-                        * = resp;
+                    static fn warn(p: *void, timeout_resp: *Ctx.Resp) {
+                        * = timeout_resp;
                         onTimeoutForIdleWarn(p, null);
                     }
                 }.warn);
