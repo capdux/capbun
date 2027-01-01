@@ -54,6 +54,11 @@ pub struct CrashedFile {
     reason: string,
 }
 
+pub struct PartialJUnitCase {
+    file_idx: u32,
+    xml: string,
+}
+
 pub struct Coordinator {
     vm: *jsc.VirtualMachine,
     reporter: *CommandLineReporter,
@@ -84,6 +89,8 @@ pub struct Coordinator {
     spawned_count: u32 = 0,
     live_workers: u32 = 0,
     crashed_files: std.ArrayListUnmanaged(CrashedFile) = .empty,
+    partial_junit_cases: std.ArrayListUnmanaged(PartialJUnitCase) = .empty,
+    abort_exit_code: u8? = null,
     bailed: bool = false,
     aborted_on_panic: bool = false,
     last_printed_dot: bool = false,
@@ -153,7 +160,7 @@ pub struct Coordinator {
     /// the coordinator can't run this (SIGKILL): PDEATHSIG on Linux,
     /// kill-on-close Job Object on Windows. macOS has neither; the process
     /// group kill here plus stdin EOF in the worker loop is the best effort.
-    fn abortAll(*_): noreturn {
+    fn abortAll(*_) {
         AbortHandler.uninstall();
         const spawned_workers = _.workers[0.._.spawned_count];
         for (*w of spawned_workers) {
@@ -166,11 +173,28 @@ pub struct Coordinator {
                 }
             }
         }
-        if (d := _.worker_tmpdir) bun.FD.cwd().deleteTree(d) catch {};
+        for (*w of spawned_workers) {
+            if (idx := w.inflight) {
+                bun.handleOom(_.crashed_files.append(bun.default_allocator, CrashedFile{
+                    file_idx: idx,
+                    reason: bun.handleOom(bun.default_allocator.dupe(u8, "interrupted while still running")),
+                }));
+                w.inflight = null;
+            }
+        }
+        const all_workers = _.workers;
+        for (*w of all_workers) {
+            while (idx := w.range.popFront()) {
+                bun.handleOom(_.crashed_files.append(bun.default_allocator, CrashedFile{
+                    file_idx: idx,
+                    reason: bun.handleOom(bun.default_allocator.dupe(u8, "aborted: interrupted before it started")),
+                }));
+            }
+        }
         Output.prettyError("\nInterrupted\n", .{});
         Output.flush();
         const sig = abort_signal.load(.acquire);
-        bun.Global.exit(if (sig > 0) @intCast(128 + sig) else 130);
+        _.abort_exit_code = if (sig > 0) @intCast(128 + sig) else 130;
     }
 
     fn spawnWorker(*_): bool {
@@ -297,7 +321,14 @@ pub struct Coordinator {
             .test_done => {
                 const idx = rd.u32_();
                 const formatted = rd.str();
+                const junit_testcase = rd.str();
                 if (w.inflight != idx) return;
+                if (junit_testcase.len > 0) {
+                    bun.handleOom(_.partial_junit_cases.append(bun.default_allocator, PartialJUnitCase{
+                        file_idx: idx,
+                        xml: bun.handleOom(bun.default_allocator.dupe(u8, junit_testcase)),
+                    }));
+                }
                 w.readOutputWrittenSoFar();
                 _.flushCaptured(w);
                 if (formatted.len == 0) return; // e.g. pass under --only-failures

@@ -182,6 +182,7 @@ pub fn begin(self: *WorkerLoop) void {
                 _ = bun.Global.exit(1);
             }
             worker_cmds = (&self.cmds);
+            worker_reporter = self.reporter;
             if (comptime (Environment.isDebug or Environment.enable_asan)) {
                 if (bun.getenvZ("BUN_TEST_WORKER_EXIT_BEFORE_READY")) |val| {
                     _ = &val;
@@ -220,6 +221,7 @@ pub fn begin(self: *WorkerLoop) void {
                 const before = (self.reporter.summary()).*;
                 const before_unhandled = self.reporter.jest.unhandled_errors_between_tests;
                 const isolate = self.vm.test_isolation_enabled;
+                worker_junit_sent_len = 0;
                 _ = (blk_catch_1: { break :blk_catch_1 ((TestCommand.run(self.reporter, self.vm, self.cmds.pending_path.items, .{ .first = (isolate or self.first_file), .last = isolate })) catch |e| { _ = &e; break :blk_catch_1 test_command.handleTopLevelTestErrorBeforeJavaScriptStart(e); }); });
                 self.first_file = false;
                 if (isolate) {
@@ -271,6 +273,8 @@ const jsc = bun.jsc;
 pub const default_scale_up_after_ms = 5;
 var worker_frame: Frame = .{};
 var worker_cmds: ?*WorkerCommands = null;
+var worker_reporter: ?*CommandLineReporter = null;
+var worker_junit_sent_len: usize = 0;
 
 pub fn printZ(a: std.mem.Allocator, comptime fmt: []const u8, args: anytype) ![*:0]const u8 {
         const s = try std.fmt.allocPrintSentinel(a, fmt, args, 0);
@@ -394,6 +398,14 @@ pub fn runAsCoordinator(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine,
                 _ = aggregate.mergeJUnitFragments((&coord), outfile, reporter.summary());
             }
         }
+        if (coord.abort_exit_code) |code| {
+            _ = &code;
+            if (coord.worker_tmpdir) |d| {
+                _ = &d;
+                _ = (blk_catch_6: { break :blk_catch_6 ((bun.FD.cwd().deleteTree(d)) catch |__ce_6| { _ = &__ce_6;  }); });
+            }
+            _ = bun.Global.exit(code);
+        }
         if (coverage_opts.enabled) {
             switch (Output.enable_ansi_colors_stderr) {
 inline else => |colors| {
@@ -413,7 +425,7 @@ pub fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context) !@F
         var argv: std.ArrayListUnmanaged(std.meta.Child(@FieldType(Coordinator, "argv"))) = .empty;
         _ = &argv;
         const opts = (&ctx.test_options);
-        _ = try argv.append(arena_alloc, ((blk_catch_6: { break :blk_catch_6 ((bun.selfExePath()) catch |__ce_6| { _ = &__ce_6; return error.SelfExePathFailed; }); })).ptr);
+        _ = try argv.append(arena_alloc, ((blk_catch_7: { break :blk_catch_7 ((bun.selfExePath()) catch |__ce_7| { _ = &__ce_7; return error.SelfExePathFailed; }); })).ptr);
         _ = try argv.append(arena_alloc, "test");
         _ = try argv.append(arena_alloc, "--test-worker");
         _ = try argv.append(arena_alloc, (if (opts.isolate) "--isolate" else "--no-isolate"));
@@ -689,8 +701,8 @@ pub fn runAsWorker(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, ctx:
 pub fn workerFlushAggregates(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, ctx: Command.Context, worker_tmp: ?[]const u8, cmds: *WorkerCommands) void {
         if (jsc.Jest.Jest.runner) |runner| {
             _ = &runner;
-            _ = (blk_catch_7: { break :blk_catch_7 ((runner.snapshots.writeInlineSnapshots()) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 false; }); });
-            _ = (blk_catch_8: { break :blk_catch_8 ((runner.snapshots.writeSnapshotFile()) catch |__ce_8| { _ = &__ce_8;  }); });
+            _ = (blk_catch_8: { break :blk_catch_8 ((runner.snapshots.writeInlineSnapshots()) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 false; }); });
+            _ = (blk_catch_9: { break :blk_catch_9 ((runner.snapshots.writeSnapshotFile()) catch |__ce_9| { _ = &__ce_9;  }); });
         }
         _ = worker_frame.begin(.repeat_bufs);
         _ = worker_frame.str(reporter.failures_to_repeat_buf.items);
@@ -704,8 +716,8 @@ pub fn workerFlushAggregates(reporter: *CommandLineReporter, vm: *jsc.VirtualMac
                 const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/cov{d}.lcov", .{ dir, id }, 0));
                 var lcov_ok = true;
                 _ = &lcov_ok;
-                _ = (blk_catch_9: { break :blk_catch_9 ((reporter.writeLcovOnly(vm, (&ctx.test_options.coverage), path)) catch |e| { _ = &e; lcov_ok = false;
-                break :blk_catch_9 Output.err(e, "failed to write coverage fragment to {s}", .{ path }); }); });
+                _ = (blk_catch_10: { break :blk_catch_10 ((reporter.writeLcovOnly(vm, (&ctx.test_options.coverage), path)) catch |e| { _ = &e; lcov_ok = false;
+                break :blk_catch_10 Output.err(e, "failed to write coverage fragment to {s}", .{ path }); }); });
                 if (lcov_ok) {
                     _ = worker_frame.begin(.coverage_file);
                     _ = worker_frame.str(path);
@@ -723,5 +735,23 @@ pub fn workerEmitTestDone(file_idx: u32, formatted_line: []const u8) void {
         _ = worker_frame.begin(.test_done);
         _ = worker_frame.u32_(file_idx);
         _ = worker_frame.str(formatted_line);
+        var junit_testcase: []const u8 = "";
+        _ = &junit_testcase;
+        if (worker_reporter) |r| {
+            _ = &r;
+            if (r.reporters.junit) |junit| {
+                _ = &junit;
+                const items = junit.contents.items;
+                if ((items.len > worker_junit_sent_len)) {
+                    const delta = items[worker_junit_sent_len..];
+                    worker_junit_sent_len = items.len;
+                    if (bun.strings.indexOf(delta, "<testcase")) |tc_pos| {
+                        _ = &tc_pos;
+                        junit_testcase = delta[tc_pos..];
+                    }
+                }
+            }
+        }
+        _ = worker_frame.str(junit_testcase);
         _ = cmds.send(worker_frame.finish());
 }

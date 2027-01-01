@@ -118,6 +118,7 @@ pub struct WorkerLoop {
             bun.Global.exit(1);
         }
         worker_cmds = &mut _.cmds;
+        worker_reporter = _.reporter;
 
         if (comptime (Environment.isDebug || Environment.enable_asan)) {
             if (val := bun.getenvZ("BUN_TEST_WORKER_EXIT_BEFORE_READY")) {
@@ -151,6 +152,7 @@ pub struct WorkerLoop {
             const before_unhandled = _.reporter.jest.unhandled_errors_between_tests;
 
             const isolate = _.vm.test_isolation_enabled;
+            worker_junit_sent_len = 0;
             TestCommand.run(_.reporter, _.vm, _.cmds.pending_path.items, { first: isolate || _.first_file, last: isolate }) catch e => test_command.handleTopLevelTestErrorBeforeJavaScriptStart(e);
             _.first_file = false;
             if (isolate) { _.vm.swapGlobalForTestIsolation(); _.reporter.jest.bun_test_root.resetHookScopeForTestIsolation(); }
@@ -187,6 +189,8 @@ let worker_frame: Frame = {};
 /// Set in `runAsWorker` so `workerEmitTestDone` (called from
 /// `CommandLineReporter.handleTestCompleted`) can reach the channel.
 let worker_cmds: (*WorkerCommands)? = null;
+let worker_reporter: (*CommandLineReporter)? = null;
+let worker_junit_sent_len: usize = 0;
 
 /// Returns true if files were actually run via the worker pool, false if it
 /// fell back to the sequential path (≤1 effective worker). The caller uses
@@ -333,6 +337,12 @@ pub fn runAsCoordinator(
         if (outfile := ctx.test_options.reporter_outfile) {
             aggregate.mergeJUnitFragments(&mut coord, outfile, reporter.summary());
         }
+    }
+    if (code := coord.abort_exit_code) {
+        if (d := coord.worker_tmpdir) {
+            bun.FD.cwd().deleteTree(d) catch {};
+        }
+        bun.Global.exit(code);
     }
     if (coverage_opts.enabled) {
         switch (Output.enable_ansi_colors_stderr) {
@@ -639,5 +649,19 @@ pub fn workerEmitTestDone(file_idx: u32, formatted_line: []const u8) {
     worker_frame.begin(.test_done);
     worker_frame.u32_(file_idx);
     worker_frame.str(formatted_line);
+    let junit_testcase: []const u8 = "";
+    if (r := worker_reporter) {
+        if (junit := r.reporters.junit) {
+            const items = junit.contents.items;
+            if (items.len > worker_junit_sent_len) {
+                const delta = items[worker_junit_sent_len..];
+                worker_junit_sent_len = items.len;
+                if (tc_pos := bun.strings.indexOf(delta, "<testcase")) {
+                    junit_testcase = delta[tc_pos..];
+                }
+            }
+        }
+    }
+    worker_frame.str(junit_testcase);
     cmds.send(worker_frame.finish());
 }

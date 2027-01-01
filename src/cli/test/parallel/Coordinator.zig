@@ -125,6 +125,11 @@ pub const CrashedFile = struct {
     reason: []const u8,
 };
 
+pub const PartialJUnitCase = struct {
+    file_idx: u32,
+    xml: []const u8,
+};
+
 pub const Coordinator = struct {
     vm: *jsc.VirtualMachine,
     reporter: *CommandLineReporter,
@@ -147,6 +152,8 @@ pub const Coordinator = struct {
     spawned_count: u32 = 0,
     live_workers: u32 = 0,
     crashed_files: std.ArrayListUnmanaged(CrashedFile) = .empty,
+    partial_junit_cases: std.ArrayListUnmanaged(PartialJUnitCase) = .empty,
+    abort_exit_code: ?u8 = null,
     bailed: bool = false,
     aborted_on_panic: bool = false,
     last_printed_dot: bool = false,
@@ -224,7 +231,7 @@ pub fn drive(self: *Coordinator) void {
             }
     }
     
-pub fn abortAll(self: *Coordinator) noreturn {
+pub fn abortAll(self: *Coordinator) void {
             _ = AbortHandler.uninstall();
             const spawned_workers = self.workers[0..self.spawned_count];
             for (cp_mut_slice(&spawned_workers)) |*w| {
@@ -239,14 +246,26 @@ pub fn abortAll(self: *Coordinator) noreturn {
                     }
                 }
             }
-            if (self.worker_tmpdir) |d| {
-                _ = &d;
-                _ = (blk_catch_0: { break :blk_catch_0 ((bun.FD.cwd().deleteTree(d)) catch |__ce_0| { _ = &__ce_0;  }); });
+            for (cp_mut_slice(&spawned_workers)) |*w| {
+                _ = &w;
+                if ((w.*).inflight) |idx| {
+                    _ = &idx;
+                    _ = bun.handleOom(self.crashed_files.append(bun.default_allocator, CrashedFile{ .file_idx = idx, .reason = bun.handleOom(bun.default_allocator.dupe(u8, "interrupted while still running")) }));
+                    (w.*).inflight = null;
+                }
+            }
+            const all_workers = self.workers;
+            for (cp_mut_slice(&all_workers)) |*w| {
+                _ = &w;
+                while ((w.*).range.popFront()) |idx| {
+                    _ = &idx;
+                    _ = bun.handleOom(self.crashed_files.append(bun.default_allocator, CrashedFile{ .file_idx = idx, .reason = bun.handleOom(bun.default_allocator.dupe(u8, "aborted: interrupted before it started")) }));
+                }
             }
             _ = Output.prettyError("\nInterrupted\n", .{});
             _ = Output.flush();
             const sig = abort_signal.load(.acquire);
-            _ = bun.Global.exit((if ((sig > 0)) @intCast((128 + sig)) else 130));
+            self.abort_exit_code = (if ((sig > 0)) @intCast((128 + sig)) else 130);
     }
     
 pub fn spawnWorker(self: *Coordinator) bool {
@@ -256,7 +275,7 @@ pub fn spawnWorker(self: *Coordinator) bool {
             w.ipc = .{};
             w.out = .{ .role = .stdout, .worker = w };
             w.err = .{ .role = .stderr, .worker = w };
-            _ = (blk_catch_1: { break :blk_catch_1 ((w.start()) catch |e| { _ = &e; _ = Output.err(e, "failed to spawn test worker", .{});
+            _ = (blk_catch_0: { break :blk_catch_0 ((w.start()) catch |e| { _ = &e; _ = Output.err(e, "failed to spawn test worker", .{});
             if ((self.live_workers == 0)) {
                 _ = bun.Global.exit(1);
             }
@@ -349,12 +368,12 @@ pub fn ensureHeader(self: *Coordinator, file_idx: u32) void {
                 return;
             }
             self.last_header_idx = file_idx;
-            _ = (blk_catch_2: { break :blk_catch_2 ((Output.errorWriter().print("\n{s}:\n", .{ self.relPath(file_idx) })) catch |__ce_2| { _ = &__ce_2;  }); });
+            _ = (blk_catch_1: { break :blk_catch_1 ((Output.errorWriter().print("\n{s}:\n", .{ self.relPath(file_idx) })) catch |__ce_1| { _ = &__ce_1;  }); });
     }
     
 pub fn breakDots(self: *Coordinator) void {
             if (self.last_printed_dot) {
-                _ = (blk_catch_3: { break :blk_catch_3 ((Output.errorWriter().writeByte(10)) catch |__ce_3| { _ = &__ce_3;  }); });
+                _ = (blk_catch_2: { break :blk_catch_2 ((Output.errorWriter().writeByte(10)) catch |__ce_2| { _ = &__ce_2;  }); });
                 self.last_printed_dot = false;
             }
     }
@@ -375,9 +394,9 @@ pub fn flushCaptured(self: *Coordinator, w: *Worker) void {
                 _ = &idx;
                 _ = self.ensureHeader(idx);
             }
-            _ = (blk_catch_4: { break :blk_catch_4 ((Output.errorWriter().writeAll(w.captured.items)) catch |__ce_4| { _ = &__ce_4;  }); });
+            _ = (blk_catch_3: { break :blk_catch_3 ((Output.errorWriter().writeAll(w.captured.items)) catch |__ce_3| { _ = &__ce_3;  }); });
             if ((!bun.strings.endsWithChar(w.captured.items, 10))) {
-                _ = (blk_catch_5: { break :blk_catch_5 ((Output.errorWriter().writeByte(10)) catch |__ce_5| { _ = &__ce_5;  }); });
+                _ = (blk_catch_4: { break :blk_catch_4 ((Output.errorWriter().writeByte(10)) catch |__ce_4| { _ = &__ce_4;  }); });
             }
             _ = w.captured.clearRetainingCapacity();
     }
@@ -404,8 +423,12 @@ _ = rd.u32_();
 .test_done => {
 const idx = rd.u32_();
             const formatted = rd.str();
+            const junit_testcase = rd.str();
             if ((w.inflight != idx)) {
                 return;
+            }
+            if ((junit_testcase.len > 0)) {
+                _ = bun.handleOom(self.partial_junit_cases.append(bun.default_allocator, PartialJUnitCase{ .file_idx = idx, .xml = bun.handleOom(bun.default_allocator.dupe(u8, junit_testcase)) }));
             }
             _ = w.readOutputWrittenSoFar();
             _ = self.flushCaptured(w);
@@ -417,7 +440,7 @@ const idx = rd.u32_();
                 _ = self.breakDots();
                 _ = self.ensureHeader(idx);
             }
-            _ = (blk_catch_6: { break :blk_catch_6 ((Output.errorWriter().writeAll(formatted)) catch |__ce_6| { _ = &__ce_6;  }); });
+            _ = (blk_catch_5: { break :blk_catch_5 ((Output.errorWriter().writeAll(formatted)) catch |__ce_5| { _ = &__ce_5;  }); });
             self.last_printed_dot = is_dot;
             _ = Output.flush();
 },
@@ -559,9 +582,9 @@ pub fn reapWorker(self: *Coordinator, w: *Worker, status: bun.spawn.Status) void
                 w.process = null;
                 var start_ok = true;
                 _ = &start_ok;
-                _ = (blk_catch_8: { break :blk_catch_8 ((w.start()) catch |e| { _ = &e; _ = Output.err(e, "failed to respawn test worker", .{});
+                _ = (blk_catch_7: { break :blk_catch_7 ((w.start()) catch |e| { _ = &e; _ = Output.err(e, "failed to respawn test worker", .{});
                 start_ok = false;
-                break :blk_catch_8 {}; }); });
+                break :blk_catch_7 {}; }); });
                 if (start_ok) {
                     respawned = true;
                 }
