@@ -104,11 +104,71 @@ const buffer_size: usize = 8192;
 
 @c {
     fn Bun__onSignalForJS(number: i32, globalObject: *jsc.JSGlobalObject): bool;
+    fn Bun__installWatchModeSignalHandler(number: i32);
 }
 
 let is_restarting: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
 let unseen_signals: std.atomic.Value(u32) = std.atomic.Value(u32).init(0);
 let signals_sent_by_script: std.atomic.Value(u32) = std.atomic.Value(u32).init(0);
+const sigint_number: u8 = 2;
+
+let watch_mode_kill_signal: std.atomic.Value(u8) = std.atomic.Value(u8).init(0);
+let watch_kill_signal_listeners: std.atomic.Value(u32) = std.atomic.Value(u32).init(0);
+let watch_sigint_listeners: std.atomic.Value(u32) = std.atomic.Value(u32).init(0);
+let is_emitting_watch_kill_signal: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
+
+fn isUncatchableSignal(number: i32): bool {
+    if (comptime Environment.isPosix) {
+        return number == @intFromEnum(bun.SignalCode.SIGKILL) ||
+            number == @intFromEnum(bun.SignalCode.SIGSTOP);
+    }
+    return false;
+}
+
+@export @c fn Bun__onSignalListenerCountChanged(number: i32, count: i32) {
+    const watch_signal: i32 = @intCast(watch_mode_kill_signal.load(.monotonic));
+    if (watch_signal == 0) return;
+    const clamped: u32 = if (count > 0) @intCast(count) else 0;
+    if (number == watch_signal && !isUncatchableSignal(number)) {
+        watch_kill_signal_listeners.store(clamped, .release);
+    }
+    if (number == @as(i32, sigint_number)) {
+        watch_sigint_listeners.store(clamped, .release);
+    }
+}
+
+pub fn watchKillSignalHasListeners(): bool {
+    return watch_kill_signal_listeners.load(.acquire) > 0;
+}
+
+pub fn enableWatchModeSignals(kill_signal: bun.SignalCode) {
+    watch_mode_kill_signal.store(@intFromEnum(kill_signal), .monotonic);
+    if (comptime Environment.isPosix) {
+        Bun__installWatchModeSignalHandler(@intFromEnum(bun.SignalCode.SIGINT));
+    }
+}
+
+pub fn setWatchKillSignal(kill_signal: bun.SignalCode) {
+    watch_mode_kill_signal.store(@intFromEnum(kill_signal), .monotonic);
+}
+
+pub fn isEmittingWatchKillSignal(): bool {
+    return is_emitting_watch_kill_signal.load(.monotonic);
+}
+
+pub fn emitWatchKillSignalBeforeReload(global_object: *jsc.JSGlobalObject) {
+    const sig = watch_mode_kill_signal.load(.monotonic);
+    if (sig == 0 || isUncatchableSignal(@intCast(sig))) return;
+    is_emitting_watch_kill_signal.store(true, .monotonic);
+    * = Bun__onSignalForJS(@intCast(sig), global_object);
+}
+
+pub fn triggerWatchKillSignalFromWatcher() {
+    const sig = watch_mode_kill_signal.load(.monotonic);
+    if (sig == 0 || isUncatchableSignal(@intCast(sig))) return;
+    is_emitting_watch_kill_signal.store(true, .monotonic);
+    Bun__onPosixSignal(@intCast(sig));
+}
 
 fn isEndSignal(number: i32): bool {
     if (comptime Environment.isPosix) {
@@ -198,6 +258,12 @@ pub struct PosixSignalTask {
 /// This is the signal handler entry point. Calls enqueue on the ring buffer.
 @export @c fn Bun__onPosixSignal(number: i32) {
     if (comptime Environment.isPosix) {
+        if (number == @as(i32, sigint_number) &&
+            watch_mode_kill_signal.load(.monotonic) != 0 &&
+            watch_sigint_listeners.load(.acquire) == 0)
+        {
+            std.c._exit(0);
+        }
         if (isEndSignal(number) && number >= 0 && number < 32) {
             const bit: u32 = @as(u32, 1) << @intCast(number);
             * = unseen_signals.fetchOr(bit, .seq_cst);
@@ -232,4 +298,5 @@ comptime {
         * = Bun__ensureSignalHandler;
         * = Bun__onPosixSignal;
     }
+    * = Bun__onSignalListenerCountChanged;
 }

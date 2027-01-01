@@ -1630,6 +1630,7 @@ if ((client.pending_internal_promise_reported_at != client.hot_reload_counter)) 
         _ = Output.debug("Reloading...", .{});
         const should_clear_terminal = (!client.transpiler.env.hasSetNoClearTerminalOnReload((!Output.enable_ansi_colors_stdout)));
         if ((client.hot_reload == .watch)) {
+            _ = jsc.PosixSignalHandle.emitWatchKillSignalBeforeReload(client.global);
             _ = Output.flush();
             _ = bun.reloadProcess(bun.default_allocator, should_clear_terminal, false);
         }

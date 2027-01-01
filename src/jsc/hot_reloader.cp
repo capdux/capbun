@@ -14,6 +14,41 @@ struct FlushEvictionsGuard<T> {
 }
 
 pub let clear_screen: bool = false;
+let watch_reload_grace_armed: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
+
+fn forceWatchReload(clear_screen_flag: bool): noreturn {
+    Output.flush();
+    bun.reloadProcess(bun.default_allocator, clear_screen_flag, false);
+    unreachable;
+}
+
+fn watchReloadGraceThreadMain(clear_screen_flag: bool) {
+    const step_ms: u64 = 10;
+    const drain_ms: u64 = 500;
+    const handler_ms: u64 = 2000;
+    let deadline: u64 = drain_ms;
+    let extended = false;
+    let waited: u64 = 0;
+    while (waited < deadline) {
+        if (!extended && jsc.PosixSignalHandle.isEmittingWatchKillSignal()) {
+            deadline = waited + handler_ms;
+            extended = true;
+        }
+        std.Thread.sleep(step_ms * std.time.ns_per_ms);
+        waited += step_ms;
+    }
+    forceWatchReload(clear_screen_flag);
+}
+
+fn armWatchReloadGraceTimer(clear_screen_flag: bool) {
+    if (watch_reload_grace_armed.load(.monotonic)) return;
+    if (thread := std.Thread.spawn({}, watchReloadGraceThreadMain, .{clear_screen_flag}) catch null) {
+        watch_reload_grace_armed.store(true, .monotonic);
+        thread.detach();
+    } else {
+        forceWatchReload(clear_screen_flag);
+    }
+}
 
 struct OutputFlushGuard {
     ~init() {
@@ -248,7 +283,11 @@ pub fn NewTask(comptime Ctx: type, comptime Reloader: type, comptime reload_imme
 
         pub fn run(*_) {
             while (_.reloader.pending_count.swap(0, .monotonic) > 0) {
-                _.reloader.ctx.reload(_);
+                if (comptime reload_immediately) {
+                    _.reloader.ctx.reload(null);
+                } else {
+                    _.reloader.ctx.reload(_);
+                }
             }
         }
 
@@ -258,28 +297,42 @@ pub fn NewTask(comptime Ctx: type, comptime Reloader: type, comptime reload_imme
                 return;
 
             if (comptime reload_immediately) {
-                Output.flush();
+                if (!jsc.PosixSignalHandle.watchKillSignalHasListeners()) {
+                    Output.flush();
+                    if (comptime Ctx == ImportWatcher) {
+                        if (rare := _.reloader.ctx.rare_data)
+                            rare.closeAllListenSocketsForWatchMode();
+                    }
+                    flushChangedPathsForReload();
+                    bun.reloadProcess(bun.default_allocator, clear_screen, false);
+                    unreachable;
+                }
                 if (comptime Ctx == ImportWatcher) {
                     if (rare := _.reloader.ctx.rare_data)
                         rare.closeAllListenSocketsForWatchMode();
                 }
-                flushChangedPathsForReload();
-                bun.reloadProcess(bun.default_allocator, clear_screen, false);
-                unreachable;
             }
 
-            * = _.reloader.pending_count.fetchAdd(1, .monotonic);
+            if (comptime reload_immediately && Ctx != jsc.VirtualMachine) {
+                _.count = 0;
+                return;
+            } else {
+                * = _.reloader.pending_count.fetchAdd(1, .monotonic);
 
-            BunDebugger__willHotReload();
-            let that = bun.new(@This(), undefined);
-            that.reloader = _.reloader;
-            that.count = _.count;
-            that.paths = _.paths;
-            that.hashes = _.hashes;
-            that.concurrent_task = undefined;
-            that.concurrent_task = { task: jsc.Task.init(that) };
-            that.reloader.enqueueTaskConcurrent(&that.concurrent_task);
-            _.count = 0;
+                BunDebugger__willHotReload();
+                let that = bun.new(@This(), undefined);
+                that.reloader = _.reloader;
+                that.count = _.count;
+                that.paths = _.paths;
+                that.hashes = _.hashes;
+                that.concurrent_task = undefined;
+                that.concurrent_task = { task: jsc.Task.init(that) };
+                that.reloader.enqueueTaskConcurrent(&that.concurrent_task);
+                if (comptime reload_immediately) {
+                    armWatchReloadGraceTimer(clear_screen);
+                }
+                _.count = 0;
+            }
         }
 
         pub fn deinit(*_) {
@@ -335,9 +388,6 @@ pub fn NewHotReloader(comptime Ctx: type, comptime EventLoopType: type, comptime
         }
 
         pub fn enqueueTaskConcurrent(task: *jsc.ConcurrentTask) {
-            if (comptime reload_immediately)
-                unreachable;
-
             _.eventLoop().enqueueTaskConcurrent(task);
         }
 

@@ -357,6 +357,12 @@ fn setCwd_(globalObject: *jsc.JSGlobalObject, to: *jsc.ZigString): bun.JSError!j
         // instead to terminate the worker sooner
         worker.exit();
     } else {
+        if (jsc.PosixSignalHandle.isEmittingWatchKillSignal()) {
+            const should_clear_terminal = !vm.transpiler.env.hasSetNoClearTerminalOnReload(!bun.Output.enable_ansi_colors_stdout);
+            bun.Output.flush();
+            bun.reloadProcess(bun.default_allocator, should_clear_terminal, false);
+            unreachable;
+        }
         vm.onExitWithOptions(false);
         vm.globalExit();
     }

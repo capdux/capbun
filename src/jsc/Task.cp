@@ -79,6 +79,7 @@ const ManagedTask = jsc.ManagedTask;
 const PosixSignalTask = jsc.PosixSignalTask;
 const MemoryPressureTask = bun.api.node.memory_pressure.MemoryPressureTask;
 const HotReloadTask = jsc.hot_reloader.HotReloader.Task;
+const WatchReloadTask = jsc.hot_reloader.WatchReloader.Task;
 const StreamPending = jsc.WebCore.streams.Result.Pending;
 
 const NativeBrotli = jsc.API.NativeBrotli;
@@ -162,6 +163,7 @@ pub const Task = TaggedPointerUnion(.{
     Futimes,
     GetAddrInfoRequestTask,
     HotReloadTask,
+    WatchReloadTask,
     ImmediateObject,
     JSCDeferredWorkTask,
     Lchmod,
@@ -400,6 +402,13 @@ pub fn tickQueueWithCount(el: *EventLoop, virtual_machine: *VirtualMachine, coun
             @field(Task.Tag, @typeName(HotReloadTask)) => {
                 const transform_task: *HotReloadTask = task.get(HotReloadTask).?;
                 const _guard = DeinitGuard<HotReloadTask>{ ptr: transform_task };
+                transform_task.run();
+                counter.* = 0;
+                return;
+            },
+            @field(Task.Tag, @typeName(WatchReloadTask)) => {
+                const transform_task: *WatchReloadTask = task.get(WatchReloadTask).?;
+                const _guard = DeinitGuard<WatchReloadTask>{ ptr: transform_task };
                 transform_task.run();
                 counter.* = 0;
                 return;

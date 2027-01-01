@@ -227,6 +227,7 @@ pub fn init(file: []const u8) MainFile {
 
 const string = []const u8;
 pub var clear_screen: bool = false;
+var watch_reload_grace_armed: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
 pub const HotReloader = NewHotReloader(VirtualMachine, jsc.EventLoop, false);
 pub const WatchReloader = NewHotReloader(VirtualMachine, jsc.EventLoop, true);
 pub var watch_changed_paths: ?*bun.StringSet = null;
@@ -241,6 +242,46 @@ const strings = bun.strings;
 const jsc = bun.jsc;
 const MarkedArrayBuffer = bun.jsc.MarkedArrayBuffer;
 const VirtualMachine = jsc.VirtualMachine;
+
+pub fn forceWatchReload(clear_screen_flag: bool) noreturn {
+        _ = Output.flush();
+        _ = bun.reloadProcess(bun.default_allocator, clear_screen_flag, false);
+        _ = unreachable;
+}
+
+pub fn watchReloadGraceThreadMain(clear_screen_flag: bool) void {
+        const step_ms: u64 = 10;
+        const drain_ms: u64 = 500;
+        const handler_ms: u64 = 2000;
+        var deadline: u64 = drain_ms;
+        _ = &deadline;
+        var extended = false;
+        _ = &extended;
+        var waited: u64 = 0;
+        _ = &waited;
+        while ((waited < deadline)) {
+            if (((!extended) and jsc.PosixSignalHandle.isEmittingWatchKillSignal())) {
+                deadline = (waited + handler_ms);
+                extended = true;
+            }
+            _ = std.Thread.sleep((step_ms * std.time.ns_per_ms));
+            waited = (waited + step_ms);
+        }
+        _ = forceWatchReload(clear_screen_flag);
+}
+
+pub fn armWatchReloadGraceTimer(clear_screen_flag: bool) void {
+        if (watch_reload_grace_armed.load(.monotonic)) {
+            return;
+        }
+        if (((std.Thread.spawn(.{}, watchReloadGraceThreadMain, .{ clear_screen_flag })) catch null)) |thread| {
+            _ = &thread;
+            _ = watch_reload_grace_armed.store(true, .monotonic);
+            _ = thread.detach();
+        } else {
+            _ = forceWatchReload(clear_screen_flag);
+        }
+}
 
 pub fn fileWatcherErrName(e: anyerror) []const u8 {
         return (switch (e) {
@@ -275,8 +316,8 @@ pub fn flushChangedPathsForReload() void {
         defer if (!__buf_guard_moved) { __buf_guard_moved = true; cp_drop(buf_guard); };
         for (cp_iter_slice(set.keys())) |p| {
             _ = &p;
-            _ = (blk_catch_0: { break :blk_catch_0 ((buf.appendSlice(p)) catch |__ce_0| { _ = &__ce_0; return; }); });
-            _ = (blk_catch_1: { break :blk_catch_1 ((buf.append(10)) catch |__ce_1| { _ = &__ce_1; return; }); });
+            _ = (blk_catch_1: { break :blk_catch_1 ((buf.appendSlice(p)) catch |__ce_1| { _ = &__ce_1; return; }); });
+            _ = (blk_catch_2: { break :blk_catch_2 ((buf.append(10)) catch |__ce_2| { _ = &__ce_2; return; }); });
         }
         _ = bun.sys.File.writeFile(bun.FD.cwd(), dest, buf.items);
 }
@@ -319,7 +360,11 @@ pub fn append(self: *@This(), id: u32) void {
     
 pub fn run(self: *@This()) void {
             while ((self.reloader.pending_count.swap(0, .monotonic) > 0)) {
-                _ = self.reloader.ctx.reload(self);
+                if (comptime reload_immediately) {
+                    _ = self.reloader.ctx.reload(null);
+                } else {
+                    _ = self.reloader.ctx.reload(self);
+                }
             }
     }
     
@@ -329,29 +374,45 @@ pub fn enqueue(self: *@This()) void {
                 return;
             }
             if (comptime reload_immediately) {
-                _ = Output.flush();
+                if ((!jsc.PosixSignalHandle.watchKillSignalHasListeners())) {
+                    _ = Output.flush();
+                    if (comptime (Ctx == ImportWatcher)) {
+                        if (self.reloader.ctx.rare_data) |rare| {
+                            _ = &rare;
+                            _ = rare.closeAllListenSocketsForWatchMode();
+                        }
+                    }
+                    _ = flushChangedPathsForReload();
+                    _ = bun.reloadProcess(bun.default_allocator, clear_screen, false);
+                    _ = unreachable;
+                }
                 if (comptime (Ctx == ImportWatcher)) {
                     if (self.reloader.ctx.rare_data) |rare| {
                         _ = &rare;
                         _ = rare.closeAllListenSocketsForWatchMode();
                     }
                 }
-                _ = flushChangedPathsForReload();
-                _ = bun.reloadProcess(bun.default_allocator, clear_screen, false);
-                _ = unreachable;
             }
-            _ = self.reloader.pending_count.fetchAdd(1, .monotonic);
-            _ = BunDebugger__willHotReload();
-            var that = bun.new(@This(), undefined);
-            _ = &that;
-            that.reloader = self.reloader;
-            that.count = self.count;
-            that.paths = self.paths;
-            that.hashes = self.hashes;
-            that.concurrent_task = undefined;
-            that.concurrent_task = .{ .task = jsc.Task.init(that) };
-            _ = that.reloader.enqueueTaskConcurrent((&that.concurrent_task));
-            self.count = 0;
+            if (comptime (reload_immediately and (Ctx != jsc.VirtualMachine))) {
+                self.count = 0;
+                return;
+            } else {
+                _ = self.reloader.pending_count.fetchAdd(1, .monotonic);
+                _ = BunDebugger__willHotReload();
+                var that = bun.new(@This(), undefined);
+                _ = &that;
+                that.reloader = self.reloader;
+                that.count = self.count;
+                that.paths = self.paths;
+                that.hashes = self.hashes;
+                that.concurrent_task = undefined;
+                that.concurrent_task = .{ .task = jsc.Task.init(that) };
+                _ = that.reloader.enqueueTaskConcurrent((&that.concurrent_task));
+                if (comptime reload_immediately) {
+                    _ = armWatchReloadGraceTimer(clear_screen);
+                }
+                self.count = 0;
+            }
     }
     
 pub fn deinit(self: *@This()) void {
@@ -371,11 +432,11 @@ pub fn NewHotReloader(comptime Ctx: type, comptime EventLoopType: type, comptime
 pub fn init(ctx: *Ctx, fs: *bun.fs.FileSystem, verbose: bool, clear_screen_flag: bool) *Watcher {
             const reloader = bun.new(Reloader, .{ .ctx = ctx, .verbose = (Environment.enable_logs or verbose) });
             clear_screen = clear_screen_flag;
-            const watcher = (blk_catch_2: { break :blk_catch_2 ((Watcher.init(Reloader, reloader, fs, bun.default_allocator)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
+            const watcher = (blk_catch_3: { break :blk_catch_3 ((Watcher.init(Reloader, reloader, fs, bun.default_allocator)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
             _ = Output.errGeneric("Failed to enable File Watcher: {s}", .{ fileWatcherErrName(e) });
             _ = Output.flush();
             bun.Global.exit(1); }); });
-            _ = (blk_catch_3: { break :blk_catch_3 ((watcher.start()) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
+            _ = (blk_catch_4: { break :blk_catch_4 ((watcher.start()) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
             _ = Output.errGeneric("Failed to start File Watcher: {s}", .{ fileWatcherErrName(e) });
             _ = Output.flush();
             bun.Global.exit(1); }); });
@@ -395,9 +456,6 @@ pub fn eventLoop(self: *const @This()) *EventLoopType {
     }
     
 pub fn enqueueTaskConcurrent(self: @This(), task: *jsc.ConcurrentTask) void {
-            if (comptime reload_immediately) {
-                _ = unreachable;
-            }
             _ = self.eventLoop().enqueueTaskConcurrent(task);
     }
     
@@ -414,10 +472,10 @@ pub fn enableHotModuleReloading(ctx: *Ctx, entry_path: ?[]const u8) void {
             var reloader = bun.new(Reloader, .{ .ctx = ctx, .verbose = (Environment.enable_logs or (if (@hasField(Ctx, "log")) ctx.log.level.atLeast(.info) else false)), .main = MainFile.init(((entry_path) orelse (@as([]const u8, "")))) });
             _ = &reloader;
             if (comptime (@TypeOf(ctx.bun_watcher) == ImportWatcher)) {
-                ctx.bun_watcher = (if (reload_immediately) ImportWatcher{ .watch = (blk_catch_4: { break :blk_catch_4 ((Watcher.init(Reloader, reloader, ctx.transpiler.fs, bun.default_allocator)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
+                ctx.bun_watcher = (if (reload_immediately) ImportWatcher{ .watch = (blk_catch_5: { break :blk_catch_5 ((Watcher.init(Reloader, reloader, ctx.transpiler.fs, bun.default_allocator)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
                 _ = Output.errGeneric("Failed to enable File Watcher: {s}", .{ fileWatcherErrName(e) });
                 _ = Output.flush();
-                bun.Global.exit(1); }); }) } else ImportWatcher{ .hot = (blk_catch_5: { break :blk_catch_5 ((Watcher.init(Reloader, reloader, ctx.transpiler.fs, bun.default_allocator)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
+                bun.Global.exit(1); }); }) } else ImportWatcher{ .hot = (blk_catch_6: { break :blk_catch_6 ((Watcher.init(Reloader, reloader, ctx.transpiler.fs, bun.default_allocator)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
                 _ = Output.errGeneric("Failed to enable File Watcher: {s}", .{ fileWatcherErrName(e) });
                 _ = Output.flush();
                 bun.Global.exit(1); }); }) });
@@ -433,14 +491,14 @@ pub fn enableHotModuleReloading(ctx: *Ctx, entry_path: ?[]const u8) void {
                 const WatcherPtr = @FieldType(struct {
     p: *Watcher,
 }, "p");
-                ctx.bun_watcher = (blk_catch_6: { break :blk_catch_6 ((Watcher.init(Reloader, reloader, ctx.transpiler.fs, bun.default_allocator)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
+                ctx.bun_watcher = (blk_catch_7: { break :blk_catch_7 ((Watcher.init(Reloader, reloader, ctx.transpiler.fs, bun.default_allocator)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
                 _ = Output.errGeneric("Failed to enable File Watcher: {s}", .{ fileWatcherErrName(e) });
                 _ = Output.flush();
                 bun.Global.exit(1); }); });
                 ctx.transpiler.resolver.watcher = bun.resolver.ResolveWatcher(WatcherPtr, Watcher.onMaybeWatchDirectory).init(ctx.bun_watcher.?);
             }
             clear_screen = (!ctx.transpiler.env.hasSetNoClearTerminalOnReload((!Output.enable_ansi_colors_stdout)));
-            _ = (blk_catch_7: { break :blk_catch_7 ((reloader.getContext().start()) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
+            _ = (blk_catch_8: { break :blk_catch_8 ((reloader.getContext().start()) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
             _ = Output.errGeneric("Failed to start File Watcher: {s}", .{ fileWatcherErrName(e) });
             _ = Output.flush();
             bun.Global.exit(1); }); });
@@ -579,7 +637,7 @@ if (comptime Environment.isWindows) {
                             if ((parent_hash == current_hash)) {
                                 const affected_path = file_paths[@as(usize, @intCast(entry_id))];
                                 const was_deleted = check: {
-                                _ = (blk_catch_9: { break :blk_catch_9 ((std.posix.access(affected_path, std.posix.F_OK)) catch |__ce_9| { _ = &__ce_9; break :check true; }); });
+                                _ = (blk_catch_10: { break :blk_catch_10 ((std.posix.access(affected_path, std.posix.F_OK)) catch |__ce_10| { _ = &__ce_10; break :check true; }); });
                                 break :check false;
 };
                                 if ((!was_deleted)) {

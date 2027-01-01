@@ -145,6 +145,7 @@ export struct DebugOptions {
     fallback_only: bool = false;
     silent: bool = false;
     hot_reload: HotReload = HotReload.none;
+    watch_kill_signal: bun.SignalCode = bun.SignalCode.default;
     global_cache: GlobalCache = .auto;
     offline_mode_setting: OfflineMode? = null;
     run_in_bun: bool = false;

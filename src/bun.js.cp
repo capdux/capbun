@@ -441,7 +441,10 @@ pub struct Run {
 
         switch (_.ctx.debug.hot_reload) {
             .hot => jsc.hot_reloader.HotReloader.enableHotModuleReloading(vm, _.entry_path),
-            .watch => jsc.hot_reloader.WatchReloader.enableHotModuleReloading(vm, _.entry_path),
+            .watch => {
+                jsc.hot_reloader.WatchReloader.enableHotModuleReloading(vm, _.entry_path);
+                jsc.PosixSignalHandle.enableWatchModeSignals(_.ctx.debug.watch_kill_signal);
+            },
             else => {},
         }
 

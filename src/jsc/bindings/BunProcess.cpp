@@ -1658,6 +1658,12 @@ extern "C" bool Bun__shouldIgnoreOneDisconnectEventListener(JSC::JSGlobalObject*
 extern "C" void Bun__ensureSignalHandler();
 extern "C" bool Bun__isMainThreadVM();
 extern "C" void Bun__onPosixSignal(int signalNumber);
+extern "C" void Bun__onSignalListenerCountChanged(int signalNumber, int listenerCount);
+extern "C" void Bun__setSigsysJSListener(bool enabled);
+
+#if !OS(WINDOWS)
+static int watchModeStickySignal = 0;
+#endif
 
 __attribute__((noinline)) static void forwardSignal(int signalNumber)
 {
@@ -1666,9 +1672,29 @@ __attribute__((noinline)) static void forwardSignal(int signalNumber)
     Bun__onPosixSignal(signalNumber);
 }
 
+#if !OS(WINDOWS)
+extern "C" void Bun__installWatchModeSignalHandler(int signalNumber)
+{
+    Bun__ensureSignalHandler();
+    watchModeStickySignal = signalNumber;
+#if OS(LINUX)
+    if (signalNumber == SIGSYS) {
+        Bun__setSigsysJSListener(true);
+        return;
+    }
+#endif
+    struct sigaction action;
+    memset(&action, 0, sizeof(struct sigaction));
+    action.sa_handler = forwardSignal;
+    sigemptyset(&action.sa_mask);
+    sigaddset(&action.sa_mask, signalNumber);
+    action.sa_flags = SA_RESTART;
+    sigaction(signalNumber, &action, nullptr);
+}
+#endif
+
 extern "C" void Bun__MemoryPressure__install(JSC::JSGlobalObject* global);
 extern "C" void Bun__MemoryPressure__uninstall(JSC::JSGlobalObject* global);
-extern "C" void Bun__setSigsysJSListener(bool enabled);
 
 static void onDidChangeListeners(EventEmitter& eventEmitter, const Identifier& eventName, bool isAdded)
 {
@@ -1718,6 +1744,17 @@ static void onDidChangeListeners(EventEmitter& eventEmitter, const Identifier& e
         }
 
         if (auto signalNumber = signalNameToNumberMap->get(eventName.string())) {
+            int listenerCount = eventEmitter.listenerCount(eventName);
+#if defined(SIGIOT) && SIGIOT == SIGABRT
+            if (signalNumber == SIGABRT) {
+                auto& vm = eventEmitter.scriptExecutionContext()->vm();
+                auto* names = getSignalNames();
+                listenerCount = eventEmitter.listenerCount(Identifier::fromString(vm, names[5].get()))
+                    + eventEmitter.listenerCount(Identifier::fromString(vm, names[6].get()));
+            }
+#endif
+            // Mirror the count for the watcher thread's --watch-kill-signal check.
+            Bun__onSignalListenerCountChanged(signalNumber, listenerCount);
 #if OS(LINUX)
             // SIGKILL and SIGSTOP cannot be handled, and JSC needs its own signal handler to
             // suspend and resume the JS thread which we must not override.
@@ -1773,26 +1810,20 @@ static void onDidChangeListeners(EventEmitter& eventEmitter, const Identifier& e
                         signalToContextIdsMap->set(signalNumber, signal_handle);
                     }
                 } else {
-                    bool noListeners = eventEmitter.listenerCount(eventName) == 0;
-#if defined(SIGIOT) && SIGIOT == SIGABRT
-                    if (noListeners && signalNumber == SIGABRT) {
-                        auto& vm = eventEmitter.scriptExecutionContext()->vm();
-                        auto* names = getSignalNames();
-                        noListeners = eventEmitter.listenerCount(Identifier::fromString(vm, names[5].get())) == 0
-                            && eventEmitter.listenerCount(Identifier::fromString(vm, names[6].get())) == 0;
-                    }
-#endif
+                    bool noListeners = listenerCount == 0;
                     if (signalToContextIdsMap->find(signalNumber) != signalToContextIdsMap->end() && noListeners) {
-
 #if !OS(WINDOWS)
+                        // Keep the watch-mode sticky signal's OS handler installed.
+                        if (signalNumber != watchModeStickySignal) {
 #if OS(LINUX)
-                        if (signalNumber == SIGSYS) {
-                            Bun__setSigsysJSListener(false);
-                        } else
+                            if (signalNumber == SIGSYS) {
+                                Bun__setSigsysJSListener(false);
+                            } else
 #endif
-                        if (void (*oldHandler)(int) = signal(signalNumber, SIG_DFL); oldHandler != forwardSignal) {
-                            // Don't uninstall the old handler if it's not the one we installed.
-                            signal(signalNumber, oldHandler);
+                            if (void (*oldHandler)(int) = signal(signalNumber, SIG_DFL); oldHandler != forwardSignal) {
+                                // Don't uninstall the old handler if it's not the one we installed.
+                                signal(signalNumber, oldHandler);
+                            }
                         }
 #else
                         SignalHandleValue signal_handle = signalToContextIdsMap->get(signalNumber);

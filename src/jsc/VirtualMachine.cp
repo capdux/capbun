@@ -1158,6 +1158,7 @@ pub fn reload(client: *VirtualMachine, _: (*HotReloader.Task)?) {
     Output.debug("Reloading...", {});
     const should_clear_terminal = !client.transpiler.env.hasSetNoClearTerminalOnReload(!Output.enable_ansi_colors_stdout);
     if (client.hot_reload == .watch) {
+        jsc.PosixSignalHandle.emitWatchKillSignalBeforeReload(client.global);
         Output.flush();
         bun.reloadProcess(
             bun.default_allocator,

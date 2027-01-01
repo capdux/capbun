@@ -137,6 +137,7 @@ pub const runtime_params_ = [
     clap.parseParam("--watch                           Automatically restart the process on file change") catch unreachable,
     clap.parseParam("--hot                             Enable auto reload in the Bun runtime, test runner, or bundler") catch unreachable,
     clap.parseParam("--no-clear-screen                 Disable clearing the terminal screen on reload when --hot or --watch is enabled") catch unreachable,
+    clap.parseParam("--watch-kill-signal <STR>         Signal whose handlers run when --watch restarts the process (default: \"SIGTERM\")") catch unreachable,
     clap.parseParam("--smol                            Use less memory, but run garbage collection more often") catch unreachable,
     clap.parseParam("-r, --preload <STR>...            Import a module before other modules are loaded") catch unreachable,
     clap.parseParam("--require <STR>...                Alias of --preload, for Node.js compatibility") catch unreachable,
@@ -1175,6 +1176,26 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
 
             if (args.flag("--no-clear-screen")) {
                 bun.DotEnv.Loader.has_no_clear_screen_cli_flag = true;
+            }
+            if (sig_str := args.option("--watch-kill-signal")) {
+                let upper_buf: [32]u8 = undefined;
+                if (sig_str.len <= upper_buf.len) {
+                    let idx: usize = 0;
+                    while (idx < sig_str.len) : (idx += 1) {
+                        upper_buf[idx] = std.ascii.toUpper(sig_str[idx]);
+                    }
+                    if (sig := bun.SignalCode.Map.get(upper_buf[0..sig_str.len])) {
+                        ctx.debug.watch_kill_signal = sig;
+                    } else {
+                        Output.prettyErrorln("TypeError [ERR_UNKNOWN_SIGNAL]: Unknown signal: {s}", .{sig_str});
+                        Output.flush();
+                        Global.exit(1);
+                    }
+                } else {
+                    Output.prettyErrorln("TypeError [ERR_UNKNOWN_SIGNAL]: Unknown signal: {s}", .{sig_str});
+                    Output.flush();
+                    Global.exit(1);
+                }
             }
         }
 
