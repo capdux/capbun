@@ -2258,13 +2258,23 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             while (si_i < sorted_exps.len) : (si_i += 1) {
                 sorted_exps[si_i] = si_i;
             }
-            // Insertion sort strictly by export name bytes (matches UTF-16 order for BMP/ASCII).
+            // Insertion sort strictly by export name bytes (read from owned lowered.bytes to avoid dangling source slice).
             let a_i: usize = 1;
             while (a_i < sorted_exps.len) : (a_i += 1) {
                 const key_idx = sorted_exps[a_i];
-                const key_name = lowered.exports.items[key_idx].name;
+                const key_sid = lowered.exports.items[key_idx].name_str_id;
+                const key_name: []const u8 = if (key_sid != wire_records.NONE && @as(usize, key_sid) < lowered.strings.items.len)
+                    lowered.bytes.items[@as(usize, lowered.strings.items[@as(usize, key_sid)].offset) .. @as(usize, lowered.strings.items[@as(usize, key_sid)].offset) + @as(usize, lowered.strings.items[@as(usize, key_sid)].len)]
+                else
+                    "";
                 let j: usize = a_i;
-                while (j > 0 && std.mem.order(u8, lowered.exports.items[sorted_exps[j - 1]].name, key_name) == .gt) : (j -= 1) {
+                while (j > 0) : (j -= 1) {
+                    const prev_sid = lowered.exports.items[sorted_exps[j - 1]].name_str_id;
+                    const prev_name: []const u8 = if (prev_sid != wire_records.NONE && @as(usize, prev_sid) < lowered.strings.items.len)
+                        lowered.bytes.items[@as(usize, lowered.strings.items[@as(usize, prev_sid)].offset) .. @as(usize, lowered.strings.items[@as(usize, prev_sid)].offset) + @as(usize, lowered.strings.items[@as(usize, prev_sid)].len)]
+                    else
+                        "";
+                    if (std.mem.order(u8, prev_name, key_name) != .gt) break;
                     sorted_exps[j] = sorted_exps[j - 1];
                 }
                 sorted_exps[j] = key_idx;
@@ -2441,6 +2451,11 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
     const dt_count = @as(usize, lowered.declared_type_count);
     const dc_count = lowered.capture_names.items.len;
     const fn_count = 1 + lowered.functions.items.len;
+    let var_total: u64 = 0;
+    for (exp_ent of lowered.exports.items) {
+        if (exp_ent.var_id != wire_records.NONE) var_total += 1;
+    }
+    const export_total: u64 = @as(u64, @intCast(lowered.exports.items.len));
 
     let totals: emit_layout.ListCounts = @splat(@as(u64, 0));
     totals[@intFromEnum(emit_layout.ProgramList.Bytes)] = @as(u64, @intCast(bytes_total));
@@ -2451,6 +2466,8 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
     totals[@intFromEnum(emit_layout.ProgramList.ClassParts)] = 1;
     totals[@intFromEnum(emit_layout.ProgramList.DeclaredTypes)] = @as(u64, @intCast(dt_count));
     totals[@intFromEnum(emit_layout.ProgramList.DeclaredCaptures)] = @as(u64, @intCast(dc_count));
+    totals[@intFromEnum(emit_layout.ProgramList.Variables)] = var_total;
+    totals[@intFromEnum(emit_layout.ProgramList.ModuleExports)] = export_total;
     totals[@intFromEnum(emit_layout.ProgramList.Modules)] = 1;
     totals[@intFromEnum(emit_layout.ProgramList.Functions)] = @as(u64, @intCast(fn_count));
     totals[@intFromEnum(emit_layout.ProgramList.Code)] = @as(u64, @intCast(code_count));
@@ -2490,7 +2507,51 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
 
     // Module[0], Function[0] (module body), Function[1..] (user functions), Code, Entry[0]
     const single_extra_flags: u32 = (if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (lowered.uses_require_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0);
-    const mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(0, 0, 0, 0, 1, lowered.module_is_async, single_extra_flags);
+    let mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(0, 0, 0, 0, 1, lowered.module_is_async, single_extra_flags);
+    const mod_exp_count = @as(u32, @intCast(lowered.exports.items.len));
+    if (mod_exp_count > 0) {
+        mod_rec.words[17] = 0;
+        mod_rec.words[18] = mod_exp_count;
+        for (exp_ent of lowered.exports.items) {
+            if (exp_ent.var_id == wire_records.NONE) continue;
+            const vrec = wire_records.VariableRecord.init(exp_ent.name_str_id, 0, wire_records.VAR_INIT_UNDEFINED);
+            sections.pushRecords(.Variables, vrec.words[0..wire_records.VARIABLE_WORDS], 1)?;
+        }
+        let sorted_exps = allocator.alloc(usize, lowered.exports.items.len)?;
+        defer allocator.free(sorted_exps);
+        let si_i: usize = 0;
+        while (si_i < sorted_exps.len) : (si_i += 1) {
+            sorted_exps[si_i] = si_i;
+        }
+        let a_i: usize = 1;
+        while (a_i < sorted_exps.len) : (a_i += 1) {
+            const key_idx = sorted_exps[a_i];
+            const key_sid = lowered.exports.items[key_idx].name_str_id;
+            const key_name: []const u8 = if (key_sid != wire_records.NONE && @as(usize, key_sid) < lowered.strings.items.len)
+                lowered.bytes.items[@as(usize, lowered.strings.items[@as(usize, key_sid)].offset) .. @as(usize, lowered.strings.items[@as(usize, key_sid)].offset) + @as(usize, lowered.strings.items[@as(usize, key_sid)].len)]
+            else
+                "";
+            let j: usize = a_i;
+            while (j > 0) : (j -= 1) {
+                const prev_sid = lowered.exports.items[sorted_exps[j - 1]].name_str_id;
+                const prev_name: []const u8 = if (prev_sid != wire_records.NONE && @as(usize, prev_sid) < lowered.strings.items.len)
+                    lowered.bytes.items[@as(usize, lowered.strings.items[@as(usize, prev_sid)].offset) .. @as(usize, lowered.strings.items[@as(usize, prev_sid)].offset) + @as(usize, lowered.strings.items[@as(usize, prev_sid)].len)]
+                else
+                    "";
+                if (std.mem.order(u8, prev_name, key_name) != .gt) break;
+                sorted_exps[j] = sorted_exps[j - 1];
+            }
+            sorted_exps[j] = key_idx;
+        }
+        for (idx of sorted_exps) {
+            const exp_ent = lowered.exports.items[idx];
+            const erec = if (exp_ent.var_id != wire_records.NONE)
+                wire_records.ModuleExportRecord.variable(exp_ent.name_str_id, exp_ent.var_id)
+            else
+                wire_records.ModuleExportRecord.indirect(exp_ent.name_str_id, wire_records.NONE, exp_ent.name_str_id);
+            sections.pushRecords(.ModuleExports, erec.words[0..wire_records.MODULE_EXPORT_WORDS], 1)?;
+        }
+    }
     sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1)?;
     const fn_rec = wire_records.FunctionWireRecord.moduleBody(
         0,
