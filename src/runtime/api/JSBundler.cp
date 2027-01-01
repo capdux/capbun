@@ -687,6 +687,7 @@ struct IndentGuard {
         external: bun.StringSet = bun.StringSet.init(bun.default_allocator),
         allow_unresolved: bun.StringSet? = null,
         source_map: options.SourceMapOption = .none,
+        omit_css_sourcemaps: bool = false,
         public_path: OwnedString = OwnedString.initEmpty(bun.default_allocator),
         conditions: bun.StringSet = bun.StringSet.init(bun.default_allocator),
         packages: options.PackagesOption = .bundle,

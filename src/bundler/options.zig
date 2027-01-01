@@ -1418,6 +1418,7 @@ pub const BundleOptions = struct {
     tree_shaking: bool = false,
     code_splitting: bool = false,
     source_map: SourceMapOption = SourceMapOption.none,
+    omit_css_sourcemaps: bool = false,
     packages: PackagesOption = PackagesOption.bundle,
     disable_transpilation: bool = false,
     global_cache: GlobalCache = .disable,

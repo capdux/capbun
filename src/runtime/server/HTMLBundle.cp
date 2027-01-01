@@ -470,6 +470,7 @@ pub struct Route {
             .linked
         else
             .none;
+        config.omit_css_sourcemaps = bun.cli.Command.get().args.serve_sourcemap == null;
         const raw_css_targets = bun.cli.Command.get().args.serve_css_target;
         if (raw_css_targets.len > 0) {
             let browsers: bun.css.targets.Browsers = {};

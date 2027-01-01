@@ -182,7 +182,7 @@ pub fn writeOutputFilesToDisk(
                 chunks,
                 &display_size,
                 c.resolver.opts.compile && !chunk.flags.is_browser_chunk_from_server_build,
-                chunk.content.sourcemap(c.options.source_maps) != .none,
+                chunk.content.sourcemap(c.options.source_maps, c.options.omit_css_sourcemaps) != .none,
             ) catch e => bun.Output.panic("Failed to create output chunk: {s}", [@errorName(e)]);
         }
 
@@ -198,7 +198,7 @@ pub fn writeOutputFilesToDisk(
             )
         }?;
 
-        const sm_mode = chunk.content.sourcemap(c.options.source_maps);
+        const sm_mode = chunk.content.sourcemap(c.options.source_maps, c.options.omit_css_sourcemaps);
         switch (sm_mode) {
             .external, .linked => {
                 const output_source_map = chunk.output_source_map.finalize(source_map_allocator, code_result.shifts) catch @panic("Failed to allocate memory for external source map");

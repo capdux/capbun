@@ -725,7 +725,7 @@ else => continue,
                     }
                     var ds: usize = 0;
                     _ = &ds;
-                    const sm_kind = chunk_item.content.sourcemap(c.options.source_maps);
+                    const sm_kind = chunk_item.content.sourcemap(c.options.source_maps, c.options.omit_css_sourcemaps);
                     const code_res = (blk_catch_8: { break :blk_catch_8 ((chunk_item.intermediate_output.codeStandalone(null, c.parse_graph, (&c.graph), c.options.public_path, chunk_item, chunks, (&ds), false, (sm_kind != .none), scc)) catch |e| { _ = &e; break :blk_catch_8 bun.handleOom(e); }); });
                     var buf_slice = code_res.buffer;
                     _ = &buf_slice;
@@ -772,7 +772,7 @@ else => continue,
                     var display_size: usize = 0;
                     _ = &display_size;
                     const public_path = (if (chunk.flags.is_browser_chunk_from_server_build) bundler.transpilerForTarget(.browser).options.public_path else c.options.public_path);
-                    const _code_result = (if ((is_standalone and (chunk.content == .html))) chunk.intermediate_output.codeStandalone(null, c.parse_graph, (&c.graph), public_path, chunk, chunks, (&display_size), false, false, standalone_chunk_contents.?) else chunk.intermediate_output.code(null, c.parse_graph, (&c.graph), public_path, chunk, chunks, (&display_size), (c.resolver.opts.compile and (!chunk.flags.is_browser_chunk_from_server_build)), (chunk.content.sourcemap(c.options.source_maps) != .none)));
+                    const _code_result = (if ((is_standalone and (chunk.content == .html))) chunk.intermediate_output.codeStandalone(null, c.parse_graph, (&c.graph), public_path, chunk, chunks, (&display_size), false, false, standalone_chunk_contents.?) else chunk.intermediate_output.code(null, c.parse_graph, (&c.graph), public_path, chunk, chunks, (&display_size), (c.resolver.opts.compile and (!chunk.flags.is_browser_chunk_from_server_build)), (chunk.content.sourcemap(c.options.source_maps, c.options.omit_css_sourcemaps) != .none)));
                     var code_result = (blk_catch_11: { break :blk_catch_11 ((_code_result) catch |e| { _ = &e; break :blk_catch_11 bun.handleOom(e); }); });
                     _ = &code_result;
                     var sourcemap_output_file: ?options.OutputFile = null;
@@ -781,7 +781,7 @@ else => continue,
                     break :blk_u_18 bun.default_allocator.dupe(u8, (if (chunk.entry_point.is_entry_point) c.parse_graph.input_files.items(.source)[@as(usize, @intCast(chunk.entry_point.source_index))].path.text else chunk.final_rel_path));
 
 });
-                    const sm_kind = chunk.content.sourcemap(c.options.source_maps);
+                    const sm_kind = chunk.content.sourcemap(c.options.source_maps, c.options.omit_css_sourcemaps);
                     switch (sm_kind) {
 .external, .linked => {
 const output_source_map = (blk_catch_12: { break :blk_catch_12 ((chunk.output_source_map.finalize(bun.default_allocator, code_result.shifts)) catch |__ce_12| { _ = &__ce_12; @panic("Failed to allocate memory for external source map"); }); });

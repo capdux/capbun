@@ -206,6 +206,7 @@ pub fn configureBundler(self: *JSBundleCompletionTask, transpiler: *Transpiler, 
             transpiler.options.keep_names = config.minify.keep_names;
             transpiler.options.inlining = config.minify.syntax;
             transpiler.options.source_map = config.source_map;
+            transpiler.options.omit_css_sourcemaps = config.omit_css_sourcemaps;
             transpiler.options.packages = config.packages;
             transpiler.options.allow_unresolved = (if ((config.allow_unresolved != null)) options.AllowUnresolved.fromStrings(config.allow_unresolved.?.keys()) else .all);
             transpiler.options.code_splitting = config.code_splitting;

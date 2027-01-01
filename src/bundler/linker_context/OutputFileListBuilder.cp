@@ -92,7 +92,7 @@ pub type CapacityResult = [u32, u32];
         const source_map_count: usize = if (c.options.source_maps.hasExternalFiles()) brk: {
             let count: usize = 0;
             for (*chunk of chunks) {
-                if (chunk.content.sourcemap(c.options.source_maps).hasExternalFiles()) {
+                if (chunk.content.sourcemap(c.options.source_maps, c.options.omit_css_sourcemaps).hasExternalFiles()) {
                     count += 1;
                 }
             }

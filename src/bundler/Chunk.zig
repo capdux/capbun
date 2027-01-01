@@ -349,10 +349,10 @@ pub const ChunkContent = union(enum) {
     css: ChunkCssChunk,
     html: void,
     
-pub fn sourcemap(self: ChunkContent, default: options.SourceMapOption) options.SourceMapOption {
+pub fn sourcemap(self: ChunkContent, default: options.SourceMapOption, omit_css: bool) options.SourceMapOption {
             return (switch (self) {
 .javascript => default,
-.css => default,
+.css => (if (omit_css) .none else default),
 .html => .none,
 });
     }

@@ -539,7 +539,7 @@ pub fn generateChunksInParallel(
             const chunk_item = &chunks[ci];
             if (chunk_item.content == .html) continue;
             let ds: usize = 0;
-            const sm_kind = chunk_item.content.sourcemap(c.options.source_maps);
+            const sm_kind = chunk_item.content.sourcemap(c.options.source_maps, c.options.omit_css_sourcemaps);
             // Pass `scc` so that `.asset` pieces (e.g. `import logo from "./logo.svg"` with
             // the file loader) are resolved to data: URIs from `url_for_css` instead of
             // being written as paths to sidecar files that don't exist in standalone mode.
@@ -641,7 +641,7 @@ pub fn generateChunksInParallel(
                     chunks,
                     &display_size,
                     c.resolver.opts.compile && !chunk.flags.is_browser_chunk_from_server_build,
-                    chunk.content.sourcemap(c.options.source_maps) != .none,
+                    chunk.content.sourcemap(c.options.source_maps, c.options.omit_css_sourcemaps) != .none,
                 );
             let code_result = _code_result catch e => bun.handleOom(e);
 
@@ -654,7 +654,7 @@ pub fn generateChunksInParallel(
                     chunk.final_rel_path,
             ) }?;
 
-            const sm_kind = chunk.content.sourcemap(c.options.source_maps);
+            const sm_kind = chunk.content.sourcemap(c.options.source_maps, c.options.omit_css_sourcemaps);
             switch (sm_kind) {
                 .external, .linked => {
                     const output_source_map = chunk.output_source_map.finalize(bun.default_allocator, code_result.shifts) catch @panic("Failed to allocate memory for external source map");
