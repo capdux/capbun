@@ -1892,6 +1892,13 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
     s->ssl_deferred_close = 0;
     s->ssl_deferred_close_code = 0;
   }
+  /* A second graceful close leaves the first one waiting for the peer. */
+  if (code == LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN && !reason &&
+      !us_socket_is_closed(s) && s_ssl(s) && !s->ssl_fatal_error &&
+      (SSL_get_shutdown(s_ssl(s)) & (SSL_SENT_SHUTDOWN | SSL_RECEIVED_SHUTDOWN)) == SSL_SENT_SHUTDOWN) {
+    ssl_send_lingering_fin(s);
+    return s;
+  }
   int shutdown_done = (code == LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN) ? ssl_handle_shutdown(s) : 1;
   if (s->ssl_deferred_close) {
     s->ssl_deferred_close_code = (unsigned char)code;

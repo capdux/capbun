@@ -115,6 +115,21 @@ int us_udp_socket_set_broadcast(struct us_udp_socket_t *s, int enabled) {
     return bsd_socket_broadcast(us_poll_fd(&s->p), enabled);
 }
 
+int us_udp_socket_buffer_size(struct us_udp_socket_t *s, int is_recv, int size, int *out) {
+    LIBUS_SOCKET_DESCRIPTOR fd = us_poll_fd(&s->p);
+    int opt = is_recv ? SO_RCVBUF : SO_SNDBUF;
+    if (size > 0 && setsockopt(fd, SOL_SOCKET, opt, (const char *)&size, sizeof(size)) != 0) {
+        return -1;
+    }
+    if (out) {
+        socklen_t len = sizeof(*out);
+        if (getsockopt(fd, SOL_SOCKET, opt, (char *)out, &len) != 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 int us_udp_socket_set_ttl_unicast(struct us_udp_socket_t *s, int ttl) {
     return bsd_socket_ttl_unicast(us_poll_fd(&s->p), ttl);
 }

@@ -975,7 +975,8 @@ pub @c struct QuicSession {
                     return;
                 };
                 if (cb := quic.callbacksGet(global, "onSessionNewToken")) {
-                    const args: [1]JSValue = [buf];
+                    const addr = _.remote_addr.toJSSocketAddress(global);
+                    const args: [2]JSValue = [ buf, addr ];
                     vm.eventLoop().runCallback(cb, global, _.handle(), unsafe { &args });
                 }
             },
@@ -1165,6 +1166,7 @@ pub @c struct QuicSession {
                 const status_str = if (das.acked) "acknowledged" else "lost";
                 let i: u32 = 0;
                 while (i < das.count) : (i += 1) {
+                    if (_.destroyed) return;
                     if (_.inner.inflight_datagrams.items.len == 0) break;
                     const id = _.inner.inflight_datagrams.orderedRemove(0);
                     if (das.acked) {
@@ -1181,6 +1183,7 @@ pub @c struct QuicSession {
                     if (cb := quic.callbacksGet(global, "onSessionDatagramStatus")) {
                         const args: [2]JSValue = [ id_js, status_js ];
                         vm.eventLoop().runCallback(cb, global, _.handle(), unsafe { &args });
+                        if (_.destroyed) return;
                     }
                 }
             },

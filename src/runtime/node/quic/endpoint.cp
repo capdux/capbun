@@ -241,6 +241,9 @@ pub struct BindConfig {
     port: u16,
     ipv6_only: bool = false,
     reuse_port: bool = false,
+    receive_buffer_size: i32 = 0,
+    send_buffer_size: i32 = 0,
+    ttl: i32 = 0,
 
     pub static fn initDefault(): BindConfig {
         return BindConfig{
@@ -432,6 +435,24 @@ pub @c struct QuicEndpoint {
             if (v := options.get(global, "reusePort")?) {
                 if (v.toBoolean()) ep.inner.bind_config.reuse_port = true;
             }
+            if (v := options.get(global, "udpReceiveBufferSize")?) {
+                if (v.isNumber()) {
+                    const n = v.asNumber();
+                    if (n > 0.0) ep.inner.bind_config.receive_buffer_size = @intFromFloat(@min(n, @as(f64, std.math.maxInt(i32))));
+                }
+            }
+            if (v := options.get(global, "udpSendBufferSize")?) {
+                if (v.isNumber()) {
+                    const n = v.asNumber();
+                    if (n > 0.0) ep.inner.bind_config.send_buffer_size = @intFromFloat(@min(n, @as(f64, std.math.maxInt(i32))));
+                }
+            }
+            if (v := options.get(global, "udpTTL")?) {
+                if (v.isNumber()) {
+                    const n = v.asNumber();
+                    if (n > 0.0) ep.inner.bind_config.ttl = @intFromFloat(@min(n, 255.0));
+                }
+            }
             if (bl_val := options.get(global, "blockList")?) {
                 if (bl := bun.api.BlockList.fromJS(bl_val)) {
                     ep.block_list = bl;
@@ -596,6 +617,16 @@ pub @c struct QuicEndpoint {
             return false;
         }
         const sock = sock_opt.?;
+        let actual_buf: i32 = 0;
+        if (cfg.receive_buffer_size > 0) {
+            * = sock.bufferSize(uws.udp.SocketBuffer.Receive, cfg.receive_buffer_size, unsafe { &actual_buf });
+        }
+        if (cfg.send_buffer_size > 0) {
+            * = sock.bufferSize(uws.udp.SocketBuffer.Send, cfg.send_buffer_size, unsafe { &actual_buf });
+        }
+        if (cfg.ttl > 0) {
+            * = sock.setUnicastTTL(cfg.ttl);
+        }
         _.linkLoopDriver();
         _.socket = sock;
         const port: u16 = @intCast(sock.boundPort());
@@ -873,6 +904,26 @@ pub @c struct QuicEndpoint {
         }
     }
 
+    fn hostIsAtLimit(*_, peer_opt: session.StoredAddr?): bool {
+        const max: usize = if (st := _.state) st.max_connections_per_host else 0;
+        if (max == 0) return false;
+        const peer = peer_opt ?? return true;
+        const want_fam = peer.family();
+        const addr_start: usize = if (want_fam == posix.AF.INET) 4 else if (want_fam == posix.AF.INET6) 8 else return true;
+        const addr_end: usize = if (want_fam == posix.AF.INET) 8 else 24;
+        let count: usize = 0;
+        for (sess of _.inner.sessions.items) {
+            if (!sess.is_server || sess.conn == null) continue;
+            if (sess.remote_addr.family() == want_fam &&
+                std.mem.eql(u8, sess.remote_addr.bytes[addr_start..addr_end], peer.bytes[addr_start..addr_end]))
+            {
+                count += 1;
+                if (count >= max) return true;
+            }
+        }
+        return false;
+    }
+
     pub fn onNewConn(*_, conn: *ffi.lsquic_conn): *!? {
         const peer_opt = connPeerAddr(conn);
         if (peer := peer_opt) {
@@ -901,7 +952,7 @@ pub @c struct QuicEndpoint {
         }
         const max_conns = if (st := _.state) st.max_connections_total else 0;
         const busy = if (st := _.state) st.busy != 0 else false;
-        if (busy || (max_conns > 0 && _.inner.sessions.items.len >= max_conns)) {
+        if (busy || (max_conns > 0 && _.inner.sessions.items.len >= max_conns) || _.hostIsAtLimit(peer_opt)) {
             ffi.lsquic_conn_abort_error(conn, 0, QUIC_TRANSPORT_CONNECTION_REFUSED, "");
             _.addStat(IDX_STATS_SERVER_BUSY_COUNT, 1);
             return null;

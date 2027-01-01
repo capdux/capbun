@@ -1044,7 +1044,8 @@ defer {
             return; }); });
             if (quic.callbacksGet(global, "onSessionNewToken")) |cb| {
                 _ = &cb;
-                const args: [1]JSValue = [1]JSValue{ buf };
+                const addr = self.remote_addr.toJSSocketAddress(global);
+                const args: [2]JSValue = [2]JSValue{ buf, addr };
                 _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_21: {
                 break :blk_u_21 (&args);
 
@@ -1289,6 +1290,9 @@ const status_str = (if (das.acked) "acknowledged" else "lost");
             var i: u32 = 0;
             _ = &i;
             while ((i < das.count)) : (i = (i + 1)) {
+                if (self.destroyed) {
+                    return;
+                }
                 if ((self.inner.inflight_datagrams.items.len == 0)) {
                     break;
                 }
@@ -1311,6 +1315,9 @@ const status_str = (if (das.acked) "acknowledged" else "lost");
                     break :blk_u_32 (&args);
 
 }));
+                    if (self.destroyed) {
+                        return;
+                    }
                 }
             }
 },
