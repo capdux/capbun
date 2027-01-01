@@ -179,6 +179,6 @@ export @root struct Signals {
 
     fn isBoundedDecode(): bool {
         const m = _.bodyReceiveMode();
-        return m == .Flowing || m == .Paused || m == .Unclaimed;
+        return m != .BufferAll;
     }
 }

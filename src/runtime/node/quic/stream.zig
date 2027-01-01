@@ -961,7 +961,7 @@ pub fn destroy(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame) bu
                         } else {
                             self.inner.outbound_trailers_pending = false;
                             _ = self.drainOutbound();
-                            if ((self.inner.outbound_data.items.len == 0)) {
+                            if (((self.inner.outbound_data.items.len == 0) and (self.inner.pending_headers.items.len == 0))) {
                                 _ = ffi.lsquic_stream_close(r);
                             } else {
                                 _ = ffi.us_nq_stream_reset(r, code);

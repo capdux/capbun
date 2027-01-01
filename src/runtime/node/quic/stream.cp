@@ -833,7 +833,7 @@ pub @c struct QuicStream {
                     } else {
                         _.inner.outbound_trailers_pending = false;
                         _.drainOutbound();
-                        if (_.inner.outbound_data.items.len == 0) {
+                        if (_.inner.outbound_data.items.len == 0 && _.inner.pending_headers.items.len == 0) {
                             * = ffi.lsquic_stream_close(r);
                         } else {
                             ffi.us_nq_stream_reset(r, code);

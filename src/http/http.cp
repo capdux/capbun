@@ -2963,6 +2963,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             }
 
             if (_.state.body_out_str == null) return true;
+            if (_.signals.isAbandoned() || _.signals.get(.aborted)) return false;
             if (_.state.compressed_body.list.items.len > 0 || _.state.decompressor.hasPendingOutput()) {
                 const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
                 if (max_out != std.math.maxInt(usize) || !_.state.isDone()) {

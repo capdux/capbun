@@ -48,12 +48,13 @@ struct Http3Context {
                 res->writeStatus("501 Not Implemented")->end("", false);
                 return;
             }
-            if (req.getExpectsContinue()) {
-                res->writeContinue();
-            }
             cd->router.getUserData() = {res, &req};
             if (!cd->router.route(req.getCaseSensitiveMethod(), req.getUrl())) {
                 res->writeStatus("404 Not Found")->end();
+            } else if (req.getExpectsContinue() &&
+                       (rd->state & Http3ResponseData::HTTP_RESPONSE_PENDING) &&
+                       !(rd->state & (Http3ResponseData::HTTP_WRITE_CALLED | Http3ResponseData::HTTP_END_CALLED))) {
+                res->writeContinue();
             }
         });
 

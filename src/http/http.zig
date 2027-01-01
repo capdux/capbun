@@ -2246,6 +2246,9 @@ else => {
         if ((self.state.body_out_str == null)) {
             return true;
         }
+        if ((self.signals.isAbandoned() or self.signals.get(.aborted))) {
+            return false;
+        }
         if (((self.state.compressed_body.list.items.len > 0) or self.state.decompressor.hasPendingOutput())) {
             const max_out = (if (self.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize));
             if (((max_out != std.math.maxInt(usize)) or (!self.state.isDone()))) {
