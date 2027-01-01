@@ -317,8 +317,9 @@ pub fn generateChunksInParallel(
         let duplicates_map = bun.StringArrayHashMap(DuplicateEntry).init(bun.default_allocator);
         const _guard_duplicates = DuplicatesMapGuard{ map: &duplicates_map };
 
-        let chunk_visit_map = AutoBitSet.initEmpty(c.allocator(), chunks.len)?;
-        const _guard_visit_map = DeinitWithAllocGuard<AutoBitSet>{ ptr: &chunk_visit_map, allocator: c.allocator() };
+        const final_hashes = c.allocator().alloc(u64, chunks.len)?;
+        defer c.allocator().free(final_hashes);
+        c.computeFinalChunkHashes(chunks, final_hashes)?;
 
         // Compute the final hashes of each chunk, then use those to create the final
         // paths of each chunk. This can technically be done in parallel but it
@@ -326,10 +327,7 @@ pub fn generateChunksInParallel(
         let index: usize = 0;
         while (index < chunks.len) : (index += 1) {
             const chunk = &chunks[index];
-            let hash: ContentHasher = {};
-            c.appendIsolatedHashesForImportedChunks(&hash, chunks, @as(u32, @intCast(index)), &chunk_visit_map);
-            chunk_visit_map.setAll(false);
-            chunk.template.placeholder.hash = hash.digest();
+            chunk.template.placeholder.hash = final_hashes[index];
 
             let rel_path = bun.handleOom(std.fmt.allocPrint(c.allocator(), "{f}", [ chunk.template ]));
             bun.path.platformToPosixInPlace(u8, rel_path);

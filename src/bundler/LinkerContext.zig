@@ -1098,8 +1098,12 @@ pub fn generateIsolatedHash(self: *LinkerContext, chunk: *const Chunk) u64 {
             _ = &hasher;
             if ((chunk.content == .javascript)) {
                 const sources = self.parse_graph.input_files.items(.source);
+                const css_asts = self.graph.ast.items(.css);
                 for (cp_iter_slice(chunk.content.javascript.parts_in_chunk_in_order)) |part_range| {
                     _ = &part_range;
+                    if ((css_asts[@as(usize, @intCast(part_range.source_index.get()))] != null)) {
+                        continue;
+                    }
                     const source: *Logger.Source = (&sources[@as(usize, @intCast(part_range.source_index.get()))]);
                     var rel_buf: bun.PathBuffer = undefined;
                     _ = &rel_buf;
@@ -1447,6 +1451,167 @@ else => {
 },
 }
             _ = hash.write(std.mem.asBytes((&chunk.isolated_hash)));
+    }
+    
+pub fn computeFinalChunkHashes(self: *LinkerContext, chunks: []Chunk, out_hashes: []u64) !void {
+            const n = chunks.len;
+            if ((n == 0)) {
+                return;
+            }
+            var own = try self.allocator().alloc(u64, n);
+            _ = &own;
+            defer {
+            _ = self.allocator().free(own);
+            }
+            var edges = try self.allocator().alloc(std.array_list.Managed(u32), n);
+            _ = &edges;
+            defer {
+            {
+                for (cp_mut_slice(&edges)) |*e| {
+                    _ = &e;
+                    _ = (e.*).deinit();
+                }
+                _ = self.allocator().free(edges);
+            }
+            }
+            var chunks_with_hash = std.AutoHashMap(u64, u32).init(self.allocator());
+            _ = &chunks_with_hash;
+            defer {
+            _ = chunks_with_hash.deinit();
+            }
+            var i: usize = 0;
+            _ = &i;
+            while ((i < n)) : (i = (i + 1)) {
+                const chunk = (&chunks[@as(usize, @intCast(i))]);
+                var hash: ContentHasher = .{};
+                _ = &hash;
+                var out = std.array_list.Managed(u32).init(self.allocator());
+                _ = &out;
+                for (cp_iter_slice(chunk.cross_chunk_imports.slice())) |imp| {
+                    _ = &imp;
+                    _ = try out.append(imp.chunk_index);
+                }
+                switch (chunk.intermediate_output) {
+.pieces => |pieces| {
+for (cp_iter_slice(pieces.slice())) |piece| {
+                    _ = &piece;
+                    switch (piece.query.kind) {
+.asset, .module_source => {
+var from_chunk_dir = ((std.fs.path.dirnamePosix(chunk.final_rel_path)) orelse (@as([]const u8, "")));
+                    _ = &from_chunk_dir;
+                    if (strings.eqlComptime(from_chunk_dir, ".")) {
+                        from_chunk_dir = "";
+                    }
+                    const source_index = piece.query.index;
+                    const additional_files: []AdditionalFile = self.parse_graph.input_files.items(.additional_files)[@as(usize, @intCast(source_index))].slice();
+                    _ = bun.assert((additional_files.len > 0));
+                    switch (additional_files[@as(usize, @intCast((additional_files.len - 1)))]) {
+.output_file => |output_file_id| {
+const path = self.parse_graph.additional_output_files.items[@as(usize, @intCast(output_file_id))].dest_path;
+                    _ = hash.write(bun.path.relativePlatform(from_chunk_dir, path, .posix, false));
+},
+.source_index => {
+
+},
+}
+},
+.chunk, .chunk_id => {
+_ = try out.append(piece.query.index);
+},
+.scb => {
+_ = try out.append(self.graph.files.items(.entry_point_chunk_index)[@as(usize, @intCast(piece.query.index))]);
+},
+.none, .html_import => {
+
+},
+}
+                }
+},
+else => {
+
+},
+}
+                _ = hash.write(std.mem.asBytes((&chunk.isolated_hash)));
+                const d = hash.digest();
+                own[@as(usize, @intCast(i))] = d;
+                edges[@as(usize, @intCast(i))] = out;
+                const gop = try chunks_with_hash.getOrPut(d);
+                if (gop.found_existing) {
+                    gop.value_ptr.* = (gop.value_ptr.* + 1);
+                } else {
+                    gop.value_ptr.* = 1;
+                }
+            }
+            if ((self.framework == null)) {
+                i = 0;
+                while ((i < n)) : (i = (i + 1)) {
+                    const chunk = (&chunks[@as(usize, @intCast(i))]);
+                    if ((chunk.content == .css)) {
+                        if (chunks_with_hash.get(own[@as(usize, @intCast(i))])) |cnt| {
+                            _ = &cnt;
+                            if ((cnt > 1)) {
+                                const entry_point = self.parse_graph.input_files.items(.source)[@as(usize, @intCast(chunk.entry_point.source_index))];
+                                own[@as(usize, @intCast(i))] = std.hash.Wyhash.hash(own[@as(usize, @intCast(i))], entry_point.path.pretty);
+                            }
+                        }
+                    }
+                }
+            }
+            var reach = try self.allocator().alloc(AutoBitSet, n);
+            _ = &reach;
+            defer {
+            {
+                for (cp_mut_slice(&reach)) |*bits| {
+                    _ = &bits;
+                    _ = (bits.*).deinit(self.allocator());
+                }
+                _ = self.allocator().free(reach);
+            }
+            }
+            i = 0;
+            while ((i < n)) : (i = (i + 1)) {
+                reach[@as(usize, @intCast(i))] = try AutoBitSet.initEmpty(self.allocator(), n);
+                _ = reach[@as(usize, @intCast(i))].set(i);
+            }
+            while (true) {
+                var changed = false;
+                _ = &changed;
+                i = 0;
+                while ((i < n)) : (i = (i + 1)) {
+                    for (edges[@as(usize, @intCast(i))].items) |j_u32| {
+                        _ = &j_u32;
+                        const j = (if (comptime @typeInfo(@TypeOf(j_u32)) == .@"enum") cp_cast_int(usize, @intFromEnum(j_u32)) else if (comptime @typeInfo(@TypeOf(j_u32)) == .pointer and @typeInfo(@TypeOf(j_u32)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(j_u32)) else cp_cast_int(usize, j_u32));
+                        if (((j >= n) or (j == i))) {
+                            continue;
+                        }
+                        var k: usize = 0;
+                        _ = &k;
+                        while ((k < n)) : (k = (k + 1)) {
+                            if ((reach[@as(usize, @intCast(j))].isSet(k) and (!reach[@as(usize, @intCast(i))].isSet(k)))) {
+                                _ = reach[@as(usize, @intCast(i))].set(k);
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                if ((!changed)) {
+                    break;
+                }
+            }
+            i = 0;
+            while ((i < n)) : (i = (i + 1)) {
+                var hash: ContentHasher = .{};
+                _ = &hash;
+                _ = hash.write(std.mem.asBytes((&own[@as(usize, @intCast(i))])));
+                var j: usize = 0;
+                _ = &j;
+                while ((j < n)) : (j = (j + 1)) {
+                    if (((j != i) and reach[@as(usize, @intCast(i))].isSet(j))) {
+                        _ = hash.write(std.mem.asBytes((&own[@as(usize, @intCast(j))])));
+                    }
+                }
+                out_hashes[@as(usize, @intCast(i))] = hash.digest();
+            }
     }
     
 pub fn sortedCrossChunkExportItems(self: *LinkerContext, export_refs: ChunkMeta.Map, list: *std.array_list.Managed(StableRef)) void {
@@ -2193,8 +2358,8 @@ const source = (&self.parse_graph.input_files.items(.source)[@as(usize, @intCast
 pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: *StringJoiner, count: u32) !Chunk.IntermediateOutput {
             var trace = bun.perf.trace("Bundler.breakOutputIntoPieces");
             _ = &trace;
-            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_59: {
-            break :blk_u_59 (&trace);
+            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_64: {
+            break :blk_u_64 (&trace);
 
 }) };
             _ = &_trace_guard;
@@ -2205,8 +2370,8 @@ pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: 
                 return .{ .joiner = j.* };
             }
             var pieces = brk: {
-            var _j_err_guard = ErrDeinitGuard(StringJoiner){ .ptr = (blk_u_60: {
-            break :blk_u_60 @as(*StringJoiner, @ptrCast(@alignCast(j)));
+            var _j_err_guard = ErrDeinitGuard(StringJoiner){ .ptr = (blk_u_65: {
+            break :blk_u_65 @as(*StringJoiner, @ptrCast(@alignCast(j)));
 
 }) };
             _ = &_j_err_guard;
@@ -2215,8 +2380,8 @@ pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: 
             break :brk try std.array_list.Managed(OutputPiece).initCapacity(alloc, count);
 };
             _ = &pieces;
-            var _pieces_err_guard = ErrDeinitGuard(@TypeOf(pieces)){ .ptr = (blk_u_61: {
-            break :blk_u_61 (&pieces);
+            var _pieces_err_guard = ErrDeinitGuard(@TypeOf(pieces)){ .ptr = (blk_u_66: {
+            break :blk_u_66 (&pieces);
 
 }) };
             _ = &_pieces_err_guard;
@@ -2343,12 +2508,12 @@ _ = unreachable;
 const string = []const u8;
 const _debug = Output.scoped(.LinkerCtx, .visible);
 const debug = _debug;
-const ArrayListUnmanaged = (blk_u_63: {
-    break :blk_u_63 std.ArrayListUnmanaged;
+const ArrayListUnmanaged = (blk_u_68: {
+    break :blk_u_68 std.ArrayListUnmanaged;
 
 });
-const AutoHashMapUnmanaged = (blk_u_64: {
-    break :blk_u_64 std.AutoHashMapUnmanaged;
+const AutoHashMapUnmanaged = (blk_u_69: {
+    break :blk_u_69 std.AutoHashMapUnmanaged;
 
 });
 pub const Ref = bun.ast.Ref;

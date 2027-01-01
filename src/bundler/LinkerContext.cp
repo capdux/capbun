@@ -1158,7 +1158,9 @@ pub struct LinkerContext {
         // needs to be done for JavaScript files, not CSS files.
         if (chunk.content == .javascript) {
             const sources = _.parse_graph.input_files.items(.source);
+            const css_asts = _.graph.ast.items(.css);
             for (part_range of chunk.content.javascript.parts_in_chunk_in_order) {
+                if (css_asts[part_range.source_index.get()] != null) continue;
                 const source: *Logger.Source = &sources[part_range.source_index.get()];
 
                 let rel_buf: bun.PathBuffer = undefined;
@@ -1749,6 +1751,128 @@ pub struct LinkerContext {
 
         // Mix in the hash for this chunk
         hash.write(std.mem.asBytes(&chunk.isolated_hash));
+    }
+
+    pub fn computeFinalChunkHashes(
+        *_,
+        chunks: []Chunk,
+        out_hashes: []u64,
+    )! {
+        const n = chunks.len;
+        if (n == 0) return;
+        let own = _.allocator().alloc(u64, n)?;
+        defer _.allocator().free(own);
+        let edges = _.allocator().alloc(std.array_list.Managed(u32), n)?;
+        defer {
+            for (*e of edges) e.deinit();
+            _.allocator().free(edges);
+        }
+        let chunks_with_hash = std.AutoHashMap(u64, u32).init(_.allocator());
+        defer chunks_with_hash.deinit();
+
+        let i: usize = 0;
+        while (i < n) : (i += 1) {
+            const chunk = &chunks[i];
+            let hash: ContentHasher = {};
+            let out = std.array_list.Managed(u32).init(_.allocator());
+            for (imp of chunk.cross_chunk_imports.slice()) {
+                out.append(imp.chunk_index)?;
+            }
+            switch (chunk.intermediate_output) {
+                .pieces pieces => {
+                    for (piece of pieces.slice()) {
+                        switch (piece.query.kind) {
+                            .asset, .module_source => {
+                                let from_chunk_dir = std.fs.path.dirnamePosix(chunk.final_rel_path) ?? "";
+                                if (strings.eqlComptime(from_chunk_dir, ".")) from_chunk_dir = "";
+                                const source_index = piece.query.index;
+                                const additional_files: []AdditionalFile = _.parse_graph.input_files.items(.additional_files)[source_index].slice();
+                                bun.assert(additional_files.len > 0);
+                                switch (additional_files[additional_files.len - 1]) {
+                                    .output_file output_file_id => {
+                                        const path = _.parse_graph.additional_output_files.items[output_file_id].dest_path;
+                                        hash.write(bun.path.relativePlatform(from_chunk_dir, path, .posix, false));
+                                    },
+                                    .source_index => {},
+                                }
+                            },
+                            .chunk, .chunk_id => out.append(piece.query.index)?,
+                            .scb => out.append(_.graph.files.items(.entry_point_chunk_index)[piece.query.index])?,
+                            .none, .html_import => {},
+                        }
+                    }
+                },
+                else => {},
+            }
+            hash.write(std.mem.asBytes(&chunk.isolated_hash));
+            const d = hash.digest();
+            own[i] = d;
+            edges[i] = out;
+            const gop = chunks_with_hash.getOrPut(d)?;
+            if (gop.found_existing) {
+                gop.value_ptr.* += 1;
+            } else {
+                gop.value_ptr.* = 1;
+            }
+        }
+
+        // CSS collision tie-break: different CSS files can minify to the same text.
+        if (_.framework == null) {
+            i = 0;
+            while (i < n) : (i += 1) {
+                const chunk = &chunks[i];
+                if (chunk.content == .css) {
+                    if (cnt := chunks_with_hash.get(own[i])) {
+                        if (cnt > 1) {
+                            const entry_point = _.parse_graph.input_files.items(.source)[chunk.entry_point.source_index];
+                            own[i] = std.hash.Wyhash.hash(own[i], entry_point.path.pretty);
+                        }
+                    }
+                }
+            }
+        }
+
+        let reach = _.allocator().alloc(AutoBitSet, n)?;
+        defer {
+            for (*bits of reach) bits.deinit(_.allocator());
+            _.allocator().free(reach);
+        }
+        i = 0;
+        while (i < n) : (i += 1) {
+            reach[i] = AutoBitSet.initEmpty(_.allocator(), n)?;
+            reach[i].set(i);
+        }
+        while (true) {
+            let changed = false;
+            i = 0;
+            while (i < n) : (i += 1) {
+                for (j_u32 of edges[i].items) {
+                    const j = @as(usize, j_u32);
+                    if (j >= n || j == i) continue;
+                    let k: usize = 0;
+                    while (k < n) : (k += 1) {
+                        if (reach[j].isSet(k) && !reach[i].isSet(k)) {
+                            reach[i].set(k);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if (!changed) break;
+        }
+
+        i = 0;
+        while (i < n) : (i += 1) {
+            let hash: ContentHasher = {};
+            hash.write(std.mem.asBytes(&own[i]));
+            let j: usize = 0;
+            while (j < n) : (j += 1) {
+                if (j != i && reach[i].isSet(j)) {
+                    hash.write(std.mem.asBytes(&own[j]));
+                }
+            }
+            out_hashes[i] = hash.digest();
+        }
     }
 
     pub const writeOutputFilesToDisk = writeOutputFilesToDiskModule.writeOutputFilesToDisk;
