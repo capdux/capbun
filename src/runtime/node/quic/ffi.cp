@@ -57,7 +57,7 @@ pub @c struct NqVtable {
     on_conncloseframe: @c fn (*!?, c_int, u64, [*:0]const u8?, c_int),
     on_new_token: @c fn (*!?, [*]const u8?, usize),
     on_sess_resume: @c fn (*!?, [*]const u8?, usize),
-    on_new_stream: @c fn (*!?, *lsquic_stream): *!?,
+    on_new_stream: @c fn (*!?, (*lsquic_stream)?): *!?,
     on_stream_read: @c fn (*!?, *lsquic_stream),
     on_stream_write: @c fn (*!?, *lsquic_stream),
     on_stream_close: @c fn (*!?, *lsquic_stream),

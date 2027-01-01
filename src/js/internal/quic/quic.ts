@@ -2504,8 +2504,6 @@ class QuicStream {
     inner.ontrailers = undefined;
     inner.oninfo = undefined;
     inner.onwanttrailers = undefined;
-    inner.headers = undefined;
-    inner.pendingTrailers = undefined;
     this.#handle = undefined;
     this[kDrain]?.();
     if (inner.fileHandle !== undefined) {
@@ -2605,8 +2603,18 @@ class QuicStream {
     const inner = this.#inner;
 
     if (inner.pendingTrailers) {
-      this.sendTrailers(inner.pendingTrailers);
+      const pending = inner.pendingTrailers;
       inner.pendingTrailers = undefined;
+      let sent = false;
+      try {
+        sent = Boolean(this.sendTrailers(pending));
+      } catch (err) {
+        this.destroy(err);
+        return;
+      }
+      if (!sent) {
+        this.destroy(new ERR_INVALID_STATE("Failed to send trailing headers"));
+      }
     } else {
       const { onwanttrailers } = inner;
       if (typeof onwanttrailers === "function") safeCallbackInvoke(onwanttrailers, this);

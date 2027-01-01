@@ -807,20 +807,20 @@ pub fn pull(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame) bun.J
             _ = &status;
             var buffer_js = JSValue.js_undefined;
             _ = &buffer_js;
-            if (self.inner.inbound_errored) {
-                status = PULL_STATUS_ERROR;
+            if ((self.inner.inbound_chunks.items.len > 0)) {
+                status = PULL_STATUS_DATA;
+                const chunk = self.inner.inbound_chunks.orderedRemove(0);
+                defer {
+                _ = bun.freeSensitive(bun.default_allocator, chunk);
+                }
+                self.inner.inbound_unread = (self.inner.inbound_unread -| chunk.len);
+                _ = self.updateWindowHold();
+                const acc = (self.readStat(IDX_STATS_BYTES_ACCUMULATED) -| chunk.len);
+                _ = self.writeStat(IDX_STATS_BYTES_ACCUMULATED, acc);
+                buffer_js = try jsc.ArrayBuffer.createBuffer(global, chunk);
             } else {
-                if ((self.inner.inbound_chunks.items.len > 0)) {
-                    status = PULL_STATUS_DATA;
-                    const chunk = self.inner.inbound_chunks.orderedRemove(0);
-                    defer {
-                    _ = bun.freeSensitive(bun.default_allocator, chunk);
-                    }
-                    self.inner.inbound_unread = (self.inner.inbound_unread -| chunk.len);
-                    _ = self.updateWindowHold();
-                    const acc = (self.readStat(IDX_STATS_BYTES_ACCUMULATED) -| chunk.len);
-                    _ = self.writeStat(IDX_STATS_BYTES_ACCUMULATED, acc);
-                    buffer_js = try jsc.ArrayBuffer.createBuffer(global, chunk);
+                if (self.inner.inbound_errored) {
+                    status = PULL_STATUS_ERROR;
                 } else {
                     if (self.inner.inbound_ended) {
                         status = PULL_STATUS_EOS;
@@ -1312,8 +1312,9 @@ pub fn errorCodeArg(value: JSValue) u64 {
         return 0;
 }
 
-pub fn onNewStream(_owner: ?*anyopaque, s: *ffi.lsquic_stream) callconv(.c) ?*anyopaque {
+pub fn onNewStream(_owner: ?*anyopaque, s_opt: ?*ffi.lsquic_stream) callconv(.c) ?*anyopaque {
         _ = &_owner;
+        const s = ((s_opt) orelse { return null; });
         const conn = ffi.lsquic_stream_conn(s);
         const session_ctx = ffi.lsquic_conn_get_ctx(conn);
         const sess = ((ffi.ctxRef(session.QuicSession, session_ctx)) orelse { return null; });
@@ -1455,6 +1456,12 @@ pub fn onStreamRead(ctx: ?*anyopaque, s: *ffi.lsquic_stream) callconv(.c) void {
                     } else {
                         if ((!claimHeaderSets(qs, s))) {
                             return;
+                        } else {
+                            if (((std.c._errno()).* != @intFromEnum(std.c.E.AGAIN))) {
+                                qs.inner.inbound_errored = true;
+                                _ = ffi.lsquic_stream_wantread(s, 0);
+                                got_any = true;
+                            }
                         }
                     }
                     break;

@@ -715,9 +715,7 @@ pub @c struct QuicStream {
 
         let status = PULL_STATUS_BLOCKED;
         let buffer_js = JSValue.js_undefined;
-        if (_.inner.inbound_errored) {
-            status = PULL_STATUS_ERROR;
-        } else if (_.inner.inbound_chunks.items.len > 0) {
+        if (_.inner.inbound_chunks.items.len > 0) {
             status = PULL_STATUS_DATA;
             const chunk = _.inner.inbound_chunks.orderedRemove(0);
             defer bun.freeSensitive(bun.default_allocator, chunk);
@@ -726,6 +724,8 @@ pub @c struct QuicStream {
             const acc = _.readStat(IDX_STATS_BYTES_ACCUMULATED) -| chunk.len;
             _.writeStat(IDX_STATS_BYTES_ACCUMULATED, acc);
             buffer_js = jsc.ArrayBuffer.createBuffer(global, chunk)?;
+        } else if (_.inner.inbound_errored) {
+            status = PULL_STATUS_ERROR;
         } else if (_.inner.inbound_ended) {
             status = PULL_STATUS_EOS;
         }
@@ -1089,8 +1089,9 @@ fn errorCodeArg(value: JSValue): u64 {
     return 0;
 }
 
-pub fn onNewStream(_owner: *!?, s: *ffi.lsquic_stream) callconv(.c): *!? {
+pub fn onNewStream(_owner: *!?, s_opt: (*ffi.lsquic_stream)?) callconv(.c): *!? {
     * = _owner;
+    const s = s_opt ?? return null;
     const conn = ffi.lsquic_stream_conn(s);
     const session_ctx = ffi.lsquic_conn_get_ctx(conn);
     const sess = ffi.ctxRef(session.QuicSession, session_ctx) ?? return null;
@@ -1206,6 +1207,10 @@ pub fn onStreamRead(ctx: *!?, s: *ffi.lsquic_stream) callconv(.c) {
                 got_any = true;
             } else if (!claimHeaderSets(qs, s)) {
                 return;
+            } else if (std.c._errno().* != @intFromEnum(std.c.E.AGAIN)) {
+                qs.inner.inbound_errored = true;
+                * = ffi.lsquic_stream_wantread(s, 0);
+                got_any = true;
             }
             break;
         }

@@ -80,7 +80,7 @@ pub const NqVtable = extern struct {
     on_conncloseframe: *const fn (?*anyopaque, c_int, u64, ?[*:0]const u8, c_int) callconv(.c) void,
     on_new_token: *const fn (?*anyopaque, ?[*]const u8, usize) callconv(.c) void,
     on_sess_resume: *const fn (?*anyopaque, ?[*]const u8, usize) callconv(.c) void,
-    on_new_stream: *const fn (?*anyopaque, *lsquic_stream) callconv(.c) ?*anyopaque,
+    on_new_stream: *const fn (?*anyopaque, ?*lsquic_stream) callconv(.c) ?*anyopaque,
     on_stream_read: *const fn (?*anyopaque, *lsquic_stream) callconv(.c) void,
     on_stream_write: *const fn (?*anyopaque, *lsquic_stream) callconv(.c) void,
     on_stream_close: *const fn (?*anyopaque, *lsquic_stream) callconv(.c) void,
