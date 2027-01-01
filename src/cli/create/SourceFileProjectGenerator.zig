@@ -508,6 +508,9 @@ _ = Output.err(err, "failed to create {s}", .{ file_name });
             _ = try argv.append("bun");
             _ = try argv.append("--only-missing");
             _ = try argv.append("install");
+            if (bun.Global.caStoreFlag()) |ca_flag| {
+                _ = try argv.append(ca_flag);
+            }
             _ = try argv.append("--");
             _ = try argv.appendSlice(dependencies);
             _ = try runInstall(argv.items);
@@ -522,6 +525,9 @@ _ = Output.err(err, "failed to create {s}", .{ file_name });
             _ = try argv.append("--only-missing");
             _ = try argv.append("add");
             _ = try argv.append("-d");
+            if (bun.Global.caStoreFlag()) |ca_flag| {
+                _ = try argv.append(ca_flag);
+            }
             _ = try argv.append("--");
             _ = try argv.appendSlice(dev_dependencies);
             _ = try runInstall(argv.items);

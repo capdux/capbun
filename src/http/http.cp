@@ -640,6 +640,21 @@ fn configureTLS(
             bun.BoringSSL.c.SSL_VERIFY_PEER | bun.BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
             bun.BoringSSL.c.SSL_get_verify_callback(ssl_ptr),
         );
+        if (_hostname.len > 0) {
+            if (param := bun.BoringSSL.c.SSL_get0_param(ssl_ptr)) {
+                if (bun.strings.isIPAddress(_hostname)) {
+                    let ip_buf: [64]u8 = undefined;
+                    if (_hostname.len < ip_buf.len) {
+                        @memcpy(ip_buf[0.._hostname.len], _hostname);
+                        ip_buf[_hostname.len] = 0;
+                        const ip_ptr: [*:0]const u8 = unsafe { @ptrCast(&ip_buf) };
+                        * = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, ip_ptr);
+                    }
+                } else if (hostname.len > 0) {
+                    * = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, hostname.ptr, hostname.len);
+                }
+            }
+        }
     }
 
     if (session_cache.eligible(client)) {
@@ -1304,6 +1319,24 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         _.unregisterAbortTracker();
         _.flags.protocol = .http1_1;
         _.h2_retries += 1;
+        const body = _.state.original_request_body;
+        const body_out = _.state.body_out_str.?;
+        _.state.original_request_body = { bytes: "" };
+        _.state.reset(_.allocator);
+        _.start(body, body_out);
+    }
+
+    fn canRetryOverHttp1(): bool {
+        return !_.flags.force_http2 &&
+            !_.flags.force_http3 &&
+            _.state.original_request_body == .bytes;
+    }
+
+    fn retryOverHttp1(*_) {
+        bun.debugAssert(_.h2 == null);
+        _.unregisterAbortTracker();
+        _.flags.force_http1 = true;
+        _.flags.protocol = .http1_1;
         const body = _.state.original_request_body;
         const body_out = _.state.body_out_str.?;
         _.state.original_request_body = { bytes: "" };
@@ -3225,7 +3258,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
             // done or streaming
             const is_done = content_length != null && _.state.total_body_received >= content_length.?;
             if (is_done || _.signals.get(.response_body_streaming) || _.signals.body_receive_mode != null) {
-                const is_final_chunk = is_done;
+                const is_final_chunk = is_done || _.state.flags.received_last_chunk;
                 const max_out = if (_.signals.isBoundedDecode()) Signals.BODY_HIGH_WATER_MARK else std.math.maxInt(usize);
                 const processed = _.state.processBodyBuffer(buffer.*, is_final_chunk, max_out, _.signals.isUnclaimed())?;
 

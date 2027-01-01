@@ -324,13 +324,21 @@ pub fn isExited(self: *Worker) bool {
         if (((!self.alive) or (self.exit_status != null))) {
             return true;
         }
-        if (comptime Environment.isLinux) {
-            if (self.process) |p| {
-                _ = &p;
+        if (self.process) |p| {
+            _ = &p;
+            if (p.hasExited()) {
+                return true;
+            }
+            if (comptime Environment.isLinux) {
                 var info = std.mem.zeroes(std.os.linux.siginfo_t);
                 _ = &info;
                 const flags = ((std.os.linux.W.EXITED | std.os.linux.W.NOHANG) | std.os.linux.W.NOWAIT);
-                if (((std.os.linux.waitid(.PID, p.pid, (&info), flags) == 0) and (info.fields.common.first.piduid.pid != 0))) {
+                const rc = std.os.linux.waitid(.PID, p.pid, (&info), flags);
+                const e = std.os.linux.E.init(rc);
+                if ((e == .CHILD)) {
+                    return true;
+                }
+                if (((e == .SUCCESS) and (info.fields.common.first.piduid.pid != 0))) {
                     return true;
                 }
             }

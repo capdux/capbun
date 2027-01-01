@@ -906,9 +906,14 @@ pub struct InitCommand {
                 if (existsZ("package.json") && need_run_bun_install) {
                     Output.prettyln("", .{});
                     const self_exe = bun.selfExePath()?;
-                    const install_args: [2]string = [self_exe, "install"];
+                    let install_args_buf = bun.BoundedArray(string, 3).init(0) catch unreachable;
+                    install_args_buf.append(self_exe) catch unreachable;
+                    install_args_buf.append("install") catch unreachable;
+                    if (ca_flag := bun.Global.caStoreFlag()) {
+                        install_args_buf.append(ca_flag) catch unreachable;
+                    }
                     let process = std.process.Child.init(
-                        &install_args,
+                        install_args_buf.slice(),
                         alloc,
                     );
                     process.stderr_behavior = .Inherit;
@@ -1262,9 +1267,14 @@ enum Template {
         Output.flush();
 
         const self_exe = bun.selfExePath()?;
-        const install_args: [2]string = [self_exe, "install"];
+        let install_args_buf = bun.BoundedArray(string, 3).init(0) catch unreachable;
+        install_args_buf.append(self_exe) catch unreachable;
+        install_args_buf.append("install") catch unreachable;
+        if (ca_flag := bun.Global.caStoreFlag()) {
+            install_args_buf.append(ca_flag) catch unreachable;
+        }
         let install = std.process.Child.init(
-            &install_args,
+            install_args_buf.slice(),
             allocator,
         );
         install.stderr_behavior = .Inherit;

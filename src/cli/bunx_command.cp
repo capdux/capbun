@@ -794,7 +794,11 @@ pub fn bunxExec(ctx: bun.cli.Command.Context, argv: [][:0]const u8)! {
             install_param,
             "--no-summary",
         ];
-        let args = bun.BoundedArray(string, 8).fromSlice(&init_args) catch unreachable;
+        let args = bun.BoundedArray(string, 10).fromSlice(&init_args) catch unreachable;
+
+        if (ca_flag := bun.Global.caStoreFlag()) {
+            args.append(ca_flag) catch unreachable;
+        }
 
         if (do_cache_bust) {
             args.append("--no-cache") catch unreachable;

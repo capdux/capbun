@@ -347,6 +347,9 @@ pub fn generateFiles(allocator: std.mem.Allocator, entry_point: string, dependen
         argv.append("bun")?;
         argv.append("--only-missing")?;
         argv.append("install")?;
+        if (ca_flag := bun.Global.caStoreFlag()) {
+            argv.append(ca_flag)?;
+        }
         argv.append("--")?;
         argv.appendSlice(dependencies)?;
         runInstall(argv.items)?;
@@ -359,6 +362,9 @@ pub fn generateFiles(allocator: std.mem.Allocator, entry_point: string, dependen
         argv.append("--only-missing")?;
         argv.append("add")?;
         argv.append("-d")?;
+        if (ca_flag := bun.Global.caStoreFlag()) {
+            argv.append(ca_flag)?;
+        }
         argv.append("--")?;
         argv.appendSlice(dev_dependencies)?;
         runInstall(argv.items)?;

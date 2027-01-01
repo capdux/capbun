@@ -12,11 +12,12 @@ pub enum Kind: u8 {
     test_done, // u32 file_idx, str formatted_line (ANSI included; printed verbatim)
     file_done, // 9 × u32: file_idx, pass, fail, skip, todo, expectations, skipped_label, files, unhandled
     repeat_bufs, // 3 × str: failures, skips, todos (verbatim repeat-buffer bytes)
-    junit_file, // str path
-    coverage_file, // str path
     // coordinator → worker
     run, // u32 file_idx, str path
     shutdown, // (empty)
+    // worker → coordinator (internal)
+    junit_file, // str path
+    coverage_file, // str path
 }
 
 /// Upper bound on a single IPC frame payload. The protocol is internal but

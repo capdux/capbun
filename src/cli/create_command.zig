@@ -1259,9 +1259,18 @@ else => {
             if (npm_client_) |npm_client| {
                 _ = &npm_client;
                 const start_time = std.time.nanoTimestamp();
-                const install_args_with_ignore: [3][]const u8 = [3][]const u8{ npm_client.bin, "install", "--ignore-scripts" };
-                const install_args_default: [2][]const u8 = [2][]const u8{ npm_client.bin, "install" };
-                const install_args: []const []const u8 = (if (ignore_scripts) (&install_args_with_ignore) else (&install_args_default));
+                var install_args_buf = bun.BoundedArray([]const u8, 4).init(0) catch unreachable;
+                install_args_buf.append(npm_client.bin) catch unreachable;
+                install_args_buf.append("install") catch unreachable;
+                if (ignore_scripts) {
+                    install_args_buf.append("--ignore-scripts") catch unreachable;
+                }
+                if (npm_client.tag == .bun) {
+                    if (bun.Global.caStoreFlag()) |ca_flag| {
+                        install_args_buf.append(ca_flag) catch unreachable;
+                    }
+                }
+                const install_args: []const []const u8 = install_args_buf.slice();
                 _ = Output.flush();
                 _ = Output.pretty("\n<r><d>$ <b><cyan>{s}<r><d> install", .{ @tagName(if (comptime @typeInfo(@TypeOf(npm_client.tag)) == .pointer) npm_client.tag.* else npm_client.tag) });
                 if ((install_args.len > 2)) {

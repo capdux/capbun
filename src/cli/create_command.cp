@@ -1829,9 +1829,18 @@ pub struct CreateCommand {
 
         if (npm_client := npm_client_) {
             const start_time = std.time.nanoTimestamp();
-            const install_args_with_ignore: [3]string = [ npm_client.bin, "install", "--ignore-scripts" ];
-            const install_args_default: [2]string = [ npm_client.bin, "install" ];
-            const install_args: []const string = if (ignore_scripts) &install_args_with_ignore else &install_args_default;
+            let install_args_buf = bun.BoundedArray(string, 4).init(0) catch unreachable;
+            install_args_buf.append(npm_client.bin) catch unreachable;
+            install_args_buf.append("install") catch unreachable;
+            if (ignore_scripts) {
+                install_args_buf.append("--ignore-scripts") catch unreachable;
+            }
+            if (npm_client.tag == .bun) {
+                if (ca_flag := bun.Global.caStoreFlag()) {
+                    install_args_buf.append(ca_flag) catch unreachable;
+                }
+            }
+            const install_args: []const string = install_args_buf.slice();
             Output.flush();
             Output.pretty("\n<r><d>$ <b><cyan>{s}<r><d> install", .{ @tagName(npm_client.tag)});
 

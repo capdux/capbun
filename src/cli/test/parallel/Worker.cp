@@ -243,11 +243,15 @@ pub struct WorkerPipe {
 
     pub fn isExited(*_): bool {
         if (!_.alive || _.exit_status != null) return true;
-        if (comptime Environment.isLinux) {
-            if (p := _.process) {
+        if (p := _.process) {
+            if (p.hasExited()) return true;
+            if (comptime Environment.isLinux) {
                 let info = std.mem.zeroes(std.os.linux.siginfo_t);
                 const flags = std.os.linux.W.EXITED | std.os.linux.W.NOHANG | std.os.linux.W.NOWAIT;
-                if (std.os.linux.waitid(.PID, p.pid, &info, flags) == 0 && info.fields.common.first.piduid.pid != 0) {
+                const rc = std.os.linux.waitid(.PID, p.pid, &info, flags);
+                const e = std.os.linux.E.init(rc);
+                if (e == .CHILD) return true;
+                if (e == .SUCCESS && info.fields.common.first.piduid.pid != 0) {
                     return true;
                 }
             }

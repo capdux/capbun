@@ -319,8 +319,13 @@ inline for ((comptime tpl.files())) |file| {
             _ = Output.pretty("\n", .{});
             _ = Output.flush();
             const self_exe = try bun.selfExePath();
-            const install_args: [2][]const u8 = [2][]const u8{ self_exe, "install" };
-            var install = std.process.Child.init((&install_args), allocator);
+            var install_args_buf = bun.BoundedArray([]const u8, 3).init(0) catch unreachable;
+            install_args_buf.append(self_exe) catch unreachable;
+            install_args_buf.append("install") catch unreachable;
+            if (bun.Global.caStoreFlag()) |ca_flag| {
+                install_args_buf.append(ca_flag) catch unreachable;
+            }
+            var install = std.process.Child.init(install_args_buf.slice(), allocator);
             _ = &install;
             install.stderr_behavior = .Inherit;
             install.stdin_behavior = .Ignore;
@@ -1203,8 +1208,13 @@ if ((!minimal)) {
             if ((existsZ("package.json") and need_run_bun_install)) {
                 _ = Output.prettyln("", .{});
                 const self_exe = try bun.selfExePath();
-                const install_args: [2][]const u8 = [2][]const u8{ self_exe, "install" };
-                var process = std.process.Child.init((&install_args), alloc);
+                var install_args_buf = bun.BoundedArray([]const u8, 3).init(0) catch unreachable;
+                install_args_buf.append(self_exe) catch unreachable;
+                install_args_buf.append("install") catch unreachable;
+                if (bun.Global.caStoreFlag()) |ca_flag| {
+                    install_args_buf.append(ca_flag) catch unreachable;
+                }
+                var process = std.process.Child.init(install_args_buf.slice(), alloc);
                 _ = &process;
                 process.stderr_behavior = .Inherit;
                 process.stdin_behavior = .Inherit;
