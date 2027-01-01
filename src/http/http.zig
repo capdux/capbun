@@ -2251,7 +2251,16 @@ else => {
             if (((max_out != std.math.maxInt(usize)) or (!self.state.isDone()))) {
                 self.state.flags.is_libdeflate_fast_path_disabled = true;
             }
-            _ = (blk_catch_28: { break :blk_catch_28 ((self.state.processBodyBuffer(self.state.compressed_body, self.state.isDone(), max_out, self.signals.isUnclaimed())) catch |e| { _ = &e; _ = self.closeAndFail(e, is_ssl, socket);
+            _ = (blk_catch_28: { break :blk_catch_28 ((self.state.processBodyBuffer(self.state.compressed_body, self.state.isDone(), max_out, self.signals.isUnclaimed())) catch |e| { _ = &e; if ((self.flags.protocol != .http1_1)) {
+                if (self.h2) |h2| {
+                    _ = &h2;
+                    _ = h2.session.detachWithFailure(h2, e);
+                } else {
+                    _ = self.fail(e);
+                }
+                return false;
+            }
+            _ = self.closeAndFail(e, is_ssl, socket);
             return false; }); });
         }
         const body_out_str = self.state.body_out_str.?;

@@ -2969,6 +2969,14 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
                     _.state.flags.is_libdeflate_fast_path_disabled = true;
                 }
                 * = _.state.processBodyBuffer(_.state.compressed_body, _.state.isDone(), max_out, _.signals.isUnclaimed()) catch e => {
+                    if (_.flags.protocol != .http1_1) {
+                        if (h2 := _.h2) {
+                            h2.session.detachWithFailure(h2, e);
+                        } else {
+                            _.fail(e);
+                        }
+                        return false;
+                    }
                     _.closeAndFail(e, is_ssl, socket);
                     return false;
                 };

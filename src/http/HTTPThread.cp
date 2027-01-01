@@ -624,12 +624,18 @@ export @root @value struct HTTPThread {
                             if (client := tagged.get(bun.http)) {
                                 client.resumeReceive(is_tls, socket);
                             }
+                            if (session := tagged.get(bun.http.H2.ClientSession)) {
+                                session.drainResponseBodyByHttpId(resume_msg.async_http_id);
+                            }
                         },
                         .SocketTCP(socket) => {
                             const is_tls = false;
                             const tagged = HTTPContextTCP.getTaggedFromSocket(socket);
                             if (client := tagged.get(bun.http)) {
                                 client.resumeReceive(is_tls, socket);
+                            }
+                            if (session := tagged.get(bun.http.H2.ClientSession)) {
+                                session.drainResponseBodyByHttpId(resume_msg.async_http_id);
                             }
                         },
                     }

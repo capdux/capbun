@@ -112,6 +112,7 @@ unsigned char us_connecting_socket_kind(struct us_connecting_socket_t *c) {
 }
 
 void us_socket_timeout(struct us_socket_t *s, unsigned int seconds) {
+    if (s->lingering || s->ssl_deferred_close) return;
     s->low_prio_ticks = 0;
     if (seconds) {
         s->timeout = ((unsigned int)s->group->timestamp + (seconds >> 2) + 1) % 240;
@@ -335,6 +336,7 @@ struct us_socket_t *us_internal_socket_close_raw(struct us_socket_t *s, int code
 #endif
 
         bsd_close_socket(us_poll_fd((struct us_poll_t *) s));
+        loop->data.num_lingering -= s->lingering;
         if (loop->data.accept_retry_ns) {
             loop->data.accept_retry_ns = 1;
         }
@@ -395,6 +397,25 @@ struct us_socket_t *us_socket_close_fin_then_reset(struct us_socket_t *s) {
     }
 #endif
     return us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_CONNECTION_RESET, NULL);
+}
+
+int us_socket_ssl_close_waits_for_spill(struct us_socket_t *s) {
+    return s->ssl && s->ssl_deferred_close;
+}
+
+struct us_socket_t *us_socket_close_lingering(struct us_socket_t *s) {
+    if (us_socket_is_closed(s) || !us_socket_is_established(s)) {
+        return us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL);
+    }
+    us_socket_timeout(s, LIBUS_LINGER_SECONDS);
+    s->group->loop->data.num_lingering += !s->lingering;
+    s->lingering = 1;
+    if (s->ssl) {
+        return us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL);
+    }
+    us_internal_socket_raw_shutdown(s);
+    us_socket_resume(s);
+    return s;
 }
 
 // This function is the same as us_socket_close but:
@@ -523,6 +544,9 @@ struct us_socket_t *us_socket_from_fd(struct us_socket_group_t *group, unsigned 
     s->ssl_defer_handshake_write = 0;
     s->ssl_handshake_corked = 0;
     s->ssl_in_open = 0;
+    s->lingering = 0;
+    s->ssl_close_sent_fin = 0;
+    s->lingered_bytes = 0;
     s->connect_state = NULL;
 
     /* We always use nodelay */

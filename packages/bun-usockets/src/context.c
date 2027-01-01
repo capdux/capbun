@@ -382,6 +382,9 @@ static void us_internal_init_listen_socket(struct us_listen_socket_t *ls,
     s->ssl_is_server = 0;
     s->ssl_raw_tap = 0;
     s->ssl_received_eof = 0;
+    s->lingering = 0;
+    s->ssl_close_sent_fin = 0;
+    s->lingered_bytes = 0;
 
     ls->accept_group = group;
     ls->accept_kind = kind;
@@ -550,6 +553,9 @@ static inline void us_internal_init_connect_socket(struct us_socket_t *s,
     s->ssl_is_server = 0;
     s->ssl_raw_tap = 0;
     s->ssl_received_eof = 0;
+    s->lingering = 0;
+    s->ssl_close_sent_fin = 0;
+    s->lingered_bytes = 0;
 }
 
 static struct us_socket_t *us_internal_finish_connect_fd(struct us_socket_group_t *group,

@@ -411,6 +411,11 @@ pub fn drainResponseBodyByHttpId(self: *ClientSession, async_http_id: u32) void 
                     continue;
                 }
                 _ = client.drainResponseBody(true, self.socket);
+                if ((stream.client == null)) {
+                    _ = self.rearmTimeout();
+                    _ = self.maybeRelease();
+                    return;
+                }
                 const waits_for_origin = (!client.holdsOffReceiving());
                 _ = self.replenishWindow();
                 if (waits_for_origin) {

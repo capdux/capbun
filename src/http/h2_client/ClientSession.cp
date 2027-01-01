@@ -368,6 +368,11 @@ export @root struct ClientSession {
             if (client := stream.client) {
                 if (client.async_http_id != async_http_id) continue;
                 client.drainResponseBody(true, _.socket);
+                if (stream.client == null) {
+                    _.rearmTimeout();
+                    _.maybeRelease();
+                    return;
+                }
                 const waits_for_origin = !client.holdsOffReceiving();
                 _.replenishWindow();
                 if (waits_for_origin) {

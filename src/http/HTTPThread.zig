@@ -739,6 +739,10 @@ const is_tls = true;
                         _ = &client;
                         _ = client.resumeReceive(is_tls, socket);
                     }
+                    if (tagged.get(bun.http.H2.ClientSession)) |session| {
+                        _ = &session;
+                        _ = session.drainResponseBodyByHttpId(resume_msg.async_http_id);
+                    }
 },
 .SocketTCP => |socket| {
 const is_tls = false;
@@ -746,6 +750,10 @@ const is_tls = false;
                     if (tagged.get(bun.http)) |client| {
                         _ = &client;
                         _ = client.resumeReceive(is_tls, socket);
+                    }
+                    if (tagged.get(bun.http.H2.ClientSession)) |session| {
+                        _ = &session;
+                        _ = session.drainResponseBodyByHttpId(resume_msg.async_http_id);
                     }
 },
 }

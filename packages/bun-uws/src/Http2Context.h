@@ -47,14 +47,6 @@
 
 namespace uWS {
 
-static inline us_socket_t *us_socket_close_lingering(us_socket_t *s) {
-    return us_socket_close_now(s);
-}
-static inline int us_socket_ssl_close_waits_for_spill(us_socket_t *s) {
-    (void)s;
-    return 0;
-}
-
 using Http2Request = Http3Request;
 
 namespace http2 {

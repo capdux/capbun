@@ -278,7 +278,11 @@ void us_internal_timer_sweep(struct us_loop_t *loop) {
 
             if (short_ticks == s->timeout) {
                 s->timeout = 255;
-                s->ssl ? us_internal_ssl_on_timeout(s) : us_dispatch_timeout(s);
+                if (s->lingering) {
+                    us_internal_socket_close_raw(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL);
+                } else {
+                    s->ssl ? us_internal_ssl_on_timeout(s) : us_dispatch_timeout(s);
+                }
             }
             /* A timeout handler may have closed every socket and the owner may
              * have deinit'd the embedding group in response (release builds —
@@ -322,7 +326,11 @@ void us_internal_timer_sweep(struct us_loop_t *loop) {
             }
         } else if (stamp == s->timeout) {
             s->timeout = 255;
-            s->ssl ? us_internal_ssl_on_timeout(s) : us_dispatch_timeout(s);
+            if (s->lingering) {
+                us_internal_socket_close_raw(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL);
+            } else {
+                s->ssl ? us_internal_ssl_on_timeout(s) : us_dispatch_timeout(s);
+            }
             if (loop_data->low_prio_iterator != s) continue;
         }
         if (long_stamp == s->long_timeout) {
@@ -611,6 +619,9 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                         s->ssl_defer_handshake_write = 0;
                         s->ssl_handshake_corked = 0;
                         s->ssl_in_open = 0;
+                        s->lingering = 0;
+                        s->ssl_close_sent_fin = 0;
+                        s->lingered_bytes = 0;
 
                         if (us_poll_start_rc(accepted_p, loop, LIBUS_SOCKET_READABLE) != 0) {
                             us_poll_free(accepted_p, loop);
@@ -794,8 +805,11 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                     #endif
 
                     if (length > 0) {
+                        if (s->lingering && (s->lingered_bytes += (size_t)length) >= LIBUS_LINGER_MAX_BYTES) {
+                            us_socket_pause(s);
+                        }
                         s = s->ssl ? us_internal_ssl_on_data(s, loop->data.recv_buf + LIBUS_RECV_BUFFER_PADDING, length)
-                                   : us_dispatch_data(s, loop->data.recv_buf + LIBUS_RECV_BUFFER_PADDING, length);
+                                   : s->lingering ? s : us_dispatch_data(s, loop->data.recv_buf + LIBUS_RECV_BUFFER_PADDING, length);
                         /* After socket adoption, track the new socket; the old one becomes invalid */
                         if(s && s->flags.adopted && s->prev) {
                             s = s->prev;

@@ -582,6 +582,10 @@ int us_socket_ssl_handshake_callback_has_fired(us_socket_r s) nonnull_fn_decl;
 struct us_socket_t *us_socket_close(us_socket_r s, int code, void *reason) __attribute__((nonnull(1)));
 struct us_socket_t *us_socket_close_now(us_socket_r s) __attribute__((nonnull(1)));
 struct us_socket_t *us_socket_close_fin_then_reset(us_socket_r s) __attribute__((nonnull(1)));
+#define LIBUS_LINGER_SECONDS 10
+#define LIBUS_LINGER_MAX_BYTES (8 * 1024 * 1024)
+int us_socket_ssl_close_waits_for_spill(us_socket_r s) nonnull_fn_decl;
+struct us_socket_t *us_socket_close_lingering(us_socket_r s) nonnull_fn_decl;
 
 int us_socket_local_port(us_socket_r s) nonnull_fn_decl;
 int us_socket_remote_port(us_socket_r s) nonnull_fn_decl;

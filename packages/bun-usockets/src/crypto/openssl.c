@@ -1833,6 +1833,12 @@ static int ssl_handle_shutdown(struct us_socket_t *s) {
   return 1;
 }
 
+static void ssl_send_lingering_fin(struct us_socket_t *s) {
+  if (!s->lingering || s->ssl_has_spill || s->ssl_close_sent_fin) return;
+  s->ssl_close_sent_fin = 1;
+  us_internal_socket_raw_shutdown(s);
+}
+
 struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void *reason) {
   /* SEMI_SOCKET never connected — SSL was attached eagerly on the fast-path
    * connect, but no bytes were ever exchanged. Firing on_handshake(0) here
@@ -1879,6 +1885,8 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
       s->ssl_deferred_close_code = (unsigned char)code;
       return s;
     }
+  } else if (code == LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN && !reason && s->ssl_deferred_close && !s->ssl_fatal_error) {
+    return s;
   } else if (code != LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN) {
     if (s->ssl_has_spill) ssl_discard_spill(s);
     s->ssl_deferred_close = 0;
@@ -1892,6 +1900,7 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
   if (code != LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN || shutdown_done) {
     return us_internal_socket_close_raw(s, code, reason);
   }
+  ssl_send_lingering_fin(s);
   return s;
 }
 #define ssl_close us_internal_ssl_close

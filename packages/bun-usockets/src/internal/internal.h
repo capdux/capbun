@@ -321,6 +321,8 @@ struct us_socket_t {
   unsigned char ssl_handshake_corked : 1;
   unsigned char ssl_in_open : 1;
   unsigned char ssl_deferred_end : 1;
+  unsigned char lingering : 1;
+  unsigned char ssl_close_sent_fin : 1;
 
   struct us_socket_group_t *group;
   /* NULL for plain TCP. Direct BoringSSL `SSL*`; set by us_internal_ssl_attach
@@ -329,6 +331,7 @@ struct us_socket_t {
   struct us_socket_t *prev, *next;
   struct us_socket_t *connect_next;
   struct us_connecting_socket_t *connect_state;
+  size_t lingered_bytes;
 };
 
 #if defined(LIBUS_USE_EPOLL) || defined(LIBUS_USE_KQUEUE)

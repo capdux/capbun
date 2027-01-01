@@ -51,6 +51,7 @@ export @extern class InternalLoopData {
     connect_next_tick_ns: i64 = -1,
     accept_retry_ns: i64 = 0,
     connect_timer: (*Timer)? = null,
+    num_lingering: usize = 0,
 
     pub fn recvSlice(*_): u8[] {
         return unsafe { _.recv_buf[0..LIBUS_RECV_BUFFER_LENGTH] };

@@ -92,6 +92,7 @@ struct us_internal_loop_data_t {
     long long connect_next_tick_ns;
     long long accept_retry_ns;
     struct us_timer_t *connect_timer;
+    size_t num_lingering;
 };
 
 #endif // LOOP_DATA_H
