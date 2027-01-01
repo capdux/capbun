@@ -1321,7 +1321,17 @@ pub fn finalizeResult(r: *ThisResolver, result: *Result, kind: ast.ImportKind) !
 });
                     }
                 }
-                if (dir.enclosing_tsconfig_json) |tsconfig| {
+                const resolved_tsconfig: ?*const TSConfigJSON = brk: {
+                if (dir.enclosing_tsconfig_json) |it| {
+                    _ = &it;
+                    const tc_dir = Path.init(it.abs_path).sourceDir();
+                    if ((!strings.startsWith(found_in.abs_path, tc_dir))) {
+                        break :brk it;
+                    }
+                }
+                break :brk found_in.enclosing_tsconfig_json;
+};
+                if (resolved_tsconfig) |tsconfig| {
                     _ = &tsconfig;
                     result.jsx = tsconfig.mergeJSXIfUnstated(result.jsx);
                     result.flags.emit_decorator_metadata = (result.flags.emit_decorator_metadata or tsconfig.emit_decorator_metadata);
@@ -2090,6 +2100,76 @@ pub fn bustDirCacheOfNewFileOfPackage(r: *ThisResolver, package: []const u8, pat
     }
     
 pub fn loadNodeModules(r: *ThisResolver, import_path: []const u8, kind: ast.ImportKind, _dir_info: *DirInfo, global_cache: GlobalCache, forbid_imports: bool) MatchResult.Union {
+            if (_dir_info.enclosing_tsconfig_json) |tsconfig| {
+                _ = &tsconfig;
+                if (r.loadViaTSConfig(tsconfig, import_path, kind)) |res| {
+                    _ = &res;
+                    if (((!r.tsconfigYieldsToPackages(tsconfig, _dir_info, import_path, (&res))) or (!r.isInstalled(import_path, kind, _dir_info, forbid_imports)))) {
+                        return .{ .success = res };
+                    }
+                }
+            }
+            return r.loadPackage(import_path, kind, _dir_info, global_cache, forbid_imports);
+    }
+    
+pub fn isInstalled(r: *ThisResolver, import_path: []const u8, kind: ast.ImportKind, dir_info: *DirInfo, forbid_imports: bool) bool {
+            return (r.loadPackage(import_path, kind, dir_info, GlobalCache.disable, forbid_imports) == .success);
+    }
+    
+pub fn loadViaTSConfig(r: *ThisResolver, tsconfig: *const TSConfigJSON, import_path: []const u8, kind: ast.ImportKind) ?MatchResult {
+            if ((tsconfig.paths.count() > 0)) {
+                if (r.matchTSConfigPaths(tsconfig, import_path, kind)) |res| {
+                    _ = &res;
+                    return res;
+                }
+            }
+            if (tsconfig.hasBaseURL()) {
+                const base = tsconfig.base_url;
+                if (r.fs.absBufChecked((&.{ base, import_path }), bufs(.load_as_file_or_directory_via_tsconfig_base_path))) |abs| {
+                    _ = &abs;
+                    if (r.loadAsFileOrDirectory(abs, kind)) |res| {
+                        _ = &res;
+                        return res;
+                    }
+                }
+            }
+            return null;
+    }
+    
+pub fn tsconfigYieldsToPackages(r: *ThisResolver, tsconfig: *const TSConfigJSON, dir_info: *DirInfo, import_path: []const u8, found: *const MatchResult) bool {
+            if ((!dir_info.isInsideNodeModules())) {
+                return false;
+            }
+            if (Path.init(tsconfig.abs_path).isNodeModule()) {
+                var cur: ?*DirInfo = dir_info;
+                _ = &cur;
+                var owner_dir: ?*DirInfo = null;
+                _ = &owner_dir;
+                while (cur) |d| {
+                    _ = &d;
+                    if ((d.tsconfig_json != null)) {
+                        owner_dir = d;
+                        break;
+                    }
+                    cur = d.getParent(r.dir_cache);
+                }
+                var is_alias_within = false;
+                _ = &is_alias_within;
+                if (owner_dir) |d| {
+                    _ = &d;
+                    const found_path = found.path_pair.primary.text;
+                    const within_dir = (((found_path.len > d.abs_path.len) and strings.startsWith(found_path, d.abs_path)) and (bun.path.isSepAny(d.abs_path[@as(usize, @intCast((d.abs_path.len - 1)))]) or bun.path.isSepAny(found_path[@as(usize, @intCast(d.abs_path.len))])));
+                    const pkg_name: ?[]const u8 = (if (d.enclosing_package_json) |pkg| (if (@typeInfo(@TypeOf(pkg)) == .@"enum" or @typeInfo(@TypeOf(pkg)) == .@"union") @tagName(pkg) else if (@typeInfo(@TypeOf(pkg)) == .pointer and @typeInfo(@TypeOf(pkg)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(pkg)).pointer.child) == .@"union")) @tagName(pkg.*) else pkg.name) else null);
+                    const imp_pkg = ESModule.Package.parseName(import_path);
+                    const same_pkg = (if (pkg_name) |a| (if (imp_pkg) |b| strings.eql(a, b) else false) else (imp_pkg == null));
+                    is_alias_within = ((tsconfig.hasPathsKeyFor(import_path) and within_dir) and (!same_pkg));
+                }
+                return ((!dir_info.flags.contains(.has_package_sources)) and (!is_alias_within));
+            }
+            return ((!tsconfig.hasPathsKeyFor(import_path)) and (!found.path_pair.primary.isNodeModule()));
+    }
+    
+pub fn loadPackage(r: *ThisResolver, import_path: []const u8, kind: ast.ImportKind, _dir_info: *DirInfo, global_cache: GlobalCache, forbid_imports: bool) MatchResult.Union {
             var dir_info = _dir_info;
             _ = &dir_info;
             if (r.debug_logs) |*debug| {
@@ -2101,25 +2181,6 @@ pub fn loadNodeModules(r: *ThisResolver, import_path: []const u8, kind: ast.Impo
             _ = &_guard_debug_indent;
             var ___guard_debug_indent_moved = false; _ = &___guard_debug_indent_moved;
             defer if (!___guard_debug_indent_moved) { ___guard_debug_indent_moved = true; cp_drop(_guard_debug_indent); };
-            if (dir_info.enclosing_tsconfig_json) |tsconfig| {
-                _ = &tsconfig;
-                if ((tsconfig.paths.count() > 0)) {
-                    if (r.matchTSConfigPaths(tsconfig, import_path, kind)) |res| {
-                        _ = &res;
-                        return .{ .success = res };
-                    }
-                }
-                if (tsconfig.hasBaseURL()) {
-                    const base = tsconfig.base_url;
-                    if (r.fs.absBufChecked((&.{ base, import_path }), bufs(.load_as_file_or_directory_via_tsconfig_base_path))) |abs| {
-                        _ = &abs;
-                        if (r.loadAsFileOrDirectory(abs, kind)) |res| {
-                            _ = &res;
-                            return .{ .success = res };
-                        }
-                    }
-                }
-            }
             var is_self_reference = false;
             _ = &is_self_reference;
             var dir_info_package_json: ?*DirInfo = dir_info;
@@ -4647,7 +4708,20 @@ pub fn dirInfoUncached(r: *ThisResolver, info: *DirInfo, path: []const u8, _entr
                         _ = &current;
                         while ((current.extends.len > 0)) {
                             const ts_dir_name = Dirname.dirname(current.abs_path);
-                            const abs_path = ((ResolvePath.joinAbsStringBufChecked(ts_dir_name, bufs(.tsconfig_path_abs), (&.{ ts_dir_name, current.extends }), .auto)) orelse break);
+                            var extends_buf: bun.PathBuffer = undefined;
+                            _ = &extends_buf;
+                            var extends_path: []const u8 = current.extends;
+                            _ = &extends_path;
+                            if (((strings.indexOfChar(extends_path, 92) != null) and (extends_path.len <= extends_buf.len))) {
+                                var idx: usize = 0;
+                                _ = &idx;
+                                while ((idx < extends_path.len)) : (idx = (idx + 1)) {
+                                    const c = extends_path[@as(usize, @intCast(idx))];
+                                    extends_buf[@as(usize, @intCast(idx))] = (if ((c == 92)) 47 else c);
+                                }
+                                extends_path = extends_buf[0..extends_path.len];
+                            }
+                            const abs_path = ((ResolvePath.joinAbsStringBufChecked(ts_dir_name, bufs(.tsconfig_path_abs), (&.{ ts_dir_name, extends_path }), .auto)) orelse break);
                             const parent_config_maybe = (blk_catch_120: { break :blk_catch_120 ((r.parseTSConfig(abs_path, bun.invalid_fd)) catch |e| { _ = &e; _ = (blk_catch_121: { break :blk_catch_121 ((r.log.addDebugFmt(null, logger.Loc.Empty, r.allocator, "{s} loading tsconfig.json extends {f}", .{ @errorName(e), bun.fmt.QuotedFormatter{ .text = abs_path } })) catch |__ce_121| { _ = &__ce_121;  }); });
                             break; }); });
                             if (parent_config_maybe) |parent_config| {
@@ -4701,6 +4775,27 @@ pub fn dirInfoUncached(r: *ThisResolver, info: *DirInfo, path: []const u8, _entr
                         info.tsconfig_json = merged_config;
                     }
                     info.enclosing_tsconfig_json = info.tsconfig_json;
+                }
+            }
+            if (info.enclosing_tsconfig_json) |tsconfig| {
+                _ = &tsconfig;
+                if (((tsconfig.hasBaseURL() or (tsconfig.paths.count() > 0)) and Path.init(tsconfig.abs_path).isNodeModule())) {
+                    var has_sources = strings.endsWith(tsconfig.abs_path, "jsconfig.json");
+                    _ = &has_sources;
+                    if ((!has_sources)) {
+                        var it = entries.data.iterator();
+                        _ = &it;
+                        while (it.next()) |entry| {
+                            _ = &entry;
+                            const name = entry.key_ptr.*;
+                            const is_ts = (((strings.endsWith(name, ".ts") or strings.endsWith(name, ".tsx")) or strings.endsWith(name, ".mts")) or strings.endsWith(name, ".cts"));
+                            if ((strings.endsWith(name, ".jsx") or (is_ts and (!strings.endsWith(std.fs.path.stem(name), ".d"))))) {
+                                has_sources = true;
+                                break;
+                            }
+                        }
+                    }
+                    _ = info.flags.setPresent(.has_package_sources, has_sources);
                 }
             }
     }

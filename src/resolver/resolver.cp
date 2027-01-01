@@ -1462,7 +1462,17 @@ pub struct Resolver {
                 }
             }
 
-            if (tsconfig := dir.enclosing_tsconfig_json) {
+            const resolved_tsconfig: (*const TSConfigJSON)? = brk: {
+                if (it := dir.enclosing_tsconfig_json) {
+                    // Unlike in esbuild: with none of its own, it has that of the project that links to it, as in tsc and `bun run`.
+                    const tc_dir = Path.init(it.abs_path).sourceDir();
+                    if (!strings.startsWith(found_in.abs_path, tc_dir)) {
+                        break :brk it;
+                    }
+                }
+                break :brk found_in.enclosing_tsconfig_json;
+            };
+            if (tsconfig := resolved_tsconfig) {
                 result.jsx = tsconfig.mergeJSXIfUnstated(result.jsx);
                 result.flags.emit_decorator_metadata = result.flags.emit_decorator_metadata || tsconfig.emit_decorator_metadata;
                 result.flags.experimental_decorators = result.flags.experimental_decorators || tsconfig.experimental_decorators;
@@ -2364,6 +2374,103 @@ pub struct Resolver {
         global_cache: GlobalCache,
         forbid_imports: bool,
     ): MatchResult.Union {
+        // First, check path overrides from the nearest enclosing TypeScript "tsconfig.json" file
+        if (tsconfig := _dir_info.enclosing_tsconfig_json) {
+            if (res := r.loadViaTSConfig(tsconfig, import_path, kind)) {
+                if (!r.tsconfigYieldsToPackages(tsconfig, _dir_info, import_path, &res) ||
+                    !r.isInstalled(import_path, kind, _dir_info, forbid_imports))
+                {
+                    return { success: res };
+                }
+            }
+        }
+
+        return r.loadPackage(import_path, kind, _dir_info, global_cache, forbid_imports);
+    }
+
+    static fn isInstalled(
+        r: *ThisResolver,
+        import_path: string,
+        kind: ast.ImportKind,
+        dir_info: *DirInfo,
+        forbid_imports: bool,
+    ): bool {
+        return r.loadPackage(import_path, kind, dir_info, GlobalCache.disable, forbid_imports) == .success;
+    }
+
+    static fn loadViaTSConfig(
+        r: *ThisResolver,
+        tsconfig: *const TSConfigJSON,
+        import_path: string,
+        kind: ast.ImportKind,
+    ): MatchResult? {
+        // Try path substitutions first
+        if (tsconfig.paths.count() > 0) {
+            if (res := r.matchTSConfigPaths(tsconfig, import_path, kind)) {
+                return res;
+            }
+        }
+
+        // Try looking up the path relative to the base URL
+        if (tsconfig.hasBaseURL()) {
+            const base = tsconfig.base_url;
+            if (abs := r.fs.absBufChecked(&.{ base, import_path }, bufs(.load_as_file_or_directory_via_tsconfig_base_path))) {
+                if (res := r.loadAsFileOrDirectory(abs, kind)) {
+                    return res;
+                }
+            }
+        }
+        return null;
+    }
+
+    /// Whether the package that Node.js would load goes before what `tsconfig` has `found`.
+    static fn tsconfigYieldsToPackages(
+        r: *ThisResolver,
+        tsconfig: *const TSConfigJSON,
+        dir_info: *DirInfo,
+        import_path: string,
+        found: *const MatchResult,
+    ): bool {
+        // esbuild has no tsconfig.json inside node_modules at all, but Bun programs rely on it there.
+        if (!dir_info.isInsideNodeModules()) {
+            return false;
+        }
+        // A package's own is for its sources, which Bun runs as they are.
+        if (Path.init(tsconfig.abs_path).isNodeModule()) {
+            let cur: (*DirInfo)? = dir_info;
+            let owner_dir: (*DirInfo)? = null;
+            while (d := cur) {
+                if (d.tsconfig_json != null) {
+                    owner_dir = d;
+                    break;
+                }
+                cur = d.getParent(r.dir_cache);
+            }
+            let is_alias_within = false;
+            if (d := owner_dir) {
+                const found_path = found.path_pair.primary.text;
+                const within_dir = found_path.len > d.abs_path.len &&
+                    strings.startsWith(found_path, d.abs_path) &&
+                    (bun.path.isSepAny(d.abs_path[d.abs_path.len - 1]) || bun.path.isSepAny(found_path[d.abs_path.len]));
+                const pkg_name: string? = if (pkg := d.enclosing_package_json) pkg.name else null;
+                const imp_pkg = ESModule.Package.parseName(import_path);
+                const same_pkg = if (a := pkg_name) (if (b := imp_pkg) strings.eql(a, b) else false) else (imp_pkg == null);
+                is_alias_within = tsconfig.hasPathsKeyFor(import_path) && within_dir && !same_pkg;
+            }
+            return !dir_info.flags.contains(.has_package_sources) && !is_alias_within;
+        }
+        // With the program's, its dependencies get the same "react" as it does.
+        return !tsconfig.hasPathsKeyFor(import_path) && !found.path_pair.primary.isNodeModule();
+    }
+
+    static fn loadPackage(
+        r: *ThisResolver,
+        import_path: string,
+        kind: ast.ImportKind,
+        _dir_info: *DirInfo,
+        global_cache: GlobalCache,
+        forbid_imports: bool,
+    ): MatchResult.Union {
         let dir_info = _dir_info;
         if (*debug := r.debug_logs) {
             debug.addNoteFmt("Searching for {s} in \"node_modules\" directories starting from \"{s}\"", .{ import_path, dir_info.abs_path });
@@ -2371,27 +2478,6 @@ pub struct Resolver {
         }
 
         const _guard_debug_indent = DebugIndentGuard<ThisResolver>{ r: r };
-
-        // First, check path overrides from the nearest enclosing TypeScript "tsconfig.json" file
-
-        if (tsconfig := dir_info.enclosing_tsconfig_json) {
-            // Try path substitutions first
-            if (tsconfig.paths.count() > 0) {
-                if (res := r.matchTSConfigPaths(tsconfig, import_path, kind)) {
-                    return { success: res };
-                }
-            }
-
-            // Try looking up the path relative to the base URL
-            if (tsconfig.hasBaseURL()) {
-                const base = tsconfig.base_url;
-                if (abs := r.fs.absBufChecked(&.{ base, import_path }, bufs(.load_as_file_or_directory_via_tsconfig_base_path))) {
-                    if (res := r.loadAsFileOrDirectory(abs, kind)) {
-                        return { success: res };
-                    }
-                }
-            }
-        }
 
         let is_self_reference = false;
 
@@ -5448,7 +5534,17 @@ pub struct Resolver {
                     let current = tsconfig_json;
                     while (current.extends.len > 0) {
                         const ts_dir_name = Dirname.dirname(current.abs_path);
-                        const abs_path = ResolvePath.joinAbsStringBufChecked(ts_dir_name, bufs(.tsconfig_path_abs), &[ts_dir_name, current.extends], .auto) ?? break;
+                        let extends_buf: bun.PathBuffer = undefined;
+                        let extends_path: []const u8 = current.extends;
+                        if (strings.indexOfChar(extends_path, '\\') != null && extends_path.len <= extends_buf.len) {
+                            let idx: usize = 0;
+                            while (idx < extends_path.len) : (idx += 1) {
+                                const c = extends_path[idx];
+                                extends_buf[idx] = if (c == '\\') '/' else c;
+                            }
+                            extends_path = extends_buf[0..extends_path.len];
+                        }
+                        const abs_path = ResolvePath.joinAbsStringBufChecked(ts_dir_name, bufs(.tsconfig_path_abs), &[ts_dir_name, extends_path], .auto) ?? break;
                         const parent_config_maybe = r.parseTSConfig(abs_path, bun.invalid_fd) catch e => {
                             r.log.addDebugFmt(null, logger.Loc.Empty, r.allocator, "{s} loading tsconfig.json extends {f}", .{
                                 @errorName(e),
@@ -5527,6 +5623,26 @@ pub struct Resolver {
                     info.tsconfig_json = merged_config;
                 }
                 info.enclosing_tsconfig_json = info.tsconfig_json;
+            }
+        }
+        if (tsconfig := info.enclosing_tsconfig_json) {
+            if ((tsconfig.hasBaseURL() || tsconfig.paths.count() > 0) && Path.init(tsconfig.abs_path).isNodeModule()) {
+                let has_sources = strings.endsWith(tsconfig.abs_path, "jsconfig.json");
+                if (!has_sources) {
+                    let it = entries.data.iterator();
+                    while (entry := it.next()) {
+                        const name = entry.key_ptr.*;
+                        const is_ts = strings.endsWith(name, ".ts") ||
+                            strings.endsWith(name, ".tsx") ||
+                            strings.endsWith(name, ".mts") ||
+                            strings.endsWith(name, ".cts");
+                        if (strings.endsWith(name, ".jsx") || (is_ts && !strings.endsWith(std.fs.path.stem(name), ".d"))) {
+                            has_sources = true;
+                            break;
+                        }
+                    }
+                }
+                info.flags.setPresent(.has_package_sources, has_sources);
             }
         }
     }

@@ -382,9 +382,21 @@ export class TimerObjectInternals {
             ImmediateObject.js.argumentsSetCached(timer, global, arguments);
             ImmediateObject.js.callbackSetCached(timer, global, callback);
             const parent: *ImmediateObject = @fieldParentPtr("internals", _);
-            vm.enqueueImmediateTask(parent);
-            _.setEnableKeepingEventLoopAlive(vm, true);
-            parent.ref();
+            if (vm.timer.fake_timers.isActive()) {
+                const now = timespec.now(.allow_mocked_time);
+                const scheduled_time = now.addMs(0);
+                parent.ref();
+                vm.timer.update(_.eventLoopTimer(), &scheduled_time);
+                _.eventLoopTimer().is_due_when_idle = false;
+                _.flags.has_cleared_timer = false;
+                if (_.flags.has_js_ref) {
+                    _.setEnableKeepingEventLoopAlive(vm, true);
+                }
+            } else {
+                vm.enqueueImmediateTask(parent);
+                _.setEnableKeepingEventLoopAlive(vm, true);
+                parent.ref();
+            }
         } else {
             TimeoutObject.js.argumentsSetCached(timer, global, arguments);
             TimeoutObject.js.callbackSetCached(timer, global, callback);
@@ -403,7 +415,7 @@ export class TimerObjectInternals {
         const did_have_js_ref = _.flags.has_js_ref;
         _.flags.has_js_ref = true;
 
-        if (!did_have_js_ref && !_.getDestroyed() && (_.flags.kind != .setImmediate || _.eventLoopTimer().state == .PENDING)) {
+        if (!did_have_js_ref && !_.getDestroyed() && (_.flags.kind != .setImmediate || _.eventLoopTimer().state == .PENDING || _.eventLoopTimer().state == .ACTIVE)) {
             _.setEnableKeepingEventLoopAlive(jsc.VirtualMachine.get(), true);
         }
 

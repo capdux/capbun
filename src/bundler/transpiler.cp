@@ -713,6 +713,12 @@ pub struct Transpiler {
                     output_dir_fd = bun.FD.fromStdDir(output_handle);
                 }
 
+                if (transpiler.options.metafile) {
+                    if (st := std.fs.cwd().statFile(file_path.text) catch null) {
+                        output_file.size = @intCast(st.size);
+                    }
+                }
+
                 output_file.value = .{
                     copy: options.OutputFile.FileOperation{
                         pathname: pathname,

@@ -12,6 +12,7 @@ pub enum Flags {
     is_node_modules,
     has_node_modules,
     inside_node_modules,
+    has_package_sources,
 
     pub const Set = std.enums.EnumSet(Flags);
 }

@@ -644,6 +644,12 @@ const hashed_name = try transpiler.linker.getHashedFilename(file_path, null);
                 _ = &output_handle;
                 output_dir_fd = bun.FD.fromStdDir(output_handle);
             }
+            if (transpiler.options.metafile) {
+                if (((std.fs.cwd().statFile(file_path.text)) catch null)) |st| {
+                    _ = &st;
+                    output_file.size = @intCast(st.size);
+                }
+            }
             output_file.value = .{ .copy = options.OutputFile.FileOperation{ .pathname = pathname, .dir = output_dir_fd, .is_outdir = true } };
 },
 }
@@ -753,20 +759,20 @@ pub fn parseMaybeReturnFileOnlyAllowSharedBuffer(transpiler: *Transpiler, this_p
                 break :brk logger.Source.initPathString(path.text, "");
             }
             if (strings.startsWith(path.text, "data:")) {
-                const data_url = (blk_catch_13: { break :blk_catch_13 ((DataURL.parseWithoutCheck(path.text)) catch |e| { _ = &e; _ = (blk_catch_14: { break :blk_catch_14 ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{s} parsing data url \"{s}\"", .{ @errorName(e), path.text })) catch |__ce_14| { _ = &__ce_14;  }); });
+                const data_url = (blk_catch_14: { break :blk_catch_14 ((DataURL.parseWithoutCheck(path.text)) catch |e| { _ = &e; _ = (blk_catch_15: { break :blk_catch_15 ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{s} parsing data url \"{s}\"", .{ @errorName(e), path.text })) catch |__ce_15| { _ = &__ce_15;  }); });
                 return null; }); });
-                const body = (blk_catch_15: { break :blk_catch_15 ((data_url.decodeData(this_parse.allocator)) catch |e| { _ = &e; _ = (blk_catch_16: { break :blk_catch_16 ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{s} decoding data \"{s}\"", .{ @errorName(e), path.text })) catch |__ce_16| { _ = &__ce_16;  }); });
+                const body = (blk_catch_16: { break :blk_catch_16 ((data_url.decodeData(this_parse.allocator)) catch |e| { _ = &e; _ = (blk_catch_17: { break :blk_catch_17 ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{s} decoding data \"{s}\"", .{ @errorName(e), path.text })) catch |__ce_17| { _ = &__ce_17;  }); });
                 return null; }); });
                 break :brk logger.Source.initPathString(path.text, body);
             }
-            const entry = (blk_catch_17: { break :blk_catch_17 ((transpiler.resolver.caches.fs.readFileWithAllocator((if (use_shared_buffer) bun.default_allocator else this_parse.allocator), transpiler.fs, path.text, dirname_fd, use_shared_buffer, file_descriptor)) catch |e| { _ = &e; _ = (blk_catch_18: { break :blk_catch_18 ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{s} reading \"{s}\"", .{ @errorName(e), path.text })) catch |__ce_18| { _ = &__ce_18;  }); });
+            const entry = (blk_catch_18: { break :blk_catch_18 ((transpiler.resolver.caches.fs.readFileWithAllocator((if (use_shared_buffer) bun.default_allocator else this_parse.allocator), transpiler.fs, path.text, dirname_fd, use_shared_buffer, file_descriptor)) catch |e| { _ = &e; _ = (blk_catch_19: { break :blk_catch_19 ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{s} reading \"{s}\"", .{ @errorName(e), path.text })) catch |__ce_19| { _ = &__ce_19;  }); });
             return null; }); });
             input_fd = entry.fd;
             if (this_parse.file_fd_ptr) |file_fd_ptr| {
                 _ = &file_fd_ptr;
                 file_fd_ptr.* = entry.fd;
             }
-            break :brk (blk_catch_19: { break :blk_catch_19 ((logger.Source.initRecycledFile(.{ .path = path, .contents = entry.contents }, transpiler.allocator)) catch |__ce_19| { _ = &__ce_19; return null; }); });
+            break :brk (blk_catch_20: { break :blk_catch_20 ((logger.Source.initRecycledFile(.{ .path = path, .contents = entry.contents }, transpiler.allocator)) catch |__ce_20| { _ = &__ce_20; return null; }); });
 });
             if (comptime return_file_only) {
                 return ParseResult{ .source = source.*, .input_fd = input_fd, .loader = loader, .empty = true, .ast = js_ast.Ast.empty };
@@ -880,9 +886,9 @@ else => null,
 });
             if (too_large_what) |what| {
                 _ = &what;
-                _ = (blk_catch_21: { break :blk_catch_21 ((source.checkParseableLen(transpiler.log, what)) catch |__ce_21| { _ = &__ce_21; return null; }); });
+                _ = (blk_catch_22: { break :blk_catch_22 ((source.checkParseableLen(transpiler.log, what)) catch |__ce_22| { _ = &__ce_22; return null; }); });
             }
-            var expr = (if ((kind == .jsonc)) (blk_catch_22: { break :blk_catch_22 ((JsonParser.parseTSConfig(source, transpiler.log, allocator, false)) catch |__ce_22| { _ = &__ce_22; return null; }); }) else (if ((kind == .json)) (blk_catch_23: { break :blk_catch_23 ((JsonParser.parse(source, transpiler.log, allocator, false)) catch |__ce_23| { _ = &__ce_23; return null; }); }) else (if ((kind == .toml)) (blk_catch_24: { break :blk_catch_24 ((TOML.parse(source, transpiler.log, allocator, false)) catch |__ce_24| { _ = &__ce_24; return null; }); }) else (if ((kind == .yaml)) (blk_catch_25: { break :blk_catch_25 ((YAML.parseModule(source, transpiler.log, allocator)) catch |__ce_25| { _ = &__ce_25; return null; }); }) else (if ((kind == .json5)) (blk_catch_26: { break :blk_catch_26 ((JSON5.parse(source, transpiler.log, allocator)) catch |__ce_26| { _ = &__ce_26; return null; }); }) else (if ((kind == .xml)) (blk_catch_27: { break :blk_catch_27 ((XML.parse(source, transpiler.log, allocator, XML.Options{ .compact = true, .encoding = .File })) catch |__ce_27| { _ = &__ce_27; return null; }); }) else @compileError("unreachable")))))));
+            var expr = (if ((kind == .jsonc)) (blk_catch_23: { break :blk_catch_23 ((JsonParser.parseTSConfig(source, transpiler.log, allocator, false)) catch |__ce_23| { _ = &__ce_23; return null; }); }) else (if ((kind == .json)) (blk_catch_24: { break :blk_catch_24 ((JsonParser.parse(source, transpiler.log, allocator, false)) catch |__ce_24| { _ = &__ce_24; return null; }); }) else (if ((kind == .toml)) (blk_catch_25: { break :blk_catch_25 ((TOML.parse(source, transpiler.log, allocator, false)) catch |__ce_25| { _ = &__ce_25; return null; }); }) else (if ((kind == .yaml)) (blk_catch_26: { break :blk_catch_26 ((YAML.parseModule(source, transpiler.log, allocator)) catch |__ce_26| { _ = &__ce_26; return null; }); }) else (if ((kind == .json5)) (blk_catch_27: { break :blk_catch_27 ((JSON5.parse(source, transpiler.log, allocator)) catch |__ce_27| { _ = &__ce_27; return null; }); }) else (if ((kind == .xml)) (blk_catch_28: { break :blk_catch_28 ((XML.parse(source, transpiler.log, allocator, XML.Options{ .compact = true, .encoding = .File })) catch |__ce_28| { _ = &__ce_28; return null; }); }) else @compileError("unreachable")))))));
             _ = &expr;
             var symbols: []js_ast.Symbol = &.{};
             _ = &symbols;
@@ -906,19 +912,19 @@ else => null,
                 const properties: []js_ast.G.Property = expr.data.e_object.properties.slice();
                 if ((properties.len > 0)) {
                     var stmts = (blk_u_9: {
-                    break :blk_u_9 (blk_catch_30: { break :blk_catch_30 ((allocator.alloc(js_ast.Stmt, 3)) catch |__ce_30| { _ = &__ce_30; return null; }); });
+                    break :blk_u_9 (blk_catch_31: { break :blk_catch_31 ((allocator.alloc(js_ast.Stmt, 3)) catch |__ce_31| { _ = &__ce_31; return null; }); });
 
 });
                     _ = &stmts;
-                    var decls = (blk_catch_31: { break :blk_catch_31 ((ArrayListUnmanaged(js_ast.G.Decl).initCapacity(allocator, properties.len)) catch |e| { _ = &e; break :blk_catch_31 bun.handleOom(e); }); });
+                    var decls = (blk_catch_32: { break :blk_catch_32 ((ArrayListUnmanaged(js_ast.G.Decl).initCapacity(allocator, properties.len)) catch |e| { _ = &e; break :blk_catch_32 bun.handleOom(e); }); });
                     _ = &decls;
                     _ = decls.expandToCapacity();
                     symbols = (blk_u_10: {
-                    break :blk_u_10 (blk_catch_32: { break :blk_catch_32 ((allocator.alloc(js_ast.Symbol, properties.len)) catch |__ce_32| { _ = &__ce_32; return null; }); });
+                    break :blk_u_10 (blk_catch_33: { break :blk_catch_33 ((allocator.alloc(js_ast.Symbol, properties.len)) catch |__ce_33| { _ = &__ce_33; return null; }); });
 
 });
                     var export_clauses = (blk_u_11: {
-                    break :blk_u_11 (blk_catch_33: { break :blk_catch_33 ((allocator.alloc(js_ast.ClauseItem, properties.len)) catch |__ce_33| { _ = &__ce_33; return null; }); });
+                    break :blk_u_11 (blk_catch_34: { break :blk_catch_34 ((allocator.alloc(js_ast.ClauseItem, properties.len)) catch |__ce_34| { _ = &__ce_34; return null; }); });
 
 });
                     _ = &export_clauses;
@@ -946,7 +952,7 @@ else => null,
                         if (strings.eqlComptime(name, "default")) {
                             continue;
                         }
-                        const visited = (blk_catch_34: { break :blk_catch_34 ((duplicate_key_checker.getOrPut(name)) catch |__ce_34| { _ = &__ce_34; continue; }); });
+                        const visited = (blk_catch_35: { break :blk_catch_35 ((duplicate_key_checker.getOrPut(name)) catch |__ce_35| { _ = &__ce_35; continue; }); });
                         if (visited.found_existing) {
                             decls.items[@as(usize, @intCast(visited.value_ptr.*))].value = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).?;
                             continue;
@@ -956,7 +962,7 @@ else => null,
                         _ = &decl;
                         var symbol = (&symbols[@as(usize, @intCast(count))]);
                         _ = &symbol;
-                        symbol.* = js_ast.Symbol{ .original_name = (blk_catch_35: { break :blk_catch_35 ((MutableString.ensureValidIdentifier(name, allocator)) catch |__ce_35| { _ = &__ce_35; return null; }); }) };
+                        symbol.* = js_ast.Symbol{ .original_name = (blk_catch_36: { break :blk_catch_36 ((MutableString.ensureValidIdentifier(name, allocator)) catch |__ce_36| { _ = &__ce_36; return null; }); }) };
                         const r = Ref.init(@truncate(count), 0, false);
                         decl.* = js_ast.G.Decl{ .binding = js_ast.Binding.alloc(allocator, js_ast.B.Identifier{ .@"ref" = r }, prop.key.?.loc), .value = (if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value).? };
                         export_clauses[@as(usize, @intCast(count))] = js_ast.ClauseItem{ .name = .{ .@"ref" = r, .loc = prop.key.?.loc }, .alias = name, .alias_loc = prop.key.?.loc };
@@ -1016,7 +1022,7 @@ const expr = js_ast.Expr.init(js_ast.E.String, js_ast.E.String{ .data = source.c
             return ParseResult{ .ast = js_ast.Ast.fromParts(parts), .source = source.*, .loader = loader, .input_fd = input_fd };
 },
 .md => {
-const html = (blk_catch_41: { break :blk_catch_41 ((bun.md.renderToHtml(source.contents, allocator)) catch |__ce_41| { _ = &__ce_41; _ = (blk_catch_42: { break :blk_catch_42 ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "Failed to render markdown to HTML", .{})) catch |__ce_42| { _ = &__ce_42;  }); });
+const html = (blk_catch_42: { break :blk_catch_42 ((bun.md.renderToHtml(source.contents, allocator)) catch |__ce_42| { _ = &__ce_42; _ = (blk_catch_43: { break :blk_catch_43 ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "Failed to render markdown to HTML", .{})) catch |__ce_43| { _ = &__ce_43;  }); });
             return null; }); });
             const expr = js_ast.Expr.init(js_ast.E.String, js_ast.E.String{ .data = html }, logger.Loc.Empty);
             const stmt = js_ast.Stmt.alloc(js_ast.S.ExportDefault, js_ast.S.ExportDefault{ .value = js_ast.StmtOrExpr{ .expr = expr }, .default_name = js_ast.LocRef{ .loc = logger.Loc{  }, .@"ref" = Ref.None } }, logger.Loc{ .start = 0 });
@@ -1037,7 +1043,7 @@ const html = (blk_catch_41: { break :blk_catch_41 ((bun.md.renderToHtml(source.c
 .wasm => {
 if (transpiler.options.target.isBun()) {
                 if ((!source.isWebAssembly())) {
-                    _ = (blk_catch_45: { break :blk_catch_45 ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "Invalid wasm file \"{s}\" (missing magic header)", .{ path.text })) catch |__ce_45| { _ = &__ce_45;  }); });
+                    _ = (blk_catch_46: { break :blk_catch_46 ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "Invalid wasm file \"{s}\" (missing magic header)", .{ path.text })) catch |__ce_46| { _ = &__ce_46;  }); });
                     return null;
                 }
                 return ParseResult{ .ast = js_ast.Ast.empty, .source = source.*, .loader = loader, .input_fd = input_fd };
@@ -1058,7 +1064,7 @@ pub fn normalizeEntryPointPath(transpiler: *Transpiler, _entry: []const u8) []co
             _ = &paths;
             var entry = transpiler.fs.abs((&paths));
             _ = &entry;
-            _ = (blk_catch_46: { break :blk_catch_46 ((std.fs.accessAbsolute(entry, .{})) catch |__ce_46| { _ = &__ce_46; return _entry; }); });
+            _ = (blk_catch_47: { break :blk_catch_47 ((std.fs.accessAbsolute(entry, .{})) catch |__ce_47| { _ = &__ce_47; return _entry; }); });
             entry = transpiler.fs.relativeTo(entry);
             if ((!strings.startsWith(entry, "./"))) {
                 var __entry = (blk_u_20: {
@@ -1085,7 +1091,7 @@ pub fn enqueueEntryPoints(transpiler: *Transpiler, entry_points: []_resolver.Res
                 var ___store_guard_moved = false; _ = &___store_guard_moved;
                 defer if (!___store_guard_moved) { ___store_guard_moved = true; cp_drop(_store_guard); };
                 _ = &_store_guard;
-                const result = (blk_catch_48: { break :blk_catch_48 ((transpiler.resolver.resolve(transpiler.fs.top_level_dir, entry, .entry_point_build)) catch |e| { _ = &e; _ = Output.prettyError("Error resolving \"{s}\": {s}\n", .{ entry, @errorName(e) });
+                const result = (blk_catch_49: { break :blk_catch_49 ((transpiler.resolver.resolve(transpiler.fs.top_level_dir, entry, .entry_point_build)) catch |e| { _ = &e; _ = Output.prettyError("Error resolving \"{s}\": {s}\n", .{ entry, @errorName(e) });
                 continue; }); });
                 if ((result.pathConst() == null)) {
                     _ = Output.prettyError("\"{s}\" is disabled due to \"browser\" field in package.json.\n", .{ entry });
@@ -1240,23 +1246,23 @@ pub fn processResolveQueue(transpiler: *Transpiler, comptime import_path_format:
                         _ = &client_entry_point;
                         client_entry_point.* = EntryPoints.ClientEntryPoint;
                         _ = try client_entry_point.generate(Transpiler, transpiler, (if (@typeInfo(@TypeOf(path)) == .@"enum" or @typeInfo(@TypeOf(path)) == .@"union") @tagName(path) else if (@typeInfo(@TypeOf(path)) == .pointer and @typeInfo(@TypeOf(path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(path)).pointer.child) == .@"union")) @tagName(path.*) else path.name), transpiler.options.framework.?.client.path);
-                        const entry_point_output_file = (((blk_catch_50: { break :blk_catch_50 ((transpiler.buildWithResolveResultEager(item, import_path_format, Outstream, outstream, client_entry_point)) catch |__ce_50| { _ = &__ce_50; continue; }); })) orelse continue);
+                        const entry_point_output_file = (((blk_catch_51: { break :blk_catch_51 ((transpiler.buildWithResolveResultEager(item, import_path_format, Outstream, outstream, client_entry_point)) catch |__ce_51| { _ = &__ce_51; continue; }); })) orelse continue);
                         _ = ((transpiler.output_files.append(entry_point_output_file)) catch unreachable);
                         _ = js_ast.Expr.Data.Store.reset();
                         _ = js_ast.Stmt.Data.Store.reset();
                         var item_not_entrypointed = item;
                         _ = &item_not_entrypointed;
                         item_not_entrypointed.import_kind = .stmt;
-                        const original_output_file = (((blk_catch_52: { break :blk_catch_52 ((transpiler.buildWithResolveResultEager(item_not_entrypointed, import_path_format, Outstream, outstream, null)) catch |__ce_52| { _ = &__ce_52; continue; }); })) orelse continue);
+                        const original_output_file = (((blk_catch_53: { break :blk_catch_53 ((transpiler.buildWithResolveResultEager(item_not_entrypointed, import_path_format, Outstream, outstream, null)) catch |__ce_53| { _ = &__ce_53; continue; }); })) orelse continue);
                         _ = ((transpiler.output_files.append(original_output_file)) catch unreachable);
                         continue;
                     }
                 }
                 const errors_before = transpiler.log.errors;
-                const output_file = (((blk_catch_54: { break :blk_catch_54 ((transpiler.buildWithResolveResultEager(item, import_path_format, Outstream, outstream, null)) catch |e| { _ = &e; if ((transpiler.log.errors == errors_before)) {
+                const output_file = (((blk_catch_55: { break :blk_catch_55 ((transpiler.buildWithResolveResultEager(item, import_path_format, Outstream, outstream, null)) catch |e| { _ = &e; if ((transpiler.log.errors == errors_before)) {
                     const path = (if (item.pathConst()) |p| p.text else "");
                     const message: []const u8 = (if ((e == error.StackOverflow)) "Maximum call stack size exceeded while generating code for" else "Failed to generate code for");
-                    _ = (blk_catch_55: { break :blk_catch_55 ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{s} \"{s}\"", .{ message, path })) catch |__ce_55| { _ = &__ce_55;  }); });
+                    _ = (blk_catch_56: { break :blk_catch_56 ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{s} \"{s}\"", .{ message, path })) catch |__ce_56| { _ = &__ce_56;  }); });
                 }
                 continue; }); })) orelse continue);
                 _ = ((transpiler.output_files.append(output_file)) catch unreachable);
