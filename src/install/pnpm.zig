@@ -20,6 +20,7 @@ fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
 fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
@@ -232,7 +233,7 @@ pub fn invalidPnpmLockfile() anyerror {
         return error.InvalidPnpmLockfile;
 }
 
-pub fn migratePnpmLockfile(lockfile: *Lockfile, manager: *PackageManager, allocator: std.mem.Allocator, log: *logger.Log, data: []const u8, dir: bun.FD) !LoadResult {
+pub fn migratePnpmLockfile(lockfile: *Lockfile, manager: *PackageManager, allocator: std.mem.Allocator, log: *logger.Log, data: []const u8, dir: bun.FD, timer: *std.time.Timer) !LoadResult {
         var buf: std.array_list.Managed(u8) = .init(allocator);
         _ = &buf;
         var _guard_buf = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (&buf) };
@@ -984,6 +985,12 @@ else => {
         _ = migration.clearNonRegistryPlatformConstraints(lockfile);
         _ = try lockfile.resolve(log);
         _ = try lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, false);
+        if ((manager.options.log_level != .silent)) {
+            _ = bun.Output.printElapsed((@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms));
+            _ = bun.Output.prettyError(" ", .{});
+            _ = bun.Output.prettyErrorln("<d>migrated lockfile from <r><green>pnpm-lock.yaml<r>", .{});
+            _ = bun.Output.flush();
+        }
         _ = try updatePackageJsonAfterMigration(allocator, manager, log, dir, found_patches);
         return LoadResult{ .ok = .{ .lockfile = lockfile, .loaded_from_binary_lockfile = false, .migrated = .pnpm, .serializer_result = .{}, .format = .text } };
 }

@@ -440,6 +440,11 @@ fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context): !@Fiel
     if (ctx.runtime_options.experimental_http3_fetch) {
         argv.append(arena_alloc, "--experimental-http3-fetch")?;
     }
+    if (cliPkg.Arguments.Bun__Node__CAStore == .openssl) {
+        argv.append(arena_alloc, "--use-openssl-ca")?;
+    } else if (cliPkg.Arguments.Bun__Node__CAStore == .system) {
+        argv.append(arena_alloc, "--use-system-ca")?;
+    }
     if (ctx.runtime_options.cpu_prof.enabled) {
         if (ctx.runtime_options.cpu_prof.json_format) {
             argv.append(arena_alloc, "--cpu-prof")?;

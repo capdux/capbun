@@ -635,7 +635,9 @@ pub fn installWithManager(
 
                     // copy each entry to the stack so neither the loop nor the callee
                     // ever reads through a pointer into the old backing storage.
-                    if (manager.summary.overrides_changed && all_name_hashes.len > 0) {
+                    if (manager.summary.overrides_changed && all_name_hashes.len > 0 &&
+                        !(manager.options.enable.frozen_lockfile && load_result == .ok && load_result.ok.migrated != .none))
+                    {
                         const dependencies_len = manager.lockfile.buffers.dependencies.items.len;
                         // Pass 1: clear all affected dependency resolutions first.
                         for (dependency_i of 0..dependencies_len) {

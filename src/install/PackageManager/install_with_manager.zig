@@ -852,7 +852,7 @@ if ((ctx.log.errors > 0)) {
                 transitive = try bun.install.update_transitive.TransitiveUpdate.plan(manager, (&direct_deps_before));
                 _ = try transitive.enqueue(manager);
             }
-            if ((manager.summary.overrides_changed and (all_name_hashes.len > 0))) {
+            if (((manager.summary.overrides_changed and (all_name_hashes.len > 0)) and (!((manager.options.enable.frozen_lockfile and (load_result == .ok)) and (load_result.ok.migrated != .none))))) {
                 const dependencies_len = manager.lockfile.buffers.dependencies.items.len;
                 {
                     var dependency_i: usize = 0;

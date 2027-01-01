@@ -921,6 +921,9 @@ pub struct PackageInstall {
         const minimum = if (resolution_tag == .workspace && _.package_version.len == 0)
             // workspaces aren't required to have a version
             "{\"name\":\"\"}".len + _.package_name.len()
+        else if (resolution_tag == .remote_tarball)
+            // remote_tarball's package_version is the URL, not the version string in package.json
+            "{\"name\":\"\",\"version\":\"\"}".len + _.package_name.len()
         else
             "{\"name\":\"\",\"version\":\"\"}".len + _.package_name.len() + _.package_version.len;
 
@@ -960,30 +963,32 @@ pub struct PackageInstall {
         // workspaces aren't required to have a version
         if (!package_json_checker.has_found_version && resolution_tag != .workspace) return false;
 
-        const found_version = package_json_checker.found_version;
+        if (resolution_tag != .remote_tarball) {
+            const found_version = package_json_checker.found_version;
 
-        // exclude build tags from comparsion
-        // https://github.com/oven-sh/bun/issues/13563
-        const found_version_end = strings.lastIndexOfChar(found_version, '+') ?? found_version.len;
-        const expected_version_end = strings.lastIndexOfChar(_.package_version, '+') ?? _.package_version.len;
-        // Check if the version matches
-        if (!strings.eql(found_version[0..found_version_end], _.package_version[0..expected_version_end])) {
-            const offset = brk: {
-                // ASCII only.
-                for (c of 0..found_version.len) {
-                    switch (found_version[c]) {
-                        ' ', '\t', '\n', '\r', 0x0b, 0x0c, 'v', '=' => {},
-                        else => {
-                            break :brk @as(usize, c);
-                        },
+            // exclude build tags from comparsion
+            // https://github.com/oven-sh/bun/issues/13563
+            const found_version_end = strings.lastIndexOfChar(found_version, '+') ?? found_version.len;
+            const expected_version_end = strings.lastIndexOfChar(_.package_version, '+') ?? _.package_version.len;
+            // Check if the version matches
+            if (!strings.eql(found_version[0..found_version_end], _.package_version[0..expected_version_end])) {
+                const offset = brk: {
+                    // ASCII only.
+                    for (c of 0..found_version.len) {
+                        switch (found_version[c]) {
+                            ' ', '\t', '\n', '\r', 0x0b, 0x0c, 'v', '=' => {},
+                            else => {
+                                break :brk @as(usize, c);
+                            },
+                        }
                     }
-                }
-                // If we didn't find any of these characters, there's no point in checking the version again.
-                // it will never match.
-                return false;
-            };
+                    // If we didn't find any of these characters, there's no point in checking the version again.
+                    // it will never match.
+                    return false;
+                };
 
-            if (!strings.eql(found_version[offset..], _.package_version)) return false;
+                if (!strings.eql(found_version[offset..], _.package_version)) return false;
+            }
         }
 
         // lastly, check the name.

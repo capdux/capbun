@@ -1103,6 +1103,18 @@ function attachExternalSocketParser(
         if (externalPipelineQueue.length > 0 && !socket._httpMessage && !socket.destroyed) {
           const next = externalPipelineQueue.shift();
           activateExternalRequest(next.req, next.res, next.shouldKeepAlive);
+          if (
+            socket[kPipelineBackpressurePaused] &&
+            !socket.destroyed &&
+            !socket[kUpgraded] &&
+            !socket._writableState?.needDrain &&
+            !socket._httpMessage?.[kNeedDrain] &&
+            (socket[kActiveResponseHandle]?.bufferedAmount ?? 0) === 0 &&
+            (socket[kPipelineQueuedBytes] || 0) < (socket.writableHighWaterMark || 16384)
+          ) {
+            socket[kPipelineBackpressurePaused] = false;
+            if (socket.readable) socket.resume();
+          }
         } else {
           if (socket[kPipelineBackpressurePaused] && !socket._httpMessage && !socket.destroyed && !socket[kUpgraded]) {
             socket[kPipelineBackpressurePaused] = false;
@@ -4132,6 +4144,20 @@ function drainNodeHTTPPipeline(socket) {
     }
 
     replayPipelinePending(http_res, socket);
+  }
+  if (
+    socket[kPipelineBackpressurePaused] &&
+    !socket.destroyed &&
+    !socket[kHandle]?.upgraded &&
+    !socket[kUpgraded] &&
+    (socket[kActiveResponseHandle]?.bufferedAmount ?? 0) === 0 &&
+    !socket._writableState?.needDrain &&
+    !socket._httpMessage?.[kNeedDrain] &&
+    (socket[kPipelineQueuedBytes] || 0) < (socket.writableHighWaterMark || 16384)
+  ) {
+    socket[kPipelineBackpressurePaused] = false;
+    socket[kActiveResponseHandle]?.resumeReads?.();
+    socket[kHandle]?.resume?.();
   }
 }
 

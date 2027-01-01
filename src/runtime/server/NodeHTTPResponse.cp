@@ -1316,15 +1316,21 @@ static fn setClosed(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.C
     return .js_undefined;
 }
 static fn pauseReads(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-    if (client.flags.socket_closed || client.flags.upgraded || client.raw_response == null) return .js_undefined;
+    if (client.flags.socket_closed || client.flags.upgraded || client.raw_response == null || client.raw_response.?.isConnectRequest()) return .js_undefined;
     client.flags.paused_by_write_backpressure = true;
-    if (!Environment.isWindows) pauseSocket(client);
+    if (!Environment.isWindows) {
+        if (client.body_read_state == .pending) {
+            const sock: *uws.us_socket_t = unsafe { @ptrCast(client.raw_response.?.socket()) };
+            * = sock.setNoDeferEofOnPause(false);
+        }
+        client.raw_response.?.pause();
+    }
     return .js_undefined;
 }
 static fn resumeReads(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     client.flags.paused_by_write_backpressure = false;
-    if (client.flags.socket_closed || client.flags.upgraded || client.raw_response == null) return .js_undefined;
-    if (!Environment.isWindows) resumeSocket(client);
+    if (client.flags.socket_closed || client.flags.upgraded || client.raw_response == null || client.raw_response.?.isConnectRequest()) return .js_undefined;
+    if (!Environment.isWindows) client.raw_response.?.@"resume"();
     return .js_undefined;
 }
 static fn notifyWhenReadParsed(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {

@@ -347,7 +347,13 @@ function onDataIncomingMessage(
 
   if (isLast) {
     this.complete = true;
-    if (chunk && !this._dumped) {
+    if (
+      chunk &&
+      !this._dumped &&
+      this[kHandle]?.shouldKeepAlive !== false &&
+      !this.socket?.writableFinished &&
+      !this.socket?.destroyed
+    ) {
       this[eofInProgress] = true;
       setImmediate(emitEOFIncomingMessage, this);
     } else {
@@ -485,12 +491,17 @@ const IncomingMessagePrototype = {
       err = undefined;
     }
     var nodeHTTPResponse = this[kHandle];
+    let calledCb = false;
     if (nodeHTTPResponse) {
       this[kHandle] = undefined;
       nodeHTTPResponse.onabort = nodeHTTPResponse.ondata = undefined;
       const socket = this.socket;
       const isPipelined = Boolean(socket && socket._httpMessage && socket._httpMessage.req !== this);
       const isUpgraded = Boolean(socket?.[kHandle]?.upgraded);
+      if ($isCallable(cb)) {
+        calledCb = true;
+        emitErrorNextTickIfErrorListenerNT(this, err, cb);
+      }
       if (!isUpgraded && !isPipelined && socket && !nodeHTTPResponse.finished && shouldEmitAborted) {
         nodeHTTPResponse.abort();
       }
@@ -517,7 +528,7 @@ const IncomingMessagePrototype = {
     }
     this[kAbortController]?.abort?.();
 
-    if ($isCallable(cb)) {
+    if (!calledCb && $isCallable(cb)) {
       emitErrorNextTickIfErrorListenerNT(this, err, cb);
     }
   },

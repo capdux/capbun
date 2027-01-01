@@ -165,7 +165,7 @@ pub fn detectAndLoadOtherLockfile(
         const lockfile_file = File.openat(dir, "pnpm-lock.yaml", bun.O.RDONLY, 0).unwrap() catch break :pnpm;
         const lockfile_file_guard = CloseGuard<File>{ val: lockfile_file };
         const data = lockfile_file.readToEnd(allocator).unwrap() catch break :pnpm;
-        const migrate_result = pnpm_mod.migratePnpmLockfile(lockfile, manager, allocator, log, data, dir) catch e => {
+        const migrate_result = pnpm_mod.migratePnpmLockfile(lockfile, manager, allocator, log, data, dir, &timer) catch e => {
             if (e == error.PnpmLockfileTooOld) {
                 Output.prettyErrorln(
                     "<red><b>warning<r><d>:<r> pnpm-lock.yaml version is too old (\\< v7)\n\nPlease upgrade using 'pnpm install --lockfile-only' first, then try again.",
@@ -211,13 +211,6 @@ pub fn detectAndLoadOtherLockfile(
                 format: .text,
             } };
         };
-
-        if (migrate_result == .ok && manager.options.log_level != .silent) {
-            Output.printElapsed(@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms);
-            Output.prettyError(" ", .{});
-            Output.prettyErrorln("<d>migrated lockfile from <r><green>pnpm-lock.yaml<r>", .{});
-            Output.flush();
-        }
 
         return migrate_result;
     }
@@ -351,7 +344,9 @@ pub fn migrateNPMLockfile(
 
     const wm_ptr: (*const Lockfile.Package.WorkspaceMap)? = if (workspace_map != null) &workspace_map.? else null;
     npm_lock.migratePackages(lockfile, manager, allocator, packages_properties.slice(), wm_ptr)?;
-    npm_lock.applyRootOverrides(lockfile, manager, allocator, log, dir, abs_path)?;
+    if (manager.options.enable.frozen_lockfile) {
+        npm_lock.applyRootOverrides(lockfile, manager, allocator, log, dir, abs_path)?;
+    }
 
     lockfile.resolve(log)?;
 

@@ -147,6 +147,7 @@ pub fn migratePnpmLockfile(
     log: *logger.Log,
     data: []const u8,
     dir: bun.FD,
+    timer: *std.time.Timer,
 ): !LoadResult {
     let buf: std.array_list.Managed(u8) = .init(allocator);
     const _guard_buf = DeinitGuard<std.array_list.Managed(u8)>{ ptr: &buf };
@@ -988,6 +989,12 @@ pub fn migratePnpmLockfile(
 
     lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, false)?;
 
+    if (manager.options.log_level != .silent) {
+        bun.Output.printElapsed(@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms);
+        bun.Output.prettyError(" ", .{});
+        bun.Output.prettyErrorln("<d>migrated lockfile from <r><green>pnpm-lock.yaml<r>", .{});
+        bun.Output.flush();
+    }
     updatePackageJsonAfterMigration(allocator, manager, log, dir, found_patches)?;
 
     return LoadResult{

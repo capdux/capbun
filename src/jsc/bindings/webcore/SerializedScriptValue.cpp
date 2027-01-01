@@ -2748,7 +2748,9 @@ SerializationReturnCode CloneSerializer::serialize(JSValue in)
     Vector<uint32_t, 16> lengthStack;
     struct SparseCursor {
         JSObject* array { nullptr };
+        SparseArrayValueMap* map { nullptr }; // pointer-compare only, never dereference
         uint32_t length { 0 };
+        size_t mapSize { 0 };
         size_t pos { 0 };
         Vector<uint32_t> keys;
     } sparseCursor;
@@ -2786,9 +2788,11 @@ SerializationReturnCode CloneSerializer::serialize(JSValue in)
             if (index < length && hasAnyArrayStorage(array->indexingType())) {
                 if (auto* storage = array->butterfly()->arrayStorage(); storage && index >= storage->vectorLength()) {
                     if (auto* map = storage->m_sparseMap.get()) {
-                        if (sparseCursor.array != array || sparseCursor.length != length) {
+                        if (sparseCursor.array != array || sparseCursor.length != length || sparseCursor.map != map || sparseCursor.mapSize != map->size()) {
                             sparseCursor.array = array;
+                            sparseCursor.map = map;
                             sparseCursor.length = length;
+                            sparseCursor.mapSize = map->size();
                             sparseCursor.pos = 0;
                             sparseCursor.keys.clear();
                             sparseCursor.keys.reserveInitialCapacity(map->size());
@@ -6321,7 +6325,10 @@ ExceptionOr<Ref<SerializedScriptValue>> SerializedScriptValue::create(JSGlobalOb
                     auto* data = array->butterfly()->contiguousDouble().data();
                     if (!containsHole(data, length)) {
                         size_t byteSize = sizeof(double) * length;
-                        Vector<uint8_t> buffer(std::span<const uint8_t> { reinterpret_cast<const uint8_t*>(data), byteSize });
+                        Vector<uint8_t> buffer(byteSize);
+                        auto* dst = reinterpret_cast<double*>(buffer.mutableSpan().data());
+                        for (unsigned i = 0; i < length; i++)
+                            dst[i] = purifyNaN(data[i]);
                         return SerializedScriptValue::createDoubleArrayFastPath(WTF::move(buffer), length);
                     }
                 }
@@ -6349,7 +6356,7 @@ ExceptionOr<Ref<SerializedScriptValue>> SerializedScriptValue::create(JSGlobalOb
 
                     if (!elem.isCell()) {
                         // primitive: int32, double, bool, null, undefined
-                        elements.append(elem);
+                        elements.append(elem.isDouble() ? jsNumber(purifyNaN(elem.asDouble())) : elem);
                     } else if (elem.isString()) {
                         auto* str = asString(elem);
                         String strValue = str->value(&lexicalGlobalObject);
@@ -6388,7 +6395,7 @@ ExceptionOr<Ref<SerializedScriptValue>> SerializedScriptValue::create(JSGlobalOb
                                 properties.append({ entry.key()->isolatedCopy(),
                                     Bun::toCrossThreadShareable(stringValue) });
                             } else {
-                                properties.append({ entry.key()->isolatedCopy(), propValue });
+                                properties.append({ entry.key()->isolatedCopy(), propValue.isDouble() ? jsNumber(purifyNaN(propValue.asDouble())) : propValue });
                             }
                             return true;
                         });
@@ -6470,7 +6477,7 @@ ExceptionOr<Ref<SerializedScriptValue>> SerializedScriptValue::create(JSGlobalOb
                     properties.append({ entry.key()->isolatedCopy(), Bun::toCrossThreadShareable(stringValue) });
                 } else {
                     // Primitive values are safe to share across threads.
-                    properties.append({ entry.key()->isolatedCopy(), value });
+                    properties.append({ entry.key()->isolatedCopy(), value.isDouble() ? jsNumber(purifyNaN(value.asDouble())) : value });
                 }
 
                 return true;
