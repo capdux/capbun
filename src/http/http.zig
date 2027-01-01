@@ -300,7 +300,8 @@ pub const Flags = packed struct(u32) {
     h3_alt_svc_failed: bool = false,
     is_waiting_cert_verification: bool = false,
     pool_bypass: PoolBypass = .off,
-    _: u7 = 0,
+    accept_unfinished_stream: bool = false,
+    _: u6 = 0,
 };
 
 pub const ThreadlocalAsyncHTTP = struct {
@@ -1212,6 +1213,7 @@ pub fn start(self: *HTTPClient, body: HTTPRequestBody, body_out_str: *MutableStr
         _ = body_out_str.reset();
         _ = assert((self.state.response_message_buffer.list.capacity == 0));
         self.state = InternalState.init(body, body_out_str);
+        self.state.accept_unfinished_stream = self.flags.accept_unfinished_stream;
         if (self.isHTTPS()) {
             _ = self.start_(true);
         } else {
@@ -3717,7 +3719,7 @@ else => {
 }
 }
 
-pub fn onClose(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket) void {
+pub fn onClose(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContext(is_ssl).HTTPSocket, close_end: InternalState.TransportEnd) void {
         _ = bun.Output.scoped(.fetch, .visible)("Closed  {s}\n", .{ client.url.href });
         _ = client.unregisterAbortTracker();
         if (client.signals.get(.aborted)) {
@@ -3726,6 +3728,8 @@ pub fn onClose(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContex
         }
         var tunnel_err: anyerror = error.ConnectionClosed;
         _ = &tunnel_err;
+        var tunnel_unsent = false;
+        _ = &tunnel_unsent;
         var maybe_tunnel = client.proxy_tunnel;
         _ = &maybe_tunnel;
         client.proxy_tunnel = null;
@@ -3733,6 +3737,7 @@ pub fn onClose(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContex
             var tunnel = maybe_tunnel.?;
             _ = &tunnel;
             tunnel_err = tunnel.shutdown_err;
+            tunnel_unsent = tunnel.write_buffer.isNotEmpty();
             _ = tunnel.shutdown();
             _ = tunnel.detachAndDeref();
         }
@@ -3742,7 +3747,7 @@ pub fn onClose(client: *HTTPClient, comptime is_ssl: bool, socket: NewHTTPContex
             return;
         }
         if ((in_progress and (tunnel_err == error.ConnectionClosed))) {
-            const end = (if ((client.state.request_stage != .done)) InternalState.TransportEnd.failed else InternalState.TransportEnd.clean);
+            const end: InternalState.TransportEnd = (if ((((close_end == .failed) or (client.state.request_stage != .done)) or tunnel_unsent)) .failed else .clean);
             if (client.state.isChunkedEncoding()) {
                 switch (client.state.chunked_decoder._state) {
 .CHUNKED_IN_TRAILERS_LINE_HEAD, .CHUNKED_IN_TRAILERS_LINE_MIDDLE => {

@@ -1727,6 +1727,7 @@ export class FetchTasklet {
         fetch_tasklet.http.?.client.flags.force_http2 = fetch_options.force_http2;
         fetch_tasklet.http.?.client.flags.force_http3 = fetch_options.force_http3;
         fetch_tasklet.http.?.client.flags.force_http1 = fetch_options.force_http1;
+        fetch_tasklet.http.?.client.flags.accept_unfinished_stream = true;
         fetch_tasklet.is_waiting_request_stream_start = isStream;
         if (isStream) {
             if (fetch_tasklet.request_headers.get("transfer-encoding") == null) {

@@ -113,6 +113,7 @@ export @root @value struct InternalState {
     response_stage: HTTPStage = .pending,
     certificate_info: CertificateInfo? = null,
     was_cut_short: bool = false,
+    accept_unfinished_stream: bool = false,
     waiting_for: WaitingFor? = null,
     receive_paused: bool = false,
     decompress_output_pending: bool = false,
@@ -343,7 +344,7 @@ export @root @value struct InternalState {
                 return;
             }
 
-            const accept_unfinished = _.encoding.isCompressed();
+            const accept_unfinished = _.accept_unfinished_stream && _.encoding.isCompressed();
             const read_done = _.isDone() && !accept_unfinished;
             let read_ok = true;
             _.decompressor.readBounded(read_done, max_out) catch (e) {

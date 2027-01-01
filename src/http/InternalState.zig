@@ -193,6 +193,7 @@ request_stage: HTTPStage = .pending,
 response_stage: HTTPStage = .pending,
 certificate_info: ?CertificateInfo = null,
 was_cut_short: bool = false,
+accept_unfinished_stream: bool = false,
 waiting_for: ?WaitingFor = null,
 receive_paused: bool = false,
 decompress_output_pending: bool = false,
@@ -414,7 +415,7 @@ pub fn decompressBytes(self: *InternalState, buffer: []const u8, body_out: *bun.
                 should_reset_compressed = false;
                 return;
             }
-            const accept_unfinished = self.encoding.isCompressed();
+            const accept_unfinished = (self.accept_unfinished_stream and self.encoding.isCompressed());
             const read_done = (self.isDone() and (!accept_unfinished));
             var read_ok = true;
             _ = &read_ok;

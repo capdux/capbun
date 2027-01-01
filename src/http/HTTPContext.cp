@@ -208,14 +208,15 @@ pub struct _Handler<const ssl: bool> {
     static fn onClose(
         ptr: AnyPtr,
         socket: SocketHandler(ssl),
-        _: c_int,
+        code: c_int,
         _: OptionalAnyPtr,
     ) {
         const tagged = HTTPContext(ssl).getTagged(ptr);
         HTTPContext(ssl).markSocketAsDead(socket);
 
         if (client := tagged.get(bun.http)) {
-            return client.onClose(comptime ssl, socket);
+            const end: bun.http.InternalState.TransportEnd = if (code > 2) .failed else .clean;
+            return client.onClose(comptime ssl, socket, end);
         }
         if (session := tagged.get(bun.http.H2.ClientSession)) {
             return session.onClose(error.ConnectionClosed);
@@ -402,7 +403,7 @@ pub struct _Handler<const ssl: bool> {
         socket.close(.normal);
 
         if (client := tagged.get(bun.http)) {
-            client.onClose(comptime ssl, socket);
+            client.onClose(comptime ssl, socket, .clean);
             return;
         }
         if (session := tagged.get(bun.http.H2.ClientSession)) {

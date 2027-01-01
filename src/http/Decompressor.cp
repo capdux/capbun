@@ -37,9 +37,9 @@ export enum Decompressor {
     /// Inside a stream: another `decompressChunk` may produce output with no new input.
     fn isMidStream(): bool {
         return switch (_) {
-            .zlib(r) => r.state != .End && r.state != .Error,
+            .zlib(r) => r.state != .End && r.state != .Error && !r.needs_reset,
             .brotli(r) => r.state != .End && r.state != .Error,
-            .zstd(r) => r.state != .End && r.state != .Error,
+            .zstd(r) => r.state == .Inflating,
             .none => false,
         };
     }

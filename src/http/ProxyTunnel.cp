@@ -361,7 +361,7 @@ export @root @value struct ProxyTunnel {
                 return;
             }
             if (in_progress && proxy.shutdown_err == error.ConnectionClosed) {
-                const end = if (client.state.request_stage != .done) bun.http.InternalState.TransportEnd.failed else bun.http.InternalState.TransportEnd.clean;
+                const end = if (client.state.request_stage != .done || proxy.write_buffer.isNotEmpty()) bun.http.InternalState.TransportEnd.failed else bun.http.InternalState.TransportEnd.clean;
                 if (client.state.isChunkedEncoding()) {
                     switch (client.state.chunked_decoder._state) {
                         .CHUNKED_IN_TRAILERS_LINE_HEAD, .CHUNKED_IN_TRAILERS_LINE_MIDDLE => {

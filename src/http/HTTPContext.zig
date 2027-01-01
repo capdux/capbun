@@ -251,12 +251,13 @@ pub fn onHandshake(ptr: AnyPtr, socket: SocketHandler(ssl), success: i32, ssl_er
                 _ = HTTPContext(ssl).terminateSocket(socket);
         }
         
-pub fn onClose(ptr: AnyPtr, socket: SocketHandler(ssl), _: c_int, _: OptionalAnyPtr) void {
+pub fn onClose(ptr: AnyPtr, socket: SocketHandler(ssl), code: c_int, _: OptionalAnyPtr) void {
                 const tagged = HTTPContext(ssl).getTagged(ptr);
                 _ = HTTPContext(ssl).markSocketAsDead(socket);
                 if (tagged.get(bun.http)) |client| {
                     _ = &client;
-                    return client.onClose((comptime ssl), socket);
+                    const end: bun.http.InternalState.TransportEnd = (if ((code > 2)) .failed else .clean);
+                    return client.onClose((comptime ssl), socket, end);
                 }
                 if (tagged.get(bun.http.H2.ClientSession)) |session| {
                     _ = &session;
@@ -442,7 +443,7 @@ pub fn onEnd(ptr: AnyPtr, socket: SocketHandler(ssl)) void {
                 _ = socket.close(.normal);
                 if (tagged.get(bun.http)) |client| {
                     _ = &client;
-                    _ = client.onClose((comptime ssl), socket);
+                    _ = client.onClose((comptime ssl), socket, .clean);
                     return;
                 }
                 if (tagged.get(bun.http.H2.ClientSession)) |session| {

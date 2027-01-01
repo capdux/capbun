@@ -479,7 +479,7 @@ _ = client.doRedirect(false, (&bun.http.http_thread.http_context), socket);
                 return;
             }
             if ((in_progress and (proxy.shutdown_err == error.ConnectionClosed))) {
-                const end = (if ((client.state.request_stage != .done)) bun.http.InternalState.TransportEnd.failed else bun.http.InternalState.TransportEnd.clean);
+                const end = (if (((client.state.request_stage != .done) or proxy.write_buffer.isNotEmpty())) bun.http.InternalState.TransportEnd.failed else bun.http.InternalState.TransportEnd.clean);
                 if (client.state.isChunkedEncoding()) {
                     switch (client.state.chunked_decoder._state) {
 .CHUNKED_IN_TRAILERS_LINE_HEAD, .CHUNKED_IN_TRAILERS_LINE_MIDDLE => {

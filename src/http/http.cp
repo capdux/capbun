@@ -237,7 +237,8 @@ pub struct Flags {
     h3_alt_svc_failed: bool = false,
     is_waiting_cert_verification: bool = false,
     pool_bypass: PoolBypass = .off,
-    _: u7 = 0,
+    accept_unfinished_stream: bool = false,
+    _: u6 = 0,
 }
 
 pub const SOCKET_FLAGS: u32 = if (bun.Environment.isLinux)
@@ -751,6 +752,7 @@ pub fn onClose(
     client: *HTTPClient,
     comptime is_ssl: bool,
     socket: NewHTTPContext(is_ssl).HTTPSocket,
+    close_end: InternalState.TransportEnd,
 )  {
     bun.Output.scoped(.fetch, .visible)("Closed  {s}\n", .{client.url.href});
     client.unregisterAbortTracker();
@@ -760,11 +762,13 @@ pub fn onClose(
         return;
     }
     let tunnel_err: anyerror = error.ConnectionClosed;
+    let tunnel_unsent = false;
     let maybe_tunnel = client.proxy_tunnel;
     client.proxy_tunnel = null;
     if (maybe_tunnel != null) {
         let tunnel = maybe_tunnel.?;
         tunnel_err = tunnel.shutdown_err;
+        tunnel_unsent = tunnel.write_buffer.isNotEmpty();
         tunnel.shutdown();
         tunnel.detachAndDeref();
     }
@@ -774,7 +778,7 @@ pub fn onClose(
         return;
     }
     if (in_progress && tunnel_err == error.ConnectionClosed) {
-        const end = if (client.state.request_stage != .done) InternalState.TransportEnd.failed else InternalState.TransportEnd.clean;
+        const end: InternalState.TransportEnd = if (close_end == .failed || client.state.request_stage != .done || tunnel_unsent) .failed else .clean;
         if (client.state.isChunkedEncoding()) {
             switch (client.state.chunked_decoder._state) {
                 .CHUNKED_IN_TRAILERS_LINE_HEAD, .CHUNKED_IN_TRAILERS_LINE_MIDDLE => {
@@ -1816,6 +1820,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
 
             assert(_.state.response_message_buffer.list.capacity == 0);
             _.state = InternalState.init(body, body_out_str);
+            _.state.accept_unfinished_stream = _.flags.accept_unfinished_stream;
 
             if (_.isHTTPS()) {
                 _.start_(true);
