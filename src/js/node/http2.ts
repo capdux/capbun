@@ -3474,8 +3474,8 @@ class ServerHttp2Stream extends Http2Stream {
 
     const wireHeaders = rawHeadersList !== null ? rawHeadersList : headers;
     const nativeOptions = options === undefined && !endStream ? undefined : { endStream, waitForTrailers };
-    session[bunHTTP2Native]?.request(this.id, undefined, wireHeaders, sensitiveNames, nativeOptions);
-    if (waitForTrailers && !endStream) {
+    const reqResult = session[bunHTTP2Native]?.request(this.id, undefined, wireHeaders, sensitiveNames, nativeOptions);
+    if (waitForTrailers && !endStream && reqResult !== -1 && !this.destroyed && !this.closed && this.rstCode === undefined) {
       this[bunHTTP2WaitForTrailers] = true;
     }
     this.headersSent = true;
@@ -4537,7 +4537,7 @@ class ServerHttp2Session extends Http2Session {
     const parser = this.#parser;
     if (parser) {
       this.#lastState = parser.getCurrentState();
-      if (socket && !socket._handle && !socket.writableEnded && !error && !code) {
+      if (socket && !socket._handle && !socket.writableEnded) {
         parser.flush(true, true);
       }
       this.#connected = false;
@@ -4549,7 +4549,7 @@ class ServerHttp2Session extends Http2Session {
     }
     this.#connected = false;
     if (socket) {
-      if (!socket._handle && !error && !code && !socket.writableEnded) {
+      if (!socket._handle && !socket.writableEnded) {
         socket.end();
       } else {
         socket.destroy();
@@ -5093,6 +5093,7 @@ class ClientHttp2Session extends Http2Session {
     // Socket-driven teardown: node's destroyed flag flips asynchronously in this path, so a
     // request() racing the teardown returns a stream that errors instead of throwing.
     this[kSocketTeardown] = true;
+    if (!this.#destroyed) this.#closeCalled = true;
     this.destroy(err, NGHTTP2_NO_ERROR);
   }
   #onError(error: Error) {
@@ -5487,7 +5488,7 @@ class ClientHttp2Session extends Http2Session {
     const parser = this.#parser;
     if (parser) {
       this.#lastState = parser.getCurrentState();
-      if (socket && !socket._handle && !socket.writableEnded && !error && !code) {
+      if (socket && !socket._handle && !socket.writableEnded) {
         parser.flush(true, true);
       }
       this.#connected = false;
@@ -5504,7 +5505,7 @@ class ClientHttp2Session extends Http2Session {
     }
     this.#connected = false;
     if (socket) {
-      if (!socket._handle && !error && !code && !socket.writableEnded) {
+      if (!socket._handle && !socket.writableEnded) {
         socket.end();
       } else {
         socket.destroy();
@@ -5842,7 +5843,6 @@ class ClientHttp2Session extends Http2Session {
         // node corks every Http2Stream until its native handle is assigned; same here so
         // synchronous writes after a queued request() batch through _writev once the slot frees.
         req.cork();
-        process.nextTick(uncorkNT, req);
         return req;
       }
 
@@ -5984,6 +5984,7 @@ class ClientHttp2Session extends Http2Session {
         onClientStreamStartChannel.publish({ stream: req, headers });
       }
       this.#trackActiveRequest(req);
+      process.nextTick(uncorkNT, req);
       process.nextTick(emitEventNT, req, "ready");
     }
   }

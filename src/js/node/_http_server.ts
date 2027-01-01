@@ -2404,12 +2404,17 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     }
     if (this[kCloseHandled]) return;
     this[kCloseHandled] = true;
+    const pending = this[kPendingCallback];
+    this[kPendingCallback] = null;
     clearTimeout(this[kTimeout]);
     this[kTimeout] = null;
     this.server?.[kConnections]?.delete(this);
     this[kHandle] = null;
     this[kBunServer] = undefined;
     this[kNotifyInternalClose]();
+    if (pending) {
+      (pending as Function)(closeReason === 3 && !this[kUpgraded] ? new ConnResetException("read ECONNRESET") : undefined);
+    }
 
     const message = this._httpMessage;
     const req = message?.req;
@@ -2428,12 +2433,19 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         this.server?.emit("clientError", $HPE_INVALID_EOF_STATE("Parse Error"), this);
       }
     } else if (closeReason === 3) {
-      const socketErr = new ConnResetException("read ECONNRESET");
-      socketErr.syscall = "read";
-      if (!this.destroyed) {
-        this.listenerCount("error") > 0 ? this.destroy(socketErr) : this.destroy();
+      if (this[kUpgraded]) {
+        if (!this.readableEnded && !this.destroyed) {
+          this.push(null);
+          this.read(0);
+        }
+      } else {
+        const socketErr = new ConnResetException("read ECONNRESET");
+        socketErr.syscall = "read";
+        if (!this.destroyed) {
+          this.listenerCount("error") > 0 ? this.destroy(socketErr) : this.destroy();
+        }
+        this.server?.emit("clientError", socketErr, this);
       }
-      this.server?.emit("clientError", socketErr, this);
     }
 
     if (this[kDestroySoon]) {

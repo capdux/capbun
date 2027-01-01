@@ -958,7 +958,7 @@ pub @c struct QuicStream {
         }
 
         const frameless = header_count == 0 && kind != QUIC_STREAM_HEADERS_KIND_INITIAL;
-        const need_queue = _.raw == null || _.inner.pending_headers.items.len > 0 || _.mustWaitForCredit(_.raw.?, frameless);
+        const need_queue = _.raw == null || _.inner.pending_headers.items.len > 0 || _.mustWaitForCredit(_.raw.?, frameless) || (eos && _.inner.outbound_data.items.len > 0);
         if (need_queue) {
             for (ph of _.inner.pending_headers.items) {
                 if (ph.eos) {

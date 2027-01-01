@@ -3891,6 +3891,9 @@ pub fn sendTrailers(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, cal
             if (self.streams.get(@intCast(stream_id))) |_sv_3642| {
                 _ = &_sv_3642;
                 stream = _sv_3642;
+                if ((stream.state == .CLOSED)) {
+                    return globalObject.throw("Invalid stream id", .{});
+                }
             } else {
                 return globalObject.throw("Invalid stream id", .{});
             }
@@ -4093,22 +4096,6 @@ pub fn writeStream(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, call
             } else {
                 return globalObject.throw("Invalid stream id", .{});
             }
-            if (comptime ENABLE_AUTO_CORK) {
-                if ((!self.has_nonnative_backpressure)) {
-                    _ = self.cork();
-                }
-            }
-            if (self.streams.get(@intCast(stream_id))) |_sv_3890_after| {
-                _ = &_sv_3890_after;
-                stream = _sv_3890_after;
-            } else {
-                _ = self.dispatchWriteCallback(callback_arg);
-                return JSValue.@"false";
-            }
-            if ((!stream.canSendData())) {
-                _ = self.dispatchWriteCallback(callback_arg);
-                return JSValue.@"false";
-            }
             const encoding: jsc.Node.Encoding = brk: {
             if (encoding_arg.isUndefined()) {
                 break :brk .utf8;
@@ -4126,11 +4113,30 @@ pub fn writeStream(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, call
             if ((_buf_opt == null)) {
                 return globalObject.throwInvalidArgumentTypeValue("write", "Buffer or String", data_arg);
             }
-            var buffer = DeinitGuard(jsc.Node.StringOrBuffer){ .val = _buf_opt.? };
+            var buffer = _buf_opt.?;
             _ = &buffer;
-            var __buffer_moved = false; _ = &__buffer_moved;
-            defer if (!__buffer_moved) { __buffer_moved = true; cp_drop(buffer); };
-            _ = self.sendData(stream, buffer.val.slice(), close, callback_arg);
+            const owned_payload = bun.handleOom(bun.default_allocator.dupe(u8, buffer.slice()));
+            _ = buffer.deinit();
+            defer {
+            _ = bun.default_allocator.free(owned_payload);
+            }
+            if (comptime ENABLE_AUTO_CORK) {
+                if ((!self.has_nonnative_backpressure)) {
+                    _ = self.cork();
+                }
+            }
+            if (self.streams.get(@intCast(stream_id))) |_sv_3890_after| {
+                _ = &_sv_3890_after;
+                stream = _sv_3890_after;
+            } else {
+                _ = self.dispatchWriteCallback(callback_arg);
+                return JSValue.@"false";
+            }
+            if ((!stream.canSendData())) {
+                _ = self.dispatchWriteCallback(callback_arg);
+                return JSValue.@"false";
+            }
+            _ = self.sendData(stream, owned_payload, close, callback_arg);
             return JSValue.@"true";
     }
     
@@ -4549,6 +4555,9 @@ pub fn request(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callfram
             if (self.handleReceivedStreamID(stream_id)) |_sv_4294| {
                 _ = &_sv_4294;
                 stream = _sv_4294;
+                if ((stream.state == .CLOSED)) {
+                    return jsc.JSValue.jsNumber(-1);
+                }
             } else {
                 return jsc.JSValue.jsNumber(-1);
             }
@@ -4702,7 +4711,7 @@ else => .none,
                 stream.rstCode = @intFromEnum(ErrorCode.FRAME_SIZE_ERROR);
                 _ = self.dispatchWith2Extra(.onFrameError, stream.getIdentifier(), jsc.JSValue.jsNumber(@intFromEnum(FrameType.HTTP_FRAME_HEADERS)), jsc.JSValue.jsNumber(@intFromEnum(ErrorCode.FRAME_SIZE_ERROR)));
                 _ = self.endStream(stream, ErrorCode.FRAME_SIZE_ERROR);
-                return jsc.JSValue.jsNumber(stream_id);
+                return jsc.JSValue.jsNumber(-1);
             }
             const actual_max_frame_size = (((self.remoteSettings) orelse (self.localSettings))).maxFrameSize;
             const priority_overhead: usize = (if (has_priority) StreamPriority.byteSize else 0);

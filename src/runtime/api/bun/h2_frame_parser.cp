@@ -4139,6 +4139,9 @@ pub struct H2FrameParser {
         let stream: *Stream = undefined;
         if (_sv_3642 := _.streams.get(@intCast(stream_id))) {
             stream = _sv_3642;
+            if (stream.state == .CLOSED) {
+                return globalObject.throw("Invalid stream id", {});
+            }
         } else {
             return globalObject.throw("Invalid stream id", {});
         }
@@ -4405,21 +4408,6 @@ pub struct H2FrameParser {
         } else {
             return globalObject.throw("Invalid stream id", {});
         }
-        if (comptime ENABLE_AUTO_CORK) {
-            if (!_.has_nonnative_backpressure) {
-                _.cork();
-            }
-        }
-        if (_sv_3890_after := _.streams.get(@intCast(stream_id))) {
-            stream = _sv_3890_after;
-        } else {
-            _.dispatchWriteCallback(callback_arg);
-            return JSValue.false;
-        }
-        if (!stream.canSendData()) {
-            _.dispatchWriteCallback(callback_arg);
-            return JSValue.false;
-        }
 
         const encoding: jsc.Node.Encoding = brk: {
             if (encoding_arg.isUndefined()) { break :brk .utf8; }
@@ -4444,9 +4432,28 @@ pub struct H2FrameParser {
         if (_buf_opt == null) {
             return globalObject.throwInvalidArgumentTypeValue("write", "Buffer or String", data_arg);
         }
-        let buffer = DeinitGuard<jsc.Node.StringOrBuffer>{ val: _buf_opt.? };
+        let buffer = _buf_opt.?;
+        const owned_payload = bun.handleOom(bun.default_allocator.dupe(u8, buffer.slice()));
+        buffer.deinit();
+        defer bun.default_allocator.free(owned_payload);
 
-        _.sendData(stream, buffer.val.slice(), close, callback_arg);
+        if (comptime ENABLE_AUTO_CORK) {
+            if (!_.has_nonnative_backpressure) {
+                _.cork();
+            }
+        }
+        if (_sv_3890_after := _.streams.get(@intCast(stream_id))) {
+            stream = _sv_3890_after;
+        } else {
+            _.dispatchWriteCallback(callback_arg);
+            return JSValue.false;
+        }
+        if (!stream.canSendData()) {
+            _.dispatchWriteCallback(callback_arg);
+            return JSValue.false;
+        }
+
+        _.sendData(stream, owned_payload, close, callback_arg);
 
         return JSValue.true;
     }
@@ -4863,6 +4870,9 @@ pub struct H2FrameParser {
         let stream: *Stream = undefined;
         if (_sv_4294 := _.handleReceivedStreamID(stream_id)) {
             stream = _sv_4294;
+            if (stream.state == .CLOSED) {
+                return jsc.JSValue.jsNumber(-1);
+            }
         } else {
             return jsc.JSValue.jsNumber(-1);
         }
@@ -5019,7 +5029,7 @@ pub struct H2FrameParser {
                 jsc.JSValue.jsNumber(@intFromEnum(ErrorCode.FRAME_SIZE_ERROR)),
             );
             _.endStream(stream, ErrorCode.FRAME_SIZE_ERROR);
-            return jsc.JSValue.jsNumber(stream_id);
+            return jsc.JSValue.jsNumber(-1);
         }
 
         // RFC 7540 Section 4.2: SETTINGS_MAX_FRAME_SIZE determines max frame payload (default 16384)

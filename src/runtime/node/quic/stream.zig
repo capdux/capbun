@@ -1115,7 +1115,7 @@ pub fn sendHeaders(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame
                 }
             }
             const frameless = ((header_count == 0) and (kind != QUIC_STREAM_HEADERS_KIND_INITIAL));
-            const need_queue = (((self.raw == null) or (self.inner.pending_headers.items.len > 0)) or self.mustWaitForCredit(self.raw.?, frameless));
+            const need_queue = ((((self.raw == null) or (self.inner.pending_headers.items.len > 0)) or self.mustWaitForCredit(self.raw.?, frameless)) or (eos and (self.inner.outbound_data.items.len > 0)));
             if (need_queue) {
                 for (self.inner.pending_headers.items) |ph| {
                     _ = &ph;
