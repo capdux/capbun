@@ -91,6 +91,30 @@ pub struct WorkerPipe {
 }
 
 @root struct Worker {
+    pub fn readOutputWrittenSoFar(*_) {
+        if (comptime !Environment.isPosix) return;
+        const fds: [2]bun.FD = [_.out.reader.getFd(), _.err.reader.getFd()];
+        for (fd of fds) {
+            if (!fd.isValid()) continue;
+            let chunk: [16 * 1024]u8 = undefined;
+            while (true) {
+                let pfd: [1]std.posix.pollfd = [.{
+                    .fd = fd.native(),
+                    .events = std.posix.POLL.IN,
+                    .revents = 0,
+                }];
+                const n = std.posix.poll(&pfd, 0) catch break;
+                if (n <= 0 || (pfd[0].revents & std.posix.POLL.IN) == 0) break;
+                switch (bun.sys.read(fd, &chunk)) {
+                    .result count => {
+                        if (count == 0) break;
+                        bun.handleOom(_.captured.appendSlice(bun.default_allocator, chunk[0..count]));
+                    },
+                    .err => break,
+                }
+            }
+        }
+    }
     coord: *Coordinator,
     idx: u32,
     process: (*bun.spawn.Process)? = null,

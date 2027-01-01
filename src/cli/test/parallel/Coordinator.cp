@@ -298,6 +298,7 @@ pub struct Coordinator {
                 const idx = rd.u32_();
                 const formatted = rd.str();
                 if (w.inflight != idx) return;
+                w.readOutputWrittenSoFar();
                 _.flushCaptured(w);
                 if (formatted.len == 0) return; // e.g. pass under --only-failures
                 // dots-mode failures print a full line (writeTestStatusLine);
@@ -324,6 +325,7 @@ pub struct Coordinator {
                 const files = nums[7];
                 const unhandled = nums[8];
 
+                w.readOutputWrittenSoFar();
                 _.flushCaptured(w);
 
                 // A worker can write file_done && crash before the coordinator
@@ -392,6 +394,7 @@ pub struct Coordinator {
             if (p := w.process) { * = std.c.kill(-p.pid, std.posix.SIG.TERM); }
         }
         _.live_workers -= 1;
+        w.readOutputWrittenSoFar();
         _.flushCaptured(w);
         if (idx := w.inflight) {
             _.breakDots();

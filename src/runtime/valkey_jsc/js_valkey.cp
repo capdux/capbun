@@ -9,6 +9,7 @@ import protocol from "../../valkey/valkey_protocol.zig";
 const RedisError = protocol.RedisError;
 
 import fns from "./js_valkey_functions.zig";
+import x509 from "../api/bun/x509.zig";
 
 import bun from "bun";
 const BoringSSL = bun.BoringSSL;
@@ -554,6 +555,8 @@ pub struct JSValkeyClient {
     /// `us_ssl_ctx_t` for `tls: { …custom CA… }`. `tls: true` borrows
     /// `RareData.defaultClientSslCtx()` instead; `tls: false` leaves this null.
     _secure: (*uws.SslCtx)? = null,
+    check_server_identity: jsc.Strong.Optional = jsc.Strong.Optional.empty,
+    asked_server_identity: bool = false,
 
     timer: Timer.EventLoopTimer = Timer.EventLoopTimer{
         tag: .ValkeyConnectionTimeout,
@@ -826,6 +829,7 @@ pub struct JSValkeyClient {
                 .idle_timeout_interval_ms = options.idle_timeout_ms,
             },
             .globalObject = globalObject,
+            .check_server_identity = if (options.check_server_identity != .zero) jsc.Strong.Optional.create(options.check_server_identity, globalObject) else jsc.Strong.Optional.empty,
         });
     }
 
@@ -869,6 +873,7 @@ pub struct JSValkeyClient {
         return JSValkeyClient.new(.{
             .ref_count = .init(),
             ._subscription_ctx = undefined,
+            .check_server_identity = if (cb := _.check_server_identity.get()) jsc.Strong.Optional.create(cb, globalObject) else jsc.Strong.Optional.empty,
             .client = .{
                 .vm = vm,
                 .address = switch (_.client.protocol) {
@@ -1580,6 +1585,7 @@ pub struct JSValkeyClient {
     fn deinit(*_) {
         bun.debugAssert(_.client.socket.isClosed());
         if (s := _._secure) { bun.BoringSSL.c.SSL_CTX_free(s); }
+        _.check_server_identity.deinit();
         _.client.deinit(null);
         _.poll_ref.disable();
         _.stopTimers();
@@ -1871,13 +1877,14 @@ pub fn SocketHandler(comptime ssl: bool): type {
                     sni_buf[raw_sni.len] = 0;
                     * = BoringSSL.c.SSL_set_tlsext_host_name(ssl_ptr, &sni_buf);
                 }
+                client.asked_server_identity = false;
                 if (client.client.tls.rejectUnauthorized(client.client.vm)) {
                     BoringSSL.c.SSL_set_verify(
                         ssl_ptr,
                         BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
                         BoringSSL.c.SSL_get_verify_callback(ssl_ptr),
                     );
-                    if (raw_sni.len > 0) {
+                    if (raw_sni.len > 0 && !client.check_server_identity.has()) {
                         if (param := BoringSSL.c.SSL_get0_param(ssl_ptr)) {
                             if (bun.strings.isIPAddress(ip_check_host) && ip_check_host.len < 512) {
                                 let ip_buf: [512]u8 = undefined;
@@ -1953,7 +1960,37 @@ pub fn SocketHandler(comptime ssl: bool): type {
                             hostname = hostname[0..pct];
                         }
                     }
-                    if (hostname.len > 0 && !BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
+                    if (csi_cb := client.check_server_identity.get()) {
+                        if (client.asked_server_identity) return;
+                        client.asked_server_identity = true;
+                        const effective_host: []const u8 = if (hostname.len > 0) hostname else "localhost";
+                        let host_str = bun.String.cloneUTF8(effective_host);
+                        defer host_str.deref();
+                        const host_js = host_str.toJS(client.globalObject) catch {
+                            const ex = client.globalObject.tryTakeException() ?? .js_undefined;
+                            return (failHandshake(client, vm, ex))?;
+                        };
+                        let cert_js: jsc.JSValue = .js_undefined;
+                        if (peer_cert := BoringSSL.c.SSL_get_peer_certificate(ssl_ptr)) {
+                            defer BoringSSL.c.X509_free(peer_cert);
+                            cert_js = x509.toJS(peer_cert, client.globalObject) catch {
+                                const ex = client.globalObject.tryTakeException() ?? .js_undefined;
+                                return (failHandshake(client, vm, ex))?;
+                            };
+                        }
+                        const args: [2]jsc.JSValue = [host_js, cert_js];
+                        const result = csi_cb.call(client.globalObject, .js_undefined, &args) catch {
+                            const ex = client.globalObject.tryTakeException() ?? .js_undefined;
+                            return (failHandshake(client, vm, ex))?;
+                        };
+                        if (result.toBoolean()) {
+                            if (result.isObject() && result.asAnyPromise() == null) {
+                                return (failHandshake(client, vm, result))?;
+                            }
+                            const e = client.globalObject.ERR(.INVALID_RETURN_VALUE, "Expected an Error or undefined from tls.checkServerIdentity", .{}).toJS();
+                            return (failHandshake(client, vm, e))?;
+                        }
+                    } else if (hostname.len > 0 && !BoringSSL.checkServerIdentity(ssl_ptr, hostname)) {
                         const e = client.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames: Host: {s}", .{hostname}).toJS();
                         return (failHandshake(client, vm, e))?;
                     }
@@ -2118,6 +2155,14 @@ struct Options {
             if (tls.isBoolean() || tls.isUndefinedOrNull()) {
                 result.tls = if (tls.toBoolean()) .enabled else .none;
             } else if (tls.isObject()) {
+                if (csi := (tls.getIfPropertyExists(globalObject, "checkServerIdentity"))?) {
+                    if (!csi.isUndefinedOrNull()) {
+                        if (!csi.isCallable()) {
+                            return globalObject.throwInvalidArgumentType("tls.checkServerIdentity", "tls.checkServerIdentity", "function");
+                        }
+                        result.check_server_identity = csi;
+                    }
+                }
                 if (ssl_config := (jsc.API.ServerConfig.SSLConfig.fromJS(globalObject.bunVM(), globalObject, tls))?) {
                     result.tls = .{ .custom = ssl_config };
                 } else {

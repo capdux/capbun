@@ -195,6 +195,7 @@ pub struct Options {
     enable_debug_logging: bool = false,
 
     tls: TLS = .none,
+    check_server_identity: jsc.JSValue = .zero,
 }
 
 pub struct AddressHost {

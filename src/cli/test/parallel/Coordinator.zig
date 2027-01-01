@@ -407,6 +407,7 @@ const idx = rd.u32_();
             if ((w.inflight != idx)) {
                 return;
             }
+            _ = w.readOutputWrittenSoFar();
             _ = self.flushCaptured(w);
             if ((formatted.len == 0)) {
                 return;
@@ -436,6 +437,7 @@ var nums: [9]u32 = undefined;
             const skipped_label = nums[6];
             const files = nums[7];
             const unhandled = nums[8];
+            _ = w.readOutputWrittenSoFar();
             _ = self.flushCaptured(w);
             if ((w.inflight != idx)) {
                 return;
@@ -502,6 +504,7 @@ pub fn reapWorker(self: *Coordinator, w: *Worker, status: bun.spawn.Status) void
                 }
             }
             self.live_workers = (self.live_workers - 1);
+            _ = w.readOutputWrittenSoFar();
             _ = self.flushCaptured(w);
             if (w.inflight) |idx| {
                 _ = &idx;
