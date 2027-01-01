@@ -225,6 +225,28 @@ pub fn onOpen(client: *HTTPClient) void {
                 _ = ssl_ptr.configureHTTPClient(hostname);
                 if ((client.targetVerification() == .native)) {
                     _ = bun.BoringSSL.c.SSL_set_verify(ssl_ptr, (bun.BoringSSL.c.SSL_VERIFY_PEER | bun.BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT), bun.BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
+                    if ((_hostname.len > 0)) {
+                        if (bun.BoringSSL.c.SSL_get0_param(ssl_ptr)) |param| {
+                            _ = &param;
+                            if (bun.strings.isIPAddress(sni_check_host)) {
+                                var ip_buf: [64]u8 = undefined;
+                                _ = &ip_buf;
+                                if ((sni_check_host.len < ip_buf.len)) {
+                                    _ = @memcpy(ip_buf[0..sni_check_host.len], sni_check_host);
+                                    ip_buf[@as(usize, @intCast(sni_check_host.len))] = 0;
+                                    const ip_ptr: [*:0]const u8 = (blk_u_3: {
+                                    break :blk_u_3 @ptrCast((&ip_buf));
+
+});
+                                    _ = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, ip_ptr);
+                                }
+                            } else {
+                                if ((hostname.len > 0)) {
+                                    _ = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, hostname.ptr, hostname.len);
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -266,8 +288,8 @@ pub fn onData(client: *HTTPClient, decoded_data: []const u8) void {
         if (proxy_opt) |proxy| {
             _ = &proxy;
             _ = proxy.ref();
-            var _proxy_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_3: {
-            break :blk_u_3 @as(*ProxyTunnel, @ptrCast(@alignCast(proxy)));
+            var _proxy_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_4: {
+            break :blk_u_4 @as(*ProxyTunnel, @ptrCast(@alignCast(proxy)));
 
 }) };
             _ = &_proxy_guard;
@@ -329,8 +351,8 @@ pub fn onHandshake(client: *HTTPClient, handshake_success: bool, ssl_error: bun.
         if (proxy_opt) |proxy| {
             _ = &proxy;
             _ = proxy.ref();
-            var _proxy_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_4: {
-            break :blk_u_4 @as(*ProxyTunnel, @ptrCast(@alignCast(proxy)));
+            var _proxy_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_5: {
+            break :blk_u_5 @as(*ProxyTunnel, @ptrCast(@alignCast(proxy)));
 
 }) };
             _ = &_proxy_guard;
@@ -651,15 +673,15 @@ pub fn shutdown(self: *ProxyTunnel) void {
 pub fn onWritable(self: *ProxyTunnel, comptime is_ssl: bool, socket: anytype) void {
         _ = &is_ssl;
         _ = self.ref();
-        var _deref_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_5: {
-        break :blk_u_5 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
+        var _deref_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_6: {
+        break :blk_u_6 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
 
 }) };
         _ = &_deref_guard;
         var ___deref_guard_moved = false; _ = &___deref_guard_moved;
         defer if (!___deref_guard_moved) { ___deref_guard_moved = true; cp_drop(_deref_guard); };
-        var _flush_guard = TunnelFlushGuard{ .ptr = (blk_u_6: {
-        break :blk_u_6 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
+        var _flush_guard = TunnelFlushGuard{ .ptr = (blk_u_7: {
+        break :blk_u_7 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
 
 }) };
         _ = &_flush_guard;
@@ -683,8 +705,8 @@ pub fn onWritable(self: *ProxyTunnel, comptime is_ssl: bool, socket: anytype) vo
 
 pub fn resumeTraffic(self: *ProxyTunnel) void {
         _ = self.ref();
-        var _deref_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_7: {
-        break :blk_u_7 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
+        var _deref_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_8: {
+        break :blk_u_8 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
 
 }) };
         _ = &_deref_guard;
@@ -698,8 +720,8 @@ pub fn resumeTraffic(self: *ProxyTunnel) void {
 
 pub fn receive(self: *ProxyTunnel, buf: []const u8) void {
         _ = self.ref();
-        var _deref_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_8: {
-        break :blk_u_8 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
+        var _deref_guard = DerefGuard(ProxyTunnel){ .ptr = (blk_u_9: {
+        break :blk_u_9 @as(*ProxyTunnel, @ptrCast(@alignCast(self)));
 
 }) };
         _ = &_deref_guard;
@@ -778,12 +800,12 @@ pub fn jsTunnelLiveCount(_: *bun.jsc.JSGlobalObject, _: *bun.jsc.CallFrame) bun.
 }
 
 pub fn jsNoProxyMatches(globalThis: *bun.jsc.JSGlobalObject, callframe: *bun.jsc.CallFrame) bun.JSError!bun.jsc.JSValue {
-        const _tmp_v9 = callframe.argumentsAsArray(3);
-        const list_arg = cp_unpack_elem(_tmp_v9, 0);
+        const _tmp_v10 = callframe.argumentsAsArray(3);
+        const list_arg = cp_unpack_elem(_tmp_v10, 0);
         _ = &list_arg;
-        const hostname_arg = cp_unpack_elem(_tmp_v9, 1);
+        const hostname_arg = cp_unpack_elem(_tmp_v10, 1);
         _ = &hostname_arg;
-        const port_arg = cp_unpack_elem(_tmp_v9, 2);
+        const port_arg = cp_unpack_elem(_tmp_v10, 2);
         _ = &port_arg;
         const list_str = try list_arg.toBunString(globalThis);
         defer {
@@ -821,10 +843,10 @@ pub fn jsNoProxyMatches(globalThis: *bun.jsc.JSGlobalObject, callframe: *bun.jsc
 }
 
 pub fn jsProxyFor(globalThis: *bun.jsc.JSGlobalObject, callframe: *bun.jsc.CallFrame) bun.JSError!bun.jsc.JSValue {
-        const _tmp_v10 = callframe.argumentsAsArray(2);
-        const env_arg = cp_unpack_elem(_tmp_v10, 0);
+        const _tmp_v11 = callframe.argumentsAsArray(2);
+        const env_arg = cp_unpack_elem(_tmp_v11, 0);
         _ = &env_arg;
-        const url_arg = cp_unpack_elem(_tmp_v10, 1);
+        const url_arg = cp_unpack_elem(_tmp_v11, 1);
         _ = &url_arg;
         const url_str = try url_arg.toBunString(globalThis);
         defer {

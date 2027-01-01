@@ -320,9 +320,10 @@ fn writeEscapedAltName(out: *std.array_list.Managed(u8), prefix: string, name: s
 /// Writes Node's `checkServerIdentity` failure reason for the peer's leaf certificate.
 pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: string, out: *std.array_list.Managed(u8)): ! {
     const NO_DNS = "Cert does not contain a DNS name";
-    const host_is_ip = if (pct := strings.indexOfChar(hostname, '%')) blk: {
-        const prefix = hostname[0..pct];
-        const zone = hostname[(pct + 1)..];
+    const host_unfqdn = unfqdn(hostname);
+    let host_is_ip = if (pct := strings.indexOfChar(host_unfqdn, '%')) blk: {
+        const prefix = host_unfqdn[0..pct];
+        const zone = host_unfqdn[(pct + 1)..];
         let valid_zone = zone.len > 0;
         for (ch of zone) {
             if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '-' || ch == '.' || ch == ':')) {
@@ -331,7 +332,18 @@ pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: string,
             }
         }
         break :blk valid_zone && strings.indexOfChar(prefix, ':') != null && strings.isIPAddress(prefix);
-    } else strings.isIPAddress(hostname);
+    } else strings.isIPAddress(host_unfqdn);
+    if (!host_is_ip) {
+        if (isNonCanonicalIPv4(host_unfqdn)) {
+            host_is_ip = true;
+        } else if (!strings.isAllASCII(host_unfqdn)) {
+            let ascii_host_buf: [2048]u8 = undefined;
+            const converted_len = Bun__uidnaNameToASCII(host_unfqdn.ptr, host_unfqdn.len, &ascii_host_buf, ascii_host_buf.len);
+            if (converted_len > 0 && isNonCanonicalIPv4(unfqdn(ascii_host_buf[0..@intCast(converted_len)]))) {
+                host_is_ip = true;
+            }
+        }
+    }
     let writer = out.writer();
     const cert_chain = boring.SSL_get_peer_cert_chain(ssl_ptr);
     const x509 = if (cert_chain != null) boring.sk_X509_value(cert_chain.?, 0) else null;
@@ -344,7 +356,7 @@ pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: string,
         const names_guard = GeneralNameStackGuard{ names: names };
         const count = boring.sk_GENERAL_NAME_num(names);
         if (host_is_ip) {
-            writer.print("IP: {s} is not in the cert's list: ", .{hostname})?;
+            writer.print("IP: {s} is not in the cert's list: ", .{host_unfqdn})?;
             let certIPBuf: IPTextBuf = undefined;
             let first = true;
             for (i in 0..count) {
@@ -365,7 +377,7 @@ pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: string,
         }
         if (has_id) {
             if (!has_dns) { out.appendSlice(NO_DNS)?; return; }
-            writer.print("Host: {s}. is not in the cert's altnames: ", .{hostname})?;
+            writer.print("Host: {s}. is not in the cert's altnames: ", .{host_unfqdn})?;
             let first = true;
             for (i in 0..count) {
                 const name = boring.sk_GENERAL_NAME_value(names, i as usize) ?? continue;
@@ -388,13 +400,13 @@ pub fn writeServerIdentityMismatchReason(ssl_ptr: *boring.SSL, hostname: string,
             return;
         }
     }
-    if (host_is_ip) { writer.print("IP: {s} is not in the cert's list: ", .{hostname})?; return; }
+    if (host_is_ip) { writer.print("IP: {s} is not in the cert's list: ", .{host_unfqdn})?; return; }
     if (subject := boring.X509_get_subject_name(x509.?)) {
         const entry_idx = boring.X509_NAME_get_index_by_NID(subject, boring.NID_commonName, -1);
         const entry = if (entry_idx >= 0) boring.X509_NAME_get_entry(subject, entry_idx) else null;
         const data = if (entry != null) boring.X509_NAME_ENTRY_get_data(entry.?) else null;
         if (data != null && boring.ASN1_STRING_get0_data(data.?) != null && boring.ASN1_STRING_length(data.?) > 0) {
-            writer.print("Host: {s}. is not cert's CN: {s}", .{ hostname, unsafe { boring.ASN1_STRING_get0_data(data.?)[0..@as(usize, @intCast(boring.ASN1_STRING_length(data.?)))] } })?; return;
+            writer.print("Host: {s}. is not cert's CN: {s}", .{ host_unfqdn, unsafe { boring.ASN1_STRING_get0_data(data.?)[0..@as(usize, @intCast(boring.ASN1_STRING_length(data.?)))] } })?; return;
         }
     }
     out.appendSlice(NO_DNS)?;

@@ -121,6 +121,21 @@ export @root @value struct ProxyTunnel {
                         bun.BoringSSL.c.SSL_VERIFY_PEER | bun.BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
                         bun.BoringSSL.c.SSL_get_verify_callback(ssl_ptr),
                     );
+                    if (_hostname.len > 0) {
+                        if (param := bun.BoringSSL.c.SSL_get0_param(ssl_ptr)) {
+                            if (bun.strings.isIPAddress(sni_check_host)) {
+                                let ip_buf: [64]u8 = undefined;
+                                if (sni_check_host.len < ip_buf.len) {
+                                    @memcpy(ip_buf[0..sni_check_host.len], sni_check_host);
+                                    ip_buf[sni_check_host.len] = 0;
+                                    const ip_ptr: [*:0]const u8 = unsafe { @ptrCast(&ip_buf) };
+                                    * = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_ip_asc(param, ip_ptr);
+                                }
+                            } else if (hostname.len > 0) {
+                                * = bun.BoringSSL.c.X509_VERIFY_PARAM_set1_host(param, hostname.ptr, hostname.len);
+                            }
+                        }
+                    }
                 }
             }
         }
