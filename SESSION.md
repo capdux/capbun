@@ -4610,3 +4610,4 @@
 - **[MILESTONE]** `node-http-server-socket-end-drain.test.ts` **`96/0/0 FULL PASS`** (`rc=0`, `1.4s`, **`2,930 PASS`**, `70` left to `3,000`).
 - **[MILESTONE]** `test/internal/build-cli-config-flags.test.ts` **`19/0/0 FULL PASS`** (`rc=0`, `1.0s`, **`2,931 PASS`**, `69` left to `3,000`).
 - **[MILESTONE]** `test/cli/watch/watch.test.ts` `13/13 -> 15/11` (`clear_screen` shared across threads + `execve ENOENT` error message).
+- **[FIX]** `src/jsc/bindings/uv-posix-polyfills.c`: replace `getcwd(NULL, 0)` (glibc malloc) + `free()` (mimalloc `mi_free` SIGSEGV) with `getcwd(buffer, *size)` + `malloc`/`free` growth loop -> `test/napi/uv.test.ts` no longer crashes (`SIGILL rc=-4` -> `12/60`).

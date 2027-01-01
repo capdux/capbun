@@ -5271,3 +5271,6 @@
 ## 2027-01-01 (watch.test.ts 15/11)
 - `src/jsc/hot_reloader.{cp,zig}`: move `clear_screen` to module scope (remove bogus `@tls`).
 - `src/bun.{cp,zig}`: report `Failed to reload "...": ENOENT (execve)` + exit(1) instead of panic -> `watch.test.ts` **13/13 -> 15/11**.
+
+## 2027-01-01 (uv_cwd SIGSEGV fix)
+- `src/jsc/bindings/uv-posix-polyfills.c`: fix glibc-malloc / `mi_free` mismatch in `uv_cwd`.

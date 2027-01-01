@@ -70,21 +70,33 @@ UV_EXTERN int uv_cwd(char* buffer, size_t* size)
     if (buffer == NULL || size == NULL || *size == 0)
         return UV_EINVAL;
 
-    char* cwd = getcwd(NULL, 0);
-    if (cwd == NULL)
-        return UV__ERR(errno);
-
-    size_t len = strlen(cwd);
-    if (*size < len + 1) {
-        *size = len + 1;
-        free(cwd);
-        return UV_ENOBUFS;
+    if (getcwd(buffer, *size) != NULL) {
+        *size = strlen(buffer);
+        return 0;
     }
 
-    memcpy(buffer, cwd, len + 1);
-    *size = len;
-    free(cwd);
-    return 0;
+    if (errno != ERANGE)
+        return UV__ERR(errno);
+
+    size_t cap = *size < 4096 ? 4096 : *size * 2;
+    for (;;) {
+        char* tmp = (char*)malloc(cap);
+        if (tmp == NULL)
+            return UV_ENOMEM;
+        if (getcwd(tmp, cap) != NULL) {
+            size_t len = strlen(tmp);
+            free(tmp);
+            *size = len + 1;
+            return UV_ENOBUFS;
+        }
+        int err = errno;
+        free(tmp);
+        if (err != ERANGE)
+            return UV__ERR(err);
+        if (cap >= (1u << 24))
+            return UV_ENAMETOOLONG;
+        cap *= 2;
+    }
 }
 
 UV_EXTERN void uv_once(uv_once_t* guard, void (*callback)(void))
