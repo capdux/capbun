@@ -307,6 +307,8 @@ pub struct Route {
                     if (bun.Environment.enable_logs)
                         debug("onRequest: {s} - err", .{req.url()});
                     * = log;
+                    resp.writeStatus("500 Build Failed");
+                    resp.writeHeaderInt("Content-Length", 0);
                     resp.endWithoutBody(true);
                     break;
                 },

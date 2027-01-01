@@ -2378,6 +2378,20 @@ pub fn doUpgradeCorked(c: *UpgradeCorkCtx) void {
             c.upgraded = (upgraded_socket != null);
     }
     
+pub fn maybeInitDevServer(self: *@This(), new_config: *ServerConfig, globalThis: *jsc.JSGlobalObject) bun.JSError!void {
+            if ((((self.dev_server == null) and self.config.development.isHMREnabled()) and (!self.config.http2))) {
+                if (new_config.bake) |*bake| {
+                    _ = &bake;
+                    if (((bake.*).framework.file_system_router_types.len == 0)) {
+                        const dev_server = try bun.bake.DevServer.init(.{ .arena = (bake.*).arena.allocator(), .root = (bake.*).root, .framework = (bake.*).framework, .bundler_options = (bake.*).bundler_options, .vm = globalThis.bunVM(), .broadcast_console_log_from_browser_to_server = self.config.broadcast_console_log_from_browser_to_server_for_bake });
+                        self.config.bake = new_config.bake;
+                        new_config.bake = null;
+                        self.dev_server = dev_server;
+                    }
+                }
+            }
+    }
+    
 pub fn onReloadFromZig(self: *@This(), new_config: *ServerConfig, globalThis: *jsc.JSGlobalObject) void {
             _ = httplog("onReload", .{});
             _ = self.app.?.clearRoutes();

@@ -5240,3 +5240,7 @@
 - `src/js/node/_http_server.ts`, `_http_incoming.ts`: `onEndWrite` ordering, `hadSocketHandle` guard, `!err` direct `cb()`, `req.once('close')` deferral -> `node-http-server-abort-events.test.ts` **144/0** (2 unhandled errors remain).
 - `src/bake/{DevServer,bake}.{cp,zig}`, `src/runtime/server/{HTMLBundle,ServerConfig,server}.{cp,zig}`, `src/runtime/api/JSBundler.{cp,zig}`, `src/bundler_jsc/JSBundleCompletionTask.{cp,zig}`, `src/bundler/linker_context/generateCompileResultForCssChunk.{cp,zig}`: disable default `.env` in HTMLBundle, `http2` ServerConfig guard, `EMFILE` message, prod build error log -> `bun-serve-html.test.ts` **89/24 -> 100/13**.
 - `src/resolver/resolver.{cp,zig}`: `source_dir_info` in `checkPackagePath`, ext-stripped fallback retry, `node_path_browser_dir`, `.success`-only return in `loadNodeModules` -> `esbuild/packagejson.test.ts` **124/13 -> 129/8**.
+
+## 2027-01-01 (2,928 PASS milestone)
+- `src/js/node/_http_server.ts`: guard `callback(err)` with `listenerCount('error') === 0` (emitting `clientError` when attached) in both early returns of `NodeHTTPServerSocket._destroy` -> `node-http-server-abort-events.test.ts` **144/0/0 FULL PASS**.
+- `src/bake/DevServer.{cp,zig}`, `src/runtime/server/{HTMLBundle,server}.{cp,zig}`, `src/runtime/api/BunObject.{cp,zig}`: `dev.ref()`/`dev.deref()` across `getOrLoadPlugins`, `500 Build Failed` in `.err_val`, `maybeInitDevServer` in `bun --hot`.

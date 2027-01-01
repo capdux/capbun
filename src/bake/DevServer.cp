@@ -1681,10 +1681,12 @@ fn ensureRouteIsBundled(
                         dev.has_tailwind_plugin_hack = tailwind_hack;
 
                         const srv = dev.server.?;
+                        dev.ref();
                         srv.onPendingRequest();
                         const plugin_res = srv.getOrLoadPlugins(.{ dev_server: dev });
-                        const was_deinit = dev.is_deinitialized.load(.acquire);
                         srv.onRequestComplete();
+                        const was_deinit = dev.is_deinitialized.load(.acquire);
+                        dev.deref();
                         if (was_deinit) {
                             return;
                         }

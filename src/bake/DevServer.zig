@@ -2285,10 +2285,12 @@ if ((dev.bundler_options.plugin != null)) {
                     }
                     dev.has_tailwind_plugin_hack = tailwind_hack;
                     const srv = dev.server.?;
+                    _ = dev.ref();
                     _ = srv.onPendingRequest();
                     const plugin_res = srv.getOrLoadPlugins(.{ .dev_server = dev });
-                    const was_deinit = dev.is_deinitialized.load(.acquire);
                     _ = srv.onRequestComplete();
+                    const was_deinit = dev.is_deinitialized.load(.acquire);
+                    _ = dev.deref();
                     if (was_deinit) {
                         return;
                     }

@@ -1316,21 +1316,25 @@ pub fn serve(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.
                 switch (tag_val) {
                     @field(TagType, @typeName(jsc.API.HTTPServer)) => {
                         let server: *jsc.API.HTTPServer = entry.@"as"(jsc.API.HTTPServer);
+                        server.maybeInitDevServer(&config, globalObject)?;
                         server.onReloadFromZig(&config, globalObject);
                         return server.js_value.tryGet() ?? .js_undefined;
                     },
                     @field(TagType, @typeName(jsc.API.DebugHTTPServer)) => {
                         let server: *jsc.API.DebugHTTPServer = entry.@"as"(jsc.API.DebugHTTPServer);
+                        server.maybeInitDevServer(&config, globalObject)?;
                         server.onReloadFromZig(&config, globalObject);
                         return server.js_value.tryGet() ?? .js_undefined;
                     },
                     @field(TagType, @typeName(jsc.API.DebugHTTPSServer)) => {
                         let server: *jsc.API.DebugHTTPSServer = entry.@"as"(jsc.API.DebugHTTPSServer);
+                        server.maybeInitDevServer(&config, globalObject)?;
                         server.onReloadFromZig(&config, globalObject);
                         return server.js_value.tryGet() ?? .js_undefined;
                     },
                     @field(TagType, @typeName(jsc.API.HTTPSServer)) => {
                         let server: *jsc.API.HTTPSServer = entry.@"as"(jsc.API.HTTPSServer);
+                        server.maybeInitDevServer(&config, globalObject)?;
                         server.onReloadFromZig(&config, globalObject);
                         return server.js_value.tryGet() ?? .js_undefined;
                     },

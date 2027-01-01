@@ -371,6 +371,8 @@ if (bun.Environment.enable_logs) {
                     _ = debug("onRequest: {s} - err", .{ req.url() });
                 }
                 _ = &log;
+                _ = resp.writeStatus("500 Build Failed");
+                _ = resp.writeHeaderInt("Content-Length", 0);
                 _ = resp.endWithoutBody(true);
                 break;
 },

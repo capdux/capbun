@@ -1571,6 +1571,26 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
             c.upgraded = upgraded_socket != null;
         }
 
+        pub fn maybeInitDevServer(*_, new_config: *ServerConfig, globalThis: *jsc.JSGlobalObject): bun.JSError!void {
+            if (_.dev_server == null && _.config.development.isHMREnabled() && !_.config.http2) {
+                if (*bake := new_config.bake) {
+                    if (bake.framework.file_system_router_types.len == 0) {
+                        const dev_server = bun.bake.DevServer.init(.{
+                            .arena = bake.arena.allocator(),
+                            .root = bake.root,
+                            .framework = bake.framework,
+                            .bundler_options = bake.bundler_options,
+                            .vm = globalThis.bunVM(),
+                            .broadcast_console_log_from_browser_to_server = _.config.broadcast_console_log_from_browser_to_server_for_bake,
+                        })?;
+                        _.config.bake = new_config.bake;
+                        new_config.bake = null;
+                        _.dev_server = dev_server;
+                    }
+                }
+            }
+        }
+
         pub fn onReloadFromZig(*_, new_config: *ServerConfig, globalThis: *jsc.JSGlobalObject) {
             httplog("onReload", .{});
 

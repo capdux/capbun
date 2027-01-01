@@ -2571,7 +2571,16 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     this[kNotifyInternalClose]();
     const handle = this[kHandle];
     if (!handle) {
-      if ($isCallable(callback)) callback(err);
+      if ($isCallable(callback)) {
+        if (err && this.listenerCount("error") === 0) {
+          if (this.server?.listenerCount("clientError") > 0) {
+            this.server.emit("clientError", err, this);
+          }
+          callback();
+        } else {
+          callback(err);
+        }
+      }
       return;
     }
     handle.ondata = undefined;
@@ -2581,7 +2590,16 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       if ($isCallable(onclose)) {
         onclose.$call(handle);
       }
-      if ($isCallable(callback)) callback(err);
+      if ($isCallable(callback)) {
+        if (err && this.listenerCount("error") === 0) {
+          if (this.server?.listenerCount("clientError") > 0) {
+            this.server.emit("clientError", err, this);
+          }
+          callback();
+        } else {
+          callback(err);
+        }
+      }
       return;
     }
 
