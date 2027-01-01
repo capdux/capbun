@@ -642,9 +642,9 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
   let handleRef = null;
   const onEndWrite = err => {
     endWriteCbPending = false;
-    if (handleRef) handleRef.hasEndWriteCallback = false;
     if (closedWhileEndPending) {
       closedWhileEndPending = false;
+      if (handleRef) handleRef.hasEndWriteCallback = false;
       const onendwriteerror = handleRef?.onendwriteerror;
       if (onendwriteerror) {
         handleRef.onendwriteerror = null;
@@ -656,6 +656,7 @@ function createExternalResponseHandle(socket, shouldKeepAlive, keepAliveTimeout)
       endWritePending = false;
       completeEnd(handleRef);
     }
+    if (handleRef) handleRef.hasEndWriteCallback = false;
   };
   const onSocketDrain = () => {
     const cb = drainCallback;
@@ -2220,6 +2221,7 @@ const kNotifyInternalClose = Symbol("kNotifyInternalClose");
 const kCloseHandle = Symbol("kCloseHandle");
 const kOnClose = Symbol("kOnClose");
 const kOnCloseForDestroy = Symbol("kOnCloseForDestroy");
+let inServerResponseDestroy = false;
 const NodeHTTPServerSocket = class Socket extends Duplex {
   bytesRead = 0;
   connecting = false;
@@ -2421,24 +2423,56 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
         this.read(0);
       }
     }
-    if (!this.destroyed) {
-      this.destroy();
-    }
-
     const reqIncomplete = req && !req.complete && !req[eofInProgress];
     const resIncomplete = !req?.upgrade && !message?.writableFinished && !message?.[kPendingEndFinish];
-    const skipAbortForPendingEOF =
-      req &&
-      req[eofInProgress] &&
-      !req[noBodySymbol] &&
-      (req._readableState?.flowing === true || Boolean(message?.destroyed));
-    if (req && !req.destroyed && !skipAbortForPendingEOF && (reqIncomplete || resIncomplete) && !req[kHandle]?.upgraded) {
+    const shouldSkipAbortForPendingEOF = () =>
+      Boolean(
+        req &&
+          req[eofInProgress] &&
+          !req[noBodySymbol] &&
+          (req._readableState?.flowing === true || Boolean(message?.destroyed)),
+      );
+    const shouldAbortReq =
+      req && !req.destroyed && !shouldSkipAbortForPendingEOF() && (reqIncomplete || resIncomplete) && !req[kHandle]?.upgraded;
+    if (shouldAbortReq) {
       // At this point the socket is already destroyed; let's avoid UAF
       req[kHandle] = undefined;
-      if (req.listenerCount("error") > 0) {
-        req.destroy(new ConnResetException("aborted"));
+      const destroyReq = () => {
+        if (req.destroyed || shouldSkipAbortForPendingEOF()) return;
+        if (req.listenerCount("error") > 0) {
+          req.destroy(new ConnResetException("aborted"));
+        } else {
+          req.destroy();
+        }
+      };
+      if (inServerResponseDestroy) {
+        process.nextTick(destroyReq);
       } else {
-        req.destroy();
+        destroyReq();
+      }
+    }
+
+    if (!this.destroyed) {
+      if (
+        (inServerResponseDestroy && req && !req.destroyed && (req._readableState?.resumeScheduled || req[eofInProgress])) ||
+        (req?.destroyed && !req.closed)
+      ) {
+        const destroyAfterReq = () => {
+          if (this.destroyed) return;
+          if (
+            req &&
+            !req.closed &&
+            (req._readableState?.resumeScheduled ||
+              (req[eofInProgress] && req._readableState?.flowing === true))
+          ) {
+            process.nextTick(destroyAfterReq);
+            return;
+          }
+          this.destroy();
+        };
+        process.nextTick(destroyAfterReq);
+      } else {
+        this.destroy();
       }
     }
 
@@ -2613,7 +2647,8 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
       if (
         req &&
         !req.complete &&
-        ((req.upgrade) ||
+        (req.upgrade ||
+          req.destroyed ||
           ((!req._consuming || req._readableState?.flowing === false) &&
             (req._readableState?.flowing === null || req._readableState?.flowing === false) &&
             req.readableLength >= req.readableHighWaterMark))
@@ -2626,6 +2661,10 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
           }
           req.push(null);
           req.complete = true;
+        } else if (req.destroyed && currentHandle.response && !currentHandle.response.ondata) {
+          currentHandle.response.ondata = () => {
+            this._unrefTimer();
+          };
         }
         currentHandle.resume?.();
       }
@@ -3395,7 +3434,36 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
   const req = this.req;
   const socket = this.socket ?? req?.socket;
   socket?._unrefTimer?.();
-  const emitFinishAndClose = (self, cb) => {
+  const emitFinishAndClose = (self, cb, syncFinish = false) => {
+    if (syncFinish) {
+      self._ended = true;
+      self.emit("prefinish");
+      self._callPendingCallbacks();
+      process.nextTick(emitCloseNT, self);
+      try {
+        self.emit("finish");
+      } finally {
+        if (cb) {
+          try {
+            cb();
+          } catch (err) {
+            self.emit("error", err);
+          }
+        }
+      }
+      const r = self.req;
+      if (
+        r &&
+        !r._consuming &&
+        !r._readableState?.resumeScheduled &&
+        r._readableState?.flowing == null &&
+        !r.socket?.[kUpgraded] &&
+        !r.socket?.[kHandle]?.upgraded
+      ) {
+        r._dump();
+      }
+      return;
+    }
     process.nextTick(self => {
       self._ended = true;
     }, self);
@@ -3459,7 +3527,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
       if (socket) {
         socket.removeListener("close", finishEnd);
       }
-      emitFinishAndClose(this, callback);
+      emitFinishAndClose(this, callback, Boolean(handle.hasEndWriteCallback));
     };
     handle.onwritable = finishEnd;
     if (handle.hasEndWriteCallback) {
@@ -3702,6 +3770,8 @@ ServerResponse.prototype.detachSocket = function (socket) {
     const closingConnection = !this.shouldKeepAlive || (!this.useChunkedEncodingByDefault && !this.hasHeader("content-length")) || socket.writableEnded;
     if (socket[kHandle]?.upgraded || closingConnection) {
       clearNodeHTTPPipelineQueue(socket);
+    } else if (socket.readableEnded && socket.server?.httpAllowHalfOpen && !socket.destroyed && !socket.writableEnded) {
+      socket.end();
     } else if (socket[kPipelineQueue]?.length > 0) {
       process.nextTick(drainNodeHTTPPipeline, socket);
     } else if (!socket.destroyed && !socket[kHandle]?.upgraded && !socket[kUpgraded]) {
@@ -4272,19 +4342,45 @@ ServerResponse.prototype.destroy = function (err?: Error) {
   this.destroyed = true;
   this.errored = err ?? null;
   const socket = this.socket;
-  if (handle) {
-    handle.abort();
-  }
-  if (socket && !socket.destroyed) {
-    socket.destroy(err);
-    const hasAssignedCloseHandler =
-      socket._httpMessage === this &&
-      (socket[kCloseCallback] === onServerResponseClose || Boolean(socket[kHandle]));
-    if (!hasAssignedCloseHandler && !this._closed) {
+  const hadSocketHandle = Boolean(socket?.[kHandle]);
+  inServerResponseDestroy = true;
+  try {
+    if (handle) {
+      handle.abort();
+    }
+    if (socket && !socket.destroyed) {
+      if (!(hadSocketHandle && !socket[kHandle])) {
+        const req = this.req;
+        if (
+          req &&
+          !req.destroyed &&
+          !req.closed &&
+          req[eofInProgress] &&
+          !req[noBodySymbol] &&
+          (req._readableState?.resumeScheduled || req._readableState?.flowing === true)
+        ) {
+          req.once("close", () => {
+            if (!socket.destroyed) {
+              socket.destroy(err);
+            }
+          });
+        } else {
+          socket.destroy(err);
+        }
+      }
+      const hasAssignedCloseHandler =
+        socket._httpMessage === this &&
+        (socket[kCloseCallback] === onServerResponseClose ||
+          hadSocketHandle ||
+          socket.rawListeners("close").includes(onServerResponseClose));
+      if (!hasAssignedCloseHandler && !this._closed) {
+        process.nextTick(emitCloseNT, this);
+      }
+    } else if (!this._closed) {
       process.nextTick(emitCloseNT, this);
     }
-  } else if (!this._closed) {
-    process.nextTick(emitCloseNT, this);
+  } finally {
+    inServerResponseDestroy = false;
   }
   return this;
 };

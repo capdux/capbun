@@ -767,8 +767,13 @@ pub fn init(options: Options): bun.JSOOM!*DevServer {
     const fs = bun.fs.FileSystem.init(options.root) catch e =>
         return global.throwError(e, generic_action);
 
-    dev.bun_watcher = Watcher.init(DevServer, dev, fs, bun.default_allocator) catch e =>
-        return global.throwError(e, "while initializing file watcher for development server");
+    dev.bun_watcher = Watcher.init(DevServer, dev, fs, bun.default_allocator) catch e => {
+        const msg: []const u8 = switch (e) {
+            error.ProcessFdQuotaExceeded => "Failed to start the file watcher of the development server: EMFILE",
+            else => "Failed to start the file watcher of the development server",
+        };
+        return global.throw("{s}", .{msg});
+    };
 
     init_guard.deinit_watcher = true;
     dev.bun_watcher.start() catch e =>
@@ -1675,7 +1680,15 @@ fn ensureRouteIsBundled(
                         }
                         dev.has_tailwind_plugin_hack = tailwind_hack;
 
-                        switch (dev.server.?.getOrLoadPlugins(.{ dev_server: dev })) {
+                        const srv = dev.server.?;
+                        srv.onPendingRequest();
+                        const plugin_res = srv.getOrLoadPlugins(.{ dev_server: dev });
+                        const was_deinit = dev.is_deinitialized.load(.acquire);
+                        srv.onRequestComplete();
+                        if (was_deinit) {
+                            return;
+                        }
+                        switch (plugin_res) {
                             .pending => {
                                 dev.plugin_state = .pending;
                                 continue;
@@ -4830,7 +4843,8 @@ pub fn onFileUpdate(dev: *DevServer, events: []Watcher.Event, changed_files: []W
         counts[event.index] = update_count;
         const kind = kinds[event.index];
 
-        debug.log("{s} change: {s} {f}", .{ @tagName(kind), file_path, event.op });
+        const kind_name = kind.name();
+        debug.log("{s} change: {s} {f}", .{ kind_name, file_path, event.op });
 
         switch (kind) {
             .file => {

@@ -72,7 +72,7 @@ const OvrInterval = struct {
         const replace = if (cur := _.upper)
             switch (b.version.orderWithoutBuild(cur.version, b.buf, cur.buf)) {
                 .lt => true,
-                .eq => !b.inclusive && !(cur.derived && !b.derived),
+                .eq => !b.inclusive && !(cur.derived && !cur.inclusive && !b.derived),
                 .gt => false,
             }
         else
@@ -217,6 +217,7 @@ fn overrideRangesIntersect(
     lhs_buf: string,
     rhs: *const Semver.Query.Group,
     rhs_buf: string,
+    rhs_input: string,
 ): bool {
     let a_it = std.mem.splitSequence(u8, lhs.input, "||");
     let a: (*const Semver.Query.List!)? = unsafe { &lhs.head };
@@ -233,7 +234,7 @@ fn overrideRangesIntersect(
                 base.upper = uu;
             }
         }
-        let b_it = std.mem.splitSequence(u8, rhs.input, "||");
+        let b_it = std.mem.splitSequence(u8, rhs_input, "||");
         let b: (*const Semver.Query.List!)? = unsafe { &rhs.head };
         while (list_b := b) {
             b = unsafe { list_b.next };
@@ -315,7 +316,14 @@ fn targetRangeMatches(
             if (e == error.OutOfMemory) bun.outOfMemory();
             return false;
         };
-        return overrideRangesIntersect(&group, buf, &dv.value.npm.version, buf);
+        const dv_lit = dv.literal;
+        const slice_fn = String.slice;
+        const dv_lit_slice = slice_fn(&dv_lit, buf);
+        const dv_alias_input: string = if (strings.hasPrefixComptime(dv_lit_slice, "npm:"))
+            (Dependency.splitNameAndMaybeVersion(dv_lit_slice["npm:".len..])[1] ?? dv.value.npm.version.input)
+        else
+            dv.value.npm.version.input;
+        return overrideRangesIntersect(&group, buf, &dv.value.npm.version, buf, dv_alias_input);
     }
     if (strings.hasPrefixComptime(trimmed, "catalog:")) {
         const dv = target_dep_version ?? return false;
@@ -354,7 +362,16 @@ fn targetRangeMatches(
         return group.satisfies(ver, buf, buf);
     }
     if (tq := target_query) {
-        return overrideRangesIntersect(&group, buf, tq, buf);
+        let rhs_lit = String{};
+        let rhs_input: string = tq.input;
+        if (dv := target_dep_version) {
+            if (dv.tag == .npm && !dv.value.npm.is_alias) {
+                rhs_lit = dv.literal;
+                const slice_fn = String.slice;
+                rhs_input = slice_fn(&rhs_lit, buf);
+            }
+        }
+        return overrideRangesIntersect(&group, buf, tq, buf, rhs_input);
     }
     return false;
 }

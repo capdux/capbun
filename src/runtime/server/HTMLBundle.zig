@@ -414,15 +414,14 @@ pub fn finishBuilding(self: *Route) void {
     }
     
 pub fn setBuildError(self: *Route, server: AnyServer, log: bun.logger.Log) void {
-            if (server.config().isDevelopment()) {
-                switch (bun.Output.enable_ansi_colors_stderr) {
+            _ = &server;
+            switch (bun.Output.enable_ansi_colors_stderr) {
 inline else => |enable_ansi_colors| {
 const writer = bun.Output.errorWriterBuffered();
-                _ = (blk_catch_2: { break :blk_catch_2 ((log.printWithEnableAnsiColors(writer, enable_ansi_colors)) catch |__ce_2| { _ = &__ce_2;  }); });
-                _ = (blk_catch_3: { break :blk_catch_3 ((writer.flush()) catch |__ce_3| { _ = &__ce_3;  }); });
+            _ = (blk_catch_2: { break :blk_catch_2 ((log.printWithEnableAnsiColors(writer, enable_ansi_colors)) catch |__ce_2| { _ = &__ce_2;  }); });
+            _ = (blk_catch_3: { break :blk_catch_3 ((writer.flush()) catch |__ce_3| { _ = &__ce_3;  }); });
 },
 }
-            }
             self.state = .{ .err_val = log };
     }
     
@@ -467,6 +466,7 @@ pub fn onPluginsResolved(self: *Route, plugins: ?*jsc.API.JSBundler.Plugin) !voi
                     _ = try config.env_prefix.appendSlice(((vm.transpiler.options.transform_options.serve_env_prefix) orelse (@as([]const u8, ""))));
                 }
             }
+            config.disable_default_env_files = true;
             if (vm.transpiler.options.transform_options.serve_splitting) {
                 config.code_splitting = vm.transpiler.options.transform_options.serve_splitting;
             }

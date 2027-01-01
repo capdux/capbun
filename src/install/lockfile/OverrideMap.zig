@@ -675,7 +675,7 @@ pub fn raise(self: *@This(), b: OvrBound) void {
 pub fn cap(self: *@This(), b: OvrBound) void {
             const replace = (if (self.upper) |cur| (switch (b.version.orderWithoutBuild(cur.version, b.buf, cur.buf)) {
 .lt => true,
-.eq => ((!b.inclusive) and (!(cur.derived and (!b.derived)))),
+.eq => ((!b.inclusive) and (!((cur.derived and (!cur.inclusive)) and (!b.derived)))),
 .gt => false,
 }) else true);
             if (replace) {
@@ -869,7 +869,7 @@ pub fn isDerivedUpperAlternative(raw_in: []const u8) bool {
         return ((!saw_upper_explicit) and false);
 }
 
-pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const u8, rhs: *const Semver.Query.Group, rhs_buf: []const u8) bool {
+pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const u8, rhs: *const Semver.Query.Group, rhs_buf: []const u8, rhs_input: []const u8) bool {
         var a_it = std.mem.splitSequence(u8, lhs.input, "||");
         _ = &a_it;
         var a: ?*const Semver.Query.List = (blk_u_16: {
@@ -902,7 +902,7 @@ pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const 
                     base.upper = uu;
                 }
             }
-            var b_it = std.mem.splitSequence(u8, rhs.input, "||");
+            var b_it = std.mem.splitSequence(u8, rhs_input, "||");
             _ = &b_it;
             var b: ?*const Semver.Query.List = (blk_u_19: {
             break :blk_u_19 (&rhs.head);
@@ -1014,7 +1014,11 @@ pub fn targetRangeMatches(allocator: Allocator, range: String, buf: []const u8, 
                 _ = bun.outOfMemory();
             }
             return false; }); });
-            return overrideRangesIntersect((&group), buf, (&dv.value.npm.version), buf);
+            const dv_lit = dv.literal;
+            const slice_fn = String.slice;
+            const dv_lit_slice = slice_fn((&dv_lit), buf);
+            const dv_alias_input: []const u8 = (if (strings.hasPrefixComptime(dv_lit_slice, "npm:")) ((Dependency.splitNameAndMaybeVersion(dv_lit_slice["npm:".len..])[1]) orelse ((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm.version.input)) else (if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm.version.input);
+            return overrideRangesIntersect((&group), buf, (&dv.value.npm.version), buf, dv_alias_input);
         }
         if (strings.hasPrefixComptime(trimmed, "catalog:")) {
             const dv = ((target_dep_version) orelse { return false; });
@@ -1068,7 +1072,19 @@ pub fn targetRangeMatches(allocator: Allocator, range: String, buf: []const u8, 
         }
         if (target_query) |tq| {
             _ = &tq;
-            return overrideRangesIntersect((&group), buf, tq, buf);
+            var rhs_lit = String{  };
+            _ = &rhs_lit;
+            var rhs_input: []const u8 = tq.input;
+            _ = &rhs_input;
+            if (target_dep_version) |dv| {
+                _ = &dv;
+                if (((dv.tag == .npm) and (!(if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm.is_alias))) {
+                    rhs_lit = dv.literal;
+                    const slice_fn = String.slice;
+                    rhs_input = slice_fn((&rhs_lit), buf);
+                }
+            }
+            return overrideRangesIntersect((&group), buf, tq, buf, rhs_input);
         }
         return false;
 }

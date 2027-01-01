@@ -254,6 +254,7 @@ struct BuildConfigSubset {
     drop: bun.StringArrayHashMapUnmanaged(void) = .{},
     env: bun.schema.api.DotEnvBehavior = ._none,
     env_prefix: ([]const u8)? = null,
+    disable_default_env_files: bool = false,
     define: bun.schema.api.StringMap = bun.schema.api.StringMap{ keys: empty_str_slices[0..0], values: empty_str_slices[0..0] },
     source_map: bun.schema.api.SourceMapMode = .external,
     css_target: bun.css.targets.Browsers? = null,
@@ -651,6 +652,7 @@ pub struct Framework {
             out.options.env.behavior = bundler_options.env;
             out.options.env.prefix = bundler_options.env_prefix ?? "";
         }
+        out.options.env.disable_default_env_files = bundler_options.disable_default_env_files;
         out.options.force_node_env = if (mode == .development) .development else .production;
         out.options.css_target = bundler_options.css_target;
         out.options.jsx.development = mode == .development;

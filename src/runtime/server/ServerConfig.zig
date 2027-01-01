@@ -441,6 +441,7 @@ id: []const u8 = "",
 allow_hot: bool = true,
 ipv6_only: bool = false,
 http3: bool = false,
+http2: bool = false,
 http1: bool = true,
 is_node_http: bool = false,
 had_routes_object: bool = false,
@@ -974,6 +975,7 @@ else => {
 
 },
 }
+                        bake_ptr.bundler_options.client.disable_default_env_files = true;
                         if (o.serve_define) |define| {
                             _ = &define;
                             bake_ptr.bundler_options.client.define = define;
@@ -1180,6 +1182,13 @@ else => {
             if (try arg.get(global, "http3")) |v| {
                 _ = &v;
                 args.http3 = v.toBoolean();
+            }
+            if (global.hasException()) {
+                return error.JSError;
+            }
+            if (try arg.get(global, "http2")) |v| {
+                _ = &v;
+                args.http2 = v.toBoolean();
             }
             if (global.hasException()) {
                 return error.JSError;

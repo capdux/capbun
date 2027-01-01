@@ -166,10 +166,24 @@ fn generateCompileResultForCssChunkImpl(worker: *ThreadPool.Worker, c: *LinkerCo
                     * = @atomicRmw(usize, bytes_ptr, .Add, output.len, .monotonic);
                 }
             }
+            let css_source_map: bun.SourceMap.Chunk? = null;
+            if (c.options.source_maps != .none && output.len > 0) {
+                let sm = bun.SourceMap.Chunk{
+                    buffer: bun.MutableString.initEmpty(worker.allocator),
+                };
+                const start_state = bun.SourceMap.SourceMapState{};
+                bun.SourceMap.appendMappingToBuffer(&sm.buffer, 0, start_state, start_state);
+                sm.mappings_count = 1;
+                sm.end_state = start_state;
+                sm.final_generated_column = 0;
+                sm.should_ignore = false;
+                css_source_map = sm;
+            }
             return CompileResult{
                 css: {
                     result: { result: output },
                     source_index: idx.get(),
+                    source_map: css_source_map,
                 },
             };
         },

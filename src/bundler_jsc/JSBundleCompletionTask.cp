@@ -197,6 +197,7 @@ pub struct JSBundleCompletionTask {
         }
         transpiler.options.env.behavior = config.env_behavior;
         transpiler.options.env.prefix = config.env_prefix.slice();
+        transpiler.options.env.disable_default_env_files = config.disable_default_env_files;
         transpiler.options.drop_labels = config.drop_labels.map.keys();
         transpiler.options.bundler_feature_flags = &config.features;
         if (config.force_node_env != .unspecified) {

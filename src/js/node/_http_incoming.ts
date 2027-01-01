@@ -500,12 +500,16 @@ const IncomingMessagePrototype = {
       const isUpgraded = Boolean(socket?.[kHandle]?.upgraded);
       if ($isCallable(cb)) {
         calledCb = true;
-        emitErrorNextTickIfErrorListenerNT(this, err, cb);
+        if (err) {
+          emitErrorNextTickIfErrorListenerNT(this, err, cb);
+        } else {
+          cb();
+        }
       }
       if (!isUpgraded && !isPipelined && socket && !nodeHTTPResponse.finished && shouldEmitAborted) {
         nodeHTTPResponse.abort();
       }
-      if (socket && !socket.destroyed && shouldEmitAborted) {
+      if (socket && !socket.destroyed && socket[kHandle] && shouldEmitAborted) {
         socket.destroy(err);
       }
     } else {

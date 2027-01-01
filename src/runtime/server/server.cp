@@ -1768,7 +1768,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 bun.Output.warn("A running server keeps its `development` option. Restart it to change that.", .{});
             }
 
-            if (_.dev_server == null && _.config.development.isHMREnabled()) {
+            if (_.dev_server == null && _.config.development.isHMREnabled() && !_.config.http2) {
                 if (*bake := new_config.bake) {
                     if (bake.framework.file_system_router_types.len == 0) {
                         const dev_server = bun.bake.DevServer.init(.{

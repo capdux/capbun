@@ -1729,7 +1729,7 @@ pub fn checkPackagePath(r: *ThisResolver, source_dir: []const u8, unremapped_imp
                     _ = &browser_scope;
                     if (browser_scope.package_json) |package_json| {
                         _ = &package_json;
-                        if (r.checkBrowserMap(browser_scope, import_path, .PackagePath)) |remapped| {
+                        if (r.checkBrowserMap(source_dir_info, import_path, .PackagePath)) |remapped| {
                             _ = &remapped;
                             if ((remapped.len == 0)) {
                                 switch (r.loadNodeModules(import_path, kind, source_dir_info, global_cache, false)) {
@@ -1784,7 +1784,16 @@ var result: Result = Result{ .path_pair = PathPair{ .primary = Path.empty }, .js
                 }
                 if (base_dir_info.?.getEnclosingBrowserScope(r.dir_cache)) |browser_scope| {
                     _ = &browser_scope;
-                    if (r.checkBrowserMap(browser_scope, res.path_pair.primary.text, .AbsolutePath)) |remap| {
+                    var remap_opt = r.checkBrowserMap(browser_scope, res.path_pair.primary.text, .AbsolutePath);
+                    _ = &remap_opt;
+                    if ((remap_opt == null)) {
+                        const primary_text = res.path_pair.primary.text;
+                        const primary_ext = std.fs.path.extension(primary_text);
+                        if (((primary_ext.len > 0) and (!strings.endsWith(import_path, primary_ext)))) {
+                            remap_opt = r.checkBrowserMap(browser_scope, primary_text[0..(primary_text.len - primary_ext.len)], .AbsolutePath);
+                        }
+                    }
+                    if (remap_opt) |remap| {
                         _ = &remap;
                         if ((remap.len == 0)) {
                             result.path_pair.primary.is_disabled = true;
@@ -2291,6 +2300,8 @@ else => r.opts.conditions.@"import",
                 _ = &it;
                 while (it.next()) |path| {
                     _ = &path;
+                    var node_path_browser_dir: *DirInfo = dir_info;
+                    _ = &node_path_browser_dir;
                     if (esm_) |esm| {
                         _ = &esm;
                         if ((esm.version.len > 0)) {
@@ -2302,6 +2313,9 @@ else => r.opts.conditions.@"import",
                                     _ = &pkg_dir_info;
                                     if (pkg_dir_info.package_json) |package_json| {
                                         _ = &package_json;
+                                        if ((package_json.browser_map.count() > 0)) {
+                                            node_path_browser_dir = pkg_dir_info;
+                                        }
                                         if (package_json.exports) |exports_map| {
                                             _ = &exports_map;
                                             var module_type = options.ModuleType.unknown;
@@ -2337,21 +2351,21 @@ else => r.opts.conditions.@"import",
                         _ = (debug.*).addNoteFmt("Checking for a package in the NODE_PATH directory \"{s}\"", .{ abs_path });
                     }
                     if (r.care_about_browser_field) {
-                        if (r.checkBrowserMap(dir_info, abs_path, .AbsolutePath)) |remapped| {
+                        if (r.checkBrowserMap(node_path_browser_dir, abs_path, .AbsolutePath)) |remapped| {
                             _ = &remapped;
                             if ((!(r.in_browser_remap and isPackagePath(remapped)))) {
                                 if ((remapped.len == 0)) {
                                     var disabled_path = Path.init(abs_path);
                                     _ = &disabled_path;
                                     disabled_path.is_disabled = true;
-                                    return .{ .success = MatchResult{ .path_pair = PathPair{ .primary = disabled_path }, .package_json = dir_info.package_json, .is_node_module = true, .is_remapped = true } };
+                                    return .{ .success = MatchResult{ .path_pair = PathPair{ .primary = disabled_path }, .package_json = node_path_browser_dir.package_json, .is_node_module = true, .is_remapped = true } };
                                 } else {
                                     const prev_in_browser_remap = r.in_browser_remap;
                                     r.in_browser_remap = true;
                                     defer {
                                     r.in_browser_remap = prev_in_browser_remap;
                                     }
-                                    var remapped_union = r.resolveWithoutRemapping(dir_info, remapped, kind, global_cache);
+                                    var remapped_union = r.resolveWithoutRemapping(node_path_browser_dir, remapped, kind, global_cache);
                                     _ = &remapped_union;
                                     if ((remapped_union == .success)) {
                                         remapped_union.success.is_node_module = true;
@@ -2846,8 +2860,8 @@ else => r.opts.conditions.@"import",
                                 _ = &remapped_union;
                                 if ((remapped_union == .success)) {
                                     remapped_union.success.is_node_module = true;
+                                    return remapped_union;
                                 }
-                                return remapped_union;
                             }
                         }
                     }

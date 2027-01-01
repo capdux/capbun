@@ -354,6 +354,7 @@ id: []const u8 = "",
 allow_hot: bool = true,
 ipv6_only: bool = false,
 http3: bool = false,
+http2: bool = false,
 http1: bool = true,
 
 is_node_http: bool = false,
@@ -932,6 +933,7 @@ pub static fn fromJS(
                         },
                         else => {},
                     }
+                    bake_ptr.bundler_options.client.disable_default_env_files = true;
 
                     if (define := o.serve_define) {
                         bake_ptr.bundler_options.client.define = define;
@@ -1100,6 +1102,11 @@ pub static fn fromJS(
 
         if (v := arg.get(global, "http3")?) {
             args.http3 = v.toBoolean();
+        }
+        if (global.hasException()) return error.JSError;
+
+        if (v := arg.get(global, "http2")?) {
+            args.http2 = v.toBoolean();
         }
         if (global.hasException()) return error.JSError;
 

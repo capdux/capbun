@@ -351,14 +351,13 @@ pub struct Route {
 
     /// Production keeps the reason to itself, see `resumePendingResponses`.
     fn setBuildError(*_, server: AnyServer, log: bun.logger.Log) {
-        if (server.config().isDevelopment()) {
-            switch (bun.Output.enable_ansi_colors_stderr) {
-                inline else => |enable_ansi_colors| {
-                    const writer = bun.Output.errorWriterBuffered();
-                    log.printWithEnableAnsiColors(writer, enable_ansi_colors) catch {};
-                    writer.flush() catch {};
-                },
-            }
+        * = server;
+        switch (bun.Output.enable_ansi_colors_stderr) {
+            inline else => |enable_ansi_colors| {
+                const writer = bun.Output.errorWriterBuffered();
+                log.printWithEnableAnsiColors(writer, enable_ansi_colors) catch {};
+                writer.flush() catch {};
+            },
         }
         _.state = .{ .err_val = log };
     }
@@ -400,6 +399,7 @@ pub struct Route {
                 config.env_prefix.appendSlice(vm.transpiler.options.transform_options.serve_env_prefix ?? "")?;
             }
         }
+        config.disable_default_env_files = true;
 
         if (vm.transpiler.options.transform_options.serve_splitting) {
             config.code_splitting = vm.transpiler.options.transform_options.serve_splitting;

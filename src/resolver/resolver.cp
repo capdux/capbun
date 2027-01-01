@@ -1936,7 +1936,7 @@ pub struct Resolver {
             if (browser_scope := source_dir_info.getEnclosingBrowserScope(r.dir_cache)) {
                 if (package_json := browser_scope.package_json) {
                     if (remapped := r.checkBrowserMap(
-                        browser_scope,
+                        source_dir_info,
                         import_path,
                         .PackagePath,
                     )) {
@@ -2018,11 +2018,23 @@ pub struct Resolver {
                         return { success: result };
                     }
                     if (browser_scope := base_dir_info.?.getEnclosingBrowserScope(r.dir_cache)) {
-                        if (remap := r.checkBrowserMap(
+                        let remap_opt = r.checkBrowserMap(
                             browser_scope,
                             res.path_pair.primary.text,
                             .AbsolutePath,
-                        )) {
+                        );
+                        if (remap_opt == null) {
+                            const primary_text = res.path_pair.primary.text;
+                            const primary_ext = std.fs.path.extension(primary_text);
+                            if (primary_ext.len > 0 && !strings.endsWith(import_path, primary_ext)) {
+                                remap_opt = r.checkBrowserMap(
+                                    browser_scope,
+                                    primary_text[0 .. primary_text.len - primary_ext.len],
+                                    .AbsolutePath,
+                                );
+                            }
+                        }
+                        if (remap := remap_opt) {
                             if (remap.len == 0) {
                                 result.path_pair.primary.is_disabled = true;
                             } else {
@@ -2592,6 +2604,7 @@ pub struct Resolver {
         if (node_path.len > 0) {
             let it = std.mem.tokenizeScalar(u8, node_path, if (Environment.isWindows) ';' else ':');
             while (path := it.next()) {
+                let node_path_browser_dir: *DirInfo = dir_info;
                 if (esm := esm_) {
                     if (esm.version.len > 0) {
                         // Do not strip @version from folder names in NODE_PATH (e.g. pkg@1)
@@ -2600,6 +2613,9 @@ pub struct Resolver {
                     if (abs_pkg_path := r.fs.absBufChecked(&pkg_parts, bufs(.node_modules_check))) {
                         if (pkg_dir_info := r.dirInfoCached(abs_pkg_path) catch null) {
                             if (package_json := pkg_dir_info.package_json) {
+                                if (package_json.browser_map.count() > 0) {
+                                    node_path_browser_dir = pkg_dir_info;
+                                }
                                 if (exports_map := package_json.exports) {
                                     let module_type = options.ModuleType.unknown;
                                     const esmodule = ESModule{
@@ -2633,7 +2649,7 @@ pub struct Resolver {
                     debug.addNoteFmt("Checking for a package in the NODE_PATH directory \"{s}\"", .{abs_path});
                 }
                 if (r.care_about_browser_field) {
-                    if (remapped := r.checkBrowserMap(dir_info, abs_path, .AbsolutePath)) {
+                    if (remapped := r.checkBrowserMap(node_path_browser_dir, abs_path, .AbsolutePath)) {
                         if (!(r.in_browser_remap && isPackagePath(remapped))) {
                             if (remapped.len == 0) {
                                 let disabled_path = Path.init(abs_path);
@@ -2641,7 +2657,7 @@ pub struct Resolver {
                                 return {
                                     success: MatchResult{
                                         path_pair: PathPair{ primary: disabled_path },
-                                        package_json: dir_info.package_json,
+                                        package_json: node_path_browser_dir.package_json,
                                         is_node_module: true,
                                         is_remapped: true,
                                     },
@@ -2650,7 +2666,7 @@ pub struct Resolver {
                                 const prev_in_browser_remap = r.in_browser_remap;
                                 r.in_browser_remap = true;
                                 defer r.in_browser_remap = prev_in_browser_remap;
-                                let remapped_union = r.resolveWithoutRemapping(dir_info, remapped, kind, global_cache);
+                                let remapped_union = r.resolveWithoutRemapping(node_path_browser_dir, remapped, kind, global_cache);
                                 if (remapped_union == .success) {
                                     remapped_union.success.is_node_module = true;
                                     remapped_union.success.is_remapped = true;
@@ -3236,8 +3252,8 @@ pub struct Resolver {
                                     let remapped_union = r.resolveWithoutRemapping(pkg_dir_info, remapped, kind, global_cache);
                                     if (remapped_union == .success) {
                                         remapped_union.success.is_node_module = true;
+                                        return remapped_union;
                                     }
-                                    return remapped_union;
                                 }
                             }
                         }

@@ -2616,7 +2616,7 @@ pub fn onReload(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc
             if ((new_config.development != self.config.development)) {
                 _ = bun.Output.warn("A running server keeps its `development` option. Restart it to change that.", .{});
             }
-            if (((self.dev_server == null) and self.config.development.isHMREnabled())) {
+            if ((((self.dev_server == null) and self.config.development.isHMREnabled()) and (!self.config.http2))) {
                 if (new_config.bake) |*bake| {
                     _ = &bake;
                     if (((bake.*).framework.file_system_router_types.len == 0)) {

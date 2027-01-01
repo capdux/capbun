@@ -708,6 +708,7 @@ struct IndentGuard {
         throw_on_error: bool = true,
         env_behavior: api.DotEnvBehavior = .disable,
         env_prefix: OwnedString = OwnedString.initEmpty(bun.default_allocator),
+        disable_default_env_files: bool = false,
         tsconfig_override: OwnedString = OwnedString.initEmpty(bun.default_allocator),
         compile: BundlerCompileOptions? = null,
         /// In-memory files that can be used as entrypoints or imported.
