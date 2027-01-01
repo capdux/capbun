@@ -2,6 +2,8 @@
 const std = @import("std");
 const string = []const u8;
 
+fn cp_drop(__cp_v: anytype) void { const __T = @TypeOf(__cp_v); if (comptime @typeInfo(__T) == .optional) { if (__cp_v) |__cp_ov| { const __OT = @TypeOf(__cp_ov); if (comptime @typeInfo(__OT) == .pointer and @typeInfo(__OT).pointer.size == .one and !@typeInfo(__OT).pointer.is_const) { const __OC = @typeInfo(__OT).pointer.child; if (comptime @typeInfo(__OC) == .@"struct" and @hasDecl(__OC, "__cp_deinit")) __cp_ov.__cp_deinit(); } else if (comptime @typeInfo(__OT) == .@"struct" and @hasDecl(__OT, "__cp_deinit")) { var __dv = __cp_ov; __dv.__cp_deinit(); } } } else if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpC = @typeInfo(__T).pointer.child; if (comptime @typeInfo(__CpC) == .@"struct" and @hasDecl(__CpC, "__cp_deinit")) __cp_v.__cp_deinit(); } else if (comptime @typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var __dv = __cp_v; __dv.__cp_deinit(); } }
+fn cp_errdrop(__cp_v: anytype) void { const __T = @TypeOf(__cp_v); if (comptime @typeInfo(__T) == .optional) { if (__cp_v) |__cp_ov| { const __OT = @TypeOf(__cp_ov); if (comptime @typeInfo(__OT) == .pointer and @typeInfo(__OT).pointer.size == .one and !@typeInfo(__OT).pointer.is_const) { const __OC = @typeInfo(__OT).pointer.child; if (comptime @typeInfo(__OC) == .@"struct" and @hasDecl(__OC, "__cp_errdeinit")) __cp_ov.__cp_errdeinit(); } else if (comptime @typeInfo(__OT) == .@"struct" and @hasDecl(__OT, "__cp_errdeinit")) { var __dv = __cp_ov; __dv.__cp_errdeinit(); } } } else if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpC = @typeInfo(__T).pointer.child; if (comptime @typeInfo(__CpC) == .@"struct" and @hasDecl(__CpC, "__cp_errdeinit")) __cp_v.__cp_errdeinit(); } else if (comptime @typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_errdeinit")) { var __dv = __cp_v; __dv.__cp_errdeinit(); } }
 pub fn CpResult(comptime __T: type, comptime __E: type) type {
     return union(enum) { ok: __T, err: __E, pub const __IS_CP_RESULT = true; };
 }
@@ -37,12 +39,12 @@ fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (compti
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const P = @typeInfo(__T).error_union.payload; if (@typeInfo(P) == .optional) return @typeInfo(P).optional.child; return P; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
-fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else { return true; } }
-fn cp_is_result_ok(v: anytype) bool { return cp_has_ok_val(v); }
-fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.ok; if (comptime @typeInfo(__T) == .error_union) return v catch unreachable; if (comptime @typeInfo(__T) == .optional) return v.?; return v; }
+fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.ok; if (comptime @typeInfo(__T) == .error_union) return v catch unreachable; if (comptime @typeInfo(__T) == .optional) return v.?; return v; }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
-fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime @typeInfo(__T) == .optional) return v == null; return false; }
+fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) return __cp_err_val; if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) return __CpTargetErr.__from(__cp_err_val); if (comptime @hasDecl(__CpTargetErr, "from")) return __CpTargetErr.from(__cp_err_val); return __cp_err_val; }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") return __cp_val == __cp_tag; if (comptime @typeInfo(__T) == .error_set) return __cp_val == @field(anyerror, @tagName(__cp_tag)); if (comptime @typeInfo(__T) == .@"union") return std.meta.activeTag(__cp_val) == __cp_tag; return false; }
 
@@ -474,7 +476,7 @@ pub fn resolve(result: S3.S3UploadResult, opaque_ctx: *anyopaque) bun.JSTerminat
             var _guard_w = DeinitGuard(_S3UploadZeroWrapper){ .ptr = w };
             _ = &_guard_w;
             var ___guard_w_moved = false; _ = &___guard_w_moved;
-            defer if (!___guard_w_moved) { ___guard_w_moved = true; const __T = @TypeOf(_guard_w); if (@typeInfo(__T) == .optional) { if (_guard_w) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_w.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_w; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_w_moved) { ___guard_w_moved = true; cp_drop(_guard_w); };
             switch (result) {
 .success => {
 _ = try w.promise.resolve(w.global, .jsNumber(0));
@@ -506,7 +508,7 @@ pub fn resolve(result: S3.S3UploadResult, opaque_ctx: *anyopaque) bun.JSTerminat
             var _guard_w = DeinitGuard(_S3UploadLenWrapper){ .ptr = w };
             _ = &_guard_w;
             var ___guard_w_moved = false; _ = &___guard_w_moved;
-            defer if (!___guard_w_moved) { ___guard_w_moved = true; const __T = @TypeOf(_guard_w); if (@typeInfo(__T) == .optional) { if (_guard_w) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_w.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_w; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_w_moved) { ___guard_w_moved = true; cp_drop(_guard_w); };
             switch (result) {
 .success => {
 _ = try w.promise.resolve(w.global, .jsNumber(w.store.data.bytes.len));
@@ -681,13 +683,13 @@ pub fn toStringOwned(self: *BlobInternal, globalThis: *JSGlobalObject) JSError!J
                     var _guard_self = DeinitGuard(@This()){ .ptr = self };
                     _ = &_guard_self;
                     var ___guard_self_moved = false; _ = &___guard_self_moved;
-                    defer if (!___guard_self_moved) { ___guard_self_moved = true; const __T = @TypeOf(_guard_self); if (@typeInfo(__T) == .optional) { if (_guard_self) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_self.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_self; _drop_val.__cp_deinit(); } };
+                    defer if (!___guard_self_moved) { ___guard_self_moved = true; cp_drop(_guard_self); };
                     var out = String.cloneLatin1(self.bytes.items[3..]);
                     _ = &out;
                     var _guard_out = DerefGuard(String){ .ptr = (&out) };
                     _ = &_guard_out;
                     var ___guard_out_moved = false; _ = &___guard_out_moved;
-                    defer if (!___guard_out_moved) { ___guard_out_moved = true; const __T = @TypeOf(_guard_out); if (@typeInfo(__T) == .optional) { if (_guard_out) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_out.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_out; _drop_val.__cp_deinit(); } };
+                    defer if (!___guard_out_moved) { ___guard_out_moved = true; cp_drop(_guard_out); };
                     return out.toJS(globalThis);
                 } else {
                     var str = ZigString.init(self.toOwnedSlice());
@@ -864,7 +866,7 @@ var str = String.init(self.WTFStringImpl);
             var _guard_str = DerefGuard(String){ .ptr = (&str) };
             _ = &_guard_str;
             var ___guard_str_moved = false; _ = &___guard_str_moved;
-            defer if (!___guard_str_moved) { ___guard_str_moved = true; const __T = @TypeOf(_guard_str); if (@typeInfo(__T) == .optional) { if (_guard_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_str; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_str_moved) { ___guard_str_moved = true; cp_drop(_guard_str); };
             self.* = BlobAny{ .Blob = Blob{  } };
             if ((str.length() == 0)) {
                 return JSValue.jsNull();
@@ -895,7 +897,7 @@ var str = String.init(self.WTFStringImpl);
             var _guard_str = DerefGuard(String){ .ptr = (&str) };
             _ = &_guard_str;
             var ___guard_str_moved = false; _ = &___guard_str_moved;
-            defer if (!___guard_str_moved) { ___guard_str_moved = true; const __T = @TypeOf(_guard_str); if (@typeInfo(__T) == .optional) { if (_guard_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_str; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_str_moved) { ___guard_str_moved = true; cp_drop(_guard_str); };
             self.* = BlobAny{ .Blob = Blob{  } };
             const trimmed = (if (((str.isUTF16() and (str.length() > 0)) and (str.charAt(0) == 65279))) str.substring(1) else str);
             return trimmed.toJS(global);
@@ -927,7 +929,7 @@ var str = String.init(self.WTFStringImpl);
             var _guard_str = DerefGuard(String){ .ptr = (&str) };
             _ = &_guard_str;
             var ___guard_str_moved = false; _ = &___guard_str_moved;
-            defer if (!___guard_str_moved) { ___guard_str_moved = true; const __T = @TypeOf(_guard_str); if (@typeInfo(__T) == .optional) { if (_guard_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_str; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_str_moved) { ___guard_str_moved = true; cp_drop(_guard_str); };
             self.* = BlobAny{ .Blob = Blob{  } };
             const bytes = bun.handleOom(str.toOwnedSlice(bun.default_allocator));
             return ArrayBuffer.fromDefaultAllocator(global, bytes, TypedArrayView);
@@ -1330,7 +1332,7 @@ pub fn readBytesToHandler(self: *Blob, comptime Handler: type, ctx: *Handler, gl
             var _guard_task = S3ReadTaskGuard(TaskT){ .ptr = t };
             _ = &_guard_task;
             var ___guard_task_moved = false; _ = &___guard_task_moved;
-            defer if (!___guard_task_moved) { ___guard_task_moved = true; const __T = @TypeOf(_guard_task); if (@typeInfo(__T) == .optional) { if (_guard_task) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_task.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_task; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_task_moved) { ___guard_task_moved = true; cp_drop(_guard_task); };
             const env = t.vm.transpiler.env;
             const cred = t.blob.store.?.data.s3.getCredentials();
             const path = t.blob.store.?.data.s3.path();
@@ -1400,7 +1402,7 @@ pub fn getFormDataEncoding(self: *Blob) ?*FormData.AsyncFormData {
             var _guard_ct = DeinitGuard(ZigString.Slice){ .ptr = (&content_type_slice) };
             _ = &_guard_ct;
             var ___guard_ct_moved = false; _ = &___guard_ct_moved;
-            defer if (!___guard_ct_moved) { ___guard_ct_moved = true; const __T = @TypeOf(_guard_ct); if (@typeInfo(__T) == .optional) { if (_guard_ct) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ct.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ct; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_ct_moved) { ___guard_ct_moved = true; cp_drop(_guard_ct); };
             if (FormData.Encoding.get(content_type_slice.slice())) |encoding| {
                 _ = &encoding;
                 return bun.handleOom(FormData.AsyncFormData.init(default_allocator, encoding));
@@ -1650,7 +1652,7 @@ pub fn constructBunFile(globalObject: *JSGlobalObject, callframe: *CallFrame) JS
         var _guard_args = DeinitGuard(CallFrame.ArgumentsSlice){ .ptr = (&args) };
         _ = &_guard_args;
         var ___guard_args_moved = false; _ = &___guard_args_moved;
-        defer if (!___guard_args_moved) { ___guard_args_moved = true; const __T = @TypeOf(_guard_args); if (@typeInfo(__T) == .optional) { if (_guard_args) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_args.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_args; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_args_moved) { ___guard_args_moved = true; cp_drop(_guard_args); };
         const path_opt = try jsc.Node.PathOrFileDescriptor.fromJS(globalObject, (&args), default_allocator);
         if ((path_opt == null)) {
             return globalObject.throwInvalidArguments("Expected file path string or file descriptor", .{});
@@ -1666,7 +1668,7 @@ pub fn constructBunFile(globalObject: *JSGlobalObject, callframe: *CallFrame) JS
         var _guard_path = DeinitUnprotectGuard(jsc.Node.PathOrFileDescriptor){ .ptr = (&path) };
         _ = &_guard_path;
         var ___guard_path_moved = false; _ = &___guard_path_moved;
-        defer if (!___guard_path_moved) { ___guard_path_moved = true; const __T = @TypeOf(_guard_path); if (@typeInfo(__T) == .optional) { if (_guard_path) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_path.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_path; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_path_moved) { ___guard_path_moved = true; cp_drop(_guard_path); };
         var blob = Blob.findOrCreateFileFromPath((&path), globalObject, false);
         _ = &blob;
         errdefer {
@@ -1683,7 +1685,7 @@ pub fn constructBunFile(globalObject: *JSGlobalObject, callframe: *CallFrame) JS
                         var _guard_str = DeinitGuard(ZigString.Slice){ .ptr = (&str) };
                         _ = &_guard_str;
                         var ___guard_str_moved = false; _ = &___guard_str_moved;
-                        defer if (!___guard_str_moved) { ___guard_str_moved = true; const __T = @TypeOf(_guard_str); if (@typeInfo(__T) == .optional) { if (_guard_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_str; _drop_val.__cp_deinit(); } };
+                        defer if (!___guard_str_moved) { ___guard_str_moved = true; cp_drop(_guard_str); };
                         const slice = str.slice();
                         if (isValidBlobType(slice)) {
                             if (blob.content_type_allocated) {
@@ -1739,7 +1741,7 @@ pub fn fromDOMFormDataImpl(globalThis: *JSGlobalObject, allocator: std.mem.Alloc
         var _guard_arena = DeinitGuard(bun.ArenaAllocator){ .ptr = (&arena_alloc) };
         _ = &_guard_arena;
         var ___guard_arena_moved = false; _ = &___guard_arena_moved;
-        defer if (!___guard_arena_moved) { ___guard_arena_moved = true; const __T = @TypeOf(_guard_arena); if (@typeInfo(__T) == .optional) { if (_guard_arena) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_arena.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_arena; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_arena_moved) { ___guard_arena_moved = true; cp_drop(_guard_arena); };
         var stack_allocator = std.heap.stackFallback(1024, arena_alloc.allocator());
         _ = &stack_allocator;
         const stack_mem_all = stack_allocator.get();
@@ -1815,7 +1817,7 @@ pub fn findOrCreateFileFromPath(path_or_fd: *jsc.Node.PathOrFileDescriptor, glob
                     var _guard_pofd = PathOrFdResetGuard{ .ptr = path_or_fd };
                     _ = &_guard_pofd;
                     var ___guard_pofd_moved = false; _ = &___guard_pofd_moved;
-                    defer if (!___guard_pofd_moved) { ___guard_pofd_moved = true; const __T = @TypeOf(_guard_pofd); if (@typeInfo(__T) == .optional) { if (_guard_pofd) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_pofd.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_pofd; _drop_val.__cp_deinit(); } };
+                    defer if (!___guard_pofd_moved) { ___guard_pofd_moved = true; cp_drop(_guard_pofd); };
                     return file.blob(globalThis).dupe();
                 }
             }
@@ -1887,7 +1889,7 @@ blob = try Blob.get(globalThis, args[0], false, true);
                         var _guard_ct = DeinitGuard(ZigString.Slice){ .ptr = (&content_type_str) };
                         _ = &_guard_ct;
                         var ___guard_ct_moved = false; _ = &___guard_ct_moved;
-                        defer if (!___guard_ct_moved) { ___guard_ct_moved = true; const __T = @TypeOf(_guard_ct); if (@typeInfo(__T) == .optional) { if (_guard_ct) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ct.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ct; _drop_val.__cp_deinit(); } };
+                        defer if (!___guard_ct_moved) { ___guard_ct_moved = true; cp_drop(_guard_ct); };
                         const slice = content_type_str.slice();
                         if ((!isValidBlobType(slice))) {
                             break :inner;
@@ -1956,7 +1958,7 @@ pub fn getBytes(self: *Blob, globalThis: *JSGlobalObject, _: *CallFrame) JSError
         var _guard_store = OptDerefGuard(BlobStore){ .ptr = self.store };
         _ = &_guard_store;
         var ___guard_store_moved = false; _ = &___guard_store_moved;
-        defer if (!___guard_store_moved) { ___guard_store_moved = true; const __T = @TypeOf(_guard_store); if (@typeInfo(__T) == .optional) { if (_guard_store) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_store.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_store; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_store_moved) { ___guard_store_moved = true; cp_drop(_guard_store); };
         return JSPromise.wrap(globalThis, Blob.lifetimeWrap(toUint8Array, .clone), .{ self, globalThis });
 }
 
@@ -1967,7 +1969,7 @@ pub fn doUnlink(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame)
         var _guard_args = DeinitGuard(CallFrame.ArgumentsSlice){ .ptr = (&args) };
         _ = &_guard_args;
         var ___guard_args_moved = false; _ = &___guard_args_moved;
-        defer if (!___guard_args_moved) { ___guard_args_moved = true; const __T = @TypeOf(_guard_args); if (@typeInfo(__T) == .optional) { if (_guard_args) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_args.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_args; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_args_moved) { ___guard_args_moved = true; cp_drop(_guard_args); };
         _ = try validateWritableBlob(globalThis, self);
         const store = self.store.?;
         if ((store.data == .s3)) {
@@ -2015,7 +2017,7 @@ pub fn getFormData(self: *Blob, globalThis: *JSGlobalObject, _: *CallFrame) JSEr
         var _guard_store = OptDerefGuard(BlobStore){ .ptr = self.store };
         _ = &_guard_store;
         var ___guard_store_moved = false; _ = &___guard_store_moved;
-        defer if (!___guard_store_moved) { ___guard_store_moved = true; const __T = @TypeOf(_guard_store); if (@typeInfo(__T) == .optional) { if (_guard_store) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_store.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_store; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_store_moved) { ___guard_store_moved = true; cp_drop(_guard_store); };
         return JSPromise.wrap(globalThis, Blob.lifetimeWrap(toFormData, .temporary), .{ self, globalThis });
 }
 
@@ -2023,7 +2025,7 @@ pub fn toFormDataWithBytes(blob: *Blob, global: *JSGlobalObject, buf: []u8, comp
         var _guard_buf = FreeGuard(u8){ .alloc = default_allocator, .slice = (if (comptime (lifetime == .temporary)) buf else null) };
         _ = &_guard_buf;
         var ___guard_buf_moved = false; _ = &___guard_buf_moved;
-        defer if (!___guard_buf_moved) { ___guard_buf_moved = true; const __T = @TypeOf(_guard_buf); if (@typeInfo(__T) == .optional) { if (_guard_buf) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_buf.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_buf; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_buf_moved) { ___guard_buf_moved = true; cp_drop(_guard_buf); };
         const encoder = ((blob.getFormDataEncoding()) orelse { return ZigString.init("Invalid encoding").toErrorInstance(global); });
         defer {
         _ = encoder.deinit();
@@ -2129,7 +2131,7 @@ pub fn cloneUTF16LE(buf: []const u8) String {
         var _guard_aligned = FreeGuard(u16){ .alloc = default_allocator, .slice = aligned_buf };
         _ = &_guard_aligned;
         var ___guard_aligned_moved = false; _ = &___guard_aligned_moved;
-        defer if (!___guard_aligned_moved) { ___guard_aligned_moved = true; const __T = @TypeOf(_guard_aligned); if (@typeInfo(__T) == .optional) { if (_guard_aligned) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_aligned.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_aligned; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_aligned_moved) { ___guard_aligned_moved = true; cp_drop(_guard_aligned); };
         _ = @memcpy(std.mem.sliceAsBytes(aligned_buf), buf[0..(u16_len * 2)]);
         return String.cloneUTF16(aligned_buf);
 }
@@ -2150,13 +2152,13 @@ pub fn toStringWithBytes(blob: *Blob, global: *JSGlobalObject, raw_bytes: []cons
             var _guard_raw = FreeGuard(u8){ .alloc = default_allocator, .slice = (if ((lifetime == .temporary)) raw_bytes else null) };
             _ = &_guard_raw;
             var ___guard_raw_moved = false; _ = &___guard_raw_moved;
-            defer if (!___guard_raw_moved) { ___guard_raw_moved = true; const __T = @TypeOf(_guard_raw); if (@typeInfo(__T) == .optional) { if (_guard_raw) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_raw.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_raw; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_raw_moved) { ___guard_raw_moved = true; cp_drop(_guard_raw); };
             var out = cloneUTF16LE(buf);
             _ = &out;
             var _guard_out = DerefGuard(String){ .ptr = (&out) };
             _ = &_guard_out;
             var ___guard_out_moved = false; _ = &___guard_out_moved;
-            defer if (!___guard_out_moved) { ___guard_out_moved = true; const __T = @TypeOf(_guard_out); if (@typeInfo(__T) == .optional) { if (_guard_out) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_out.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_out; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_out_moved) { ___guard_out_moved = true; cp_drop(_guard_out); };
             return out.toJS(global);
         }
         const blob_ascii: ?bool = (switch (blob.charset) {
@@ -2195,7 +2197,7 @@ if ((blob.store.?.data != .bytes)) {
             var _guard_out = DerefGuard(String){ .ptr = (&out) };
             _ = &_guard_out;
             var ___guard_out_moved = false; _ = &___guard_out_moved;
-            defer if (!___guard_out_moved) { ___guard_out_moved = true; const __T = @TypeOf(_guard_out); if (@typeInfo(__T) == .optional) { if (_guard_out) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_out.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_out; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_out_moved) { ___guard_out_moved = true; cp_drop(_guard_out); };
             return out.toJS(global);
         }
         _ = blob.store.?.ref();
@@ -2212,13 +2214,13 @@ if ((buf.len != raw_bytes.len)) {
             var _guard_raw = FreeGuard(u8){ .alloc = default_allocator, .slice = raw_bytes };
             _ = &_guard_raw;
             var ___guard_raw_moved = false; _ = &___guard_raw_moved;
-            defer if (!___guard_raw_moved) { ___guard_raw_moved = true; const __T = @TypeOf(_guard_raw); if (@typeInfo(__T) == .optional) { if (_guard_raw) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_raw.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_raw; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_raw_moved) { ___guard_raw_moved = true; cp_drop(_guard_raw); };
             var out = String.cloneLatin1(buf);
             _ = &out;
             var _guard_out = DerefGuard(String){ .ptr = (&out) };
             _ = &_guard_out;
             var ___guard_out_moved = false; _ = &___guard_out_moved;
-            defer if (!___guard_out_moved) { ___guard_out_moved = true; const __T = @TypeOf(_guard_out); if (@typeInfo(__T) == .optional) { if (_guard_out) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_out.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_out; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_out_moved) { ___guard_out_moved = true; cp_drop(_guard_out); };
             return out.toJS(global);
         }
         return ZigString.init(buf).toExternalValue(global);
@@ -2242,17 +2244,17 @@ pub fn toJSONWithBytes(blob: *Blob, global: *JSGlobalObject, raw_bytes: []const 
             var _guard_raw = FreeGuard(u8){ .alloc = default_allocator, .slice = (if ((lifetime == .temporary)) raw_bytes else null) };
             _ = &_guard_raw;
             var ___guard_raw_moved = false; _ = &___guard_raw_moved;
-            defer if (!___guard_raw_moved) { ___guard_raw_moved = true; const __T = @TypeOf(_guard_raw); if (@typeInfo(__T) == .optional) { if (_guard_raw) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_raw.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_raw; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_raw_moved) { ___guard_raw_moved = true; cp_drop(_guard_raw); };
             var _guard_blob = CondDetachGuard(Blob){ .ptr = (if ((lifetime == .transfer)) blob else null) };
             _ = &_guard_blob;
             var ___guard_blob_moved = false; _ = &___guard_blob_moved;
-            defer if (!___guard_blob_moved) { ___guard_blob_moved = true; const __T = @TypeOf(_guard_blob); if (@typeInfo(__T) == .optional) { if (_guard_blob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_blob.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_blob; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_blob_moved) { ___guard_blob_moved = true; cp_drop(_guard_blob); };
             var out = cloneUTF16LE(buf);
             _ = &out;
             var _guard_out = DerefGuard(String){ .ptr = (&out) };
             _ = &_guard_out;
             var ___guard_out_moved = false; _ = &___guard_out_moved;
-            defer if (!___guard_out_moved) { ___guard_out_moved = true; const __T = @TypeOf(_guard_out); if (@typeInfo(__T) == .optional) { if (_guard_out) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_out.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_out; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_out_moved) { ___guard_out_moved = true; cp_drop(_guard_out); };
             return out.toJSByParseJSON(global);
         }
         const blob_ascii: ?bool = (switch (blob.charset) {
@@ -2264,7 +2266,7 @@ pub fn toJSONWithBytes(blob: *Blob, global: *JSGlobalObject, raw_bytes: []const 
         var _guard_raw = FreeGuard(u8){ .alloc = default_allocator, .slice = (if (comptime (lifetime == .temporary)) raw_bytes else null) };
         _ = &_guard_raw;
         var ___guard_raw_moved = false; _ = &___guard_raw_moved;
-        defer if (!___guard_raw_moved) { ___guard_raw_moved = true; const __T = @TypeOf(_guard_raw); if (@typeInfo(__T) == .optional) { if (_guard_raw) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_raw.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_raw; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_raw_moved) { ___guard_raw_moved = true; cp_drop(_guard_raw); };
         if (((could_be_all_ascii == null) or (!could_be_all_ascii.?))) {
             var stack_fallback = std.heap.stackFallback(4096, default_allocator);
             _ = &stack_fallback;
@@ -2454,7 +2456,7 @@ pub fn getJSON(self: *Blob, globalThis: *JSGlobalObject, _: *CallFrame) JSError!
         var _guard_store = OptDerefGuard(BlobStore){ .ptr = self.store };
         _ = &_guard_store;
         var ___guard_store_moved = false; _ = &___guard_store_moved;
-        defer if (!___guard_store_moved) { ___guard_store_moved = true; const __T = @TypeOf(_guard_store); if (@typeInfo(__T) == .optional) { if (_guard_store) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_store.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_store; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_store_moved) { ___guard_store_moved = true; cp_drop(_guard_store); };
         return JSPromise.wrap(globalThis, Blob.lifetimeWrap(toJSON, .share), .{ self, globalThis });
 }
 
@@ -2508,7 +2510,7 @@ pub fn setName(self: *Blob, jsThis: JSValue, globalThis: *JSGlobalObject, value:
             var _guard_old_name = DerefGuard(String){ .ptr = (&old_name) };
             _ = &_guard_old_name;
             var ___guard_old_name_moved = false; _ = &___guard_old_name_moved;
-            defer if (!___guard_old_name_moved) { ___guard_old_name_moved = true; const __T = @TypeOf(_guard_old_name); if (@typeInfo(__T) == .optional) { if (_guard_old_name) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_old_name.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_old_name; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_old_name_moved) { ___guard_old_name_moved = true; cp_drop(_guard_old_name); };
             self.name = try value.toBunString(globalThis);
             _ = js.nameSetCached(jsThis, globalThis, value);
         }
@@ -2640,7 +2642,7 @@ pub fn getSlice(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame)
                 var _guard_slicer = DeinitGuard(ZigString.Slice){ .ptr = (&slicer) };
                 _ = &_guard_slicer;
                 var ___guard_slicer_moved = false; _ = &___guard_slicer_moved;
-                defer if (!___guard_slicer_moved) { ___guard_slicer_moved = true; const __T = @TypeOf(_guard_slicer); if (@typeInfo(__T) == .optional) { if (_guard_slicer) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_slicer.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_slicer; _drop_val.__cp_deinit(); } };
+                defer if (!___guard_slicer_moved) { ___guard_slicer_moved = true; cp_drop(_guard_slicer); };
                 const s = slicer.slice();
                 if (isValidBlobType(s)) {
                     if ((s.len > 0)) {
@@ -2738,7 +2740,7 @@ pub fn getText(self: *Blob, globalThis: *JSGlobalObject, _: *CallFrame) JSError!
         var _guard_store = OptDerefGuard(BlobStore){ .ptr = self.store };
         _ = &_guard_store;
         var ___guard_store_moved = false; _ = &___guard_store_moved;
-        defer if (!___guard_store_moved) { ___guard_store_moved = true; const __T = @TypeOf(_guard_store); if (@typeInfo(__T) == .optional) { if (_guard_store) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_store.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_store; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_store_moved) { ___guard_store_moved = true; cp_drop(_guard_store); };
         return JSPromise.wrap(globalThis, Blob.lifetimeWrap(toString, .clone), .{ self, globalThis });
 }
 
@@ -2756,7 +2758,7 @@ pub fn doWrite(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame) 
         var _guard_args = DeinitGuard(CallFrame.ArgumentsSlice){ .ptr = (&args) };
         _ = &_guard_args;
         var ___guard_args_moved = false; _ = &___guard_args_moved;
-        defer if (!___guard_args_moved) { ___guard_args_moved = true; const __T = @TypeOf(_guard_args); if (@typeInfo(__T) == .optional) { if (_guard_args) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_args.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_args; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_args_moved) { ___guard_args_moved = true; cp_drop(_guard_args); };
         _ = try validateWritableBlob(globalThis, self);
         const data_opt = args.nextEat();
         if ((data_opt == null)) {
@@ -2789,7 +2791,7 @@ pub fn doWrite(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame) 
                     var _guard_ct = DeinitGuard(ZigString.Slice){ .ptr = (&content_type_str) };
                     _ = &_guard_ct;
                     var ___guard_ct_moved = false; _ = &___guard_ct_moved;
-                    defer if (!___guard_ct_moved) { ___guard_ct_moved = true; const __T = @TypeOf(_guard_ct); if (@typeInfo(__T) == .optional) { if (_guard_ct) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ct.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ct; _drop_val.__cp_deinit(); } };
+                    defer if (!___guard_ct_moved) { ___guard_ct_moved = true; cp_drop(_guard_ct); };
                     const s = content_type_str.slice();
                     if (isValidBlobType(s)) {
                         if (self.content_type_allocated) {
@@ -2848,7 +2850,7 @@ pub fn getWriter(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame
                         var _guard_ct = DeinitGuard(ZigString.Slice){ .ptr = (&content_type_str) };
                         _ = &_guard_ct;
                         var ___guard_ct_moved = false; _ = &___guard_ct_moved;
-                        defer if (!___guard_ct_moved) { ___guard_ct_moved = true; const __T = @TypeOf(_guard_ct); if (@typeInfo(__T) == .optional) { if (_guard_ct) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ct.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ct; _drop_val.__cp_deinit(); } };
+                        defer if (!___guard_ct_moved) { ___guard_ct_moved = true; cp_drop(_guard_ct); };
                         const slice = content_type_str.slice();
                         if (isValidBlobType(slice)) {
                             if (self.content_type_allocated) {
@@ -2876,7 +2878,7 @@ pub fn getWriter(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame
                     var _guard_cd = OptSliceDeinitGuard(?ZigString.Slice){ .ptr = (&content_disposition_str) };
                     _ = &_guard_cd;
                     var ___guard_cd_moved = false; _ = &___guard_cd_moved;
-                    defer if (!___guard_cd_moved) { ___guard_cd_moved = true; const __T = @TypeOf(_guard_cd); if (@typeInfo(__T) == .optional) { if (_guard_cd) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_cd.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_cd; _drop_val.__cp_deinit(); } };
+                    defer if (!___guard_cd_moved) { ___guard_cd_moved = true; cp_drop(_guard_cd); };
                     if (try options.getTruthy(globalThis, "contentDisposition")) |content_disposition| {
                         _ = &content_disposition;
                         if ((!content_disposition.isString())) {
@@ -2889,7 +2891,7 @@ pub fn getWriter(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame
                     var _guard_ce = OptSliceDeinitGuard(?ZigString.Slice){ .ptr = (&content_encoding_str) };
                     _ = &_guard_ce;
                     var ___guard_ce_moved = false; _ = &___guard_ce_moved;
-                    defer if (!___guard_ce_moved) { ___guard_ce_moved = true; const __T = @TypeOf(_guard_ce); if (@typeInfo(__T) == .optional) { if (_guard_ce) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ce.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ce; _drop_val.__cp_deinit(); } };
+                    defer if (!___guard_ce_moved) { ___guard_ce_moved = true; cp_drop(_guard_ce); };
                     if (try options.getTruthy(globalThis, "contentEncoding")) |content_encoding| {
                         _ = &content_encoding;
                         if ((!content_encoding.isString())) {
@@ -2902,7 +2904,7 @@ pub fn getWriter(self: *Blob, globalThis: *JSGlobalObject, callframe: *CallFrame
                     var _guard_creds = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&credentialsWithOptions) };
                     _ = &_guard_creds;
                     var ___guard_creds_moved = false; _ = &___guard_creds_moved;
-                    defer if (!___guard_creds_moved) { ___guard_creds_moved = true; const __T = @TypeOf(_guard_creds); if (@typeInfo(__T) == .optional) { if (_guard_creds) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_creds.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_creds; _drop_val.__cp_deinit(); } };
+                    defer if (!___guard_creds_moved) { ___guard_creds_moved = true; cp_drop(_guard_creds); };
                     const cd_slice: ?[]const u8 = (if ((content_disposition_str != null)) content_disposition_str.?.slice() else null);
                     const ce_slice: ?[]const u8 = (if ((content_encoding_str != null)) content_encoding_str.?.slice() else null);
                     return S3.writableStream(credentialsWithOptions.credentials.dupe(), path, globalThis, credentialsWithOptions.options, self.contentTypeOrMimeType(), cd_slice, ce_slice, proxy_url, credentialsWithOptions.storage_class, credentialsWithOptions.request_payer);
@@ -2979,7 +2981,7 @@ else => {
         var _guard_sink = OptDerefGuard(jsc.WebCore.FileSink){ .ptr = sink };
         _ = &_guard_sink;
         var ___guard_sink_moved = false; _ = &___guard_sink_moved;
-        defer if (!___guard_sink_moved) { ___guard_sink_moved = true; const __T = @TypeOf(_guard_sink); if (@typeInfo(__T) == .optional) { if (_guard_sink) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_sink.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_sink; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_sink_moved) { ___guard_sink_moved = true; cp_drop(_guard_sink); };
         var input_path: jsc.WebCore.PathOrFileDescriptor = brk: {
         if ((store.data.file.pathlike == .fd)) {
             break :brk .{ .fd = store.data.file.pathlike.fd };
@@ -2991,7 +2993,7 @@ else => {
         var _guard_input_path = DeinitGuard(jsc.WebCore.PathOrFileDescriptor){ .ptr = (&input_path) };
         _ = &_guard_input_path;
         var ___guard_input_path_moved = false; _ = &___guard_input_path_moved;
-        defer if (!___guard_input_path_moved) { ___guard_input_path_moved = true; const __T = @TypeOf(_guard_input_path); if (@typeInfo(__T) == .optional) { if (_guard_input_path) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_input_path.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_input_path; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_input_path_moved) { ___guard_input_path_moved = true; cp_drop(_guard_input_path); };
         var stream_start: jsc.WebCore.streams.Start = .{ .FileSink = .{ .input_path = input_path } };
         _ = &stream_start;
         if (((arguments.len > 0) and arguments[0].isObject())) {
@@ -3143,7 +3145,7 @@ if ((!fail_if_top_value_is_not_typed_array_like)) {
                 var _guard_str = DerefGuard(String){ .ptr = (&str) };
                 _ = &_guard_str;
                 var ___guard_str_moved = false; _ = &___guard_str_moved;
-                defer if (!___guard_str_moved) { ___guard_str_moved = true; const __T = @TypeOf(_guard_str); if (@typeInfo(__T) == .optional) { if (_guard_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_str; _drop_val.__cp_deinit(); } };
+                defer if (!___guard_str_moved) { ___guard_str_moved = true; cp_drop(_guard_str); };
                 const res_tuple = try str.toOwnedSliceReturningAllASCII(bun.default_allocator);
                 const bytes = @field(res_tuple, "0");
                 const ascii = @field(res_tuple, "1");
@@ -3345,7 +3347,7 @@ pub fn pipeReadableStreamToBlob(self: *Blob, globalThis: *JSGlobalObject, readab
             var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
             _ = &_guard_aws;
             var ___guard_aws_moved = false; _ = &___guard_aws_moved;
-            defer if (!___guard_aws_moved) { ___guard_aws_moved = true; const __T = @TypeOf(_guard_aws); if (@typeInfo(__T) == .optional) { if (_guard_aws) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_aws.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_aws; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_aws_moved) { ___guard_aws_moved = true; cp_drop(_guard_aws); };
             const path = s3.path();
             const proxy_url = aws_options.credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
             return S3.uploadStream((if ((extra_options != null)) aws_options.credentials.dupe() else s3.getCredentials()), path, readable_stream, globalThis, aws_options.options, aws_options.acl, aws_options.storage_class, self.contentTypeOrMimeType(), aws_options.content_disposition, aws_options.content_encoding, proxy_url, aws_options.request_payer, null, undefined);
@@ -3430,7 +3432,7 @@ else => {
         var _guard_input_path = DeinitGuard(jsc.WebCore.PathOrFileDescriptor){ .ptr = (&input_path) };
         _ = &_guard_input_path;
         var ___guard_input_path_moved = false; _ = &___guard_input_path_moved;
-        defer if (!___guard_input_path_moved) { ___guard_input_path_moved = true; const __T = @TypeOf(_guard_input_path); if (@typeInfo(__T) == .optional) { if (_guard_input_path) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_input_path.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_input_path; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_input_path_moved) { ___guard_input_path_moved = true; cp_drop(_guard_input_path); };
         const stream_start: jsc.WebCore.streams.Start = .{ .FileSink = .{ .input_path = input_path } };
         switch (sink.start(stream_start)) {
 .err => |e| {
@@ -3537,13 +3539,13 @@ pub fn writeFile(globalThis: *JSGlobalObject, callframe: *CallFrame) JSError!JSV
         var _guard_args = DeinitGuard(jsc.CallFrame.ArgumentsSlice){ .ptr = (&args) };
         _ = &_guard_args;
         var ___guard_args_moved = false; _ = &___guard_args_moved;
-        defer if (!___guard_args_moved) { ___guard_args_moved = true; const __T = @TypeOf(_guard_args); if (@typeInfo(__T) == .optional) { if (_guard_args) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_args.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_args; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_args_moved) { ___guard_args_moved = true; cp_drop(_guard_args); };
         var path_or_blob = try writeDestinationFromJS(globalThis, (&args));
         _ = &path_or_blob;
         var _guard_pob = PathOrBlobGuard{ .ptr = (&path_or_blob) };
         _ = &_guard_pob;
         var ___guard_pob_moved = false; _ = &___guard_pob_moved;
-        defer if (!___guard_pob_moved) { ___guard_pob_moved = true; const __T = @TypeOf(_guard_pob); if (@typeInfo(__T) == .optional) { if (_guard_pob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_pob.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_pob; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_pob_moved) { ___guard_pob_moved = true; cp_drop(_guard_pob); };
         const data_opt = args.nextEat();
         if ((data_opt == null)) {
             return globalThis.throwInvalidArguments("Bun.write(pathOrFdOrBlob, blob) expects a Blob-y thing to write", .{});
@@ -3717,14 +3719,14 @@ pub fn onFileStreamResolveRequestStream(globalThis: *JSGlobalObject, callframe: 
         var _guard_wrapper = DeinitGuard(FileStreamWrapper){ .ptr = wrapper };
         _ = &_guard_wrapper;
         var ___guard_wrapper_moved = false; _ = &___guard_wrapper_moved;
-        defer if (!___guard_wrapper_moved) { ___guard_wrapper_moved = true; const __T = @TypeOf(_guard_wrapper); if (@typeInfo(__T) == .optional) { if (_guard_wrapper) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_wrapper.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_wrapper; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_wrapper_moved) { ___guard_wrapper_moved = true; cp_drop(_guard_wrapper); };
         const written = wrapper.sink.written;
         var strong = wrapper.readable_stream_ref;
         _ = &strong;
         var _guard_strong = DeinitGuard(jsc.WebCore.ReadableStream.Strong){ .ptr = (&strong) };
         _ = &_guard_strong;
         var ___guard_strong_moved = false; _ = &___guard_strong_moved;
-        defer if (!___guard_strong_moved) { ___guard_strong_moved = true; const __T = @TypeOf(_guard_strong); if (@typeInfo(__T) == .optional) { if (_guard_strong) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_strong.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_strong; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_strong_moved) { ___guard_strong_moved = true; cp_drop(_guard_strong); };
         wrapper.readable_stream_ref = .{};
         if (strong.get(globalThis)) |stream| {
             _ = &stream;
@@ -3744,7 +3746,7 @@ pub fn onFileStreamRejectRequestStream(globalThis: *JSGlobalObject, callframe: *
         var _guard_wrapper = DeinitGuard(FileStreamWrapper){ .ptr = wrapper };
         _ = &_guard_wrapper;
         var ___guard_wrapper_moved = false; _ = &___guard_wrapper_moved;
-        defer if (!___guard_wrapper_moved) { ___guard_wrapper_moved = true; const __T = @TypeOf(_guard_wrapper); if (@typeInfo(__T) == .optional) { if (_guard_wrapper) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_wrapper.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_wrapper; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_wrapper_moved) { ___guard_wrapper_moved = true; cp_drop(_guard_wrapper); };
         const err_val = (blk_u_38: {
         break :blk_u_38 args.ptr[0];
 
@@ -3754,7 +3756,7 @@ pub fn onFileStreamRejectRequestStream(globalThis: *JSGlobalObject, callframe: *
         var _guard_strong = DeinitGuard(jsc.WebCore.ReadableStream.Strong){ .ptr = (&strong) };
         _ = &_guard_strong;
         var ___guard_strong_moved = false; _ = &___guard_strong_moved;
-        defer if (!___guard_strong_moved) { ___guard_strong_moved = true; const __T = @TypeOf(_guard_strong); if (@typeInfo(__T) == .optional) { if (_guard_strong) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_strong.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_strong; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_strong_moved) { ___guard_strong_moved = true; cp_drop(_guard_strong); };
         wrapper.readable_stream_ref = .{};
         _ = try wrapper.promise.reject(globalThis, err_val);
         if (strong.get(globalThis)) |stream| {
@@ -3826,7 +3828,7 @@ pub fn writeFileWithEmptySourceToDestination(ctx: *JSGlobalObject, destination_b
         var _guard_dest_blob = DetachGuard(Blob){ .ptr = destination_blob };
         _ = &_guard_dest_blob;
         var ___guard_dest_blob_moved = false; _ = &___guard_dest_blob_moved;
-        defer if (!___guard_dest_blob_moved) { ___guard_dest_blob_moved = true; const __T = @TypeOf(_guard_dest_blob); if (@typeInfo(__T) == .optional) { if (_guard_dest_blob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_dest_blob.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_dest_blob; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_dest_blob_moved) { ___guard_dest_blob_moved = true; cp_drop(_guard_dest_blob); };
         switch (destination_store.data) {
 .file => |file| {
 if ((file.pathlike == .fd)) {
@@ -3896,7 +3898,7 @@ var aws_options = (blk_catch_18: { break :blk_catch_18 ((s3.getCredentialsWithOp
         var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
         _ = &_guard_aws;
         var ___guard_aws_moved = false; _ = &___guard_aws_moved;
-        defer if (!___guard_aws_moved) { ___guard_aws_moved = true; const __T = @TypeOf(_guard_aws); if (@typeInfo(__T) == .optional) { if (_guard_aws) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_aws.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_aws; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_aws_moved) { ___guard_aws_moved = true; cp_drop(_guard_aws); };
         const Wrapper = _S3UploadZeroWrapper;
         const promise = jsc.JSPromise.Strong.init(ctx);
         const promise_value = promise.value();
@@ -3906,7 +3908,7 @@ var aws_options = (blk_catch_18: { break :blk_catch_18 ((s3.getCredentialsWithOp
         var _guard_wrapper = ErrDeinitGuard(Wrapper){ .ptr = wrapper };
         _ = &_guard_wrapper;
         var ___guard_wrapper_moved = false; _ = &___guard_wrapper_moved;
-        defer if (!___guard_wrapper_moved) { ___guard_wrapper_moved = true; const __T = @TypeOf(_guard_wrapper); if (@typeInfo(__T) == .optional) { if (_guard_wrapper) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_wrapper.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_wrapper; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_wrapper_moved) { ___guard_wrapper_moved = true; cp_drop(_guard_wrapper); };
         _ = try S3.upload((&aws_options.credentials), s3.path(), "", destination_blob.contentTypeOrMimeType(), aws_options.content_disposition, aws_options.content_encoding, aws_options.acl, proxy_url, aws_options.storage_class, aws_options.request_payer, Wrapper.resolve, wrapper);
         _ = _guard_wrapper.disarm();
         return promise_value;
@@ -3991,7 +3993,7 @@ pub fn writeFileWithSourceDestination(ctx: *JSGlobalObject, source_blob: *Blob, 
                                 var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
                                 _ = &_guard_aws;
                                 var ___guard_aws_moved = false; _ = &___guard_aws_moved;
-                                defer if (!___guard_aws_moved) { ___guard_aws_moved = true; const __T = @TypeOf(_guard_aws); if (@typeInfo(__T) == .optional) { if (_guard_aws) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_aws.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_aws; _drop_val.__cp_deinit(); } };
+                                defer if (!___guard_aws_moved) { ___guard_aws_moved = true; cp_drop(_guard_aws); };
                                 const proxy_url = aws_options.credentials.getProxyUrl(ctx.bunVM().transpiler.env);
                                 switch (source_store.data) {
 .bytes => |bytes| {
@@ -4012,7 +4014,7 @@ if ((bytes.len > S3.MultiPartUploadOptions.MAX_SINGLE_UPLOAD_SIZE)) {
                                     var _guard_wrapper = ErrDeinitGuard(Wrapper){ .ptr = wrapper };
                                     _ = &_guard_wrapper;
                                     var ___guard_wrapper_moved = false; _ = &___guard_wrapper_moved;
-                                    defer if (!___guard_wrapper_moved) { ___guard_wrapper_moved = true; const __T = @TypeOf(_guard_wrapper); if (@typeInfo(__T) == .optional) { if (_guard_wrapper) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_wrapper.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_wrapper; _drop_val.__cp_deinit(); } };
+                                    defer if (!___guard_wrapper_moved) { ___guard_wrapper_moved = true; cp_drop(_guard_wrapper); };
                                     _ = try S3.upload((&aws_options.credentials), s3.path(), bytes.slice(), destination_blob.contentTypeOrMimeType(), aws_options.content_disposition, aws_options.content_encoding, aws_options.acl, proxy_url, aws_options.storage_class, aws_options.request_payer, Wrapper.resolve, wrapper);
                                     _ = _guard_wrapper.disarm();
                                     return promise_value;
@@ -4063,14 +4065,14 @@ if ((e.getErrno() == .NOENT)) {
         var _guard_fd = FdTruncateCloseGuard{ .fd = fd, .written = (&written), .truncate = truncate, .needs_open = needs_open };
         _ = &_guard_fd;
         var ___guard_fd_moved = false; _ = &___guard_fd_moved;
-        defer if (!___guard_fd_moved) { ___guard_fd_moved = true; const __T = @TypeOf(_guard_fd); if (@typeInfo(__T) == .optional) { if (_guard_fd) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_fd.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_fd; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_fd_moved) { ___guard_fd_moved = true; cp_drop(_guard_fd); };
         if ((!str.isEmpty())) {
             var decoded = str.toUTF8(jsc_vm.allocator);
             _ = &decoded;
             var _guard_decoded = DeinitGuard(ZigString.Slice){ .ptr = (&decoded) };
             _ = &_guard_decoded;
             var ___guard_decoded_moved = false; _ = &___guard_decoded_moved;
-            defer if (!___guard_decoded_moved) { ___guard_decoded_moved = true; const __T = @TypeOf(_guard_decoded); if (@typeInfo(__T) == .optional) { if (_guard_decoded) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_decoded.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_decoded; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_decoded_moved) { ___guard_decoded_moved = true; cp_drop(_guard_decoded); };
             var remain = decoded.slice();
             _ = &remain;
             while ((remain.len > 0)) {
@@ -4126,7 +4128,7 @@ if ((!Environment.isWindows)) {
         var _guard_fd = CloseGuard(bun.FD){ .ptr = (if (needs_open) (&fd) else null) };
         _ = &_guard_fd;
         var ___guard_fd_moved = false; _ = &___guard_fd_moved;
-        defer if (!___guard_fd_moved) { ___guard_fd_moved = true; const __T = @TypeOf(_guard_fd); if (@typeInfo(__T) == .optional) { if (_guard_fd) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_fd.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_fd; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_fd_moved) { ___guard_fd_moved = true; cp_drop(_guard_fd); };
         var remain = bytes;
         _ = &remain;
         const end = (remain.ptr + remain.len);
@@ -4189,7 +4191,7 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
         var _guard_input_store = OptDerefGuard(BlobStore){ .ptr = input_store };
         _ = &_guard_input_store;
         var ___guard_input_store_moved = false; _ = &___guard_input_store_moved;
-        defer if (!___guard_input_store_moved) { ___guard_input_store_moved = true; const __T = @TypeOf(_guard_input_store); if (@typeInfo(__T) == .optional) { if (_guard_input_store) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_input_store.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_input_store; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_input_store_moved) { ___guard_input_store_moved = true; cp_drop(_guard_input_store); };
         var needs_async = false;
         _ = &needs_async;
         if (options.mkdirp_if_not_exists) |mkdir| {
@@ -4208,7 +4210,7 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
                         var _guard_str = DerefGuard(String){ .ptr = (&str) };
                         _ = &_guard_str;
                         var ___guard_str_moved = false; _ = &___guard_str_moved;
-                        defer if (!___guard_str_moved) { ___guard_str_moved = true; const __T = @TypeOf(_guard_str); if (@typeInfo(__T) == .optional) { if (_guard_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_str; _drop_val.__cp_deinit(); } };
+                        defer if (!___guard_str_moved) { ___guard_str_moved = true; cp_drop(_guard_str); };
                         const pathlike: jsc.Node.PathOrFileDescriptor = (if ((path_or_blob == .path)) path_or_blob.path else path_or_blob.blob.store.?.data.file.pathlike);
                         if ((pathlike == .path)) {
                             const result = writeStringToFileFast(globalThis, pathlike, str, (&needs_async), true);
@@ -4281,7 +4283,7 @@ if (((response.getBodyReadableStream(globalThis)) orelse (bodyValue.Locked.reada
                     var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
                     _ = &_guard_aws;
                     var ___guard_aws_moved = false; _ = &___guard_aws_moved;
-                    defer if (!___guard_aws_moved) { ___guard_aws_moved = true; const __T = @TypeOf(_guard_aws); if (@typeInfo(__T) == .optional) { if (_guard_aws) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_aws.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_aws; _drop_val.__cp_deinit(); } };
+                    defer if (!___guard_aws_moved) { ___guard_aws_moved = true; cp_drop(_guard_aws); };
                     const proxy_url = aws_options.credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
                     return S3.uploadStream((if ((options.extra_options != null)) aws_options.credentials.dupe() else s3.getCredentials()), s3.path(), readable, globalThis, aws_options.options, aws_options.acl, aws_options.storage_class, destination_blob.contentTypeOrMimeType(), aws_options.content_disposition, aws_options.content_encoding, proxy_url, aws_options.request_payer, null, undefined);
                 }
@@ -4293,7 +4295,7 @@ if (((response.getBodyReadableStream(globalThis)) orelse (bodyValue.Locked.reada
                 var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
                 _ = &_guard_aws;
                 var ___guard_aws_moved = false; _ = &___guard_aws_moved;
-                defer if (!___guard_aws_moved) { ___guard_aws_moved = true; const __T = @TypeOf(_guard_aws); if (@typeInfo(__T) == .optional) { if (_guard_aws) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_aws.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_aws; _drop_val.__cp_deinit(); } };
+                defer if (!___guard_aws_moved) { ___guard_aws_moved = true; cp_drop(_guard_aws); };
                 _ = try bodyValue.toReadableStream(globalThis);
                 if (((response.getBodyReadableStream(globalThis)) orelse (bodyValue.Locked.readable.get(globalThis)))) |readable| {
                     _ = &readable;
@@ -4378,7 +4380,7 @@ if (((request.getBodyReadableStream(globalThis)) orelse (locked.readable.get(glo
                     var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
                     _ = &_guard_aws;
                     var ___guard_aws_moved = false; _ = &___guard_aws_moved;
-                    defer if (!___guard_aws_moved) { ___guard_aws_moved = true; const __T = @TypeOf(_guard_aws); if (@typeInfo(__T) == .optional) { if (_guard_aws) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_aws.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_aws; _drop_val.__cp_deinit(); } };
+                    defer if (!___guard_aws_moved) { ___guard_aws_moved = true; cp_drop(_guard_aws); };
                     const proxy_url = aws_options.credentials.getProxyUrl(globalThis.bunVM().transpiler.env);
                     return S3.uploadStream((if ((options.extra_options != null)) aws_options.credentials.dupe() else s3.getCredentials()), s3.path(), readable, globalThis, aws_options.options, aws_options.acl, aws_options.storage_class, destination_blob.contentTypeOrMimeType(), aws_options.content_disposition, aws_options.content_encoding, proxy_url, aws_options.request_payer, null, undefined);
                 }
@@ -4390,7 +4392,7 @@ if (((request.getBodyReadableStream(globalThis)) orelse (locked.readable.get(glo
                 var _guard_aws = DeinitGuard(S3.S3CredentialsWithOptions){ .ptr = (&aws_options) };
                 _ = &_guard_aws;
                 var ___guard_aws_moved = false; _ = &___guard_aws_moved;
-                defer if (!___guard_aws_moved) { ___guard_aws_moved = true; const __T = @TypeOf(_guard_aws); if (@typeInfo(__T) == .optional) { if (_guard_aws) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_aws.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_aws; _drop_val.__cp_deinit(); } };
+                defer if (!___guard_aws_moved) { ___guard_aws_moved = true; cp_drop(_guard_aws); };
                 _ = try bodyValue.toReadableStream(globalThis);
                 if (((request.getBodyReadableStream(globalThis)) orelse (locked.readable.get(globalThis)))) |readable| {
                     _ = &readable;
@@ -4446,7 +4448,7 @@ if (((request.getBodyReadableStream(globalThis)) orelse (locked.readable.get(glo
         var _guard_src_blob = DetachGuard(Blob){ .ptr = (&source_blob) };
         _ = &_guard_src_blob;
         var ___guard_src_blob_moved = false; _ = &___guard_src_blob_moved;
-        defer if (!___guard_src_blob_moved) { ___guard_src_blob_moved = true; const __T = @TypeOf(_guard_src_blob); if (@typeInfo(__T) == .optional) { if (_guard_src_blob) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_src_blob.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_src_blob; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_src_blob_moved) { ___guard_src_blob_moved = true; cp_drop(_guard_src_blob); };
         const destination_store = destination_blob.store;
         if (destination_store) |store| {
             _ = &store;
@@ -4455,7 +4457,7 @@ if (((request.getBodyReadableStream(globalThis)) orelse (locked.readable.get(glo
         var _guard_dest_store = OptDerefGuard(BlobStore){ .ptr = destination_store };
         _ = &_guard_dest_store;
         var ___guard_dest_store_moved = false; _ = &___guard_dest_store_moved;
-        defer if (!___guard_dest_store_moved) { ___guard_dest_store_moved = true; const __T = @TypeOf(_guard_dest_store); if (@typeInfo(__T) == .optional) { if (_guard_dest_store) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_dest_store.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_dest_store; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_dest_store_moved) { ___guard_dest_store_moved = true; cp_drop(_guard_dest_store); };
         return writeFileWithSourceDestination(globalThis, (&source_blob), (&destination_blob), options);
 }
 
@@ -4501,7 +4503,7 @@ pub fn callback(req: *libuv.fs_t) callconv(.c) void {
                 var _guard_req = DeinitGuard(libuv.fs_t){ .ptr = req };
                 _ = &_guard_req;
                 var ___guard_req_moved = false; _ = &___guard_req_moved;
-                defer if (!___guard_req_moved) { ___guard_req_moved = true; const __T = @TypeOf(_guard_req); if (@typeInfo(__T) == .optional) { if (_guard_req) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_req.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_req; _drop_val.__cp_deinit(); } };
+                defer if (!___guard_req_moved) { ___guard_req_moved = true; cp_drop(_guard_req); };
                 if (req.result.errEnum()) |errEnum| {
                     _ = &errEnum;
                     var path_string_2 = (if (@hasField(This, "file_store")) target.file_store.pathlike.path else target.file_blob.store.?.data.file.pathlike.path);
@@ -5061,7 +5063,7 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
             var _guard_name = DerefGuard(String){ .ptr = (&name_value_str) };
             _ = &_guard_name;
             var ___guard_name_moved = false; _ = &___guard_name_moved;
-            defer if (!___guard_name_moved) { ___guard_name_moved = true; const __T = @TypeOf(_guard_name); if (@typeInfo(__T) == .optional) { if (_guard_name) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_name.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_name; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_name_moved) { ___guard_name_moved = true; cp_drop(_guard_name); };
             blob = try Blob.get(globalThis, args[0], false, true);
             errdefer {
             _ = blob.deinit();
@@ -5084,7 +5086,7 @@ pub fn JSDOMFile__construct_(globalThis: *JSGlobalObject, callframe: *CallFrame)
                         var _guard_ct = DeinitGuard(ZigString.Slice){ .ptr = (&content_type_str) };
                         _ = &_guard_ct;
                         var ___guard_ct_moved = false; _ = &___guard_ct_moved;
-                        defer if (!___guard_ct_moved) { ___guard_ct_moved = true; const __T = @TypeOf(_guard_ct); if (@typeInfo(__T) == .optional) { if (_guard_ct) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_ct.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_ct; _drop_val.__cp_deinit(); } };
+                        defer if (!___guard_ct_moved) { ___guard_ct_moved = true; cp_drop(_guard_ct); };
                         const slice = content_type_str.slice();
                         if ((!isValidBlobType(slice))) {
                             break :inner;

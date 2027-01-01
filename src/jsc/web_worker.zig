@@ -2,6 +2,8 @@
 const std = @import("std");
 const string = []const u8;
 
+fn cp_drop(__cp_v: anytype) void { const __T = @TypeOf(__cp_v); if (comptime @typeInfo(__T) == .optional) { if (__cp_v) |__cp_ov| { const __OT = @TypeOf(__cp_ov); if (comptime @typeInfo(__OT) == .pointer and @typeInfo(__OT).pointer.size == .one and !@typeInfo(__OT).pointer.is_const) { const __OC = @typeInfo(__OT).pointer.child; if (comptime @typeInfo(__OC) == .@"struct" and @hasDecl(__OC, "__cp_deinit")) __cp_ov.__cp_deinit(); } else if (comptime @typeInfo(__OT) == .@"struct" and @hasDecl(__OT, "__cp_deinit")) { var __dv = __cp_ov; __dv.__cp_deinit(); } } } else if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpC = @typeInfo(__T).pointer.child; if (comptime @typeInfo(__CpC) == .@"struct" and @hasDecl(__CpC, "__cp_deinit")) __cp_v.__cp_deinit(); } else if (comptime @typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var __dv = __cp_v; __dv.__cp_deinit(); } }
+fn cp_errdrop(__cp_v: anytype) void { const __T = @TypeOf(__cp_v); if (comptime @typeInfo(__T) == .optional) { if (__cp_v) |__cp_ov| { const __OT = @TypeOf(__cp_ov); if (comptime @typeInfo(__OT) == .pointer and @typeInfo(__OT).pointer.size == .one and !@typeInfo(__OT).pointer.is_const) { const __OC = @typeInfo(__OT).pointer.child; if (comptime @typeInfo(__OC) == .@"struct" and @hasDecl(__OC, "__cp_errdeinit")) __cp_ov.__cp_errdeinit(); } else if (comptime @typeInfo(__OT) == .@"struct" and @hasDecl(__OT, "__cp_errdeinit")) { var __dv = __cp_ov; __dv.__cp_errdeinit(); } } } else if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpC = @typeInfo(__T).pointer.child; if (comptime @typeInfo(__CpC) == .@"struct" and @hasDecl(__CpC, "__cp_errdeinit")) __cp_v.__cp_errdeinit(); } else if (comptime @typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_errdeinit")) { var __dv = __cp_v; __dv.__cp_errdeinit(); } }
 pub fn CpResult(comptime __T: type, comptime __E: type) type {
     return union(enum) { ok: __T, err: __E, pub const __IS_CP_RESULT = true; };
 }
@@ -37,12 +39,12 @@ fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (compti
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const P = @typeInfo(__T).error_union.payload; if (@typeInfo(P) == .optional) return @typeInfo(P).optional.child; return P; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
-fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else { return true; } }
-fn cp_is_result_ok(v: anytype) bool { return cp_has_ok_val(v); }
-fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.ok; if (comptime @typeInfo(__T) == .error_union) return v catch unreachable; if (comptime @typeInfo(__T) == .optional) return v.?; return v; }
+fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.ok; if (comptime @typeInfo(__T) == .error_union) return v catch unreachable; if (comptime @typeInfo(__T) == .optional) return v.?; return v; }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
-fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime @typeInfo(__T) == .optional) return v == null; return false; }
+fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) return __cp_err_val; if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) return __CpTargetErr.__from(__cp_err_val); if (comptime @hasDecl(__CpTargetErr, "from")) return __CpTargetErr.from(__cp_err_val); return __cp_err_val; }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") return __cp_val == __cp_tag; if (comptime @typeInfo(__T) == .error_set) return __cp_val == @field(anyerror, @tagName(__cp_tag)); if (comptime @typeInfo(__T) == .@"union") return std.meta.activeTag(__cp_val) == __cp_tag; return false; }
 
@@ -155,7 +157,7 @@ pub fn register(worker: *WebWorker) void {
             var _guard_mutex = UnlockGuard(bun.Mutex){ .ptr = (&LiveWorkers.mutex) };
             _ = &_guard_mutex;
             var ___guard_mutex_moved = false; _ = &___guard_mutex_moved;
-            defer if (!___guard_mutex_moved) { ___guard_mutex_moved = true; const __T = @TypeOf(_guard_mutex); if (@typeInfo(__T) == .optional) { if (_guard_mutex) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_mutex.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_mutex; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_mutex_moved) { ___guard_mutex_moved = true; cp_drop(_guard_mutex); };
             _ = LiveWorkers.list.append((&worker.live_node));
             _ = LiveWorkers.outstanding.fetchAdd(1, .release);
             _ = bun.Futex.wake((&LiveWorkers.outstanding), std.math.maxInt(u32));
@@ -207,7 +209,7 @@ pub fn terminateAllAndWait(timeout_ms: u64) void {
                 var _guard_mutex = UnlockGuard(bun.Mutex){ .ptr = (&LiveWorkers.mutex) };
                 _ = &_guard_mutex;
                 var ___guard_mutex_moved = false; _ = &___guard_mutex_moved;
-                defer if (!___guard_mutex_moved) { ___guard_mutex_moved = true; const __T = @TypeOf(_guard_mutex); if (@typeInfo(__T) == .optional) { if (_guard_mutex) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_mutex.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_mutex; _drop_val.__cp_deinit(); } };
+                defer if (!___guard_mutex_moved) { ___guard_mutex_moved = true; cp_drop(_guard_mutex); };
                 var it = LiveWorkers.list.first;
                 _ = &it;
                 while (it) |node| : (it = node.next) {
@@ -220,7 +222,7 @@ pub fn terminateAllAndWait(timeout_ms: u64) void {
                     var _guard_vm_lock = UnlockGuard(bun.Mutex){ .ptr = (&worker.vm_lock) };
                     _ = &_guard_vm_lock;
                     var ___guard_vm_lock_moved = false; _ = &___guard_vm_lock_moved;
-                    defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; const __T = @TypeOf(_guard_vm_lock); if (@typeInfo(__T) == .optional) { if (_guard_vm_lock) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_vm_lock.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_vm_lock; _drop_val.__cp_deinit(); } };
+                    defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; cp_drop(_guard_vm_lock); };
                     if (worker.vm) |vm| {
                         _ = &vm;
                         _ = vm.jsc_vm.notifyNeedTermination();
@@ -265,7 +267,7 @@ pub fn terminateChildrenAndWait(parent_vm: *jsc.VirtualMachine, timeout_ms: u64)
                 var _guard_mutex = UnlockGuard(bun.Mutex){ .ptr = (&LiveWorkers.mutex) };
                 _ = &_guard_mutex;
                 var ___guard_mutex_moved = false; _ = &___guard_mutex_moved;
-                defer if (!___guard_mutex_moved) { ___guard_mutex_moved = true; const __T = @TypeOf(_guard_mutex); if (@typeInfo(__T) == .optional) { if (_guard_mutex) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_mutex.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_mutex; _drop_val.__cp_deinit(); } };
+                defer if (!___guard_mutex_moved) { ___guard_mutex_moved = true; cp_drop(_guard_mutex); };
                 var it = LiveWorkers.list.first;
                 _ = &it;
                 while (it) |node| : (it = node.next) {
@@ -282,7 +284,7 @@ pub fn terminateChildrenAndWait(parent_vm: *jsc.VirtualMachine, timeout_ms: u64)
                     var _guard_vm_lock = UnlockGuard(bun.Mutex){ .ptr = (&worker.vm_lock) };
                     _ = &_guard_vm_lock;
                     var ___guard_vm_lock_moved = false; _ = &___guard_vm_lock_moved;
-                    defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; const __T = @TypeOf(_guard_vm_lock); if (@typeInfo(__T) == .optional) { if (_guard_vm_lock) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_vm_lock.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_vm_lock; _drop_val.__cp_deinit(); } };
+                    defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; cp_drop(_guard_vm_lock); };
                     if (worker.vm) |vm| {
                         _ = &vm;
                         _ = vm.jsc_vm.notifyNeedTermination();
@@ -323,14 +325,14 @@ pub fn create(cpp_worker: *anyopaque, parent: *jsc.VirtualMachine, name_str: bun
         var _guard_spec = DeinitGuard(@TypeOf(spec_slice)){ .ptr = (&spec_slice) };
         _ = &_guard_spec;
         var ___guard_spec_moved = false; _ = &___guard_spec_moved;
-        defer if (!___guard_spec_moved) { ___guard_spec_moved = true; const __T = @TypeOf(_guard_spec); if (@typeInfo(__T) == .optional) { if (_guard_spec) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_spec.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_spec; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_spec_moved) { ___guard_spec_moved = true; cp_drop(_guard_spec); };
         const prev_log = parent.transpiler.log;
         var temp_log = bun.logger.Log.init(bun.default_allocator);
         _ = &temp_log;
         var _guard_log = DeinitGuard(bun.logger.Log){ .ptr = (&temp_log) };
         _ = &_guard_log;
         var ___guard_log_moved = false; _ = &___guard_log_moved;
-        defer if (!___guard_log_moved) { ___guard_log_moved = true; const __T = @TypeOf(_guard_log); if (@typeInfo(__T) == .optional) { if (_guard_log) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_log.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_log; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_log_moved) { ___guard_log_moved = true; cp_drop(_guard_log); };
         _ = parent.transpiler.setLog((&temp_log));
         defer {
         _ = parent.transpiler.setLog(prev_log);
@@ -353,7 +355,7 @@ pub fn create(cpp_worker: *anyopaque, parent: *jsc.VirtualMachine, name_str: bun
             var _guard_utf8 = DeinitGuard(@TypeOf(utf8_slice)){ .ptr = (&utf8_slice) };
             _ = &_guard_utf8;
             var ___guard_utf8_moved = false; _ = &___guard_utf8_moved;
-            defer if (!___guard_utf8_moved) { ___guard_utf8_moved = true; const __T = @TypeOf(_guard_utf8); if (@typeInfo(__T) == .optional) { if (_guard_utf8) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_utf8.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_utf8; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_utf8_moved) { ___guard_utf8_moved = true; cp_drop(_guard_utf8); };
             if (WebWorker.resolveEntryPointSpecifier(parent, utf8_slice.slice(), error_message, (&temp_log))) |preload| {
                 _ = &preload;
                 _ = bun.handleOom(preloads.append(dupeBytes(bun.default_allocator, preload)));
@@ -456,7 +458,7 @@ pub fn notifyNeedTermination(self: *WebWorker) callconv(.c) void {
         var _guard_vm_lock = UnlockGuard(bun.Mutex){ .ptr = (&self.vm_lock) };
         _ = &_guard_vm_lock;
         var ___guard_vm_lock_moved = false; _ = &___guard_vm_lock_moved;
-        defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; const __T = @TypeOf(_guard_vm_lock); if (@typeInfo(__T) == .optional) { if (_guard_vm_lock) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_vm_lock.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_vm_lock; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; cp_drop(_guard_vm_lock); };
         if (self.vm) |vm| {
             _ = &vm;
             _ = vm.forbidScript();
@@ -500,7 +502,7 @@ pub fn startVM(self: *WebWorker) !void {
             var _guard_new_args = ArgListGuard{ .ptr = (&new_args) };
             _ = &_guard_new_args;
             var ___guard_new_args_moved = false; _ = &___guard_new_args_moved;
-            defer if (!___guard_new_args_moved) { ___guard_new_args_moved = true; const __T = @TypeOf(_guard_new_args); if (@typeInfo(__T) == .optional) { if (_guard_new_args) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_new_args.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_new_args; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_new_args_moved) { ___guard_new_args_moved = true; cp_drop(_guard_new_args); };
             for (cp_iter_slice(exec_argv)) |arg| {
                 _ = &arg;
                 _ = try new_args.append(arg.toOwnedSliceZ(bun.default_allocator));
@@ -518,7 +520,7 @@ pub fn startVM(self: *WebWorker) !void {
                 var _guard_args = DeinitGuard(@TypeOf(args)){ .ptr = (&args) };
                 _ = &_guard_args;
                 var ___guard_args_moved = false; _ = &___guard_args_moved;
-                defer if (!___guard_args_moved) { ___guard_args_moved = true; const __T = @TypeOf(_guard_args); if (@typeInfo(__T) == .optional) { if (_guard_args) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_args.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_args; _drop_val.__cp_deinit(); } };
+                defer if (!___guard_args_moved) { ___guard_args_moved = true; cp_drop(_guard_args); };
                 if (args.flag("--no-addons")) {
                     transform_options.allow_addons = false;
                 }
@@ -531,7 +533,7 @@ pub fn startVM(self: *WebWorker) !void {
         var _guard_proxy = ErrDeinitGuard(jsc.RareData.ProxyEnvStorage){ .ptr = (&temp_proxy_storage) };
         _ = &_guard_proxy;
         var ___guard_proxy_moved = false; _ = &___guard_proxy_moved;
-        defer if (!___guard_proxy_moved) { ___guard_proxy_moved = true; const __T = @TypeOf(_guard_proxy); if (@typeInfo(__T) == .optional) { if (_guard_proxy) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_proxy.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_proxy; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_proxy_moved) { ___guard_proxy_moved = true; cp_drop(_guard_proxy); };
         const map = bun.new(bun.DotEnv.Map, undefined);
         {
             const parent_storage = (&self.parent.proxy_env_storage);
@@ -539,7 +541,7 @@ pub fn startVM(self: *WebWorker) !void {
             var _guard_lock = UnlockGuard(bun.Mutex){ .ptr = (&parent_storage.lock) };
             _ = &_guard_lock;
             var ___guard_lock_moved = false; _ = &___guard_lock_moved;
-            defer if (!___guard_lock_moved) { ___guard_lock_moved = true; const __T = @TypeOf(_guard_lock); if (@typeInfo(__T) == .optional) { if (_guard_lock) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_lock.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_lock; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_lock_moved) { ___guard_lock_moved = true; cp_drop(_guard_lock); };
             _ = temp_proxy_storage.cloneFrom(parent_storage);
             map.* = try self.parent.transpiler.env.map.cloneWithAllocator(allocator);
         }
@@ -585,7 +587,7 @@ pub fn startVM(self: *WebWorker) !void {
                 var _guard_vm_lock = UnlockGuard(bun.Mutex){ .ptr = (&self.vm_lock) };
                 _ = &_guard_vm_lock;
                 var ___guard_vm_lock_moved = false; _ = &___guard_vm_lock_moved;
-                defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; const __T = @TypeOf(_guard_vm_lock); if (@typeInfo(__T) == .optional) { if (_guard_vm_lock) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_vm_lock.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_vm_lock; _drop_val.__cp_deinit(); } };
+                defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; cp_drop(_guard_vm_lock); };
                 self.vm = worker_vm;
             }
             return;
@@ -600,7 +602,7 @@ pub fn startVM(self: *WebWorker) !void {
             var _guard_vm_lock = UnlockGuard(bun.Mutex){ .ptr = (&self.vm_lock) };
             _ = &_guard_vm_lock;
             var ___guard_vm_lock_moved = false; _ = &___guard_vm_lock_moved;
-            defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; const __T = @TypeOf(_guard_vm_lock); if (@typeInfo(__T) == .optional) { if (_guard_vm_lock) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_vm_lock.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_vm_lock; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; cp_drop(_guard_vm_lock); };
             self.vm = worker_vm;
         }
         _ = self.setRequestedTerminate();
@@ -611,7 +613,7 @@ pub fn startVM(self: *WebWorker) !void {
             var _guard_vm_lock = UnlockGuard(bun.Mutex){ .ptr = (&self.vm_lock) };
             _ = &_guard_vm_lock;
             var ___guard_vm_lock_moved = false; _ = &___guard_vm_lock_moved;
-            defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; const __T = @TypeOf(_guard_vm_lock); if (@typeInfo(__T) == .optional) { if (_guard_vm_lock) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_vm_lock.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_vm_lock; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; cp_drop(_guard_vm_lock); };
             self.vm = worker_vm;
         }
 }
@@ -645,7 +647,7 @@ pub fn spin(self: *WebWorker) void {
                 var _guard_e = DeinitGuard(@TypeOf(e)){ .ptr = (&e) };
                 _ = &_guard_e;
                 var ___guard_e_moved = false; _ = &___guard_e_moved;
-                defer if (!___guard_e_moved) { ___guard_e_moved = true; const __T = @TypeOf(_guard_e); if (@typeInfo(__T) == .optional) { if (_guard_e) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_e.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_e; _drop_val.__cp_deinit(); } };
+                defer if (!___guard_e_moved) { ___guard_e_moved = true; cp_drop(_guard_e); };
                 _ = bun.handleOom(vm.log.addError(null, .Empty, e.slice()));
             }
             _ = resolve_error.deref();
@@ -723,7 +725,7 @@ pub fn shutdown(self: *WebWorker) noreturn {
             var _guard_vm_lock = UnlockGuard(bun.Mutex){ .ptr = (&self.vm_lock) };
             _ = &_guard_vm_lock;
             var ___guard_vm_lock_moved = false; _ = &___guard_vm_lock_moved;
-            defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; const __T = @TypeOf(_guard_vm_lock); if (@typeInfo(__T) == .optional) { if (_guard_vm_lock) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_vm_lock.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_vm_lock; _drop_val.__cp_deinit(); } };
+            defer if (!___guard_vm_lock_moved) { ___guard_vm_lock_moved = true; cp_drop(_guard_vm_lock); };
             if (self.vm) |active_vm| {
                 _ = &active_vm;
                 loop = active_vm.uwsLoop();
@@ -847,7 +849,7 @@ pub fn flushLogs(self: *WebWorker, vm: *jsc.VirtualMachine) void {
         var _guard_str = DerefGuard(bun.String){ .ptr = (&str) };
         _ = &_guard_str;
         var ___guard_str_moved = false; _ = &___guard_str_moved;
-        defer if (!___guard_str_moved) { ___guard_str_moved = true; const __T = @TypeOf(_guard_str); if (@typeInfo(__T) == .optional) { if (_guard_str) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_str.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_str; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_str_moved) { ___guard_str_moved = true; cp_drop(_guard_str); };
         _ = (blk_catch_14: { break :blk_catch_14 ((bun.jsc.fromJSHostCallGeneric(vm.global, @src(), WebWorker__dispatchError, .{ vm.global, self.cpp_worker, str, err_val })) catch |e| { _ = &e; if (((e == error.JSTerminated) or self.hasRequestedTerminate())) {
             return;
         }
@@ -863,7 +865,7 @@ pub fn onUnhandledRejection(vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobal
         var _guard_array = DeinitGuard(std.Io.Writer.Allocating){ .ptr = (&array) };
         _ = &_guard_array;
         var ___guard_array_moved = false; _ = &___guard_array_moved;
-        defer if (!___guard_array_moved) { ___guard_array_moved = true; const __T = @TypeOf(_guard_array); if (@typeInfo(__T) == .optional) { if (_guard_array) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _guard_array.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _guard_array; _drop_val.__cp_deinit(); } };
+        defer if (!___guard_array_moved) { ___guard_array_moved = true; cp_drop(_guard_array); };
         const worker = ((vm.worker) orelse (@panic("Assertion failure: no worker")));
         const writer = (&array.writer);
         _ = (blk_catch_15: { break :blk_catch_15 ((jsc.ConsoleObject.format2(.Debug, globalObject, (&error_instance)[0..1].ptr, 1, writer, .{ .enable_colors = false, .add_newline = false, .flush = false, .max_depth = 32 })) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
