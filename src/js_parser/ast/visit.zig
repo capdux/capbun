@@ -195,6 +195,58 @@ pub fn recordDeclaredSymbol(p: *P, sym_ref: Ref) !void {
             _ = try p.declared_symbols.append(p.allocator, DeclaredSymbol{ .@"ref" = sym_ref, .is_top_level = (p.current_scope == p.module_scope) });
     }
     
+pub fn isArgumentsVariableOfFunction(p: *const P) bool {
+            const hash = Scope.getMemberHash("arguments");
+            var scope_opt = p.current_scope.parent;
+            _ = &scope_opt;
+            while (scope_opt) |scope| : (scope_opt = scope.parent) {
+                _ = &scope;
+                const member = scope.getMemberWithHash("arguments", hash);
+                if (scope.kindStopsHoisting()) {
+                    if (member) |m| {
+                        _ = &m;
+                        return (switch (p.symbols.items[@as(usize, @intCast(m.ref.innerIndex()))].kind) {
+.arguments, .hoisted, .hoisted_function, .generator_or_async_function => true,
+else => false,
+});
+                    }
+                    return false;
+                }
+                const is_of_block = (if (member) |m| (p.symbols.items[@as(usize, @intCast(m.ref.innerIndex()))].kind != .hoisted) else false);
+                if ((is_of_block or (scope.kind == .with))) {
+                    return false;
+                }
+            }
+            return false;
+    }
+    
+pub fn storeFunctionNamedArguments(p: *P, name: *LocRef) Stmt {
+            p.temp_ref_count = (p.temp_ref_count + 1);
+            const renamed = (if (p.willUseRenamer()) "arguments" else bun.handleOom(std.fmt.allocPrint(p.allocator, "arguments${d}", .{ p.temp_ref_count })));
+            const renamed_ref = ((p.newSymbol(.other, renamed)) catch unreachable);
+            name.ref = renamed_ref;
+            const arguments = ((p.newSymbol(.unbound, "arguments")) catch unreachable);
+            const left = Expr.initIdentifier(arguments, name.loc);
+            const right = Expr.initIdentifier(renamed_ref, name.loc);
+            const value = p.newExpr(E.Binary{ .op = .bin_assign, .left = left, .right = right }, name.loc);
+            return p.s(S.SExpr{ .value = value }, name.loc);
+    }
+    
+pub fn declareArgumentsInBody(p: *P, stmts: *ListManaged(Stmt), loc: logger.Loc) void {
+            const arguments = ((p.newSymbol(.unbound, "arguments")) catch unreachable);
+            var decls = ListManaged(G.Decl).init(p.allocator);
+            _ = &decls;
+            _ = ((decls.append(.{ .binding = p.b(B.Identifier{ .@"ref" = arguments }, loc) })) catch unreachable);
+            const decl_list: Decl.List = .moveFromList((&decls));
+            const variable = p.s(S.Local{ .kind = .k_var, .decls = decl_list }, loc);
+            var directives: usize = 0;
+            _ = &directives;
+            while (((directives < stmts.items.len) and (stmts.items[@as(usize, @intCast(directives))].data == .s_directive))) {
+                directives = (directives + 1);
+            }
+            _ = ((stmts.insert(directives, variable)) catch unreachable);
+    }
+    
 pub fn visitFunc(p: *P, _func: G.Fn, open_parens_loc: logger.Loc) G.Fn {
             if (only_scan_imports_and_do_not_visit) {
                 _ = @compileError("only_scan_imports_and_do_not_visit must not run this.");
@@ -233,6 +285,9 @@ pub fn visitFunc(p: *P, _func: G.Fn, open_parens_loc: logger.Loc) G.Fn {
                         _ = p.handleReactRefreshPostVisitFunctionBody((&stmts), hook);
                     }
                 }
+            }
+            if (((p.fn_or_arrow_data_visit.has_block_function_named_arguments and (func.arguments_ref != null)) and (!P.isSimpleParameterList(func.args, func.flags.contains(.has_rest_arg))))) {
+                _ = declareArgumentsInBody(p, (&stmts), body.loc);
             }
             func.body = G.FnBody{ .stmts = stmts.items, .loc = body.loc, .close_brace_loc = body.close_brace_loc };
             _ = p.popScope();
@@ -834,7 +889,7 @@ const arg_symbol = p.symbols.items[@as(usize, @intCast(id.ref.innerIndex()))];
                                     if (p.options.use_define_for_class_fields) {
                                         class_body.items.len = (class_body.items.len + 1);
                                         _ = bun.copy(G.Property, class_body.items[(j + 1)..], class_body.items[j..(class_body.items.len - 1)]);
-                                        const field_symbol_ref = (blk_catch_35: { break :blk_catch_35 ((p.declareSymbol(.other, arg.binding.loc, name)) catch |__ce_35| { _ = &__ce_35; break :blk_catch_35 id.ref; }); });
+                                        const field_symbol_ref = (blk_catch_40: { break :blk_catch_40 ((p.declareSymbol(.other, arg.binding.loc, name)) catch |__ce_40| { _ = &__ce_40; break :blk_catch_40 id.ref; }); });
                                         field_symbol_ref.getSymbol(p.symbols.items).must_not_be_renamed = true;
                                         const field_ident = p.newExpr(E.Identifier{ .@"ref" = field_symbol_ref }, arg.binding.loc);
                                         class_body.items[@as(usize, @intCast(j))] = G.Property{ .key = field_ident };
@@ -1115,14 +1170,26 @@ pub fn visitStmtsWithCloseBraceLoc(p: *P, stmts: *ListManaged(Stmt), kind: Stmts
                     const __end_22 = stmts.items.len;
                     while (stmt_idx < __end_22) : (stmt_idx += 1) {
                         const stmt = (&stmts.items[@as(usize, @intCast(stmt_idx))]);
+                        var hoisted_named_arguments: ?*LocRef = null;
+                        _ = &hoisted_named_arguments;
                         const list = list_getter: {
                         switch (stmt.data) {
 .s_export_equals => {
 break :list_getter (&after);
 },
 .s_function => |data| {
-if (((!p.current_scope.kindStopsHoisting()) and (p.symbols.items[@as(usize, @intCast((if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.ref.?.innerIndex()))].kind == .hoisted_function))) {
+const fn_name_ref = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.ref.?;
+                        const is_hoisted_fn = ((!p.current_scope.kindStopsHoisting()) and (p.symbols.items[@as(usize, @intCast(fn_name_ref.innerIndex()))].kind == .hoisted_function));
+                        if (is_hoisted_fn) {
                             break :list_getter (&before);
+                        }
+                        if (((!p.current_scope.kindStopsHoisting()) and strings.eqlComptime(p.loadNameFromRef(fn_name_ref), "arguments"))) {
+                            if ((p.hoisted_ref_for_sloppy_mode_block_fn.get(fn_name_ref) != null)) {
+                                p.fn_or_arrow_data_visit.has_block_function_named_arguments = true;
+                                if ((((p.fn_or_arrow_data_visit.is_generator or p.fn_or_arrow_data_visit.is_async) and (!p.current_scope.contains_direct_eval)) and isArgumentsVariableOfFunction(p))) {
+                                    hoisted_named_arguments = (&data.func.name.?);
+                                }
+                            }
                         }
 },
 .s_enum => {
@@ -1140,6 +1207,10 @@ else => {
                         break :list_getter (&visited);
 };
                         _ = try p.visitAndAppendStmt(list, stmt);
+                        if (hoisted_named_arguments) |arg_fn_name| {
+                            _ = &arg_fn_name;
+                            _ = bun.handleOom(visited.append(storeFunctionNamedArguments(p, arg_fn_name)));
+                        }
                     }
                 }
                 if ((before.items.len > 0)) {
@@ -1165,11 +1236,20 @@ else => {
 .s_function => |data| {
 const name_ref = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.ref.?;
                         if ((p.current_scope.contains_direct_eval or (!p.willUseRenamer()))) {
+                            var is_named_arguments = false;
+                            _ = &is_named_arguments;
                             if (p.hoisted_ref_for_sloppy_mode_block_fn.get(name_ref)) |hoisted_ref| {
                                 _ = &hoisted_ref;
                                 p.symbols.items[@as(usize, @intCast(hoisted_ref.innerIndex()))].link = name_ref;
                             }
+                            if (strings.eqlComptime(p.loadNameFromRef(name_ref), "arguments")) {
+                                p.fn_or_arrow_data_visit.has_block_function_named_arguments = true;
+                                is_named_arguments = (((p.fn_or_arrow_data_visit.is_generator or p.fn_or_arrow_data_visit.is_async) and (!p.current_scope.contains_direct_eval)) and isArgumentsVariableOfFunction(p));
+                            }
                             _ = bun.handleOom(non_fn_stmts.append(stmt));
+                            if (is_named_arguments) {
+                                _ = bun.handleOom(non_fn_stmts.append(storeFunctionNamedArguments(p, (&data.func.name.?))));
+                            }
                             continue;
                         }
                         const gpe = bun.handleOom(fn_stmts.getOrPut(name_ref));
@@ -1182,7 +1262,7 @@ const name_ref = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@Ty
                             if (p.hoisted_ref_for_sloppy_mode_block_fn.get(name_ref)) |hoisted_ref| {
                                 _ = &hoisted_ref;
                                 _ = p.recordUsage(name_ref);
-                                _ = (blk_catch_64: { break :blk_catch_64 ((var_decls.append(.{ .binding = p.b(B.Identifier{ .@"ref" = hoisted_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc), .value = p.newExpr(E.Identifier{ .@"ref" = name_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc) })) catch |e| { _ = &e; break :blk_catch_64 bun.handleOom(e); }); });
+                                _ = (blk_catch_69: { break :blk_catch_69 ((var_decls.append(.{ .binding = p.b(B.Identifier{ .@"ref" = hoisted_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc), .value = p.newExpr(E.Identifier{ .@"ref" = name_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc) })) catch |e| { _ = &e; break :blk_catch_69 bun.handleOom(e); }); });
                             }
                         }
                         const name_loc = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc;
@@ -1402,7 +1482,7 @@ if ((output.items.len > 0)) {
                     var prev_stmt = (&output.items[@as(usize, @intCast((output.items.len - 1)))]);
                     _ = &prev_stmt;
                     if (((prev_stmt.data == .s_local) and local.canMergeWith(prev_stmt.data.s_local))) {
-                        _ = (blk_catch_70: { break :blk_catch_70 ((prev_stmt.data.s_local.decls.appendSlice(p.allocator, local.decls.slice())) catch |e| { _ = &e; break :blk_catch_70 bun.handleOom(e); }); });
+                        _ = (blk_catch_75: { break :blk_catch_75 ((prev_stmt.data.s_local.decls.appendSlice(p.allocator, local.decls.slice())) catch |e| { _ = &e; break :blk_catch_75 bun.handleOom(e); }); });
                         continue;
                     }
                 }

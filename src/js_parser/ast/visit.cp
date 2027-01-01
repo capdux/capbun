@@ -50,6 +50,66 @@ pub fn Visit(
             })?;
         }
 
+        /// Outside of the current block, `arguments` is not a `let`, for example.
+        static fn isArgumentsVariableOfFunction(p: *const P): bool {
+            const hash = Scope.getMemberHash("arguments");
+            let scope_opt = p.current_scope.parent;
+            while (scope := scope_opt) : (scope_opt = scope.parent) {
+                const member = scope.getMemberWithHash("arguments", hash);
+                if (scope.kindStopsHoisting()) {
+                    if (m := member) {
+                        return switch (p.symbols.items[m.ref.innerIndex()].kind) {
+                            .arguments, .hoisted, .hoisted_function, .generator_or_async_function => true,
+                            else => false,
+                        };
+                    }
+                    return false;
+                }
+                // A `var` in a block is a variable of the function.
+                const is_of_block = if (m := member) p.symbols.items[m.ref.innerIndex()].kind != .hoisted else false;
+                if (is_of_block || scope.kind == .with) {
+                    return false;
+                }
+            }
+            return false;
+        }
+
+        /// `{ function arguments$1() {} arguments = arguments$1; }`. Under its own name, the
+        /// function in the block of a generator or an async function would replace the arguments
+        /// object before the block runs.
+        static fn storeFunctionNamedArguments(p: *P, name: *LocRef): Stmt {
+            p.temp_ref_count += 1;
+            const renamed = if (p.willUseRenamer())
+                "arguments"
+            else
+                bun.handleOom(std.fmt.allocPrint(p.allocator, "arguments${d}", .{p.temp_ref_count}));
+            const renamed_ref = p.newSymbol(.other, renamed) catch unreachable;
+            name.ref = renamed_ref;
+            const arguments = p.newSymbol(.unbound, "arguments") catch unreachable;
+            const left = Expr.initIdentifier(arguments, name.loc);
+            const right = Expr.initIdentifier(renamed_ref, name.loc);
+            const value = p.newExpr(E.Binary{ op: .bin_assign, left: left, right: right }, name.loc);
+            return p.s(S.SExpr{ value: value }, name.loc);
+        }
+
+        static fn declareArgumentsInBody(p: *P, stmts: *ListManaged(Stmt), loc: logger.Loc) {
+            const arguments = p.newSymbol(.unbound, "arguments") catch unreachable;
+            let decls = ListManaged(G.Decl).init(p.allocator);
+            decls.append({
+                binding: p.b(B.Identifier{ @"ref": arguments }, loc),
+            }) catch unreachable;
+            const decl_list: Decl.List = .moveFromList(&decls);
+            const variable = p.s(S.Local{
+                kind: .k_var,
+                decls: decl_list,
+            }, loc);
+            let directives: usize = 0;
+            while (directives < stmts.items.len && stmts.items[directives].data == .s_directive) {
+                directives += 1;
+            }
+            stmts.insert(directives, variable) catch unreachable;
+        }
+
         static fn visitFunc(p: *P, _func: G.Fn, open_parens_loc: logger.Loc): G.Fn {
             if (only_scan_imports_and_do_not_visit) {
                 @compileError("only_scan_imports_and_do_not_visit must not run this.");
@@ -99,6 +159,13 @@ pub fn Visit(
                         p.handleReactRefreshPostVisitFunctionBody(&stmts, hook);
                     }
                 }
+            }
+
+            if (p.fn_or_arrow_data_visit.has_block_function_named_arguments &&
+                func.arguments_ref != null &&
+                !P.isSimpleParameterList(func.args, func.flags.contains(.has_rest_arg)))
+            {
+                declareArgumentsInBody(p, &stmts, body.loc);
             }
 
             func.body = G.FnBody{ stmts: stmts.items, loc: body.loc, close_brace_loc: body.close_brace_loc };
@@ -1090,6 +1157,7 @@ pub fn Visit(
 
                 for (stmt_idx of 0..stmts.items.len) {
                     const stmt = &stmts.items[stmt_idx];
+                    let hoisted_named_arguments: (*LocRef)? = null;
                     const list = list_getter: {
                         switch (stmt.data) {
                             .s_export_equals => {
@@ -1099,15 +1167,28 @@ pub fn Visit(
                                 break :list_getter &after;
                             },
                             .s_function => |data| {
-                                if (
+                                const fn_name_ref = data.func.name.?.ref.?;
+                                const is_hoisted_fn = !p.current_scope.kindStopsHoisting() &&
+                                    p.symbols.items[fn_name_ref.innerIndex()].kind == .hoisted_function;
                                 // Manually hoist block-level function declarations to preserve semantics.
                                 // This is only done for function declarations that are not generators
                                 // or async functions, since this is a backwards-compatibility hack from
                                 // Annex B of the JavaScript standard.
-                                !p.current_scope.kindStopsHoisting() &&
-                                    p.symbols.items[data.func.name.?.ref.?.innerIndex()].kind == .hoisted_function)
-                                {
+                                if (is_hoisted_fn) {
                                     break :list_getter &before;
+                                }
+                                if (!p.current_scope.kindStopsHoisting() &&
+                                    strings.eqlComptime(p.loadNameFromRef(fn_name_ref), "arguments"))
+                                {
+                                    if (p.hoisted_ref_for_sloppy_mode_block_fn.get(fn_name_ref) != null) {
+                                        p.fn_or_arrow_data_visit.has_block_function_named_arguments = true;
+                                        if ((p.fn_or_arrow_data_visit.is_generator || p.fn_or_arrow_data_visit.is_async) &&
+                                            !p.current_scope.contains_direct_eval &&
+                                            isArgumentsVariableOfFunction(p))
+                                        {
+                                            hoisted_named_arguments = &data.func.name.?;
+                                        }
+                                    }
                                 }
                             },
                             .s_enum => {
@@ -1124,6 +1205,9 @@ pub fn Visit(
                         break :list_getter &visited;
                     };
                     p.visitAndAppendStmt(list, stmt)?;
+                    if (arg_fn_name := hoisted_named_arguments) {
+                        bun.handleOom(visited.append(storeFunctionNamedArguments(p, arg_fn_name)));
+                    }
                 }
 
                 // Transform block-level function declarations into variable declarations
@@ -1149,11 +1233,21 @@ pub fn Visit(
                                 // case we give up and do not preserve the semantics of the original code.
                                 const name_ref = data.func.name.?.ref.?;
                                 if (p.current_scope.contains_direct_eval || !p.willUseRenamer()) {
+                                    let is_named_arguments = false;
                                     if (hoisted_ref := p.hoisted_ref_for_sloppy_mode_block_fn.get(name_ref)) {
                                         // Merge the two identifiers back into a single one
                                         p.symbols.items[hoisted_ref.innerIndex()].link = name_ref;
                                     }
+                                    if (strings.eqlComptime(p.loadNameFromRef(name_ref), "arguments")) {
+                                        p.fn_or_arrow_data_visit.has_block_function_named_arguments = true;
+                                        is_named_arguments = (p.fn_or_arrow_data_visit.is_generator || p.fn_or_arrow_data_visit.is_async) &&
+                                            !p.current_scope.contains_direct_eval &&
+                                            isArgumentsVariableOfFunction(p);
+                                    }
                                     bun.handleOom(non_fn_stmts.append(stmt));
+                                    if (is_named_arguments) {
+                                        bun.handleOom(non_fn_stmts.append(storeFunctionNamedArguments(p, &data.func.name.?)));
+                                    }
                                     continue;
                                 }
 

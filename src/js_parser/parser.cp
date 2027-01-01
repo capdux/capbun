@@ -707,6 +707,7 @@ pub struct FnOrArrowDataVisit {
     is_inside_loop: bool = false,
     is_inside_switch: bool = false,
     is_outside_fn_or_arrow: bool = false,
+    has_block_function_named_arguments: bool = false,
 
     // This is used to silence unresolvable imports due to "require" calls inside
     // a try/catch statement. The assumption is that the try/catch statement is
