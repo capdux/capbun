@@ -100,6 +100,8 @@ pub struct StreamInner {
     outbound_trailers_pending: bool = false,
     outbound_started: bool = false,
     inbound_chunks: ChunkList = ChunkList.init(bun.default_allocator),
+    inbound_unread: usize = 0,
+    window_held: bool = false,
     inbound_ended: bool = false,
     inbound_errored: bool = false,
     pending_headers: HeaderList = HeaderList.init(bun.default_allocator),
@@ -305,7 +307,7 @@ pub @c struct QuicStream {
             return;
         }
         if (want_write || _.inner.outbound_started) {
-            * = ffi.lsquic_stream_wantwrite(raw, 1);
+            _.requestWrite(raw);
         }
     }
 
@@ -395,6 +397,7 @@ pub @c struct QuicStream {
         if (data.len > 0) {
             const copy = dupeBytes(data);
             _.inner.inbound_chunks.append(copy) catch bun.outOfMemory();
+            _.inner.inbound_unread += data.len;
             _.addStat(IDX_STATS_BYTES_RECEIVED, data.len);
             _.writeStat(IDX_STATS_RECEIVED_AT, quic.nowNs());
             const acc = _.readStat(IDX_STATS_BYTES_ACCUMULATED) + data.len;
@@ -436,6 +439,7 @@ pub @c struct QuicStream {
         if (_.destroyed) return;
         for (c of _.inner.inbound_chunks.items) bun.freeSensitive(bun.default_allocator, c);
         _.inner.inbound_chunks.clearRetainingCapacity();
+        _.inner.inbound_unread = 0;
         _.inner.inbound_errored = true;
         _.inner.inbound_ended = true;
         if (st := _.state) {
@@ -578,9 +582,43 @@ pub @c struct QuicStream {
         }
     }
 
+    fn sendFin(*_, r: *ffi.lsquic_stream) {
+        * = ffi.lsquic_stream_shutdown(r, 1);
+        _.wrote_to_lsquic = true;
+        _.inner.outbound_data.clearRetainingCapacity();
+        _.inner.outbound_fin_pending = false;
+        _.inner.outbound_trailers_pending = false;
+        if (st := _.state) st.fin_sent = 1;
+        if ((_.streamId() & STREAM_ID_UNI_BIT) != 0) * = ffi.lsquic_stream_shutdown(r, 0);
+    }
+
+    fn requestWrite(*_, r: *ffi.lsquic_stream) {
+        const bare_fin = _.inner.outbound_fin_pending && _.inner.outbound_data.items.len == 0;
+        const write_ended = if (st := _.state) st.write_ended != 0 else false;
+        const is_http = if (sp := _.session_ptr) (if (ep := sp.endpoint_ptr) ep.isHttp(sp.is_server) else false) else false;
+        if (bare_fin && !write_ended && !is_http && ffi.lsquic_stream_write_avail(r) == 0) {
+            _.sendFin(r);
+        } else {
+            * = ffi.lsquic_stream_wantwrite(r, 1);
+        }
+    }
+
+    fn updateWindowHold(*_) {
+        const mark: usize = if (_.inner.window_held) INBOUND_HOLD_BYTES / 2 else INBOUND_HOLD_BYTES;
+        const hold = _.inner.inbound_unread >= mark;
+        if (hold == _.inner.window_held) return;
+        _.inner.window_held = hold;
+        if (_.inner.inbound_ended && !hold) return;
+        const r = _.raw ?? return;
+        * = ffi.lsquic_stream_wantread(r, if (hold) 0 else 1);
+        if (!hold) {
+            if (sp := _.session_ptr) sp.scheduleProcess();
+        }
+    }
+
     fn kickWrite(*_) {
         if (r := _.raw) {
-            * = ffi.lsquic_stream_wantwrite(r, 1);
+            _.requestWrite(r);
         }
         if (sp := _.session_ptr) {
             sp.scheduleProcess();
@@ -613,6 +651,7 @@ pub @c struct QuicStream {
         _.inner.outbound_data.clearRetainingCapacity();
         for (c of _.inner.inbound_chunks.items) bun.freeSensitive(bun.default_allocator, c);
         _.inner.inbound_chunks.clearRetainingCapacity();
+        _.inner.inbound_unread = 0;
         _.inner.inbound_ended = true;
         if (st := _.state) st.read_ended = 1;
         if (w := _.inner.wakeup.get()) {
@@ -661,6 +700,8 @@ pub @c struct QuicStream {
             status = PULL_STATUS_DATA;
             const chunk = _.inner.inbound_chunks.orderedRemove(0);
             defer bun.freeSensitive(bun.default_allocator, chunk);
+            _.inner.inbound_unread -|= chunk.len;
+            _.updateWindowHold();
             const acc = _.readStat(IDX_STATS_BYTES_ACCUMULATED) -| chunk.len;
             _.writeStat(IDX_STATS_BYTES_ACCUMULATED, acc);
             buffer_js = jsc.ArrayBuffer.createBuffer(global, chunk)?;
@@ -1149,6 +1190,7 @@ pub fn onStreamRead(ctx: *!?, s: *ffi.lsquic_stream) callconv(.c) {
         }
     }
     if (got_any) {
+        qs.updateWindowHold();
         if (sp := qs.sessionRef()) sp.pushStreamWake(qs.key);
     }
 }

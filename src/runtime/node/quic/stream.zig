@@ -96,6 +96,8 @@ pub const StreamInner = struct {
     outbound_trailers_pending: bool = false,
     outbound_started: bool = false,
     inbound_chunks: ChunkList = ChunkList.init(bun.default_allocator),
+    inbound_unread: usize = 0,
+    window_held: bool = false,
     inbound_ended: bool = false,
     inbound_errored: bool = false,
     pending_headers: HeaderList = HeaderList.init(bun.default_allocator),
@@ -292,7 +294,7 @@ pub fn bindRaw(self: *QuicStream, raw: *ffi.lsquic_stream) void {
                 return;
             }
             if ((want_write or self.inner.outbound_started)) {
-                _ = ffi.lsquic_stream_wantwrite(raw, 1);
+                _ = self.requestWrite(raw);
             }
     }
     
@@ -402,6 +404,7 @@ pub fn pushInbound(self: *QuicStream, data: []const u8, fin: bool) void {
             if ((data.len > 0)) {
                 const copy = dupeBytes(data);
                 _ = (blk_catch_0: { break :blk_catch_0 ((self.inner.inbound_chunks.append(copy)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 bun.outOfMemory(); }); });
+                self.inner.inbound_unread = (self.inner.inbound_unread + data.len);
                 _ = self.addStat(IDX_STATS_BYTES_RECEIVED, data.len);
                 _ = self.writeStat(IDX_STATS_RECEIVED_AT, quic.nowNs());
                 const acc = (self.readStat(IDX_STATS_BYTES_ACCUMULATED) + data.len);
@@ -453,6 +456,7 @@ pub fn markReset(self: *QuicStream, code: u64) void {
                 _ = bun.freeSensitive(bun.default_allocator, c);
             }
             _ = self.inner.inbound_chunks.clearRetainingCapacity();
+            self.inner.inbound_unread = 0;
             self.inner.inbound_errored = true;
             self.inner.inbound_ended = true;
             if (self.state) |st| {
@@ -630,10 +634,56 @@ pub fn drainOutbound(self: *QuicStream) void {
             }
     }
     
+pub fn sendFin(self: *QuicStream, r: *ffi.lsquic_stream) void {
+            _ = ffi.lsquic_stream_shutdown(r, 1);
+            self.wrote_to_lsquic = true;
+            _ = self.inner.outbound_data.clearRetainingCapacity();
+            self.inner.outbound_fin_pending = false;
+            self.inner.outbound_trailers_pending = false;
+            if (self.state) |st| {
+                _ = &st;
+                st.fin_sent = 1;
+            }
+            if (((self.streamId() & STREAM_ID_UNI_BIT) != 0)) {
+                _ = ffi.lsquic_stream_shutdown(r, 0);
+            }
+    }
+    
+pub fn requestWrite(self: *QuicStream, r: *ffi.lsquic_stream) void {
+            const bare_fin = (self.inner.outbound_fin_pending and (self.inner.outbound_data.items.len == 0));
+            const write_ended = (if (self.state) |st| (st.write_ended != 0) else false);
+            const is_http = (if (self.session_ptr) |sp| (if (sp.endpoint_ptr) |ep| ep.isHttp(sp.is_server) else false) else false);
+            if ((((bare_fin and (!write_ended)) and (!is_http)) and (ffi.lsquic_stream_write_avail(r) == 0))) {
+                _ = self.sendFin(r);
+            } else {
+                _ = ffi.lsquic_stream_wantwrite(r, 1);
+            }
+    }
+    
+pub fn updateWindowHold(self: *QuicStream) void {
+            const mark: usize = (if (self.inner.window_held) (INBOUND_HOLD_BYTES / 2) else INBOUND_HOLD_BYTES);
+            const hold = (self.inner.inbound_unread >= mark);
+            if ((hold == self.inner.window_held)) {
+                return;
+            }
+            self.inner.window_held = hold;
+            if ((self.inner.inbound_ended and (!hold))) {
+                return;
+            }
+            const r = ((self.raw) orelse { return; });
+            _ = ffi.lsquic_stream_wantread(r, (if (hold) 0 else 1));
+            if ((!hold)) {
+                if (self.session_ptr) |sp| {
+                    _ = &sp;
+                    _ = sp.scheduleProcess();
+                }
+            }
+    }
+    
 pub fn kickWrite(self: *QuicStream) void {
             if (self.raw) |r| {
                 _ = &r;
-                _ = ffi.lsquic_stream_wantwrite(r, 1);
+                _ = self.requestWrite(r);
             }
             if (self.session_ptr) |sp| {
                 _ = &sp;
@@ -678,6 +728,7 @@ pub fn teardown(self: *QuicStream, global: *JSGlobalObject) void {
                 _ = bun.freeSensitive(bun.default_allocator, c);
             }
             _ = self.inner.inbound_chunks.clearRetainingCapacity();
+            self.inner.inbound_unread = 0;
             self.inner.inbound_ended = true;
             if (self.state) |st| {
                 _ = &st;
@@ -740,6 +791,8 @@ pub fn pull(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame) bun.J
                     defer {
                     _ = bun.freeSensitive(bun.default_allocator, chunk);
                     }
+                    self.inner.inbound_unread = (self.inner.inbound_unread -| chunk.len);
+                    _ = self.updateWindowHold();
                     const acc = (self.readStat(IDX_STATS_BYTES_ACCUMULATED) -| chunk.len);
                     _ = self.writeStat(IDX_STATS_BYTES_ACCUMULATED, acc);
                     buffer_js = try jsc.ArrayBuffer.createBuffer(global, chunk);
@@ -1384,6 +1437,7 @@ pub fn onStreamRead(ctx: ?*anyopaque, s: *ffi.lsquic_stream) callconv(.c) void {
             }
         }
         if (got_any) {
+            _ = qs.updateWindowHold();
             if (qs.sessionRef()) |sp| {
                 _ = &sp;
                 _ = sp.pushStreamWake(qs.key);
