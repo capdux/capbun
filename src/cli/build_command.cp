@@ -42,7 +42,17 @@ pub struct BuildCommand {
         const compile_target = &ctx.bundler_options.compile_target;
         const aot_user_define_keys: []const string = if (ctx.args.define != null) ctx.args.define.?.keys else [];
 
-        if (ctx.bundler_options.compile) {
+        const is_standalone_html_compile = brk: {
+            if (!ctx.bundler_options.compile || ctx.args.target != .browser) break :brk false;
+            const eps = ctx.args.entry_points;
+            if (eps.len == 0) break :brk false;
+            for (ep of eps) {
+                if (!strings.hasSuffixComptime(ep, ".html")) break :brk false;
+            }
+            break :brk true;
+        };
+
+        if (ctx.bundler_options.compile && !is_standalone_html_compile) {
             const compile_define_keys = compile_target.defineKeys();
             const compile_define_values = compile_target.defineValues();
 

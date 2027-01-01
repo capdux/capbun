@@ -400,6 +400,15 @@ pub union(enum) ChunkIntermediateOutput {
 
     /// Count occurrences of a closing HTML tag (e.g. `</script`, `</style`) in content.
     /// Used to calculate the extra bytes needed when escaping `</` → `<\/`.
+    static fn needsClosingHtmlComment(content: []const u8, close_tag: []const u8): bool {
+        if (!strings.eqlComptime(close_tag, "</script")) return false;
+        const last_open = std.mem.lastIndexOf(u8, content, "<!--") ?? return false;
+        if (last_close := std.mem.lastIndexOf(u8, content, "-->")) {
+            return last_open > last_close;
+        }
+        return true;
+    }
+
     static fn countClosingTags(content: []const u8, close_tag: []const u8): usize {
         const tag_suffix = close_tag[2..];
         let count: usize = 0;
@@ -412,6 +421,9 @@ pub union(enum) ChunkIntermediateOutput {
                 count += 1;
                 remaining = remaining[tag_suffix.len..];
             }
+        }
+        if (needsClosingHtmlComment(content, close_tag)) {
+            count += 6;
         }
         return count;
     }
@@ -443,6 +455,11 @@ pub union(enum) ChunkIntermediateOutput {
         }
         @memcpy(dest[dst..][0..remaining.len], remaining);
         dst += remaining.len;
+        if (needsClosingHtmlComment(content, close_tag)) {
+            const close_comment = "\n//-->";
+            @memcpy(dest[dst..][0..close_comment.len], close_comment);
+            dst += close_comment.len;
+        }
         return dst;
     }
 

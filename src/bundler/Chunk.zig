@@ -395,6 +395,18 @@ pub fn allocatorForSize(size: usize) std.mem.Allocator {
             }
     }
     
+pub fn needsClosingHtmlComment(content: []const u8, close_tag: []const u8) bool {
+            if ((!strings.eqlComptime(close_tag, "</script"))) {
+                return false;
+            }
+            const last_open = ((std.mem.lastIndexOf(u8, content, "<!--")) orelse { return false; });
+            if (std.mem.lastIndexOf(u8, content, "-->")) |last_close| {
+                _ = &last_close;
+                return (last_open > last_close);
+            }
+            return true;
+    }
+    
 pub fn countClosingTags(content: []const u8, close_tag: []const u8) usize {
             const tag_suffix = close_tag[2..];
             var count: usize = 0;
@@ -408,6 +420,9 @@ pub fn countClosingTags(content: []const u8, close_tag: []const u8) usize {
                     count = (count + 1);
                     remaining = remaining[tag_suffix.len..];
                 }
+            }
+            if (needsClosingHtmlComment(content, close_tag)) {
+                count = (count + 6);
             }
             return count;
     }
@@ -436,6 +451,11 @@ pub fn memcpyEscapingClosingTags(dest: []u8, content: []const u8, close_tag: []c
             }
             _ = @memcpy(dest[dst..][0..remaining.len], remaining);
             dst = (dst + remaining.len);
+            if (needsClosingHtmlComment(content, close_tag)) {
+                const close_comment: []const u8 = "\n//-->";
+                _ = @memcpy(dest[dst..][0..close_comment.len], close_comment);
+                dst = (dst + close_comment.len);
+            }
             return dst;
     }
     

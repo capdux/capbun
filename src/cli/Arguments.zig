@@ -2154,7 +2154,7 @@ else => {
                         }
                     }
                 }
-                if (ctx.bundler_options.compile) {
+                if ((ctx.bundler_options.compile and (opts.target != .browser))) {
                     opts.source_map = .external;
                 }
             }

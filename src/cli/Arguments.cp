@@ -2362,7 +2362,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             // when using --compile, only `external` works, as we do not
             // look at the source map comment. so after we validate the
             // user's choice was in the list, we secretly override it
-            if (ctx.bundler_options.compile) {
+            if (ctx.bundler_options.compile && opts.target != .browser) {
                 opts.source_map = .external;
             }
         }
