@@ -5911,7 +5911,33 @@ pub fn printDevServerModule(p: *Printer, source: *const logger.Source, ast: *con
                 _ = p.printFnArgs(func.open_parens_loc, func.args, func.flags.contains(.has_rest_arg), false);
                 _ = p.print(" => {\n");
                 _ = p.indent();
-                _ = p.printBlockBody(func.body.stmts, TopLevel.init(.no));
+                const body_stmts = func.body.stmts;
+                var handled_body = false;
+                _ = &handled_body;
+                if ((body_stmts.len > 0)) {
+                    const last = body_stmts[@as(usize, @intCast((body_stmts.len - 1)))];
+                    if ((last.data == .s_return)) {
+                        if ((if (@typeInfo(@TypeOf(last.data.s_return)) == .@"enum") @intFromEnum(last.data.s_return) else last.data.s_return.value)) |ret_val| {
+                            _ = &ret_val;
+                            if ((ret_val.data == .e_arrow)) {
+                                handled_body = true;
+                                _ = p.printBlockBody(body_stmts[0..(body_stmts.len - 1)], TopLevel.init(.no));
+                                _ = p.printSemicolonIfNeeded();
+                                _ = p.printIndent();
+                                const arrow_stmts = ret_val.data.e_arrow.body.stmts;
+                                if ((arrow_stmts.len > 0)) {
+                                    _ = p.addSourceMapping(arrow_stmts[0].loc);
+                                }
+                                _ = p.print("return ");
+                                _ = p.printExpr(ret_val, .assign, .{});
+                                _ = p.printSemicolonAfterStatement();
+                            }
+                        }
+                    }
+                }
+                if ((!handled_body)) {
+                    _ = p.printBlockBody(body_stmts, TopLevel.init(.no));
+                }
                 _ = p.unindent();
                 _ = p.printIndent();
                 _ = p.print("}, ");

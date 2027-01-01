@@ -6012,7 +6012,31 @@ fn NewPrinter(
                 p.printFnArgs(func.open_parens_loc, func.args, func.flags.contains(.has_rest_arg), false);
                 p.print(" => {\n");
                 p.indent();
-                p.printBlockBody(func.body.stmts, TopLevel.init(.no));
+                const body_stmts = func.body.stmts;
+                let handled_body = false;
+                if (body_stmts.len > 0) {
+                    const last = body_stmts[body_stmts.len - 1];
+                    if (last.data == .s_return) {
+                        if (ret_val := last.data.s_return.value) {
+                            if (ret_val.data == .e_arrow) {
+                                handled_body = true;
+                                p.printBlockBody(body_stmts[0 .. body_stmts.len - 1], TopLevel.init(.no));
+                                p.printSemicolonIfNeeded();
+                                p.printIndent();
+                                const arrow_stmts = ret_val.data.e_arrow.body.stmts;
+                                if (arrow_stmts.len > 0) {
+                                    p.addSourceMapping(arrow_stmts[0].loc);
+                                }
+                                p.print("return ");
+                                p.printExpr(ret_val, .assign, .{});
+                                p.printSemicolonAfterStatement();
+                            }
+                        }
+                    }
+                }
+                if (!handled_body) {
+                    p.printBlockBody(body_stmts, TopLevel.init(.no));
+                }
                 p.unindent();
                 p.printIndent();
                 p.print("}, ");

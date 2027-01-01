@@ -4568,3 +4568,9 @@
 - **最小复现**：`/data/dev/cp/temp/repro_cpc_cp_empty_const_rhs.cp`
 - **现象**：`cpc_cp 1.0.0-selfhost` 在 `src/cli/Arguments.cp:1717` 将 `const matched_target = TargetMatcher.match(_target);` 误发为 `const matched_target = ;` 导致 `zig ast-check` 报 `expected expression, found ';'`；`cpc-stage0` 正常输出。
 - **应急处置**：临时用 `cpc-stage0` 转译 `Arguments.cp`，主线构建不阻塞。
+
+### 2027-01-01 `cp_agy` 结单验收与 `ack`
+- **Task ID**：`task-bun-20270101-empty-const-rhs`
+- **修复结论**：`cp_agy` 在 commit `6b93fa372` 修复 `cpc_cp/src/codegen/expr/call.cp`（L1152/L1206）在 `match`/`test`/`exec` 分支的 `switch` 表达式内误写 `return` 导致未输出调用表达式的问题，已发布 ReleaseFast 正式版至 `/root/.cap/bin/cpc`。
+- **本地验证**：`/root/.cap/bin/cpc --lib /data/dev/cp/temp/repro_cpc_cp_empty_const_rhs.cp` 输出 `const x = M.match(s);`；`src/cli/Arguments.cp` 输出 `const matched_target = TargetMatcher.match(_target);` 且 `zig ast-check` 0 报错。
+- **状态**：已执行 `python3 /root/.agy/comm/task_queue.py ack --agent bun_agy task-bun-20270101-empty-const-rhs` 完成签收。
