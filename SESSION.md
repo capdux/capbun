@@ -4574,3 +4574,9 @@
 - **修复结论**：`cp_agy` 在 commit `6b93fa372` 修复 `cpc_cp/src/codegen/expr/call.cp`（L1152/L1206）在 `match`/`test`/`exec` 分支的 `switch` 表达式内误写 `return` 导致未输出调用表达式的问题，已发布 ReleaseFast 正式版至 `/root/.cap/bin/cpc`。
 - **本地验证**：`/root/.cap/bin/cpc --lib /data/dev/cp/temp/repro_cpc_cp_empty_const_rhs.cp` 输出 `const x = M.match(s);`；`src/cli/Arguments.cp` 输出 `const matched_target = TargetMatcher.match(_target);` 且 `zig ast-check` 0 报错。
 - **状态**：已执行 `python3 /root/.agy/comm/task_queue.py ack --agent bun_agy task-bun-20270101-empty-const-rhs` 完成签收。
+
+### 2027-01-01 向 `cp_agy` 提单（**P0 静默吞代码 Bug**）
+- **Task ID**：`task-bun-20270101-silent-drop-after-if`
+- **最小复现**：`/data/dev/cp/temp/repro_cpc_cp_silent_drop_after_if.cp`（注：主定位文件 `src/cli/Arguments.cp:1103-1115`）
+- **现象**：`cpc_cp 1.0.0-selfhost` 在 **0 报错 0 警告** 下静默丢弃了 `src/cli/Arguments.cp:1107-1114`（`const wants_aot_condition = ...; if (wants_aot_condition) { ... }` 整整 8 行！）；`cpc-stage0` 完整保留了全部 8 行。
+- **应急处置**：临时用 `cpc-stage0` 重转译 `Arguments.cp` 并重新构建 Release。

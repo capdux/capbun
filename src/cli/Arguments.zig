@@ -900,6 +900,16 @@ else => 0,
             if ((args.options("--conditions").len > 0)) {
                 opts.conditions = args.options("--conditions");
             }
+            const wants_aot_condition = (args.flag("--aot") and ((cmd != .BuildCommand) or args.flag("--compile")));
+            if (wants_aot_condition) {
+                var conds = ((std.array_list.Managed(string).initCapacity(ctx.allocator, (opts.conditions.len + 1))) catch unreachable);
+                _ = &conds;
+                if ((opts.conditions.len > 0)) {
+                    _ = conds.appendSliceAssumeCapacity(opts.conditions);
+                }
+                _ = conds.appendAssumeCapacity("aot");
+                opts.conditions = conds.items;
+            }
         }
         if (((((cmd == .AutoCommand) or (cmd == .RunCommand)) or (cmd == .TestCommand)) or (cmd == .RunAsNodeCommand))) {
             {
@@ -975,14 +985,14 @@ else => 0,
                     ctx.runtime_options.eval.script = port_str;
                     ctx.runtime_options.eval.eval_and_print = true;
                 } else {
-                    opts.port = (blk_catch_273: { break :blk_catch_273 ((std.fmt.parseInt(u16, port_str, 10)) catch |__ce_273| { _ = &__ce_273; _ = Output.errFmt(bun.fmt.outOfRange(port_str, .{ .field_name = "--port", .min = 0, .max = std.math.maxInt(u16) }));
+                    opts.port = (blk_catch_274: { break :blk_catch_274 ((std.fmt.parseInt(u16, port_str, 10)) catch |__ce_274| { _ = &__ce_274; _ = Output.errFmt(bun.fmt.outOfRange(port_str, .{ .field_name = "--port", .min = 0, .max = std.math.maxInt(u16) }));
                     _ = Output.note("To evaluate TypeScript here, use 'bun --print'", .{});
                     Global.exit(1); }); });
                 }
             }
             if (args.option("--max-http-header-size")) |size_str| {
                 _ = &size_str;
-                const size = (blk_catch_274: { break :blk_catch_274 ((std.fmt.parseInt(usize, size_str, 10)) catch |__ce_274| { _ = &__ce_274; _ = Output.errGeneric("Invalid value for --max-http-header-size: \"{s}\". Must be a positive integer\n", .{ size_str });
+                const size = (blk_catch_275: { break :blk_catch_275 ((std.fmt.parseInt(usize, size_str, 10)) catch |__ce_275| { _ = &__ce_275; _ = Output.errGeneric("Invalid value for --max-http-header-size: \"{s}\". Must be a positive integer\n", .{ size_str });
                 Global.exit(1); }); });
                 if ((size == 0)) {
                     bun.http.max_http_header_size = ((1024 * 1024) * 1024);
@@ -1083,7 +1093,7 @@ else => 0,
             }
             if (args.option("--console-depth")) |depth_str| {
                 _ = &depth_str;
-                const depth = (blk_catch_276: { break :blk_catch_276 ((std.fmt.parseInt(u16, depth_str, 10)) catch |__ce_276| { _ = &__ce_276; _ = Output.errGeneric("Invalid value for --console-depth: \"{s}\". Must be a positive integer\n", .{ depth_str });
+                const depth = (blk_catch_277: { break :blk_catch_277 ((std.fmt.parseInt(u16, depth_str, 10)) catch |__ce_277| { _ = &__ce_277; _ = Output.errGeneric("Invalid value for --console-depth: \"{s}\". Must be a positive integer\n", .{ depth_str });
                 Global.exit(1); }); });
                 ctx.runtime_options.console_depth = (if ((depth == 0)) std.math.maxInt(u16) else depth);
             }
@@ -1182,7 +1192,7 @@ else => 0,
                 ctx.runtime_options.cpu_prof.json_format = cpu_prof_flag;
                 if (args.option("--cpu-prof-interval")) |interval_str| {
                     _ = &interval_str;
-                    ctx.runtime_options.cpu_prof.interval = (blk_catch_277: { break :blk_catch_277 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_277| { _ = &__ce_277; break :blk_catch_277 1000; }); });
+                    ctx.runtime_options.cpu_prof.interval = (blk_catch_278: { break :blk_catch_278 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_278| { _ = &__ce_278; break :blk_catch_278 1000; }); });
                 }
             } else {
                 if (args.option("--cpu-prof-name")) |_| {
@@ -1211,7 +1221,7 @@ else => 0,
                 }
                 if (args.option("--heap-prof-interval")) |interval_str| {
                     _ = &interval_str;
-                    ctx.runtime_options.heap_prof.interval = (blk_catch_278: { break :blk_catch_278 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_278| { _ = &__ce_278; break :blk_catch_278 524288; }); });
+                    ctx.runtime_options.heap_prof.interval = (blk_catch_279: { break :blk_catch_279 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_279| { _ = &__ce_279; break :blk_catch_279 524288; }); });
                 }
             } else {
                 if ((heap_prof_v8 or heap_prof_md)) {
@@ -1227,7 +1237,7 @@ else => 0,
                     }
                     if (args.option("--heap-prof-interval")) |interval_str| {
                         _ = &interval_str;
-                        ctx.runtime_options.heap_prof.interval = (blk_catch_279: { break :blk_catch_279 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_279| { _ = &__ce_279; break :blk_catch_279 524288; }); });
+                        ctx.runtime_options.heap_prof.interval = (blk_catch_280: { break :blk_catch_280 ((std.fmt.parseInt(u32, interval_str, 10)) catch |__ce_280| { _ = &__ce_280; break :blk_catch_280 524288; }); });
                     }
                 } else {
                     const exe = (if ((bun.argv.len > 0)) bun.argv[0] else "bun");
@@ -1278,7 +1288,7 @@ else => 0,
                     _ = &it;
                     while (it.next()) |part| {
                         if ((part.len > 0)) {
-                            if (disabled_warnings.append(bun.default_allocator, part)) |_| {} else |__ce_280| { _ = &__ce_280; _ = bun.outOfMemory(); }
+                            if (disabled_warnings.append(bun.default_allocator, part)) |_| {} else |__ce_281| { _ = &__ce_281; _ = bun.outOfMemory(); }
                         }
                     }
                 }
@@ -1293,7 +1303,7 @@ else => 0,
             if (comptime (cmd != .TestCommand)) {
                 if (args.option("--aot-graph-fd")) |fd_str| {
                     _ = &fd_str;
-                    const parsed_fd = (blk_catch_281: { break :blk_catch_281 ((std.fmt.parseInt(i32, fd_str, 10)) catch |__ce_281| { _ = &__ce_281; _ = Output.errGeneric("Invalid --aot-graph-fd: \"{s}\"", .{ fd_str });
+                    const parsed_fd = (blk_catch_282: { break :blk_catch_282 ((std.fmt.parseInt(i32, fd_str, 10)) catch |__ce_282| { _ = &__ce_282; _ = Output.errGeneric("Invalid --aot-graph-fd: \"{s}\"", .{ fd_str });
                     Global.exit(1); }); });
                     ctx.test_options.aot_graph_fd = parsed_fd;
                 }
@@ -1353,7 +1363,7 @@ else => 0,
             ctx.bundler_options.bytecode = args.flag("--bytecode");
             if (args.option("--bytecode-depth")) |depth_str| {
                 _ = &depth_str;
-                ctx.bundler_options.bytecode_depth = (blk_catch_282: { break :blk_catch_282 ((std.fmt.parseInt(u32, depth_str, 10)) catch |__ce_282| { _ = &__ce_282; _ = Output.errGeneric("Invalid value for --bytecode-depth: \"{s}\". Must be a non-negative integer\n", .{ depth_str });
+                ctx.bundler_options.bytecode_depth = (blk_catch_283: { break :blk_catch_283 ((std.fmt.parseInt(u32, depth_str, 10)) catch |__ce_283| { _ = &__ce_283; _ = Output.errGeneric("Invalid value for --bytecode-depth: \"{s}\". Must be a non-negative integer\n", .{ depth_str });
                 Global.exit(1); }); });
             }
             const production = args.flag("--production");
@@ -1619,7 +1629,7 @@ else => 0,
                 _ = &ss_path;
                 const is_json = (args.option("--aot-stored-strings-json") != null);
                 const form: aot_engine.StoredStringsForm = (if (is_json) .JsonLines else .ZeroTerminated);
-                const file_bytes = (blk_catch_283: { break :blk_catch_283 ((std.fs.cwd().readFileAlloc(ctx.allocator, ss_path, std.math.maxInt(usize))) catch |e| { _ = &e; _ = Output.errGeneric("Failed to read '{s}': {s}", .{ ss_path, @errorName(e) });
+                const file_bytes = (blk_catch_284: { break :blk_catch_284 ((std.fs.cwd().readFileAlloc(ctx.allocator, ss_path, std.math.maxInt(usize))) catch |e| { _ = &e; _ = Output.errGeneric("Failed to read '{s}': {s}", .{ ss_path, @errorName(e) });
                 Global.exit(1); }); });
                 defer {
                 _ = ctx.allocator.free(file_bytes);
@@ -1635,11 +1645,11 @@ else => 0,
                 _ = stored.report.deinit();
                 }
                 if ((stored.strings.items.len > 0)) {
-                    if (Output.writer().writeAll(stored.strings.items)) |_| {} else |__ce_284| { _ = &__ce_284;  }
+                    if (Output.writer().writeAll(stored.strings.items)) |_| {} else |__ce_285| { _ = &__ce_285;  }
                     _ = Output.flush();
                 }
                 if ((stored.report.items.len > 0)) {
-                    if (Output.errorWriter().writeAll(stored.report.items)) |_| {} else |__ce_285| { _ = &__ce_285;  }
+                    if (Output.errorWriter().writeAll(stored.report.items)) |_| {} else |__ce_286| { _ = &__ce_286;  }
                     _ = Output.flush();
                 }
                 _ = Global.exit(@as(u8, @intCast((if ((stored.verdict < 0)) 2 else (if ((stored.verdict > 255)) 1 else stored.verdict)))));
@@ -1762,7 +1772,7 @@ else => 0,
             }
             if (((args.option("--aot-threads")) orelse (args.option("--threads")))) |aot_threads_str| {
                 _ = &aot_threads_str;
-                const parsed = (blk_catch_286: { break :blk_catch_286 ((std.fmt.parseInt(u32, aot_threads_str, 10)) catch |__ce_286| { _ = &__ce_286; break :blk_catch_286 0; }); });
+                const parsed = (blk_catch_287: { break :blk_catch_287 ((std.fmt.parseInt(u32, aot_threads_str, 10)) catch |__ce_287| { _ = &__ce_287; break :blk_catch_287 0; }); });
                 if ((parsed == 0)) {
                     _ = Output.errGeneric("Invalid value for --aot-threads: \"{s}\". Must be a whole number above zero", .{ aot_threads_str });
                     _ = Global.exit(1);
@@ -1868,11 +1878,11 @@ else => 0,
                     _ = Output.errGeneric("--compile-jit-policy requires --compile", .{});
                     _ = Global.crash();
                 }
-                const scale = (blk_catch_287: { break :blk_catch_287 ((std.fmt.parseFloat(f32, jit_policy)) catch |__ce_287| { _ = &__ce_287; if (Output.errorWriter().print("error: Invalid value for --compile-jit-policy: \"{s}\". Must be a number >= 1\n", .{ jit_policy })) |_| {} else |__ce_288| { _ = &__ce_288;  }
+                const scale = (blk_catch_288: { break :blk_catch_288 ((std.fmt.parseFloat(f32, jit_policy)) catch |__ce_288| { _ = &__ce_288; if (Output.errorWriter().print("error: Invalid value for --compile-jit-policy: \"{s}\". Must be a number >= 1\n", .{ jit_policy })) |_| {} else |__ce_289| { _ = &__ce_289;  }
                 _ = Output.flush();
                 Global.exit(1); }); });
                 if (((!std.math.isFinite(scale)) or (scale < 1.0))) {
-                    if (Output.errorWriter().print("error: Invalid value for --compile-jit-policy: \"{s}\". Must be a number >= 1\n", .{ jit_policy })) |_| {} else |__ce_289| { _ = &__ce_289;  }
+                    if (Output.errorWriter().print("error: Invalid value for --compile-jit-policy: \"{s}\". Must be a number >= 1\n", .{ jit_policy })) |_| {} else |__ce_290| { _ = &__ce_290;  }
                     _ = Output.flush();
                     _ = Global.exit(1);
                 }
@@ -2186,7 +2196,7 @@ else => {
             if (args.option("--elide-lines")) |elide_lines| {
                 _ = &elide_lines;
                 if ((elide_lines.len > 0)) {
-                    ctx.bundler_options.elide_lines = (blk_catch_290: { break :blk_catch_290 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_290| { _ = &__ce_290; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
+                    ctx.bundler_options.elide_lines = (blk_catch_291: { break :blk_catch_291 ((std.fmt.parseInt(usize, elide_lines, 10)) catch |__ce_291| { _ = &__ce_291; _ = Output.prettyErrorln("<r><red>error<r>: Invalid elide-lines: \"{s}\"", .{ elide_lines });
                     Global.exit(1); }); });
                 }
             }
