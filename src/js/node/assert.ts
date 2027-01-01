@@ -24,6 +24,7 @@
 const { SafeMap, SafeSet, SafeWeakMap, SafeWeakSet } = require("internal/primordials");
 const {
   isKeyObject,
+  isCryptoKey,
   isPromise,
   isRegExp,
   isMap,
@@ -62,10 +63,6 @@ function isDeepEqual(a, b) {
 }
 const utilIsDeepStrictEqual = $newCppFunction("NodeUtilTypesModule.cpp", "jsFunctionIsDeepStrictEqual", 3);
 function isDeepStrictEqual(a, b) {
-  if (a !== b && a instanceof DataView && b instanceof DataView) {
-    void a.byteLength;
-    void b.byteLength;
-  }
   return utilIsDeepStrictEqual(a, b);
 }
 
@@ -381,7 +378,7 @@ function isSpecial(obj) {
   return obj == null || typeof obj !== "object" || Error.isError(obj) || isRegExp(obj) || isDate(obj);
 }
 
-const typesToCallDeepStrictEqualWith = [isKeyObject, isWeakSet, isWeakMap, Buffer.isBuffer];
+const typesToCallDeepStrictEqualWith = [isWeakSet, isWeakMap, Buffer.isBuffer];
 const SafeSetPrototypeIterator = SafeSet.prototype[SymbolIterator];
 const SafeMapPrototypeIterator = SafeMap.prototype[SymbolIterator];
 const SafeMapPrototypeHas = SafeMap.prototype.has;
@@ -456,6 +453,32 @@ function compareBranch(actual, expected, comparedObjects?) {
   for (const type of typesToCallDeepStrictEqualWith) {
     if (type(actual) || type(expected)) {
       return isDeepStrictEqual(actual, expected);
+    }
+  }
+
+  if (isKeyObject(actual) || isKeyObject(expected)) {
+    if (!isKeyObject(actual) || !isKeyObject(expected) || !actual.equals(expected)) {
+      return false;
+    }
+  }
+
+  if (isCryptoKey(actual) || isCryptoKey(expected)) {
+    if (!isCryptoKey(actual) || !isCryptoKey(expected)) {
+      return false;
+    }
+    if (
+      actual.type !== expected.type ||
+      actual.extractable !== expected.extractable ||
+      !isDeepStrictEqual(actual.algorithm, expected.algorithm) ||
+      !isDeepStrictEqual(actual.usages, expected.usages)
+    ) {
+      return false;
+    }
+    const crypto = require("node:crypto");
+    const aKey = crypto.KeyObject.from(actual);
+    const eKey = crypto.KeyObject.from(expected);
+    if (!aKey.equals(eKey)) {
+      return false;
     }
   }
 

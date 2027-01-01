@@ -1193,7 +1193,8 @@ static bool isWellKnownConstructor(JSValue value)
         || info == JSC::JSFloat64ArrayConstructor::info()
         || info == JSC::JSBigInt64ArrayConstructor::info()
         || info == JSC::JSBigUint64ArrayConstructor::info()
-        || info == JSC::JSDataViewConstructor::info();
+        || info == JSC::JSDataViewConstructor::info()
+        || WebCore::isBufferConstructor(info);
 }
 
 #if ENABLE(AOT)

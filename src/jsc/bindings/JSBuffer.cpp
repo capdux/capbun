@@ -3386,6 +3386,11 @@ const ClassInfo JSBufferPrototype::s_info = {
 
 const ClassInfo JSBufferConstructor::s_info = { "Buffer"_s, &Base::s_info, &jsBufferConstructorTable, nullptr, CREATE_METHOD_TABLE(JSBufferConstructor) };
 
+bool isBufferConstructor(const ClassInfo* info)
+{
+    return info == JSBufferConstructor::info();
+}
+
 void JSBufferConstructor::finishCreation(VM& vm, JSGlobalObject* globalObject, JSC::JSObject* prototype)
 {
     Base::finishCreation(vm, 3, "Buffer"_s, PropertyAdditionMode::WithoutStructureTransition);
