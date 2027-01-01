@@ -776,8 +776,12 @@ pub fn spawnMaybeSync(
         // pidfd; stdin/stdout/stderr are `.ignore` so their `closeIO` is a
         // no-op.
         if (Environment.isPosix) {
-            if (fd := spawned.stdout) fd.close();
-            if (fd := spawned.stderr) fd.close();
+            if (stdio[1].isPiped()) {
+                if (fd := spawned.stdout) fd.close();
+            }
+            if (stdio[2].isPiped()) {
+                if (fd := spawned.stderr) fd.close();
+            }
         } else {
             inline for (r of .{ spawned.stdout, spawned.stderr }) switch (r) {
                 .buffer => |pipe| pipe.close(Subprocess.onPipeClose),

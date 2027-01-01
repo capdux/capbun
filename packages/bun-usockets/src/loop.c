@@ -310,7 +310,7 @@ void us_internal_timer_sweep(struct us_loop_t *loop) {
 
     /* Low-priority sockets are parked on loop_data->low_prio_head instead of
      * group->head_sockets, so sweep them here using low_prio_iterator. */
-    static const unsigned char MAX_LOW_PRIO_TICKS = 15;
+    static const unsigned char MAX_LOW_PRIO_TICKS = 120 / LIBUS_TIMEOUT_GRANULARITY;
     for (loop_data->low_prio_iterator = loop_data->low_prio_head; loop_data->low_prio_iterator; ) {
         struct us_socket_t *s = loop_data->low_prio_iterator;
         unsigned char stamp = s->group->timestamp;

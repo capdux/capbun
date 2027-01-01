@@ -28,7 +28,7 @@ pub fn fromJS(arg: jsc.JSValue, globalThis: *jsc.JSGlobalObject): SignalCode! {
         const sig_u8: u8 = @intFromFloat(sig64);
         const code: SignalCode = @enumFromInt(sig_u8);
         return code;
-    } else if (arg.isString()) {
+    } else if (arg.isCell() && arg.jsType().isString()) {
         if (arg.asString().length() == 0) {
             return SignalCode.default;
         }

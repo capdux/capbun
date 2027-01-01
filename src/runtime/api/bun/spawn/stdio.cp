@@ -293,7 +293,7 @@ pub union(enum) Stdio {
                     0 => {},
                     1 => return globalThis.throwInvalidArguments("ReadableStream cannot be used for stdout yet. For now, do .stdout", .{}),
                     2 => return globalThis.throwInvalidArguments("ReadableStream cannot be used for stderr yet. For now, do .stderr", .{}),
-                    else => unreachable,
+                    else => return globalThis.throwInvalidArguments("ReadableStream cannot be used for stdio[{d}] yet", [i]),
                 }
                 const stream = brk: {
                     if (owned := owned_readable_stream) {
@@ -390,7 +390,7 @@ pub union(enum) Stdio {
                 0 => "stdin",
                 1 => "stdout",
                 2 => "stderr",
-                else => unreachable,
+                else => return globalThis.throwInvalidArguments("ReadableStream cannot be used for stdio[{d}] yet", [i]),
             };
 
             if (is_sync) {
@@ -408,6 +408,9 @@ pub union(enum) Stdio {
             if (array_buffer.byteSlice().len == 0) {
                 out_stdio.* = .ignore;
                 return;
+            }
+            if (i == 1 || i == 2) {
+                return globalThis.throwInvalidArguments("ArrayBufferView cannot be used for stdout/stderr yet", .{});
             }
 
             const copied_value = jsc.ArrayBuffer.createBuffer(globalThis, array_buffer.byteSlice())?;
@@ -671,7 +674,7 @@ pub union(enum) Stdio {
             }
         }
 
-        if (i != 0) {
+        if (i == 1 || i == 2) {
             let b = blob;
             b.detach();
             return globalThis.throwInvalidArguments("Blobs are immutable, and cannot be used for stdout/stderr", .{});
@@ -682,6 +685,12 @@ pub union(enum) Stdio {
             b.detach();
             stdio.* = .ignore;
             return;
+        }
+
+        if (i != 0) {
+            let b = blob;
+            b.detach();
+            return globalThis.throwInvalidArguments("Blob cannot be used for stdio[{d}] yet", [i]);
         }
 
         stdio.* = { blob: blob };

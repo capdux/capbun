@@ -1263,7 +1263,7 @@ pub fn onCompleteWithArray(self: *DNSLookup, result: jsc.JSValue) void {
             _ = &promise;
             self.promise = .{};
             const globalThis = self.globalThis;
-            if (promise.resolve(globalThis, result)) |_| {} else |__ce_12| { _ = &__ce_12;  }
+            if (promise.resolveTask(globalThis, result)) |_| {} else |__ce_12| { _ = &__ce_12;  }
             if (self.resolver) |resolver| {
                 _ = &resolver;
                 _ = resolver.requestCompleted();
@@ -1790,7 +1790,7 @@ pub fn lookupLibinfo(req: *Request, loop: jsc.EventLoopHandle) bool {
                 return false;
             }
             const getaddrinfo_async_start_ = getaddrinfo_async_start_opt.?;
-            var machport: bun.mach_port = (if (comptime @typeInfo(bun.mach_port) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(bun.mach_port, @enumFromInt(0)) else @as(bun.mach_port, 0));
+            var machport: bun.mach_port = (if (comptime @typeInfo(bun.mach_port) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(bun.mach_port, @enumFromInt(0)) else if (comptime @typeInfo(bun.mach_port) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(bun.mach_port, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(bun.mach_port, @intFromPtr(0)) else cp_cast_int(bun.mach_port, 0)) else if (comptime @typeInfo(bun.mach_port) == .float) cp_cast_float(bun.mach_port, 0) else @as(bun.mach_port, 0));
             _ = &machport;
             var service_buf: [32]u8 = undefined;
             _ = &service_buf;
@@ -1823,7 +1823,7 @@ pub fn libinfoCallback(status: i32, addr_info: ?*std.c.addrinfo, arg: ?*anyopaqu
                 const service: ?[*:0]u8 = (if ((req.key.port > 0)) (((std.fmt.bufPrintZ((&service_buf), "{d}", .{ req.key.port })) catch unreachable)).ptr else null);
                 if (LibInfo.getaddrinfo_async_start.get()) |getaddrinfo_async_start_| {
                     _ = &getaddrinfo_async_start_;
-                    var machport: bun.mach_port = (if (comptime @typeInfo(bun.mach_port) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(bun.mach_port, @enumFromInt(0)) else @as(bun.mach_port, 0));
+                    var machport: bun.mach_port = (if (comptime @typeInfo(bun.mach_port) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(bun.mach_port, @enumFromInt(0)) else if (comptime @typeInfo(bun.mach_port) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(bun.mach_port, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(bun.mach_port, @intFromPtr(0)) else cp_cast_int(bun.mach_port, 0)) else if (comptime @typeInfo(bun.mach_port) == .float) cp_cast_float(bun.mach_port, 0) else @as(bun.mach_port, 0));
                     _ = &machport;
                     var hints = getHints();
                     _ = &hints;
@@ -4167,7 +4167,7 @@ libuv.UV_EAI_AGAIN => GaiErrorInfo{ .code = "EAI_AGAIN", .errno = -3001 },
 libuv.UV_EAI_FAIL => GaiErrorInfo{ .code = "EAI_FAIL", .errno = -3004 },
 libuv.UV_EAI_MEMORY => GaiErrorInfo{ .code = "EAI_MEMORY", .errno = -3006 },
 libuv.UV_EAI_FAMILY => GaiErrorInfo{ .code = "EAI_FAMILY", .errno = -3005 },
-libuv.UV_EAI_ADDRFAMILY => GaiErrorInfo{ .code = "EAI_ADDRFAMILY", .errno = -3000 },
+libuv.UV_EAI_ADDRFAMILY => GaiErrorInfo{ .code = "DNS_EBADFAMILY", .errno = -3000 },
 libuv.UV_EAI_OVERFLOW => GaiErrorInfo{ .code = "EAI_OVERFLOW", .errno = -3009 },
 libuv.UV_EAI_SOCKTYPE => GaiErrorInfo{ .code = "EAI_SOCKTYPE", .errno = -3011 },
 libuv.UV_EAI_BADFLAGS => GaiErrorInfo{ .code = "EAI_BADFLAGS", .errno = -3002 },
@@ -4182,7 +4182,7 @@ else => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 },
 @intFromEnum(std.c.EAI.FAIL) => GaiErrorInfo{ .code = "EAI_FAIL", .errno = -3004 },
 @intFromEnum(std.c.EAI.MEMORY) => GaiErrorInfo{ .code = "EAI_MEMORY", .errno = -3006 },
 @intFromEnum(std.c.EAI.FAMILY) => GaiErrorInfo{ .code = "EAI_FAMILY", .errno = -3005 },
-@intFromEnum(std.c.EAI.ADDRFAMILY) => GaiErrorInfo{ .code = "EAI_ADDRFAMILY", .errno = -3000 },
+@intFromEnum(std.c.EAI.ADDRFAMILY) => GaiErrorInfo{ .code = "DNS_EBADFAMILY", .errno = -3000 },
 @intFromEnum(std.c.EAI.OVERFLOW) => GaiErrorInfo{ .code = "EAI_OVERFLOW", .errno = -3009 },
 @intFromEnum(std.c.EAI.SOCKTYPE) => GaiErrorInfo{ .code = "EAI_SOCKTYPE", .errno = -3011 },
 @intFromEnum(std.c.EAI.BADFLAGS) => GaiErrorInfo{ .code = "EAI_BADFLAGS", .errno = -3002 },

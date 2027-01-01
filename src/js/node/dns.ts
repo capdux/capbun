@@ -892,8 +892,9 @@ const promises = {
       switch (rrtype?.toLowerCase()) {
         case "a":
         case "aaaa":
-          return translateErrorCode(
-            Resolver.#getResolver(this).resolve(hostname, rrtype).then(promisifyResolveX(false)),
+          return Resolver.#getResolver(this).resolve(hostname, rrtype).then(
+            promisifyResolveX(false),
+            error => Promise.$reject(withTranslatedError(error, false)),
           );
         default:
           return translateErrorCode(Resolver.#getResolver(this).resolve(hostname, rrtype));
@@ -901,14 +902,16 @@ const promises = {
     }
 
     resolve4(hostname, options) {
-      return translateErrorCode(
-        Resolver.#getResolver(this).resolve(hostname, "A").then(promisifyResolveX(options?.ttl)),
+      return Resolver.#getResolver(this).resolve(hostname, "A").then(
+        promisifyResolveX(options?.ttl),
+        error => Promise.$reject(withTranslatedError(error, false)),
       );
     }
 
     resolve6(hostname, options) {
-      return translateErrorCode(
-        Resolver.#getResolver(this).resolve(hostname, "AAAA").then(promisifyResolveX(options?.ttl)),
+      return Resolver.#getResolver(this).resolve(hostname, "AAAA").then(
+        promisifyResolveX(options?.ttl),
+        error => Promise.$reject(withTranslatedError(error, false)),
       );
     }
 

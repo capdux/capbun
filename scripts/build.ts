@@ -122,6 +122,14 @@ async function main(): Promise<void> {
     }
   } else {
     // Local: configure, then spawn ninja.
+    const isQueryOnly =
+      args.ninjaArgs.some(a => /^-[jklv]*n/.test(a)) ||
+      (args.ninjaArgs.includes("-t") && args.ninjaArgs[args.ninjaArgs.indexOf("-t") + 1] === "targets");
+    if (partial.mode === "codegen" && args.execArgs.length > 0) {
+      throw new BuildError("mode=codegen builds no binary to run", {
+        hint: `Got positional args: ${args.execArgs.join(" ")}`,
+      });
+    }
     const result = await configure(partial);
 
     // Quiet one-liner when configure was a no-op — the full banner only
@@ -384,7 +392,12 @@ function parseArgs(argv: string[]): CliArgs {
     "pgoGenerate",
     "pgoUse",
     "androidNdk",
+    "freebsdSysroot",
+    "freebsdVersion",
+    "nodejsV8Version",
   ]);
+  // PartialConfig fields that are non-negative decimal integers.
+  const numberFields = new Set(["androidApiLevel"]);
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -393,10 +406,21 @@ function parseArgs(argv: string[]): CliArgs {
       continue;
     }
 
-    // Ninja passthrough: -j<N>, -v, -k<N>, -l<N>. Short flags only —
+    // Ninja passthrough: -j<N>, -v, -k<N>, -l<N>, -n, -t <tool>. Short flags only —
     // anything starting with `--` is OURS.
-    if (/^-[jklv]/.test(arg)) {
+    if (/^-[jklvn]/.test(arg)) {
       ninjaArgs.push(arg);
+      continue;
+    }
+    if (arg === "-t") {
+      const tool = argv[++i];
+      if (tool === undefined) {
+        throw new BuildError("-t requires a tool name");
+      }
+      if (tool !== "targets") {
+        throw new BuildError(`Unknown tool: -t ${tool}`);
+      }
+      ninjaArgs.push("-t", tool);
       continue;
     }
 
@@ -437,7 +461,12 @@ function parseArgs(argv: string[]): CliArgs {
     const rawKey = eq[1]!;
     const key = rawKey.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
     const isOurs =
-      key === "profile" || key === "target" || key === "configFile" || boolFields.has(key) || stringFields.has(key);
+      key === "profile" ||
+      key === "target" ||
+      key === "configFile" ||
+      boolFields.has(key) ||
+      stringFields.has(key) ||
+      numberFields.has(key);
 
     let value = eq[2];
     if (value === undefined) {
@@ -469,9 +498,14 @@ function parseArgs(argv: string[]): CliArgs {
       (overrides as Record<string, boolean>)[key] = parseBool(value);
     } else if (stringFields.has(key)) {
       (overrides as Record<string, string>)[key] = value;
+    } else if (numberFields.has(key)) {
+      if (!/^\d+$/.test(value)) {
+        throw new BuildError(`--${rawKey} takes a non-negative integer, got: ${JSON.stringify(value)}`);
+      }
+      (overrides as Record<string, number>)[key] = Number(value);
     } else {
       throw new BuildError(`Unknown config field: --${rawKey}`, {
-        hint: `Known fields: profile, target, ${[...boolFields, ...stringFields].sort().join(", ")}`,
+        hint: `Known fields: profile, target, ${[...boolFields, ...stringFields, ...numberFields].sort().join(", ")}`,
       });
     }
   }

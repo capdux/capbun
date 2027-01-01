@@ -566,7 +566,7 @@ export struct ErrorDeferred {
 
         const _self_guard = DeinitGuard<ErrorDeferred>{ ptr: _ };
         defer _.hostname = null;
-        return _.promise.reject(globalThis, instance);
+        return _.promise.rejectTask(globalThis, instance);
     }
 
     pub fn rejectLater(*_, globalThis: *jsc.JSGlobalObject) {

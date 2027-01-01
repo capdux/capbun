@@ -386,7 +386,7 @@ return globalThis.throwInvalidArguments("ReadableStream cannot be used for stdou
 return globalThis.throwInvalidArguments("ReadableStream cannot be used for stderr yet. For now, do .stderr", .{});
 },
 else => {
-_ = unreachable;
+return globalThis.throwInvalidArguments("ReadableStream cannot be used for stdio[{d}] yet", .{ i });
 },
 }
             const stream = brk: {
@@ -516,7 +516,9 @@ if ((i == 0)) {
 0 => "stdin",
 1 => "stdout",
 2 => "stderr",
-else => unreachable,
+else => {
+return globalThis.throwInvalidArguments("ReadableStream cannot be used for stdio[{d}] yet", .{ i });
+},
 });
                 if (is_sync) {
                     return globalThis.throwInvalidArguments("'{s}' ReadableStream cannot be used in sync mode", .{ name });
@@ -532,6 +534,9 @@ else => unreachable,
                 if ((array_buffer.byteSlice().len == 0)) {
                     out_stdio.* = .ignore;
                     return;
+                }
+                if (((i == 1) or (i == 2))) {
+                    return globalThis.throwInvalidArguments("ArrayBufferView cannot be used for stdout/stderr yet", .{});
                 }
                 const copied_value = try jsc.ArrayBuffer.createBuffer(globalThis, array_buffer.byteSlice());
                 const copied = (copied_value.asArrayBuffer(globalThis)).?;
@@ -838,7 +843,7 @@ var owned = result;
                     }
                 }
             }
-            if ((i != 0)) {
+            if (((i == 1) or (i == 2))) {
                 var b = blob;
                 _ = &b;
                 _ = b.detach();
@@ -850,6 +855,12 @@ var owned = result;
                 _ = b.detach();
                 stdio.* = .ignore;
                 return;
+            }
+            if ((i != 0)) {
+                var b = blob;
+                _ = &b;
+                _ = b.detach();
+                return globalThis.throwInvalidArguments("Blob cannot be used for stdio[{d}] yet", .{ i });
             }
             stdio.* = .{ .blob = blob };
             return;

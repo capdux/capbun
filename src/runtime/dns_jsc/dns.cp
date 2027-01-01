@@ -1187,7 +1187,7 @@ fn getaddrinfoErrorInfo(status: i32): GaiErrorInfo {
             libuv.UV_EAI_FAIL => GaiErrorInfo{ code: "EAI_FAIL", errno: -3004 },
             libuv.UV_EAI_MEMORY => GaiErrorInfo{ code: "EAI_MEMORY", errno: -3006 },
             libuv.UV_EAI_FAMILY => GaiErrorInfo{ code: "EAI_FAMILY", errno: -3005 },
-            libuv.UV_EAI_ADDRFAMILY => GaiErrorInfo{ code: "EAI_ADDRFAMILY", errno: -3000 },
+            libuv.UV_EAI_ADDRFAMILY => GaiErrorInfo{ code: "DNS_EBADFAMILY", errno: -3000 },
             libuv.UV_EAI_OVERFLOW => GaiErrorInfo{ code: "EAI_OVERFLOW", errno: -3009 },
             libuv.UV_EAI_SOCKTYPE => GaiErrorInfo{ code: "EAI_SOCKTYPE", errno: -3011 },
             libuv.UV_EAI_BADFLAGS => GaiErrorInfo{ code: "EAI_BADFLAGS", errno: -3002 },
@@ -1202,7 +1202,7 @@ fn getaddrinfoErrorInfo(status: i32): GaiErrorInfo {
         @intFromEnum(std.c.EAI.FAIL) => GaiErrorInfo{ code: "EAI_FAIL", errno: -3004 },
         @intFromEnum(std.c.EAI.MEMORY) => GaiErrorInfo{ code: "EAI_MEMORY", errno: -3006 },
         @intFromEnum(std.c.EAI.FAMILY) => GaiErrorInfo{ code: "EAI_FAMILY", errno: -3005 },
-        @intFromEnum(std.c.EAI.ADDRFAMILY) => GaiErrorInfo{ code: "EAI_ADDRFAMILY", errno: -3000 },
+        @intFromEnum(std.c.EAI.ADDRFAMILY) => GaiErrorInfo{ code: "DNS_EBADFAMILY", errno: -3000 },
         @intFromEnum(std.c.EAI.OVERFLOW) => GaiErrorInfo{ code: "EAI_OVERFLOW", errno: -3009 },
         @intFromEnum(std.c.EAI.SOCKTYPE) => GaiErrorInfo{ code: "EAI_SOCKTYPE", errno: -3011 },
         @intFromEnum(std.c.EAI.BADFLAGS) => GaiErrorInfo{ code: "EAI_BADFLAGS", errno: -3002 },
@@ -1311,7 +1311,7 @@ pub struct DNSLookup {
         let promise = _.promise;
         _.promise = .{};
         const globalThis = _.globalThis;
-        promise.resolve(globalThis, result) catch {};
+        promise.resolveTask(globalThis, result) catch {};
         if (resolver := _.resolver) {
             resolver.requestCompleted();
         }
