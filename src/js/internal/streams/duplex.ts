@@ -121,9 +121,11 @@ ObjectDefineProperties(Duplex.prototype, {
     set(value) {
       // Backward compatibility, the user is explicitly
       // managing destroyed.
-      if (this._readableState && this._writableState) {
-        this._readableState.destroyed = value;
-        this._writableState.destroyed = value;
+      const readableState = this._readableState;
+      let writableState;
+      if (readableState && (writableState = this._writableState)) {
+        readableState.destroyed = value;
+        writableState.destroyed = value;
       }
     },
   },

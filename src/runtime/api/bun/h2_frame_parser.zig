@@ -383,8 +383,10 @@ pub fn __cp_deinit(self: *SendDataFallbackGuard) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
             if ((!self.enqueued)) {
+                _ = self.parser.uncork();
                 _ = self.parser.dispatchWriteCallback(self.callback);
                 if (self.close) {
+                    _ = self.parser.uncork();
                     if (self.stream.waitForTrailers) {
                         _ = self.parser.dispatch(.onWantTrailers, self.stream.getIdentifier());
                     } else {

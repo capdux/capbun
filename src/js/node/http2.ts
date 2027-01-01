@@ -2735,6 +2735,10 @@ class Http2Stream extends Duplex {
           callback();
           return;
         }
+        if (this instanceof ServerHttp2Stream && !this.headersSent) {
+          callback();
+          return;
+        }
         if (native.writeStream(this.#id, "", "ascii", true, callback) === 5) {
           // HALF_CLOSED_LOCAL settled synchronously; the dispatch was suppressed.
           markWritableDone(this);
@@ -3438,7 +3442,9 @@ class ServerHttp2Stream extends Http2Stream {
       statusCode === HTTP_STATUS_NO_CONTENT ||
       statusCode === HTTP_STATUS_RESET_CONTENT ||
       statusCode === HTTP_STATUS_NOT_MODIFIED ||
-      this.headRequest === true
+      this.headRequest === true ||
+      this.writableEnded ||
+      this.writableFinished
     ) {
       endStream = true;
       waitForTrailers = false;
@@ -3452,7 +3458,7 @@ class ServerHttp2Stream extends Http2Stream {
     }
 
     const wireHeaders = rawHeadersList !== null ? rawHeadersList : headers;
-    const nativeOptions = options === undefined ? undefined : { endStream, waitForTrailers };
+    const nativeOptions = options === undefined && !endStream ? undefined : { endStream, waitForTrailers };
     session[bunHTTP2Native]?.request(this.id, undefined, wireHeaders, sensitiveNames, nativeOptions);
     if (waitForTrailers && !endStream) {
       this[bunHTTP2WaitForTrailers] = true;

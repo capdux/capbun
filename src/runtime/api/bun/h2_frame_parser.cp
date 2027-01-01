@@ -115,8 +115,10 @@ pub struct SendDataFallbackGuard {
     enqueued: bool,
     ~init() {
         if (!_.enqueued) {
+            _.parser.uncork();
             _.parser.dispatchWriteCallback(_.callback);
             if (_.close) {
+                _.parser.uncork();
                 if (_.stream.waitForTrailers) {
                     _.parser.dispatch(.onWantTrailers, _.stream.getIdentifier());
                 } else {

@@ -982,8 +982,9 @@ ObjectDefineProperties(Writable.prototype, {
     },
     set(val) {
       // Backwards compatible.
-      if (this._writableState) {
-        this._writableState.writable = !!val;
+      const state = this._writableState;
+      if (state) {
+        state.writable = !!val;
       }
     },
   },

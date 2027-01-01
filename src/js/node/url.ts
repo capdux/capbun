@@ -1151,6 +1151,7 @@ export default {
   Url,
   URLSearchParams,
   URL,
+  URLPattern,
   pathToFileURL: Bun.pathToFileURL,
   fileURLToPath,
   fileURLToPathBuffer,
