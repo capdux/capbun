@@ -798,9 +798,9 @@ static int us_quic_log_buf(void *ctx, const char *buf, size_t len) {
 static const struct lsquic_logger_if us_quic_logger = { us_quic_log_buf };
 #endif
 
-/* Called once via a thread-safe static local in uws_h3_create_app
- * (libuwsockets_h3.cpp), so quic.c stays free of pthread/call_once. */
-void us_quic_global_init(void) {
+/* lsquic_global_init() isn't idempotent: each call allocates a new SSL ex_data
+ * index, breaking in-flight node:quic sessions when H3 starts afterward. */
+static void us_quic_global_init_once(void) {
     lsquic_global_init(LSQUIC_GLOBAL_SERVER | LSQUIC_GLOBAL_CLIENT);
 #ifdef BUN_DEBUG
     if (getenv("BUN_DEBUG_lsquic")) {
@@ -809,6 +809,19 @@ void us_quic_global_init(void) {
     }
 #endif
 }
+#ifdef _WIN32
+static INIT_ONCE us_quic_global_once = INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK us_quic_global_init_win(PINIT_ONCE o, PVOID p, PVOID *c) {
+    (void)o; (void)p; (void)c;
+    us_quic_global_init_once();
+    return TRUE;
+}
+void us_quic_global_init(void) { InitOnceExecuteOnce(&us_quic_global_once, us_quic_global_init_win, NULL, NULL); }
+#else
+#include <pthread.h>
+static pthread_once_t us_quic_global_once = PTHREAD_ONCE_INIT;
+void us_quic_global_init(void) { pthread_once(&us_quic_global_once, us_quic_global_init_once); }
+#endif
 
 extern size_t BUN_DEFAULT_MAX_HTTP_HEADER_SIZE;
 
@@ -925,7 +938,7 @@ void us_quic_socket_context_shutdown(us_quic_socket_context_t *ctx) {
     /* GOAWAY every conn and flush; loop_post keeps ticking so in-flight
      * streams drain. New conns are rejected in on_new_conn while closing. */
     lsquic_engine_cooldown(ctx->engine);
-    if (!ctx->processing) {
+    if (!ctx->processing && ctx->conn_count == 0) {
         lsquic_engine_send_unsent_packets(ctx->engine);
         us_quic_process(ctx);
     } else {

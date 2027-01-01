@@ -1087,6 +1087,7 @@ pub fn writeInputChunk(self: *BufferOutputSinkImpl, chunk: []const u8, is_async:
                 }
             }
             return false; }); });
+            _ = self.flushByteStream();
             return true;
     }
     
@@ -1253,6 +1254,7 @@ pub fn done(self: *BufferOutputSinkImpl) void {
                 return;
             }
             _ = self.context.unprotectEndTagHandlers();
+            _ = self.flushByteStream();
             if (self.byte_stream) |bs| {
                 _ = &bs;
                 _ = self.clearStreamCancelHandler();
@@ -1269,13 +1271,20 @@ pub fn done(self: *BufferOutputSinkImpl) void {
             _ = (blk_catch_15: { break :blk_catch_15 ((prev_value.resolve(bodyValue, self.global, null)) catch |__ce_15| { _ = &__ce_15;  }); });
     }
     
-pub fn write(self: *BufferOutputSinkImpl, bytes: []const u8) void {
-            if ((self.failed or self.cancelled)) {
+pub fn flushByteStream(self: *BufferOutputSinkImpl) void {
+            if (((self.failed or self.cancelled) or (self.bytes.list.items.len == 0))) {
                 return;
             }
             if (self.byte_stream) |bs| {
                 _ = &bs;
-                _ = (blk_catch_16: { break :blk_catch_16 ((bs.onData(.{ .temporary = bun.ByteList.fromBorrowedSliceDangerous(bytes) }, bun.default_allocator)) catch |__ce_16| { _ = &__ce_16;  }); });
+                const slice = self.bytes.slice();
+                _ = (blk_catch_16: { break :blk_catch_16 ((bs.onData(.{ .temporary = bun.ByteList.fromBorrowedSliceDangerous(slice) }, bun.default_allocator)) catch |__ce_16| { _ = &__ce_16;  }); });
+                _ = self.bytes.list.clearRetainingCapacity();
+            }
+    }
+    
+pub fn write(self: *BufferOutputSinkImpl, bytes: []const u8) void {
+            if ((self.failed or self.cancelled)) {
                 return;
             }
             _ = bun.handleOom(self.bytes.append(bytes));

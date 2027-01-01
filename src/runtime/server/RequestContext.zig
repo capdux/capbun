@@ -539,7 +539,7 @@ pub fn setAbortHandler(self: *@This()) void {
             if (self.resp) |resp| {
                 _ = &resp;
                 self.flags.has_abort_handler = true;
-                if (((!is_mux) and (resp.isClosed() or ((self.server != null) and self.server.?.flags.terminated)))) {
+                if ((resp.isClosed() or ((self.server != null) and self.server.?.flags.terminated))) {
                     if (self.req) |req| {
                         _ = &req;
                         if (self.request_weakref.get()) |request| {
@@ -1933,6 +1933,11 @@ pub fn doRenderStream(pair: *StreamPair) void {
             }
             if ((req_ctx.resp == null)) {
                 _ = discardStreamAfterAbort(req_ctx, stream, globalThis);
+                if ((!req_ctx.flags.aborted)) {
+                    _ = req_ctx.endRequestStreamingAndDrain();
+                    _ = req_ctx.reclaimPromiseCell();
+                    _ = req_ctx.deref();
+                }
                 return;
             }
             req_ctx.flags.aborted = (req_ctx.flags.aborted or response_stream.sink.aborted);

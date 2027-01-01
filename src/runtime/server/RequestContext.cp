@@ -218,7 +218,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             if (_.flags.has_abort_handler) return;
             if (resp := _.resp) {
                 _.flags.has_abort_handler = true;
-                if (!is_mux && (resp.isClosed() || (_.server != null && _.server.?.flags.terminated))) {
+                if (resp.isClosed() || (_.server != null && _.server.?.flags.terminated)) {
                     if (req := _.req) {
                         if (request := _.request_weakref.get()) {
                             _.toAsyncWithoutAbortHandler(req, request);
@@ -1378,6 +1378,11 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             }
             if (req_ctx.resp == null) {
                 discardStreamAfterAbort(req_ctx, stream, globalThis);
+                if (!req_ctx.flags.aborted) {
+                    req_ctx.endRequestStreamingAndDrain();
+                    req_ctx.reclaimPromiseCell();
+                    req_ctx.deref();
+                }
                 return;
             }
             req_ctx.flags.aborted = req_ctx.flags.aborted || response_stream.sink.aborted;

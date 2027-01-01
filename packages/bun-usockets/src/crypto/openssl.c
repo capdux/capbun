@@ -1633,12 +1633,10 @@ static long us_internal_verify_peer_certificate(const SSL *ssl, long def) {
     if (SSL_is_server(ssl) && !(SSL_get_verify_mode(ssl) & SSL_VERIFY_PEER)) {
       return X509_V_OK;
     }
-    const SSL_CIPHER *curr_cipher = SSL_get_current_cipher(ssl);
-    const SSL_SESSION *sess = SSL_get_session(ssl);
-    if ((curr_cipher && SSL_CIPHER_get_auth_nid(curr_cipher) == NID_auth_psk) ||
-        (sess && SSL_SESSION_get_protocol_version(sess) == TLS1_3_VERSION &&
-         SSL_session_reused(ssl))) {
-      return X509_V_OK;
+    if (!SSL_is_server(ssl)) {
+      const SSL_CIPHER *curr_cipher = SSL_get_current_cipher(ssl);
+      if (curr_cipher && SSL_CIPHER_get_auth_nid(curr_cipher) == NID_auth_psk)
+        return X509_V_OK;
     }
   }
   return err;

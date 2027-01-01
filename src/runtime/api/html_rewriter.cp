@@ -856,6 +856,7 @@ pub struct BufferOutputSinkImpl {
             }
             return false;
         };
+        _.flushByteStream();
         return true;
     }
     fn endInput(*_, is_async: bool) {
@@ -998,6 +999,7 @@ pub struct BufferOutputSinkImpl {
     fn done(*_) {
         if (_.failed || _.cancelled) return;
         _.context.unprotectEndTagHandlers();
+        _.flushByteStream();
         if (bs := _.byte_stream) {
             _.clearStreamCancelHandler();
             _.byte_stream = null;
@@ -1025,12 +1027,16 @@ pub struct BufferOutputSinkImpl {
             null,
         ) catch {}; // TODO: properly propagate exception upwards
     }
+    fn flushByteStream(*_) {
+        if (_.failed || _.cancelled || _.bytes.list.items.len == 0) return;
+        if (bs := _.byte_stream) {
+            const slice = _.bytes.slice();
+            bs.onData(.{ .temporary = bun.ByteList.fromBorrowedSliceDangerous(slice) }, bun.default_allocator) catch {};
+            _.bytes.list.clearRetainingCapacity();
+        }
+    }
     fn write(*_, bytes: []const u8) {
         if (_.failed || _.cancelled) return;
-        if (bs := _.byte_stream) {
-            bs.onData(.{ .temporary = bun.ByteList.fromBorrowedSliceDangerous(bytes) }, bun.default_allocator) catch {};
-            return;
-        }
         bun.handleOom(_.bytes.append(bytes));
     }
     fn deinit(*_) {

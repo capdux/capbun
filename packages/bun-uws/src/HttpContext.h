@@ -301,6 +301,11 @@ private:
                     length = (int) h2Replay.size();
                 }
             }
+        } else if (httpContextData->onHttp2 && !httpContextData->allowHttp1 && !httpResponseData->socketData && httpResponseData->inStream == nullptr) {
+            static constexpr std::string_view k505 = "HTTP/1.1 505 HTTP Version Not Supported\r\nConnection: close\r\nContent-Length: 0\r\n\r\n";
+            us_socket_write(s, k505.data(), (int) k505.size());
+            us_socket_unref(s);
+            return us_socket_close(s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, nullptr);
         }
 
         if (!httpResponseData->socketData

@@ -703,7 +703,7 @@ function TLSSocket(socket?, options?) {
   const isNetSocketOrDuplex = isStreamLike(socket);
 
   if (isNetSocketOrDuplex) {
-    options = { ...options, allowHalfOpen: socket.allowHalfOpen, onread: null };
+    options = { ...options, allowHalfOpen: options?.allowHalfOpen ?? (socket instanceof NetSocket ? socket.allowHalfOpen : false), onread: null };
   } else if (socket !== undefined && options !== undefined) {
     throw new TypeError("socket must be an instance of net.Socket or Duplex");
   } else {
@@ -713,7 +713,7 @@ function TLSSocket(socket?, options?) {
       throw new TypeError("socket must be an instance of net.Socket or Duplex");
     }
     if (wrapped) {
-      options = { ...options, allowHalfOpen: wrapped.allowHalfOpen, onread: null };
+      options = { ...options, allowHalfOpen: options.allowHalfOpen ?? (wrapped instanceof NetSocket ? wrapped.allowHalfOpen : false), onread: null };
     }
   }
 

@@ -144,6 +144,7 @@ pub @c struct ExtHttpPrio {
 
 pub @c {
     fn lsquic_global_init(flags: c_int): c_int;
+    fn us_quic_global_init();
     fn lsquic_engine_destroy(engine: *lsquic_engine);
     fn lsquic_engine_conn_count(engine: *const lsquic_engine): c_uint;
     fn lsquic_engine_cid_in_use(engine: *lsquic_engine, cid: [*]const u8, cid_len: usize): c_int;
@@ -313,7 +314,7 @@ pub fn ctxRef(comptime T: type, ctx: *!?): (*T)? {
 }
 
 pub fn globalInit() {
-    * = lsquic_global_init(LSQUIC_GLOBAL_CLIENT | LSQUIC_GLOBAL_SERVER);
+    us_quic_global_init();
 }
 
 pub fn enableLogging(level: [*:0]const u8) {

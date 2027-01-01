@@ -12,6 +12,8 @@ pub const DeferredRepeatingTask = *const fn (TaskContext) bool;
     map: std.AutoArrayHashMapUnmanaged(RawContext, DeferredRepeatingTask) = .{},
     posted_since_run: bool = false,
     cursor: usize = 0,
+    run_i: usize = 0,
+    in_run: bool = false,
     passes_count: u32 = 0,
 
     fn postTask(*_, ctx: RawContext, task: DeferredRepeatingTask): bool {
@@ -24,6 +26,13 @@ pub const DeferredRepeatingTask = *const fn (TaskContext) bool;
 
     fn unregisterTask(*_, ctx: RawContext): bool {
         if (index := _.map.getIndex(ctx)) {
+            if (_.in_run && index < _.cursor) {
+                _.countAsPosted();
+                _.map.orderedRemoveAt(index);
+                _.cursor -= 1;
+                if (_.run_i > index) _.run_i -= 1;
+                return true;
+            }
             if (index < _.cursor) {
                 _.countAsPosted();
             }
@@ -49,25 +58,30 @@ pub const DeferredRepeatingTask = *const fn (TaskContext) bool;
         _.passes_count +%= 1;
         _.posted_since_run = false;
         const outer_cursor = _.cursor;
-        let i: usize = 0;
+        const outer_run_i = _.run_i;
+        const outer_in_run = _.in_run;
+        _.in_run = true;
+        _.run_i = 0;
         let remaining: usize = _.map.count();
-        while (remaining > 0 && i < _.map.count()) {
+        while (remaining > 0 && _.run_i < _.map.count()) {
             remaining -= 1;
-            const key = _.map.keys()[i];
+            const key = _.map.keys()[_.run_i];
             if (nn := key) {
-                const task_fn = _.map.values()[i];
-                _.cursor = i;
+                const task_fn = _.map.values()[_.run_i];
+                _.cursor = _.run_i;
                 const keep = task_fn(nn);
                 if (!keep) {
                     * = _.map.swapRemove(key);
-                } else if (i < _.map.count() && _.map.keys()[i] == key) {
-                    i += 1;
+                } else if (_.run_i < _.map.count() && _.map.keys()[_.run_i] == key) {
+                    _.run_i += 1;
                 }
             } else {
-                _.map.swapRemoveAt(i);
+                _.map.swapRemoveAt(_.run_i);
             }
         }
         _.cursor = outer_cursor;
+        _.run_i = outer_run_i;
+        _.in_run = outer_in_run;
     }
 
     fn deinit(*_) {
