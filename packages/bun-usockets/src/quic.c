@@ -770,12 +770,28 @@ static void us_quic_on_read(lsquic_stream_t *stream, lsquic_stream_ctx_t *h) {
     if (us_quic_deliver_hset(stream, s) < 0) return;
 
     ssize_t r;
-    while ((r = lsquic_stream_read(stream, ctx->read_buf, US_QUIC_READ_BUF)) > 0) {
-        if (ctx->on_stream_data)
-            ctx->on_stream_data(s, ctx->read_buf, (unsigned int) r, 0);
-        if (!s->stream) return;
+    for (;;) {
+        errno = 0;
+        r = lsquic_stream_read(stream, ctx->read_buf, US_QUIC_READ_BUF);
+        if (r > 0) {
+            if (ctx->on_stream_data)
+                ctx->on_stream_data(s, ctx->read_buf, (unsigned int) r, 0);
+            if (!s->stream) return;
+            continue;
+        }
+        if (ctx->is_client && r < 0 && errno == 0) {
+            int d = us_quic_deliver_hset(stream, s);
+            if (d < 0) return;
+            if (d > 0) continue;
+        }
+        break;
     }
     if (r < 0 && errno != EWOULDBLOCK && errno != EAGAIN) {
+        if (ctx->is_client) {
+            int d;
+            while ((d = us_quic_deliver_hset(stream, s)) > 0) {}
+            if (d < 0) return;
+        }
         lsquic_stream_close(stream);
         return;
     }
@@ -1807,6 +1823,10 @@ void us_quic_socket_make_stream(us_quic_socket_t *s) {
     if (!s->conn) return;
     lsquic_conn_make_stream(s->conn);
     s->ctx->pending_write_bytes++;
+    if (s->ctx->processing) {
+        s->needs_tick = 1;
+        s->ctx->has_pending_tick = 1;
+    }
 }
 
 unsigned us_quic_socket_streams_avail(us_quic_socket_t *s) {

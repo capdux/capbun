@@ -234,6 +234,7 @@ pub struct Flags {
     force_http1: bool = false,
     force_http3: bool = false,
     h3_retried: bool = false,
+    h3_alt_svc_failed: bool = false,
     is_waiting_cert_verification: bool = false,
     pool_bypass: PoolBypass = .off,
     _: u8 = 0,
@@ -1287,7 +1288,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         if (p := _.tls_props) {
             if (p.get().requires_custom_request_ctx) return false;
         }
-        return h3AltSvcEnabled();
+        return h3AltSvcEnabled() && !_.flags.h3_alt_svc_failed;
     }
 
     fn hasTlsOptionsUnsupportedByH3(): bool {
@@ -1334,6 +1335,20 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         bun.debugAssert(_.h2 == null);
         _.unregisterAbortTracker();
         _.flags.force_http1 = true;
+        _.flags.protocol = .http1_1;
+        const body = _.state.original_request_body;
+        const body_out = _.state.body_out_str.?;
+        _.state.original_request_body = { bytes: "" };
+        _.state.reset(_.allocator);
+        _.start(body, body_out);
+    }
+
+    fn h3UpgradeFailed(*_, err: anyerror) {
+        if (_.flags.force_http3 || _.state.request_stage != .pending) {
+            return _.failFromH2(err);
+        }
+        _.unregisterAbortTracker();
+        _.flags.h3_alt_svc_failed = true;
         _.flags.protocol = .http1_1;
         const body = _.state.original_request_body;
         const body_out = _.state.body_out_str.?;
@@ -1469,6 +1484,7 @@ fn hasConnectionToken(value: []const u8, token: []const u8): bool {
         _.state.reset(_.allocator);
         _.flags.proxy_tunneling = false;
         _.flags.protocol = .http1_1;
+        _.flags.h3_alt_svc_failed = false;
         _.reevaluateProxyForRedirect();
         return _.start(request_body, body_out_str);
     }

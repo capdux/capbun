@@ -191,6 +191,8 @@ pub @c {
     fn lsquic_conn_make_uni_stream(c: *lsquic_conn);
     fn lsquic_conn_n_avail_streams(c: *const lsquic_conn): c_uint;
     fn lsquic_conn_n_pending_streams(c: *const lsquic_conn): c_uint;
+    fn lsquic_conn_cancel_pending_streams(c: *lsquic_conn, n: c_uint): c_uint;
+    fn lsquic_conn_cancel_pending_uni_streams(c: *lsquic_conn, n: c_uint): c_uint;
     fn lsquic_conn_get_sockaddr(
         c: *lsquic_conn,
         local: **const posix.sockaddr!,

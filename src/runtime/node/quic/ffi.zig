@@ -293,6 +293,10 @@ pub extern "c" fn lsquic_conn_n_avail_streams(c: *const lsquic_conn) callconv(.c
 
 pub extern "c" fn lsquic_conn_n_pending_streams(c: *const lsquic_conn) callconv(.c) c_uint;
 
+pub extern "c" fn lsquic_conn_cancel_pending_streams(c: *lsquic_conn, n: c_uint) callconv(.c) c_uint;
+
+pub extern "c" fn lsquic_conn_cancel_pending_uni_streams(c: *lsquic_conn, n: c_uint) callconv(.c) c_uint;
+
 pub extern "c" fn lsquic_conn_get_sockaddr(c: *lsquic_conn, local: **const posix.sockaddr, peer: **const posix.sockaddr) callconv(.c) c_int;
 
 pub extern "c" fn lsquic_conn_get_sni(c: *lsquic_conn) callconv(.c) ?[*:0]const u8;

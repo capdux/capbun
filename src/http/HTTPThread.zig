@@ -758,11 +758,13 @@ const is_tls = false;
 },
 }
                 } else {
-                    for (cp_iter_slice(self.in_flight.items())) |tl| {
-                        _ = &tl;
-                        if ((tl.async_http.async_http_id == resume_msg.async_http_id)) {
-                            _ = tl.async_http.client.resumeReceive(false, bun.http.NewHTTPContext(false).HTTPSocket.detached);
-                            break;
+                    if ((!bun.http.H3.ClientContext.resumeReceiveByHttpId(resume_msg.async_http_id))) {
+                        for (cp_iter_slice(self.in_flight.items())) |tl| {
+                            _ = &tl;
+                            if ((tl.async_http.async_http_id == resume_msg.async_http_id)) {
+                                _ = tl.async_http.client.resumeReceive(false, bun.http.NewHTTPContext(false).HTTPSocket.detached);
+                                break;
+                            }
                         }
                     }
                 }

@@ -297,6 +297,7 @@ pub const Flags = packed struct(u32) {
     force_http1: bool = false,
     force_http3: bool = false,
     h3_retried: bool = false,
+    h3_alt_svc_failed: bool = false,
     is_waiting_cert_verification: bool = false,
     pool_bypass: PoolBypass = .off,
     _: u8 = 0,
@@ -693,7 +694,7 @@ pub fn canTryH3AltSvc(self: HTTPClient) bool {
                 return false;
             }
         }
-        return h3AltSvcEnabled();
+        return (h3AltSvcEnabled() and (!self.flags.h3_alt_svc_failed));
 }
 
 pub fn hasTlsOptionsUnsupportedByH3(self: HTTPClient) bool {
@@ -735,6 +736,20 @@ pub fn retryOverHttp1(self: *HTTPClient) void {
         _ = bun.debugAssert((self.h2 == null));
         _ = self.unregisterAbortTracker();
         self.flags.force_http1 = true;
+        self.flags.protocol = .http1_1;
+        const body = self.state.original_request_body;
+        const body_out = self.state.body_out_str.?;
+        self.state.original_request_body = .{ .bytes = "" };
+        _ = self.state.reset(self.allocator);
+        _ = self.start(body, body_out);
+}
+
+pub fn h3UpgradeFailed(self: *HTTPClient, err: anyerror) void {
+        if ((self.flags.force_http3 or (self.state.request_stage != .pending))) {
+            return self.failFromH2(err);
+        }
+        _ = self.unregisterAbortTracker();
+        self.flags.h3_alt_svc_failed = true;
         self.flags.protocol = .http1_1;
         const body = self.state.original_request_body;
         const body_out = self.state.body_out_str.?;
@@ -886,6 +901,7 @@ _ = sf.rewind();
         _ = self.state.reset(self.allocator);
         self.flags.proxy_tunneling = false;
         self.flags.protocol = .http1_1;
+        self.flags.h3_alt_svc_failed = false;
         _ = self.reevaluateProxyForRedirect();
         return self.start(request_body, body_out_str);
 }

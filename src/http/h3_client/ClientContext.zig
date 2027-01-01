@@ -170,6 +170,19 @@ pub fn streamBodyByHttpId(async_http_id: u32, ended: bool) void {
         }
 }
 
+pub fn resumeReceiveByHttpId(async_http_id: u32) bool {
+        if (instance) |this_inst| {
+            _ = &this_inst;
+            for (this_inst.sessions.items) |s| {
+                _ = &s;
+                if (s.resumeReceiveByHttpId(async_http_id)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+}
+
 pub fn closeIdleSessions(pool_id: u64) void {
         if (instance) |this_inst| {
             _ = &this_inst;
@@ -204,8 +217,8 @@ pub fn getOrCreate(loop: *uws.Loop) ?*ClientContext {
         }
         const qctx = maybe_qctx.?;
         _ = callbacks.register(qctx);
-        var ctx = bun.handleOom((blk_u_8: {
-        break :blk_u_8 bun.default_allocator.create(ClientContext);
+        var ctx = bun.handleOom((blk_u_9: {
+        break :blk_u_9 bun.default_allocator.create(ClientContext);
 
 }));
         _ = &ctx;

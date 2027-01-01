@@ -38,11 +38,13 @@ export @root struct PendingConnect {
             }
             return;
         }
+        const res = bun.dns.internal.getRequestResult(unsafe { @ptrCast(@alignCast(_.pc.addrinfo())) });
+        const dns_failed = res.err != 0 || res.info == null;
         if (qs := _.pc.resolved()) {
             _.session.qsocket = qs;
             qs.ext(ClientSession).* = _.session;
         } else {
-            failSession(_.session, error.DNSResolutionFailed);
+            failSession(_.session, if (dns_failed) error.DNSResolutionFailed else error.ConnectionRefused);
             return;
         }
     }
@@ -77,7 +79,7 @@ export @root struct PendingConnect {
             const cl = stream.client;
             session.detach(stream);
             if (cl_ := cl) {
-                cl_.failFromH2(e);
+                cl_.h3UpgradeFailed(e);
             }
         }
         * = bun.http.H3.live_sessions.fetchSub(1, .monotonic);

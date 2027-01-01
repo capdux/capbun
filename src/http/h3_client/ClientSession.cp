@@ -130,6 +130,20 @@ export @root struct ClientSession {
         }
     }
 
+    fn resumeReceiveByHttpId(*_, async_http_id: u32): bool {
+        for (stream of _.pending.items) {
+            if (client := stream.client) {
+                if (client.async_http_id != async_http_id) continue;
+                client.resumeReceive(false, bun.http.NewHTTPContext(false).HTTPSocket.detached);
+                if (qs := stream.qstream) {
+                    qs.holdWindow(client.holdsOffReceiving());
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
     fn detach(*_, stream: *Stream) {
         _.detachWith(stream, false);
     }
@@ -170,6 +184,11 @@ export @root struct ClientSession {
         let client_opt = stream.client;
         if (client_opt == null) return _.fail(stream, e);
         const client = client_opt.?;
+        if (!_.handshake_done && !client.flags.force_http3) {
+            stream.abort();
+            _.detachWith(stream, true);
+            return client.h3UpgradeFailed(e);
+        }
         const replay_safe = !stream.headers_sent || stream.peer_rejected || client.method.isIdempotent();
         if (client.flags.h3_retried || stream.is_streaming_body || !replay_safe) {
             return _.fail(stream, e);
@@ -191,7 +210,7 @@ export @root struct ClientSession {
         stream.abort();
         _.detachWith(stream, true);
         if (!ctx.connect(client, host, port)) {
-            client.failFromH2(e);
+            client.h3UpgradeFailed(e);
         }
     }
 

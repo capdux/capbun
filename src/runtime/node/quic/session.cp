@@ -743,15 +743,27 @@ pub @c struct QuicSession {
                 i += 1;
             }
         }
-        for (*slot of _.inner.pending_local_bidi.items) {
-            if (s := slot) {
-                if (s.key == key) slot = null;
+        let j: usize = 0;
+        while (j < _.inner.pending_local_bidi.items.len) {
+            if (s := _.inner.pending_local_bidi.items[j]) {
+                if (s.key == key) {
+                    * = _.inner.pending_local_bidi.orderedRemove(j);
+                    if (c := _.conn) * = ffi.lsquic_conn_cancel_pending_streams(c, 1);
+                    continue;
+                }
             }
+            j += 1;
         }
-        for (*slot of _.inner.pending_local_uni.items) {
-            if (s := slot) {
-                if (s.key == key) slot = null;
+        j = 0;
+        while (j < _.inner.pending_local_uni.items.len) {
+            if (s := _.inner.pending_local_uni.items[j]) {
+                if (s.key == key) {
+                    * = _.inner.pending_local_uni.orderedRemove(j);
+                    if (c := _.conn) * = ffi.lsquic_conn_cancel_pending_uni_streams(c, 1);
+                    continue;
+                }
             }
+            j += 1;
         }
     }
 

@@ -1058,16 +1058,7 @@ setCallbacks({
     if (error !== undefined) {
       error = convertQuicError(error);
     } else if (this[kOwner] && !this[kOwner].destroyed) {
-      const resetCode = getQuicStreamState(this[kOwner]).resetCode;
-      if (resetCode !== undefined && resetCode > 0n) {
-        error = makeQuicError(
-          "ERR_QUIC_APPLICATION_ERROR",
-          "QUIC application error",
-          "application",
-          resetCode,
-          `stream reset with code ${resetCode}`,
-        );
-      }
+      error = streamResetError(this[kOwner]);
     }
     debug(`stream ${this[kOwner].id} closed callback with error: ${error}`);
     this[kOwner][kFinishClose](error);
@@ -1570,6 +1561,7 @@ let getQuicStreamState;
 let isReceiveOnlyQuicStream;
 let getQuicSessionState;
 let isQuicSessionDestroying;
+let isQuicSessionClosedByNative;
 let getQuicEndpointState;
 let assertIsQuicEndpoint;
 let assertIsQuicStream;
@@ -1580,6 +1572,19 @@ let assertEndpointIsNotBusy;
 let isQuicStream;
 let isQuicSession;
 let isQuicEndpoint;
+
+function streamResetError(stream) {
+  const resetCode = getQuicStreamState(stream).resetCode;
+  if (resetCode !== undefined && resetCode > 0n) {
+    return makeQuicError(
+      "ERR_QUIC_APPLICATION_ERROR",
+      "QUIC application error",
+      "application",
+      resetCode,
+      `stream reset with code ${resetCode}`,
+    );
+  }
+}
 
 function maybeGetCloseError(context, status, pendingError) {
   switch (context) {
@@ -1620,6 +1625,8 @@ class QuicStream {
     iteratorLocked: false,
     outboundSet: false,
     localResetError: undefined,
+    finReceivedSnapshot: undefined,
+    cutByConnection: false,
     writer: undefined,
     fileHandle: undefined,
     headers: undefined,
@@ -1722,6 +1729,14 @@ class QuicStream {
         return new ERR_INVALID_STATE("The stream is not readable");
       },
     });
+
+    // The stream was destroyed before a FIN arrived, so the read is truncated. `closed` has the reason.
+    const writeOnly = inner.direction === kStreamDirectionUnidirectional && inner.isLocal;
+    if (inner.finReceivedSnapshot === false && !writeOnly) {
+      await this.closed;
+      // An idle timeout and a close with no error code leave `closed` fulfilled.
+      if (inner.cutByConnection) throw ERR_QUIC_STREAM_ABORTED("Stream aborted before FIN was received");
+    }
   }
 
   /**
@@ -2084,8 +2099,15 @@ class QuicStream {
         this.#handle.abortForDestroy(wantStop ? abortCode : undefined, wantReset ? abortCode : undefined);
       }
     }
+    // Node doesn't call `onerror` for a stream that its connection closed. `session.closed` rejects with the same error.
+    const closedByConnection = cascadingFromSessionDestroy && isQuicSessionClosedByNative(inner.session);
+    // As in Node, the read of a stream that the peer never wrote to just ends.
+    inner.cutByConnection = closedByConnection && (inner.headers !== undefined || this.stats.bytesReceived > 0n);
+    if (closedByConnection) error ??= inner.localResetError ?? streamResetError(this);
     const { onerror } = inner;
-    if (error !== undefined && typeof onerror === "function") {
+    if (error !== undefined && closedByConnection) {
+      markPromiseAsHandled(this.closed);
+    } else if (error !== undefined && typeof onerror === "function") {
       invokeOnerror(onerror, error);
     }
     const handle = this.#handle;
@@ -2537,6 +2559,7 @@ class QuicStream {
     }
     inner.stats?.[kFinishClose]();
     inner.earlySnapshot = inner.state?.early;
+    inner.finReceivedSnapshot = inner.state?.finReceived;
     inner.state?.[kFinishClose]();
     inner.session[kRemoveStream](this);
     inner.writer?.fail(error);
@@ -2716,6 +2739,7 @@ class QuicSession {
     isPendingClose: false,
     selfInitiatedClose: false,
     destroying: false,
+    closedByNative: false,
     handshakeCompleted: false,
     pendingClose: PromiseWithResolvers(),
     pendingOpen: PromiseWithResolvers(),
@@ -2769,6 +2793,11 @@ class QuicSession {
     isQuicSessionDestroying = function (session) {
       assertIsQuicSession(session);
       return session.#inner.destroying;
+    };
+
+    isQuicSessionClosedByNative = function (session) {
+      assertIsQuicSession(session);
+      return session.#inner.closedByNative;
     };
   }
 
@@ -3604,6 +3633,7 @@ class QuicSession {
    * @param {string} [reason]
    */
   [kFinishClose](errorType, code, reason, errorName) {
+    this.#inner.closedByNative = true;
     if (code === 0n) {
       debug("finishing closing the session with no error");
       this.destroy();

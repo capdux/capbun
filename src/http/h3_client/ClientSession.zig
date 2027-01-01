@@ -182,6 +182,25 @@ pub fn streamBodyByHttpId(self: *ClientSession, async_http_id: u32, ended: bool)
         }
 }
 
+pub fn resumeReceiveByHttpId(self: *ClientSession, async_http_id: u32) bool {
+        for (self.pending.items) |stream| {
+            _ = &stream;
+            if (stream.client) |client| {
+                _ = &client;
+                if ((client.async_http_id != async_http_id)) {
+                    continue;
+                }
+                _ = client.resumeReceive(false, bun.http.NewHTTPContext(false).HTTPSocket.detached);
+                if (stream.qstream) |qs| {
+                    _ = &qs;
+                    _ = qs.holdWindow(client.holdsOffReceiving());
+                }
+                return true;
+            }
+        }
+        return false;
+}
+
 pub fn detach(self: *ClientSession, stream: *Stream) void {
         _ = self.detachWith(stream, false);
 }
@@ -235,6 +254,11 @@ pub fn retryOrFail(self: *ClientSession, stream: *Stream, e: anyerror) void {
             return self.fail(stream, e);
         }
         const client = client_opt.?;
+        if (((!self.handshake_done) and (!client.flags.force_http3))) {
+            _ = stream.abort();
+            _ = self.detachWith(stream, true);
+            return client.h3UpgradeFailed(e);
+        }
         const replay_safe = (((!stream.headers_sent) or stream.peer_rejected) or client.method.isIdempotent());
         if (((client.flags.h3_retried or stream.is_streaming_body) or (!replay_safe))) {
             return self.fail(stream, e);
@@ -256,8 +280,8 @@ pub fn retryOrFail(self: *ClientSession, stream: *Stream, e: anyerror) void {
             self.closed = true;
         }
         const port = self.port;
-        const host = bun.handleOom((blk_u_1: {
-        break :blk_u_1 bun.default_allocator.dupe(u8, self.hostname);
+        const host = bun.handleOom((blk_u_2: {
+        break :blk_u_2 bun.default_allocator.dupe(u8, self.hostname);
 
 }));
         var _host_guard = FreeDefaultGuard(@TypeOf(host)){ .slice = host };
@@ -267,7 +291,7 @@ pub fn retryOrFail(self: *ClientSession, stream: *Stream, e: anyerror) void {
         _ = stream.abort();
         _ = self.detachWith(stream, true);
         if ((!ctx.connect(client, host, port))) {
-            _ = client.failFromH2(e);
+            _ = client.h3UpgradeFailed(e);
         }
 }
 

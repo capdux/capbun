@@ -140,6 +140,15 @@ export @root struct ClientContext {
         }
     }
 
+    static fn resumeReceiveByHttpId(async_http_id: u32): bool {
+        if (this_inst := instance) {
+            for (s of this_inst.sessions.items) {
+                if (s.resumeReceiveByHttpId(async_http_id)) return true;
+            }
+        }
+        return false;
+    }
+
     static fn closeIdleSessions(pool_id: u64) {
         if (this_inst := instance) {
             for (s of this_inst.sessions.items) {

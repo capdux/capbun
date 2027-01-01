@@ -768,23 +768,36 @@ pub fn removeStream(self: *QuicSession, key: u64) void {
                     i = (i + 1);
                 }
             }
-            for (self.inner.pending_local_bidi.items) |*slot| {
-                _ = &slot;
-                if ((slot.*)) |s| {
+            var j: usize = 0;
+            _ = &j;
+            while ((j < self.inner.pending_local_bidi.items.len)) {
+                if (self.inner.pending_local_bidi.items[@as(usize, @intCast(j))]) |s| {
                     _ = &s;
                     if ((s.key == key)) {
-                        (slot.*) = null;
+                        _ = self.inner.pending_local_bidi.orderedRemove(j);
+                        if (self.conn) |c| {
+                            _ = &c;
+                            _ = ffi.lsquic_conn_cancel_pending_streams(c, 1);
+                        }
+                        continue;
                     }
                 }
+                j = (j + 1);
             }
-            for (self.inner.pending_local_uni.items) |*slot| {
-                _ = &slot;
-                if ((slot.*)) |s| {
+            j = 0;
+            while ((j < self.inner.pending_local_uni.items.len)) {
+                if (self.inner.pending_local_uni.items[@as(usize, @intCast(j))]) |s| {
                     _ = &s;
                     if ((s.key == key)) {
-                        (slot.*) = null;
+                        _ = self.inner.pending_local_uni.orderedRemove(j);
+                        if (self.conn) |c| {
+                            _ = &c;
+                            _ = ffi.lsquic_conn_cancel_pending_uni_streams(c, 1);
+                        }
+                        continue;
                     }
                 }
+                j = (j + 1);
             }
     }
     
@@ -822,8 +835,8 @@ pub fn onRemoteStream(self: *QuicSession, s: *ffi.lsquic_stream) ?*anyopaque {
             if (qs.has_peer_stop_sending) {
                 _ = self.pushStreamStopSending(key, qs.peer_stop_sending_code);
             }
-            return (blk_u_18: {
-            break :blk_u_18 @as(?*anyopaque, qs);
+            return (blk_u_16: {
+            break :blk_u_16 @as(?*anyopaque, qs);
 
 });
     }
@@ -832,8 +845,8 @@ pub fn refreshConnStats(self: *QuicSession) void {
             const c = ((self.conn) orelse { return; });
             var info = ffi.ConnInfo{  };
             _ = &info;
-            if ((ffi.lsquic_conn_get_info(c, (blk_u_19: {
-            break :blk_u_19 (&info);
+            if ((ffi.lsquic_conn_get_info(c, (blk_u_17: {
+            break :blk_u_17 (&info);
 
 })) == 0)) {
                 _ = self.writeStat(IDX_STATS_SESSION_BYTES_RECEIVED, info.bytes_rcvd);
@@ -871,8 +884,8 @@ pub fn deliverPendingTickets(self: *QuicSession, global: *JSGlobalObject) void {
                 if (quic.callbacksGet(global, "onSessionTicket")) |cb| {
                     _ = &cb;
                     const args: [1]JSValue = [1]JSValue{ buf };
-                    _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_20: {
-                    break :blk_u_20 (&args);
+                    _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_18: {
+                    break :blk_u_18 (&args);
 
 }));
                 }
@@ -1007,8 +1020,8 @@ const qs = ((self.liveStream(sr.key)) orelse { return; });
                 if (quic.callbacksGet(global, "onStreamCreated")) |cb| {
                     _ = &cb;
                     const args: [2]JSValue = [2]JSValue{ qs.handle(), JSValue.jsNumber(dir) };
-                    _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_22: {
-                    break :blk_u_22 (&args);
+                    _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_20: {
+                    break :blk_u_20 (&args);
 
 }));
                 }
@@ -1032,8 +1045,8 @@ defer {
             if (quic.callbacksGet(global, "onSessionNewToken")) |cb| {
                 _ = &cb;
                 const args: [1]JSValue = [1]JSValue{ buf };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_23: {
-                break :blk_u_23 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_21: {
+                break :blk_u_21 (&args);
 
 }));
             }
@@ -1047,8 +1060,8 @@ defer {
             if (quic.callbacksGet(global, "onSessionKeyLog")) |cb| {
                 _ = &cb;
                 const args: [1]JSValue = [1]JSValue{ s };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_24: {
-                break :blk_u_24 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_22: {
+                break :blk_u_22 (&args);
 
 }));
             }
@@ -1072,8 +1085,8 @@ if ((!self.hasListener(LISTENER_FLAG_SESSION_TICKET))) {
             if (quic.callbacksGet(global, "onSessionTicket")) |cb| {
                 _ = &cb;
                 const args: [1]JSValue = [1]JSValue{ buf };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_25: {
-                break :blk_u_25 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_23: {
+                break :blk_u_23 (&args);
 
 }));
             }
@@ -1112,8 +1125,8 @@ const qs = ((self.liveStream(sr.key)) orelse { return; });
             if (quic.callbacksGet(global, "onStreamReset")) |cb| {
                 _ = &cb;
                 const args: [1]JSValue = [1]JSValue{ err_val };
-                _ = vm.eventLoop().runCallback(cb, global, qs.handle(), (blk_u_26: {
-                break :blk_u_26 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, qs.handle(), (blk_u_24: {
+                break :blk_u_24 (&args);
 
 }));
             }
@@ -1129,8 +1142,8 @@ const qs = ((self.liveStream(ss.key)) orelse { return; });
             if (quic.callbacksGet(global, "onStreamStopSending")) |cb| {
                 _ = &cb;
                 const args: [1]JSValue = [1]JSValue{ err_val };
-                _ = vm.eventLoop().runCallback(cb, global, qs.handle(), (blk_u_27: {
-                break :blk_u_27 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, qs.handle(), (blk_u_25: {
+                break :blk_u_25 (&args);
 
 }));
             }
@@ -1171,8 +1184,8 @@ defer {
             if (quic.callbacksGet(global, "onStreamHeaders")) |cb| {
                 _ = &cb;
                 const args: [3]JSValue = [3]JSValue{ arr, JSValue.jsNumber(sh.kind), JSValue.jsNumber(0) };
-                _ = vm.eventLoop().runCallback(cb, global, qs.handle(), (blk_u_28: {
-                break :blk_u_28 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, qs.handle(), (blk_u_26: {
+                break :blk_u_26 (&args);
 
 }));
             }
@@ -1196,8 +1209,8 @@ const qs = ((self.liveStream(key)) orelse { return; });
             if (quic.callbacksGet(global, "onStreamClose")) |cb| {
                 _ = &cb;
                 const args: [1]JSValue = [1]JSValue{ JSValue.js_undefined };
-                _ = vm.eventLoop().runCallback(cb, global, qs2.handle(), (blk_u_29: {
-                break :blk_u_29 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, qs2.handle(), (blk_u_27: {
+                break :blk_u_27 (&args);
 
 }));
             }
@@ -1225,8 +1238,8 @@ defer {
             if (quic.callbacksGet(global, "onSessionDatagram")) |cb| {
                 _ = &cb;
                 const args: [2]JSValue = [2]JSValue{ buf, JSValue.jsBoolean(dg.early) };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_30: {
-                break :blk_u_30 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_28: {
+                break :blk_u_28 (&args);
 
 }));
             }
@@ -1246,8 +1259,8 @@ if (ds.sent) {
             if (quic.callbacksGet(global, "onSessionDatagramStatus")) |cb| {
                 _ = &cb;
                 const args: [2]JSValue = [2]JSValue{ id_js, status_js };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_31: {
-                break :blk_u_31 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_29: {
+                break :blk_u_29 (&args);
 
 }));
             }
@@ -1294,8 +1307,8 @@ const status_str = (if (das.acked) "acknowledged" else "lost");
                 if (quic.callbacksGet(global, "onSessionDatagramStatus")) |cb| {
                     _ = &cb;
                     const args: [2]JSValue = [2]JSValue{ id_js, status_js };
-                    _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_34: {
-                    break :blk_u_34 (&args);
+                    _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_32: {
+                    break :blk_u_32 (&args);
 
 }));
                 }
@@ -1327,8 +1340,8 @@ defer {
             if (quic.callbacksGet(global, "onSessionVersionNegotiation")) |cb| {
                 _ = &cb;
                 const args: [3]JSValue = [3]JSValue{ JSValue.jsNumber(self.verneg_requested), req_arr, sup_arr };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_36: {
-                break :blk_u_36 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_34: {
+                break :blk_u_34 (&args);
 
 }));
             }
@@ -1363,8 +1376,8 @@ defer {
             if (quic.callbacksGet(global, "onSessionOrigin")) |cb| {
                 _ = &cb;
                 const args: [1]JSValue = [1]JSValue{ arr };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_37: {
-                break :blk_u_37 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_35: {
+                break :blk_u_35 (&args);
 
 }));
             }
@@ -1382,8 +1395,8 @@ if ((!self.hasListener(LISTENER_FLAG_PATH_VALIDATION))) {
             if (quic.callbacksGet(global, "onSessionPathValidation")) |cb| {
                 _ = &cb;
                 const args: [6]JSValue = [6]JSValue{ result_js, pv.new_local.toJSSocketAddress(global), pv.new_remote.toJSSocketAddress(global), old_local_js, old_remote_js, preferred_js };
-                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_38: {
-                break :blk_u_38 (&args);
+                _ = vm.eventLoop().runCallback(cb, global, self.handle(), (blk_u_36: {
+                break :blk_u_36 (&args);
 
 }));
             }
@@ -1519,8 +1532,8 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
             if (quic.callbacksGet(global, "onSessionHandshake")) |cb| {
                 _ = &cb;
                 const args: [8]JSValue = [8]JSValue{ sni, alpn, cipher, cipher_version, verify_reason, verify_code, JSValue.jsBoolean(early_attempted), JSValue.jsBoolean(early_accepted) };
-                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_39: {
-                break :blk_u_39 (&args);
+                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_37: {
+                break :blk_u_37 (&args);
 
 }));
             }
@@ -1589,8 +1602,8 @@ pub fn captureHskSnapshot(self: *QuicSession, conn_opt: ?*ffi.lsquic_conn) void 
             _ = &tp_val;
             var tp_tmp = ffi.NqTransportParams{  };
             _ = &tp_tmp;
-            if ((ffi.us_nq_conn_transport_params(c, 1, (blk_u_40: {
-            break :blk_u_40 (&tp_tmp);
+            if ((ffi.us_nq_conn_transport_params(c, 1, (blk_u_38: {
+            break :blk_u_38 (&tp_tmp);
 
 })) == 1)) {
                 tp_val = tp_tmp;
@@ -1609,8 +1622,8 @@ pub fn emitQlog(self: *QuicSession, global: *JSGlobalObject, data: []const u8, f
             if (quic.callbacksGet(global, "onSessionQlog")) |cb| {
                 _ = &cb;
                 const args: [2]JSValue = [2]JSValue{ data_js, JSValue.jsBoolean(fin) };
-                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_41: {
-                break :blk_u_41 (&args);
+                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_39: {
+                break :blk_u_39 (&args);
 
 }));
             }
@@ -1660,8 +1673,8 @@ pub fn reportClose(self: *QuicSession, global: *JSGlobalObject) void {
                     } else {
                         var buf: [CONN_STATUS_ERRBUF_LEN]u8 = @splat(0);
                         _ = &buf;
-                        const status = ffi.lsquic_conn_status(self.conn.?, (blk_u_42: {
-                        break :blk_u_42 @as([*]u8, @ptrCast(@alignCast(&(buf))));
+                        const status = ffi.lsquic_conn_status(self.conn.?, (blk_u_40: {
+                        break :blk_u_40 @as([*]u8, @ptrCast(@alignCast(&(buf))));
 
 }), buf.len);
                         const msg_slice = std.mem.sliceTo((&buf), 0);
@@ -1690,8 +1703,8 @@ pub fn reportClose(self: *QuicSession, global: *JSGlobalObject) void {
             if (quic.callbacksGet(global, "onSessionClose")) |cb| {
                 _ = &cb;
                 const args: [4]JSValue = [4]JSValue{ JSValue.jsNumber(error_type), code_js, reason_js, JSValue.js_undefined };
-                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_43: {
-                break :blk_u_43 (&args);
+                _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), (blk_u_41: {
+                break :blk_u_41 (&args);
 
 }));
             }
@@ -1860,8 +1873,8 @@ pub fn applyClose(self: *QuicSession, app: bool, code: u64, reason: []const u8) 
                 defer {
                 _ = bun.freeSensitive(bun.default_allocator, nul_reason);
                 }
-                const r_ptr: [*:0]const u8 = (if ((reason.len > 0)) (blk_u_46: {
-                break :blk_u_46 @as([*:0]const u8, @ptrCast(@alignCast(nul_reason.ptr)));
+                const r_ptr: [*:0]const u8 = (if ((reason.len > 0)) (blk_u_44: {
+                break :blk_u_44 @as([*:0]const u8, @ptrCast(@alignCast(nul_reason.ptr)));
 
 }) else "");
                 _ = ffi.lsquic_conn_abort_error(c, (if (app) 1 else 0), @intCast(@min(code, std.math.maxInt(u32))), r_ptr);
@@ -2183,8 +2196,8 @@ pub fn getEphemeralKey(self: *QuicSession, global: *JSGlobalObject, frame: *Call
     
 pub fn connSsl(self: *const QuicSession) ?*ssl.SSL {
             const c = ((self.conn) orelse { return null; });
-            return (blk_u_49: {
-            break :blk_u_49 @ptrCast(ffi.lsquic_conn_get_ssl(c));
+            return (blk_u_47: {
+            break :blk_u_47 @ptrCast(ffi.lsquic_conn_get_ssl(c));
 
 });
     }
@@ -2239,11 +2252,11 @@ pub fn transportParamsToJS(global: *JSGlobalObject, tp: *const ffi.NqTransportPa
 pub fn localTransportParams(self: *QuicSession, global: *JSGlobalObject, frame: *CallFrame) bun.JSError!JSValue {
             _ = &frame;
             const ep = ((self.endpoint_ptr) orelse { return JSValue.js_undefined; });
-            const tp = (if (self.is_server) (blk_u_50: {
-            break :blk_u_50 (&ep.server_local_tp);
+            const tp = (if (self.is_server) (blk_u_48: {
+            break :blk_u_48 (&ep.server_local_tp);
 
-}) else (blk_u_51: {
-            break :blk_u_51 (&ep.client_local_tp);
+}) else (blk_u_49: {
+            break :blk_u_49 (&ep.client_local_tp);
 
 }));
             return QuicSession.transportParamsToJS(global, tp);
@@ -2255,12 +2268,12 @@ pub fn remoteTransportParams(self: *QuicSession, global: *JSGlobalObject, frame:
                 _ = &c;
                 var tp = ffi.NqTransportParams{  };
                 _ = &tp;
-                if ((ffi.us_nq_conn_transport_params(c, 1, (blk_u_52: {
-                break :blk_u_52 (&tp);
+                if ((ffi.us_nq_conn_transport_params(c, 1, (blk_u_50: {
+                break :blk_u_50 (&tp);
 
 })) == 1)) {
-                    return QuicSession.transportParamsToJS(global, (blk_u_53: {
-                    break :blk_u_53 (&tp);
+                    return QuicSession.transportParamsToJS(global, (blk_u_51: {
+                    break :blk_u_51 (&tp);
 
 }));
                 }
@@ -2269,8 +2282,8 @@ pub fn remoteTransportParams(self: *QuicSession, global: *JSGlobalObject, frame:
                 _ = &snap;
                 if (snap.peer_transport_params) |tp| {
                     _ = &tp;
-                    return QuicSession.transportParamsToJS(global, (blk_u_54: {
-                    break :blk_u_54 (&tp);
+                    return QuicSession.transportParamsToJS(global, (blk_u_52: {
+                    break :blk_u_52 (&tp);
 
 }));
                 }
@@ -2524,8 +2537,8 @@ pub fn onConnClosed(ctx: ?*anyopaque) callconv(.c) void {
             _ = &c;
             var buf: [CONN_STATUS_ERRBUF_LEN]u8 = @splat(0);
             _ = &buf;
-            const status = ffi.lsquic_conn_status(c, (blk_u_55: {
-            break :blk_u_55 @as([*]u8, @ptrCast(@alignCast(&(buf))));
+            const status = ffi.lsquic_conn_status(c, (blk_u_53: {
+            break :blk_u_53 @as([*]u8, @ptrCast(@alignCast(&(buf))));
 
 }), buf.len);
             const msg = dupeBytes(std.mem.sliceTo((&buf), 0));
@@ -2554,8 +2567,8 @@ pub fn onConncloseframe(ctx: ?*anyopaque, app_error: c_int, code: u64, reason_pt
         if (reason_ptr) |p| {
             _ = &p;
             if ((reason_len > 0)) {
-                const r_slice = (blk_u_56: {
-                break :blk_u_56 @as([*]const u8, @ptrCast(@alignCast(p)))[0..@intCast(reason_len)];
+                const r_slice = (blk_u_54: {
+                break :blk_u_54 @as([*]const u8, @ptrCast(@alignCast(p)))[0..@intCast(reason_len)];
 
 });
                 reason = dupeBytes(r_slice);
@@ -2569,8 +2582,8 @@ pub fn onNewToken(ctx: ?*anyopaque, token_ptr: ?[*]const u8, token_size: usize) 
         if (((token_ptr == null) or (token_size == 0))) {
             return;
         }
-        const copy = dupeBytes((blk_u_57: {
-        break :blk_u_57 token_ptr.?[0..token_size];
+        const copy = dupeBytes((blk_u_55: {
+        break :blk_u_55 token_ptr.?[0..token_size];
 
 }));
         _ = sess.pushEvent(SessionEvent{ .new_token = copy });
@@ -2581,8 +2594,8 @@ pub fn onSessResume(ctx: ?*anyopaque, blob_ptr: ?[*]const u8, blob_size: usize) 
         if (((blob_ptr == null) or (blob_size == 0))) {
             return;
         }
-        const copy = dupeBytes((blk_u_58: {
-        break :blk_u_58 blob_ptr.?[0..blob_size];
+        const copy = dupeBytes((blk_u_56: {
+        break :blk_u_56 blob_ptr.?[0..blob_size];
 
 }));
         _ = sess.pushEvent(SessionEvent{ .session_resume = copy });
@@ -2616,8 +2629,8 @@ pub fn onDgWrite(ctx: ?*anyopaque, buf: ?*anyopaque, buf_sz: usize) callconv(.c)
         defer {
         _ = bun.freeSensitive(bun.default_allocator, item.payload);
         }
-        const dst = (blk_u_59: {
-        break :blk_u_59 @as([*]u8, @ptrCast(@alignCast(out_buf)))[0..item.payload.len];
+        const dst = (blk_u_57: {
+        break :blk_u_57 @as([*]u8, @ptrCast(@alignCast(out_buf)))[0..item.payload.len];
 
 });
         _ = @memcpy(dst, item.payload);
@@ -2651,8 +2664,8 @@ pub fn onOrigin(ctx: ?*anyopaque, chunk: ?[*]const u8, len: usize, fin: c_int) c
             const room = (MAX_ORIGIN_BYTES -| sess.inner.origin_buf.items.len);
             const n = @min(len, room);
             if ((n > 0)) {
-                _ = (blk_catch_54: { break :blk_catch_54 ((sess.inner.origin_buf.appendSlice((blk_u_60: {
-                break :blk_u_60 chunk.?[0..n];
+                _ = (blk_catch_54: { break :blk_catch_54 ((sess.inner.origin_buf.appendSlice((blk_u_58: {
+                break :blk_u_58 chunk.?[0..n];
 
 }))) catch |__ce_54| { _ = &__ce_54; break :blk_catch_54 bun.outOfMemory(); }); });
             }
@@ -2672,8 +2685,8 @@ pub fn onDatagram(ctx: ?*anyopaque, buf: ?*const anyopaque, sz: usize) callconv(
         const sess = ((ffi.ctxRef(QuicSession, ctx)) orelse { return; });
         const b = ((buf) orelse { return; });
         const n = sz;
-        const payload = dupeBytes((blk_u_61: {
-        break :blk_u_61 @as([*]const u8, @ptrCast(@alignCast(b)))[0..n];
+        const payload = dupeBytes((blk_u_59: {
+        break :blk_u_59 @as([*]const u8, @ptrCast(@alignCast(b)))[0..n];
 
 }));
         const early = (if (sess.conn) |c| (ffi.lsquic_conn_datagram_early(c) != 0) else false);

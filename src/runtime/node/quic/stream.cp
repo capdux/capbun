@@ -138,6 +138,7 @@ pub @c struct QuicStream {
     wrote_to_lsquic: bool = false,
     headers_received: bool = false,
     headers_sent: bool = false,
+    headers_refused: bool = false,
     priority_urgency: u8 = DEFAULT_PRIORITY_URGENCY,
     priority_incremental: bool = DEFAULT_PRIORITY_INCREMENTAL,
     trailers_requested: bool = false,
@@ -247,6 +248,8 @@ pub @c struct QuicStream {
             if (rv == 0) {
                 bun.freeSensitive(bun.default_allocator, h.bytes);
                 sent_count += 1;
+                _.headers_refused = false;
+                _.headers_sent = true;
                 if (h.eos) {
                     if (st := _.state) {
                         st.fin_sent = 1;
@@ -257,10 +260,8 @@ pub @c struct QuicStream {
                     want_write = true;
                     break;
                 }
-            } else if (bun.sys.getErrno(rv) == .AGAIN) {
-                want_write = true;
-                break;
             } else {
+                _.headers_refused = true;
                 ffi.us_nq_stream_reset(raw, H3_INTERNAL_ERROR);
                 ffi.lsquic_stream_send_stop_sending(raw, H3_INTERNAL_ERROR);
                 _.markReset(H3_INTERNAL_ERROR);
@@ -518,8 +519,31 @@ pub @c struct QuicStream {
         return !frameless && _.headers_sent && ffi.lsquic_stream_write_avail(r) == 0;
     }
 
+    fn hasOutboundOutput(): bool {
+        return _.inner.outbound_data.items.len > 0 || _.inner.outbound_fin_pending || _.inner.outbound_trailers_pending;
+    }
+
+    fn failMessage(*_, r: *ffi.lsquic_stream) {
+        const H3_INTERNAL_ERROR: u64 = 0x102;
+        ffi.us_nq_stream_reset(r, H3_INTERNAL_ERROR);
+        ffi.lsquic_stream_send_stop_sending(r, H3_INTERNAL_ERROR);
+        _.markReset(H3_INTERNAL_ERROR);
+        if (st := _.state) st.write_ended = 1;
+        _.inner.outbound_data.clearRetainingCapacity();
+        _.inner.outbound_fin_pending = false;
+        _.inner.outbound_trailers_pending = false;
+        for (rem of _.inner.pending_headers.items) {
+            bun.freeSensitive(bun.default_allocator, rem.bytes);
+        }
+        _.inner.pending_headers.clearRetainingCapacity();
+    }
+
     pub fn drainOutbound(*_) {
         const r = _.raw ?? return;
+        if (_.headers_refused && _.hasOutboundOutput()) {
+            _.failMessage(r);
+            return;
+        }
         let sent_non_eos_header = false;
         while (_.inner.pending_headers.items.len > 0) {
             const h = _.inner.pending_headers.items[0];
@@ -530,16 +554,15 @@ pub @c struct QuicStream {
             }
             const rv = ffi.us_nq_stream_send_headers(r, h.bytes.ptr, h.bytes.len, h.count, if (h.eos) 1 else 0);
             if (rv != 0) {
-                if (bun.sys.getErrno(rv) == .AGAIN) {
-                    _.noteWriteBlocked();
-                } else {
-                    bun.freeSensitive(bun.default_allocator, h.bytes);
-                    * = _.inner.pending_headers.orderedRemove(0);
-                }
-                break;
+                bun.freeSensitive(bun.default_allocator, h.bytes);
+                * = _.inner.pending_headers.orderedRemove(0);
+                _.headers_refused = true;
+                _.failMessage(r);
+                return;
             }
             bun.freeSensitive(bun.default_allocator, h.bytes);
             * = _.inner.pending_headers.orderedRemove(0);
+            _.headers_refused = false;
             _.headers_sent = true;
             _.wrote_to_lsquic = true;
             if (st := _.state) st.has_outbound = 1;
@@ -558,7 +581,11 @@ pub @c struct QuicStream {
         while (!sent_non_eos_header && _.inner.outbound_data.items.len > 0) {
             const slice = _.inner.outbound_data.items;
             const n = ffi.lsquic_stream_write(r, unsafe { slice.ptr as *const ! }, slice.len);
-            if (n <= 0) {
+            if (n < 0) {
+                * = ffi.lsquic_stream_wantwrite(r, 0);
+                break;
+            }
+            if (n == 0) {
                 _.noteWriteBlocked();
                 break;
             }
@@ -677,9 +704,6 @@ pub @c struct QuicStream {
             sp.removeStream(_.key);
         }
         _.inner.outbound_data.clearRetainingCapacity();
-        for (c of _.inner.inbound_chunks.items) bun.freeSensitive(bun.default_allocator, c);
-        _.inner.inbound_chunks.clearRetainingCapacity();
-        _.inner.inbound_unread = 0;
         _.inner.inbound_ended = true;
         if (st := _.state) st.read_ended = 1;
         if (w := _.inner.wakeup.get()) {
@@ -1059,6 +1083,7 @@ pub @c struct QuicStream {
         const rv = ffi.us_nq_stream_send_headers(r, bytes.ptr, bytes.len, header_count, if (eos) 1 else 0);
         if (rv == 0) {
             bun.freeSensitive(bun.default_allocator, bytes);
+            _.headers_refused = false;
             _.headers_sent = true;
             _.wrote_to_lsquic = true;
             if (st := _.state) st.has_outbound = 1;
@@ -1074,17 +1099,9 @@ pub @c struct QuicStream {
             }
             return JSValue.jsBoolean(true);
         }
-        if (bun.sys.getErrno(rv) == .AGAIN) {
-            _.inner.pending_headers.append(PendingHeader{
-                .bytes = bytes,
-                .count = header_count,
-                .eos = eos,
-            }) catch bun.outOfMemory();
-            if (st := _.state) st.has_outbound = 1;
-            _.kickWrite();
-            return JSValue.jsBoolean(true);
-        }
         bun.freeSensitive(bun.default_allocator, bytes);
+        _.headers_refused = true;
+        if (_.hasOutboundOutput()) _.kickWrite();
         return JSValue.jsBoolean(false);
     }
 }

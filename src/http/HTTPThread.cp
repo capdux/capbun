@@ -639,7 +639,7 @@ export @root @value struct HTTPThread {
                             }
                         },
                     }
-                } else {
+                } else if (!bun.http.H3.ClientContext.resumeReceiveByHttpId(resume_msg.async_http_id)) {
                     for (tl of _.in_flight.items()) {
                         if (tl.async_http.async_http_id == resume_msg.async_http_id) {
                             tl.async_http.client.resumeReceive(false, bun.http.NewHTTPContext(false).HTTPSocket.detached);
