@@ -42,6 +42,17 @@ const kHeaderSource = Symbol("kHeaderSource");
 const kHeadersCount = Symbol("kHeadersCount");
 const kTrailers = Symbol("kTrailers");
 const kTrailersCount = Symbol("kTrailersCount");
+const webRequestOrResponseMap = new WeakMap<any, any>();
+const bodyStreamMap = new WeakMap<any, any>();
+const resTimeoutTimerMap = new WeakMap<any, any>();
+
+function onClientResponseTimeout(res) {
+  resTimeoutTimerMap.delete(res);
+  if (res.complete) {
+    return;
+  }
+  res.emit("timeout");
+}
 
 function getRawTrailers(this: any) {
   if (this[kRawTrailers] === undefined) {
@@ -203,15 +214,40 @@ function IncomingMessage(req, options = defaultIncomingOpts) {
     const statusCode = (req as Response)?.status || 200;
 
     if (isFetch) {
-      this[webRequestOrResponse] = req;
-      this[typeSymbol] = type;
-      this[bodyStreamSymbol] = undefined;
-      this[statusMessageSymbol] = statusMessage;
-      this[statusCodeSymbol] = statusCode;
-      if (!assignHeaders(this, req)) {
-        this[fakeSocketSymbol] = req;
-      }
-      this.socket = new FakeSocket(this);
+      webRequestOrResponseMap.set(this, req);
+      const sock = new FakeSocket(this);
+      this.socket = sock;
+      Object.defineProperty(this, "httpVersionMajor", {
+        value: 1,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+      Object.defineProperty(this, "httpVersionMinor", {
+        value: 1,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+      this.httpVersion = "1.1";
+      this.joinDuplicateHeaders = options?.joinDuplicateHeaders;
+      this.upgrade = null;
+      this.url = "";
+      this.method = null;
+      Object.defineProperty(this, "statusCode", {
+        value: statusCode,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+      Object.defineProperty(this, "statusMessage", {
+        value: statusMessage,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+      this.client = sock;
+      assignHeaders(this, req);
     } else {
       this.socket = req;
       Object.defineProperty(this, "httpVersionMajor", {
@@ -403,9 +439,10 @@ const IncomingMessagePrototype = {
       }
 
       return true;
-    } else if (this[bodyStreamSymbol] == null) {
+    } else if (bodyStreamMap.get(this) == null) {
       // If it's all available right now, we skip going through ReadableStream.
-      let completeBody = getCompleteWebRequestOrResponseBodyValueAsArrayBuffer(this[webRequestOrResponse]);
+      const fetchObj = webRequestOrResponseMap.get(this);
+      let completeBody = getCompleteWebRequestOrResponseBodyValueAsArrayBuffer(fetchObj);
       if (completeBody) {
         $assert(completeBody instanceof ArrayBuffer, "completeBody is not an ArrayBuffer");
         $assert(completeBody.byteLength > 0, "completeBody should not be empty");
@@ -418,13 +455,13 @@ const IncomingMessagePrototype = {
         return;
       }
 
-      const reader = this[webRequestOrResponse].body?.getReader?.() as ReadableStreamDefaultReader;
+      const reader = fetchObj.body?.getReader?.() as ReadableStreamDefaultReader;
       if (!reader) {
         emitEOFIncomingMessage(this);
         return;
       }
 
-      this[bodyStreamSymbol] = reader;
+      bodyStreamMap.set(this, reader);
       consumeStream(this, reader);
     }
 
@@ -461,8 +498,8 @@ const IncomingMessagePrototype = {
         socket.destroy(err);
       }
     } else {
-      const stream = this[bodyStreamSymbol];
-      this[bodyStreamSymbol] = undefined;
+      const stream = bodyStreamMap.get(this);
+      bodyStreamMap.delete(this);
       const streamState = stream?.$state;
 
       if (streamState === $streamReadable || streamState === $streamWaiting || streamState === $streamWritable) {
@@ -690,11 +727,22 @@ const IncomingMessagePrototype = {
     }
 
     void this.take;
-    const req = this[kHandle] || this[webRequestOrResponse];
+    const req = this[kHandle] || webRequestOrResponseMap.get(this);
 
     if (req) {
       if (callback !== undefined) {
         this.on("timeout", callback);
+      }
+      if (!this[kHandle] && this.req) {
+        const existing = resTimeoutTimerMap.get(this);
+        if (existing) {
+          clearTimeout(existing);
+          resTimeoutTimerMap.delete(this);
+        }
+        if (msecs > 0) {
+          resTimeoutTimerMap.set(this, setTimeout(onClientResponseTimeout, msecs, this).unref());
+        }
+        return this;
       }
       setRequestTimeout(req, Math.ceil(msecs / 1000));
     }

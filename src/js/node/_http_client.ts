@@ -890,7 +890,7 @@ function ClientRequest(input, options, cb) {
             }
           }
           res.req = this;
-          res.setTimeout = clientResponseSetTimeout;
+          res._eventsCount = 0;
           process.nextTick(
             (self, res) => {
               // If the user did not listen for the 'response' event, then they
