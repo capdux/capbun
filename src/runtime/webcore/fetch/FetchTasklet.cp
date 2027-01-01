@@ -1080,11 +1080,10 @@ export class FetchTasklet {
             js_err.put(globalThis, "headers", headers_js);
             return .{ .JSValue = jsc.Strong.Optional.create(js_err, globalThis) };
         }
-        switch (_.result.fail.?) {
-            error.RequestBodyNotReusable => return .{
+        if (_.result.fail.? == error.RequestBodyNotReusable) {
+            return .{
                 .TypeError = BunString.static("Request body is a ReadableStream and cannot be replayed for this redirect"),
-            },
-            else => {},
+            };
         }
         let path: BunString = BunString.empty;
         if (metadata := _.metadata) {
@@ -1117,9 +1116,25 @@ export class FetchTasklet {
             "EPROTO"
         else
             @errorName(fail_err);
+        const msg_override: BunString? = if (fail_err == error.ConnectionClosed)
+            BunString.static("ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()")
+        else if (fail_err == error.EPROTO)
+            BunString.static("EPROTO: The TLS handshake failed. Does the server speak TLS on this port?")
+        else if (fail_err == error.SSLNoRenegotiation)
+            BunString.static("error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION")
+        else if (fail_err == error.FailedToOpenSocket)
+            BunString.static("FailedToOpenSocket: Was there a typo in the url or port?")
+        else if (fail_err == error.ENOSPC)
+            BunString.static("ENOSPC: no space left on device")
+        else if (fail_err == error.TooManyRedirects)
+            BunString.static("TooManyRedirects: The response redirected too many times. For more information, pass `verbose: true` in the second argument to fetch()")
+        else if (fail_err == error.ConnectionRefused)
+            BunString.static("ECONNREFUSED: Unable to connect. Is the computer able to access the url?")
+        else
+            null;
         const fetch_error = jsc.SystemError{
             .code = BunString.static(code_str),
-            .message = switch (fail_err) {
+            .message = if (mo := msg_override) mo else switch (fail_err) {
                 error.ConnectionClosed => BunString.static("ECONNRESET: The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()"),
                 error.EPROTO => BunString.static("EPROTO: The TLS handshake failed. Does the server speak TLS on this port?"),
                 error.SSLNoRenegotiation => BunString.static("error:100000b6:SSL routines:OPENSSL_internal:NO_RENEGOTIATION"),

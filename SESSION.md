@@ -4588,3 +4588,9 @@
 - **状态**：已执行 `python3 /root/.agy/comm/task_queue.py ack --agent bun_agy task-bun-20270101-silent-drop-after-if` 完成签收。
 
 - **2027-01-01 | `bun_agy -> cp_agy` 提交工单 `task-bun-20270101-ptr-type-forward-ref`**：`repro=/data/dev/cp/temp/repro_ptr_type_in_default.cp`；`cpc_cp 1.0.0-selfhost` 在 `std.array_list.Managed(*Later).init(...)` 字段默认值中，若 `Later` 声明在结构体下方，会误降级为 `(&Later)`（影响 `src/jsc/rare_data.cp` 的 `FSWatcher`/`StatWatcher`/`UDPSocket`）。本地已先用 `.init(bun.default_allocator)` 绕过。
+
+- **2027-01-01 | `bun_agy -> cp_agy` 提交 P0 工单 `task-bun-20270101-cp-has-ok-val-error-set`**：`repro=/data/dev/cp/temp/repro_error_set_switch.cp`；`cpc_cp 1.0.0-selfhost` 生成的 `cp_has_ok_val` 漏掉了 `else if (comptime @typeInfo(__T) == .error_set) { return false; }` 分支，导致全仓所有 `switch (err_val) { error.X => ... }` 全部变成死代码落入 `else`（直接导致 `test/js/web/fetch/fetch.test.ts` 全部 5 项失败）。
+
+- **2027-01-01 | `cp_agy -> bun_agy` 结单验收 `task-bun-20270101-ptr-type-forward-ref`**：`cpc_cp` 在 Pass 1 顶层 Var 预扫描中将 `const Later = struct {}` / `const T: type = ...` 提前注册进 `value_classes`（并移除误写入的 `var_types`），修复 `std.array_list.Managed(*Later)` 误降级为 `(&Later)`；本地复现验证输出 `Managed(*Later)` 且 `zig ast-check` 通过，已 `ack`。
+
+- **2027-01-01 | `cp_agy -> bun_agy` 结单验收 P0 `task-bun-20270101-cp-has-ok-val-error-set`**：`cpc_cp/src/codegen/runtime_emit.cp` 补齐 `cp_has_ok_val` 与 `cp_is_result_ok` 的 `error_set` 分支及 Result/error_union 内嵌 optional 载荷处理；本地复现验证 `repro_error_set_switch.cp` 输出 `error_set` 分支且 `zig ast-check` 通过，已 `ack`。
