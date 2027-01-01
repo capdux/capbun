@@ -440,7 +440,9 @@ pub struct Route {
         if (define := bun.cli.Command.get().args.serve_define) {
             bun.assert(define.keys.len == define.values.len);
             for (i of 0..define.keys.len) {
-                bun.handleOom(config.define.put(define.keys[i], define.values[i]));
+                const k = define.keys[i];
+                if (!is_development && (bun.strings.eqlComptime(k, "process.env.NODE_ENV") || bun.strings.eqlComptime(k, "process.env[\"NODE_ENV\"]") || bun.strings.eqlComptime(k, "process.env['NODE_ENV']"))) continue;
+                bun.handleOom(config.define.put(k, define.values[i]));
             }
         }
 

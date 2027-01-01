@@ -514,7 +514,11 @@ pub fn onPluginsResolved(self: *Route, plugins: ?*jsc.API.JSBundler.Plugin) !voi
                     _ = &i;
                     const __end_2 = define.keys.len;
                     while (i < __end_2) : (i += 1) {
-                        _ = bun.handleOom(config.define.put(define.keys[@as(usize, @intCast(i))], define.values[@as(usize, @intCast(i))]));
+                        const k = define.keys[@as(usize, @intCast(i))];
+                        if (((!is_development) and ((bun.strings.eqlComptime(k, "process.env.NODE_ENV") or bun.strings.eqlComptime(k, "process.env[\"NODE_ENV\"]")) or bun.strings.eqlComptime(k, "process.env['NODE_ENV']")))) {
+                            continue;
+                        }
+                        _ = bun.handleOom(config.define.put(k, define.values[@as(usize, @intCast(i))]));
                     }
                 }
             }

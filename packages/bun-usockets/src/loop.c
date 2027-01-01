@@ -315,15 +315,15 @@ void us_internal_timer_sweep(struct us_loop_t *loop) {
         struct us_socket_t *s = loop_data->low_prio_iterator;
         unsigned char stamp = s->group->timestamp;
         unsigned char long_stamp = s->group->long_timestamp;
-        if (stamp == s->timeout) {
-            if (s->low_prio_ticks < MAX_LOW_PRIO_TICKS && !bsd_peer_ended(us_poll_fd(&s->p))) {
-                s->low_prio_ticks++;
+        if (s->low_prio_ticks < MAX_LOW_PRIO_TICKS && !bsd_peer_ended(us_poll_fd(&s->p))) {
+            s->low_prio_ticks++;
+            if (s->timeout != 255) {
                 s->timeout = (unsigned char)(((unsigned int)s->timeout + 1) % 240);
-            } else {
-                s->timeout = 255;
-                s->ssl ? us_internal_ssl_on_timeout(s) : us_dispatch_timeout(s);
-                if (loop_data->low_prio_iterator != s) continue;
             }
+        } else if (stamp == s->timeout) {
+            s->timeout = 255;
+            s->ssl ? us_internal_ssl_on_timeout(s) : us_dispatch_timeout(s);
+            if (loop_data->low_prio_iterator != s) continue;
         }
         if (long_stamp == s->long_timeout) {
             s->long_timeout = 255;

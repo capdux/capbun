@@ -337,7 +337,17 @@ pub union(enum) AnyRoute {
             builder.append('/')?;
         }
 
-        builder.appendSlice(relative_path)?;
+        if (bun.Environment.isPosix && std.mem.indexOfScalar(u8, relative_path, '\\') != null) {
+            for (ch of relative_path) {
+                if (ch == '\\') {
+                    builder.appendSlice("%5C")?;
+                } else {
+                    builder.append(ch)?;
+                }
+            }
+        } else {
+            builder.appendSlice(relative_path)?;
+        }
 
         const headers_opt = (argument.get(init_ctx.global, "headers"))?;
         if (headers_opt == null) return null;

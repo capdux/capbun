@@ -628,6 +628,9 @@ pub union(enum) ChunkIntermediateOutput {
                                     relativePlatformWithFallback(relative_platform_buf, &heap_rel_buf, from_chunk_dir, file_path),
                             );
                             count += cheap_normalizer[0].len + cheap_normalizer[1].len;
+                            if (chunk.content == .html && bun.Environment.isPosix) {
+                                count += std.mem.count(u8, cheap_normalizer[1], "\\") * 2;
+                            }
                         },
                         .none, .chunk_id, .module_source => {},
                     }
@@ -763,8 +766,20 @@ pub union(enum) ChunkIntermediateOutput {
                             }
 
                             if (cheap_normalizer[1].len > 0) {
-                                @memcpy(remain[0..cheap_normalizer[1].len], cheap_normalizer[1]);
-                                remain = remain[cheap_normalizer[1].len..];
+                                if (chunk.content == .html && bun.Environment.isPosix && std.mem.indexOfScalar(u8, cheap_normalizer[1], '\\') != null) {
+                                    for (ch of cheap_normalizer[1]) {
+                                        if (ch == '\\') {
+                                            @memcpy(remain[0..3], "%5C");
+                                            remain = remain[3..];
+                                        } else {
+                                            remain[0] = ch;
+                                            remain = remain[1..];
+                                        }
+                                    }
+                                } else {
+                                    @memcpy(remain[0..cheap_normalizer[1].len], cheap_normalizer[1]);
+                                    remain = remain[cheap_normalizer[1].len..];
+                                }
                                 if (enable_source_map_shifts)
                                     shift.after.advance(cheap_normalizer[1]);
                             }

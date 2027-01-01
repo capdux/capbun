@@ -967,6 +967,7 @@ pub fn onFailure(self: *RequestEnsureRouteBundledCtx) bun.JSError!void {
     }
     
 pub fn onPluginError(self: *RequestEnsureRouteBundledCtx) bun.JSError!void {
+            _ = self.resp.writeStatus("500 Internal Server Error");
             _ = self.resp.end("Plugin Error", false);
     }
     
@@ -4864,6 +4865,13 @@ pub fn onPluginsRejected(dev: *DevServer) !void {
             defer if (!__req_guard_moved) { __req_guard_moved = true; cp_drop(req_guard); };
             _ = req_guard.req.abort();
         }
+        for (cp_iter_slice(dev.next_bundle.route_queue.keys())) |route_index| {
+            _ = &route_index;
+            const bundle = dev.routeBundlePtr(route_index);
+            if ((bundle.server_state == .deferred_to_next_bundle)) {
+                bundle.server_state = .unqueued;
+            }
+        }
         _ = dev.next_bundle.route_queue.clearRetainingCapacity();
 }
 
@@ -4893,8 +4901,8 @@ pub fn bundleNewRouteJSFunctionImpl(global: *bun.jsc.JSGlobalObject, request_ptr
         var __url_guard_moved = false; _ = &__url_guard_moved;
         defer if (!__url_guard_moved) { __url_guard_moved = true; cp_drop(url_guard); };
         const url = url_guard.slice;
-        const request: *bun.webcore.Request = (blk_u_101: {
-        break :blk_u_101 @ptrCast(@alignCast(request_ptr));
+        const request: *bun.webcore.Request = (blk_u_102: {
+        break :blk_u_102 @ptrCast(@alignCast(request_ptr));
 
 });
         const dev_opt = request.request_context.devServer();
@@ -4915,8 +4923,8 @@ pub fn bundleNewRouteJSFunctionImpl(global: *bun.jsc.JSGlobalObject, request_ptr
         }
         const route_index = route_opt.?;
         _ = dev.vm.eventLoop().enter();
-        var el_guard = EventLoopExitGuard{ .vm = (blk_u_102: {
-        break :blk_u_102 dev.vm;
+        var el_guard = EventLoopExitGuard{ .vm = (blk_u_103: {
+        break :blk_u_103 dev.vm;
 
 }) };
         _ = &el_guard;

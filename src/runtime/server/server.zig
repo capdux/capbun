@@ -454,7 +454,18 @@ pub fn bundledHTMLManifestItemFromJS(argument: jsc.JSValue, index_path: []const 
             if ((!strings.hasPrefixComptime(relative_path, "/"))) {
                 _ = try builder.append(47);
             }
-            _ = try builder.appendSlice(relative_path);
+            if ((bun.Environment.isPosix and (std.mem.indexOfScalar(u8, relative_path, 92) != null))) {
+                for (cp_iter_slice(relative_path)) |ch| {
+                    _ = &ch;
+                    if ((ch == 92)) {
+                        _ = try builder.appendSlice("%5C");
+                    } else {
+                        _ = try builder.append(ch);
+                    }
+                }
+            } else {
+                _ = try builder.appendSlice(relative_path);
+            }
             const headers_opt = try argument.get(init_ctx.global, "headers");
             if ((headers_opt == null)) {
                 return null;
@@ -490,8 +501,8 @@ pub fn bundledHTMLManifestFromJS(argument: jsc.JSValue, init_ctx: *ServerInitCon
             }
             var index = index_opt.?;
             _ = &index;
-            var _guard_index = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_4: {
-            break :blk_u_4 (&index);
+            var _guard_index = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_5: {
+            break :blk_u_5 (&index);
 
 }) };
             _ = &_guard_index;
@@ -589,8 +600,8 @@ pub fn fromJS(global: *jsc.JSGlobalObject, path: []const u8, argument: jsc.JSVal
                     }
                     var style = try FrameworkRouter.Style.fromJS(style_val_opt.?, global);
                     _ = &style;
-                    var _guard_style = OptDeinitGuard(FrameworkRouter.Style){ .ptr = (blk_u_5: {
-                    break :blk_u_5 (&style);
+                    var _guard_style = OptDeinitGuard(FrameworkRouter.Style){ .ptr = (blk_u_6: {
+                    break :blk_u_6 (&style);
 
 }) };
                     _ = &_guard_style;
@@ -799,8 +810,8 @@ pub fn handleOnResolve(self: *ServePlugins) void {
             var html_bundle_routes = pending.html_bundle_routes;
             _ = &html_bundle_routes;
             pending.html_bundle_routes = .empty;
-            var _guard_html_bundle_routes = DeinitWithAllocGuard(@TypeOf(html_bundle_routes)){ .ptr = (blk_u_7: {
-            break :blk_u_7 (&html_bundle_routes);
+            var _guard_html_bundle_routes = DeinitWithAllocGuard(@TypeOf(html_bundle_routes)){ .ptr = (blk_u_8: {
+            break :blk_u_8 (&html_bundle_routes);
 
 }), .alloc = bun.default_allocator };
             _ = &_guard_html_bundle_routes;
@@ -840,8 +851,8 @@ pub fn handleOnReject(self: *ServePlugins, global: *jsc.JSGlobalObject, err_val:
             var html_bundle_routes = pending.html_bundle_routes;
             _ = &html_bundle_routes;
             pending.html_bundle_routes = .empty;
-            var _guard_html_bundle_routes = DeinitWithAllocGuard(@TypeOf(html_bundle_routes)){ .ptr = (blk_u_9: {
-            break :blk_u_9 (&html_bundle_routes);
+            var _guard_html_bundle_routes = DeinitWithAllocGuard(@TypeOf(html_bundle_routes)){ .ptr = (blk_u_10: {
+            break :blk_u_10 (&html_bundle_routes);
 
 }), .alloc = bun.default_allocator };
             _ = &_guard_html_bundle_routes;
@@ -920,8 +931,8 @@ pub fn runFromJSThread(self: *ServerAllConnectionsClosedTask, vm: *jsc.VirtualMa
             }
             var promise = self.promise;
             _ = &promise;
-            var _guard_promise = DeinitGuard(@TypeOf(promise)){ .ptr = (blk_u_11: {
-            break :blk_u_11 (&promise);
+            var _guard_promise = DeinitGuard(@TypeOf(promise)){ .ptr = (blk_u_12: {
+            break :blk_u_12 (&promise);
 
 }) };
             _ = &_guard_promise;
@@ -1634,13 +1645,13 @@ extern "c" fn uws_req_for_each_header(res: *uws.Request, handler: *const fn ([*]
 pub fn countHeaderCallback(header_name: [*]const u8, header_name_size: usize, header_value: [*]const u8, header_value_size: usize, user_data: ?*anyopaque) callconv(.c) void {
     _ = header_value;
     _ = header_value_size;
-        const ctx: *CountHeaderCtx = (blk_u_12: {
-        break :blk_u_12 @ptrCast(@alignCast(user_data.?));
+        const ctx: *CountHeaderCtx = (blk_u_13: {
+        break :blk_u_13 @ptrCast(@alignCast(user_data.?));
 
 });
         const name_len = header_name_size;
-        const key = (blk_u_13: {
-        break :blk_u_13 header_name[0..name_len];
+        const key = (blk_u_14: {
+        break :blk_u_14 header_name[0..name_len];
 
 });
         if (((key.len == (if (@typeInfo(@TypeOf(ctx)) == .@"enum" or @typeInfo(@TypeOf(ctx)) == .@"union") @tagName(ctx) else if (@typeInfo(@TypeOf(ctx)) == .pointer and @typeInfo(@TypeOf(ctx)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"union")) @tagName(ctx.*) else ctx.name).len) and std.ascii.eqlIgnoreCase(key, (if (@typeInfo(@TypeOf(ctx)) == .@"enum" or @typeInfo(@TypeOf(ctx)) == .@"union") @tagName(ctx) else if (@typeInfo(@TypeOf(ctx)) == .pointer and @typeInfo(@TypeOf(ctx)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ctx)).pointer.child) == .@"union")) @tagName(ctx.*) else ctx.name)))) {
@@ -1651,8 +1662,8 @@ pub fn countHeaderCallback(header_name: [*]const u8, header_name_size: usize, he
 pub fn countUwsReqHeader(req: *uws.Request, name: []const u8) usize {
         var ctx = CountHeaderCtx{ .name = name, .count = 0 };
         _ = &ctx;
-        _ = uws_req_for_each_header(req, (&countHeaderCallback), (blk_u_14: {
-        break :blk_u_14 (&ctx);
+        _ = uws_req_for_each_header(req, (&countHeaderCallback), (blk_u_15: {
+        break :blk_u_15 (&ctx);
 
 }));
         return ctx.count;
@@ -1732,7 +1743,7 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 pub fn getOrLoadPlugins(server: *ThisServer, callback: ServePlugins.Callback) ServePlugins.GetOrStartLoadResult {
             if (server.plugins) |p| {
                 _ = &p;
-                return (blk_catch_1: { break :blk_catch_1 ((p.getOrStartLoad(server.globalThis, callback)) catch |err| { _ = &err; break :blk_catch_1 (__sw_blk_15: { const __disc_15 = err; _ = &__disc_15; if ((!cp_has_ok_val(__disc_15) and !cp_is_null_val(__disc_15))) { const __err_v_15 = cp_unwrap_err_val(__disc_15); _ = &__err_v_15; if (cp_match_tag(__err_v_15, .JSError)) {  break :__sw_blk_15 cp_val(std.debug.panic("unhandled exception from ServePlugins.getStartOrLoad", .{})); } } if ((!cp_has_ok_val(__disc_15) and !cp_is_null_val(__disc_15))) { const __err_v_15 = cp_unwrap_err_val(__disc_15); _ = &__err_v_15; if (cp_match_tag(__err_v_15, .OutOfMemory)) {  break :__sw_blk_15 cp_val(bun.outOfMemory()); } } if ((!cp_has_ok_val(__disc_15) and !cp_is_null_val(__disc_15))) { const __err_v_15 = cp_unwrap_err_val(__disc_15); _ = &__err_v_15; if (cp_match_tag(__err_v_15, .JSTerminated)) {  break :__sw_blk_15 cp_val(std.debug.panic("unhandled exception from ServePlugins.getStartOrLoad", .{})); } }  unreachable; }); }); });
+                return (blk_catch_1: { break :blk_catch_1 ((p.getOrStartLoad(server.globalThis, callback)) catch |err| { _ = &err; break :blk_catch_1 (__sw_blk_16: { const __disc_16 = err; _ = &__disc_16; if ((!cp_has_ok_val(__disc_16) and !cp_is_null_val(__disc_16))) { const __err_v_16 = cp_unwrap_err_val(__disc_16); _ = &__err_v_16; if (cp_match_tag(__err_v_16, .JSError)) {  break :__sw_blk_16 cp_val(std.debug.panic("unhandled exception from ServePlugins.getStartOrLoad", .{})); } } if ((!cp_has_ok_val(__disc_16) and !cp_is_null_val(__disc_16))) { const __err_v_16 = cp_unwrap_err_val(__disc_16); _ = &__err_v_16; if (cp_match_tag(__err_v_16, .OutOfMemory)) {  break :__sw_blk_16 cp_val(bun.outOfMemory()); } } if ((!cp_has_ok_val(__disc_16) and !cp_is_null_val(__disc_16))) { const __err_v_16 = cp_unwrap_err_val(__disc_16); _ = &__err_v_16; if (cp_match_tag(__err_v_16, .JSTerminated)) {  break :__sw_blk_16 cp_val(std.debug.panic("unhandled exception from ServePlugins.getStartOrLoad", .{})); } }  unreachable; }); }); });
             }
             return .{ .ready = null };
     }
@@ -1747,8 +1758,8 @@ pub fn doSubscriberCount(self: *@This(), globalThis: *jsc.JSGlobalObject, callfr
             }
             var topic = try arguments.ptr[0].toSlice(globalThis, bun.default_allocator);
             _ = &topic;
-            var _guard_topic = DeinitGuard(@TypeOf(topic)){ .ptr = (blk_u_16: {
-            break :blk_u_16 (&topic);
+            var _guard_topic = DeinitGuard(@TypeOf(topic)){ .ptr = (blk_u_17: {
+            break :blk_u_17 (&topic);
 
 }) };
             _ = &_guard_topic;
@@ -1783,8 +1794,8 @@ pub fn jsValueForDispatch(self: @This()) ?jsc.JSValue {
     }
     
 pub fn onWebSocketClosed(ptr: *anyopaque) void {
-            const srv: *ThisServer = (blk_u_17: {
-            break :blk_u_17 @ptrCast(@alignCast(ptr));
+            const srv: *ThisServer = (blk_u_18: {
+            break :blk_u_18 @ptrCast(@alignCast(ptr));
 
 });
             _ = srv.deinitIfWeCan();
@@ -1821,7 +1832,7 @@ pub fn timeout(self: *@This(), globalObject: *jsc.JSGlobalObject, callframe: *js
             } else {
                 if (arguments[0].as(NodeHTTPResponse)) |response| {
                     _ = &response;
-                    _ = response.setTimeout(@truncate((blk_mod_18: { const __ml_18 = value; const __mr_18 = 255; const __mT_18 = @TypeOf(__ml_18); break :blk_mod_18 if (comptime (@typeInfo(__mT_18) == .int and @typeInfo(__mT_18).int.signedness == .signed) or @typeInfo(__mT_18) == .float) @rem(__ml_18, __mr_18) else (__ml_18 % __mr_18); })));
+                    _ = response.setTimeout(@truncate((blk_mod_19: { const __ml_19 = value; const __mr_19 = 255; const __mT_19 = @TypeOf(__ml_19); break :blk_mod_19 if (comptime (@typeInfo(__mT_19) == .int and @typeInfo(__mT_19).int.signedness == .signed) or @typeInfo(__mT_19) == .float) @rem(__ml_19, __mr_19) else (__ml_19 % __mr_19); })));
                 } else {
                     return self.globalThis.throwInvalidArguments("timeout() requires a Request object", .{});
                 }
@@ -1882,8 +1893,8 @@ pub fn publish(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc.
             const topic_view = topic_js.view(globalThis);
             var topic_slice = topic_view.toSlice(bun.default_allocator);
             _ = &topic_slice;
-            var _guard_topic_slice = DeinitGuard(@TypeOf(topic_slice)){ .ptr = (blk_u_19: {
-            break :blk_u_19 (&topic_slice);
+            var _guard_topic_slice = DeinitGuard(@TypeOf(topic_slice)){ .ptr = (blk_u_20: {
+            break :blk_u_20 (&topic_slice);
 
 }) };
             _ = &_guard_topic_slice;
@@ -1923,8 +1934,8 @@ pub fn publish(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc.
                 const view = js_string.view(globalThis);
                 var slice = view.toSlice(bun.default_allocator);
                 _ = &slice;
-                var _guard_slice = DeinitGuard(@TypeOf(slice)){ .ptr = (blk_u_20: {
-                break :blk_u_20 (&slice);
+                var _guard_slice = DeinitGuard(@TypeOf(slice)){ .ptr = (blk_u_21: {
+                break :blk_u_21 (&slice);
 
 }) };
                 _ = &_guard_slice;
@@ -1967,8 +1978,8 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
                 _ = &sec_websocket_extensions;
                 var sec_websocket_protocol_owned = ZigString.Slice.empty;
                 _ = &sec_websocket_protocol_owned;
-                var _guard_ws_proto_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_21: {
-                break :blk_u_21 (&sec_websocket_protocol_owned);
+                var _guard_ws_proto_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_22: {
+                break :blk_u_22 (&sec_websocket_protocol_owned);
 
 }) };
                 _ = &_guard_ws_proto_owned;
@@ -1976,8 +1987,8 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
                 defer if (!___guard_ws_proto_owned_moved) { ___guard_ws_proto_owned_moved = true; cp_drop(_guard_ws_proto_owned); };
                 var sec_websocket_extensions_owned = ZigString.Slice.empty;
                 _ = &sec_websocket_extensions_owned;
-                var _guard_ws_ext_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_22: {
-                break :blk_u_22 (&sec_websocket_extensions_owned);
+                var _guard_ws_ext_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_23: {
+                break :blk_u_23 (&sec_websocket_extensions_owned);
 
 }) };
                 _ = &_guard_ws_ext_owned;
@@ -2074,8 +2085,8 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             if (upgrader.isAbortedOrEnded()) {
                 return JSValue.@"false";
             }
-            if (((upgrader.upgrade_context == null) or ((blk_u_23: {
-            break :blk_u_23 @intFromPtr(upgrader.upgrade_context);
+            if (((upgrader.upgrade_context == null) or ((blk_u_24: {
+            break :blk_u_24 @intFromPtr(upgrader.upgrade_context);
 
 }) == std.math.maxInt(usize)))) {
                 return JSValue.@"false";
@@ -2095,8 +2106,8 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             _ = &sec_websocket_extensions;
             var sec_websocket_key_owned = ZigString.Slice.empty;
             _ = &sec_websocket_key_owned;
-            var _guard_ws_key_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_24: {
-            break :blk_u_24 (&sec_websocket_key_owned);
+            var _guard_ws_key_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_25: {
+            break :blk_u_25 (&sec_websocket_key_owned);
 
 }) };
             _ = &_guard_ws_key_owned;
@@ -2104,8 +2115,8 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             defer if (!___guard_ws_key_owned_moved) { ___guard_ws_key_owned_moved = true; cp_drop(_guard_ws_key_owned); };
             var sec_websocket_protocol_owned = ZigString.Slice.empty;
             _ = &sec_websocket_protocol_owned;
-            var _guard_ws_proto_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_25: {
-            break :blk_u_25 (&sec_websocket_protocol_owned);
+            var _guard_ws_proto_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_26: {
+            break :blk_u_26 (&sec_websocket_protocol_owned);
 
 }) };
             _ = &_guard_ws_proto_owned;
@@ -2113,8 +2124,8 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             defer if (!___guard_ws_proto_owned_moved) { ___guard_ws_proto_owned_moved = true; cp_drop(_guard_ws_proto_owned); };
             var sec_websocket_extensions_owned = ZigString.Slice.empty;
             _ = &sec_websocket_extensions_owned;
-            var _guard_ws_ext_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_26: {
-            break :blk_u_26 (&sec_websocket_extensions_owned);
+            var _guard_ws_ext_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_27: {
+            break :blk_u_27 (&sec_websocket_extensions_owned);
 
 }) };
             _ = &_guard_ws_ext_owned;
@@ -2122,8 +2133,8 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             defer if (!___guard_ws_ext_owned_moved) { ___guard_ws_ext_owned_moved = true; cp_drop(_guard_ws_ext_owned); };
             var sec_ws_version_owned = ZigString.Slice.empty;
             _ = &sec_ws_version_owned;
-            var _guard_ws_ver_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_27: {
-            break :blk_u_27 (&sec_ws_version_owned);
+            var _guard_ws_ver_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_28: {
+            break :blk_u_28 (&sec_ws_version_owned);
 
 }) };
             _ = &_guard_ws_ver_owned;
@@ -2133,8 +2144,8 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             _ = &sec_ws_version;
             var upgrade_header_owned = ZigString.Slice.empty;
             _ = &upgrade_header_owned;
-            var _guard_upgrade_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_28: {
-            break :blk_u_28 (&upgrade_header_owned);
+            var _guard_upgrade_owned = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_29: {
+            break :blk_u_29 (&upgrade_header_owned);
 
 }) };
             _ = &_guard_upgrade_owned;
@@ -2317,8 +2328,8 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             defer if (!___guard_cookies_moved) { ___guard_cookies_moved = true; cp_drop(_guard_cookies); };
             var sec_websocket_protocol_str = sec_websocket_protocol.toSlice(bun.default_allocator);
             _ = &sec_websocket_protocol_str;
-            var _guard_ws_proto_str = DeinitGuard(@TypeOf(sec_websocket_protocol_str)){ .ptr = (blk_u_29: {
-            break :blk_u_29 (&sec_websocket_protocol_str);
+            var _guard_ws_proto_str = DeinitGuard(@TypeOf(sec_websocket_protocol_str)){ .ptr = (blk_u_30: {
+            break :blk_u_30 (&sec_websocket_protocol_str);
 
 }) };
             _ = &_guard_ws_proto_str;
@@ -2326,8 +2337,8 @@ pub fn onUpgrade(self: *@This(), globalThis: *jsc.JSGlobalObject, object: jsc.JS
             defer if (!___guard_ws_proto_str_moved) { ___guard_ws_proto_str_moved = true; cp_drop(_guard_ws_proto_str); };
             var sec_websocket_extensions_str = sec_websocket_extensions.toSlice(bun.default_allocator);
             _ = &sec_websocket_extensions_str;
-            var _guard_ws_ext_str = DeinitGuard(@TypeOf(sec_websocket_extensions_str)){ .ptr = (blk_u_30: {
-            break :blk_u_30 (&sec_websocket_extensions_str);
+            var _guard_ws_ext_str = DeinitGuard(@TypeOf(sec_websocket_extensions_str)){ .ptr = (blk_u_31: {
+            break :blk_u_31 (&sec_websocket_extensions_str);
 
 }) };
             _ = &_guard_ws_ext_str;
@@ -2370,8 +2381,8 @@ pub fn doUpgradeCorked(c: *UpgradeCorkCtx) void {
                 }
                 if (c.cookies_to_write) |cookies| {
                     _ = &cookies;
-                    _ = (blk_catch_4: { break :blk_catch_4 ((cookies.write(globalThis, uws.ResponseKind.from(ssl_enabled, false), (blk_u_31: {
-                    break :blk_u_31 @ptrCast(resp);
+                    _ = (blk_catch_4: { break :blk_catch_4 ((cookies.write(globalThis, uws.ResponseKind.from(ssl_enabled, false), (blk_u_32: {
+                    break :blk_u_32 @ptrCast(resp);
 
 }))) catch |e| { _ = &e; c.err = e;
                     return; }); });
@@ -2392,8 +2403,8 @@ pub fn doUpgradeCorked(c: *UpgradeCorkCtx) void {
             request.request_context = AnyRequestContext.Null;
             _ = upgrader.request_weakref.deref();
             _ = c.data_value.ensureStillAlive();
-            const ws = ServerWebSocket.init((blk_u_32: {
-            break :blk_u_32 @ptrCast(@alignCast(c.ws_handler));
+            const ws = ServerWebSocket.init((blk_u_33: {
+            break :blk_u_33 @ptrCast(@alignCast(c.ws_handler));
 
 }), c.data_value, signal);
             _ = c.data_value.ensureStillAlive();
@@ -2550,8 +2561,8 @@ pub fn reloadDomainRoutes(self: *@This()) void {
                         _ = &server_name_ptr;
                         const server_name: [:0]const u8 = std.mem.span(server_name_ptr);
                         if ((server_name.len > 0)) {
-                            _ = self.app.?.domain((blk_u_38: {
-                            break :blk_u_38 @constCast(server_name.ptr);
+                            _ = self.app.?.domain((blk_u_39: {
+                            break :blk_u_39 @constCast(server_name.ptr);
 
 }));
                             _ = self.setRoutes();
@@ -2566,8 +2577,8 @@ pub fn reloadDomainRoutes(self: *@This()) void {
                             _ = &sni_name_ptr;
                             const sni_servername: [:0]const u8 = std.mem.span(sni_name_ptr);
                             if ((sni_servername.len > 0)) {
-                                _ = self.app.?.domain((blk_u_40: {
-                                break :blk_u_40 @constCast(sni_servername.ptr);
+                                _ = self.app.?.domain((blk_u_41: {
+                                break :blk_u_41 @constCast(sni_servername.ptr);
 
 }));
                                 _ = self.setRoutes();
@@ -2611,8 +2622,8 @@ pub fn onReload(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc
             }
             var args_slice = jsc.CallFrame.ArgumentsSlice.init(globalThis.bunVM(), arguments);
             _ = &args_slice;
-            var _guard_args_slice = DeinitGuard(jsc.CallFrame.ArgumentsSlice){ .ptr = (blk_u_41: {
-            break :blk_u_41 (&args_slice);
+            var _guard_args_slice = DeinitGuard(jsc.CallFrame.ArgumentsSlice){ .ptr = (blk_u_42: {
+            break :blk_u_42 (&args_slice);
 
 }) };
             _ = &_guard_args_slice;
@@ -2692,8 +2703,8 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
             _ = &method;
             var args = jsc.CallFrame.ArgumentsSlice.init(ctx.bunVM(), arguments);
             _ = &args;
-            var _guard_args = DeinitGuard(jsc.CallFrame.ArgumentsSlice){ .ptr = (blk_u_42: {
-            break :blk_u_42 (&args);
+            var _guard_args = DeinitGuard(jsc.CallFrame.ArgumentsSlice){ .ptr = (blk_u_43: {
+            break :blk_u_43 (&args);
 
 }) };
             _ = &_guard_args;
@@ -2708,8 +2719,8 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
             if ((first_arg.isString() or (jsc.DOMURL.cast(first_arg) != null))) {
                 var url_zig_str = try arguments[0].toSlice(ctx, bun.default_allocator);
                 _ = &url_zig_str;
-                var _guard_url_zig_str = DeinitGuard(@TypeOf(url_zig_str)){ .ptr = (blk_u_43: {
-                break :blk_u_43 (&url_zig_str);
+                var _guard_url_zig_str = DeinitGuard(@TypeOf(url_zig_str)){ .ptr = (blk_u_44: {
+                break :blk_u_44 (&url_zig_str);
 
 }) };
                 _ = &_guard_url_zig_str;
@@ -2779,8 +2790,8 @@ pub fn onFetch(self: *@This(), ctx: *jsc.JSGlobalObject, callframe: *jsc.CallFra
                         _ = &method_;
                         var slice_ = try method_.toSlice(ctx, bun.default_allocator);
                         _ = &slice_;
-                        var _guard_slice = DeinitGuard(@TypeOf(slice_)){ .ptr = (blk_u_44: {
-                        break :blk_u_44 (&slice_);
+                        var _guard_slice = DeinitGuard(@TypeOf(slice_)){ .ptr = (blk_u_45: {
+                        break :blk_u_45 (&slice_);
 
 }) };
                         _ = &_guard_slice;
@@ -2936,8 +2947,8 @@ pub fn getAddress(self: *@This(), globalThis: *JSGlobalObject) bun.JSError!jsc.J
 .unix => |unix| {
 var value = bun.String.cloneUTF8(unix);
             _ = &value;
-            var _guard_value = DerefGuard(bun.String){ .ptr = (blk_u_45: {
-            break :blk_u_45 (&value);
+            var _guard_value = DerefGuard(bun.String){ .ptr = (blk_u_46: {
+            break :blk_u_46 (&value);
 
 }) };
             _ = &_guard_value;
@@ -3016,8 +3027,8 @@ pub fn getURLAsString(self: @This()) bun.OOM!bun.String {
             var fmt = bun.fmt.URLFormatter{ .proto = (if (comptime ssl_enabled) .https else .http), .hostname = null, .port = port };
             _ = &fmt;
             if ((tcp.hostname != null)) {
-                fmt.hostname = bun.sliceTo((blk_u_46: {
-                break :blk_u_46 @constCast(tcp.hostname.?);
+                fmt.hostname = bun.sliceTo((blk_u_47: {
+                break :blk_u_47 @constCast(tcp.hostname.?);
 
 }), 0);
             }
@@ -3035,8 +3046,8 @@ pub fn getURLAsString(self: @This()) bun.OOM!bun.String {
 pub fn getURL(self: *@This(), globalThis: *JSGlobalObject) bun.OOM!jsc.JSValue {
             var url = try self.getURLAsString();
             _ = &url;
-            var _guard_url = DerefGuard(bun.String){ .ptr = (blk_u_47: {
-            break :blk_u_47 (&url);
+            var _guard_url = DerefGuard(bun.String){ .ptr = (blk_u_48: {
+            break :blk_u_48 (&url);
 
 }) };
             _ = &_guard_url;
@@ -3792,8 +3803,8 @@ pub fn onBunInfoRequest(self: *@This(), req: *uws.Request, resp: *App.Response) 
             const buffer_writer = js_printer.BufferWriter.init(allocator);
             var writer = js_printer.BufferPrinter.init(buffer_writer);
             _ = &writer;
-            var _guard_writer_buf = DeinitGuard(@TypeOf(writer.ctx.buffer)){ .ptr = (blk_u_51: {
-            break :blk_u_51 (&writer.ctx.buffer);
+            var _guard_writer_buf = DeinitGuard(@TypeOf(writer.ctx.buffer)){ .ptr = (blk_u_52: {
+            break :blk_u_52 (&writer.ctx.buffer);
 
 }) };
             _ = &_guard_writer_buf;
@@ -3842,8 +3853,8 @@ pub fn onNodeHTTPRequestWithUpgradeCtx(self: *@This(), req: *uws.Request, resp: 
             _ = &_guard_node_http_response;
             var ___guard_node_http_response_moved = false; _ = &___guard_node_http_response_moved;
             defer if (!___guard_node_http_response_moved) { ___guard_node_http_response_moved = true; cp_drop(_guard_node_http_response); };
-            const result: JSValue = (blk_catch_23: { break :blk_catch_23 ((bun.jsc.fromJSHostCall(globalThis, @src(), onNodeHTTPRequestFn, .{ (blk_u_52: {
-            break :blk_u_52 @intFromPtr(AnyServer.from(self).ptr.ptr());
+            const result: JSValue = (blk_catch_23: { break :blk_catch_23 ((bun.jsc.fromJSHostCall(globalThis, @src(), onNodeHTTPRequestFn, .{ (blk_u_53: {
+            break :blk_u_53 @intFromPtr(AnyServer.from(self).ptr.ptr());
 
 }), globalThis, thisObject, self.config.onNodeHTTPRequest, (if (bun.http.Method.find(req.method())) |method| method.toJS(globalThis) else .js_undefined), req, resp, upgrade_ctx, (&node_http_response) })) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 globalThis.takeException(error.JSError); }); });
             _guard_node_http_response.ptr = node_http_response;
@@ -3860,8 +3871,8 @@ pub fn onNodeHTTPRequestWithUpgradeCtx(self: *@This(), req: *uws.Request, resp: 
                 }
             }
             }
-            var _guard_strong_promise = DeinitGuard(jsc.Strong.Optional){ .ptr = (blk_u_53: {
-            break :blk_u_53 (&strong_promise);
+            var _guard_strong_promise = DeinitGuard(jsc.Strong.Optional){ .ptr = (blk_u_54: {
+            break :blk_u_54 (&strong_promise);
 
 }) };
             _ = &_guard_strong_promise;
@@ -4315,7 +4326,7 @@ pub fn warn(p: *void, timeout_resp: *Ctx.Resp) void {
             }
             return .{ .js_request = (switch (create_js_request) {
 .yes => request_object.toJS(self.globalThis),
-.bake => (blk_catch_30: { break :blk_catch_30 ((request_object.toJSForBake(self.globalThis)) catch |err| { _ = &err; break :blk_catch_30 (__sw_blk_54: { const __disc_54 = err; _ = &__disc_54; if ((!cp_has_ok_val(__disc_54) and !cp_is_null_val(__disc_54))) { const __err_v_54 = cp_unwrap_err_val(__disc_54); _ = &__err_v_54; if (cp_match_tag(__err_v_54, .OutOfMemory)) {  break :__sw_blk_54 cp_val(bun.outOfMemory()); } } {  return null; }  unreachable; }); }); }),
+.bake => (blk_catch_30: { break :blk_catch_30 ((request_object.toJSForBake(self.globalThis)) catch |err| { _ = &err; break :blk_catch_30 (__sw_blk_55: { const __disc_55 = err; _ = &__disc_55; if ((!cp_has_ok_val(__disc_55) and !cp_is_null_val(__disc_55))) { const __err_v_55 = cp_unwrap_err_val(__disc_55); _ = &__err_v_55; if (cp_match_tag(__err_v_55, .OutOfMemory)) {  break :__sw_blk_55 cp_val(bun.outOfMemory()); } } {  return null; }  unreachable; }); }); }),
 .no => .zero,
 }), .request_object = request_object, .ctx = ctx };
     }
@@ -4349,8 +4360,8 @@ pub fn upgradeWebSocketUserRoute(ctx_ptr: *UserRoute, resp: *App.Response, req: 
 pub fn onWebSocketUpgrade(self: *@This(), resp: *App.Response, req: *uws.Request, upgrade_ctx: *uws.WebSocketUpgradeContext, id: usize) void {
             _ = jsc.markBinding(@src());
             if ((id == 1)) {
-                _ = upgradeWebSocketUserRoute((blk_u_55: {
-                break :blk_u_55 @ptrCast(self);
+                _ = upgradeWebSocketUserRoute((blk_u_56: {
+                break :blk_u_56 @ptrCast(self);
 
 }), resp, req, upgrade_ctx, null);
                 return;
@@ -4491,8 +4502,8 @@ pub fn setRoutes(self: *@This()) jsc.JSValue {
                 _ = &user_routes_to_build_list;
                 var old_user_routes = self.user_routes;
                 _ = &old_user_routes;
-                var _guard_old_user_routes = UserRoutesDeinitGuard(UserRoute){ .routes = (blk_u_56: {
-                break :blk_u_56 (&old_user_routes);
+                var _guard_old_user_routes = UserRoutesDeinitGuard(UserRoute){ .routes = (blk_u_57: {
+                break :blk_u_57 (&old_user_routes);
 
 }) };
                 _ = &_guard_old_user_routes;
@@ -4847,8 +4858,8 @@ else => {
                     _ = &server_name_ptr;
                     const server_name: [:0]const u8 = std.mem.span(server_name_ptr);
                     if ((server_name.len > 0)) {
-                        _ = (blk_catch_39: { break :blk_catch_39 ((self.app.?.addServerNameWithOptions((blk_u_61: {
-                        break :blk_u_61 @constCast(server_name.ptr);
+                        _ = (blk_catch_39: { break :blk_catch_39 ((self.app.?.addServerNameWithOptions((blk_u_62: {
+                        break :blk_u_62 @constCast(server_name.ptr);
 
 }), ssl_options)) catch |__ce_39| { _ = &__ce_39; if ((!globalThis.hasException())) {
                             if ((!throwSSLErrorIfNecessary(globalThis))) {
@@ -4865,8 +4876,8 @@ else => {
                             _ = self.deinit();
                             return .zero;
                         }
-                        _ = self.app.?.domain((blk_u_62: {
-                        break :blk_u_62 @constCast(server_name.ptr);
+                        _ = self.app.?.domain((blk_u_63: {
+                        break :blk_u_63 @constCast(server_name.ptr);
 
 }));
                         if (throwSSLErrorIfNecessary(globalThis)) {
@@ -4896,8 +4907,8 @@ else => {
                                     return .zero; }); });
                                 }
                             }
-                            _ = (blk_catch_41: { break :blk_catch_41 ((self.app.?.addServerNameWithOptions((blk_u_64: {
-                            break :blk_u_64 @constCast(sni_servername.ptr);
+                            _ = (blk_catch_41: { break :blk_catch_41 ((self.app.?.addServerNameWithOptions((blk_u_65: {
+                            break :blk_u_65 @constCast(sni_servername.ptr);
 
 }), (sni_ssl_config.*).asUSockets())) catch |__ce_41| { _ = &__ce_41; if ((!globalThis.hasException())) {
                                 if ((!throwSSLErrorIfNecessary(globalThis))) {
@@ -4910,8 +4921,8 @@ else => {
                             }
                             _ = self.deinit();
                             return .zero; }); });
-                            _ = self.app.?.domain((blk_u_65: {
-                            break :blk_u_65 @constCast(sni_servername.ptr);
+                            _ = self.app.?.domain((blk_u_66: {
+                            break :blk_u_66 @constCast(sni_servername.ptr);
 
 }));
                             if (throwSSLErrorIfNecessary(globalThis)) {
@@ -4965,8 +4976,8 @@ var host: ?[*:0]const u8 = null;
                     const inner = hostname[1..(hostname.len - 1)];
                     if ((inner.len < host_buff.len)) {
                         const written = ((std.fmt.bufPrint((&host_buff), "{s}\x00", .{ inner })) catch unreachable);
-                        host = (blk_u_66: {
-                        break :blk_u_66 @ptrCast(written.ptr);
+                        host = (blk_u_67: {
+                        break :blk_u_67 @ptrCast(written.ptr);
 
 });
                     } else {
@@ -4984,8 +4995,8 @@ var host: ?[*:0]const u8 = null;
                     var attempt: usize = 0;
                     _ = &attempt;
                     while ((attempt < 16)) : (attempt = (attempt + 1)) {
-                        _ = h3_app.listenWithConfig(self, onH3Listen, .{ .port = 0, .host = (blk_u_67: {
-                        break :blk_u_67 @constCast(host);
+                        _ = h3_app.listenWithConfig(self, onH3Listen, .{ .port = 0, .host = (blk_u_68: {
+                        break :blk_u_68 @constCast(host);
 
 }), .options = self.config.getUsocketsOptions() });
                         if ((self.h3_listener == null)) {
@@ -4994,8 +5005,8 @@ var host: ?[*:0]const u8 = null;
                         const h3l = self.h3_listener.?;
                         const local_port = h3l.getLocalPort();
                         const h3_port: u16 = (if ((local_port >= 0)) @intCast(local_port) else 0);
-                        _ = self.app.?.listenWithConfig(self, onListenOptional, .{ .port = h3_port, .host = (blk_u_68: {
-                        break :blk_u_68 @constCast(host);
+                        _ = self.app.?.listenWithConfig(self, onListenOptional, .{ .port = h3_port, .host = (blk_u_69: {
+                        break :blk_u_69 @constCast(host);
 
 }), .options = self.config.getUsocketsOptions() });
                         if ((self.listener != null)) {
@@ -5022,16 +5033,16 @@ var host: ?[*:0]const u8 = null;
                     }
                 } else {
                     if (self.config.http1) {
-                        _ = self.app.?.listenWithConfig(self, onListen, .{ .port = tcp.port, .host = (blk_u_69: {
-                        break :blk_u_69 @constCast(host);
+                        _ = self.app.?.listenWithConfig(self, onListen, .{ .port = tcp.port, .host = (blk_u_70: {
+                        break :blk_u_70 @constCast(host);
 
 }), .options = self.config.getUsocketsOptions() });
                     }
                 }
             } else {
                 if (self.config.http1) {
-                    _ = self.app.?.listenWithConfig(self, onListen, .{ .port = tcp.port, .host = (blk_u_70: {
-                    break :blk_u_70 @constCast(host);
+                    _ = self.app.?.listenWithConfig(self, onListen, .{ .port = tcp.port, .host = (blk_u_71: {
+                    break :blk_u_71 @constCast(host);
 
 }), .options = self.config.getUsocketsOptions() });
                 }
@@ -5048,8 +5059,8 @@ var host: ?[*:0]const u8 = null;
                                 h3_port = @intCast(local_port);
                             }
                         }
-                        _ = h3_app.listenWithConfig(self, onH3Listen, .{ .port = h3_port, .host = (blk_u_71: {
-                        break :blk_u_71 @constCast(host);
+                        _ = h3_app.listenWithConfig(self, onH3Listen, .{ .port = h3_port, .host = (blk_u_72: {
+                        break :blk_u_72 @constCast(host);
 
 }), .options = self.config.getUsocketsOptions() });
                         if ((self.h3_listener == null)) {
@@ -5196,8 +5207,8 @@ pub fn onTlsClientErrorCallback(self: *@This(), socket: *uws.Socket, code: []con
     
 pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque) callconv(.c) void {
             const ud = ((user_data) orelse { return; });
-            const srv: *ThisServer = (blk_u_72: {
-            break :blk_u_72 @ptrCast(@alignCast(ud));
+            const srv: *ThisServer = (blk_u_73: {
+            break :blk_u_73 @ptrCast(@alignCast(ud));
 
 });
             if ((opened == -1)) {
@@ -5218,8 +5229,8 @@ pub fn onConnectionFilter(res: *uws.uws_res, opened: i32, user_data: ?*anyopaque
             if (srv.on_connection.get()) |callback| {
                 _ = &callback;
                 const is_ssl = (protocol_enum == .https);
-                const node_socket = (blk_catch_53: { break :blk_catch_53 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk_u_73: {
-                break :blk_u_73 @ptrCast(res);
+                const node_socket = (blk_catch_53: { break :blk_catch_53 ((bun.jsc.fromJSHostCall(srv.globalThis, @src(), Bun__createNodeHTTPServerSocketForClientError, .{ is_ssl, (blk_u_74: {
+                break :blk_u_74 @ptrCast(res);
 
 }), srv.globalThis })) catch |__ce_53| { _ = &__ce_53; return; }); });
                 if (node_socket.isUndefinedOrNull()) {

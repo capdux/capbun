@@ -1201,9 +1201,9 @@ pub fn NewSocket(comptime ssl: bool): type {
         }
         pub fn onHandshake(*_, s: Socket, success: i32, ssl_error: uws.us_bun_verify_error_t): bun.JSError!void {
             jsc.markBinding(@src());
-            if (_.socket.isDetached()) return;
             _.flags.handshake_complete = true;
             _.socket = s;
+            if (_.socket.isDetached()) return;
             _.ref();
             const _keepalive = DerefGuard<This>{ ptr: _ };
             const h = _.getHandlers();

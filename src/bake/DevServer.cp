@@ -1624,6 +1624,7 @@ struct RequestEnsureRouteBundledCtx {
     }
 
     fn onPluginError(*_): bun.JSError!void {
+        _.resp.writeStatus("500 Internal Server Error");
         _.resp.end("Plugin Error", false);
     }
 
@@ -5173,6 +5174,12 @@ pub fn onPluginsRejected(dev: *DevServer)! {
     while (item := dev.next_bundle.requests.popFirst()) {
         const req_guard = DeferredRequestGuard{ req: unsafe { &item.data } };
         req_guard.req.abort();
+    }
+    for (route_index of dev.next_bundle.route_queue.keys()) {
+        const bundle = dev.routeBundlePtr(route_index);
+        if (bundle.server_state == .deferred_to_next_bundle) {
+            bundle.server_state = .unqueued;
+        }
     }
     dev.next_bundle.route_queue.clearRetainingCapacity();
     // TODO: allow recovery from this state

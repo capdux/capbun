@@ -114,7 +114,7 @@ unsigned char us_connecting_socket_kind(struct us_connecting_socket_t *c) {
 void us_socket_timeout(struct us_socket_t *s, unsigned int seconds) {
     s->low_prio_ticks = 0;
     if (seconds) {
-        s->timeout = ((unsigned int)s->group->timestamp + ((seconds + 3) >> 2)) % 240;
+        s->timeout = ((unsigned int)s->group->timestamp + (seconds >> 2) + 1) % 240;
     } else {
         s->timeout = 255;
     }
