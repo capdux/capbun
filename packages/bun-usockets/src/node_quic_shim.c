@@ -446,6 +446,17 @@ void us_nq_settings_init(struct lsquic_engine_settings *s, int is_server,
      * grant while that stream has unsent data (lsquic_qdh_arm_if_unsent). */
     s->es_qpack_enc_max_size = 0;
     s->es_qpack_enc_max_blocked = 0;
+    /* lsquic's default stream windows are for HTTP/3: 0 for a bidirectional
+     * stream the server opens, 12 or 32 KiB for a unidirectional one. Use the
+     * window for client-opened bidirectional streams for all three, as Node
+     * uses one default (256 KiB) for all three. */
+    if (is_server) {
+        s->es_init_max_stream_data_bidi_local = s->es_init_max_stream_data_bidi_remote;
+        s->es_init_max_stream_data_uni = s->es_init_max_stream_data_bidi_remote;
+    } else {
+        s->es_init_max_stream_data_bidi_remote = s->es_init_max_stream_data_bidi_local;
+        s->es_init_max_stream_data_uni = s->es_init_max_stream_data_bidi_local;
+    }
     /* lsquic then parses nothing past an unclaimed header block. A client's
      * default of 2 lets the body reach JS ahead of the `onheaders` before it. */
     s->es_max_header_sets = 1;

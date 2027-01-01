@@ -2566,17 +2566,19 @@ class Http2Stream extends Duplex {
         this.push(null);
       }
       const { ending } = this._writableState;
-      if (!ending) {
+      if (!ending && !this[kPush]) {
         // If the writable side of the Http2Stream is still open, emit the
         // 'aborted' event and set the aborted flag.
         if (!this.aborted) {
           this[kAborted] = true;
           this.emit("aborted");
         }
-        this.end();
       }
       this.rstCode = code;
       markStreamClosed(this);
+      if (!ending && !this[kPush]) {
+        this.end();
+      }
       if (!this.pending) {
         if (this.writableFinished || code) {
           this[bunHTTP2StreamStatus] |= StreamState.ResetScheduled;
@@ -2707,6 +2709,10 @@ class Http2Stream extends Duplex {
       const native = session[bunHTTP2Native];
       if (native) {
         this[bunHTTP2StreamStatus] |= StreamState.FinalCalled;
+        if ((status & StreamState.Closed) !== 0) {
+          callback();
+          return;
+        }
         // When waitForTrailers is active, writing an empty DATA frame with
         // close=true emits a bare empty DATA frame (flags=0) to the wire
         // before the trailer/noTrailers path runs, which then emits ANOTHER
