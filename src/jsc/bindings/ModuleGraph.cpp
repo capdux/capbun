@@ -355,7 +355,7 @@ JSC_DEFINE_HOST_FUNCTION(jsModuleGraphPrototypeFuncRun, (JSGlobalObject* globalO
     JSValue fnVal = callFrame->argument(0);
     auto callData = JSC::getCallData(fnVal);
     if (callData.type == CallData::Type::None) {
-        return throwVMTypeError(globalObject, scope, "ModuleGraph.run requires a callable argument"_s);
+        return throwVMTypeError(globalObject, scope, "Expected fn to be a function"_s);
     }
     MarkedArgumentBuffer args;
     for (size_t i = 1; i < callFrame->argumentCount(); ++i) {
@@ -380,13 +380,11 @@ JSC_DEFINE_HOST_FUNCTION(jsModuleGraphPrototypeFuncDispose, (JSGlobalObject* glo
     return JSValue::encode(jsUndefined());
 }
 
-extern const HashTableValue JSModuleGraphPrototypeTableValues[] = {
+extern const JSC::HashTableValue JSModuleGraphPrototypeTableValues[] = {
     { "import"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsModuleGraphPrototypeFuncImport, 1 } },
     { "run"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsModuleGraphPrototypeFuncRun, 1 } },
     { "dispose"_s, static_cast<unsigned>(PropertyAttribute::Function), NoIntrinsic, { HashTableValue::NativeFunctionType, jsModuleGraphPrototypeFuncDispose, 0 } },
 };
-
-static const JSC::HashTable JSModuleGraphPrototypeTable = { 3, 7, false, nullptr, JSModuleGraphPrototypeTableValues, nullptr };
 
 class JSModuleGraphPrototype final : public JSNonFinalObject {
 public:
@@ -418,13 +416,15 @@ private:
     void finishCreation(VM& vm, JSGlobalObject* globalObject)
     {
         Base::finishCreation(vm);
-        reifyStaticProperties(vm, info(), JSModuleGraphPrototypeTable, *this);
-        putDirectWithoutTransition(vm, vm.propertyNames->toStringTagSymbol, jsNontrivialString(vm, "ModuleGraph"_s), PropertyAttribute::ReadOnly | PropertyAttribute::DontEnum);
+        putDirect(vm, Identifier::fromString(vm, "import"_s), JSFunction::create(vm, globalObject, 1, "import"_s, jsModuleGraphPrototypeFuncImport, ImplementationVisibility::Public));
+        putDirect(vm, Identifier::fromString(vm, "run"_s), JSFunction::create(vm, globalObject, 1, "run"_s, jsModuleGraphPrototypeFuncRun, ImplementationVisibility::Public));
+        putDirect(vm, Identifier::fromString(vm, "dispose"_s), JSFunction::create(vm, globalObject, 0, "dispose"_s, jsModuleGraphPrototypeFuncDispose, ImplementationVisibility::Public));
+        putDirect(vm, vm.propertyNames->toStringTagSymbol, jsNontrivialString(vm, "ModuleGraph"_s), PropertyAttribute::ReadOnly | PropertyAttribute::DontEnum);
         putDirect(vm, vm.propertyNames->disposeSymbol, JSFunction::create(vm, globalObject, 0, "[Symbol.dispose]"_s, jsModuleGraphPrototypeFuncDispose, ImplementationVisibility::Public));
     }
 };
 
-const ClassInfo JSModuleGraphPrototype::s_info = { "ModuleGraph"_s, &Base::s_info, &JSModuleGraphPrototypeTable, nullptr, CREATE_METHOD_TABLE(JSModuleGraphPrototype) };
+const ClassInfo JSModuleGraphPrototype::s_info = { "ModuleGraph"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(JSModuleGraphPrototype) };
 
 JSC_DEFINE_CUSTOM_GETTER(jsModuleGraphConstructorCurrent, (JSGlobalObject* globalObject, EncodedJSValue, PropertyName))
 {
@@ -566,7 +566,7 @@ private:
     void finishCreation(VM& vm, JSGlobalObject* globalObject, JSObject* prototype)
     {
         Base::finishCreation(vm, 0, "ModuleGraph"_s, PropertyAdditionMode::WithStructureTransition);
-        putDirectWithoutTransition(vm, vm.propertyNames->prototype, prototype, PropertyAttribute::DontEnum | PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly);
+        putDirect(vm, vm.propertyNames->prototype, prototype, PropertyAttribute::DontEnum | PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly);
         putDirectCustomAccessor(vm, Identifier::fromString(vm, "current"_s), CustomGetterSetter::create(vm, jsModuleGraphConstructorCurrent, nullptr), PropertyAttribute::ReadOnly | PropertyAttribute::DontDelete | PropertyAttribute::CustomAccessor);
     }
 };
@@ -580,7 +580,7 @@ void initJSModuleGraphClassStructure(LazyClassStructure::Initializer& init)
     auto* structure = JSModuleGraph::createStructure(init.vm, init.global, prototype);
     auto* ctorStructure = JSModuleGraphConstructor::createStructure(init.vm, init.global, init.global->functionPrototype());
     auto* constructor = JSModuleGraphConstructor::create(init.vm, init.global, ctorStructure, prototype);
-    prototype->putDirectWithoutTransition(init.vm, init.vm.propertyNames->constructor, constructor, static_cast<unsigned>(PropertyAttribute::DontEnum));
+    prototype->putDirect(init.vm, init.vm.propertyNames->constructor, constructor, static_cast<unsigned>(PropertyAttribute::DontEnum));
     init.setPrototype(prototype);
     init.setStructure(structure);
     init.setConstructor(constructor);
