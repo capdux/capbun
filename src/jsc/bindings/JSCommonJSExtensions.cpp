@@ -3,6 +3,7 @@
 #include "BunProcess.h"
 #include "ModuleLoader.h"
 #include "JSCommonJSModule.h"
+#include "ErrorCode.h"
 
 namespace Bun {
 using namespace JSC;
@@ -257,6 +258,9 @@ JSC::EncodedJSValue builtinLoader(JSC::JSGlobalObject* globalObject, JSC::CallFr
     JSC::JSValue specifier = callFrame->argument(1);
     WTF::String specifierWtfString = specifier.toWTFString(globalObject);
     RETURN_IF_EXCEPTION(scope, {});
+    if (specifierWtfString.contains('\0')) {
+        return Bun::ERR::INVALID_ARG_VALUE(scope, globalObject, "filename"_s, specifier, "must be a string without null bytes"_s);
+    }
     BunString specifierBunString = Bun::toString(specifierWtfString);
     BunString empty = BunStringEmpty;
     JSC::VM& vm = globalObject->vm();

@@ -5274,3 +5274,8 @@
 
 ## 2027-01-01 (uv_cwd SIGSEGV fix)
 - `src/jsc/bindings/uv-posix-polyfills.c`: fix glibc-malloc / `mi_free` mismatch in `uv_cwd`.
+
+## 2027-01-01 (require-extensions 27/1/1)
+- `src/jsc/bindings/JSCommonJSModule.cpp`: match Node message `module._compile is not a function`.
+- `src/jsc/bindings/JSCommonJSExtensions.cpp`: reject `'\0'` in `builtinLoader` with `ERR_INVALID_ARG_VALUE`.
+- `src/jsc/bindings/ModuleGraph.{h,cpp}`, `src/jsc/bindings/ZigGlobalObject.cpp`: track `graphsByLoader` `WeakGCMap` and enter `ModuleGraphContextScope` in `moduleLoaderEvaluate`.

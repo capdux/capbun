@@ -107,8 +107,10 @@ public:
     explicit ModuleGraphState(JSC::VM& vm)
         : overlaySymbolTables(vm)
         , commonJSWrappers(vm)
+        , graphsByLoader(vm)
     {
     }
+    JSC::WeakGCMap<JSC::JSModuleLoader*, JSModuleGraph> graphsByLoader;
     // Sorted `globals` names -> the SymbolTable the overlays of the graphs made with that name
     // set share, which is what JSC keys shared module executables on. Weak: alive while an
     // overlay uses it.

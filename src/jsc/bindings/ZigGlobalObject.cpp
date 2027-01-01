@@ -4244,8 +4244,15 @@ JSC::JSValue GlobalObject::moduleLoaderEvaluate(JSGlobalObject* lexicalGlobalObj
     auto& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
 
-    JSC::JSValue result = moduleLoader->evaluateNonVirtual(lexicalGlobalObject, key, moduleRecordValue,
-        WTF::move(scriptFetcher), sentValue, resumeMode);
+    JSC::JSValue result;
+    if (auto* graph = Bun::moduleGraphOfLoader(globalObject, moduleLoader)) {
+        Bun::ModuleGraphContextScope ctxScope(globalObject, graph);
+        result = moduleLoader->evaluateNonVirtual(lexicalGlobalObject, key, moduleRecordValue,
+            WTF::move(scriptFetcher), sentValue, resumeMode);
+    } else {
+        result = moduleLoader->evaluateNonVirtual(lexicalGlobalObject, key, moduleRecordValue,
+            WTF::move(scriptFetcher), sentValue, resumeMode);
+    }
     RETURN_IF_EXCEPTION(scope, result);
     scope.release();
 
@@ -4267,8 +4274,15 @@ JSC::JSValue EvalGlobalObject::moduleLoaderEvaluate(JSGlobalObject* lexicalGloba
     auto& vm = globalObject->vm();
     auto scope = DECLARE_THROW_SCOPE(vm);
 
-    JSC::JSValue result = moduleLoader->evaluateNonVirtual(lexicalGlobalObject, key, moduleRecordValue,
-        WTF::move(scriptFetcher), sentValue, resumeMode);
+    JSC::JSValue result;
+    if (auto* graph = Bun::moduleGraphOfLoader(globalObject, moduleLoader)) {
+        Bun::ModuleGraphContextScope ctxScope(globalObject, graph);
+        result = moduleLoader->evaluateNonVirtual(lexicalGlobalObject, key, moduleRecordValue,
+            WTF::move(scriptFetcher), sentValue, resumeMode);
+    } else {
+        result = moduleLoader->evaluateNonVirtual(lexicalGlobalObject, key, moduleRecordValue,
+            WTF::move(scriptFetcher), sentValue, resumeMode);
+    }
     // The new C++ loader propagates the module body's throw out of
     // evaluateNonVirtual; the old JS-side ModuleLoader.js swallowed it before
     // dispatching here. Don't call back into Zig (which opens an

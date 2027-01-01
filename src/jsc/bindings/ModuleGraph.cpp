@@ -97,6 +97,9 @@ static JSModuleGraph* lookupGraphByLoader(Zig::GlobalObject* globalObject, JSMod
     if (!globalObject->m_moduleGraphs) {
         return nullptr;
     }
+    if (auto* g = globalObject->m_moduleGraphs->graphsByLoader.get(loader)) {
+        return g;
+    }
     if (auto* tf = globalObject->m_moduleGraphs->testFile.get()) {
         if (tf->loader() == loader) {
             return tf;
@@ -206,6 +209,12 @@ JSModuleGraph* JSModuleGraph::create(
         onError,
         maker);
     graph->finishCreation(vm, globalObject);
+    if (loader) {
+        if (!globalObject->m_moduleGraphs) {
+            globalObject->m_moduleGraphs = std::make_unique<ModuleGraphState>(vm);
+        }
+        globalObject->m_moduleGraphs->graphsByLoader.set(loader, graph);
+    }
     return graph;
 }
 
