@@ -2,6 +2,8 @@
 #include "./root_certs_header.h"
 #include "./internal/internal.h"
 #include <mutex>
+#include <string>
+#include <unordered_set>
 #include <vector>
 #include <stdint.h>
 #include <string.h>
@@ -436,6 +438,185 @@ static X509_STORE *us_build_default_ca_store_unlocked() {
 extern "C" X509_STORE *us_get_default_ca_store() {
   std::lock_guard<std::mutex> lock(g_default_ca_mutex);
   return us_build_default_ca_store_unlocked();
+}
+
+static void collect_trusted_cert(STACK_OF(X509) *out, X509 *cert) {
+  if (!out || !cert) return;
+  if (i2d_X509_AUX(cert, nullptr) == i2d_X509(cert, nullptr) ||
+      X509_check_trust(cert, X509_TRUST_SSL_SERVER, 0) == X509_TRUST_TRUSTED) {
+    X509_up_ref(cert);
+    sk_X509_push(out, cert);
+  }
+}
+
+static void collect_pem_bytes_trusted(void *ctx, const unsigned char *data, size_t len, bool /*has_stat*/, uint64_t /*dev*/, uint64_t /*ino*/) {
+  STACK_OF(X509) *out = static_cast<STACK_OF(X509) *>(ctx);
+  if (!out || !data || len == 0) return;
+  BIO *bio = BIO_new_mem_buf(data, static_cast<int>(len));
+  if (!bio) return;
+  ERR_clear_error();
+  std::vector<X509 *> file_certs;
+  while (X509 *cert = PEM_read_bio_X509_AUX(bio, nullptr, nullptr, nullptr)) {
+    file_certs.push_back(cert);
+  }
+  unsigned long err = ERR_peek_last_error();
+  bool ok = (err == 0) || (ERR_GET_LIB(err) == ERR_LIB_PEM && ERR_GET_REASON(err) == PEM_R_NO_START_LINE);
+  if (ok) {
+    for (X509 *cert : file_certs) {
+      collect_trusted_cert(out, cert);
+    }
+  }
+  for (X509 *cert : file_certs) {
+    X509_free(cert);
+  }
+  BIO_free(bio);
+  ERR_clear_error();
+}
+
+STACK_OF(X509) *us_get_openssl_default_certs() {
+  STACK_OF(X509) *out = sk_X509_new_null();
+  if (!out) return nullptr;
+
+  std::unordered_set<std::string> seen_der;
+  const us_default_ca_sources sources = Bun__defaultCASources();
+  us_default_ca_certificates *defs = us_get_default_ca_certificates();
+  auto cert_der_key = [](X509 *c) -> std::string {
+    unsigned char *der = nullptr;
+    int der_len = i2d_X509(c, &der);
+    if (der_len <= 0 || !der) return {};
+    std::string key(reinterpret_cast<const char *>(der), static_cast<size_t>(der_len));
+    OPENSSL_free(der);
+    return key;
+  };
+  if (sources.bundled && defs) {
+    for (size_t i = 0; i < root_certs_size; i++) {
+      X509 *c = defs->root_cert_instances[i];
+      if (!c) continue;
+      std::string key = cert_der_key(c);
+      if (!key.empty()) seen_der.insert(std::move(key));
+    }
+  }
+
+  STACK_OF(X509) *file_raw = sk_X509_new_null();
+  if (file_raw) {
+    read_openssl_default_cert_file(collect_pem_bytes_trusted, file_raw);
+    for (int i = 0; i < sk_X509_num(file_raw); i++) {
+      X509 *c = sk_X509_value(file_raw, i);
+      std::string key = cert_der_key(c);
+      if (!key.empty() && seen_der.insert(std::move(key)).second) {
+        X509_up_ref(c);
+        sk_X509_push(out, c);
+      }
+    }
+    sk_X509_pop_free(file_raw, X509_free);
+  }
+
+  // Build loaded store (file + bundled + extra + system) so $SSL_CERT_DIR only
+  // adds subjects not already in loaded roots, and use X509_LOOKUP_hash_dir()
+  // so only valid <hash>.0 / <old_hash>.0 files are returned.
+  X509_STORE *loaded = X509_STORE_new();
+  X509_STORE *hashed = X509_STORE_new();
+  X509_STORE_CTX *in_loaded = X509_STORE_CTX_new();
+  X509_STORE_CTX *in_hashed = X509_STORE_CTX_new();
+  const char *cert_dir = getenv(X509_get_default_cert_dir_env());
+  if (!cert_dir) cert_dir = X509_get_default_cert_dir();
+
+  if (loaded && hashed && in_loaded && in_hashed && cert_dir && cert_dir[0]) {
+    for (int i = 0; i < sk_X509_num(out); i++) {
+      X509 *c = sk_X509_value(out, i);
+      X509_up_ref(c);
+      X509_STORE_add_cert(loaded, c);
+    }
+    if (sources.bundled && defs) {
+      for (size_t i = 0; i < root_certs_size; i++) {
+        X509 *c = defs->root_cert_instances[i];
+        if (!c) continue;
+        X509_up_ref(c);
+        X509_STORE_add_cert(loaded, c);
+      }
+    }
+    if (defs && defs->root_extra_cert_instances) {
+      for (int i = 0; i < sk_X509_num(defs->root_extra_cert_instances); i++) {
+        X509 *c = sk_X509_value(defs->root_extra_cert_instances, i);
+        if (!c) continue;
+        X509_up_ref(c);
+        X509_STORE_add_cert(loaded, c);
+      }
+    }
+    if (sources.system) {
+      STACK_OF(X509) *sys = us_get_root_system_cert_instances();
+      if (sys) {
+        for (int i = 0; i < sk_X509_num(sys); i++) {
+          X509 *c = sk_X509_value(sys, i);
+          if (!c) continue;
+          X509_up_ref(c);
+          X509_STORE_add_cert(loaded, c);
+        }
+      }
+    }
+
+    X509_LOOKUP *lookup = X509_STORE_add_lookup(hashed, X509_LOOKUP_hash_dir());
+    if (lookup &&
+        X509_LOOKUP_add_dir(lookup, cert_dir, X509_FILETYPE_PEM) == 1 &&
+        X509_STORE_CTX_init(in_loaded, loaded, nullptr, nullptr) == 1 &&
+        X509_STORE_CTX_init(in_hashed, hashed, nullptr, nullptr) == 1) {
+#ifndef _WIN32
+      // Split cert_dir on ':' (OpenSSL multi-dir convention).
+      const char *p = cert_dir;
+      while (*p) {
+        const char *colon = strchr(p, ':');
+        std::string dir_path = colon ? std::string(p, colon - p) : std::string(p);
+        p = colon ? colon + 1 : p + strlen(p);
+        if (dir_path.empty()) continue;
+        DIR *d = opendir(dir_path.c_str());
+        if (!d) continue;
+        struct dirent *ent;
+        while ((ent = readdir(d)) != nullptr) {
+          if (ent->d_name[0] == '.') continue;
+          std::string full = dir_path + "/" + ent->d_name;
+          struct stat st;
+          if (stat(full.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) continue;
+          BIO *bio = BIO_new_file(full.c_str(), "rb");
+          if (!bio) continue;
+          while (X509 *cert = PEM_read_bio_X509_AUX(bio, nullptr, nullptr, nullptr)) {
+            const X509_NAME *subject = X509_get_subject_name(cert);
+            STACK_OF(X509) *found = X509_STORE_CTX_get1_certs(in_loaded, const_cast<X509_NAME *>(subject));
+            if (found) {
+              sk_X509_pop_free(found, X509_free);
+              X509_free(cert);
+              continue;
+            }
+            found = X509_STORE_CTX_get1_certs(in_hashed, const_cast<X509_NAME *>(subject));
+            if (found) {
+              for (int i = 0; i < sk_X509_num(found); i++) {
+                X509 *root = sk_X509_value(found, i);
+                unsigned char *der = nullptr;
+                int der_len = i2d_X509(root, &der);
+                if (der_len > 0 && der) {
+                  std::string key(reinterpret_cast<const char *>(der), static_cast<size_t>(der_len));
+                  OPENSSL_free(der);
+                  if (seen_der.insert(std::move(key)).second) {
+                    collect_trusted_cert(out, root);
+                  }
+                }
+              }
+              sk_X509_pop_free(found, X509_free);
+            }
+            X509_free(cert);
+          }
+          BIO_free(bio);
+        }
+        closedir(d);
+      }
+#endif
+    }
+  }
+  if (in_hashed) X509_STORE_CTX_free(in_hashed);
+  if (in_loaded) X509_STORE_CTX_free(in_loaded);
+  if (hashed) X509_STORE_free(hashed);
+  if (loaded) X509_STORE_free(loaded);
+  ERR_clear_error();
+  return out;
 }
 
 // Process-wide immutable default store. Safe to share across SSL_CTXs that

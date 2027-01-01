@@ -4624,3 +4624,5 @@
   - `task-bun-20270102-free-fn-star-underscore`：自由函数参数 `*_: *Foo` 在体中引用 `_` 时映射为 `self: *Foo`，复现 + `zig ast-check` 通过，解锁并成功编译 `src/runtime/webcore/s3/client.cp`。
 
 - [2027-01-02] `test/js/web/workers/worker-late-completion.test.ts`: **2/5/37 -> 8/0/37 FULL PASS**（`napi.cp` + `read_file.cp` + `write_file.cp` + `web_worker.cp` + `src/napi`）。`test/cli/hot/hot.test.ts`: 解除 `TIMEOUT`（`VirtualMachine.cp` `client.tick()`），实测 `26/11/5`。
+
+- [2027-01-02] `test/js/node/tls/test-use-system-ca.test.ts`: **50/22 -> 72/0/0 FULL PASS**（`cli.cp` CA flag 解析 + `root_certs.cpp`/`NodeTLS.{h,cpp}` `us_get_openssl_default_certs` + `tls.ts` 去重）。

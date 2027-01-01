@@ -679,6 +679,24 @@ pub struct Command {
         debug("argv: [{f}]", .{bun.fmt.fmtSlice(bun.argv, ", ")});
 
         const tag = which();
+        if (tag == .InitCommand || tag == .BunxCommand || tag == .CreateCommand) {
+            for (arg of bun.argv[1..]) {
+                if (strings.eqlComptime(arg, "--")) break;
+                if (strings.eqlComptime(arg, "--use-bundled-ca")) {
+                    Arguments.Bun__Node__CAStore = .bundled;
+                    Arguments.Bun__Node__UseSystemCA = false;
+                    Global.setCaStoreIndex(2);
+                } else if (strings.eqlComptime(arg, "--use-openssl-ca")) {
+                    Arguments.Bun__Node__CAStore = .openssl;
+                    Arguments.Bun__Node__UseSystemCA = false;
+                    Global.setCaStoreIndex(1);
+                } else if (strings.eqlComptime(arg, "--use-system-ca")) {
+                    Arguments.Bun__Node__CAStore = .system;
+                    Arguments.Bun__Node__UseSystemCA = true;
+                    Global.setCaStoreIndex(0);
+                }
+            }
+        }
 
         switch (tag) {
             .DiscordCommand => return DiscordCommand.exec(allocator)?,

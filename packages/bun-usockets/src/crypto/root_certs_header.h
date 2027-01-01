@@ -9,6 +9,7 @@
 
 STACK_OF(X509) *us_get_root_extra_cert_instances();
 STACK_OF(X509) *us_get_root_system_cert_instances();
+STACK_OF(X509) *us_get_openssl_default_certs();
 
 #else
 #define CPPDECL extern

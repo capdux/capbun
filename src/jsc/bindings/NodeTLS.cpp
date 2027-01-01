@@ -142,6 +142,46 @@ JSC_DEFINE_HOST_FUNCTION(getSystemCACertificates, (JSC::JSGlobalObject * globalO
     RELEASE_AND_RETURN(scope, JSValue::encode(JSC::objectConstructorFreeze(globalObject, rootCertificates)));
 }
 
+JSC_DEFINE_HOST_FUNCTION(getOpenSSLDefaultCertificates, (JSC::JSGlobalObject * globalObject, JSC::CallFrame*))
+{
+    VM& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    STACK_OF(X509)* certs = us_get_openssl_default_certs();
+    JSC::MarkedArgumentBuffer args;
+    if (certs) {
+        for (size_t i = 0; i < sk_X509_num(certs); i++) {
+            X509* cert = sk_X509_value(certs, i);
+            BIO* bio = BIO_new(BIO_s_mem());
+            if (!bio) {
+                sk_X509_pop_free(certs, X509_free);
+                throwOutOfMemoryError(globalObject, scope);
+                return {};
+            }
+            if (PEM_write_bio_X509(bio, cert) != 1) {
+                BIO_free(bio);
+                continue;
+            }
+            BUF_MEM* mem = nullptr;
+            BIO_get_mem_ptr(bio, &mem);
+            if (mem && mem->data && mem->length > 0) {
+                args.append(JSC::jsString(vm, WTF::String::fromUTF8(std::span<const char>(mem->data, mem->length))));
+            }
+            BIO_free(bio);
+        }
+        sk_X509_pop_free(certs, X509_free);
+    }
+
+    if (args.hasOverflowed()) [[unlikely]] {
+        throwOutOfMemoryError(globalObject, scope);
+        return {};
+    }
+
+    auto* result = JSC::constructArray(globalObject, static_cast<JSC::ArrayAllocationProfile*>(nullptr), args);
+    RETURN_IF_EXCEPTION(scope, {});
+    RELEASE_AND_RETURN(scope, JSValue::encode(JSC::objectConstructorFreeze(globalObject, result)));
+}
+
 extern "C" JSC::EncodedJSValue Bun__getTLSDefaultCiphers(JSC::JSGlobalObject* globalObject, JSC::CallFrame* callFrame);
 extern "C" JSC::EncodedJSValue Bun__setTLSDefaultCiphers(JSC::JSGlobalObject* globalObject, JSC::CallFrame* callFrame);
 

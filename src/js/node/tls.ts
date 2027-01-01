@@ -1661,6 +1661,7 @@ function cacheBundledRootCertificates(): string[] {
   return bundledRootCertificates;
 }
 const getUseSystemCA = $newZigFunction("bun.zig", "getUseSystemCA", 0);
+const getOpenSSLDefaultCertificates = $newCppFunction("NodeTLS.cpp", "getOpenSSLDefaultCertificates", 0);
 
 let defaultCACertificates: string[] | undefined;
 function cacheDefaultCACertificates() {
@@ -1679,12 +1680,22 @@ function cacheDefaultCACertificates() {
         ArrayPrototypePush.$call(defaultCACertificates, system[i]);
       }
     }
+    const opensslDefault = getOpenSSLDefaultCertificates() as string[];
+    for (let i = 0; i < opensslDefault.length; ++i) {
+      const cert = opensslDefault[i];
+      if (!ArrayPrototypeIncludes.$call(defaultCACertificates, cert)) {
+        ArrayPrototypePush.$call(defaultCACertificates, cert);
+      }
+    }
   }
 
   if (process.env.NODE_EXTRA_CA_CERTS) {
     const extra = cacheExtraCACertificates();
     for (let i = 0; i < extra.length; ++i) {
-      ArrayPrototypePush.$call(defaultCACertificates, extra[i]);
+      const cert = extra[i];
+      if (!ArrayPrototypeIncludes.$call(defaultCACertificates, cert)) {
+        ArrayPrototypePush.$call(defaultCACertificates, cert);
+      }
     }
   }
 
