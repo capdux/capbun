@@ -101,6 +101,16 @@ int us_quic_socket_context_connect_with_ca(
     int reject_unauthorized, void *ca_store, us_quic_socket_t **out_qs,
     struct us_quic_pending_connect_s **out_pending, void *user);
 
+/* Same as us_quic_socket_context_connect_with_ca, and also presents the client
+ * certificate, private key, and chain from `client_ssl_ctx` (an SSL_CTX*)
+ * when non-NULL and the server requests one (mTLS). Takes its own reference
+ * via SSL_CTX_up_ref; the caller retains ownership of theirs. */
+int us_quic_socket_context_connect_with_tls(
+    us_quic_socket_context_t *ctx, const char *host, int port, const char *sni,
+    int reject_unauthorized, void *ca_store, void *client_ssl_ctx,
+    us_quic_socket_t **out_qs, struct us_quic_pending_connect_s **out_pending,
+    void *user);
+
 void *us_quic_pending_connect_user(struct us_quic_pending_connect_s *pc);
 struct addrinfo_request *us_quic_pending_connect_addrinfo(
     struct us_quic_pending_connect_s *pc);

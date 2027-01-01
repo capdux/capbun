@@ -123,6 +123,7 @@ struct us_quic_socket_s {
     int going_away;
     char *hostname;
     X509_STORE *ca_store;
+    SSL_CTX *client_ssl_ctx;
     /* ext follows */
 };
 
@@ -640,6 +641,7 @@ static void us_quic_on_conn_closed(lsquic_conn_t *conn) {
     }
     free(qs->hostname);
     if (qs->ca_store) X509_STORE_free(qs->ca_store);
+    if (qs->client_ssl_ctx) SSL_CTX_free(qs->client_ssl_ctx);
     free(qs);
 #ifndef LIBUS_USE_LIBUV
     ctx->loop->num_polls--;
@@ -1357,6 +1359,24 @@ static enum ssl_verify_result_t us_quic_client_verify(SSL *ssl, uint8_t *out_ale
     return ssl_verify_ok;
 }
 
+static int us_quic_client_cert_cb(SSL *ssl, void *arg) {
+    (void) arg;
+    lsquic_conn_t *conn = lsquic_ssl_to_conn(ssl);
+    if (!conn) return 1;
+    us_quic_socket_t *qs = (us_quic_socket_t *) lsquic_conn_get_ctx(conn);
+    if (!qs || !qs->client_ssl_ctx) return 1;
+    X509 *cert = SSL_CTX_get0_certificate(qs->client_ssl_ctx);
+    EVP_PKEY *key = SSL_CTX_get0_privatekey(qs->client_ssl_ctx);
+    if (!cert || !key) return 1;
+    if (SSL_use_certificate(ssl, cert) != 1) return 0;
+    if (SSL_use_PrivateKey(ssl, key) != 1) return 0;
+    STACK_OF(X509) *chain = NULL;
+    if (SSL_CTX_get0_chain_certs(qs->client_ssl_ctx, &chain) == 1 && chain && sk_X509_num(chain) > 0) {
+        if (SSL_set1_chain(ssl, chain) != 1) return 0;
+    }
+    return 1;
+}
+
 us_quic_socket_context_t *us_create_quic_client_context(
     struct us_loop_t *loop, unsigned int ext_size,
     unsigned int conn_ext_size, unsigned int stream_ext_size)
@@ -1370,6 +1390,7 @@ us_quic_socket_context_t *us_create_quic_client_context(
      * the system store on macOS/Windows. */
     SSL_CTX_set_cert_store(ssl, us_get_default_ca_store());
     SSL_CTX_set_custom_verify(ssl, SSL_VERIFY_PEER, us_quic_client_verify);
+    SSL_CTX_set_cert_cb(ssl, us_quic_client_cert_cb, NULL);
     if (!us_ssl_ctx_set_verify_signature_algorithms(ssl)) {
         SSL_CTX_free(ssl);
         return NULL;
@@ -1468,7 +1489,7 @@ static us_quic_listen_socket_t *us_quic_client_endpoint(us_quic_socket_context_t
 
 static us_quic_socket_t *us_quic_connect_addr(us_quic_socket_context_t *ctx,
     const struct sockaddr *peer, const char *sni, int reject_unauthorized,
-    X509_STORE *ca_store)
+    X509_STORE *ca_store, SSL_CTX *client_ssl_ctx)
 {
     us_quic_listen_socket_t *ls = us_quic_client_endpoint(ctx);
     if (!ls) return NULL;
@@ -1507,6 +1528,10 @@ static us_quic_socket_t *us_quic_connect_addr(us_quic_socket_context_t *ctx,
             X509_STORE_up_ref(ca_store);
             qs->ca_store = ca_store;
         }
+        if (client_ssl_ctx) {
+            SSL_CTX_up_ref(client_ssl_ctx);
+            qs->client_ssl_ctx = client_ssl_ctx;
+        }
     }
     /* Don't us_quic_process here — the caller hasn't written its session
      * pointer into the conn ext yet, and process_conns can fire on_hsk_done /
@@ -1527,7 +1552,7 @@ static us_quic_socket_t *us_quic_connect_addr(us_quic_socket_context_t *ctx,
  * v6 results when the host has no v6 route, letting us fall through to A. */
 static us_quic_socket_t *us_quic_connect_result(us_quic_socket_context_t *ctx,
     struct addrinfo_result *res, int port, const char *sni, int reject_unauthorized,
-    X509_STORE *ca_store)
+    X509_STORE *ca_store, SSL_CTX *client_ssl_ctx)
 {
     for (struct addrinfo *ai = &res->entries->info; ai; ai = ai->ai_next) {
         struct sockaddr_storage peer;
@@ -1561,7 +1586,7 @@ static us_quic_socket_t *us_quic_connect_result(us_quic_socket_context_t *ctx,
         }
 
         us_quic_socket_t *qs = us_quic_connect_addr(ctx, (struct sockaddr *) &peer,
-            sni, reject_unauthorized, ca_store);
+            sni, reject_unauthorized, ca_store, client_ssl_ctx);
         if (qs) return qs;
     }
     return NULL;
@@ -1573,16 +1598,19 @@ struct us_quic_pending_connect_s {
     int port;
     int reject_unauthorized;
     X509_STORE *ca_store;
+    SSL_CTX *client_ssl_ctx;
     struct addrinfo_request *ai_req;
     void *user;
 };
 
-int us_quic_socket_context_connect_with_ca(
+int us_quic_socket_context_connect_with_tls(
     us_quic_socket_context_t *ctx, const char *host, int port, const char *sni,
-    int reject_unauthorized, void *ca_store_void, us_quic_socket_t **out_qs,
-    struct us_quic_pending_connect_s **out_pending, void *user)
+    int reject_unauthorized, void *ca_store_void, void *client_ssl_ctx_void,
+    us_quic_socket_t **out_qs, struct us_quic_pending_connect_s **out_pending,
+    void *user)
 {
     X509_STORE *ca_store = (X509_STORE *) ca_store_void;
+    SSL_CTX *client_ssl_ctx = (SSL_CTX *) client_ssl_ctx_void;
     *out_qs = NULL;
     *out_pending = NULL;
 
@@ -1590,7 +1618,7 @@ int us_quic_socket_context_connect_with_ca(
     /* IP literal — no DNS at all. */
     if (us_quic_resolve(host, port, &peer_ss) == 0) {
         *out_qs = us_quic_connect_addr(ctx, (struct sockaddr *) &peer_ss, sni,
-            reject_unauthorized, ca_store);
+            reject_unauthorized, ca_store, client_ssl_ctx);
         return *out_qs ? 1 : -1;
     }
 
@@ -1602,7 +1630,7 @@ int us_quic_socket_context_connect_with_ca(
             Bun__addrinfo_freeRequest(ai_req, 1);
             return -1;
         }
-        *out_qs = us_quic_connect_result(ctx, res, port, sni, reject_unauthorized, ca_store);
+        *out_qs = us_quic_connect_result(ctx, res, port, sni, reject_unauthorized, ca_store, client_ssl_ctx);
         Bun__addrinfo_freeRequest(ai_req, *out_qs == NULL);
         return *out_qs ? 1 : -1;
     }
@@ -1622,10 +1650,23 @@ int us_quic_socket_context_connect_with_ca(
         X509_STORE_up_ref(ca_store);
         pc->ca_store = ca_store;
     }
+    if (client_ssl_ctx) {
+        SSL_CTX_up_ref(client_ssl_ctx);
+        pc->client_ssl_ctx = client_ssl_ctx;
+    }
     pc->ai_req = ai_req;
     pc->user = user;
     *out_pending = pc;
     return 0;
+}
+
+int us_quic_socket_context_connect_with_ca(
+    us_quic_socket_context_t *ctx, const char *host, int port, const char *sni,
+    int reject_unauthorized, void *ca_store_void, us_quic_socket_t **out_qs,
+    struct us_quic_pending_connect_s **out_pending, void *user)
+{
+    return us_quic_socket_context_connect_with_tls(
+        ctx, host, port, sni, reject_unauthorized, ca_store_void, NULL, out_qs, out_pending, user);
 }
 
 int us_quic_socket_context_connect(
@@ -1651,10 +1692,11 @@ us_quic_socket_t *us_quic_pending_connect_resolved(
     struct addrinfo_result *res = Bun__addrinfo_getRequestResult(pc->ai_req);
     if (!res->error && res->entries) {
         qs = us_quic_connect_result(pc->ctx, res, pc->port, pc->sni,
-            pc->reject_unauthorized, pc->ca_store);
+            pc->reject_unauthorized, pc->ca_store, pc->client_ssl_ctx);
     }
     Bun__addrinfo_freeRequest(pc->ai_req, qs == NULL);
     if (pc->ca_store) X509_STORE_free(pc->ca_store);
+    if (pc->client_ssl_ctx) SSL_CTX_free(pc->client_ssl_ctx);
     free(pc->sni);
     free(pc);
     return qs;
@@ -1663,6 +1705,7 @@ us_quic_socket_t *us_quic_pending_connect_resolved(
 void us_quic_pending_connect_cancel(struct us_quic_pending_connect_s *pc) {
     Bun__addrinfo_freeRequest(pc->ai_req, 1);
     if (pc->ca_store) X509_STORE_free(pc->ca_store);
+    if (pc->client_ssl_ctx) SSL_CTX_free(pc->client_ssl_ctx);
     free(pc->sni);
     free(pc);
 }

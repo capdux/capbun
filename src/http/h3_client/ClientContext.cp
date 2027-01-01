@@ -13,7 +13,7 @@ type OptSocket = (*quic.Socket)?;
 type OptPending = (*quic.PendingConnect)?;
 
 @c {
-    fn us_quic_socket_context_connect_with_ca(ctx: *quic.Context, host: cstr, port: i32, sni: [*:0]const u8, reject: i32, ca_store: *!?, out_qs: *OptSocket, out_pc: *OptPending, user: *!?): i32;
+    fn us_quic_socket_context_connect_with_tls(ctx: *quic.Context, host: cstr, port: i32, sni: [*:0]const u8, reject: i32, ca_store: *!?, client_ssl_ctx: *!?, out_qs: *OptSocket, out_pc: *OptPending, user: *!?): i32;
 }
 
 let instance: (*ClientContext)? = null;
@@ -57,18 +57,24 @@ export @root struct ClientContext {
         const host_z = bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, host) });
         let sni_ptr: [*:0]const u8 = host_z.ptr;
         let ca_store: *!? = null;
+        let client_ssl_ctx: *!? = null;
         let tmp_ctx: (*bun.BoringSSL.c.SSL_CTX)? = null;
         defer { if (c := tmp_ctx) bun.BoringSSL.c.SSL_CTX_free(c); }
         let session_tls: bun.api.server.ServerConfig.SSLConfig.SharedPtr? = null;
         if (p := client.tls_props) {
             const cfg = p.get();
             if (sn := cfg.server_name) { if (sn[0] != 0) sni_ptr = sn; }
-            if (cfg.ca != null || cfg.ca_file_name != null || cfg.crl != null) {
+            const has_ca = cfg.ca != null || cfg.ca_file_name != null || cfg.crl != null;
+            const has_cert = cfg.cert != null || cfg.cert_file_name != null || cfg.key != null || cfg.key_file_name != null;
+            if (has_ca || has_cert) {
                 const opts = cfg.asUSocketsForClientVerification();
                 let err_code: bun.uws.create_bun_socket_error_t = .none;
                 if (c := opts.createSSLContext(&err_code)) {
                     tmp_ctx = c;
-                    if (store := bun.BoringSSL.c.SSL_CTX_get_cert_store(c)) ca_store = unsafe { @ptrCast(store) };
+                    if (has_ca) {
+                        if (store := bun.BoringSSL.c.SSL_CTX_get_cert_store(c)) ca_store = unsafe { @ptrCast(store) };
+                    }
+                    if (has_cert) client_ssl_ctx = unsafe { @ptrCast(c) };
                 } else {
                     unsafe { bun.default_allocator.free(host_z); }
                     const mapped_err = if (err_code == .invalid_crl) error.InvalidCRL else error.FailedToOpenSocket;
@@ -87,7 +93,7 @@ export @root struct ClientContext {
         let qs_out: OptSocket = null;
         let pc_out: OptPending = null;
         const reject_int: i32 = if (reject) 1 else 0;
-        const res = unsafe { us_quic_socket_context_connect_with_ca(_.qctx, host_z.ptr, port as i32, sni_ptr, reject_int, ca_store, &qs_out, &pc_out, session) };
+        const res = unsafe { us_quic_socket_context_connect_with_tls(_.qctx, host_z.ptr, port as i32, sni_ptr, reject_int, ca_store, client_ssl_ctx, &qs_out, &pc_out, session) };
         if (pending := pc_out) {
             PendingConnect.register(session, pending, _.qctx.loop());
             return true;
