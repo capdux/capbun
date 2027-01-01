@@ -1219,6 +1219,88 @@ export class FetchTasklet {
             .path = path,
             .syscall = if (fail_err == error.ConnectionRefused) BunString.static("connect") else BunString.empty,
         };
+        const is_cert_error: bool = switch (fail_err) {
+            error.UNABLE_TO_GET_ISSUER_CERT,
+            error.UNABLE_TO_GET_CRL,
+            error.UNABLE_TO_DECRYPT_CERT_SIGNATURE,
+            error.UNABLE_TO_DECRYPT_CRL_SIGNATURE,
+            error.UNABLE_TO_DECODE_ISSUER_PUBLIC_KEY,
+            error.CERT_SIGNATURE_FAILURE,
+            error.CRL_SIGNATURE_FAILURE,
+            error.CERT_NOT_YET_VALID,
+            error.CRL_NOT_YET_VALID,
+            error.CERT_HAS_EXPIRED,
+            error.CRL_HAS_EXPIRED,
+            error.ERROR_IN_CERT_NOT_BEFORE_FIELD,
+            error.ERROR_IN_CERT_NOT_AFTER_FIELD,
+            error.ERROR_IN_CRL_LAST_UPDATE_FIELD,
+            error.ERROR_IN_CRL_NEXT_UPDATE_FIELD,
+            error.OUT_OF_MEM,
+            error.DEPTH_ZERO_SELF_SIGNED_CERT,
+            error.SELF_SIGNED_CERT_IN_CHAIN,
+            error.UNABLE_TO_GET_ISSUER_CERT_LOCALLY,
+            error.UNABLE_TO_VERIFY_LEAF_SIGNATURE,
+            error.CERT_CHAIN_TOO_LONG,
+            error.CERT_REVOKED,
+            error.INVALID_CA,
+            error.INVALID_NON_CA,
+            error.PATH_LENGTH_EXCEEDED,
+            error.PROXY_PATH_LENGTH_EXCEEDED,
+            error.PROXY_CERTIFICATES_NOT_ALLOWED,
+            error.INVALID_PURPOSE,
+            error.CERT_UNTRUSTED,
+            error.CERT_REJECTED,
+            error.APPLICATION_VERIFICATION,
+            error.SUBJECT_ISSUER_MISMATCH,
+            error.AKID_SKID_MISMATCH,
+            error.AKID_ISSUER_SERIAL_MISMATCH,
+            error.KEYUSAGE_NO_CERTSIGN,
+            error.UNABLE_TO_GET_CRL_ISSUER,
+            error.UNHANDLED_CRITICAL_EXTENSION,
+            error.KEYUSAGE_NO_CRL_SIGN,
+            error.KEYUSAGE_NO_DIGITAL_SIGNATURE,
+            error.UNHANDLED_CRITICAL_CRL_EXTENSION,
+            error.INVALID_EXTENSION,
+            error.INVALID_POLICY_EXTENSION,
+            error.NO_EXPLICIT_POLICY,
+            error.DIFFERENT_CRL_SCOPE,
+            error.UNSUPPORTED_EXTENSION_FEATURE,
+            error.UNNESTED_RESOURCE,
+            error.PERMITTED_VIOLATION,
+            error.EXCLUDED_VIOLATION,
+            error.SUBTREE_MINMAX,
+            error.UNSUPPORTED_CONSTRAINT_TYPE,
+            error.UNSUPPORTED_CONSTRAINT_SYNTAX,
+            error.UNSUPPORTED_NAME_SYNTAX,
+            error.CRL_PATH_VALIDATION_ERROR,
+            error.SUITE_B_INVALID_VERSION,
+            error.SUITE_B_INVALID_ALGORITHM,
+            error.SUITE_B_INVALID_CURVE,
+            error.SUITE_B_INVALID_SIGNATURE_ALGORITHM,
+            error.SUITE_B_LOS_NOT_ALLOWED,
+            error.SUITE_B_CANNOT_SIGN_P_384_WITH_P_256,
+            error.HOSTNAME_MISMATCH,
+            error.EMAIL_MISMATCH,
+            error.IP_ADDRESS_MISMATCH,
+            error.INVALID_CALL,
+            error.STORE_LOOKUP,
+            error.NAME_CONSTRAINTS_WITHOUT_SANS,
+            error.UNKNOWN_CERTIFICATE_VERIFICATION_ERROR,
+            => true,
+            else => false,
+        };
+        if (is_cert_error) {
+            const globalThis = _.global_this;
+            let cause_msg = fetch_error.message;
+            cause_msg.ref();
+            const cause_err = jsc.SystemError{
+                .code = fetch_error.code,
+                .message = cause_msg,
+            };
+            const js_err = fetch_error.toTypeErrorInstance(globalThis);
+            js_err.put(globalThis, "cause", cause_err.toErrorInstance(globalThis));
+            return .{ .JSValue = jsc.Strong.Optional.create(js_err, globalThis) };
+        }
         return .{ .SystemTypeError = fetch_error };
     }
     fn getReadableStream(*_, globalThis: *JSGlobalObject): jsc.WebCore.ReadableStream? {

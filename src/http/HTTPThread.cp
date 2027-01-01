@@ -198,6 +198,8 @@ export @root @value struct HTTPThread {
 
     has_awoken: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
     timer: std.time.Timer,
+    init_opts: InitOpts = .{},
+    https_context_ca_digest: [32]u8 = @splat(0),
     lazy_libdeflater: *LibdeflateState? = null,
     lazy_request_body_buffer: *HeapRequestBodyBuffer? = null,
     in_flight: bun.collections.ArrayListDefault(*bun.http.ThreadlocalAsyncHTTP) = bun.collections.ArrayListDefault(*bun.http.ThreadlocalAsyncHTTP).init(),
@@ -306,6 +308,8 @@ export @root @value struct HTTPThread {
         }
 
         bun.http.http_thread.loop = loop;
+        bun.http.http_thread.init_opts = opts;
+        bun.http.http_thread.https_context_ca_digest = bun.uws.SocketContext.BunSocketContextOptions.defaultCaStoreDigest().*;
         bun.http.http_thread.http_context.init();
         bun.http.http_thread.https_context.initWithThreadOpts(&opts) catch (e) {
             opts.onInitError(e, opts);
@@ -319,7 +323,37 @@ export @root @value struct HTTPThread {
         return &_.http_context;
     }
 
+    pub fn refreshDefaultCaStoreIfNeeded(*_) {
+        const cur_digest = bun.uws.SocketContext.BunSocketContextOptions.defaultCaStoreDigest().*;
+        if (std.mem.eql(u8, &_.https_context_ca_digest, &cur_digest)) return;
+        _.https_context_ca_digest = cur_digest;
+
+        if (_.init_opts.ca.len == 0 && _.init_opts.abs_ca_file_name.len == 0) {
+            let err_code: bun.uws.create_bun_socket_error_t = .none;
+            const opts: bun.uws.SocketContext.BunSocketContextOptions = .{
+                .request_cert = 1,
+            };
+            if (new_ctx := opts.createSSLContext(&err_code)) {
+                _.https_context.replaceSslCtx(new_ctx, opts.ssl_ciphers == null);
+            }
+        }
+
+        let i: usize = 0;
+        while (i < custom_ssl_context_map.count()) {
+            let entry = custom_ssl_context_map.values()[i];
+            const cfg = entry.config_ref.get();
+            if (cfg.ca == null && cfg.ca_file_name == null) {
+                * = custom_ssl_context_map.swapRemoveAt(i);
+                entry.ctx.deref();
+                entry.config_ref.deinit();
+            } else {
+                i += 1;
+            }
+        }
+    }
+
     pub fn sslContextFor(*_, client: *bun.http.HTTPClient): (*HTTPContextTLS)! {
+        _.refreshDefaultCaStoreIfNeeded();
         if (tls := client.tls_props) {
             if (tls.get().requires_custom_request_ctx) {
                 const requested_config = tls.get();

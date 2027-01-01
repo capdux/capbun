@@ -444,6 +444,34 @@ struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(
         return null;
     }
 
+    pub fn isEmptyCaOnly(*_): bool {
+        const ca_slice = _.ca ?? return false;
+        if (ca_slice.len != 0) return false;
+        return _.server_name == null &&
+            _.key_file_name == null &&
+            _.cert_file_name == null &&
+            _.ca_file_name == null &&
+            _.dh_params_file_name == null &&
+            _.passphrase == null &&
+            _.key == null &&
+            _.cert == null &&
+            _.crl == null &&
+            _.sigalgs == null &&
+            _.ecdh_curve == null &&
+            _.session_timeout == 0 &&
+            _.min_version == 0 &&
+            _.max_version == 0 &&
+            _.secure_options == 0 &&
+            _.request_cert == 0 &&
+            !_.reject_unauthorized_is_set &&
+            _.allow_partial_trust_chain == 0 &&
+            _.ssl_ciphers == null &&
+            _.protos == null &&
+            _.client_renegotiation_limit == 0 &&
+            _.client_renegotiation_window == 0 &&
+            !_.low_memory_mode;
+    }
+
     pub fn takeProtos(*_): ([]const u8)? {
         defer _.protos = null;
         if (_.protos == null) return null;

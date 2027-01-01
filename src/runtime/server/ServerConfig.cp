@@ -1165,6 +1165,10 @@ pub static fn fromJS(
                     while (item := value_iter.next()?) {
                         if (cfg := SSLConfig.fromJS(vm, global, item)?) {
                             let ssl_config = cfg;
+                            if (ssl_config.isEmptyCaOnly()) {
+                                ssl_config.deinit();
+                                continue;
+                            }
                             ssl_config.applyServerDefaults();
                             if (args.ssl_config == null) {
                                 args.ssl_config = ssl_config;
@@ -1194,8 +1198,12 @@ pub static fn fromJS(
             } else {
                 if (ssl_config := SSLConfig.fromJS(vm, global, tls)?) {
                     let cfg = ssl_config;
-                    cfg.applyServerDefaults();
-                    args.ssl_config = cfg;
+                    if (cfg.isEmptyCaOnly()) {
+                        cfg.deinit();
+                    } else {
+                        cfg.applyServerDefaults();
+                        args.ssl_config = cfg;
+                    }
                 }
                 if (global.hasException()) {
                     return error.JSError;
@@ -1207,8 +1215,12 @@ pub static fn fromJS(
         if (args.ssl_config == null) {
             if (ssl_config := SSLConfig.fromJS(vm, global, arg)?) {
                 let cfg = ssl_config;
-                cfg.applyServerDefaults();
-                args.ssl_config = cfg;
+                if (cfg.isEmptyCaOnly()) {
+                    cfg.deinit();
+                } else {
+                    cfg.applyServerDefaults();
+                    args.ssl_config = cfg;
+                }
             }
             if (global.hasException()) {
                 return error.JSError;

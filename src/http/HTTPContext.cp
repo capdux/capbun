@@ -989,6 +989,29 @@ export class HTTPContext<const ssl: bool> {
         return _.secure.?;
     }
 
+    pub fn replaceSslCtx(*_, new_ctx: *bun.BoringSSL.c.SSL_CTX, setup_default_ciphers: bool) {
+        if (!ssl) @compileError("ssl only");
+        if (old := _.secure) {
+            bun.BoringSSL.c.SSL_CTX_free(old);
+        }
+        _.secure = new_ctx;
+        if (setup_default_ciphers) {
+            _.sslCtx().setup();
+        }
+        _.session_cache.deinit();
+        _.session_cache = .{};
+        let iter = _.pending_sockets.used.iterator(.{ .kind = .set });
+        while (idx := iter.next()) {
+            const entry = _.pending_sockets.at(@intCast(idx));
+            @This().closeSocket(entry.http_socket);
+        }
+        let uiter = _.pending_unix_sockets.used.iterator(.{ .kind = .set });
+        while (uidx := uiter.next()) {
+            const entry = _.pending_unix_sockets.at(@intCast(uidx));
+            @This().closeSocket(entry.http_socket);
+        }
+    }
+
     static fn armIdleTimeout(socket: HTTPSocket, idle_timeout_seconds: u32) {
         socket.timeout(0);
         if (idle_timeout_seconds == 0) {

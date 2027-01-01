@@ -1264,6 +1264,10 @@ else => {
                                     _ = &cfg;
                                     var ssl_config = cfg;
                                     _ = &ssl_config;
+                                    if (ssl_config.isEmptyCaOnly()) {
+                                        _ = ssl_config.deinit();
+                                        continue;
+                                    }
                                     _ = ssl_config.applyServerDefaults();
                                     if ((args.ssl_config == null)) {
                                         args.ssl_config = ssl_config;
@@ -1302,8 +1306,12 @@ else => {
                             _ = &ssl_config;
                             var cfg = ssl_config;
                             _ = &cfg;
-                            _ = cfg.applyServerDefaults();
-                            args.ssl_config = cfg;
+                            if (cfg.isEmptyCaOnly()) {
+                                _ = cfg.deinit();
+                            } else {
+                                _ = cfg.applyServerDefaults();
+                                args.ssl_config = cfg;
+                            }
                         }
                         if (global.hasException()) {
                             return error.JSError;
@@ -1319,8 +1327,12 @@ else => {
                     _ = &ssl_config;
                     var cfg = ssl_config;
                     _ = &cfg;
-                    _ = cfg.applyServerDefaults();
-                    args.ssl_config = cfg;
+                    if (cfg.isEmptyCaOnly()) {
+                        _ = cfg.deinit();
+                    } else {
+                        _ = cfg.applyServerDefaults();
+                        args.ssl_config = cfg;
+                    }
                 }
                 if (global.hasException()) {
                     return error.JSError;
