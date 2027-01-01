@@ -3265,6 +3265,7 @@ pub fn NewRequestContext(comptime ssl_enabled: bool, comptime debug_mode: bool, 
             return _.resp;
         }
         fn pauseRequestBodySocket(*_) {
+            if (comptime http3) return;
             if (_.flags.request_body_paused || !_.flags.is_waiting_for_request_body) return;
             if (resp := _.liveResp()) {
                 _.flags.request_body_paused = true;

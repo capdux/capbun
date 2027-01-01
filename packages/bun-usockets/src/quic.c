@@ -111,6 +111,7 @@ struct us_quic_listen_socket_s {
     struct sockaddr_storage local;
     struct us_quic_listen_socket_s *next; /* live list, then reused for closed list */
     int close_pending;
+    int reuse_port;
 };
 
 struct us_quic_socket_s {
@@ -407,6 +408,7 @@ static void us_quic_udp_on_data(struct us_udp_socket_t *u, void *recvbuf, int np
     for (int i = 0; i < npackets; i++) {
         char *payload = us_udp_packet_buffer_payload((struct us_udp_packet_buffer_t *) recvbuf, i);
         int len = us_udp_packet_buffer_payload_length((struct us_udp_packet_buffer_t *) recvbuf, i);
+        if (ctx->closing && ls->reuse_port && len > 0 && ((unsigned char)payload[0] & 0xf0) == 0xc0) continue;
         struct sockaddr *peer = (struct sockaddr *) us_udp_packet_buffer_peer((struct us_udp_packet_buffer_t *) recvbuf, i);
         lsquic_engine_packet_in(ctx->engine, (unsigned char *) payload, (size_t) len,
             (struct sockaddr *) &ls->local, peer, ls, 0);
@@ -796,6 +798,8 @@ static void us_quic_on_close(lsquic_stream_t *stream, lsquic_stream_ctx_t *h) {
     free(s);
 }
 
+void lsquic_stream_maybe_reset(struct lsquic_stream *, uint64_t error_code, int);
+
 static void us_quic_on_reset(lsquic_stream_t *stream, lsquic_stream_ctx_t *h, int how) {
     /* how=0 → peer sent RESET_STREAM (our read half is gone): nothing left
      *         to deliver, close so on_stream_close fires.
@@ -804,7 +808,14 @@ static void us_quic_on_reset(lsquic_stream_t *stream, lsquic_stream_ctx_t *h, in
      *         read half stays open so the response/request that arrived
      *         alongside STOP_SENDING is still delivered. Closing here
      *         would drop it. */
-    if (h && stream && how == 0) lsquic_stream_close(stream);
+    if (h && stream && how == 0) {
+        us_quic_stream_t *s = (us_quic_stream_t *) h;
+        if (s->ctx && s->ctx->is_client) {
+            lsquic_stream_maybe_reset(stream, 0x10C, 1);
+        } else {
+            lsquic_stream_close(stream);
+        }
+    }
 }
 
 /* ───── public API ───── */
@@ -1084,6 +1095,7 @@ us_quic_listen_socket_t *us_quic_socket_context_listen(
     us_quic_listen_socket_t *ls = (us_quic_listen_socket_t *) calloc(1, sizeof(*ls));
     if (!ls) return NULL;
     ls->ctx = ctx;
+    ls->reuse_port = (flags & LIBUS_LISTEN_REUSE_PORT) != 0;
 
     int err = 0;
     ls->udp = us_create_udp_socket(ctx->loop,

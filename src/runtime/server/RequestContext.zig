@@ -4122,6 +4122,9 @@ pub fn liveResp(self: *@This()) ?*App.Response {
     }
     
 pub fn pauseRequestBodySocket(self: *@This()) void {
+            if (comptime http3) {
+                return;
+            }
             if ((self.flags.request_body_paused or (!self.flags.is_waiting_for_request_body))) {
                 return;
             }
