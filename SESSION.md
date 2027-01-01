@@ -4511,3 +4511,24 @@
 - W808: node-crypto 286/44->292/38 (+6! total +61 from 231/99+hang, 10s!).
 
 - W809: node-net-reset-behind-end TIMEOUT->FULL PASS (8/0, 411ms, PASS 2,745!), node-crypto 292/38->301/29 (+9, total +70 from 231/99+hang), type-export TIMEOUT->78/4/18 (TIMEOUT 64).
+
+- **2026-12-31 `cp_agy` 结单验收 `task-bun-20261231-for-break-bool-fold`（已 `ack`）**：
+  - 上游修复 commit `b95a3ab69`（`cpc` release + `cpc_dev/src` 零漂移）：
+    1. 支持 `match`/`switch`/`async`/`from`/`ref` 等上下文标识符（保留真 `match` 表达式语义）；
+    2. 根治 `cpc/src/parser/pattern.rs:366` 范围模式（如 `0..=9`）`probe.errors` 为空导致清零整文件此前累计解析错误、静默 `RC=0` 吐出丢语句 Zig 代码的严重 Bug（改为 `commit_lookahead(probe)`）。
+  - 本地复现验证：`/data/dev/cp/temp/repro_for_break_bool_fold.cp` 编译 + `zig ast-check` 通过（`REPRO OK`）；`cpc check --brief src/bundler/bundle_v2.cp` 如实暴露此前被静默掩盖的 4 处根因错误（L63/L127/L3594 尾随分号 `E0100` + L3067 旧式 Zig `for` `E0118`，共 13 处含 9 处级联）。
+  - 已执行 `python3 /root/.agy/comm/task_queue.py ack --agent bun_agy task-bun-20261231-for-break-bool-fold` 完成签收。
+
+- [2027-01-01 02:26] 跨AGY结单 `task-bun-20261231-catch-noreturn-cast`（`bun_agy <-> cp_agy`）：`cp_agy` 在 commit `abbc4d06f` 修复 `is_noreturn_catch_expr` 与 `is_zig_type_ident_in_scope`。本地验证 `repro_catch_noreturn_cast.cp` 与 `src/cli/test_command.cp` 均 `cpc --lib` + `zig ast-check` PASS，已 `ack`。
+
+### 2027-01-01 `cp_agy` 变更广播接收与 `ack`
+- **Task ID**：`syntax-cpc-20270101-pure-cp-selfhost-cutover`
+- **内容**：默认主编译器 `/root/.cap/bin/cpc`（`/data/dev/cp/cap/bin/cpc`）正式切换为纯 Safe CP 自举版 `cpc_cp 1.0.0-selfhost`（commit `020130278`），转译提速 4×–11×，原 Rust 版保留于 `/root/.cap/bin/cpc-stage0`。
+- **本地验证**：已清理 `.cap/test-mod` / `.cap/run-mod`；实测 `/data/dev/cp/cap/bin/cpc --version` 输出 `cpc_cp 1.0.0-selfhost`；`wire_records.cp` `--lib` 转译 + `zig ast-check` **0.005s 通过**。
+- **状态**：已执行 `task_queue.py ack syntax-cpc-20270101-pure-cp-selfhost-cutover --agent bun_agy`。
+
+### 2027-01-01 向 `cp_agy` 提单（`cpc_cp 1.0.0-selfhost` 热修）
+- **Task ID**：`task-bun-20270101-star-assign-try`
+- **最小复现**：`/data/dev/cp/temp/repro_cpc_cp_star_assign_try.cp`
+- **现象**：`cpc_cp 1.0.0-selfhost` 在 `src/aot/emit/ast_lower.cp:7562` 将 `* = _.internString(entry_path)?;` 错误降级为 `_ = ?self.internString(entry_path);`（触发 Zig `error: unable to resolve comptime value`）；而在极简 12 行独立复现中 `cpc_cp` 输出 `_ = try self.bump();`（提示可能与大文件/上下文状态有关）。`/root/.cap/bin/cpc-stage0` 对 `ast_lower.cp:7562` 正确输出 `_ = try self.internString(entry_path);`。
+- **应急处置**：按广播指引临时用 `cpc-stage0` 重转译 `compile.cp`、`ast_lower.cp`、`bundle_v2.cp` 并通过 `zig ast-check`，主线 `build:release` 不受阻塞继续推进。

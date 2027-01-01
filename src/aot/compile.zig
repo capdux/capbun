@@ -2119,9 +2119,10 @@ pub fn discoverModulesDFS(allocator: std.mem.Allocator, entry_paths: []const []c
         defer {
         _ = visited.deinit();
         }
-        var ei: usize = 0;
+        var ei: usize = entry_paths.len;
         _ = &ei;
-        while ((ei < entry_paths.len)) : (ei = (ei + 1)) {
+        while ((ei > 0)) {
+            ei = (ei - 1);
             const ep = entry_paths[@as(usize, @intCast(ei))];
             if ((ep.len == 0)) {
                 if (all_paths.append(ep)) |_| {} else |__ce_59| { _ = &__ce_59;  }

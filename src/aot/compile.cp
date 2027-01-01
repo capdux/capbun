@@ -1897,8 +1897,9 @@ fn discoverModulesDFS(
     let visited = std.StringHashMap(void).init(allocator);
     defer visited.deinit();
 
-    let ei: usize = 0;
-    while (ei < entry_paths.len) : (ei += 1) {
+    let ei: usize = entry_paths.len;
+    while (ei > 0) {
+        ei -= 1;
         const ep = entry_paths[ei];
         if (ep.len == 0) {
             all_paths.append(ep) catch {};

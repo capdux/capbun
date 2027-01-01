@@ -53,7 +53,9 @@ fn isTestRunnerGlobal(name: []const u8): bool {
         || std.mem.eql(u8, name, "aroundAll")
         || std.mem.eql(u8, name, "suite")
         || std.mem.eql(u8, name, "vitest")
-        || std.mem.eql(u8, name, "onTestFailed");
+        || std.mem.eql(u8, name, "onTestFailed")
+        || std.mem.eql(u8, name, "expectTypeOf")
+        || std.mem.eql(u8, name, "assertType");
 }
 
 fn sourceMentionsTestRunnerGlobal(src: []const u8): bool {
@@ -77,7 +79,9 @@ fn sourceMentionsTestRunnerGlobal(src: []const u8): bool {
         || std.mem.indexOf(u8, src, "aroundEach") != null
         || std.mem.indexOf(u8, src, "aroundAll") != null
         || std.mem.indexOf(u8, src, "suite(") != null
-        || std.mem.indexOf(u8, src, "vitest") != null;
+        || std.mem.indexOf(u8, src, "vitest") != null
+        || std.mem.indexOf(u8, src, "expectTypeOf") != null
+        || std.mem.indexOf(u8, src, "assertType") != null;
 }
 
 pub const FuncDef = struct {

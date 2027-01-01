@@ -143,7 +143,9 @@ void JSModuleGraph::finishCreation(VM& vm, JSGlobalObject* globalObject)
 
 void JSModuleGraph::destroy(JSCell* cell)
 {
-    static_cast<JSModuleGraph*>(cell)->~JSModuleGraph();
+    auto* graph = static_cast<JSModuleGraph*>(cell);
+    graph->m_context->removeFromContextsMap();
+    graph->~JSModuleGraph();
 }
 
 template<typename CellType, SubspaceAccess mode>
@@ -192,7 +194,7 @@ JSModuleGraph* JSModuleGraph::create(
     JSObject* onError,
     JSModuleGraph* maker)
 {
-    auto context = adoptRef(*new WebCore::ScriptExecutionContext(&vm, globalObject));
+    auto context = adoptRef(*new WebCore::ScriptExecutionContext(&vm, globalObject, std::numeric_limits<int32_t>::max()));
     auto* graph = new (NotNull, allocateCell<JSModuleGraph>(vm)) JSModuleGraph(
         vm,
         structure,
@@ -216,18 +218,20 @@ JSLexicalEnvironment* JSModuleGraph::overlay() const
     return dynamicDowncast<JSLexicalEnvironment>(m_loader->moduleScope());
 }
 
-void JSModuleGraph::keepCommonJSWrapper(VM&, CodeBlock* codeBlock)
+void JSModuleGraph::keepCommonJSWrapper(VM& vm, CodeBlock* codeBlock)
 {
     if (!codeBlock) return;
     Locker locker { cellLock() };
     m_commonJSWrappers.add(codeBlock);
+    vm.writeBarrier(this, codeBlock);
 }
 
-void JSModuleGraph::keepModuleExecutable(VM&, ModuleProgramExecutable* exec, WTF::UniquedStringImpl* key)
+void JSModuleGraph::keepModuleExecutable(VM& vm, ModuleProgramExecutable* exec, WTF::UniquedStringImpl* key)
 {
     if (!exec) return;
     Locker locker { cellLock() };
     m_moduleExecutables.append({ exec, key });
+    vm.writeBarrier(this, exec);
 }
 
 void JSModuleGraph::clearRegistry()
