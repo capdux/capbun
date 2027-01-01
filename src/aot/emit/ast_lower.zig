@@ -30,12 +30,12 @@ fn cp_val(v: anytype) CpValType(@TypeOf(v)) { const __T = @TypeOf(v); if (compti
 fn CpUnwrapOkType(comptime __T: type) type { if (is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (@typeInfo(OkT) == .optional) return @typeInfo(OkT).optional.child; return OkT; } if (@typeInfo(__T) == .error_union) { const P = @typeInfo(__T).error_union.payload; if (@typeInfo(P) == .optional) return @typeInfo(P).optional.child; return P; } if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapResultOkType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "ok"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.payload; if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn CpUnwrapErrType(comptime __T: type) type { if (is_cp_result(__T)) return @FieldType(__T, "err"); if (@typeInfo(__T) == .error_union) return @typeInfo(__T).error_union.error_set; return anyerror; }
-fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else { return true; } }
-fn cp_is_result_ok(v: anytype) bool { return cp_has_ok_val(v); }
-fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.ok; if (comptime @typeInfo(__T) == .error_union) return v catch unreachable; if (comptime @typeInfo(__T) == .optional) return v.?; return v; }
+fn cp_has_ok_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok != null; } else { return true; } } else if (comptime @typeInfo(__T) == .error_union) { const Payload = @typeInfo(__T).error_union.payload; if (comptime @typeInfo(Payload) == .optional) { if (v) |opt_val| return opt_val != null else |_| return false; } else { if (v) |_| return true else |_| return false; } } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_is_result_ok(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { return v == .ok; } else if (comptime @typeInfo(__T) == .error_union) { if (v) |_| return true else |_| return false; } else if (comptime @typeInfo(__T) == .optional) { return v != null; } else if (comptime @typeInfo(__T) == .error_set) { return false; } else { return true; } }
+fn cp_unwrap_ok_val(v: anytype) CpUnwrapOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok.?; } else { return v.ok; } } else if (comptime @typeInfo(__T) == .error_union) { const payload = v catch unreachable; if (comptime @typeInfo(@TypeOf(payload)) == .optional) { return payload.?; } else { return payload; } } else if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
 fn cp_unwrap_result_ok(v: anytype) CpUnwrapResultOkType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.ok; if (comptime @typeInfo(__T) == .error_union) return v catch unreachable; if (comptime @typeInfo(__T) == .optional) return v.?; return v; }
 fn cp_unwrap_err_val(v: anytype) CpUnwrapErrType(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) return v.err; if (comptime @typeInfo(__T) == .error_union) { if (v) |_| unreachable else |e| return e; } return v; }
-fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime @typeInfo(__T) == .optional) return v == null; return false; }
+fn cp_is_null_val(v: anytype) bool { const __T = @TypeOf(v); if (comptime is_cp_result(__T)) { if (v != .ok) return false; const OkT = @FieldType(__T, "ok"); if (comptime @typeInfo(OkT) == .optional) { return v.ok == null; } else { return false; } } else if (comptime @typeInfo(__T) == .optional) { return v == null; } else { return false; } }
 fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTargetErr { const __CpSrcType = @TypeOf(__cp_err_val); if (comptime __CpSrcType == __CpTargetErr) return __cp_err_val; if (comptime @typeInfo(__CpTargetErr) == .@"union" and @hasDecl(__CpTargetErr, "__from")) return __CpTargetErr.__from(__cp_err_val); if (comptime @hasDecl(__CpTargetErr, "from")) return __CpTargetErr.from(__cp_err_val); return __cp_err_val; }
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") return __cp_val == __cp_tag; if (comptime @typeInfo(__T) == .error_set) return __cp_val == @field(anyerror, @tagName(__cp_tag)); if (comptime @typeInfo(__T) == .@"union") return std.meta.activeTag(__cp_val) == __cp_tag; return false; }
 
@@ -689,6 +689,26 @@ pub fn emitElemDelete(self: *@This(), obj: u32, key_val: u32, mode: u32) !u32 {
             _ = try self.emitValWord(key_val);
             _ = try self.emitWord(mode);
             return id;
+    }
+    
+pub fn emitDefineOwnField(self: *@This(), obj: u32, key_val: u32, val: u32) !void {
+            const desc = try self.emitNewDictionary();
+            const v_pk = try self.internPropKey("value");
+            const w_pk = try self.internPropKey("writable");
+            const e_pk = try self.internPropKey("enumerable");
+            const c_pk = try self.internPropKey("configurable");
+            const t = try self.emitBoolean(true);
+            _ = try self.emitPropDefine(desc, v_pk, val);
+            _ = try self.emitPropDefine(desc, w_pk, t);
+            _ = try self.emitPropDefine(desc, e_pk, t);
+            _ = try self.emitPropDefine(desc, c_pk, t);
+            const g = try self.emitGlobalThis();
+            const obj_pk = try self.internPropKey("Object");
+            const obj_ctor = try self.emitPropGet(g, obj_pk);
+            const def_pk = try self.internPropKey("defineProperty");
+            const def_fn = try self.emitPropGet(obj_ctor, def_pk);
+            const args: [3]u32 = [3]u32{ obj, key_val, desc };
+            _ = try self.emitCall(def_fn, obj_ctor, args[0..3], wire_records.NONE);
     }
     
 pub fn emitElemDefine(self: *@This(), obj: u32, key_val: u32, val: u32) !u32 {
@@ -2819,10 +2839,10 @@ pub fn emitInstanceFields(self: *@This(), fields_start: u32, fields_count: u32) 
                     self.source = self.orig_source[0..cf.computed_key_end];
                     self.pos = cf.computed_key_start;
                     const key_val = try self.parseExpr();
-                    _ = try self.emitElemDefine(this_v, key_val, fval);
+                    _ = try self.emitDefineOwnField(this_v, key_val, fval);
                 } else {
-                    const fpk = try self.internPropKey((if (@typeInfo(@TypeOf(cf)) == .@"enum" or @typeInfo(@TypeOf(cf)) == .@"union") @tagName(cf) else if (@typeInfo(@TypeOf(cf)) == .pointer and @typeInfo(@TypeOf(cf)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(cf)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(cf)).pointer.child) == .@"union")) @tagName(cf.*) else cf.name));
-                    _ = try self.emitPropDefine(this_v, fpk, fval);
+                    const key_val = try self.emitString((if (@typeInfo(@TypeOf(cf)) == .@"enum" or @typeInfo(@TypeOf(cf)) == .@"union") @tagName(cf) else if (@typeInfo(@TypeOf(cf)) == .pointer and @typeInfo(@TypeOf(cf)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(cf)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(cf)).pointer.child) == .@"union")) @tagName(cf.*) else cf.name));
+                    _ = try self.emitDefineOwnField(this_v, key_val, fval);
                 }
             }
             self.source = saved_source;
@@ -8203,12 +8223,10 @@ pub fn emitImportAttrOptions(self: *@This(), import_type: []const u8) !u32 {
             const inner = try self.emitNewDictionary();
             const type_pk = try self.internPropKey("type");
             const type_val = try self.emitString(import_type);
-            _ = try self.emitPropSet(inner, type_pk, 0, type_val);
-            _ = try self.emitFinishObject(inner);
+            _ = try self.emitPropDefine(inner, type_pk, type_val);
             const outer = try self.emitNewDictionary();
             const with_pk = try self.internPropKey("with");
-            _ = try self.emitPropSet(outer, with_pk, 0, inner);
-            _ = try self.emitFinishObject(outer);
+            _ = try self.emitPropDefine(outer, with_pk, inner);
             return outer;
     }
     

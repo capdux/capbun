@@ -747,6 +747,26 @@ pub const LoweredModule = struct {
         return id;
     }
 
+    fn emitDefineOwnField(*_, obj: u32, key_val: u32, val: u32)! {
+        const desc = _.emitNewDictionary()?;
+        const v_pk = _.internPropKey("value")?;
+        const w_pk = _.internPropKey("writable")?;
+        const e_pk = _.internPropKey("enumerable")?;
+        const c_pk = _.internPropKey("configurable")?;
+        const t = _.emitBoolean(true)?;
+        * = _.emitPropDefine(desc, v_pk, val)?;
+        * = _.emitPropDefine(desc, w_pk, t)?;
+        * = _.emitPropDefine(desc, e_pk, t)?;
+        * = _.emitPropDefine(desc, c_pk, t)?;
+        const g = _.emitGlobalThis()?;
+        const obj_pk = _.internPropKey("Object")?;
+        const obj_ctor = _.emitPropGet(g, obj_pk)?;
+        const def_pk = _.internPropKey("defineProperty")?;
+        const def_fn = _.emitPropGet(obj_ctor, def_pk)?;
+        const args: [3]u32 = [ obj, key_val, desc ];
+        * = _.emitCall(def_fn, obj_ctor, args[0..3], wire_records.NONE)?;
+    }
+
     fn emitElemDefine(*_, obj: u32, key_val: u32, val: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_ELEM_DEFINE, 0)?;
         _.emitValWord(obj)?;
@@ -2674,10 +2694,10 @@ pub const LoweredModule = struct {
                 _.source = _.orig_source[0..cf.computed_key_end];
                 _.pos = cf.computed_key_start;
                 const key_val = _.parseExpr()?;
-                * = _.emitElemDefine(this_v, key_val, fval)?;
+                _.emitDefineOwnField(this_v, key_val, fval)?;
             } else {
-                const fpk = _.internPropKey(cf.name)?;
-                * = _.emitPropDefine(this_v, fpk, fval)?;
+                const key_val = _.emitString(cf.name)?;
+                _.emitDefineOwnField(this_v, key_val, fval)?;
             }
         }
         _.source = saved_source;
@@ -7442,12 +7462,10 @@ pub const LoweredModule = struct {
         const inner = _.emitNewDictionary()?;
         const type_pk = _.internPropKey("type")?;
         const type_val = _.emitString(import_type)?;
-        * = _.emitPropSet(inner, type_pk, 0, type_val)?;
-        * = _.emitFinishObject(inner)?;
+        * = _.emitPropDefine(inner, type_pk, type_val)?;
         const outer = _.emitNewDictionary()?;
         const with_pk = _.internPropKey("with")?;
-        * = _.emitPropSet(outer, with_pk, 0, inner)?;
-        * = _.emitFinishObject(outer)?;
+        * = _.emitPropDefine(outer, with_pk, inner)?;
         return outer;
     }
 
