@@ -275,7 +275,17 @@ function withMembers<T extends object, M extends object>(options: T, members: M)
   return result as unknown as Omit<T, keyof M> & M;
 }
 
+const isFrameOfStoppedModuleGraph: (frame: unknown) => boolean = $newCppFunction(
+  "ModuleGraph.cpp",
+  "jsFunctionIsFrameOfStoppedModuleGraph",
+  1,
+);
+function isStoppedModuleGraphRunning() {
+  return isFrameOfStoppedModuleGraph($getInternalField($asyncContext, 0));
+}
+
 export default {
+  isStoppedModuleGraphRunning,
   withMembers,
   NotImplementedError,
   throwNotImplemented,

@@ -17,7 +17,7 @@ const { allMethods } = process.binding("http_parser");
 const { validateObject, validateLinkHeaderValue, validateBoolean, validateInteger, validateFunction, isUint8Array } = require("internal/validators");
 const { kTimeout, getTimerDuration, setRealTimeout } = require("internal/timers");
 const { addServerAbortSignalOption } = require("internal/net/server_abort_signal");
-const { ConnResetException, ErrnoException } = require("internal/shared");
+const { ConnResetException, ErrnoException, isStoppedModuleGraphRunning } = require("internal/shared");
 const { UV_ECANCELED } = process.binding("uv");
 const { AsyncLocalStorage } = require("node:async_hooks");
 
@@ -135,6 +135,9 @@ function emitCloseNotRunning(self: Server) {
 }
 
 function queueCloseNTServer(stopped, frame, onClosed: () => void) {
+  if (frame !== undefined && isStoppedModuleGraphRunning()) {
+    return;
+  }
   const current = $getInternalField($asyncContext, 0);
   if (frame !== current) $putInternalField($asyncContext, 0, frame);
   try {
@@ -142,6 +145,13 @@ function queueCloseNTServer(stopped, frame, onClosed: () => void) {
   } finally {
     if (frame !== current) $putInternalField($asyncContext, 0, current);
   }
+}
+
+function onBunServerAllClosed(bunServer: object) {
+  const owner = activeBunServerOwners.get(bunServer)?.deref();
+  activeBunServerOwners.delete(bunServer);
+  if (!owner) return;
+  onBunServerClosed(owner, bunServer, owner[kCloseGeneration]);
 }
 
 function setCloseCallback(self, callback) {
@@ -1890,13 +1900,7 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
       }
     }
     if (shouldAttachCloseHandler) {
-      const frame = $getInternalField($asyncContext, 0);
-      queueCloseNTServer(getBunServerAllClosedPromise(bunServer), frame, () => {
-        const owner = activeBunServerOwners.get(bunServer)?.deref();
-        activeBunServerOwners.delete(bunServer);
-        if (!owner) return;
-        onBunServerClosed(owner, bunServer, owner[kCloseGeneration]);
-      });
+      queueCloseNTServer(getBunServerAllClosedPromise(bunServer), undefined, onBunServerAllClosed.bind(null, bunServer));
     }
     isHTTPS = this[serverSymbol].protocol === "https";
     // always set strict method validation to true for node.js compatibility unless insecureHTTPParser/insecure is set

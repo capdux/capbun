@@ -18,6 +18,7 @@ import module_list_mod from "./module_list.cp";
 import options_mod from "./options.cp";
 import stats_mod from "./statistics.cp";
 import aot_opts from "../options_types/aot_options.cp";
+import database_log from "../bundler/aot/database_log.cp";
 
 pub const EntryPointPaths = paths_mod.EntryPointPaths;
 pub const FolderPaths = paths_mod.FolderPaths;
@@ -1244,6 +1245,21 @@ pub struct Build {
                     json_wrapped.appendSlice(raw_src) catch {};
                     json_wrapped.appendSlice(");") catch {};
                     lower_src = json_wrapped.items;
+                } else if (std.mem.endsWith(u8, resolved_path, ".sqlite") || std.mem.endsWith(u8, resolved_path, ".db")) {
+                    let merged = database_log.readDatabaseWithLog(resolved_path, raw_src);
+                    defer if (*m := merged) m.~init();
+                    const db_bytes: []const u8 = if (m := merged) m.slice() else raw_src;
+                    const b64_len = std.base64.standard.Encoder.calcSize(db_bytes.len);
+                    let empty_b64: [0]u8 = undefined;
+                    const b64_buf = _.allocator.alloc(u8, b64_len) catch empty_b64[0..0];
+                    defer if (b64_buf.len > 0) _.allocator.free(b64_buf);
+                    if (b64_buf.len == b64_len) {
+                        const b64 = std.base64.standard.Encoder.encode(b64_buf, db_bytes);
+                        json_wrapped.appendSlice("import { Database } from \"bun:sqlite\"; export default Database.deserialize(Buffer.from(\"") catch {};
+                        json_wrapped.appendSlice(b64) catch {};
+                        json_wrapped.appendSlice("\", \"base64\"));") catch {};
+                        lower_src = json_wrapped.items;
+                    }
                 }
                 let lm = ast_lower.lowerSourceWithOptions(_.allocator, resolved_path, lower_src, dynamic_test_loads) catch e => {
                     let msg = std.array_list.Managed(u8).init(_.allocator);
