@@ -284,7 +284,11 @@ pub struct Coordinator {
     fn onFrame(*_, w: *Worker, kind: Frame.Kind, rd: *Frame.Reader) {
         switch (kind) {
             .ready => {
-                if (w.inflight != null || !w.alive || w.exit_status != null) return;
+                if (w.isExited()) return;
+                if (w.inflight != null) {
+                    if (_.bailed || !_.hasUndispatchedFiles()) w.shutdown();
+                    return;
+                }
                 w.ready_received = true;
                 w.startup_failures = 0;
                 _.assignWorkOrRetry(w);
@@ -346,7 +350,7 @@ pub struct Coordinator {
                 // pre-reap drain; don't dispatch into it (stdin is gone, the
                 // file index would be consumed && skipped). reapWorker()
                 // handles the next dispatch via respawn.
-                if (w.alive && w.exit_status == null) _.assignWork(w);
+                if (!w.isExited()) _.assignWork(w);
             },
             .repeat_bufs => {
                 const rep = _.reporter;

@@ -3804,10 +3804,10 @@ ServerResponse.prototype.detachSocket = function (socket) {
     const closingConnection = !this.shouldKeepAlive || (!this.useChunkedEncodingByDefault && !this.hasHeader("content-length")) || socket.writableEnded;
     if (socket[kHandle]?.upgraded || closingConnection) {
       clearNodeHTTPPipelineQueue(socket);
-    } else if (socket.readableEnded && socket.server?.httpAllowHalfOpen && !socket.destroyed && !socket.writableEnded) {
-      socket.end();
     } else if (socket[kPipelineQueue]?.length > 0) {
       process.nextTick(drainNodeHTTPPipeline, socket);
+    } else if (socket.readableEnded && socket.server?.httpAllowHalfOpen && !socket.destroyed && !socket.writableEnded) {
+      socket.end();
     } else if (!socket.destroyed && !socket[kHandle]?.upgraded && !socket[kUpgraded]) {
       while (socket.writableCorked > 0) {
         socket.uncork();

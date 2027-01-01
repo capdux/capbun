@@ -385,7 +385,13 @@ pub fn flushCaptured(self: *Coordinator, w: *Worker) void {
 pub fn onFrame(self: *Coordinator, w: *Worker, kind: Frame.Kind, rd: *Frame.Reader) void {
             switch (kind) {
 .ready => {
-if ((((w.inflight != null) or (!w.alive)) or (w.exit_status != null))) {
+if (w.isExited()) {
+                return;
+            }
+            if ((w.inflight != null)) {
+                if ((self.bailed or (!self.hasUndispatchedFiles()))) {
+                    _ = w.shutdown();
+                }
                 return;
             }
             w.ready_received = true;
@@ -450,7 +456,7 @@ var nums: [9]u32 = undefined;
             if (((self.bail > 0) and (summary.fail >= self.bail))) {
                 _ = self.bailOut();
             }
-            if ((w.alive and (w.exit_status == null))) {
+            if ((!w.isExited())) {
                 _ = self.assignWork(w);
             }
 },

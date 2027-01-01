@@ -5253,3 +5253,9 @@
 - `src/bundler/bundle_v2.{cp,zig}`: restore 4 `.unspecified => *.options.jsx.development` arms.
 - `src/cli/test/parallel/Coordinator.{cp,zig}`: guard `.ready` / `.file_done` -> `parallel.test.ts` **57/12 -> 60/9**.
 - `src/bake/DevServer.{cp,zig}`, `src/bake/DevServer/IncrementalGraph.{cp,zig}`: hash lookup in CSS HMR, `.keep_css_root`, `.find_errors` CSS recursion -> `bake/dev/css.test.ts` **17/8 -> 18/7**.
+
+## 2027-01-01 (socket-end-drain 94/2 + parallel 62/7)
+- `packages/bun-uws/src/HttpContext.h`: use `LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN` on `pendingForceClose` (line 517).
+- `packages/bun-usockets/src/crypto/openssl.c`: clear `ssl_deferred_close` on `FAST_SHUTDOWN`.
+- `src/js/node/_http_server.ts`: order `kPipelineQueue` drain before `httpAllowHalfOpen` `socket.end()` -> `node-http-server-socket-end-drain.test.ts` **90/6 -> 94/2**.
+- `src/cli/test/parallel/{Worker,Coordinator,Channel}.{cp,zig}`: non-reaping `waitid` `isExited()`, `.ready` shutdown reply, validate `Frame.Kind` before waiting for payload -> `parallel.test.ts` **60/9 -> 62/7**.

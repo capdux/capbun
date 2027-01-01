@@ -1868,8 +1868,10 @@ struct us_socket_t *us_internal_ssl_close(struct us_socket_t *s, int code, void 
       s->ssl_deferred_close_code = (unsigned char)code;
       return s;
     }
-  } else if (code != LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN && s->ssl_has_spill) {
-    ssl_discard_spill(s);
+  } else if (code != LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN) {
+    if (s->ssl_has_spill) ssl_discard_spill(s);
+    s->ssl_deferred_close = 0;
+    s->ssl_deferred_close_code = 0;
   }
   int shutdown_done = (code == LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN) ? ssl_handle_shutdown(s) : 1;
   if (s->ssl_deferred_close) {

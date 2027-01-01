@@ -514,7 +514,7 @@ private:
             us_socket_timeout((us_socket_t *) s, 0);
             us_socket_unref((us_socket_t *) s);
             ((AsyncSocket<SSL> *) s)->uncork();
-            us_socket_close((us_socket_t *) s, 0, nullptr);
+            us_socket_close((us_socket_t *) s, LIBUS_SOCKET_CLOSE_CODE_FAST_SHUTDOWN, nullptr);
             return (us_socket_t *) s;
         }
         /* If we got fullptr that means the parser wants us to close the socket from error (same as calling the errorHandler) */
