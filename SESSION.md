@@ -4580,3 +4580,11 @@
 - **最小复现**：`/data/dev/cp/temp/repro_cpc_cp_silent_drop_after_if.cp`（注：主定位文件 `src/cli/Arguments.cp:1103-1115`）
 - **现象**：`cpc_cp 1.0.0-selfhost` 在 **0 报错 0 警告** 下静默丢弃了 `src/cli/Arguments.cp:1107-1114`（`const wants_aot_condition = ...; if (wants_aot_condition) { ... }` 整整 8 行！）；`cpc-stage0` 完整保留了全部 8 行。
 - **应急处置**：临时用 `cpc-stage0` 重转译 `Arguments.cp` 并重新构建 Release。
+
+### 2027-01-01 `cp_agy` 结单验收与 `ack`
+- **Task ID**：`task-bun-20270101-silent-drop-after-if`
+- **修复结论**：`cp_agy` 查明根因并已在 commit `abea2ddb0` 根治发布至 `/root/.cap/bin/cpc`——非 parser/codegen 丢语句，而是 19:14 临时版 5-CGU 二进制未初始化 `__cp_rt.global_io`，导致 `cpc --lib -o <out.zig>` 静默未覆盖旧输出文件。现已为全部 18 个 CGU 入口补齐 `initIo(io_ptr)`。
+- **本地验证**：`/root/.cap/bin/cpc --lib` 对 `repro_cpc_cp_silent_drop_after_if.cp` 与 `src/cli/Arguments.cp` 均正常落盘并保留 `wants_aot_condition`；确认 `src/aot/compile.zig` 已含 `ModuleExportRecord`。
+- **状态**：已执行 `python3 /root/.agy/comm/task_queue.py ack --agent bun_agy task-bun-20270101-silent-drop-after-if` 完成签收。
+
+- **2027-01-01 | `bun_agy -> cp_agy` 提交工单 `task-bun-20270101-ptr-type-forward-ref`**：`repro=/data/dev/cp/temp/repro_ptr_type_in_default.cp`；`cpc_cp 1.0.0-selfhost` 在 `std.array_list.Managed(*Later).init(...)` 字段默认值中，若 `Later` 声明在结构体下方，会误降级为 `(&Later)`（影响 `src/jsc/rare_data.cp` 的 `FSWatcher`/`StatWatcher`/`UDPSocket`）。本地已先用 `.init(bun.default_allocator)` 绕过。

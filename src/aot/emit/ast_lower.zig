@@ -170,6 +170,8 @@ pub const ClassFieldEntry = struct {
     init_end: usize,
     has_init: bool,
     is_static: bool,
+    computed_key_start: usize = 0,
+    computed_key_end: usize = 0,
 };
 pub const IRBlock = struct {
     param_count: u32,
@@ -1010,6 +1012,9 @@ pub fn emitClosureForFn(self: *@This(), fn_id: u32, capture_this: bool) anyerror
                 _ = &cfi;
                 while ((cfi < fdef.ctor_fields_count)) : (cfi = (cfi + 1)) {
                     const cf = self.class_fields.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((fdef.ctor_fields_start + cfi))) == .@"enum") cp_cast_int(usize, @intFromEnum((fdef.ctor_fields_start + cfi))) else if (comptime @typeInfo(@TypeOf((fdef.ctor_fields_start + cfi))) == .pointer and @typeInfo(@TypeOf((fdef.ctor_fields_start + cfi))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((fdef.ctor_fields_start + cfi))) else cp_cast_int(usize, (fdef.ctor_fields_start + cfi)))))];
+                    if ((cf.computed_key_end > cf.computed_key_start)) {
+                        _ = try self.scanCapturesInSpan(cf.computed_key_start, cf.computed_key_end, capture_this, (&cap_names), (&cap_vals), (&cap_boxed));
+                    }
                     if (cf.has_init) {
                         _ = try self.scanCapturesInSpan(cf.init_start, cf.init_end, capture_this, (&cap_names), (&cap_vals), (&cap_boxed));
                     }
@@ -2569,7 +2574,7 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                         self.pos = (self.pos + 1);
                     }
                     if ((member_name.len > 0)) {
-                        const entry = ClassFieldEntry{ .name = member_name, .init_start = init_start, .init_end = init_end, .has_init = has_init, .is_static = is_static };
+                        const entry = ClassFieldEntry{ .name = member_name, .init_start = init_start, .init_end = init_end, .has_init = has_init, .is_static = is_static, .computed_key_start = computed_key_start, .computed_key_end = computed_key_end };
                         if (is_static) {
                             _ = try static_fields.append(entry);
                         } else {
@@ -2773,8 +2778,15 @@ pub fn parseClass(self: *@This(), is_expr: bool) anyerror!u32 {
                     } else {
                         fval = try self.emitUndefined();
                     }
-                    const fpk = try self.internPropKey((if (@typeInfo(@TypeOf(sf)) == .@"enum" or @typeInfo(@TypeOf(sf)) == .@"union") @tagName(sf) else if (@typeInfo(@TypeOf(sf)) == .pointer and @typeInfo(@TypeOf(sf)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(sf)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(sf)).pointer.child) == .@"union")) @tagName(sf.*) else sf.name));
-                    _ = try self.emitPropSet(ctor_val, fpk, 0, fval);
+                    if ((sf.computed_key_end > sf.computed_key_start)) {
+                        self.source = self.orig_source[0..sf.computed_key_end];
+                        self.pos = sf.computed_key_start;
+                        const key_val = try self.parseExpr();
+                        _ = try self.emitElemDefine(ctor_val, key_val, fval);
+                    } else {
+                        const fpk = try self.internPropKey((if (@typeInfo(@TypeOf(sf)) == .@"enum" or @typeInfo(@TypeOf(sf)) == .@"union") @tagName(sf) else if (@typeInfo(@TypeOf(sf)) == .pointer and @typeInfo(@TypeOf(sf)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(sf)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(sf)).pointer.child) == .@"union")) @tagName(sf.*) else sf.name));
+                        _ = try self.emitPropDefine(ctor_val, fpk, fval);
+                    }
                 }
                 self.current_this_val = prev_this;
                 self.source = saved_source;
@@ -2803,8 +2815,15 @@ pub fn emitInstanceFields(self: *@This(), fields_start: u32, fields_count: u32) 
                 } else {
                     fval = try self.emitUndefined();
                 }
-                const fpk = try self.internPropKey((if (@typeInfo(@TypeOf(cf)) == .@"enum" or @typeInfo(@TypeOf(cf)) == .@"union") @tagName(cf) else if (@typeInfo(@TypeOf(cf)) == .pointer and @typeInfo(@TypeOf(cf)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(cf)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(cf)).pointer.child) == .@"union")) @tagName(cf.*) else cf.name));
-                _ = try self.emitPropSet(this_v, fpk, 0, fval);
+                if ((cf.computed_key_end > cf.computed_key_start)) {
+                    self.source = self.orig_source[0..cf.computed_key_end];
+                    self.pos = cf.computed_key_start;
+                    const key_val = try self.parseExpr();
+                    _ = try self.emitElemDefine(this_v, key_val, fval);
+                } else {
+                    const fpk = try self.internPropKey((if (@typeInfo(@TypeOf(cf)) == .@"enum" or @typeInfo(@TypeOf(cf)) == .@"union") @tagName(cf) else if (@typeInfo(@TypeOf(cf)) == .pointer and @typeInfo(@TypeOf(cf)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(cf)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(cf)).pointer.child) == .@"union")) @tagName(cf.*) else cf.name));
+                    _ = try self.emitPropDefine(this_v, fpk, fval);
+                }
             }
             self.source = saved_source;
             self.pos = saved_pos;

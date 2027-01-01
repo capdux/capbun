@@ -265,6 +265,11 @@ pub union(enum) FetchHTTPRequestBody {
         }
     }
     pub static fn fromJS(globalThis: *JSGlobalObject, value: JSValue): JSError!FetchHTTPRequestBody {
+        if (value.isString()) {
+            if (bytes := value.asString().ropeToUtf8(globalThis, bun.default_allocator)) {
+                return FetchHTTPRequestBody{ .AnyBlob: AnyBlob.fromOwnedSlice(bun.default_allocator, bytes) };
+            }
+        }
         let body_value = Body.Value.fromJS(globalThis, value)?;
         if (body_value == .Used || (body_value == .Locked && (body_value.Locked.action != .none || body_value.Locked.isDisturbed2(globalThis)))) {
             return globalThis.ERR(.BODY_ALREADY_USED, "body already used", .{}).throw();

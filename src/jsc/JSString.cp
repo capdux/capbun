@@ -6,6 +6,7 @@
     fn JSC__JSString__iterator(str: *JSString, globalObject: *JSGlobalObject, iter: *!);
     fn JSC__JSString__length(str: *const JSString): usize;
     fn JSC__JSString__is8Bit(str: *const JSString): bool;
+    fn JSC__JSString__leavesOfRope(str: *const JSString, leaves: [*]bun.String!, capacity: u32): u32;
     fn JSC__JSString__firstCharacters(str: *const JSString, characters: [*]u16!, capacity: u32): u32;
     fn JSC__JSString__addressVersion(str: *const JSString): u32;
     fn JSC__JSString__singleLatin1Character(global: *JSGlobalObject, character: u8): JSValue;
@@ -97,8 +98,56 @@ pub type _JStringIteratorWrite16Callback = @c fn (iter: *_Iterator, ptr: [*]cons
         return @as(usize, JSC__JSString__firstCharacters(_, characters.ptr, @intCast(characters.len)));
     }
 
-    fn addressVersion(): u32 {
+    fn addressVersion(*_): u32 {
         return JSC__JSString__addressVersion(_);
+    }
+
+    /// The UTF-8 of a long rope of a few pieces, which stays unresolved. `null` for any other string, or without memory for it.
+    /// `null` too for an ASCII rope that was asked for not long ago: whoever resolves it can share the string from then on.
+    fn ropeToUtf8(*_, global: *JSGlobalObject, allocator: std.mem.Allocator): ([]u8)? {
+        // It takes no longer to resolve a shorter one.
+        if (_.length() < 16 * 1024) {
+            return null;
+        }
+        let leaves: [8]bun.String = undefined;
+        for (*l of leaves) {
+            l = bun.String.empty;
+        }
+        const count = @as(usize, JSC__JSString__leavesOfRope(_, leaves[0..].ptr, @intCast(leaves.len)));
+        if (count == 0) {
+            return null;
+        }
+        const used = leaves[0..count];
+        let all_ascii = true;
+        let utf8_len: usize = 0;
+        for (leaf of used) {
+            if (leaf.isUTF16()) {
+                all_ascii = false;
+            } else if (all_ascii && !bun.strings.isAllASCII(leaf.latin1())) {
+                all_ascii = false;
+            }
+            utf8_len += leaf.utf8ByteLength();
+        }
+        const addr = unsafe { @intFromPtr(_) };
+        const version = _.addressVersion();
+        if (global.bunVM().rareData().last_ropes.remember(addr, version) && all_ascii) {
+            return null;
+        }
+        const buf = allocator.alloc(u8, utf8_len) catch return null;
+        let offset: usize = 0;
+        for (leaf of used) {
+            if (leaf.isUTF16()) {
+                const res = bun.strings.copyUTF16IntoUTF8(buf[offset..], leaf.utf16());
+                offset += res.written;
+            } else {
+                const res = bun.strings.copyLatin1IntoUTF8(buf[offset..], leaf.latin1());
+                offset += res.written;
+            }
+        }
+        if (offset != buf.len) {
+            return allocator.realloc(buf, offset) catch buf[0..offset];
+        }
+        return buf;
     }
 
     static fn singleLatin1Character(global: *JSGlobalObject, character: u8): JSValue {

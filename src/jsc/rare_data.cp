@@ -440,6 +440,32 @@ pub enum StdinFdType: i32 {
     socket = 2,
 }
 
+pub struct LastRopesEntry {
+    addr: usize = 0,
+    version: u32 = 0,
+}
+
+/// Some of the strings that `remember` was called for. Keeps none of them alive.
+pub struct LastRopes {
+    entries: [64]LastRopesEntry = undefined,
+    initialized: bool = false,
+
+    /// Whether `string` was remembered. False if a string with the same place took over, or after a collection.
+    pub fn remember(*_, addr: usize, version: u32): bool {
+        if (!_.initialized) {
+            for (*e of _.entries) {
+                e = LastRopesEntry{ addr: 0, version: 0 };
+            }
+            _.initialized = true;
+        }
+        // A rope takes 32 bytes.
+        const idx = (addr / 32) % 64;
+        const prev = _.entries[idx];
+        _.entries[idx] = LastRopesEntry{ addr: addr, version: version };
+        return prev.addr == addr && prev.version == version;
+    }
+}
+
 @root struct RareData {
     websocket_deflate: (*WebSocketDeflate.RareData)? = null,
     boring_ssl_engine: (*BoringSSL.ENGINE)? = null,
@@ -489,9 +515,9 @@ pub enum StdinFdType: i32 {
     listening_sockets_for_watch_mode: std.array_list.Managed(bun.FD) = std.array_list.Managed(bun.FD).init(bun.default_allocator),
     listening_sockets_for_watch_mode_lock: bun.Mutex = .{},
 
-    fs_watchers_for_isolation: std.array_list.Managed(*FSWatcher) = std.array_list.Managed(*FSWatcher).init(bun.default_allocator),
-    stat_watchers_for_isolation: std.array_list.Managed(*StatWatcher) = std.array_list.Managed(*StatWatcher).init(bun.default_allocator),
-    udp_sockets_for_isolation: std.array_list.Managed(*UDPSocket) = std.array_list.Managed(*UDPSocket).init(bun.default_allocator),
+    fs_watchers_for_isolation: std.array_list.Managed(*FSWatcher) = .init(bun.default_allocator),
+    stat_watchers_for_isolation: std.array_list.Managed(*StatWatcher) = .init(bun.default_allocator),
+    udp_sockets_for_isolation: std.array_list.Managed(*UDPSocket) = .init(bun.default_allocator),
     servers_for_isolation: std.array_list.Managed(jsc.API.AnyServer) = std.array_list.Managed(jsc.API.AnyServer).init(bun.default_allocator),
 
     temp_pipe_read_buffer: (*PipeReadBuffer)? = null,
@@ -509,6 +535,7 @@ pub enum StdinFdType: i32 {
     @"#spawn_sync_event_loop": SpawnSyncEventLoopOwned = .initNull(),
 
     path_buf: PathBuf = .{},
+    last_ropes: LastRopes = .{},
 
     pub fn awsCache(*_): *AWSSignatureCache {
         return &_.aws_signature_cache;
