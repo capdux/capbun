@@ -456,6 +456,7 @@ public:
         BignumPointer&& dp,
         BignumPointer&& dq,
         BignumPointer&& qi);
+    bool checkPrimeProduct() const;
 
     using CipherParams = Cipher::CipherParams;
 

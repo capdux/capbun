@@ -227,7 +227,7 @@ std::optional<DhKeyPairJobCtx> DhKeyPairJobCtx::fromJS(JSGlobalObject* globalObj
     }
 
     return DhKeyPairJobCtx(
-        prime,
+        WTF::move(prime),
         generator,
         config);
 }

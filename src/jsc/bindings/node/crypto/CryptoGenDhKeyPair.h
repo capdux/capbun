@@ -24,9 +24,10 @@ public:
     {
     }
 
-    DhKeyPairJobCtx(ncrypto::BignumPointer&& prime, const KeyEncodingConfig& config)
+    DhKeyPairJobCtx(ncrypto::BignumPointer&& prime, uint32_t generator, const KeyEncodingConfig& config)
         : KeyPairJobCtx(config.publicKeyEncoding, config.privateKeyEncoding)
         , m_prime(WTF::move(prime))
+        , m_generator(generator)
     {
     }
 

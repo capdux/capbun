@@ -309,7 +309,7 @@ JSValue createCryptoError(JSC::JSGlobalObject* globalObject, ThrowScope& scope, 
 
     // Format OpenSSL error message if err is provided
     char message_buffer[128] = { 0 };
-    if (message == nullptr) {
+    if (err != 0 || message == nullptr) {
         ERR_error_string_n(err, message_buffer, sizeof(message_buffer));
         message = message_buffer;
     }
@@ -593,6 +593,26 @@ JSC::JSArrayBufferView* getArrayBufferOrView(JSGlobalObject* globalObject, Throw
     }
 
     return getArrayBufferOrView(globalObject, scope, value, argName, jsUndefined());
+}
+
+// What Node's getArrayBufferOrView() makes Buffer.from() read a string with. Empty after throwing.
+std::optional<BufferEncodingType> getInputEncoding(JSGlobalObject* globalObject, ThrowScope& scope, JSValue encodingValue)
+{
+    if (!encodingValue.isString()) {
+        return BufferEncodingType::utf8;
+    }
+
+    auto encodingView = asString(encodingValue)->view(globalObject);
+    RETURN_IF_EXCEPTION(scope, std::nullopt);
+    if (encodingView->isEmpty() || encodingView == "buffer"_s) {
+        return BufferEncodingType::utf8;
+    }
+
+    auto encoding = parseEnumerationFromView<BufferEncodingType>(encodingView);
+    if (!encoding) {
+        ERR::UNKNOWN_ENCODING(scope, globalObject, encodingValue);
+    }
+    return encoding;
 }
 
 // maybe replace other getArrayBufferOrView
@@ -977,7 +997,7 @@ void parseKeyEncoding(JSGlobalObject* globalObject, ThrowScope& scope, JSObject*
                 RETURN_IF_EXCEPTION(scope, );
                 GCOwnedDataScope<WTF::StringView> cipherView = cipherString->view(globalObject);
                 RETURN_IF_EXCEPTION(scope, );
-                config.cipher = getCipherByName(cipherView);
+                config.cipher = Cipher::FromName(cipherView);
                 if (config.cipher == nullptr) {
                     ERR::CRYPTO_UNKNOWN_CIPHER(scope, globalObject, cipherView);
                     return;

@@ -936,24 +936,30 @@ extern "C" JSC::EncodedJSValue JSC__JSValue__upsertBunStringArray(
     auto& vm = global->vm();
     WTF::String str = key->tag == BunStringTag::Empty ? WTF::emptyString() : key->toWTFString();
     Identifier id = Identifier::fromString(vm, str);
-    auto existingValue = target->getIfPropertyExists(global, id);
+    JSC::PropertySlot slot(target, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+    bool exists = target->methodTable()->getOwnPropertySlot(target, global, id, slot);
     RETURN_IF_EXCEPTION(scope, {});
 
-    if (!existingValue.isEmpty()) {
+    if (exists) {
+        auto existingValue = slot.getValue(global, id);
+        RETURN_IF_EXCEPTION(scope, {});
         // If existing value is already an array, push to it
         if (existingValue.isObject() && existingValue.getObject()->inherits<JSC::JSArray>()) {
             JSC::JSArray* array = uncheckedDowncast<JSC::JSArray>(existingValue.getObject());
-            array->push(global, newValue);
+            array->putDirectIndex(global, array->length(), newValue);
         } else {
             // Create new array with both values
             JSC::JSArray* array = JSC::constructEmptyArray(global, nullptr, 2);
+            RETURN_IF_EXCEPTION(scope, {});
             array->putDirectIndex(global, 0, existingValue);
+            RETURN_IF_EXCEPTION(scope, {});
             array->putDirectIndex(global, 1, newValue);
-            target->putDirect(vm, id, array, 0);
+            RETURN_IF_EXCEPTION(scope, {});
+            target->putDirectMayBeIndex(global, id, array);
         }
     } else {
         // No existing value, just put the new value directly
-        target->putDirect(vm, id, newValue, 0);
+        target->putDirectMayBeIndex(global, id, newValue);
     }
 
     RETURN_IF_EXCEPTION(scope, {});
