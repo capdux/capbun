@@ -1498,6 +1498,16 @@ pub struct JSValkeyClient {
             .enabled => vm.rareData().defaultClientSslCtx(),
             .custom => |*custom| brk: {
                 * = custom;
+                if (custom.ca == null) {
+                    let err: uws.create_bun_socket_error_t = .none;
+                    if (ctx := vm.rareData().sslCtxCache().getOrCreate(custom, &err)) {
+                        break :brk ctx;
+                    }
+                    _.client.flags.enable_auto_reconnect = false;
+                    _.clientFail("Failed to create TLS context", protocol.RedisError.ConnectionClosed)?;
+                    _.closeWithoutSocketNextTick();
+                    return;
+                }
                 // Reuse across reconnect — the SSL_CTX is the only thing the
                 // old `_socket_ctx` cache existed to preserve.
                 if (_._secure == null) {

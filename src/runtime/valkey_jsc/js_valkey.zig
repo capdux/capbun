@@ -1400,6 +1400,18 @@ pub fn connect(self: *JSValkeyClient) !void {
 .enabled => vm.rareData().defaultClientSslCtx(),
 .custom => |*custom| brk: {
             _ = &custom;
+            if ((custom.ca == null)) {
+                var err: uws.create_bun_socket_error_t = .none;
+                _ = &err;
+                if (vm.rareData().sslCtxCache().getOrCreate(custom, (&err))) |ctx| {
+                    _ = &ctx;
+                    break :brk ctx;
+                }
+                self.client.flags.enable_auto_reconnect = false;
+                _ = try self.clientFail("Failed to create TLS context", protocol.RedisError.ConnectionClosed);
+                _ = self.closeWithoutSocketNextTick();
+                return;
+            }
             if ((self._secure == null)) {
                 var err: uws.create_bun_socket_error_t = .none;
                 _ = &err;

@@ -7022,8 +7022,30 @@ JSValue SerializedScriptValue::deserialize(JSGlobalObject& lexicalGlobalObject, 
         IndexingType arrayType = (m_fastPath == FastPath::Int32Array) ? ArrayWithInt32 : ArrayWithDouble;
         Structure* resultStructure = globalObject->arrayStructureForIndexingTypeDuringAllocation(arrayType);
 
-        if (hasAnyArrayStorage(resultStructure->indexingType())) [[unlikely]]
-            break; // isHavingABadTime → fall through to normal deserialization
+        if (hasAnyArrayStorage(resultStructure->indexingType())) [[unlikely]] {
+            JSArray* resultArray = constructEmptyArray(globalObject, static_cast<JSC::ArrayAllocationProfile*>(nullptr), 0);
+            if (!resultArray) [[unlikely]] {
+                if (didFail)
+                    *didFail = true;
+                return {};
+            }
+            if (m_fastPath == FastPath::DoubleArray) {
+                const auto* values = reinterpret_cast<const double*>(m_arrayButterflyData.span().data());
+                for (unsigned i = 0; i < m_arrayLength; ++i) {
+                    resultArray->putDirectIndex(&lexicalGlobalObject, i, jsNumber(purifyNaN(values[i])));
+                    RETURN_IF_EXCEPTION(scope, {});
+                }
+            } else {
+                const auto* values = reinterpret_cast<const EncodedJSValue*>(m_arrayButterflyData.span().data());
+                for (unsigned i = 0; i < m_arrayLength; ++i) {
+                    resultArray->putDirectIndex(&lexicalGlobalObject, i, JSValue::decode(values[i]));
+                    RETURN_IF_EXCEPTION(scope, {});
+                }
+            }
+            if (didFail)
+                *didFail = false;
+            return resultArray;
+        }
 
         unsigned outOfLineStorage = resultStructure->outOfLineCapacity();
         unsigned vectorLength = Butterfly::optimalContiguousVectorLength(resultStructure, m_arrayLength);

@@ -323,12 +323,16 @@ JSValue MessagePort::tryTakeMessage(JSGlobalObject* lexicalGlobalObject)
     auto& vm = JSC::getVM(lexicalGlobalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
     auto ports = MessagePort::entanglePorts(*context, WTF::move(message->transferredPorts));
-    auto value = message->message.releaseNonNull()->deserialize(*lexicalGlobalObject, lexicalGlobalObject, WTF::move(ports), SerializationErrorMode::NonThrowing);
+    auto messagePtr = message->message.releaseNonNull();
+    size_t memoryCost = messagePtr->memoryCost();
+    auto value = messagePtr->deserialize(*lexicalGlobalObject, lexicalGlobalObject, WTF::move(ports), SerializationErrorMode::NonThrowing);
     RETURN_IF_EXCEPTION(scope, {});
     if (value.isEmpty())
         return {};
     auto* result = JSC::constructEmptyObject(lexicalGlobalObject);
     result->putDirect(vm, JSC::Identifier::fromString(vm, "message"_s), value);
+    if (memoryCost)
+        vm.heap.reportExtraMemoryAllocated(result, memoryCost);
     return result;
 }
 

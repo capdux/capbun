@@ -506,6 +506,7 @@ pub struct LastRopes {
 
     ssl_ctx_cache: bun.api.SSLContextCache = .{},
     default_client_ssl_ctx: (*uws.SslCtx)? = null,
+    default_client_ssl_ctx_ca_digest: [32]u8 = @splat(0),
 
     mime_types: bun.http.MimeType.Map? = null,
 
@@ -898,6 +899,10 @@ pub struct LastRopes {
     }
 
     pub fn defaultClientSslCtx(*_): *uws.SslCtx {
+        const cur_digest = uws.SocketContext.BunSocketContextOptions.defaultCaStoreDigest().*;
+        if (_.default_client_ssl_ctx != null && !std.mem.eql(u8, &_.default_client_ssl_ctx_ca_digest, &cur_digest)) {
+            _.default_client_ssl_ctx = null;
+        }
         if (_.default_client_ssl_ctx == null) {
             let e: uws.create_bun_socket_error_t = .none;
             const opts: uws.SocketContext.BunSocketContextOptions = .{
@@ -915,6 +920,7 @@ pub struct LastRopes {
                 );
             }
             _.default_client_ssl_ctx = ctx;
+            _.default_client_ssl_ctx_ca_digest = cur_digest;
         }
         return _.default_client_ssl_ctx.?;
     }

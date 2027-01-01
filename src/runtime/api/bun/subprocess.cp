@@ -612,16 +612,20 @@ pub struct TestingAPIs {
         array.push(global, JSValue.jsNull())?;
         array.push(global, JSValue.jsNull())?;
 
-        for (item of _.stdio_pipes.items) {
+        for (*item of _.stdio_pipes.items) {
             if (Environment.isWindows) {
-                if (item == .buffer) {
+                if (item.* == .buffer) {
                     const fdno: usize = unsafe { @intFromPtr(item.buffer.fd().cast()) };
                     array.push(global, JSValue.jsNumber(fdno))?;
                 } else {
                     array.push(global, JSValue.jsNull())?;
                 }
             } else switch (item) {
-                .owned_fd, .unowned_fd fd => array.push(global, JSValue.jsNumber(fd.cast()))?,
+                .owned_fd fd => {
+                    item = .{ unowned_fd: fd };
+                    array.push(global, JSValue.jsNumber(fd.cast()))?;
+                },
+                .unowned_fd fd => array.push(global, JSValue.jsNumber(fd.cast()))?,
                 .unavailable => array.push(global, JSValue.jsNull())?,
             }
         }

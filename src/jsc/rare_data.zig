@@ -549,6 +549,7 @@ ws_client_group: uws.SocketGroup = .{},
 ws_client_tls_group: uws.SocketGroup = .{},
 ssl_ctx_cache: bun.api.SSLContextCache = .{},
 default_client_ssl_ctx: ?*uws.SslCtx = null,
+default_client_ssl_ctx_ca_digest: [32]u8 = @splat(0),
 mime_types: ?bun.http.MimeType.Map = null,
 node_fs_stat_watcher_scheduler: ?bun.ptr.RefPtr(StatWatcherScheduler) = null,
 memory_pressure_watcher: ?*anyopaque = null,
@@ -922,6 +923,10 @@ pub fn sslCtxCache(self: *RareData) *bun.api.SSLContextCache {
 }
 
 pub fn defaultClientSslCtx(self: *RareData) *uws.SslCtx {
+        const cur_digest = (uws.SocketContext.BunSocketContextOptions.defaultCaStoreDigest()).*;
+        if (((self.default_client_ssl_ctx != null) and (!std.mem.eql(u8, (&self.default_client_ssl_ctx_ca_digest), (&cur_digest))))) {
+            self.default_client_ssl_ctx = null;
+        }
         if ((self.default_client_ssl_ctx == null)) {
             var e: uws.create_bun_socket_error_t = .none;
             _ = &e;
@@ -937,6 +942,7 @@ pub fn defaultClientSslCtx(self: *RareData) *uws.SslCtx {
                 _ = bun.Output.panic("default client SSL_CTX init failed: {s}", .{ msg });
             }
             self.default_client_ssl_ctx = ctx;
+            self.default_client_ssl_ctx_ca_digest = cur_digest;
         }
         return self.default_client_ssl_ctx.?;
 }

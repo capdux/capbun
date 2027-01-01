@@ -148,11 +148,8 @@ pub fn setMaxSendFragment(*_: *This, globalObject: *jsc.JSGlobalObject, callfram
         return globalObject.throw("Expected size to be a number", .{});
     }
     const size = args.ptr[0].coerceToInt64(globalObject)?;
-    if (size < 1) {
-        return globalObject.throw("Expected size to be greater than 1", .{});
-    }
-    if (size > 16384) {
-        return globalObject.throw("Expected size to be less than 16385", .{});
+    if (size < 512 || size > 16384) {
+        return JSValue.false;
     }
 
     const ssl_ptr_opt = _.socket.ssl();
