@@ -86,7 +86,7 @@ struct Http3Response {
     bool write(std::string_view data, size_t *writtenPtr = nullptr) {
         Http3ResponseData *d = getHttpResponseData();
         flushHeaders();
-        if (d->backpressure.length() != 0) {
+        if (d->hdrs.size() != 0 || d->backpressure.length() != 0) {
             d->backpressure.append(data.data(), data.length());
             if (writtenPtr) *writtenPtr = 0;
             if (us_quic_stream_want_write((us_quic_stream_t *) this, 1) < 0) close();
@@ -205,6 +205,15 @@ struct Http3Response {
     /* Called from Http3Context's on_stream_writable. */
     bool drain() {
         Http3ResponseData *d = getHttpResponseData();
+        if (d->hdrs.size() != 0) {
+            bool endWithHeaders = d->backpressure.length() == 0 && d->endAfterDrain;
+            if (!sendBufferedHeaders(d, endWithHeaders)) return false;
+            if (endWithHeaders) {
+                d->endAfterDrain = false;
+                markDone(d);
+                return true;
+            }
+        }
         while (d->backpressure.length() != 0) {
             int w = us_quic_stream_write((us_quic_stream_t *) this,
                 d->backpressure.data(), (unsigned) d->backpressure.length());
@@ -251,17 +260,26 @@ private:
         d->appendHeader(name.data(), (unsigned) name.size(), value.data(), (unsigned) value.size());
     }
 
-    void sendBufferedHeaders(Http3ResponseData *d, bool endStream) {
+    bool sendBufferedHeaders(Http3ResponseData *d, bool endStream) {
         writeMark();
         const char *base = d->hdrBuf.span().data();
         for (auto &h : d->hdrs) {
             h.name = base + (uintptr_t) h.name;
             h.value = base + (uintptr_t) h.value;
         }
-        us_quic_stream_send_headers((us_quic_stream_t *) this,
+        int r = us_quic_stream_send_headers((us_quic_stream_t *) this,
             d->hdrs.mutableSpan().data(), (unsigned) d->hdrs.size(), endStream);
+        if (r < 0 && errno == EAGAIN) {
+            for (auto &h : d->hdrs) {
+                h.name = (const char *) (h.name - base);
+                h.value = (const char *) (h.value - base);
+            }
+            if (us_quic_stream_want_write((us_quic_stream_t *) this, 1) < 0) close();
+            return false;
+        }
         d->hdrBuf.shrink(0);
         d->hdrs.shrink(0);
+        return true;
     }
 
     bool internalEnd(std::string_view data, uint64_t totalSize, bool optional,
@@ -276,12 +294,22 @@ private:
                 d->state |= Http3ResponseData::HTTP_WROTE_CONTENT_LENGTH_HEADER;
             }
             if (data.empty() && d->offset == totalSize) {
-                sendBufferedHeaders(d, true);
-                markDone(d);
-                return true;
+                if (sendBufferedHeaders(d, true)) {
+                    markDone(d);
+                    return true;
+                }
+                d->endAfterDrain = true;
+                d->state |= Http3ResponseData::HTTP_WRITE_CALLED;
+                return false;
             }
-            sendBufferedHeaders(d, false);
+            bool sent = sendBufferedHeaders(d, false);
             d->state |= Http3ResponseData::HTTP_WRITE_CALLED;
+            if (!sent) {
+                if (optional) return false;
+                d->backpressure.append(data.data(), data.length());
+                d->endAfterDrain = true;
+                return false;
+            }
         }
 
         if (d->backpressure.length() != 0) {

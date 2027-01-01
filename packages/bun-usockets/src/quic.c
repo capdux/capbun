@@ -1282,12 +1282,14 @@ int us_quic_stream_send_headers(us_quic_stream_t *s,
 
     lsquic_http_headers_t lh = { .count = (int) count, .headers = xh };
     int r = lsquic_stream_send_headers(s->stream, &lh, end_stream);
+    int saved_errno = errno;
     if (buf != stackbuf) free(buf);
     if (xh != stackh) free(xh);
     if (end_stream && r == 0) lsquic_stream_shutdown(s->stream, 1);
     /* Mark the context dirty so drainQuicIfNecessary picks up header-only
      * responses (204/304) that never call us_quic_stream_write. */
     if (r == 0) us_quic_stream_mark_dirty(s, (unsigned int) total + 1);
+    errno = saved_errno;
     return r;
 }
 
