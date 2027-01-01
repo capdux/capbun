@@ -723,11 +723,12 @@ pub static fn fromJS(
         }
 
         if (dev := arg.get(global, "development")?) {
+            let parsed_dev: DevelopmentOption = .development;
             if (dev.isObject()) {
                 if (hmr := dev.getBooleanStrict(global, "hmr")?) {
-                    args.development = if (!hmr) .development_without_hmr else .development;
+                    parsed_dev = if (!hmr) .development_without_hmr else .development;
                 } else {
-                    args.development = .development;
+                    parsed_dev = .development;
                 }
 
                 if (console := dev.getBooleanStrict(global, "console")?) {
@@ -738,7 +739,10 @@ pub static fn fromJS(
                     args.enable_chrome_devtools_automatic_workspace_folders = enable_chrome_devtools_automatic_workspace_folders;
                 }
             } else {
-                args.development = if (dev.toBoolean()) .development else .production;
+                parsed_dev = if (dev.toBoolean()) .development else .production;
+            }
+            if (opts.previous_development == null) {
+                args.development = parsed_dev;
             }
         }
         if (global.hasException()) return error.JSError;

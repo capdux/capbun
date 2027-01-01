@@ -1275,7 +1275,7 @@ pub fn hash(self: RealFSModKey) u64 {
 
 pub fn generate(_: *RealFS, _: []const u8, file: std.fs.File) anyerror!RealFSModKey {
             const stat = try file.stat();
-            const seconds = @divTrunc(stat.mtime, (if (comptime @typeInfo(@TypeOf(stat.mtime)) == .@"enum" and (@typeInfo(@TypeOf(std.time.ns_per_s)) == .int or @typeInfo(@TypeOf(std.time.ns_per_s)) == .comptime_int)) @as(@TypeOf(stat.mtime), @enumFromInt(std.time.ns_per_s)) else @as(@TypeOf(stat.mtime), std.time.ns_per_s)));
+            const seconds = @divTrunc(stat.mtime, (if (comptime @typeInfo(@TypeOf(stat.mtime)) == .@"enum" and (@typeInfo(@TypeOf(std.time.ns_per_s)) == .int or @typeInfo(@TypeOf(std.time.ns_per_s)) == .comptime_int)) @as(@TypeOf(stat.mtime), @enumFromInt(std.time.ns_per_s)) else if (comptime @typeInfo(@TypeOf(stat.mtime)) == .int) (if (comptime @typeInfo(@TypeOf(std.time.ns_per_s)) == .@"enum") cp_cast_int(@TypeOf(stat.mtime), @intFromEnum(std.time.ns_per_s)) else if (comptime @typeInfo(@TypeOf(std.time.ns_per_s)) == .pointer and @typeInfo(@TypeOf(std.time.ns_per_s)).pointer.size != .slice) cp_cast_int(@TypeOf(stat.mtime), @intFromPtr(std.time.ns_per_s)) else cp_cast_int(@TypeOf(stat.mtime), std.time.ns_per_s)) else if (comptime @typeInfo(@TypeOf(stat.mtime)) == .float) cp_cast_float(@TypeOf(stat.mtime), std.time.ns_per_s) else @as(@TypeOf(stat.mtime), std.time.ns_per_s)));
             if (((seconds == 0) and (std.time.ns_per_s == 0))) {
                 return error.Unusable;
             }
@@ -2149,7 +2149,7 @@ pub fn absBuf(f: *@This(), parts: anytype, buf: []u8) []const u8 {
     }
 
 pub fn absBufChecked(f: *@This(), parts: []const []const u8, buf: []u8) ?[]const u8 {
-            return path_handler.joinAbsStringBufChecked(f.top_level_dir, buf, parts, .loose);
+            return path_handler.joinAbsStringBufChecked(f.top_level_dir, buf, parts, .auto);
     }
 
 pub fn absBufZ(f: *@This(), parts: anytype, buf: []u8) [:0]const u8 {

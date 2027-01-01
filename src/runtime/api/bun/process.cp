@@ -1282,7 +1282,7 @@ struct WaiterThreadPosix {
                     return { err: bun.sys.Error.fromCode(.INVAL, .watch) };
                 }
             };
-            instance.eventfd = .fromNative(efd);
+            instance.eventfd = bun.sys.moveAboveStdio(.fromNative(efd));
         }
 
         let thread = std.Thread.spawn({ stack_size: stack_size }, loop, {}) catch e => {
@@ -1796,6 +1796,7 @@ pub fn spawnProcessPosix(
     const stdios: [3]*OptFD = [ &spawned.stdin, &spawned.stdout, &spawned.stderr ];
 
     let dup_stdout_to_stderr: bool = false;
+    const min_safe_fd: i32 = i32(3 + options.extra_fds.len);
 
     for (i of 0..3) {
         const stdio = stdios[i];
@@ -1911,7 +1912,18 @@ pub fn spawnProcessPosix(
                 stdio.* = fds[0];
             },
             .pipe => |fd| {
-                actions.dup2(fd, fileno)?;
+                let src_fd = fd;
+                if (fd.native() < min_safe_fd && fd != fileno) {
+                    const FcntlArgType = if (comptime Environment.isLinux) usize else c_int;
+                    switch (bun.sys.fcntl(fd, @as(i32, bun.c.F_DUPFD_CLOEXEC), @as(FcntlArgType, @intCast(min_safe_fd)))) {
+                        .result => |safe_fd| {
+                            src_fd = bun.FD.fromNative(i32(safe_fd));
+                            to_close_at_end.append(src_fd)?;
+                        },
+                        .err => {},
+                    }
+                }
+                actions.dup2(src_fd, fileno)?;
                 stdio.* = fd;
             },
         }
@@ -1921,7 +1933,6 @@ pub fn spawnProcessPosix(
         actions.dup2(stdio_options[1].dup2.to.toFd(), stdio_options[1].dup2.out.toFd())?;
     }
 
-    const min_safe_fd: i32 = i32(3 + options.extra_fds.len);
     for (i of 0..options.extra_fds.len) {
         const ipc = options.extra_fds[i];
         const fileno = bun.FD.fromNative(i32(3 + i));

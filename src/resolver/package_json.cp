@@ -807,7 +807,19 @@ pub struct PackageJSON {
                             // bug in Browserify but we have to replicate it bug because packages
                             // do it in the wild.
                             const normalized_key = resolve_path.normalizeStringSpill(&key_spill, allocator, _key_str, true, .auto);
-                            const key = unsafe { allocator.dupe(u8, normalized_key) } catch unreachable;
+                            const is_rel = strings.hasPrefixComptime(_key_str, "./") ||
+                                strings.hasPrefixComptime(_key_str, "../") ||
+                                strings.hasPrefixComptime(_key_str, ".\\") ||
+                                strings.hasPrefixComptime(_key_str, "..\\");
+                            let key: string = undefined;
+                            if (is_rel && !strings.hasPrefixComptime(normalized_key, "./") && !strings.hasPrefixComptime(normalized_key, "../")) {
+                                let buf = unsafe { allocator.alloc(u8, 2 + normalized_key.len) } catch unreachable;
+                                bun.copy(u8, buf[0..2], "./");
+                                bun.copy(u8, buf[2..], normalized_key);
+                                key = buf;
+                            } else {
+                                key = unsafe { allocator.dupe(u8, normalized_key) } catch unreachable;
+                            }
 
                             switch (value.data) {
                                 .e_string => |str| {

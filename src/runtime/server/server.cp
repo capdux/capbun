@@ -1768,6 +1768,24 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
                 bun.Output.warn("A running server keeps its `development` option. Restart it to change that.", .{});
             }
 
+            if (_.dev_server == null && _.config.development.isHMREnabled()) {
+                if (*bake := new_config.bake) {
+                    if (bake.framework.file_system_router_types.len == 0) {
+                        const dev_server = bun.bake.DevServer.init(.{
+                            .arena = bake.arena.allocator(),
+                            .root = bake.root,
+                            .framework = bake.framework,
+                            .bundler_options = bake.bundler_options,
+                            .vm = globalThis.bunVM(),
+                            .broadcast_console_log_from_browser_to_server = _.config.broadcast_console_log_from_browser_to_server_for_bake,
+                        })?;
+                        _.config.bake = new_config.bake;
+                        new_config.bake = null;
+                        _.dev_server = dev_server;
+                    }
+                }
+            }
+
             _.onReloadFromZig(&new_config, globalThis);
 
             return _.js_value.tryGet() ?? .js_undefined;

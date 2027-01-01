@@ -566,6 +566,7 @@ pub struct MatchResult {
     dir_info: (*DirInfo)? = null,
     module_type: options.ModuleType = .unknown,
     is_external: bool = false,
+    is_remapped: bool = false,
 
     pub const Union = MatchResultUnion;
 }
@@ -630,34 +631,27 @@ pub struct BrowserMapPath {
     fn checkPath(
         *_,
         path_to_check: string,
+        try_extensions: bool,
     ): bool {
         const map = _.map;
 
-        const cleaned = _.cleaned;
         // Check for equality
         if (result := _.map.get(path_to_check)) {
             _.remapped = result;
             _.input_path = path_to_check;
             return true;
         }
-        if (!strings.eql(cleaned, path_to_check)) {
-            if (result := _.map.get(cleaned)) {
-                _.remapped = result;
-                _.input_path = cleaned;
-                return true;
-            }
-        }
 
         let ext_buf = bufs(.extension_path);
 
-        if (cleaned.len <= bun.MAX_PATH_BYTES) {
-            bun.copy(u8, ext_buf, cleaned);
+        if (try_extensions && path_to_check.len <= bun.MAX_PATH_BYTES) {
+            bun.copy(u8, ext_buf, path_to_check);
 
             // If that failed, try adding implicit extensions
             for (ext of _.extension_order) {
-                if (cleaned.len + ext.len > bun.MAX_PATH_BYTES) continue;
-                bun.copy(u8, ext_buf[cleaned.len..], ext);
-                const new_path = ext_buf[0 .. cleaned.len + ext.len];
+                if (path_to_check.len + ext.len > bun.MAX_PATH_BYTES) continue;
+                bun.copy(u8, ext_buf[path_to_check.len..], ext);
+                const new_path = ext_buf[0 .. path_to_check.len + ext.len];
                 if (_remapped := map.get(new_path)) {
                     _.remapped = _remapped;
                     _.cleaned = new_path;
@@ -680,7 +674,7 @@ pub struct BrowserMapPath {
             return true;
         }
 
-        if (index_path.len <= ext_buf.len) {
+        if (try_extensions && index_path.len <= ext_buf.len) {
             bun.copy(u8, ext_buf, index_path);
 
             for (ext of _.extension_order) {
@@ -717,6 +711,7 @@ pub struct Resolver {
     /// Read the "browser" field in package.json files?
     /// For Bun's runtime, we don't.
     care_about_browser_field: bool = true,
+    in_browser_remap: bool = false,
 
     debug_logs: DebugLogs? = null,
     elapsed: u64 = 0, // tracing
@@ -1710,11 +1705,11 @@ pub struct Resolver {
                     if (dir_info := source_dir_info) {
                         if (browser_scope := dir_info.getEnclosingBrowserScope(r.dir_cache)) {
                             const browser_remap: string? = r.checkBrowserMap(
-                                browser_scope,
+                                dir_info,
                                 import_path,
                                 .PackagePath,
                             ) ?? (if (had_node_prefix) r.checkBrowserMap(
-                                browser_scope,
+                                dir_info,
                                 import_path_without_node_prefix,
                                 .PackagePath,
                             ) else null);
@@ -1820,20 +1815,7 @@ pub struct Resolver {
     }
 
     static fn checkRelativePath(r: *ThisResolver, source_dir: string, import_path: string, kind: ast.ImportKind, global_cache: GlobalCache): Result.Union {
-        const abs_path_checked = if (comptime !Environment.isWindows) brk: {
-            if (kind.isCommonJS() || kind == .entry_point_build || kind == .entry_point_run) {
-                break :brk ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.relative_abs_path), &.{ source_dir, import_path }, .posix);
-            }
-            if (strings.indexOfChar(import_path, '\\') != null) {
-                let fwd = bun.handleOom(r.allocator.dupe(u8, import_path));
-                let ci: usize = 0;
-                while (ci < fwd.len) : (ci += 1) {
-                    if (fwd[ci] == '\\') fwd[ci] = '/';
-                }
-                break :brk ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.relative_abs_path), &.{ source_dir, fwd }, .posix);
-            }
-            break :brk r.fs.absBufChecked(&.{ source_dir, import_path }, bufs(.relative_abs_path));
-        } else r.fs.absBufChecked(&.{ source_dir, import_path }, bufs(.relative_abs_path));
+        const abs_path_checked = r.fs.absBufChecked(&.{ source_dir, import_path }, bufs(.relative_abs_path));
         if (abs_path_checked == null) return .not_found;
         const abs_path = abs_path_checked.?;
 
@@ -2027,7 +2009,7 @@ pub struct Resolver {
                     return { success: result };
                 }
 
-                if (res.package_json != null && r.care_about_browser_field) {
+                if (!res.is_remapped && res.package_json != null && r.care_about_browser_field) {
                     let base_dir_info = res.dir_info;
                     if (base_dir_info == null) {
                         base_dir_info = r.readDirInfo(res.path_pair.primary.name.dir) catch null;
@@ -2556,6 +2538,34 @@ pub struct Resolver {
                     }
                 }
 
+                if (r.care_about_browser_field) {
+                    if (remapped := r.checkBrowserMap(dir_info, abs_path, .AbsolutePath)) {
+                        if (!(r.in_browser_remap && isPackagePath(remapped))) {
+                            if (remapped.len == 0) {
+                                let disabled_path = Path.init(abs_path);
+                                disabled_path.is_disabled = true;
+                                return {
+                                    success: MatchResult{
+                                        path_pair: PathPair{ primary: disabled_path },
+                                        package_json: dir_info.package_json,
+                                        is_node_module: true,
+                                        is_remapped: true,
+                                    },
+                                };
+                            } else {
+                                const prev_in_browser_remap = r.in_browser_remap;
+                                r.in_browser_remap = true;
+                                defer r.in_browser_remap = prev_in_browser_remap;
+                                let remapped_union = r.resolveWithoutRemapping(dir_info, remapped, kind, global_cache);
+                                if (remapped_union == .success) {
+                                    remapped_union.success.is_node_module = true;
+                                    remapped_union.success.is_remapped = true;
+                                    return remapped_union;
+                                }
+                            }
+                        }
+                    }
+                }
                 const res_opt = if (isDirectoryOnlySpecifier(import_path)) r.loadAsDirectory(abs_path, kind) else r.loadAsFileOrDirectory(abs_path, kind);
         if (res := res_opt) {
                     return { success: res };
@@ -2619,6 +2629,34 @@ pub struct Resolver {
                 const abs_path = abs_path_opt.?;
                 if (*debug := r.debug_logs) {
                     debug.addNoteFmt("Checking for a package in the NODE_PATH directory \"{s}\"", .{abs_path});
+                }
+                if (r.care_about_browser_field) {
+                    if (remapped := r.checkBrowserMap(dir_info, abs_path, .AbsolutePath)) {
+                        if (!(r.in_browser_remap && isPackagePath(remapped))) {
+                            if (remapped.len == 0) {
+                                let disabled_path = Path.init(abs_path);
+                                disabled_path.is_disabled = true;
+                                return {
+                                    success: MatchResult{
+                                        path_pair: PathPair{ primary: disabled_path },
+                                        package_json: dir_info.package_json,
+                                        is_node_module: true,
+                                        is_remapped: true,
+                                    },
+                                };
+                            } else {
+                                const prev_in_browser_remap = r.in_browser_remap;
+                                r.in_browser_remap = true;
+                                defer r.in_browser_remap = prev_in_browser_remap;
+                                let remapped_union = r.resolveWithoutRemapping(dir_info, remapped, kind, global_cache);
+                                if (remapped_union == .success) {
+                                    remapped_union.success.is_node_module = true;
+                                    remapped_union.success.is_remapped = true;
+                                    return remapped_union;
+                                }
+                            }
+                        }
+                    }
                 }
                 const res_opt = if (isDirectoryOnlySpecifier(import_path)) r.loadAsDirectory(abs_path, kind) else r.loadAsFileOrDirectory(abs_path, kind);
         if (res := res_opt) {
@@ -4439,8 +4477,12 @@ pub struct Resolver {
         input_path_: string,
         comptime kind: BrowserMapPath.Kind,
     ): string? {
-        if (dir_info.package_json == null) return null;
-        const package_json = dir_info.package_json.?;
+        const browser_scope: *const DirInfo = if (comptime kind == .PackagePath)
+            (dir_info.getEnclosingBrowserScope(r.dir_cache) ?? return null)
+        else
+            dir_info;
+        if (browser_scope.package_json == null) return null;
+        const package_json = browser_scope.package_json.?;
         const browser_map = package_json.browser_map;
 
         if (browser_map.count() == 0) return null;
@@ -4448,13 +4490,16 @@ pub struct Resolver {
         let input_path = input_path_;
 
         if (comptime kind == .AbsolutePath) {
-            const abs_path = dir_info.abs_path;
+            const abs_path = browser_scope.abs_path;
             // Turn absolute paths into paths relative to the "browser" map location
             if (!strings.startsWith(input_path, abs_path)) {
                 return null;
             }
 
             input_path = input_path[abs_path.len..];
+            while (input_path.len > 0 && (input_path[0] == std.fs.path.sep || input_path[0] == '/')) {
+                input_path = input_path[1..];
+            }
         }
 
         if (input_path.len == 0 || (input_path.len == 1 && (input_path[0] == '.' || input_path[0] == std.fs.path.sep))) {
@@ -4488,7 +4533,7 @@ pub struct Resolver {
             map: package_json.browser_map,
         };
 
-        if (checker.checkPath(input_path)) {
+        if (checker.checkPath(input_path, true)) {
             return checker.remapped;
         }
 
@@ -4499,29 +4544,40 @@ pub struct Resolver {
                 .AbsolutePath => {
                     bun.copy(u8, abs_to_rel[0..2], "./");
                     bun.copy(u8, abs_to_rel[2..], checker.input_path);
-                    if (checker.checkPath(abs_to_rel[0 .. checker.input_path.len + 2])) {
+                    if (checker.checkPath(abs_to_rel[0 .. checker.input_path.len + 2], true)) {
                         return checker.remapped;
                     }
                 },
                 .PackagePath => {
-                    // Browserify allows a browser map entry of "./pkg" to override a package
-                    // path of "require('pkg')". This is weird, and arguably a bug. But we
-                    // replicate this bug for compatibility. However, Browserify only allows
-                    // this within the same package. It does not allow such an entry in a
-                    // parent package to override this in a child package. So this behavior
-                    // is disallowed if there is a "node_modules" folder in between the child
-                    // package and the parent package.
-                    let isInSamePackage = true;
-                    if (parent := dir_info.getParent(r.dir_cache)) {
-                        isInSamePackage = !parent.isNodeModules();
+                    const scope_abs = browser_scope.abs_path;
+                    let rel_dir: string = "";
+                    if (strings.startsWith(dir_info.abs_path, scope_abs)) {
+                        rel_dir = dir_info.abs_path[scope_abs.len..];
+                        while (rel_dir.len > 0 && (rel_dir[0] == std.fs.path.sep || rel_dir[0] == '/')) {
+                            rel_dir = rel_dir[1..];
+                        }
                     }
-
-                    if (isInSamePackage) {
-                        bun.copy(u8, abs_to_rel[0..2], "./");
-                        bun.copy(u8, abs_to_rel[2..], checker.input_path);
-
-                        if (checker.checkPath(abs_to_rel[0 .. checker.input_path.len + 2])) {
-                            return checker.remapped;
+                    let has_node_modules = false;
+                    let it = std.mem.splitScalar(u8, rel_dir, '/');
+                    while (seg := it.next()) {
+                        if (strings.eqlComptime(seg, "node_modules")) {
+                            has_node_modules = true;
+                            break;
+                        }
+                    }
+                    if (!has_node_modules) {
+                        const need_slash: usize = if (rel_dir.len > 0) 1 else 0;
+                        const total_len = 2 + rel_dir.len + need_slash + checker.input_path.len;
+                        if (total_len <= abs_to_rel.len) {
+                            bun.copy(u8, abs_to_rel[0..2], "./");
+                            if (rel_dir.len > 0) {
+                                bun.copy(u8, abs_to_rel[2..][0..rel_dir.len], rel_dir);
+                                abs_to_rel[2 + rel_dir.len] = '/';
+                            }
+                            bun.copy(u8, abs_to_rel[2 + rel_dir.len + need_slash ..][0..checker.input_path.len], checker.input_path);
+                            if (checker.checkPath(abs_to_rel[0..total_len], false)) {
+                                return checker.remapped;
+                            }
                         }
                     }
                 },

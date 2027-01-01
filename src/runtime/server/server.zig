@@ -2616,6 +2616,17 @@ pub fn onReload(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc
             if ((new_config.development != self.config.development)) {
                 _ = bun.Output.warn("A running server keeps its `development` option. Restart it to change that.", .{});
             }
+            if (((self.dev_server == null) and self.config.development.isHMREnabled())) {
+                if (new_config.bake) |*bake| {
+                    _ = &bake;
+                    if (((bake.*).framework.file_system_router_types.len == 0)) {
+                        const dev_server = try bun.bake.DevServer.init(.{ .arena = (bake.*).arena.allocator(), .root = (bake.*).root, .framework = (bake.*).framework, .bundler_options = (bake.*).bundler_options, .vm = globalThis.bunVM(), .broadcast_console_log_from_browser_to_server = self.config.broadcast_console_log_from_browser_to_server_for_bake });
+                        self.config.bake = new_config.bake;
+                        new_config.bake = null;
+                        self.dev_server = dev_server;
+                    }
+                }
+            }
             _ = self.onReloadFromZig((&new_config), globalThis);
             return ((self.js_value.tryGet()) orelse (.js_undefined));
     }

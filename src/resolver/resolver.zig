@@ -726,6 +726,7 @@ pub const MatchResult = struct {
     dir_info: ?*DirInfo = null,
     module_type: options.ModuleType = .unknown,
     is_external: bool = false,
+    is_remapped: bool = false,
     pub const Union = MatchResultUnion;
 };
 
@@ -759,34 +760,25 @@ pub const BrowserMapPath = struct {
     extension_order: []const []const u8,
     map: BrowserMap,
     
-pub fn checkPath(self: *BrowserMapPath, path_to_check: []const u8) bool {
+pub fn checkPath(self: *BrowserMapPath, path_to_check: []const u8, try_extensions: bool) bool {
             const map = self.map;
-            const cleaned = self.cleaned;
             if (self.map.get(path_to_check)) |result| {
                 _ = &result;
                 self.remapped = result;
                 self.input_path = path_to_check;
                 return true;
             }
-            if ((!strings.eql(cleaned, path_to_check))) {
-                if (self.map.get(cleaned)) |result| {
-                    _ = &result;
-                    self.remapped = result;
-                    self.input_path = cleaned;
-                    return true;
-                }
-            }
             var ext_buf = bufs(.extension_path);
             _ = &ext_buf;
-            if ((cleaned.len <= bun.MAX_PATH_BYTES)) {
-                _ = bun.copy(u8, ext_buf, cleaned);
+            if ((try_extensions and (path_to_check.len <= bun.MAX_PATH_BYTES))) {
+                _ = bun.copy(u8, ext_buf, path_to_check);
                 for (cp_iter_slice(self.extension_order)) |ext| {
                     _ = &ext;
-                    if (((cleaned.len + ext.len) > bun.MAX_PATH_BYTES)) {
+                    if (((path_to_check.len + ext.len) > bun.MAX_PATH_BYTES)) {
                         continue;
                     }
-                    _ = bun.copy(u8, ext_buf[cleaned.len..], ext);
-                    const new_path = ext_buf[0..(cleaned.len + ext.len)];
+                    _ = bun.copy(u8, ext_buf[path_to_check.len..], ext);
+                    const new_path = ext_buf[0..(path_to_check.len + ext.len)];
                     if (map.get(new_path)) |_remapped| {
                         _ = &_remapped;
                         self.remapped = _remapped;
@@ -809,7 +801,7 @@ pub fn checkPath(self: *BrowserMapPath, path_to_check: []const u8) bool {
                 self.input_path = index_path;
                 return true;
             }
-            if ((index_path.len <= ext_buf.len)) {
+            if ((try_extensions and (index_path.len <= ext_buf.len))) {
                 _ = bun.copy(u8, ext_buf, index_path);
                 for (cp_iter_slice(self.extension_order)) |ext| {
                     _ = &ext;
@@ -843,6 +835,7 @@ pub const Resolver = struct {
     care_about_scripts: bool = false,
     care_about_path_attributes: bool = true,
     care_about_browser_field: bool = true,
+    in_browser_remap: bool = false,
     debug_logs: ?DebugLogs = null,
     elapsed: u64 = 0,
     watcher: ?AnyResolveWatcher = null,
@@ -1524,7 +1517,7 @@ return .{ .failure = p };
                             _ = &dir_info;
                             if (dir_info.getEnclosingBrowserScope(r.dir_cache)) |browser_scope| {
                                 _ = &browser_scope;
-                                const browser_remap: ?[]const u8 = ((r.checkBrowserMap(browser_scope, import_path, .PackagePath)) orelse ((if (had_node_prefix) r.checkBrowserMap(browser_scope, import_path_without_node_prefix, .PackagePath) else null)));
+                                const browser_remap: ?[]const u8 = ((r.checkBrowserMap(dir_info, import_path, .PackagePath)) orelse ((if (had_node_prefix) r.checkBrowserMap(dir_info, import_path_without_node_prefix, .PackagePath) else null)));
                                 if (browser_remap) |remap| {
                                     _ = &remap;
                                     if ((remap.len == 0)) {
@@ -1637,24 +1630,7 @@ return .{ .failure = p };
     }
     
 pub fn checkRelativePath(r: *ThisResolver, source_dir: []const u8, import_path: []const u8, kind: ast.ImportKind, global_cache: GlobalCache) Result.Union {
-            const abs_path_checked = (if (comptime (!Environment.isWindows)) brk: {
-            if (((kind.isCommonJS() or (kind == .entry_point_build)) or (kind == .entry_point_run))) {
-                break :brk ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.relative_abs_path), (&.{ source_dir, import_path }), .posix);
-            }
-            if ((strings.indexOfChar(import_path, 92) != null)) {
-                var fwd = bun.handleOom(r.allocator.dupe(u8, import_path));
-                _ = &fwd;
-                var ci: usize = 0;
-                _ = &ci;
-                while ((ci < fwd.len)) : (ci = (ci + 1)) {
-                    if ((fwd[@as(usize, @intCast(ci))] == 92)) {
-                        fwd[@as(usize, @intCast(ci))] = 47;
-                    }
-                }
-                break :brk ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.relative_abs_path), (&.{ source_dir, fwd }), .posix);
-            }
-            break :brk r.fs.absBufChecked((&.{ source_dir, import_path }), bufs(.relative_abs_path));
-} else r.fs.absBufChecked((&.{ source_dir, import_path }), bufs(.relative_abs_path)));
+            const abs_path_checked = r.fs.absBufChecked((&.{ source_dir, import_path }), bufs(.relative_abs_path));
             if ((abs_path_checked == null)) {
                 return .not_found;
             }
@@ -1797,7 +1773,7 @@ var result: Result = Result{ .path_pair = PathPair{ .primary = Path.empty }, .js
             if ((res.path_pair.primary.is_disabled and (res.path_pair.secondary == null))) {
                 return .{ .success = result };
             }
-            if (((res.package_json != null) and r.care_about_browser_field)) {
+            if ((((!res.is_remapped) and (res.package_json != null)) and r.care_about_browser_field)) {
                 var base_dir_info = res.dir_info;
                 _ = &base_dir_info;
                 if ((base_dir_info == null)) {
@@ -2256,6 +2232,32 @@ else => r.opts.conditions.@"import",
                             }
                         }
                     }
+                    if (r.care_about_browser_field) {
+                        if (r.checkBrowserMap(dir_info, abs_path, .AbsolutePath)) |remapped| {
+                            _ = &remapped;
+                            if ((!(r.in_browser_remap and isPackagePath(remapped)))) {
+                                if ((remapped.len == 0)) {
+                                    var disabled_path = Path.init(abs_path);
+                                    _ = &disabled_path;
+                                    disabled_path.is_disabled = true;
+                                    return .{ .success = MatchResult{ .path_pair = PathPair{ .primary = disabled_path }, .package_json = dir_info.package_json, .is_node_module = true, .is_remapped = true } };
+                                } else {
+                                    const prev_in_browser_remap = r.in_browser_remap;
+                                    r.in_browser_remap = true;
+                                    defer {
+                                    r.in_browser_remap = prev_in_browser_remap;
+                                    }
+                                    var remapped_union = r.resolveWithoutRemapping(dir_info, remapped, kind, global_cache);
+                                    _ = &remapped_union;
+                                    if ((remapped_union == .success)) {
+                                        remapped_union.success.is_node_module = true;
+                                        remapped_union.success.is_remapped = true;
+                                        return remapped_union;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     const res_opt = (if (isDirectoryOnlySpecifier(import_path)) r.loadAsDirectory(abs_path, kind) else r.loadAsFileOrDirectory(abs_path, kind));
                     if (res_opt) |res| {
                         _ = &res;
@@ -2328,6 +2330,32 @@ else => r.opts.conditions.@"import",
                     if (r.debug_logs) |*debug| {
                         _ = &debug;
                         _ = (debug.*).addNoteFmt("Checking for a package in the NODE_PATH directory \"{s}\"", .{ abs_path });
+                    }
+                    if (r.care_about_browser_field) {
+                        if (r.checkBrowserMap(dir_info, abs_path, .AbsolutePath)) |remapped| {
+                            _ = &remapped;
+                            if ((!(r.in_browser_remap and isPackagePath(remapped)))) {
+                                if ((remapped.len == 0)) {
+                                    var disabled_path = Path.init(abs_path);
+                                    _ = &disabled_path;
+                                    disabled_path.is_disabled = true;
+                                    return .{ .success = MatchResult{ .path_pair = PathPair{ .primary = disabled_path }, .package_json = dir_info.package_json, .is_node_module = true, .is_remapped = true } };
+                                } else {
+                                    const prev_in_browser_remap = r.in_browser_remap;
+                                    r.in_browser_remap = true;
+                                    defer {
+                                    r.in_browser_remap = prev_in_browser_remap;
+                                    }
+                                    var remapped_union = r.resolveWithoutRemapping(dir_info, remapped, kind, global_cache);
+                                    _ = &remapped_union;
+                                    if ((remapped_union == .success)) {
+                                        remapped_union.success.is_node_module = true;
+                                        remapped_union.success.is_remapped = true;
+                                        return remapped_union;
+                                    }
+                                }
+                            }
+                        }
                     }
                     const res_opt = (if (isDirectoryOnlySpecifier(import_path)) r.loadAsDirectory(abs_path, kind) else r.loadAsFileOrDirectory(abs_path, kind));
                     if (res_opt) |res| {
@@ -3801,10 +3829,11 @@ else => r.opts.conditions.@"import",
     }
     
 pub fn checkBrowserMap(r: *ThisResolver, dir_info: *const DirInfo, input_path_: []const u8, comptime kind: BrowserMapPath.Kind) ?[]const u8 {
-            if ((dir_info.package_json == null)) {
+            const browser_scope: *const DirInfo = (if (comptime (kind == .PackagePath)) ((dir_info.getEnclosingBrowserScope(r.dir_cache)) orelse { return null; }) else dir_info);
+            if ((browser_scope.package_json == null)) {
                 return null;
             }
-            const package_json = dir_info.package_json.?;
+            const package_json = browser_scope.package_json.?;
             const browser_map = package_json.browser_map;
             if ((browser_map.count() == 0)) {
                 return null;
@@ -3812,11 +3841,14 @@ pub fn checkBrowserMap(r: *ThisResolver, dir_info: *const DirInfo, input_path_: 
             var input_path = input_path_;
             _ = &input_path;
             if (comptime (kind == .AbsolutePath)) {
-                const abs_path = dir_info.abs_path;
+                const abs_path = browser_scope.abs_path;
                 if ((!strings.startsWith(input_path, abs_path))) {
                     return null;
                 }
                 input_path = input_path[abs_path.len..];
+                while (((input_path.len > 0) and ((input_path[0] == std.fs.path.sep) or (input_path[0] == 47)))) {
+                    input_path = input_path[1..];
+                }
             }
             if (((input_path.len == 0) or ((input_path.len == 1) and ((input_path[0] == 46) or (input_path[0] == std.fs.path.sep))))) {
                 return null;
@@ -3837,7 +3869,7 @@ pub fn checkBrowserMap(r: *ThisResolver, dir_info: *const DirInfo, input_path_: 
             }
             var checker = BrowserMapPath{ .remapped = "", .cleaned = cleaned, .input_path = input_path, .extension_order = r.extension_order, .map = package_json.browser_map };
             _ = &checker;
-            if (checker.checkPath(input_path)) {
+            if (checker.checkPath(input_path, true)) {
                 return checker.remapped;
             }
             if (isPackagePath(checker.input_path)) {
@@ -3847,22 +3879,44 @@ pub fn checkBrowserMap(r: *ThisResolver, dir_info: *const DirInfo, input_path_: 
 .AbsolutePath => {
 _ = bun.copy(u8, abs_to_rel[0..2], "./");
                 _ = bun.copy(u8, abs_to_rel[2..], checker.input_path);
-                if (checker.checkPath(abs_to_rel[0..(checker.input_path.len + 2)])) {
+                if (checker.checkPath(abs_to_rel[0..(checker.input_path.len + 2)], true)) {
                     return checker.remapped;
                 }
 },
 .PackagePath => {
-var isInSamePackage = true;
-                _ = &isInSamePackage;
-                if (dir_info.getParent(r.dir_cache)) |parent| {
-                    _ = &parent;
-                    isInSamePackage = (!parent.isNodeModules());
+const scope_abs = browser_scope.abs_path;
+                var rel_dir: []const u8 = "";
+                _ = &rel_dir;
+                if (strings.startsWith(dir_info.abs_path, scope_abs)) {
+                    rel_dir = dir_info.abs_path[scope_abs.len..];
+                    while (((rel_dir.len > 0) and ((rel_dir[0] == std.fs.path.sep) or (rel_dir[0] == 47)))) {
+                        rel_dir = rel_dir[1..];
+                    }
                 }
-                if (isInSamePackage) {
-                    _ = bun.copy(u8, abs_to_rel[0..2], "./");
-                    _ = bun.copy(u8, abs_to_rel[2..], checker.input_path);
-                    if (checker.checkPath(abs_to_rel[0..(checker.input_path.len + 2)])) {
-                        return checker.remapped;
+                var has_node_modules = false;
+                _ = &has_node_modules;
+                var it = std.mem.splitScalar(u8, rel_dir, 47);
+                _ = &it;
+                while (it.next()) |seg| {
+                    _ = &seg;
+                    if (strings.eqlComptime(seg, "node_modules")) {
+                        has_node_modules = true;
+                        break;
+                    }
+                }
+                if ((!has_node_modules)) {
+                    const need_slash: usize = (if ((rel_dir.len > 0)) @as(usize, 1) else 0);
+                    const total_len = (((2 + rel_dir.len) + need_slash) + checker.input_path.len);
+                    if ((total_len <= abs_to_rel.len)) {
+                        _ = bun.copy(u8, abs_to_rel[0..2], "./");
+                        if ((rel_dir.len > 0)) {
+                            _ = bun.copy(u8, abs_to_rel[2..][0..rel_dir.len], rel_dir);
+                            abs_to_rel[@as(usize, @intCast((2 + rel_dir.len)))] = 47;
+                        }
+                        _ = bun.copy(u8, abs_to_rel[((2 + rel_dir.len) + need_slash)..][0..checker.input_path.len], checker.input_path);
+                        if (checker.checkPath(abs_to_rel[0..total_len], false)) {
+                            return checker.remapped;
+                        }
                     }
                 }
 },

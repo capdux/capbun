@@ -72,7 +72,7 @@ const OvrInterval = struct {
         const replace = if (cur := _.upper)
             switch (b.version.orderWithoutBuild(cur.version, b.buf, cur.buf)) {
                 .lt => true,
-                .eq => !b.inclusive,
+                .eq => !b.inclusive && !(cur.derived && !b.derived),
                 .gt => false,
             }
         else
@@ -274,9 +274,7 @@ fn overrideRangesIntersect(
             // meets a prerelease lower bound with the same major.minor.patch triple.
             if (l := combined.lower) {
                 if (u := combined.upper) {
-                    const a_has_explicit_upper = a_raw.len > 0 && !isDerivedUpperAlternative(a_raw);
-                    const b_has_explicit_upper = b_raw.len > 0 && !isDerivedUpperAlternative(b_raw);
-                    if (!(a_has_explicit_upper && b_has_explicit_upper) &&
+                    if (u.derived &&
                         l.version.tag.hasPre() && !u.version.tag.hasPre() &&
                         l.version.major == u.version.major &&
                         l.version.minor == u.version.minor &&
@@ -441,6 +439,14 @@ fn warnSelectorError(
             return dep.version;
         }
         return null;
+    }
+
+    fn hasRuleForName(name_hash: PackageNameHash): bool {
+        if (_.map.get(name_hash) != null) return true;
+        for (rule of _.scoped.items) {
+            if (rule.target_name_hash == name_hash) return true;
+        }
+        return false;
     }
 
     fn getScoped(
