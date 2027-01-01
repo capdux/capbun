@@ -65,18 +65,21 @@ void JSCTaskScheduler::onCancelPendingWork(WebCore::JSVMClientData* clientData, 
     auto& scheduler = clientData->deferredWorkTimer;
 
     Locker<Lock> holder { scheduler.m_lock };
-    bool isKeepingEventLoopAlive = scheduler.m_pendingTicketsKeepingEventLoopAlive.removeIf([&ticket](auto& pendingTicket) {
-        return pendingTicket.ptr() == &ticket;
-    });
+    auto removeOne = [&ticket](auto& set) {
+        auto it = set.find(&ticket);
+        if (it == set.end())
+            return false;
+        set.remove(it);
+        return true;
+    };
+    bool isKeepingEventLoopAlive = removeOne(scheduler.m_pendingTicketsKeepingEventLoopAlive);
     // -- At this point, ticket may be an invalid pointer.
 
     if (isKeepingEventLoopAlive) {
         holder.unlockEarly();
         Bun__eventLoop__incrementRefConcurrently(bunVM, -1);
     } else {
-        scheduler.m_pendingTicketsOther.removeIf([&ticket](auto& pendingTicket) {
-            return pendingTicket.ptr() == &ticket;
-        });
+        removeOne(scheduler.m_pendingTicketsOther);
     }
 }
 

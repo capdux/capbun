@@ -661,8 +661,26 @@ pub fn installWithManager(
                                 * = manager.lockfile.package_index.remove(nh);
                             }
                         }
-                        // Pass 3: re-enqueue affected dependencies.
+                        // Pass 3a: re-enqueue root's current dependency rows before transitive rows.
+                        const root_res = manager.lockfile.packages.items(.resolutions)[0];
+                        for (dependency_i of root_res.off..(root_res.off + root_res.len)) {
+                            if (dependency_i >= dependencies_len) break;
+                            if (dependency_i >= old_resolutions_list.off && dependency_i < old_resolutions_list.off + old_resolutions_list.len) continue;
+                            const dependency = manager.lockfile.buffers.dependencies.items[dependency_i];
+                            if (_ := std.mem.indexOfScalar(PackageNameHash, all_name_hashes, dependency.name_hash)) {
+                                manager.enqueueDependencyWithMain(
+                                    @as(u32, @intCast(dependency_i)),
+                                    &dependency,
+                                    invalid_package_id,
+                                    false,
+                                ) catch e => {
+                                    addDependencyError(manager, &dependency, e);
+                                };
+                            }
+                        }
+                        // Pass 3b: re-enqueue remaining affected dependencies.
                         for (dependency_i of 0..dependencies_len) {
+                            if (dependency_i >= root_res.off && dependency_i < root_res.off + root_res.len) continue;
                             if (dependency_i >= old_resolutions_list.off && dependency_i < old_resolutions_list.off + old_resolutions_list.len) continue;
                             const dependency = manager.lockfile.buffers.dependencies.items[dependency_i];
                             if (_ := std.mem.indexOfScalar(PackageNameHash, all_name_hashes, dependency.name_hash)) {
@@ -1075,7 +1093,7 @@ pub fn installWithManager(
                     }
                 }
             }
-            if (has_unresolved_migrated_dep || manager.summary.overrides_changed || manager.summary.package_extensions_changed || !bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))) {
+            if (has_unresolved_migrated_dep || manager.summary.package_extensions_changed || !bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))) {
                 if (log_level != .silent) {
                     Output.prettyErrorln("<r><red>error<r><d>:<r> lockfile had changes, but lockfile is frozen", {});
                     if (manager.summary.overrides_changed) {
@@ -1240,7 +1258,11 @@ pub fn installWithManager(
     const packages_len_before_install = manager.lockfile.packages.len;
 
     if (manager.options.enable.frozen_lockfile && load_result != .not_found) frozen_lockfile: {
-        if (load_result.loadedFromTextLockfile() || (load_result == .ok && load_result.ok.migrated != .none)) {
+        if (load_result == .ok && load_result.ok.migrated != .none) {
+            if (!manager.summary.package_extensions_changed && bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))) {
+                break :frozen_lockfile;
+            }
+        } else if (load_result.loadedFromTextLockfile()) {
             if (!manager.summary.overrides_changed && !manager.summary.package_extensions_changed && bun.handleOom(manager.lockfile.eql(lockfile_before_clean, loaded_package_count, manager.allocator))) {
                 break :frozen_lockfile;
             }

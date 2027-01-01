@@ -1529,14 +1529,11 @@ pub fn parseIntoBinaryLockfile(
             }
 
             const name_str = key.asString(allocator).?;
-            const selector = override_selector.parseSelector(name_str) catch {
-                log.addError(source, key.loc, "Invalid override selector")?;
-                return error.InvalidOverridesObject;
-            };
 
             if (value.isString()) {
-                const target_hash = String.Builder.stringHash(selector.target.name);
-                const target_name = string_buf.appendWithHash(selector.target.name, target_hash)?;
+                // Legacy v2 bun.lock stores flat string keys literally without parsing `@range`.
+                const target_hash = String.Builder.stringHash(name_str);
+                const target_name = string_buf.appendWithHash(name_str, target_hash)?;
                 const version_str = value.asString(allocator).?;
                 const version_hash = String.Builder.stringHash(version_str);
                 const version = string_buf.appendWithHash(version_str, version_hash)?;
@@ -1560,17 +1557,12 @@ pub fn parseIntoBinaryLockfile(
                     name_hash: target_hash,
                     version: parsed_dep_version.?,
                 };
-                let parent_hash: PackageNameHash? = null;
-                let parent_name = String{};
-                let parent_range = String{};
-                if (parent := selector.parent) {
-                    parent_hash = String.Builder.stringHash(parent.name);
-                    parent_name = string_buf.appendWithHash(parent.name, parent_hash.?)?;
-                    if (parent.range.len > 0) parent_range = string_buf.append(parent.range)?;
-                }
-                const target_range = if (selector.target.range.len > 0) string_buf.append(selector.target.range)? else String{};
-                lockfile.overrides.addRuleInterned(allocator, target_hash, parent_hash, parent_name, parent_range, target_range, dep)?;
+                lockfile.overrides.addRuleInterned(allocator, target_hash, null, String{}, String{}, String{}, dep)?;
             } else if (value.isObject()) {
+                const selector = override_selector.parseSelector(name_str) catch {
+                    log.addError(source, key.loc, "Invalid override selector")?;
+                    return error.InvalidOverridesObject;
+                };
                 if (selector.parent != null) {
                     log.addError(source, value.loc, "Invalid nested override")?;
                     return error.InvalidOverridesObject;
