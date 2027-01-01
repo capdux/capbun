@@ -1446,7 +1446,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
     return move out;
 }
 
-fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32, mod_id: u32, dep_fn_remap: []const u32) {
+fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32, fn_base: u32, mod_id: u32, dep_fn_remap: []const u32, dep_mod_remap: []const u32) {
     const none = wire_records.NONE;
     let pos: usize = 0;
     while (pos < code.len) {
@@ -1562,6 +1562,16 @@ fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32
                     if (pos + 6 > code.len) return;
                     code[pos + 4] = mod_id;
                     pos += 6;
+                },
+                wire_records.OPCODE_IMPORT_MODULE => {
+                    if (pos + 5 > code.len) return;
+                    const raw_mod = code[pos + 2];
+                    if (raw_mod != none && (raw_mod & 0x8000_0000) != 0) {
+                        const dep_idx = @as(usize, raw_mod & 0x7fff_ffff);
+                        code[pos + 2] = if (dep_idx < dep_mod_remap.len) dep_mod_remap[dep_idx] else none;
+                    }
+                    code[pos + 4] = mod_id;
+                    pos += 5;
                 },
                 wire_records.OPCODE_IMPORT_DYNAMIC => {
                     if (pos + 6 > code.len) return;
@@ -2135,12 +2145,15 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
 
     let path_to_init_fn = std.StringHashMap(u32).init(allocator);
     defer path_to_init_fn.deinit();
+    let path_to_mod_id = std.StringHashMap(u32).init(allocator);
+    defer path_to_mod_id.deinit();
     {
         let pre_fn_base: u32 = 0;
         let pmi: usize = 0;
         while (pmi < mod_count) : (pmi += 1) {
             const pl = &output.program.modules.items[pmi].lowered.?;
             path_to_init_fn.put(output.program.modules.items[pmi].path.items, pre_fn_base + pl.init_fn_id)?;
+            path_to_mod_id.put(output.program.modules.items[pmi].path.items, @as(u32, @intCast(pmi)))?;
             pre_fn_base += @as(u32, @intCast(1 + pl.functions.items.len));
         }
     }
@@ -2216,9 +2229,12 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         if (lowered.code.items.len > 0) {
             let dep_fn_remap = allocator.alloc(u32, lowered.dep_paths.items.len)?;
             defer allocator.free(dep_fn_remap);
+            let dep_mod_remap = allocator.alloc(u32, lowered.dep_paths.items.len)?;
+            defer allocator.free(dep_mod_remap);
             let di: usize = 0;
             while (di < lowered.dep_paths.items.len) : (di += 1) {
                 dep_fn_remap[di] = path_to_init_fn.get(lowered.dep_paths.items[di]) ?? wire_records.NONE;
+                dep_mod_remap[di] = path_to_mod_id.get(lowered.dep_paths.items[di]) ?? wire_records.NONE;
             }
             let needs_reloc = fn_base != 0 || mod_idx != 0 || lowered.dep_paths.items.len > 0;
             if (!needs_reloc) {
@@ -2245,7 +2261,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 const mod_code = allocator.alloc(u32, lowered.code.items.len)?;
                 defer allocator.free(mod_code);
                 @memcpy(mod_code, lowered.code.items);
-                relocateModuleCode(mod_code, s_remap, p_remap, fn_base, mod_idx, dep_fn_remap);
+                relocateModuleCode(mod_code, s_remap, p_remap, fn_base, mod_idx, dep_fn_remap, dep_mod_remap);
                 sections.pushRecords(.Code, mod_code, mod_code.len)?;
             }
         }

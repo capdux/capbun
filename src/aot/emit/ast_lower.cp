@@ -1072,6 +1072,18 @@ pub const LoweredModule = struct {
         return id;
     }
 
+    fn emitImportModule(*_, module_id: u32, options_val: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_IMPORT_MODULE, 0)?;
+        _.emitWord(module_id)?;
+        if (options_val != wire_records.NONE) {
+            _.emitValWord(options_val)?;
+        } else {
+            _.emitWord(wire_records.NONE)?;
+        }
+        _.emitWord(0)?;
+        return id;
+    }
+
     fn emitImportDynamic(*_, spec_val: u32, options_val: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_IMPORT_DYNAMIC, 0)?;
         _.emitWord(0)?;
@@ -1223,6 +1235,30 @@ pub const LoweredModule = struct {
                 export_prop_pk: wire_records.NONE,
             })?;
         }
+    }
+
+    fn addDepAndEmitImport(*_, spec: []const u8): u32! {
+        if (resolved := resolveRelativePath(_.allocator, _.entry_path, spec)) {
+            let dep_idx: u32 = 0;
+            let found = false;
+            let di: usize = 0;
+            while (di < _.dep_paths.items.len) : (di += 1) {
+                if (std.mem.eql(u8, _.dep_paths.items[di], resolved)) {
+                    dep_idx = @as(u32, @intCast(di));
+                    found = true;
+                    break;
+                }
+            }
+            if (found) {
+                _.allocator.free(resolved);
+            } else {
+                dep_idx = @as(u32, @intCast(_.dep_paths.items.len));
+                _.dep_paths.append(resolved)?;
+            }
+            return _.emitImportModule(0x8000_0000 | dep_idx, wire_records.NONE);
+        }
+        const spec_v = _.emitString(spec)?;
+        return _.emitImportDynamic(spec_v, wire_records.NONE);
     }
 
     fn addDepAndEmitCall(*_, spec: []const u8): u32! {
@@ -3161,7 +3197,7 @@ pub const LoweredModule = struct {
             if (std.mem.eql(u8, ident, "import") && _.peek() == '(') {
                 if (!_.runs_tests) {
                     if (rel_spec := _.tryConsumeSingleRelativeStringArg()) {
-                        obj = _.addDepAndEmitCall(rel_spec)?;
+                        obj = _.addDepAndEmitImport(rel_spec)?;
                         return _.parsePostfixTail(obj);
                     }
                 }
