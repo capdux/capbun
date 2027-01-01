@@ -588,6 +588,7 @@ const uint8_t cryptoKeyOKPOpNameTagMaximumValue = 1;
 [[maybe_unused]] static constexpr unsigned TerminatorTag = 0xFFFFFFFF;
 [[maybe_unused]] static constexpr unsigned StringPoolTag = 0xFFFFFFFE;
 [[maybe_unused]] static constexpr unsigned NonIndexPropertiesTag = 0xFFFFFFFD;
+[[maybe_unused]] static constexpr unsigned PreallocatedArrayIndexTag = 0xFFFFFFFC;
 [[maybe_unused]] static constexpr uint32_t ImageDataPoolTag = 0xFFFFFFFE;
 
 // The high bit of a StringData's length determines the character size.
@@ -1176,8 +1177,13 @@ private:
             return false;
 
         unsigned length = array->length();
+        bool hasMemoryForHoles = length >= MIN_SPARSE_ARRAY_INDEX
+            && !hasAnyArrayStorage(array->indexingType())
+            && array->butterfly()->vectorLength() >= length;
         write(ArrayTag);
         write(length);
+        if (hasMemoryForHoles)
+            write(PreallocatedArrayIndexTag);
         return true;
     }
 
@@ -5603,6 +5609,8 @@ DeserializationResult CloneDeserializer::deserialize()
     auto scope = DECLARE_THROW_SCOPE(vm);
 
     Vector<uint32_t, 16> indexStack;
+    Vector<uint32_t, 16> arrayLengthStack;
+    Vector<uint32_t, 16> arrayElementCountStack;
     Vector<Identifier, 16> propertyNameStack;
     MarkedVector<JSObject*, 32> outputObjectStack;
     MarkedVector<JSValue, 4> mapKeyStack;
@@ -5611,6 +5619,27 @@ DeserializationResult CloneDeserializer::deserialize()
     Vector<WalkerState, 16> stateStack;
     WalkerState state = StateUnknown;
     JSValue outValue;
+    bool preallocateArray = false;
+    (void)preallocateArray;
+    auto finalizePendingArray = [&]() -> bool {
+        uint32_t targetLength = arrayLengthStack.takeLast();
+        uint32_t elementCount = arrayElementCountStack.takeLast();
+        if (!targetLength)
+            return true;
+        JSArray* outArray = static_cast<JSArray*>(outputObjectStack.last());
+        if (targetLength > outArray->length()) {
+            if (targetLength < MIN_SPARSE_ARRAY_INDEX
+                && targetLength >= MIN_BEYOND_LENGTH_SPARSE_INDEX
+                && !isDenseEnoughForVector(targetLength, elementCount)
+                && !hasAnyArrayStorage(outArray->indexingType())) {
+                outArray->enterDictionaryIndexingMode(vm);
+            }
+            outArray->setLength(m_lexicalGlobalObject, targetLength);
+            if (scope.exception()) [[unlikely]]
+                return false;
+        }
+        return true;
+    };
 
     while (1) {
         switch (state) {
@@ -5622,16 +5651,58 @@ DeserializationResult CloneDeserializer::deserialize()
             if (!read(length)) {
                 goto error;
             }
-            JSArray* outArray = constructEmptyArray(m_globalObject, static_cast<JSC::ArrayAllocationProfile*>(nullptr), 0);
+            bool shouldPreallocate = false;
+            bool hasFirstIndex = false;
+            uint32_t firstIndex = 0;
+            if (length) {
+                if (!read(firstIndex)) {
+                    goto error;
+                }
+                if (firstIndex == PreallocatedArrayIndexTag) {
+                    shouldPreallocate = true;
+                } else {
+                    hasFirstIndex = true;
+                }
+            }
+            JSArray* outArray = constructEmptyArray(m_globalObject, static_cast<JSC::ArrayAllocationProfile*>(nullptr), shouldPreallocate ? length : 0);
             if (scope.exception()) [[unlikely]]
                 goto error;
-            if (length) {
-                outArray->setLength(m_lexicalGlobalObject, length);
-                if (scope.exception()) [[unlikely]]
-                    goto error;
-            }
+            arrayLengthStack.append(shouldPreallocate ? 0 : length);
+            arrayElementCountStack.append(0);
             recordObject(outArray);
             outputObjectStack.append(outArray);
+            if (hasFirstIndex) {
+                uint32_t index = firstIndex;
+                if (index == TerminatorTag) {
+                    if (!finalizePendingArray())
+                        goto error;
+                    outValue = outputObjectStack.last();
+                    outputObjectStack.removeLast();
+                    break;
+                } else if (index == NonIndexPropertiesTag) {
+                    if (!finalizePendingArray())
+                        goto error;
+                    goto objectStartVisitMember;
+                }
+                JSValue terminal = readTerminal();
+                if (scope.exception()) [[unlikely]]
+                    goto error;
+                if (m_failed)
+                    goto error;
+                if (terminal) {
+                    putProperty(outputObjectStack.last(), index, terminal);
+                    if (scope.exception()) [[unlikely]] {
+                        goto error;
+                    }
+                    arrayElementCountStack.last()++;
+                    goto arrayStartVisitMember;
+                }
+                if (m_failed)
+                    goto error;
+                indexStack.append(index);
+                stateStack.append(ArrayEndVisitMember);
+                goto stateUnknown;
+            }
         }
         arrayStartVisitMember:
             [[fallthrough]];
@@ -5645,11 +5716,15 @@ DeserializationResult CloneDeserializer::deserialize()
                 goto error;
             }
             if (index == TerminatorTag) {
+                if (!finalizePendingArray())
+                    goto error;
                 JSObject* outArray = outputObjectStack.last();
                 outValue = outArray;
                 outputObjectStack.removeLast();
                 break;
             } else if (index == NonIndexPropertiesTag) {
+                if (!finalizePendingArray())
+                    goto error;
                 goto objectStartVisitMember;
             }
 
@@ -5663,6 +5738,7 @@ DeserializationResult CloneDeserializer::deserialize()
                 if (scope.exception()) [[unlikely]] {
                     goto error;
                 }
+                arrayElementCountStack.last()++;
                 goto arrayStartVisitMember;
             }
             if (m_failed)
@@ -5677,6 +5753,7 @@ DeserializationResult CloneDeserializer::deserialize()
             if (scope.exception()) [[unlikely]] {
                 goto error;
             }
+            arrayElementCountStack.last()++;
             indexStack.removeLast();
             goto arrayStartVisitMember;
         }

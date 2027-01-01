@@ -1972,7 +1972,7 @@ pub struct TestCommand {
                 //
                 // in the future we should investigate if refactoring this to not
                 // rely on the dir fd yields a performance improvement
-                store_fd: true,
+                store_fd: false,
                 smol: ctx.runtime_options.smol,
                 debugger: ctx.runtime_options.debugger,
                 is_main_thread: true,

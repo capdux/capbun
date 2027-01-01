@@ -213,7 +213,7 @@ pub struct Run {
                     allocator: arena_.allocator(),
                     log: ctx.log,
                     args: ctx.args,
-                    store_fd: ctx.debug.hot_reload != .none,
+                    store_fd: false,
                     smol: ctx.runtime_options.smol,
                     eval: ctx.runtime_options.eval.eval_and_print,
                     debugger: ctx.runtime_options.debugger,

@@ -1918,7 +1918,7 @@ pub fn exec(ctx: Command.Context) !void {
             }
             _ = js_ast.Expr.Data.Store.create();
             _ = js_ast.Stmt.Data.Store.create();
-            var vm = try jsc.VirtualMachine.init(.{ .allocator = ctx.allocator, .args = ctx.args, .log = ctx.log, .env_loader = env_loader, .store_fd = true, .smol = ctx.runtime_options.smol, .debugger = ctx.runtime_options.debugger, .is_main_thread = true });
+            var vm = try jsc.VirtualMachine.init(.{ .allocator = ctx.allocator, .args = ctx.args, .log = ctx.log, .env_loader = env_loader, .store_fd = false, .smol = ctx.runtime_options.smol, .debugger = ctx.runtime_options.debugger, .is_main_thread = true });
             _ = &vm;
             vm.argv = ctx.passthrough;
             vm.preload = ctx.preloads;

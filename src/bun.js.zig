@@ -240,7 +240,7 @@ pub fn boot(ctx: Command.Context, entry_path: []const u8, loader: ?bun.options.L
             _ = js_ast.Expr.Data.Store.create();
             _ = js_ast.Stmt.Data.Store.create();
             const arena_ = Arena.init();
-            run = .{ .vm = try VirtualMachine.init(.{ .allocator = arena_.allocator(), .log = ctx.log, .args = ctx.args, .store_fd = (ctx.debug.hot_reload != .none), .smol = ctx.runtime_options.smol, .eval = ctx.runtime_options.eval.eval_and_print, .debugger = ctx.runtime_options.debugger, .dns_result_order = DNSResolver.Order.fromStringOrDie(ctx.runtime_options.dns_result_order), .is_main_thread = true }), .@"arena" = arena_, .ctx = ctx, .entry_path = entry_path };
+            run = .{ .vm = try VirtualMachine.init(.{ .allocator = arena_.allocator(), .log = ctx.log, .args = ctx.args, .store_fd = false, .smol = ctx.runtime_options.smol, .eval = ctx.runtime_options.eval.eval_and_print, .debugger = ctx.runtime_options.debugger, .dns_result_order = DNSResolver.Order.fromStringOrDie(ctx.runtime_options.dns_result_order), .is_main_thread = true }), .@"arena" = arena_, .ctx = ctx, .entry_path = entry_path };
             var vm = run.vm;
             _ = &vm;
             var b = (&vm.transpiler);

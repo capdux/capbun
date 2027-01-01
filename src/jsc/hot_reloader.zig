@@ -250,6 +250,7 @@ pub fn forceWatchReload(clear_screen_flag: bool) noreturn {
 }
 
 pub fn watchReloadGraceThreadMain(clear_screen_flag: bool) void {
+        _ = Output.Source.configureNamedThread("WatchReloadGrace");
         const step_ms: u64 = 10;
         const drain_ms: u64 = 500;
         const handler_ms: u64 = 2000;
@@ -260,6 +261,11 @@ pub fn watchReloadGraceThreadMain(clear_screen_flag: bool) void {
         var waited: u64 = 0;
         _ = &waited;
         while ((waited < deadline)) {
+            if (bun.isProcessReloadInProgressOnAnotherThread()) {
+                while (true) {
+                    _ = std.Thread.sleep((3600 * std.time.ns_per_s));
+                }
+            }
             if (((!extended) and jsc.PosixSignalHandle.isEmittingWatchKillSignal())) {
                 deadline = (waited + handler_ms);
                 extended = true;
