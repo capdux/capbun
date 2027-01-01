@@ -2037,11 +2037,18 @@ pub struct Resolver {
                             const primary_text = res.path_pair.primary.text;
                             const primary_ext = std.fs.path.extension(primary_text);
                             if (primary_ext.len > 0 && !strings.endsWith(import_path, primary_ext)) {
-                                remap_opt = r.checkBrowserMap(
-                                    browser_scope,
-                                    primary_text[0 .. primary_text.len - primary_ext.len],
-                                    .AbsolutePath,
-                                );
+                                const without_ext = primary_text[0 .. primary_text.len - primary_ext.len];
+                                const imp_no_dot = if (strings.startsWith(import_path, "./")) import_path[2..] else import_path;
+                                const matches_specifier = strings.endsWith(without_ext, imp_no_dot) &&
+                                    (without_ext.len == imp_no_dot.len ||
+                                        bun.path.isSepAny(without_ext[without_ext.len - imp_no_dot.len - 1]));
+                                if (matches_specifier) {
+                                    remap_opt = r.checkBrowserMap(
+                                        browser_scope,
+                                        without_ext,
+                                        .AbsolutePath,
+                                    );
+                                }
                             }
                         }
                         if (remap := remap_opt) {
@@ -3868,6 +3875,42 @@ pub struct Resolver {
         }
     }
 
+    static fn parseTSConfigFromString(
+        r: *ThisResolver,
+        abs_file: string,
+        contents: string,
+    ): !(*TSConfigJSON)? {
+        const key_path = Fs.Path.init(r.fs.dirname_store.append(string, abs_file) catch unreachable);
+        const file_dir = key_path.sourceDir();
+        const source = &logger.Source.initPathString("<tsconfig.json>", contents);
+
+        const parsed_ts = TSConfigJSON.parse(bun.default_allocator, r.log, source, &r.caches.json)?;
+        if (parsed_ts == null) return null;
+        let result = parsed_ts.?;
+        result.abs_path = key_path.text;
+
+        if (result.hasBaseURL()) {
+            if (!std.fs.path.isAbsolute(result.base_url)) {
+                const paths = [file_dir, result.base_url];
+                if (abs := r.fs.absBufChecked(&paths, bufs(.tsconfig_base_url))) {
+                    result.base_url = r.fs.dirname_store.append(string, abs) catch unreachable;
+                } else {
+                    return null;
+                }
+            }
+        }
+
+        if (result.paths.count() > 0 && (result.base_url_for_paths.len == 0 || !std.fs.path.isAbsolute(result.base_url_for_paths))) {
+            const paths = [file_dir, result.base_url];
+            if (abs := r.fs.absBufChecked(&paths, bufs(.tsconfig_base_url))) {
+                result.base_url_for_paths = r.fs.dirname_store.append(string, abs) catch unreachable;
+            } else {
+                return null;
+            }
+        }
+        return result;
+    }
+
     static fn parseTSConfig(
         r: *ThisResolver,
         file: string,
@@ -4596,7 +4639,11 @@ pub struct Resolver {
         if (comptime kind == .AbsolutePath) {
             const abs_path = browser_scope.abs_path;
             // Turn absolute paths into paths relative to the "browser" map location
-            if (!strings.startsWith(input_path, abs_path)) {
+            if (!strings.startsWith(input_path, abs_path) ||
+                (input_path.len > abs_path.len &&
+                    !bun.path.isSepAny(abs_path[abs_path.len - 1]) &&
+                    !bun.path.isSepAny(input_path[abs_path.len])))
+            {
                 return null;
             }
 
@@ -4632,12 +4679,12 @@ pub struct Resolver {
         let checker = BrowserMapPath{
             remapped: "",
             cleaned: cleaned,
-            input_path: input_path,
+            input_path: norm_input,
             extension_order: r.extension_order,
             map: package_json.browser_map,
         };
 
-        if (checker.checkPath(input_path, true)) {
+        if (checker.checkPath(norm_input, true)) {
             return checker.remapped;
         }
 
@@ -5486,7 +5533,12 @@ pub struct Resolver {
         // Record if this directory has a tsconfig.json or jsconfig.json file
         if (r.opts.load_tsconfig_json) {
             let tsconfig_path: string? = null;
-            if (r.opts.tsconfig_override == null) {
+            let use_raw = false;
+            if (r.opts.tsconfig_raw != null) {
+                if (parent == null) {
+                    use_raw = true;
+                }
+            } else if (r.opts.tsconfig_override == null) {
                 if (lookup := entries.getComptimeQuery("tsconfig.json")) {
                     const entry = lookup.entry;
                     if (entry.kind(rfs, r.store_fd) == .file) {
@@ -5508,7 +5560,11 @@ pub struct Resolver {
                 tsconfig_path = r.opts.tsconfig_override.?;
             }
 
-            if (tsconfigpath := tsconfig_path) {
+            if (use_raw) {
+                const parts: [2][]const u8 = [r.fs.top_level_dir, "tsconfig.json"];
+                const virtual_path = r.fs.absBufChecked(&parts, bufs(.dir_info_uncached_filename)) ?? "tsconfig.json";
+                info.tsconfig_json = r.parseTSConfigFromString(virtual_path, r.opts.tsconfig_raw.?) catch null;
+            } else if (tsconfigpath := tsconfig_path) {
                 info.tsconfig_json = r.parseTSConfig(
                     tsconfigpath,
                     if (FeatureFlags.store_file_descriptors && r.opts.tsconfig_override == null) fd else bun.invalid_fd,
@@ -5528,7 +5584,8 @@ pub struct Resolver {
                     }
                     break :brk null;
                 };
-                if (tsconfig_json := info.tsconfig_json) {
+            }
+            if (tsconfig_json := info.tsconfig_json) {
                     let parent_configs = bun.BoundedArray(@TypeOf(@as(TSConfigPtrHolder, undefined).p), 64).init(0)?;
                     parent_configs.append(tsconfig_json)?;
                     let current = tsconfig_json;
@@ -5622,6 +5679,7 @@ pub struct Resolver {
                     }
                     info.tsconfig_json = merged_config;
                 }
+            if (info.tsconfig_json != null) {
                 info.enclosing_tsconfig_json = info.tsconfig_json;
             }
         }

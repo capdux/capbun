@@ -191,6 +191,7 @@ pub struct JSBundleCompletionTask {
                     bunfig_path: transpiler.options.bunfig_path,
                     jsx: jsx_api,
                     tsconfig_override: if (config.tsconfig_override.list.items.len > 0) config.tsconfig_override.slice() else null,
+                    tsconfig_raw: if (config.tsconfig_raw.list.items.len > 0) config.tsconfig_raw.slice() else null,
                 },
                 _.env,
             )?;

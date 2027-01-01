@@ -1166,6 +1166,7 @@ pub fn enqueueFileFromDevServerIncrementalGraphInvalidation(self: *BundleV2, pat
 .production => false,
 .unspecified => t.options.jsx.development,
 });
+            _ = self.transpiler.configureVirtualParseTask(task);
             if ((!self.enqueueOnLoadPluginIfNeeded(task))) {
                 if (loader.shouldCopyForBundling()) {
                     var additional_files: *BabyList(AdditionalFile) = (&self.graph.input_files.items(.additional_files)[@as(usize, @intCast(source_index.get()))]);
@@ -1248,6 +1249,7 @@ pub fn enqueueEntryItem(self: *BundleV2, resolve: _resolver.Result, is_entry_poi
 .unspecified => bundler.options.jsx.development,
 });
             }
+            _ = self.transpiler.configureVirtualParseTask(task);
             if ((!self.enqueueOnLoadPluginIfNeeded(task))) {
                 if (loader.shouldCopyForBundling()) {
                     var additional_files: *BabyList(AdditionalFile) = (&self.graph.input_files.items(.additional_files)[@as(usize, @intCast(source_index.get()))]);
@@ -1648,6 +1650,7 @@ pub fn enqueueParseTask(self: *BundleV2, resolve_result: *const _resolver.Result
             task.io_task.node.next = null;
             task.tree_shaking = self.linker.options.tree_shaking;
             task.known_target = known_target;
+            _ = self.transpiler.configureVirtualParseTask(task);
             _ = self.incrementScanCounter();
             if ((!self.enqueueOnLoadPluginIfNeeded(task))) {
                 if (loader.shouldCopyForBundling()) {
@@ -2049,6 +2052,7 @@ const should_copy_for_bundling = code.loader.shouldCopyForBundling();
                 _ = ((bundle.free_list.append(code.source_code)) catch unreachable);
             }
             parse_task.contents_or_fd = .{ .contents = code.source_code };
+            _ = bundle.transpiler.configureVirtualParseTask(parse_task);
             _ = bundle.graph.pool.schedule(parse_task);
             if (bundle.bun_watcher) |watcher| {
                 _ = &watcher;
@@ -3013,6 +3017,7 @@ const src = (if (is_server) bake.server_virtual_source else bake.client_virtual_
 .production => false,
 .unspecified => transpiler.options.jsx.development,
 });
+                        _ = transpiler.configureVirtualParseTask(resolve_task);
                         resolve_task.loader = import_record_loader;
                         resolve_task.key_loader = key_loader;
                         resolve_task.tree_shaking = transpiler.options.tree_shaking;

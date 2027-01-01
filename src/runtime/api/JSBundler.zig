@@ -923,6 +923,7 @@ pub const BundlerConfig = struct {
     env_prefix: OwnedString = OwnedString.initEmpty(bun.default_allocator),
     disable_default_env_files: bool = false,
     tsconfig_override: OwnedString = OwnedString.initEmpty(bun.default_allocator),
+    tsconfig_raw: OwnedString = OwnedString.initEmpty(bun.default_allocator),
     compile: ?BundlerCompileOptions = null,
     files: FileMap = .{},
     metafile: bool = false,
@@ -931,7 +932,7 @@ pub const BundlerConfig = struct {
     optimize_imports: bun.StringSet = bun.StringSet.init(bun.default_allocator),
     
 pub fn fromJS(globalThis: *jsc.JSGlobalObject, config: jsc.JSValue, plugins: *?*BundlerPlugin, allocator: std.mem.Allocator) JSError!Config {
-            var cfg_guard = BundlerConfigGuard{ .cfg = BundlerConfig{ .entry_points = bun.StringSet.init(allocator), .external = bun.StringSet.init(allocator), .optimize_imports = bun.StringSet.init(allocator), .define = bun.StringMap.init(allocator, true), .dir = OwnedString.initEmpty(allocator), .outdir = OwnedString.initEmpty(allocator), .rootdir = OwnedString.initEmpty(allocator), .tsconfig_override = OwnedString.initEmpty(allocator), .names = .{ .owned_entry_point = OwnedString.initEmpty(allocator), .owned_chunk = OwnedString.initEmpty(allocator), .owned_asset = OwnedString.initEmpty(allocator) } }, .allocator = allocator };
+            var cfg_guard = BundlerConfigGuard{ .cfg = BundlerConfig{ .entry_points = bun.StringSet.init(allocator), .external = bun.StringSet.init(allocator), .optimize_imports = bun.StringSet.init(allocator), .define = bun.StringMap.init(allocator, true), .dir = OwnedString.initEmpty(allocator), .outdir = OwnedString.initEmpty(allocator), .rootdir = OwnedString.initEmpty(allocator), .tsconfig_override = OwnedString.initEmpty(allocator), .tsconfig_raw = OwnedString.initEmpty(allocator), .names = .{ .owned_entry_point = OwnedString.initEmpty(allocator), .owned_chunk = OwnedString.initEmpty(allocator), .owned_asset = OwnedString.initEmpty(allocator) } }, .allocator = allocator };
             _ = &cfg_guard;
             var __cfg_guard_moved = false; _ = &__cfg_guard_moved;
             defer if (!__cfg_guard_moved) { __cfg_guard_moved = true; cp_drop(cfg_guard); };
@@ -1728,6 +1729,37 @@ return globalThis.throwValue(e);
                     _ = try cfg_guard.cfg.tsconfig_override.appendSliceExact(final_path);
                 }
             }
+            if (try config.getTruthy(globalThis, "tsconfigRaw")) |raw_val| {
+                _ = &raw_val;
+                if ((cfg_guard.cfg.tsconfig_override.list.items.len > 0)) {
+                    return globalThis.throwInvalidArguments("Cannot use both tsconfigRaw and tsconfig", .{});
+                }
+                if (raw_val.isString()) {
+                    const raw_slice = try raw_val.toSlice(globalThis, bun.default_allocator);
+                    var raw_guard = ZigSliceGuard{ .slice = raw_slice };
+                    _ = &raw_guard;
+                    var __raw_guard_moved = false; _ = &__raw_guard_moved;
+                    defer if (!__raw_guard_moved) { __raw_guard_moved = true; cp_drop(raw_guard); };
+                    _ = try cfg_guard.cfg.tsconfig_raw.appendSliceExact(raw_guard.slice.slice());
+                } else {
+                    if (((raw_val.isObject() and (!raw_val.isArray())) and (!raw_val.isCallable()))) {
+                        var json_str = bun.String.empty;
+                        _ = &json_str;
+                        _ = try raw_val.jsonStringifyFast(globalThis, (&json_str));
+                        if (globalThis.hasException()) {
+                            return error.JSError;
+                        }
+                        const json_slice = json_str.toUTF8(bun.default_allocator);
+                        defer {
+                        _ = json_slice.deinit();
+                        }
+                        _ = json_str.deref();
+                        _ = try cfg_guard.cfg.tsconfig_raw.appendSliceExact(json_slice.slice());
+                    } else {
+                        return globalThis.throwInvalidArguments("tsconfigRaw must be a string or an object", .{});
+                    }
+                }
+            }
             if (try CompileOptions.fromJS(globalThis, config, bun.default_allocator, (if ((cfg_guard.cfg.compile != null)) cfg_guard.cfg.compile.?.compile_target else null))) |compile| {
                 _ = &compile;
                 cfg_guard.cfg.compile = compile;
@@ -1912,6 +1944,7 @@ pub fn deinit(self: *BundlerConfig, allocator: std.mem.Allocator) void {
             _ = self.env_prefix.deinit();
             _ = self.footer.deinit();
             _ = self.tsconfig_override.deinit();
+            _ = self.tsconfig_raw.deinit();
             _ = self.optimize_imports.deinit();
             _ = self.files.deinitAndUnprotect();
             _ = self.metafile_json_path.deinit();

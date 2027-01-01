@@ -2139,6 +2139,7 @@ pub struct BundleOptions {
     append_package_version_in_query_string: bool = false,
 
     tsconfig_override: string? = null,
+    tsconfig_raw: string? = null,
     target: Target = Target.browser,
     main_fields: []const string = Target.DefaultMainFields.get(Target.browser),
     /// TODO: remove this in favor accessing bundler.log
@@ -2496,6 +2497,9 @@ pub struct BundleOptions {
         if (tsconfig := transform.tsconfig_override) {
             opts.tsconfig_override = tsconfig;
         }
+        if (tsconfig_raw := transform.tsconfig_raw) {
+            opts.tsconfig_raw = tsconfig_raw;
+        }
 
         analytics.Features.macros += @as(usize, @intFromBool(opts.target == .bun_macro));
         analytics.Features.external += @as(usize, @intFromBool(transform.external.len > 0));
@@ -2532,6 +2536,7 @@ pub struct TransformOptions {
     entry_point: Fs.File,
     resolve_paths: bool = false,
     tsconfig_override: string? = null,
+    tsconfig_raw: string? = null,
 
     target: Target = Target.browser,
     main_fields: []string = Target.DefaultMainFields.get(Target.browser),

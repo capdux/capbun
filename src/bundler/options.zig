@@ -1385,6 +1385,7 @@ pub const BundleOptions = struct {
     output_format: Format = .esm,
     append_package_version_in_query_string: bool = false,
     tsconfig_override: ?[]const u8 = null,
+    tsconfig_raw: ?[]const u8 = null,
     target: Target = Target.browser,
     main_fields: []const []const u8 = Target.DefaultMainFields.get(Target.browser),
     log: *logger.Log,
@@ -1637,6 +1638,10 @@ else => {
                 _ = &tsconfig;
                 opts.tsconfig_override = tsconfig;
             }
+            if (transform.tsconfig_raw) |tsconfig_raw| {
+                _ = &tsconfig_raw;
+                opts.tsconfig_raw = tsconfig_raw;
+            }
             analytics.Features.macros = (analytics.Features.macros + (if (comptime @typeInfo(@TypeOf(@intFromBool((opts.target == .bun_macro)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((opts.target == .bun_macro)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((opts.target == .bun_macro)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((opts.target == .bun_macro)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((opts.target == .bun_macro)))) else cp_cast_int(usize, @intFromBool((opts.target == .bun_macro)))));
             analytics.Features.external = (analytics.Features.external + (if (comptime @typeInfo(@TypeOf(@intFromBool((transform.external.len > 0)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((transform.external.len > 0)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((transform.external.len > 0)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((transform.external.len > 0)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((transform.external.len > 0)))) else cp_cast_int(usize, @intFromBool((transform.external.len > 0)))));
             return opts;
@@ -1661,6 +1666,7 @@ pub const TransformOptions = struct {
     entry_point: Fs.File,
     resolve_paths: bool = false,
     tsconfig_override: ?[]const u8 = null,
+    tsconfig_raw: ?[]const u8 = null,
     target: Target = Target.browser,
     main_fields: [][]const u8 = Target.DefaultMainFields.get(Target.browser),
     

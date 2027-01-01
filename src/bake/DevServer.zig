@@ -3731,18 +3731,29 @@ if (html.cached_response) |blob| {
                 var rb = dev.routeBundlePtr(req.route_bundle_index);
                 _ = &rb;
                 rb.server_state = .possible_bundling_failures;
-                const resp: DevResponse = (switch (req.handler) {
-.aborted => continue,
+                const resp_opt: ?DevResponse = (switch (req.handler) {
+.aborted => null,
 .server_handler => |*saved| brk: {
-                const resp = saved.response;
-                _ = saved.deinit();
+                var saved_copy = saved.*;
+                _ = &saved_copy;
                 req.handler = .aborted;
-                break :brk DevResponse{ .http = resp };
+                const saved_ctx = saved_copy.ctx;
+                const r = saved_copy.response;
+                const still_open = (!saved_ctx.isAbortedOrEnded());
+                if (still_open) {
+                    _ = saved_ctx.detachResponse();
+                }
+                _ = saved_copy.deinit();
+                _ = saved_ctx.deref();
+                break :brk (if (still_open) DevResponse{ .http = r } else null);
 },
 .bundled_html_page => |ram| DevResponse{ .http = ram.response },
 });
-                _ = try dev.sendSerializedFailures(resp, dev.bundling_failures.keys(), .bundler, inspector_agent);
-                inspector_agent = null;
+                if (resp_opt) |resp| {
+                    _ = &resp;
+                    _ = try dev.sendSerializedFailures(resp, dev.bundling_failures.keys(), .bundler, inspector_agent);
+                    inspector_agent = null;
+                }
             }
             if (inspector_agent) |agent| {
                 _ = &agent;
@@ -3925,14 +3936,16 @@ const route = dev.router.routePtr(fw.route_index);
                     const resp_opt: ?DevResponse = (switch (req.handler) {
 .aborted => null,
 .server_handler => |*saved| brk: {
-                    const saved_ctx = saved.ctx;
-                    const r = saved.response;
+                    var saved_copy = saved.*;
+                    _ = &saved_copy;
                     req.handler = .aborted;
+                    const saved_ctx = saved_copy.ctx;
+                    const r = saved_copy.response;
                     const still_open = (!saved_ctx.isAbortedOrEnded());
                     if (still_open) {
                         _ = saved_ctx.detachResponse();
                     }
-                    _ = saved.deinit();
+                    _ = saved_copy.deinit();
                     _ = saved_ctx.deref();
                     break :brk (if (still_open) DevResponse{ .http = r } else null);
 },

@@ -711,6 +711,7 @@ struct IndentGuard {
         env_prefix: OwnedString = OwnedString.initEmpty(bun.default_allocator),
         disable_default_env_files: bool = false,
         tsconfig_override: OwnedString = OwnedString.initEmpty(bun.default_allocator),
+        tsconfig_raw: OwnedString = OwnedString.initEmpty(bun.default_allocator),
         compile: BundlerCompileOptions? = null,
         /// In-memory files that can be used as entrypoints or imported.
         /// These files do not need to exist on disk.
@@ -740,6 +741,7 @@ struct IndentGuard {
                     .outdir = OwnedString.initEmpty(allocator),
                     .rootdir = OwnedString.initEmpty(allocator),
                     .tsconfig_override = OwnedString.initEmpty(allocator),
+                    .tsconfig_raw = OwnedString.initEmpty(allocator),
                     .names = .{
                         .owned_entry_point = OwnedString.initEmpty(allocator),
                         .owned_chunk = OwnedString.initEmpty(allocator),
@@ -1405,6 +1407,27 @@ struct IndentGuard {
                 }
             }
 
+            if (raw_val := (config.getTruthy(globalThis, "tsconfigRaw")?)) {
+                if (cfg_guard.cfg.tsconfig_override.list.items.len > 0) {
+                    return globalThis.throwInvalidArguments("Cannot use both tsconfigRaw and tsconfig", .{});
+                }
+                if (raw_val.isString()) {
+                    const raw_slice = raw_val.toSlice(globalThis, bun.default_allocator)?;
+                    const raw_guard = ZigSliceGuard{ slice: raw_slice };
+                    cfg_guard.cfg.tsconfig_raw.appendSliceExact(raw_guard.slice.slice())?;
+                } else if (raw_val.isObject() && !raw_val.isArray() && !raw_val.isCallable()) {
+                    let json_str = bun.String.empty;
+                    raw_val.jsonStringifyFast(globalThis, &json_str)?;
+                    if (globalThis.hasException()) return error.JSError;
+                    const json_slice = json_str.toUTF8(bun.default_allocator);
+                    defer json_slice.deinit();
+                    json_str.deref();
+                    cfg_guard.cfg.tsconfig_raw.appendSliceExact(json_slice.slice())?;
+                } else {
+                    return globalThis.throwInvalidArguments("tsconfigRaw must be a string or an object", .{});
+                }
+            }
+
             if (compile := (CompileOptions.fromJS(
                 globalThis,
                 config,
@@ -1599,6 +1622,7 @@ struct IndentGuard {
             _.env_prefix.deinit();
             _.footer.deinit();
             _.tsconfig_override.deinit();
+            _.tsconfig_raw.deinit();
             _.optimize_imports.deinit();
             _.files.deinitAndUnprotect();
             _.metafile_json_path.deinit();

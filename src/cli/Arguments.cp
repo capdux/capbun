@@ -119,6 +119,7 @@ pub const transpiler_params_ = [
     clap.parseParam("--preserve-symlinks-main          Preserve symlinks when resolving the main entry point") catch unreachable,
     clap.parseParam("--extension-order <STR>...        Defaults to: .tsx,.ts,.jsx,.js,.json ") catch unreachable,
     clap.parseParam("--tsconfig-override <STR>          Specify custom tsconfig.json. Default <d>$cwd<r>/tsconfig.json") catch unreachable,
+    clap.parseParam("--tsconfig-raw <STR>               Pass tsconfig.json contents as a JSON string") catch unreachable,
     clap.parseParam("-d, --define <STR>...              Substitute K:V while parsing, e.g. --define process.env.NODE_ENV:\"development\". Values are parsed as JSON.") catch unreachable,
     clap.parseParam("--drop <STR>...                   Remove function calls, e.g. --drop=console removes all console.* calls.") catch unreachable,
     clap.parseParam("--drop-labels <STR>...            Remove statements with these labels, e.g. --drop-labels=DEV,TEST") catch unreachable,
@@ -1047,6 +1048,20 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             extensions: loader_tuple.keys,
             loaders: loader_tuple.values,
         };
+    }
+
+    if (ts_raw := args.option("--tsconfig-raw")) {
+        if (ts_raw.len > 0) {
+            if (args.option("--tsconfig-override") != null) {
+                Output.errGeneric("Cannot use both --tsconfig-raw and --tsconfig-override", .{});
+                Global.exit(1);
+            }
+            opts.tsconfig_raw = ts_raw;
+        } else {
+            opts.tsconfig_raw = null;
+        }
+    } else {
+        opts.tsconfig_raw = null;
     }
 
     if (ts := args.option("--tsconfig-override")) {

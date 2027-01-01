@@ -288,6 +288,10 @@ pub struct Route {
                         resp.endWithoutBody(true);
                         return;
                     }
+                    // An abort handler that is registered after the connection has closed is never called.
+                    if (resp.isClosed()) {
+                        return;
+                    }
                     const pending = bun.new(RoutePendingResponse, .{
                         .method = method_opt.?,
                         .resp = resp,
@@ -298,8 +302,8 @@ pub struct Route {
                     bun.handleOom(_.pending_responses.append(pending));
 
                     _.ref();
-                    resp.timeout(0);
                     resp.onAborted(*RoutePendingResponse, RoutePendingResponse.onAborted, pending);
+                    resp.timeout(0);
                     req.setYield(false);
                     break;
                 },

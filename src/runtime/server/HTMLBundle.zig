@@ -358,11 +358,14 @@ if (bun.Environment.enable_logs) {
                     _ = resp.endWithoutBody(true);
                     return;
                 }
+                if (resp.isClosed()) {
+                    return;
+                }
                 const pending = bun.new(RoutePendingResponse, .{ .method = method_opt.?, .resp = resp, .server = self.server, .route = self });
                 _ = bun.handleOom(self.pending_responses.append(pending));
                 _ = self.ref();
-                _ = resp.timeout(0);
                 _ = resp.onAborted(*RoutePendingResponse, RoutePendingResponse.onAborted, pending);
+                _ = resp.timeout(0);
                 _ = req.setYield(false);
                 break;
 },

@@ -379,6 +379,25 @@ pub struct Transpiler {
         transpiler.configureLinkerWithAutoJSX(true);
     }
 
+    /// Apply tsconfig_override / tsconfig_raw settings to virtual modules (from plugins or `files`).
+    pub fn configureVirtualParseTask(*_, task: *bun.bundle_v2.ParseTask) {
+        if (_.resolver.opts.tsconfig_override == null && _.resolver.opts.tsconfig_raw == null) return;
+        const tsconfig_opt = if (raw := _.resolver.opts.tsconfig_raw)
+            (_.resolver.parseTSConfigFromString(_.fs.top_level_dir, raw) catch null)
+        else if (override_path := _.resolver.opts.tsconfig_override)
+            (_.resolver.parseTSConfig(override_path, bun.invalid_fd) catch null)
+        else
+            null;
+        if (tsconfig := tsconfig_opt) {
+            task.jsx = tsconfig.mergeJSXIfUnstated(task.jsx);
+            task.emit_decorator_metadata = task.emit_decorator_metadata || tsconfig.emit_decorator_metadata;
+            task.experimental_decorators = task.experimental_decorators || tsconfig.experimental_decorators;
+            if (v := tsconfig.use_define_for_class_fields) {
+                task.use_define_for_class_fields = v;
+            }
+        }
+    }
+
     fn runEnvLoader(*_, skip_default_env: bool)! {
         switch (_.options.env.behavior) {
             .prefix, .load_all, .load_all_without_inlining => {

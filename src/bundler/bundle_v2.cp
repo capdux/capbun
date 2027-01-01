@@ -1240,6 +1240,7 @@ pub struct BundleV2 {
             .production => false,
             .unspecified => t.options.jsx.development,
         };
+        _.transpiler.configureVirtualParseTask(task);
 
         // Handle onLoad plugins as entry points
         if (!_.enqueueOnLoadPluginIfNeeded(task)) {
@@ -1327,6 +1328,7 @@ pub struct BundleV2 {
                 .unspecified => bundler.options.jsx.development,
             };
         }
+        _.transpiler.configureVirtualParseTask(task);
 
         // Handle onLoad plugins as entry points
         if (!_.enqueueOnLoadPluginIfNeeded(task)) {
@@ -1879,6 +1881,7 @@ pub struct BundleV2 {
         task.io_task.node.next = null;
         task.tree_shaking = _.linker.options.tree_shaking;
         task.known_target = known_target;
+        _.transpiler.configureVirtualParseTask(task);
 
         _.incrementScanCounter();
 
@@ -2484,6 +2487,7 @@ pub struct BundleV2 {
                 parse_task.contents_or_fd = {
                     contents: code.source_code,
                 };
+                bundle.transpiler.configureVirtualParseTask(parse_task);
                 bundle.graph.pool.schedule(parse_task);
 
                 if (watcher := bundle.bun_watcher) add_watchers: {
@@ -3816,6 +3820,7 @@ pub struct BundleV2 {
                         .production => false,
                         .unspecified => transpiler.options.jsx.development,
                     };
+                    transpiler.configureVirtualParseTask(resolve_task);
                     resolve_task.loader = import_record_loader;
                     resolve_task.key_loader = key_loader;
                     resolve_task.tree_shaking = transpiler.options.tree_shaking;
