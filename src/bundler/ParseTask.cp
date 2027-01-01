@@ -379,10 +379,11 @@ fn getRuntimeSourceComptime(comptime target: options.Target): RuntimeSource {
         .bun => "export var __using = (stack, value, async) => {\n" ++
             "  if (value != null) {\n" ++
             "    if (typeof value !== 'object' && typeof value !== 'function') throw TypeError('Object expected to be assigned to \"using\" declaration')\n" ++
-            "    let dispose\n" ++
+            "    let dispose, inner\n" ++
             "    if (async) dispose = value[Symbol.asyncDispose]\n" ++
-            "    if (dispose === void 0) dispose = value[Symbol.dispose]\n" ++
+            "    if (dispose == null) dispose = inner = value[Symbol.dispose]\n" ++
             "    if (typeof dispose !== 'function') throw TypeError('Object not disposable')\n" ++
+            "    if (async && inner) dispose = async () => { inner.call(value) }\n" ++
             "    stack.push([async, dispose, value])\n" ++
             "  } else if (async) {\n" ++
             "    stack.push([async])\n" ++
@@ -411,10 +412,11 @@ fn getRuntimeSourceComptime(comptime target: options.Target): RuntimeSource {
             "export var __using = (stack, value, async) => {\n" ++
             "  if (value != null) {\n" ++
             "    if (typeof value !== 'object' && typeof value !== 'function') throw TypeError('Object expected to be assigned to \"using\" declaration')\n" ++
-            "    var dispose\n" ++
+            "    var dispose, inner\n" ++
             "    if (async) dispose = value[__asyncDispose]\n" ++
-            "    if (dispose === void 0) dispose = value[__dispose]\n" ++
+            "    if (dispose == null) dispose = inner = value[__dispose]\n" ++
             "    if (typeof dispose !== 'function') throw TypeError('Object not disposable')\n" ++
+            "    if (async && inner) dispose = function() { try { inner.call(this) } catch (e) { return Promise.reject(e) } }\n" ++
             "    stack.push([async, dispose, value])\n" ++
             "  } else if (async) {\n" ++
             "    stack.push([async])\n" ++
