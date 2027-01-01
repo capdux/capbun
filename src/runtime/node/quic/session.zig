@@ -1012,6 +1012,11 @@ const qs = ((self.liveStream(sr.key)) orelse { return; });
 
 }));
                 }
+            } else {
+                if (quic.callbacksGet(global, "onStreamAvailable")) |cb| {
+                    _ = &cb;
+                    _ = vm.eventLoop().runCallback(cb, global, qs.handle(), &.{});
+                }
             }
 },
 .new_token => |tok| {
@@ -1858,7 +1863,7 @@ pub fn applyClose(self: *QuicSession, app: bool, code: u64, reason: []const u8) 
                 const r_ptr: [*:0]const u8 = (if ((reason.len > 0)) (blk_u_46: {
                 break :blk_u_46 @as([*:0]const u8, @ptrCast(@alignCast(nul_reason.ptr)));
 
-}) else "close");
+}) else "");
                 _ = ffi.lsquic_conn_abort_error(c, (if (app) 1 else 0), @intCast(@min(code, std.math.maxInt(u32))), r_ptr);
             } else {
                 _ = ffi.lsquic_conn_close(c);

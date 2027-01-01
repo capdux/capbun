@@ -114,10 +114,7 @@ export @root struct ClientSession {
             if (client := stream.client) {
                 if (client.async_http_id != async_http_id) continue;
                 if (qs := stream.qstream) {
-                    if (!client.holdsOffReceiving() && stream.read_paused) {
-                        stream.read_paused = false;
-                        qs.wantRead(true);
-                    }
+                    qs.holdWindow(client.holdsOffReceiving());
                 }
                 if (client.state.original_request_body != .stream) return;
                 client.state.original_request_body.stream.ended = ended;
@@ -126,10 +123,7 @@ export @root struct ClientSession {
                         _.fail(stream, e);
                         return;
                     };
-                    if (!client.holdsOffReceiving() && stream.read_paused) {
-                        stream.read_paused = false;
-                        qs.wantRead(true);
-                    }
+                    qs.holdWindow(client.holdsOffReceiving());
                 }
                 return;
             }
@@ -145,7 +139,11 @@ export @root struct ClientSession {
         stream.client = null;
         if (qs := stream.qstream) {
             qs.ext(Stream).* = null;
-            if (abort || !stream.request_body_done) qs.reset();
+            if (abort || !stream.request_body_done) {
+                qs.reset();
+            } else {
+                qs.holdWindow(false);
+            }
         }
         stream.qstream = null;
         const _stream_ptr_sample: *Stream = undefined;

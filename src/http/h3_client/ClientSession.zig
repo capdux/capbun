@@ -165,10 +165,7 @@ pub fn streamBodyByHttpId(self: *ClientSession, async_http_id: u32, ended: bool)
                 }
                 if (stream.qstream) |qs| {
                     _ = &qs;
-                    if (((!client.holdsOffReceiving()) and stream.read_paused)) {
-                        stream.read_paused = false;
-                        _ = qs.wantRead(true);
-                    }
+                    _ = qs.holdWindow(client.holdsOffReceiving());
                 }
                 if ((client.state.original_request_body != .stream)) {
                     return;
@@ -178,10 +175,7 @@ pub fn streamBodyByHttpId(self: *ClientSession, async_http_id: u32, ended: bool)
                     _ = &qs;
                     _ = (blk_catch_0: { break :blk_catch_0 ((encode.drainSendBody(stream, qs)) catch |e| { _ = &e; _ = self.fail(stream, e);
                     return; }); });
-                    if (((!client.holdsOffReceiving()) and stream.read_paused)) {
-                        stream.read_paused = false;
-                        _ = qs.wantRead(true);
-                    }
+                    _ = qs.holdWindow(client.holdsOffReceiving());
                 }
                 return;
             }
@@ -203,6 +197,8 @@ pub fn detachWith(self: *ClientSession, stream: *Stream, abort: bool) void {
             (qs.ext(Stream)).* = null;
             if ((abort or (!stream.request_body_done))) {
                 _ = qs.reset();
+            } else {
+                _ = qs.holdWindow(false);
             }
         }
         stream.qstream = null;

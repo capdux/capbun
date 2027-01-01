@@ -242,6 +242,7 @@ const kEmptyObject = { __proto__: null };
 
 const {
   kAttachFileHandle,
+  kAvailable,
   kBlocked,
   kConnect,
   kDatagram,
@@ -1038,6 +1039,11 @@ setCallbacks({
     session[kNewStream](stream, direction);
   },
 
+  onStreamAvailable() {
+    debug("stream available callback", this[kOwner]);
+    this[kOwner][kAvailable]();
+  },
+
   onStreamBlocked() {
     debug("stream blocked callback", this[kOwner]);
     this[kOwner][kBlocked]();
@@ -1398,14 +1404,21 @@ function configureOutbound(handle, stream, body) {
   }
 
   if (isPromise(body)) {
+    const onError = err => {
+      if (!stream.destroyed) {
+        stream.destroy(err);
+      }
+    };
     PromisePrototypeThen(
       body,
-      resolved => configureOutbound(handle, stream, resolved),
-      err => {
-        if (!stream.destroyed) {
-          stream.destroy(err);
+      resolved => {
+        try {
+          configureOutbound(handle, stream, resolved);
+        } catch (err) {
+          onError(err);
         }
       },
+      onError,
     );
     return;
   }
@@ -1420,11 +1433,16 @@ function configureOutbound(handle, stream, body) {
       throw new ERR_INVALID_STATE("FileHandle is locked");
     }
     body[kFileLocked] = true;
+    if (isReceiveOnlyQuicStream(stream)) {
+      markPromiseAsHandled(body.close());
+      return;
+    }
     consumeAsyncSource(handle, stream, body.createReadStream());
     return;
   }
 
   if (isBlob(body)) {
+    if (isReceiveOnlyQuicStream(stream)) return;
     consumeAsyncSource(handle, stream, body.stream());
     return;
   }
@@ -1500,9 +1518,9 @@ async function writeBatchWithDrain(handle, stream, batch) {
 }
 
 async function consumeAsyncSource(handle, stream, source) {
-  handle.initStreamingSource();
-  initStreamingBackpressure(stream);
   try {
+    handle.initStreamingSource();
+    initStreamingBackpressure(stream);
     const normalized = streamFrom(source);
     for await (const batch of normalized) {
       if (stream.destroyed) return;
@@ -1519,11 +1537,11 @@ async function consumeAsyncSource(handle, stream, source) {
 }
 
 async function consumeSyncSource(handle, stream, source) {
-  handle.initStreamingSource();
-  initStreamingBackpressure(stream);
-  const normalized = streamFromSync(source);
-  const iter = normalized[SymbolIterator]();
   try {
+    handle.initStreamingSource();
+    initStreamingBackpressure(stream);
+    const normalized = streamFromSync(source);
+    const iter = normalized[SymbolIterator]();
     while (true) {
       if (stream.destroyed) return;
       const { value: batch, done } = iter.next();
@@ -1549,6 +1567,7 @@ function isSyncIterable(obj) {
 }
 
 let getQuicStreamState;
+let isReceiveOnlyQuicStream;
 let getQuicSessionState;
 let isQuicSessionDestroying;
 let getQuicEndpointState;
@@ -1595,6 +1614,7 @@ class QuicStream {
     state: undefined,
     stats: undefined,
     pendingClose: undefined,
+    pendingOpen: undefined,
     reader: undefined,
     destroying: false,
     iteratorLocked: false,
@@ -1617,6 +1637,11 @@ class QuicStream {
   static {
     isQuicStream = function (val) {
       return val != null && typeof val === "object" && #handle in val;
+    };
+
+    isReceiveOnlyQuicStream = function (stream) {
+      const inner = stream.#inner;
+      return inner.direction === kStreamDirectionUnidirectional && !inner.isLocal;
     };
 
     assertIsQuicStream = function (val) {
@@ -1654,6 +1679,9 @@ class QuicStream {
     inner.direction = direction;
     inner.isLocal = isLocal;
     inner.state = new QuicStreamState(kPrivateConstructor, handle.state, handle.stateByteOffset);
+    if (inner.state.pending) {
+      inner.pendingOpen = PromiseWithResolvers();
+    }
 
     if (hasObserver("quic")) {
       startPerf(this, kPerfEntry, { type: "quic", name: "QuicStream" });
@@ -1704,6 +1732,14 @@ class QuicStream {
   get pending() {
     assertIsQuicStream(this);
     return this.#inner.state.pending;
+  }
+
+  /** @type {Promise<void>} Fulfilled once the stream has an ID. */
+  get opened() {
+    assertIsQuicStream(this);
+    const inner = this.#inner;
+    const pendingOpen = (inner.pendingOpen ??= { promise: PromiseResolve(), resolve: undefined, reject: undefined });
+    return pendingOpen.promise;
   }
 
   /**
@@ -2386,7 +2422,7 @@ class QuicStream {
     assertIsQuicStream(this);
     if (this.destroyed) return;
     code = BigInt(code);
-    this.#handle.resetStream(code);
+    if (this.#handle.resetStream(code) === false) return;
     this.#inner.localResetError ??= makeQuicError(
       "ERR_QUIC_APPLICATION_ERROR",
       "QUIC application error",
@@ -2470,6 +2506,17 @@ class QuicStream {
     } else {
       inner.pendingClose.resolve();
     }
+    const { pendingOpen } = inner;
+    if (pendingOpen?.resolve !== undefined) {
+      if (error !== undefined && inner.state.pending) {
+        markPromiseAsHandled(pendingOpen.promise);
+        pendingOpen.reject(error);
+      } else {
+        pendingOpen.resolve();
+      }
+      pendingOpen.resolve = undefined;
+      pendingOpen.reject = undefined;
+    }
     debug("stream closed");
     if (onStreamClosedChannel.hasSubscribers) {
       onStreamClosedChannel.publish({
@@ -2512,6 +2559,14 @@ class QuicStream {
     }
   }
 
+  [kAvailable]() {
+    const { pendingOpen } = this.#inner;
+    if (pendingOpen?.resolve === undefined) return;
+    pendingOpen.resolve();
+    pendingOpen.resolve = undefined;
+    pendingOpen.reject = undefined;
+  }
+
   [kBlocked]() {
     const inner = this.#inner;
     assert(inner.onblocked, "Unexpected stream blocked event");
@@ -2544,6 +2599,7 @@ class QuicStream {
   [kStopSending](error) {
     const inner = this.#inner;
     assert(inner.onstopsending, "Unexpected stream stop sending event");
+    inner.writer?.fail(error);
     safeCallbackInvoke(inner.onstopsending, this, error);
   }
 

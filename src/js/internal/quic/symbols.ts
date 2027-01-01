@@ -3,6 +3,7 @@
 const kInspect = Symbol.for("nodejs.util.inspect.custom");
 
 const kAttachFileHandle = Symbol("kAttachFileHandle");
+const kAvailable = Symbol("kAvailable");
 const kBlocked = Symbol("kBlocked");
 const kConnect = Symbol("kConnect");
 const kDrain = Symbol("kDrain");
@@ -38,6 +39,7 @@ const kVersionNegotiation = Symbol("kVersionNegotiation");
 
 export default {
   kAttachFileHandle,
+  kAvailable,
   kBlocked,
   kConnect,
   kDatagram,

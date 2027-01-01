@@ -304,6 +304,15 @@ pub fn isPending(self: QuicStream) bool {
             return (self.raw == null);
     }
     
+pub fn isReceiveOnly(self: QuicStream) bool {
+            const id = self.streamId();
+            if (((id < 0) or ((id & STREAM_ID_UNI_BIT) == 0))) {
+                return false;
+            }
+            const sp = ((self.session_ptr) orelse { return false; });
+            return (((id & 1) == 0) == sp.isServer());
+    }
+    
 pub fn sessionRef(self: *const QuicStream) ?*session.QuicSession {
             return self.session_ptr;
     }
@@ -837,7 +846,7 @@ pub fn pull(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame) bun.J
     }
     
 pub fn attachSource(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame) bun.JSError!JSValue {
-            if (self.destroyed) {
+            if ((self.destroyed or self.isReceiveOnly())) {
                 return JSValue.js_undefined;
             }
             const source = frame.argument(0);
@@ -859,11 +868,13 @@ pub fn attachSource(self: *QuicStream, global: *JSGlobalObject, frame: *CallFram
             return JSValue.js_undefined;
     }
     
-pub fn initStreamingSource(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame) JSValue {
-            _ = &global;
+pub fn initStreamingSource(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame) bun.JSError!JSValue {
             _ = &frame;
             if (self.destroyed) {
                 return JSValue.js_undefined;
+            }
+            if (self.isReceiveOnly()) {
+                return global.ERR(.INVALID_STATE, "Stream is not writable", .{}).throw();
             }
             self.inner.outbound_started = true;
             if (self.state) |st| {
@@ -987,7 +998,10 @@ pub fn destroy(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame) bu
 pub fn resetStream(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame) JSValue {
             _ = &global;
             if (self.destroyed) {
-                return JSValue.js_undefined;
+                return JSValue.jsBoolean(true);
+            }
+            if (self.isReceiveOnly()) {
+                return JSValue.jsBoolean(false);
             }
             const code = errorCodeArg(frame.argument(0));
             if (self.state) |st| {
@@ -1007,7 +1021,7 @@ pub fn resetStream(self: *QuicStream, global: *JSGlobalObject, frame: *CallFrame
                 self.pending_reset_code = code;
             }
             _ = self.flushAbortSync();
-            return JSValue.js_undefined;
+            return JSValue.jsBoolean(true);
     }
     
 pub fn flushAbortSync(self: *QuicStream) void {

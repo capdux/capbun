@@ -1830,5 +1830,14 @@ int us_quic_socket_peer_refused(us_quic_socket_t *s) {
 
 void us_quic_stream_hold_window(us_quic_stream_t *s, int hold) {
     if (!s || !s->stream) return;
-    lsquic_stream_wantread(s->stream, hold ? 0 : 1);
+    lsquic_stream_hold_window(s->stream, hold);
+}
+
+int us_quic_stream_reset_received(us_quic_stream_t *s) {
+    return s && s->stream && lsquic_stream_reset_received(s->stream);
+}
+
+int us_quic_stream_connection_failed(us_quic_stream_t *s) {
+    return s && s->stream &&
+        lsquic_conn_status(lsquic_stream_conn(s->stream), NULL, 0) == LSCONN_ST_ERROR;
 }

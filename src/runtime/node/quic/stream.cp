@@ -317,6 +317,13 @@ pub @c struct QuicStream {
         return _.raw == null;
     }
 
+    fn isReceiveOnly(): bool {
+        const id = _.streamId();
+        if (id < 0 || (id & STREAM_ID_UNI_BIT) == 0) return false;
+        const sp = _.session_ptr ?? return false;
+        return ((id & 1) == 0) == sp.isServer();
+    }
+
     pub fn sessionRef(): (*session.QuicSession)? {
         return _.session_ptr;
     }
@@ -742,7 +749,7 @@ pub @c struct QuicStream {
     }
 
     pub fn attachSource(*_, global: *JSGlobalObject, frame: *CallFrame): bun.JSError!JSValue {
-        if (_.destroyed) return JSValue.js_undefined;
+        if (_.destroyed || _.isReceiveOnly()) return JSValue.js_undefined;
         const source = frame.argument(0);
         if (!source.isEmptyOrUndefinedOrNull()) {
             if (ab := source.asArrayBuffer(global)) {
@@ -758,10 +765,12 @@ pub @c struct QuicStream {
         return JSValue.js_undefined;
     }
 
-    pub fn initStreamingSource(*_, global: *JSGlobalObject, frame: *CallFrame): JSValue {
-        * = global;
+    pub fn initStreamingSource(*_, global: *JSGlobalObject, frame: *CallFrame): bun.JSError!JSValue {
         * = frame;
         if (_.destroyed) return JSValue.js_undefined;
+        if (_.isReceiveOnly()) {
+            return global.ERR(.INVALID_STATE, "Stream is not writable", .{}).throw();
+        }
         _.inner.outbound_started = true;
         if (st := _.state) {
             st.has_outbound = 1;
@@ -857,7 +866,8 @@ pub @c struct QuicStream {
 
     pub fn resetStream(*_, global: *JSGlobalObject, frame: *CallFrame): JSValue {
         * = global;
-        if (_.destroyed) return JSValue.js_undefined;
+        if (_.destroyed) return JSValue.jsBoolean(true);
+        if (_.isReceiveOnly()) return JSValue.jsBoolean(false);
         const code = errorCodeArg(frame.argument(0));
         if (st := _.state) {
             st.write_ended = 1;
@@ -874,7 +884,7 @@ pub @c struct QuicStream {
             _.pending_reset_code = code;
         }
         _.flushAbortSync();
-        return JSValue.js_undefined;
+        return JSValue.jsBoolean(true);
     }
 
     fn flushAbortSync(*_) {

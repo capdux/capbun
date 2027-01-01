@@ -145,15 +145,20 @@ export fn register(qctx: *quic.Context) {
         if (len > 0) {
             unsafe { bun.handleOom(stream.body_buffer.appendSlice(data[0..len])); }
         }
+        if (fin != 0) stream.fin_received = true;
+        if (fin != 0 && stream.headers_delivered && s.connectionFailed()) {
+            if (cl := stream.client) {
+                if (cl.state.content_length == null) {
+                    stream.session.fail(stream, error.HTTP3ProtocolError);
+                    return;
+                }
+            }
+        }
         stream.session.deliver(stream, fin != 0);
         if (fin != 0) return;
         if (st := s.ext(Stream).*) {
-            if (st.read_paused) return;
             if (cl := st.client) {
-                if (cl.holdsOffReceiving()) {
-                    st.read_paused = true;
-                    s.wantRead(false);
-                }
+                s.holdWindow(cl.holdsOffReceiving());
             }
         }
     }
@@ -176,6 +181,16 @@ export fn register(qctx: *quic.Context) {
         s.ext(Stream).* = null;
         stream.qstream = null;
         stream.peer_rejected = s.resetCode() == 0x10B || s.refusedByGoaway();
+        if (!stream.fin_received && stream.headers_delivered) {
+            if (s.resetReceived()) {
+                stream.session.fail(stream, error.HTTP3StreamReset);
+            } else if (s.connectionFailed()) {
+                stream.session.fail(stream, error.HTTP3ProtocolError);
+            } else {
+                stream.session.fail(stream, error.ConnectionClosed);
+            }
+            return;
+        }
         stream.session.deliver(stream, true);
     }
 }

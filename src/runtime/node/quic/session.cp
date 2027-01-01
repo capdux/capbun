@@ -948,6 +948,10 @@ pub @c struct QuicSession {
                         const args: [2]JSValue = [ qs.handle(), JSValue.jsNumber(dir) ];
                         vm.eventLoop().runCallback(cb, global, _.handle(), unsafe { &args });
                     }
+                } else {
+                    if (cb := quic.callbacksGet(global, "onStreamAvailable")) {
+                        vm.eventLoop().runCallback(cb, global, qs.handle(), []);
+                    }
                 }
             },
             .new_token tok => {
@@ -1629,7 +1633,7 @@ pub @c struct QuicSession {
         if (app || code != 0 || reason.len > 0) {
             const nul_reason = dupeBytesZ(reason);
             defer bun.freeSensitive(bun.default_allocator, nul_reason);
-            const r_ptr: [*:0]const u8 = if (reason.len > 0) unsafe { nul_reason.ptr as [*:0]const u8 } else "close";
+            const r_ptr: [*:0]const u8 = if (reason.len > 0) unsafe { nul_reason.ptr as [*:0]const u8 } else "";
             ffi.lsquic_conn_abort_error(c, if (app) 1 else 0, @intCast(@min(code, std.math.maxInt(u32))), r_ptr);
         } else {
             ffi.lsquic_conn_close(c);
