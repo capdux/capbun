@@ -659,6 +659,7 @@ pub fn drainOutbound(self: *QuicStream) void {
                     _ = ffi.lsquic_stream_shutdown(r, 1);
                     self.wrote_to_lsquic = true;
                     self.inner.outbound_fin_pending = false;
+                    _ = self.inner.outbound_data.clearAndFree();
                     if (self.state) |st| {
                         _ = &st;
                         st.fin_sent = 1;
@@ -700,7 +701,7 @@ pub fn drainOutbound(self: *QuicStream) void {
 pub fn sendFin(self: *QuicStream, r: *ffi.lsquic_stream) void {
             _ = ffi.lsquic_stream_shutdown(r, 1);
             self.wrote_to_lsquic = true;
-            _ = self.inner.outbound_data.clearRetainingCapacity();
+            _ = self.inner.outbound_data.clearAndFree();
             self.inner.outbound_fin_pending = false;
             self.inner.outbound_trailers_pending = false;
             if (self.state) |st| {

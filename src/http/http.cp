@@ -237,7 +237,7 @@ pub struct Flags {
     h3_alt_svc_failed: bool = false,
     is_waiting_cert_verification: bool = false,
     pool_bypass: PoolBypass = .off,
-    _: u8 = 0,
+    _: u7 = 0,
 }
 
 pub const SOCKET_FLAGS: u32 = if (bun.Environment.isLinux)

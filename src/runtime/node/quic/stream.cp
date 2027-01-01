@@ -608,6 +608,7 @@ pub @c struct QuicStream {
                 * = ffi.lsquic_stream_shutdown(r, 1);
                 _.wrote_to_lsquic = true;
                 _.inner.outbound_fin_pending = false;
+                _.inner.outbound_data.clearAndFree();
                 if (st := _.state) st.fin_sent = 1;
                 if ((_.streamId() & STREAM_ID_UNI_BIT) != 0) {
                     * = ffi.lsquic_stream_shutdown(r, 0);
@@ -640,7 +641,7 @@ pub @c struct QuicStream {
     fn sendFin(*_, r: *ffi.lsquic_stream) {
         * = ffi.lsquic_stream_shutdown(r, 1);
         _.wrote_to_lsquic = true;
-        _.inner.outbound_data.clearRetainingCapacity();
+        _.inner.outbound_data.clearAndFree();
         _.inner.outbound_fin_pending = false;
         _.inner.outbound_trailers_pending = false;
         if (st := _.state) st.fin_sent = 1;

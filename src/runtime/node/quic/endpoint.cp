@@ -1163,11 +1163,29 @@ pub @c struct QuicEndpoint {
                     return global.ERR(.INVALID_STATE, "This endpoint's client engine was created for a raw ALPN; use a separate QuicEndpoint for an HTTP/3 connection", .{}).throw();
                 }
             }
-            const fresh = tls.TlsContext.init(unsafe { &config }) catch {
-                return global.throw("Failed to initialize TLS context", .{});
-            };
-            if (*old := _.inner.client_tls) old.~init();
-            _.inner.client_tls = fresh;
+            let want_rebuild = !std.mem.eql(u8, alpn_cstr, _.inner.client_alpn);
+            if (!want_rebuild && options.isObject()) {
+                if (tp := options.get(global, "transportParams")?) {
+                    if (tp.isObject()) {
+                        if (v := readU64Opt(global, tp, "initialMaxStreamsBidi")?) {
+                            if (v != _.client_local_tp.initial_max_streams_bidi) want_rebuild = true;
+                        }
+                        if (v := readU64Opt(global, tp, "initialMaxStreamsUni")?) {
+                            if (v != _.client_local_tp.initial_max_streams_uni) want_rebuild = true;
+                        }
+                    }
+                }
+            }
+            if (want_rebuild && ffi.lsquic_engine_conn_count(_.client_engine.?) == 0) {
+                ffi.lsquic_engine_destroy(_.client_engine.?);
+                _.client_engine = _.buildEngine(false, unsafe { &config }, options, global)?;
+            } else {
+                const fresh = tls.TlsContext.init(unsafe { &config }) catch {
+                    return global.throw("Failed to initialize TLS context", .{});
+                };
+                if (*old := _.inner.client_tls) old.~init();
+                _.inner.client_tls = fresh;
+            }
         }
 
         let idle_secs: u64? = null;

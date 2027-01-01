@@ -2682,18 +2682,18 @@ class QuicStream {
     const inner = this.#inner;
 
     if (inner.pendingTrailers) {
-      const pending = inner.pendingTrailers;
-      inner.pendingTrailers = undefined;
       let sent = false;
       try {
-        sent = Boolean(this.sendTrailers(pending));
+        sent = Boolean(this.sendTrailers(inner.pendingTrailers));
       } catch (err) {
         this.destroy(err);
         return;
       }
       if (!sent) {
-        this.destroy(new ERR_INVALID_STATE("Failed to send trailing headers"));
+        this.destroy(ERR_QUIC_STREAM_ABORTED("Failed to submit trailing headers"));
+        return;
       }
+      inner.pendingTrailers = undefined;
     } else {
       const { onwanttrailers } = inner;
       if (typeof onwanttrailers === "function") safeCallbackInvoke(onwanttrailers, this);
