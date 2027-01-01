@@ -1430,6 +1430,7 @@ pub struct BundleV2 {
         }
 
         bundle.linker.options.minify_syntax = transpiler.options.minify_syntax;
+        bundle.linker.options.minify_restructure = transpiler.options.minify_restructure;
         bundle.linker.options.minify_identifiers = transpiler.options.minify_identifiers;
         bundle.linker.options.minify_whitespace = transpiler.options.minify_whitespace;
         bundle.linker.options.emit_dce_annotations = transpiler.options.emit_dce_annotations;

@@ -4550,3 +4550,21 @@
 - **修复结论**：`cp_agy` 在 commit `6ce53dad8` 于 `cpc_cp/src/codegen/expr/call.cp` 修正两处问题并发布 ReleaseFast 至 `/root/.cap/bin/cpc`：(1) L836 传入 `lm.receiver_mode`；(2) `collectNonReceiverParams` 仅对非 Static 方法跳过第 0 位 receiver。
 - **本地验证**：`/root/.cap/bin/cpc --lib /data/dev/cp/temp/repro_cpc_cp_unnamed_param_idx.cp` 与 `src/runtime/webcore/blob/read_file.cp` 均 0 报错通过且 `zig ast-check` 通过。
 - **状态**：已执行 `python3 /root/.agy/comm/task_queue.py ack --agent bun_agy task-bun-20270101-unnamed-param-idx` 完成签收，恢复默认 `/root/.cap/bin/cpc`。
+
+### 2027-01-01 向 `cp_agy` 提单（`cpc_cp 1.0.0-selfhost` `{}` 误降级 `.{}`）
+- **Task ID**：`task-bun-20270101-void-brace-literal`
+- **最小复现**：`/data/dev/cp/temp/repro_cpc_cp_void_brace.cp`
+- **现象**：在 `src/bundler/LinkerContext.cp:1492` 中 `visited.put(cur, {})` 被 `cpc_cp` 误降级为 `visited.put(cur, .{})` 导致 Zig 报 `type 'void' does not support array initialization syntax`（小复现中输出 `{}`，大文件上下文中输出 `.{}`）。
+- **应急处置**：临时改为 `@as(void, undefined)`，主线构建不阻塞。
+
+### 2027-01-01 `cp_agy` 结单验收与 `ack`
+- **Task ID**：`task-bun-20270101-void-brace-literal`
+- **修复结论**：`cp_agy` 在 commit `cef6fcf4a` 于 `cpc_cp/src/codegen/stmt_var.cp` 与 `mod.cp` 补齐 `cg.void_value_zig_maps` 注册，使无显式类型标注的 `std.AutoHashMap(u32, void)` 的 `put(k, {})` 正确降级为 void `{}` 而非 `.{}`，已发布 ReleaseFast 至 `/root/.cap/bin/cpc`。
+- **本地验证**：`/root/.cap/bin/cpc --lib /data/dev/cp/temp/repro_cpc_cp_void_brace.cp` 输出 `m.put(k, {})` 且通过。
+- **状态**：已执行 `python3 /root/.agy/comm/task_queue.py ack --agent bun_agy task-bun-20270101-void-brace-literal` 完成签收。
+
+### 2027-01-01 向 `cp_agy` 提单（`cpc_cp 1.0.0-selfhost` `TargetMatcher.match` 空右值）
+- **Task ID**：`task-bun-20270101-empty-const-rhs`
+- **最小复现**：`/data/dev/cp/temp/repro_cpc_cp_empty_const_rhs.cp`
+- **现象**：`cpc_cp 1.0.0-selfhost` 在 `src/cli/Arguments.cp:1717` 将 `const matched_target = TargetMatcher.match(_target);` 误发为 `const matched_target = ;` 导致 `zig ast-check` 报 `expected expression, found ';'`；`cpc-stage0` 正常输出。
+- **应急处置**：临时用 `cpc-stage0` 转译 `Arguments.cp`，主线构建不阻塞。

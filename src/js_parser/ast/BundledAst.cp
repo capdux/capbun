@@ -71,7 +71,7 @@ let empty_u32s: [0]u32 = undefined;
     target: bun.options.Target = .browser,
     module_type: bun.options.ModuleType = .unknown,
 
-    // const_values: ConstValuesMap = .{},
+    const_values: ConstValuesMap = .{},
     ts_enums: Ast.TsEnumsMap = .{},
 
     flags: BundledAstFlags = .{},
@@ -117,7 +117,7 @@ let empty_u32s: [0]u32 = undefined;
 
             target: _.target,
 
-            // .const_values = this.const_values,
+            const_values: _.const_values,
             ts_enums: _.ts_enums,
 
             uses_exports_ref: _.flags.uses_exports_ref,
@@ -170,7 +170,7 @@ let empty_u32s: [0]u32 = undefined;
 
             target: ast.target,
 
-            // .const_values = ast.const_values,
+            const_values: ast.const_values,
             ts_enums: ast.ts_enums,
 
             flags: .{

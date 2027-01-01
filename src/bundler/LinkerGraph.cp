@@ -189,7 +189,8 @@ pub struct AsyncDependencyState {
 
     is_scb_bitset: BitSet = {},
 
-    /// This is for cross-module inlining of TypeScript enum constants
+    /// This is for cross-module inlining of constants and TypeScript enum constants
+    const_values: js_ast.Ast.ConstValuesMap = {},
     ts_enums: js_ast.Ast.TsEnumsMap = {},
 
     static fn init(allocator: std.mem.Allocator, file_count: usize): !LinkerGraph {
@@ -501,6 +502,24 @@ pub struct AsyncDependencyState {
                 sym_dest[sym_i] = bun.handleOom(sym_src[sym_i].clone(_.allocator));
             }
             _.symbols = js_ast.Symbol.Map.initList(symbols);
+        }
+
+        {
+            let count: usize = 0;
+            for (const_values of _.ast.items(.const_values)) {
+                count += const_values.count();
+            }
+            if (count > 0) {
+                _.const_values.ensureTotalCapacity(_.allocator, count)?;
+                for (const_values of _.ast.items(.const_values)) {
+                    const keys = const_values.keys();
+                    const values = const_values.values();
+                    let c_i: usize = 0;
+                    while (c_i < keys.len) : (c_i += 1) {
+                        _.const_values.putAssumeCapacity(keys[c_i], values[c_i]);
+                    }
+                }
+            }
         }
 
         {

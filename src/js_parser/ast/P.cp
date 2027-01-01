@@ -7147,8 +7147,7 @@ pub fn NewParser_(
                 has_import_meta: p.has_import_meta,
 
                 hashbang: hashbang,
-                // TODO: cross-module constant inlining
-                // .const_values = p.const_values,
+                const_values: p.const_values,
                 ts_enums: p.computeTsEnumsMap(allocator)?,
                 import_meta_ref: p.import_meta_ref,
 

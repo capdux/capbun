@@ -62,6 +62,7 @@ let empty_u32s: [0]u32 = undefined;
     redirect_import_record_index: u32? = null,
 
     target: bun.options.Target = .browser,
+    const_values: ConstValuesMap = .{},
     ts_enums: TsEnumsMap = .{},
 
     has_commonjs_export_names: bool = false,

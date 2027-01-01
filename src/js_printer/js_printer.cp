@@ -519,7 +519,7 @@ pub struct Options {
     module_type: options.Format = .esm,
 
     // /// Used for cross-module inlining of import items when bundling
-    // const_values: Ast.ConstValuesMap = .{},
+    const_values: Ast.ConstValuesMap = .{},
     ts_enums: Ast.TsEnumsMap = {},
 
     // If we're writing out a source map, this table of line start indices lets
@@ -2266,6 +2266,13 @@ fn NewPrinter(
             p.depth += 1;
             defer p.depth -= 1;
             let flags = in_flags;
+
+            if (p.options.bundling && (p.options.ts_enums.count() > 0 || p.options.const_values.count() > 0) && expr.data == .e_binary) {
+                if (folded := tryLateFoldBinary(p, expr)) {
+                    p.printExpr(folded, level, flags);
+                    return;
+                }
+            }
 
             switch (expr.data) {
                 .e_missing => {},
@@ -5488,6 +5495,85 @@ fn NewPrinter(
                     },
                 }
             }
+        }
+
+        static fn resolveLateConst(p: *Printer, expr: Expr, did_resolve: *bool): Expr {
+            switch (expr.data) {
+                .e_import_identifier => |id| {
+                    const sym_ref = p.symbols().follow(id.ref);
+                    if (val := p.options.const_values.get(sym_ref)) {
+                        if (val.data == .e_string || val.data == .e_number || val.data == .e_boolean || val.data == .e_null || val.data == .e_undefined) {
+                            did_resolve.* = true;
+                            return val;
+                        }
+                    }
+                },
+                .e_dot => |e| {
+                    if (e.optional_chain == null) {
+                        if (inlined := tryToGetImportedEnumValue(p, e.target, e.name)) {
+                            did_resolve.* = true;
+                            return switch (inlined) {
+                                .number num => .{ data: { e_number: { value: num } }, loc: expr.loc },
+                                .string str => .{ data: { e_string: str }, loc: expr.loc },
+                            };
+                        }
+                    }
+                },
+                .e_binary => |bin| {
+                    const left = resolveLateConst(p, bin.left, did_resolve);
+                    const right = resolveLateConst(p, bin.right, did_resolve);
+                    if (did_resolve.*) {
+                        switch (bin.op) {
+                            .bin_add => {
+                                if (left.data == .e_string && right.data == .e_string) {
+                                    const joined_ptr = p.options.allocator.create(E.String) catch return expr;
+                                    joined_ptr.* = E.String.concatAny(left.data.e_string, right.data.e_string, p.options.allocator);
+                                    return .{ data: { e_string: joined_ptr }, loc: expr.loc };
+                                }
+                            },
+                            .bin_lt, .bin_gt, .bin_le, .bin_ge => {
+                                if (vals := Expr.extractStringValues(left.data, right.data, p.options.allocator)) {
+                                    const ord = vals[0].order(vals[1]);
+                                    const res = switch (bin.op) {
+                                        .bin_lt => ord == .lt,
+                                        .bin_gt => ord == .gt,
+                                        .bin_le => ord != .gt,
+                                        .bin_ge => ord != .lt,
+                                        else => unreachable,
+                                    };
+                                    return .{ data: { e_boolean: { value: res } }, loc: expr.loc };
+                                }
+                            },
+                            .bin_strict_eq, .bin_strict_ne => {
+                                let eq: bool? = null;
+                                if (vals := Expr.extractStringValues(left.data, right.data, p.options.allocator)) {
+                                    eq = vals[0].order(vals[1]) == .eq;
+                                } else if (left.data == .e_number && right.data == .e_number) {
+                                    eq = left.data.e_number.value == right.data.e_number.value;
+                                } else if (left.data == .e_boolean && right.data == .e_boolean) {
+                                    eq = left.data.e_boolean.value == right.data.e_boolean.value;
+                                }
+                                if (e_val := eq) {
+                                    const res = if (bin.op == .bin_strict_eq) e_val else !e_val;
+                                    return .{ data: { e_boolean: { value: res } }, loc: expr.loc };
+                                }
+                            },
+                            else => {},
+                        }
+                    }
+                },
+                else => {},
+            }
+            return expr;
+        }
+
+        static fn tryLateFoldBinary(p: *Printer, expr: Expr): Expr? {
+            let did_resolve = false;
+            const res = resolveLateConst(p, expr, &did_resolve);
+            if (did_resolve && (res.data == .e_boolean || res.data == .e_string || res.data == .e_number)) {
+                return res;
+            }
+            return null;
         }
 
         static fn tryToGetImportedEnumValue(p: *Printer, target: Expr, name: []const u8): js_ast.InlinedEnumValue.Decoded? {

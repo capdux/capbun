@@ -76,6 +76,7 @@ pub struct _LinkerOptions {
     tree_shaking: bool = true,
     minify_whitespace: bool = false,
     minify_syntax: bool = false,
+    minify_restructure: bool = false,
     minify_identifiers: bool = false,
     banner: []const u8 = "",
     footer: []const u8 = "",
@@ -1489,7 +1490,7 @@ pub struct LinkerContext {
         while (stack.items.len > 0) {
             const cur = stack.pop().?;
             if (visited.contains(cur)) continue;
-            visited.put(cur, {}) catch return false;
+            visited.put(cur, @as(void, undefined)) catch return false;
             const recs = import_records_all[cur].slice();
             for (rec of recs) {
                 if (rec.kind != .stmt || !rec.source_index.isValid()) continue;
@@ -1540,11 +1541,11 @@ pub struct LinkerContext {
                 Ref.None,
             .commonjs_named_exports_deoptimized = flags.wrap == .cjs,
             .commonjs_module_exports_assigned_deoptimized = ast.flags.commonjs_module_exports_assigned_deoptimized,
-            // .const_values = _.graph.const_values,
+            .const_values = _.graph.const_values,
             .ts_enums = _.graph.ts_enums,
 
             .minify_whitespace = _.options.minify_whitespace,
-            .minify_syntax = _.options.minify_syntax,
+            .minify_syntax = _.options.minify_syntax || _.options.minify_restructure,
             .input_module_type = ast.module_type,
             .module_type = _.options.output_format,
             .print_dce_annotations = _.options.emit_dce_annotations,

@@ -1018,6 +1018,9 @@ struct IndentGuard {
                     if (syntax := minify.getBooleanLoose(globalThis, "syntax")?) {
                         cfg_guard.cfg.minify.syntax = syntax;
                     }
+                    if (restructure := minify.getBooleanLoose(globalThis, "restructure")?) {
+                        if (restructure) cfg_guard.cfg.minify.syntax = true;
+                    }
                     if (syntax := minify.getBooleanLoose(globalThis, "identifiers")?) {
                         cfg_guard.cfg.minify.identifiers = syntax;
                     }

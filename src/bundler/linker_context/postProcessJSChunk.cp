@@ -89,7 +89,7 @@ pub fn postProcessJSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chu
             print_dce_annotations: c.options.emit_dce_annotations,
             mangled_props: &c.mangled_props,
             module_info: module_info,
-            // const_values: c.graph.const_values,
+            const_values: c.graph.const_values,
         };
 
         let cross_chunk_import_records = ImportRecord.List.initCapacity(worker.allocator, chunk.cross_chunk_imports.len) catch unreachable;
@@ -1146,7 +1146,7 @@ pub fn generateEntryPointTailJS(
         minify_syntax: c.options.minify_syntax,
         mangled_props: &c.mangled_props,
         module_info: module_info,
-        // const_values: c.graph.const_values,
+        const_values: c.graph.const_values,
     };
 
     const tail_parts: [1]Part = [Part{ stmts: stmts.items }];

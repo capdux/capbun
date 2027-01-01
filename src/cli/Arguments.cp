@@ -293,6 +293,7 @@ pub const build_only_params = [
     clap.parseParam("--emit-dce-annotations           Re-emit DCE annotations in bundles. Enabled by default unless --minify-whitespace is passed.") catch unreachable,
     clap.parseParam("--minify                         Enable all minification flags") catch unreachable,
     clap.parseParam("--minify-syntax                  Minify syntax and inline data") catch unreachable,
+    clap.parseParam("--minify-restructure             Minify syntax with restructuring") catch unreachable,
     clap.parseParam("--minify-whitespace              Minify whitespace") catch unreachable,
     clap.parseParam("--minify-identifiers             Minify identifiers") catch unreachable,
     clap.parseParam("--keep-names                     Preserve original function and class names when minifying") catch unreachable,
@@ -1599,7 +1600,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         }
 
         const minify_flag = args.flag("--minify") || production;
-        ctx.bundler_options.minify_syntax = minify_flag || args.flag("--minify-syntax");
+        ctx.bundler_options.minify_syntax = minify_flag || args.flag("--minify-syntax") || args.flag("--minify-restructure");
         ctx.bundler_options.minify_whitespace = minify_flag || args.flag("--minify-whitespace");
         ctx.bundler_options.minify_identifiers = minify_flag || args.flag("--minify-identifiers");
         ctx.bundler_options.keep_names = args.flag("--keep-names");
