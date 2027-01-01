@@ -1403,7 +1403,7 @@ pub fn connect(self: *JSValkeyClient) !void {
 .enabled => vm.rareData().defaultClientSslCtx(),
 .custom => |*custom| brk: {
             _ = &custom;
-            if ((custom.ca == null)) {
+            if (((custom.ca == null) and (custom.ca_file_name == null))) {
                 var err: uws.create_bun_socket_error_t = .none;
                 _ = &err;
                 if (vm.rareData().sslCtxCache().getOrCreate(custom, (&err))) |ctx| {
@@ -1745,7 +1745,14 @@ pub fn fromJS(globalObject: *jsc.JSGlobalObject, options_obj: jsc.JSValue) !valk
                             _ = &ssl_config;
                             result.tls = .{ .custom = ssl_config };
                         } else {
-                            return globalObject.throwInvalidArgumentType("tls", "tls", "object");
+                            if ((result.check_server_identity != .zero)) {
+                                var default_ssl = jsc.API.ServerConfig.SSLConfig.zero;
+                                _ = &default_ssl;
+                                default_ssl.reject_unauthorized = @intFromBool(globalObject.bunVM().getTLSRejectUnauthorized());
+                                result.tls = .{ .custom = default_ssl };
+                            } else {
+                                return globalObject.throwInvalidArgumentType("tls", "tls", "object");
+                            }
                         }
                     } else {
                         return globalObject.throwInvalidArgumentType("tls", "tls", "boolean or object");
@@ -1954,8 +1961,14 @@ pub fn onHandshake_(client: *JSValkeyClient, _: anytype, success: i32, ssl_error
                             return try failHandshake(client, vm, ex); }); });
                         }
                         const args: [2]jsc.JSValue = [2]jsc.JSValue{ host_js, cert_js };
-                        const result = (blk_catch_43: { break :blk_catch_43 ((csi_cb.call(client.globalObject, .js_undefined, (&args))) catch |__ce_43| { _ = &__ce_43; const ex = ((client.globalObject.tryTakeException()) orelse (.js_undefined));
+                        const result = (blk_catch_43: { break :blk_catch_43 ((csi_cb.call(client.globalObject, .js_undefined, (&args))) catch |__ce_43| { _ = &__ce_43; if ((client.client.socket.isClosed() or (@as(*BoringSSL.c.SSL, @alignCast(@ptrCast(client.client.socket.getNativeHandle()))) != ssl_ptr))) {
+                            return;
+                        }
+                        const ex = ((client.globalObject.tryTakeException()) orelse (.js_undefined));
                         return try failHandshake(client, vm, ex); }); });
+                        if ((client.client.socket.isClosed() or (@as(*BoringSSL.c.SSL, @alignCast(@ptrCast(client.client.socket.getNativeHandle()))) != ssl_ptr))) {
+                            return;
+                        }
                         if (result.toBoolean()) {
                             if ((result.isObject() and (result.asAnyPromise() == null))) {
                                 return try failHandshake(client, vm, result);

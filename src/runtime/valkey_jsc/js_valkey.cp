@@ -1503,7 +1503,7 @@ pub struct JSValkeyClient {
             .enabled => vm.rareData().defaultClientSslCtx(),
             .custom => |*custom| brk: {
                 * = custom;
-                if (custom.ca == null) {
+                if (custom.ca == null && custom.ca_file_name == null) {
                     let err: uws.create_bun_socket_error_t = .none;
                     if (ctx := vm.rareData().sslCtxCache().getOrCreate(custom, &err)) {
                         break :brk ctx;
@@ -1980,9 +1980,15 @@ pub fn SocketHandler(comptime ssl: bool): type {
                         }
                         const args: [2]jsc.JSValue = [host_js, cert_js];
                         const result = csi_cb.call(client.globalObject, .js_undefined, &args) catch {
+                            if (client.client.socket.isClosed() || @as(*BoringSSL.c.SSL, @ptrCast(client.client.socket.getNativeHandle())) != ssl_ptr) {
+                                return;
+                            }
                             const ex = client.globalObject.tryTakeException() ?? .js_undefined;
                             return (failHandshake(client, vm, ex))?;
                         };
+                        if (client.client.socket.isClosed() || @as(*BoringSSL.c.SSL, @ptrCast(client.client.socket.getNativeHandle())) != ssl_ptr) {
+                            return;
+                        }
                         if (result.toBoolean()) {
                             if (result.isObject() && result.asAnyPromise() == null) {
                                 return (failHandshake(client, vm, result))?;
@@ -2165,6 +2171,10 @@ struct Options {
                 }
                 if (ssl_config := (jsc.API.ServerConfig.SSLConfig.fromJS(globalObject.bunVM(), globalObject, tls))?) {
                     result.tls = .{ .custom = ssl_config };
+                } else if (result.check_server_identity != .zero) {
+                    let default_ssl = jsc.API.ServerConfig.SSLConfig.zero;
+                    default_ssl.reject_unauthorized = @intFromBool(globalObject.bunVM().getTLSRejectUnauthorized());
+                    result.tls = .{ .custom = default_ssl };
                 } else {
                     return globalObject.throwInvalidArgumentType("tls", "tls", "object");
                 }
