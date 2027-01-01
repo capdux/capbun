@@ -104,6 +104,15 @@ pub fn untyped() DeclaredCaptureRecord {
     }
 };
 
+pub const ModuleRequestRecord = struct {
+    words: [7]u32,
+    
+pub fn importEval(target_mod_id: u32) ModuleRequestRecord {
+            const w: [7]u32 = [7]u32{ target_mod_id, 0, 0, 0, 1, 0, NONE };
+            return ModuleRequestRecord{ .words = w };
+    }
+};
+
 pub const VariableRecord = struct {
     words: [10]u32,
     
@@ -411,6 +420,7 @@ pub const MINIMAL_BODY_CODE_WORDS: usize = 12;
 pub const CONSOLE_LOG_HELLO_CODE_WORDS: usize = 41;
 pub const CONSOLE_LOG_HELLO_VALUE_COUNT: u32 = 6;
 pub const VARIABLE_WORDS: usize = 10;
+pub const MODULE_REQUEST_WORDS: usize = 7;
 pub const MODULE_EXPORT_WORDS: usize = 14;
 pub const VAR_INIT_UNINITIALIZED: u32 = 0;
 pub const VAR_INIT_UNDEFINED: u32 = 1;

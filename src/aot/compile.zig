@@ -2364,6 +2364,8 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         _ = &var_total;
         var export_total: u64 = 0;
         _ = &export_total;
+        var request_total: u64 = 0;
+        _ = &request_total;
         {
             var vm_i: usize = 0;
             _ = &vm_i;
@@ -2376,6 +2378,17 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                     }
                 }
                 export_total = (export_total + @as(u64, @intCast(vl.exports.items.len)));
+                for (vl.dep_paths.items) |dep_path| {
+                    _ = &dep_path;
+                    var pmi_r: usize = 0;
+                    _ = &pmi_r;
+                    while ((pmi_r < mod_count)) : (pmi_r = (pmi_r + 1)) {
+                        if (std.mem.eql(u8, output.program.modules.items[@as(usize, @intCast(pmi_r))].path.items, dep_path)) {
+                            request_total = (request_total + 1);
+                            break;
+                        }
+                    }
+                }
             }
         }
         const entry_count: u64 = @as(u64, @intCast((if ((output.entry_points.items.len > 0)) output.entry_points.items.len else mod_count)));
@@ -2391,6 +2404,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.DeclaredCaptures)))] = @as(u64, @intCast(dc_count));
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Variables)))] = var_total;
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Modules)))] = @as(u64, @intCast(mod_count));
+        totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.ModuleRequests)))] = request_total;
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.ModuleExports)))] = export_total;
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Functions)))] = @as(u64, @intCast(fn_count));
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Code)))] = @as(u64, @intCast(code_count));
@@ -2462,6 +2476,8 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         _ = &code_base;
         var var_base: u32 = 0;
         _ = &var_base;
+        var request_base: u32 = 0;
+        _ = &request_base;
         var export_base: u32 = 0;
         _ = &export_base;
         var mi: usize = 0;
@@ -2487,6 +2503,22 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             const per_mod_flags: u32 = ((if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (has_req_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0));
             var mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(mod_str_id, disp_str_id, fn_base, 0, 1, lowered.module_is_async, per_mod_flags);
             _ = &mod_rec;
+            var mod_req_count: u32 = 0;
+            _ = &mod_req_count;
+            for (lowered.dep_paths.items) |dep_path| {
+                _ = &dep_path;
+                if (path_to_mod_id.get(dep_path)) |target_mod_u32| {
+                    _ = &target_mod_u32;
+                    const rrec = wire_records.ModuleRequestRecord.importEval(target_mod_u32);
+                    _ = try sections.pushRecords(.ModuleRequests, rrec.words[0..wire_records.MODULE_REQUEST_WORDS], 1);
+                    mod_req_count = (mod_req_count + 1);
+                }
+            }
+            if ((mod_req_count > 0)) {
+                mod_rec.words[15] = request_base;
+                mod_rec.words[16] = mod_req_count;
+                request_base = (request_base + mod_req_count);
+            }
             const mod_exp_count = @as(u32, @intCast(lowered.exports.items.len));
             var mod_own_var_count: u32 = 0;
             _ = &mod_own_var_count;
@@ -2899,25 +2931,25 @@ pub fn linkProgram(allocator: std.mem.Allocator, options: *const Options, log: *
         const prog = output.program;
         output.program = Program.init(allocator);
         _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
-        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_92: { __summary_moved = true; break :blk_mv_92 (blk: { __summary_moved = true; break :blk summary; }); }) } };
+        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_94: { __summary_moved = true; break :blk_mv_94 (blk: { __summary_moved = true; break :blk summary; }); }) } };
 }
 
 pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log) CompileOutcome {
         _ = &log;
-        const request = EngineRequest{ .options = (blk_u_93: {
-        break :blk_u_93 options.aot;
+        const request = EngineRequest{ .options = (blk_u_95: {
+        break :blk_u_95 options.aot;
 
-}), .identity = (blk_u_94: {
-        break :blk_u_94 options.executable_identity;
+}), .identity = (blk_u_96: {
+        break :blk_u_96 options.executable_identity;
 
-}), .image_form = (blk_u_95: {
-        break :blk_u_95 options.image_form;
+}), .image_form = (blk_u_97: {
+        break :blk_u_97 options.image_form;
 
-}), .thread_count = (blk_u_96: {
-        break :blk_u_96 options.threadCount();
+}), .thread_count = (blk_u_98: {
+        break :blk_u_98 options.threadCount();
 
-}), .lists_inlined_strings = (blk_u_97: {
-        break :blk_u_97 options.lists_modules;
+}), .lists_inlined_strings = (blk_u_99: {
+        break :blk_u_99 options.lists_modules;
 
 }) };
         var engine_options = (blk_catch_71: { break :blk_catch_71 ((EngineOptions.create(allocator, request)) catch |__ce_71| { _ = &__ce_71; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
@@ -2929,8 +2961,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__build_moved) { __build_moved = true; build.__cp_deinit(); } break :blk {}; });
         }
-        const aot_ptr = (blk_u_98: {
-        break :blk_u_98 options.aot;
+        const aot_ptr = (blk_u_100: {
+        break :blk_u_100 options.aot;
 
 });
         var hands_beside = true;
@@ -2967,8 +2999,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__bytes_moved) { __bytes_moved = true; bytes.__cp_deinit(); } break :blk {}; });
         }
-        if ((blk_u_100: {
-        break :blk_u_100 aot_ptr.checks_only;
+        if ((blk_u_102: {
+        break :blk_u_102 aot_ptr.checks_only;
 
 })) {
             _ = engine_options.checkOnly();
@@ -2989,8 +3021,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) };
         }
-        var eng = (blk_catch_74: { break :blk_catch_74 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_102: {
-        break :blk_u_102 (&engine_options.record);
+        var eng = (blk_catch_74: { break :blk_catch_74 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_104: {
+        break :blk_u_104 (&engine_options.record);
 
 }), "")) catch |__ce_74| { _ = &__ce_74; var msg = std.array_list.Managed(u8).init(allocator);
         _ = &msg;
@@ -3042,7 +3074,7 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk_catch_79: { break :blk_catch_79 ((imps.append(imp)) catch |__ce_79| { _ = &__ce_79;  }); });
         }
         _ = build.importers.clearRetainingCapacity();
-        var comp = Compilation{ .engine = (blk_mv_105: { __eng_moved = true; break :blk_mv_105 (blk: { __eng_moved = true; break :blk eng; }); }), .summary = (blk_mv_106: { __summary_moved = true; break :blk_mv_106 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_107: { __workers_moved = true; break :blk_mv_107 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
+        var comp = Compilation{ .engine = (blk_mv_107: { __eng_moved = true; break :blk_mv_107 (blk: { __eng_moved = true; break :blk eng; }); }), .summary = (blk_mv_108: { __summary_moved = true; break :blk_mv_108 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_109: { __workers_moved = true; break :blk_mv_109 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
         _ = &comp;
         var __comp_moved = false; _ = &__comp_moved;
         defer if (!__comp_moved) { __comp_moved = true; cp_drop(comp); };
@@ -3050,5 +3082,5 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__comp_moved) { __comp_moved = true; comp.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = is_internal, .statistics = stats_copy, .has_compilation = true } };
         }
-        return CompileOutcome{ .Ok = (blk_mv_108: { __comp_moved = true; break :blk_mv_108 (blk: { __comp_moved = true; break :blk comp; }); }) };
+        return CompileOutcome{ .Ok = (blk_mv_110: { __comp_moved = true; break :blk_mv_110 (blk: { __comp_moved = true; break :blk comp; }); }) };
 }

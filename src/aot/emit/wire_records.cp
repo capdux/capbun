@@ -225,12 +225,30 @@ pub struct DeclaredCaptureRecord {
 }
 
 pub const VARIABLE_WORDS: usize = 10;
+pub const MODULE_REQUEST_WORDS: usize = 7;
 pub const MODULE_EXPORT_WORDS: usize = 14;
 pub const VAR_INIT_UNINITIALIZED: u32 = 0;
 pub const VAR_INIT_UNDEFINED: u32 = 1;
 pub const EXPORT_KIND_VARIABLE: u32 = 0;
 pub const EXPORT_KIND_NAMESPACE: u32 = 1;
 pub const EXPORT_KIND_INDIRECT: u32 = 2;
+
+pub struct ModuleRequestRecord {
+    words: [7]u32,
+
+    static fn importEval(target_mod_id: u32): ModuleRequestRecord {
+        const w: [7]u32 = [
+            target_mod_id, // target (ModuleId)
+            0,             // phase (Evaluation)
+            0,             // is_dynamic_star_export
+            0,             // kind (Import)
+            1,             // completes
+            0,             // is_hoisted
+            NONE,          // star_place
+        ];
+        return ModuleRequestRecord{ words: w };
+    }
+}
 
 pub struct VariableRecord {
     words: [10]u32,

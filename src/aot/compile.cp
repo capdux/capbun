@@ -2137,6 +2137,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     const pk_count = dedup_pks.items.len;
     let var_total: u64 = 0;
     let export_total: u64 = 0;
+    let request_total: u64 = 0;
     {
         let vm_i: usize = 0;
         while (vm_i < mod_count) : (vm_i += 1) {
@@ -2145,6 +2146,15 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 if (exp_ent.var_id != wire_records.NONE) var_total += 1;
             }
             export_total += @as(u64, @intCast(vl.exports.items.len));
+            for (dep_path of vl.dep_paths.items) {
+                let pmi_r: usize = 0;
+                while (pmi_r < mod_count) : (pmi_r += 1) {
+                    if (std.mem.eql(u8, output.program.modules.items[pmi_r].path.items, dep_path)) {
+                        request_total += 1;
+                        break;
+                    }
+                }
+            }
         }
     }
     const entry_count: u64 = @as(u64, @intCast(if (output.entry_points.items.len > 0) output.entry_points.items.len else mod_count));
@@ -2160,6 +2170,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     totals[@intFromEnum(emit_layout.ProgramList.DeclaredCaptures)] = @as(u64, @intCast(dc_count));
     totals[@intFromEnum(emit_layout.ProgramList.Variables)] = var_total;
     totals[@intFromEnum(emit_layout.ProgramList.Modules)] = @as(u64, @intCast(mod_count));
+    totals[@intFromEnum(emit_layout.ProgramList.ModuleRequests)] = request_total;
     totals[@intFromEnum(emit_layout.ProgramList.ModuleExports)] = export_total;
     totals[@intFromEnum(emit_layout.ProgramList.Functions)] = @as(u64, @intCast(fn_count));
     totals[@intFromEnum(emit_layout.ProgramList.Code)] = @as(u64, @intCast(code_count));
@@ -2212,6 +2223,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     let dt_base: u32 = 0;
     let code_base: u32 = 0;
     let var_base: u32 = 0;
+    let request_base: u32 = 0;
     let export_base: u32 = 0;
 
     let mi: usize = 0;
@@ -2235,6 +2247,19 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         const has_req_cache = lowered.uses_require_cache;
         const per_mod_flags: u32 = (if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (has_req_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0);
         let mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(mod_str_id, disp_str_id, fn_base, 0, 1, lowered.module_is_async, per_mod_flags);
+        let mod_req_count: u32 = 0;
+        for (dep_path of lowered.dep_paths.items) {
+            if (target_mod_u32 := path_to_mod_id.get(dep_path)) {
+                const rrec = wire_records.ModuleRequestRecord.importEval(target_mod_u32);
+                sections.pushRecords(.ModuleRequests, rrec.words[0..wire_records.MODULE_REQUEST_WORDS], 1)?;
+                mod_req_count += 1;
+            }
+        }
+        if (mod_req_count > 0) {
+            mod_rec.words[15] = request_base;
+            mod_rec.words[16] = mod_req_count;
+            request_base += mod_req_count;
+        }
         const mod_exp_count = @as(u32, @intCast(lowered.exports.items.len));
         let mod_own_var_count: u32 = 0;
         if (mod_exp_count > 0) {
