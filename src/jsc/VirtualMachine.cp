@@ -1065,24 +1065,27 @@ pub fn setPendingInternalPromise(client: *VirtualMachine, promise: (*JSInternalP
 
 pub fn reportExceptionInHotReloadedModuleIfNeeded(client: *jsc.VirtualMachine) {
     const _watcher_guard = AddMainWatcherGuard{ client: client };
-    const promise = client.pendingInternalPromise() ?? return;
+    while (promise := client.pendingInternalPromise()) {
+        switch (promise.status()) {
+            .pending => {
+                return;
+            },
+            .rejected => {
+                if (client.pending_internal_promise_reported_at != client.hot_reload_counter) {
+                    client.pending_internal_promise_reported_at = client.hot_reload_counter;
+                    client.unhandledRejection(client.global, promise.result(client.global.vm()), promise.toJS());
+                    promise.setHandled();
+                }
+            },
+            .fulfilled => {},
+        }
 
-    switch (promise.status()) {
-        .pending => {
+        if (!client.hot_reload_deferred) {
             return;
-        },
-        .rejected => {
-            if (client.pending_internal_promise_reported_at != client.hot_reload_counter) {
-                client.pending_internal_promise_reported_at = client.hot_reload_counter;
-                client.unhandledRejection(client.global, promise.result(client.global.vm()), promise.toJS());
-                promise.setHandled();
-            }
-        },
-        .fulfilled => {},
-    }
-
-    if (client.hot_reload_deferred) {
+        }
         client.reload(null);
+        // This reload wasn't started by a task, so run its microtasks here before the loop sleeps.
+        client.tick();
     }
 }
 

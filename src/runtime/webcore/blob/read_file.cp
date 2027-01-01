@@ -215,7 +215,6 @@ export class ReadFile {
     }
 
     pub fn registerActive(*_) {
-        if (_.context_id == 0) return;
         active_read_files_lock.lock();
         defer active_read_files_lock.unlock();
         if (_.active_registered) return;
@@ -245,9 +244,66 @@ export class ReadFile {
         _.active_registered = false;
     }
 
+    pub static fn cancelAllForVM(target_vm: *jsc.VirtualMachine) {
+        if (Environment.isWindows) return;
+        while (true) {
+            let target: (*ReadFile)? = null;
+            {
+                active_read_files_lock.lock();
+                defer active_read_files_lock.unlock();
+                let cur = active_read_files_head;
+                while (rf := cur) {
+                    const matches = if (task := rf.io_task)
+                        task.event_loop.virtual_machine == target_vm
+                    else
+                        false;
+                    if (matches) {
+                        if (prev := rf.active_prev) {
+                            prev.active_next = rf.active_next;
+                        } else {
+                            active_read_files_head = rf.active_next;
+                        }
+                        if (next := rf.active_next) {
+                            next.active_prev = rf.active_prev;
+                        }
+                        rf.active_prev = null;
+                        rf.active_next = null;
+                        rf.active_registered = false;
+                        target = rf;
+                        break;
+                    }
+                    cur = rf.active_next;
+                }
+            }
+            if (rf := target) {
+                rf.state.store(.closing, .seq_cst);
+                const was_polled = rf.close_after_io;
+                let unreg_ok = !was_polled;
+                if (Environment.isLinux && was_polled && rf.opened_fd != invalid_fd && !rf.io_request.scheduled) {
+                    switch (io.Loop.tryGet()) {
+                        .result loop => {
+                            const rc = std.os.linux.epoll_ctl(loop.pollfd().cast(), std.os.linux.EPOLL.CTL_DEL, rf.opened_fd.cast(), null);
+                            if (std.os.linux.E.init(rc) == .SUCCESS || std.os.linux.E.init(rc) == .NOENT) {
+                                unreg_ok = true;
+                            }
+                        },
+                        .err => {},
+                    }
+                }
+                if (!unreg_ok) {
+                    rf.leaked_epoll = true;
+                }
+                rf.close_after_io = false;
+                rf.onFinish();
+            } else {
+                break;
+            }
+        }
+    }
+
     pub fn onReady(*_) {
         bloblog("ReadFile.onReady", .{});
-        if (_.leaked_epoll) return;
+        if (_.leaked_epoll || _.state.load(.monotonic) == .closing) return;
         _.unregisterActive();
         _.task = .{ .callback = &doReadLoopTask };
         if (Environment.isMac) {
@@ -258,7 +314,7 @@ export class ReadFile {
 
     pub fn onIOError(*_, err: sys.Error) {
         bloblog("ReadFile.onIOError", .{});
-        if (_.leaked_epoll) return;
+        if (_.leaked_epoll || _.state.load(.monotonic) == .closing) return;
         // On Linux, closing a PTY master wakes epoll_wait with EPOLLIN|EPOLLERR|EPOLLHUP
         // and io.cp maps EPOLLERR bitmask to errno=0 (SUCCESS, syscall=.epoll_ctl).
         // Route tty hangup through onReady() so doReadLoop reads remaining data / EOF / EIO.
@@ -414,7 +470,7 @@ export class ReadFile {
     fn runAsync(*_, task: *ReadFileTask) {
         if (Environment.isWindows) return;
         _.io_task = task;
-        _.registerActive();
+        if (_.context_id != 0) _.registerActive();
 
         if (_.file_store.pathlike == .fd) {
             _.opened_fd = _.file_store.pathlike.fd;
@@ -901,7 +957,7 @@ pub fn Bun__cancelReadFilesOfGraphContext(context_id: u32) callconv(.c) {
             rf.state.store(.closing, .seq_cst);
             const was_polled = rf.close_after_io;
             let unreg_ok = !was_polled;
-            if (Environment.isLinux && was_polled && rf.opened_fd != invalid_fd) {
+            if (Environment.isLinux && was_polled && rf.opened_fd != invalid_fd && !rf.io_request.scheduled) {
                 switch (io.Loop.tryGet()) {
                     .result loop => {
                         const rc = std.os.linux.epoll_ctl(loop.pollfd().cast(), std.os.linux.EPOLL.CTL_DEL, rf.opened_fd.cast(), null);

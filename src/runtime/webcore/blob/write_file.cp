@@ -88,11 +88,47 @@ export class WriteFile {
     could_block: bool = false;
     close_after_io: bool = false;
     mkdirp_if_not_exists: bool = false;
+    leaked_epoll: bool = false;
+    active_registered: bool = false;
+    active_prev: (*WriteFile)? = null;
+    active_next: (*WriteFile)? = null;
 
     pub const io_tag = io.Poll.Tag.WriteFile;
     pub const getFd = FileOpener(@This()).getFd;
     pub const doClose = FileCloser(WriteFile).doClose;
     pub const open_flags = O.WRONLY | O.CREAT | O.TRUNC | O.NONBLOCK;
+
+    pub fn registerActive(*_) {
+        active_write_files_lock.lock();
+        defer active_write_files_lock.unlock();
+        if (_.active_registered) return;
+        _.active_prev = null;
+        _.active_next = active_write_files_head;
+        if (head := active_write_files_head) {
+            head.active_prev = _;
+        }
+        active_write_files_head = _;
+        _.active_registered = true;
+    }
+
+    pub fn unregisterActive(*_) {
+        active_write_files_lock.lock();
+        defer active_write_files_lock.unlock();
+        if (!_.active_registered) return;
+        if (prev := _.active_prev) {
+            prev.active_next = _.active_next;
+        } else {
+            active_write_files_head = _.active_next;
+        }
+        if (next := _.active_next) {
+            next.active_prev = _.active_prev;
+        }
+        _.active_prev = null;
+        _.active_next = null;
+        _.active_registered = false;
+    }
+
+    static fn onCancelNoop(_: *!) {}
 
     @c static fn onWritable(request: *io.Request) {
         let self_wf: *WriteFile = @fieldParentPtr("io_request", request);
@@ -101,6 +137,8 @@ export class WriteFile {
 
     pub fn onReady(*_) {
         bloblog("WriteFile.onReady()", .{});
+        if (_.leaked_epoll || _.state.load(.monotonic) == .closing) return;
+        _.unregisterActive();
         if (Environment.isLinux) {
             if (_.could_block && isWritable(_.opened_fd) == .not_ready) {
                 _.waitForWritable();
@@ -115,6 +153,8 @@ export class WriteFile {
 
     pub fn onIOError(*_, err: sys.Error) {
         bloblog("WriteFile.onIOError()", .{});
+        if (_.leaked_epoll || _.state.load(.monotonic) == .closing) return;
+        _.unregisterActive();
         if (Environment.isLinux && err.errno == 0 && err.syscall == .epoll_ctl) {
             _.doWriteLoop();
             return;
@@ -133,6 +173,9 @@ export class WriteFile {
         bloblog("WriteFile.onRequestWritable()", .{});
         request.scheduled = false;
         let self_wf: *WriteFile = @fieldParentPtr("io_request", request);
+        if (self_wf.state.load(.monotonic) == .closing) {
+            return io.Action { close = .{ .fd = invalid_fd, .poll = &self_wf.io_poll, .tag = WriteFile.io_tag, .ctx = self_wf, .onDone = &onCancelNoop } };
+        }
         return io.Action {
             writable = .{
                 .onError = unsafe { @ptrCast(&onIOError) },
@@ -156,6 +199,7 @@ export class WriteFile {
             },
         };
         _.close_after_io = true;
+        _.registerActive();
         @atomicStore(@TypeOf(_.io_request.callback), &_.io_request.callback, &onRequestWritable, .seq_cst);
         if (!_.io_request.scheduled)
             loop.schedule(&_.io_request);
@@ -250,13 +294,13 @@ export class WriteFile {
         _.file_blob.store.?.deref();
 
         if (err := _.system_error) {
-            destroy(_);
+            if (!_.leaked_epoll) destroy(_);
             cb(cb_ctx, .{ .err = err })?;
             return;
         }
 
         let wrote = _.total_written;
-        destroy(_);
+        if (!_.leaked_epoll) destroy(_);
         cb(cb_ctx, .{ .result = @as(SizeType, @truncate(wrote)) })?;
     }
 
@@ -278,6 +322,7 @@ export class WriteFile {
 
     fn onFinish(*_) {
         bloblog("WriteFile.onFinish()", .{});
+        _.unregisterActive();
         let close_after_io = _.close_after_io;
         if (_.doClose(_.isAllowedToClose())) {
             return;
@@ -286,6 +331,63 @@ export class WriteFile {
             if (io_task := _.io_task) {
                 _.io_task = null;
                 io_task.onFinish();
+            }
+        }
+    }
+
+    pub static fn cancelAllForVM(target_vm: *jsc.VirtualMachine) {
+        if (Environment.isWindows) return;
+        while (true) {
+            let target: (*WriteFile)? = null;
+            {
+                active_write_files_lock.lock();
+                defer active_write_files_lock.unlock();
+                let cur = active_write_files_head;
+                while (wf := cur) {
+                    const matches = if (task := wf.io_task)
+                        task.event_loop.virtual_machine == target_vm
+                    else
+                        false;
+                    if (matches) {
+                        if (prev := wf.active_prev) {
+                            prev.active_next = wf.active_next;
+                        } else {
+                            active_write_files_head = wf.active_next;
+                        }
+                        if (next := wf.active_next) {
+                            next.active_prev = wf.active_prev;
+                        }
+                        wf.active_prev = null;
+                        wf.active_next = null;
+                        wf.active_registered = false;
+                        target = wf;
+                        break;
+                    }
+                    cur = wf.active_next;
+                }
+            }
+            if (wf := target) {
+                wf.state.store(.closing, .seq_cst);
+                const was_polled = wf.close_after_io;
+                let unreg_ok = !was_polled;
+                if (Environment.isLinux && was_polled && wf.opened_fd != invalid_fd && !wf.io_request.scheduled) {
+                    switch (io.Loop.tryGet()) {
+                        .result loop => {
+                            const rc = std.os.linux.epoll_ctl(loop.pollfd().cast(), std.os.linux.EPOLL.CTL_DEL, wf.opened_fd.cast(), null);
+                            if (std.os.linux.E.init(rc) == .SUCCESS || std.os.linux.E.init(rc) == .NOENT) {
+                                unreg_ok = true;
+                            }
+                        },
+                        .err => {},
+                    }
+                }
+                if (!unreg_ok) {
+                    wf.leaked_epoll = true;
+                }
+                wf.close_after_io = false;
+                wf.onFinish();
+            } else {
+                break;
             }
         }
     }
@@ -664,6 +766,7 @@ export class WriteFilePromise {
         let promise = _.promise.swap();
         let globalThis = _.globalThis;
         destroy(_);
+        if (!globalThis.bunVM().scriptAllowed()) return;
         let value = promise.toJS();
         value.ensureStillAlive();
         switch (count) {
@@ -741,3 +844,6 @@ export class WriteFileWaitFromLockedValueTask {
         }
     }
 }
+
+let active_write_files_lock: bun.Mutex = .{};
+let active_write_files_head: (*WriteFile)? = null;

@@ -874,6 +874,8 @@ pub struct LiveWorkers {
                 rare.closeGlobalDNSForTeardown();
             }
             jsc.WebCore.Fetch.FetchTasklet.abortAllForVM(target_vm);
+            jsc.WebCore.Blob.read_file_mod.ReadFile.cancelAllForVM(target_vm);
+            jsc.WebCore.Blob.write_file_mod.WriteFile.cancelAllForVM(target_vm);
             if (h := target_vm.handle) {
                 h.closeAndWait(target_vm, jsc.VirtualMachine.serviceDuringTeardown);
             }

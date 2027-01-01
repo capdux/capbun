@@ -751,6 +751,8 @@ pub fn shutdown(self: *WebWorker) noreturn {
                 _ = rare.closeGlobalDNSForTeardown();
             }
             _ = jsc.WebCore.Fetch.FetchTasklet.abortAllForVM(target_vm);
+            _ = jsc.WebCore.Blob.read_file_mod.ReadFile.cancelAllForVM(target_vm);
+            _ = jsc.WebCore.Blob.write_file_mod.WriteFile.cancelAllForVM(target_vm);
             if (target_vm.handle) |h| {
                 _ = &h;
                 _ = h.closeAndWait(target_vm, jsc.VirtualMachine.serviceDuringTeardown);

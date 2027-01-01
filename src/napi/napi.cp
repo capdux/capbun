@@ -1505,6 +1505,10 @@ extern fn node_api_create_object_with_properties(a0: napi_env, a1: napi_value, a
     const env = env_.?;
     if (*work := work_) {
         if (comptime bun.Environment.allow_assert) bun.assert(env.toJS() == work.global);
+        const vm = env.toJS().bunVM();
+        if (vm.is_shutting_down || !vm.scriptAllowed()) {
+            return env.setLastError(.cannot_run_js);
+        }
         work.schedule();
         return env.ok();
     }
@@ -3033,6 +3037,9 @@ pub struct UvWorkTask {
 }
 
 @export @c fn Bun__uv_queue_work(loop: *jsc.EventLoop, req: *!, work_cb: uv_work_cb?, after_work_cb: uv_after_work_cb?): c_int {
+    if (loop.virtual_machine.is_shutting_down || !loop.virtual_machine.scriptAllowed()) {
+        return -@as(c_int, @intFromEnum(bun.sys.E.CANCELED));
+    }
     const work = bun.new(UvWorkTask, {
         event_loop: loop,
         req: req,

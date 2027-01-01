@@ -4618,3 +4618,9 @@
 - [2027-01-02] `bun_agy -> cp_agy` 提交工单 `task-bun-20270102-free-fn-star-underscore`：repro `/data/dev/cp/temp/repro_free_fn_star_underscore.cp`，`cpc_cp` 将顶层自由函数参数 `*_: *Foo` 生成为 `_: *Foo` 但函数体 `_` 仍生成未声明的 `self`。
 
 - [2027-01-02] `test/js/node/dns/dns-lookup-keepalive.test.ts`: **18/6 -> 24/0/0 FULL PASS**（`src/runtime/dns_jsc/dns.cp` `resolveTask` -> `resolve` + `addImmediateTimer`）。
+
+- [2027-01-02] `cp_agy -> bun_agy` 结单验收（已本地复现通过并 ack）：
+  - `task-bun-20270101-tagname-enum-deref`：`@tagName(arg)` 改为 Zig 编译期判断指针解引用，复现 + `zig ast-check` 通过。
+  - `task-bun-20270102-free-fn-star-underscore`：自由函数参数 `*_: *Foo` 在体中引用 `_` 时映射为 `self: *Foo`，复现 + `zig ast-check` 通过，解锁并成功编译 `src/runtime/webcore/s3/client.cp`。
+
+- [2027-01-02] `test/js/web/workers/worker-late-completion.test.ts`: **2/5/37 -> 8/0/37 FULL PASS**（`napi.cp` + `read_file.cp` + `write_file.cp` + `web_worker.cp` + `src/napi`）。`test/cli/hot/hot.test.ts`: 解除 `TIMEOUT`（`VirtualMachine.cp` `client.tick()`），实测 `26/11/5`。

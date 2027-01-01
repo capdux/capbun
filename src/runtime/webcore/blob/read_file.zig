@@ -307,9 +307,6 @@ pub fn onReadable(request: *io.Request) callconv(.c) void {
     }
     
 pub fn registerActive(self: *ReadFile) void {
-            if ((self.context_id == 0)) {
-                return;
-            }
             _ = active_read_files_lock.lock();
             defer {
             _ = active_read_files_lock.unlock();
@@ -350,9 +347,76 @@ pub fn unregisterActive(self: *ReadFile) void {
             self.active_registered = false;
     }
     
+pub fn cancelAllForVM(target_vm: *jsc.VirtualMachine) void {
+            if (Environment.isWindows) {
+                return;
+            }
+            while (true) {
+                var target: ?*ReadFile = null;
+                _ = &target;
+                {
+                    _ = active_read_files_lock.lock();
+                    defer {
+                    _ = active_read_files_lock.unlock();
+                    }
+                    var cur = active_read_files_head;
+                    _ = &cur;
+                    while (cur) |rf| {
+                        _ = &rf;
+                        const matches = (if (rf.io_task) |task| (task.event_loop.virtual_machine == target_vm) else false);
+                        if (matches) {
+                            if (rf.active_prev) |prev| {
+                                _ = &prev;
+                                prev.active_next = rf.active_next;
+                            } else {
+                                active_read_files_head = rf.active_next;
+                            }
+                            if (rf.active_next) |next| {
+                                _ = &next;
+                                next.active_prev = rf.active_prev;
+                            }
+                            rf.active_prev = null;
+                            rf.active_next = null;
+                            rf.active_registered = false;
+                            target = rf;
+                            break;
+                        }
+                        cur = rf.active_next;
+                    }
+                }
+                if (target) |rf| {
+                    _ = &rf;
+                    _ = rf.state.store(.closing, .seq_cst);
+                    const was_polled = rf.close_after_io;
+                    var unreg_ok = (!was_polled);
+                    _ = &unreg_ok;
+                    if ((((Environment.isLinux and was_polled) and (rf.opened_fd != invalid_fd)) and (!rf.io_request.scheduled))) {
+                        switch (io.Loop.tryGet()) {
+.result => |loop| {
+const rc = std.os.linux.epoll_ctl(loop.pollfd().cast(), std.os.linux.EPOLL.CTL_DEL, rf.opened_fd.cast(), null);
+                        if (((std.os.linux.E.init(rc) == .SUCCESS) or (std.os.linux.E.init(rc) == .NOENT))) {
+                            unreg_ok = true;
+                        }
+},
+.err => {
+
+},
+}
+                    }
+                    if ((!unreg_ok)) {
+                        rf.leaked_epoll = true;
+                    }
+                    rf.close_after_io = false;
+                    _ = rf.onFinish();
+                } else {
+                    break;
+                }
+            }
+    }
+    
 pub fn onReady(self: *ReadFile) void {
             _ = bloblog("ReadFile.onReady", .{});
-            if (self.leaked_epoll) {
+            if ((self.leaked_epoll or (self.state.load(.monotonic) == .closing))) {
                 return;
             }
             _ = self.unregisterActive();
@@ -365,7 +429,7 @@ pub fn onReady(self: *ReadFile) void {
     
 pub fn onIOError(self: *ReadFile, err: sys.Error) void {
             _ = bloblog("ReadFile.onIOError", .{});
-            if (self.leaked_epoll) {
+            if ((self.leaked_epoll or (self.state.load(.monotonic) == .closing))) {
                 return;
             }
             if ((((Environment.isLinux and (err.errno == 0)) and (err.syscall == .epoll_ctl)) and self.is_tty)) {
@@ -533,7 +597,9 @@ pub fn runAsync(self: *ReadFile, task: *ReadFileTask) void {
                 return;
             }
             self.io_task = task;
-            _ = self.registerActive();
+            if ((self.context_id != 0)) {
+                _ = self.registerActive();
+            }
             if ((self.file_store.pathlike == .fd)) {
                 self.opened_fd = self.file_store.pathlike.fd;
             }
@@ -1128,7 +1194,7 @@ pub fn Bun__cancelReadFilesOfGraphContext(context_id: u32) callconv(.c) void {
                 const was_polled = rf.close_after_io;
                 var unreg_ok = (!was_polled);
                 _ = &unreg_ok;
-                if (((Environment.isLinux and was_polled) and (rf.opened_fd != invalid_fd))) {
+                if ((((Environment.isLinux and was_polled) and (rf.opened_fd != invalid_fd)) and (!rf.io_request.scheduled))) {
                     switch (io.Loop.tryGet()) {
 .result => |loop| {
 const rc = std.os.linux.epoll_ctl(loop.pollfd().cast(), std.os.linux.EPOLL.CTL_DEL, rf.opened_fd.cast(), null);

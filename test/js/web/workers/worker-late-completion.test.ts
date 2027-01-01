@@ -319,7 +319,7 @@ describe.skipIf(!cc)("native addon", () => {
         "-shared",
         "-fPIC",
         ...(isMacOS ? ["-undefined", "dynamic_lookup"] : []),
-        `-I${path.resolve(import.meta.dir, "../../../../src/runtime/napi")}`,
+        `-I${path.resolve(import.meta.dir, "../../../../src/napi")}`,
         `-I${path.resolve(import.meta.dir, "../../../../src/jsc/bindings/libuv")}`,
         path.join(import.meta.dir, "worker-late-completion-napi-fixture.c"),
         "-o",
