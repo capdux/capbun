@@ -113,6 +113,7 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                     .SETTINGS_HEADER_TABLE_SIZE => {
                         const capped = @min(unit.value, 4096);
                         session.pending_hpack_enc_capacity = @min(session.pending_hpack_enc_capacity ?? capped, capped);
+                        session.pending_hpack_enc_final = capped;
                     },
                     .SETTINGS_INITIAL_WINDOW_SIZE => {
                         if (unit.value > wire.MAX_WINDOW_SIZE) {
@@ -433,7 +434,11 @@ pub fn dispatchFrame(session: *ClientSession, header: wire.FrameHeader, payload:
                         s.fatal_error = error.HTTP2GoAway;
                     }
                 } else if (!graceful && !s.remoteClosed()) {
-                    s.http1_required = s.http1_required || http1_required;
+                    let is_idempotent = false;
+                    if (c := s.client) {
+                        is_idempotent = c.custom_method.len == 0 && c.method.isIdempotent();
+                    }
+                    s.http1_required = s.http1_required || (http1_required && is_idempotent);
                     s.fatal_error = error.HTTP2GoAway;
                 }
             }

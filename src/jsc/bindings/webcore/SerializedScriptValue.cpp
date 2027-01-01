@@ -1740,11 +1740,21 @@ private:
                 }
                 RETURN_IF_EXCEPTION(scope, false);
 
+                auto toClampedUnsigned = [&](JSValue v) -> unsigned {
+                    double d = v.toNumber(m_lexicalGlobalObject);
+                    if (std::isfinite(d)) {
+                        if (d >= std::numeric_limits<unsigned>::max())
+                            return std::numeric_limits<unsigned>::max();
+                        return d > 0 ? static_cast<unsigned>(d) : 0;
+                    }
+                    return d > 0 ? std::numeric_limits<unsigned>::max() : 0;
+                };
+
                 unsigned line = 0;
                 PropertyDescriptor lineDescriptor;
                 if (errorInstance->getOwnPropertyDescriptor(m_lexicalGlobalObject, vm.propertyNames->line, lineDescriptor) && lineDescriptor.isDataDescriptor()) {
                     scope.assertNoException();
-                    line = lineDescriptor.value().toNumber(m_lexicalGlobalObject);
+                    line = toClampedUnsigned(lineDescriptor.value());
                 }
                 RETURN_IF_EXCEPTION(scope, false);
 
@@ -1752,7 +1762,7 @@ private:
                 PropertyDescriptor columnDescriptor;
                 if (errorInstance->getOwnPropertyDescriptor(m_lexicalGlobalObject, vm.propertyNames->column, columnDescriptor) && columnDescriptor.isDataDescriptor()) {
                     scope.assertNoException();
-                    column = columnDescriptor.value().toNumber(m_lexicalGlobalObject);
+                    column = toClampedUnsigned(columnDescriptor.value());
                 }
                 RETURN_IF_EXCEPTION(scope, false);
 
