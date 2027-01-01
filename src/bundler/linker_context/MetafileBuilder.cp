@@ -110,24 +110,42 @@ struct ImportedByGuard {
 }
 
 fn inputDisplayPath(c: *const LinkerContext, source: *const bun.logger.Source, dup_paths: (*const bun.StringHashMap(void))?): []const u8 {
-    if (c.options.abs_paths_metafile) return source.path.text;
-    const pretty = source.path.pretty;
+    let pretty = source.path.pretty;
     if (std.mem.endsWith(u8, pretty, "' }")) {
         if (idx := std.mem.lastIndexOf(u8, pretty, " with { type: '")) {
+            let is_dup = false;
             if (dp := dup_paths) {
-                if (dp.contains(source.path.text)) return pretty;
-                return pretty[0..idx];
-            }
-            const sources = c.parse_graph.input_files.items(.source);
-            let count: usize = 0;
-            for (s of sources) {
-                if (std.mem.eql(u8, s.path.text, source.path.text)) {
-                    count += 1;
-                    if (count > 1) return pretty;
+                is_dup = dp.contains(source.path.text);
+            } else {
+                const sources = c.parse_graph.input_files.items(.source);
+                let count: usize = 0;
+                for (s of sources) {
+                    if (std.mem.eql(u8, s.path.text, source.path.text)) {
+                        count += 1;
+                        if (count > 1) {
+                            is_dup = true;
+                            break;
+                        }
+                    }
                 }
             }
-            return pretty[0..idx];
+            if (!is_dup) {
+                pretty = pretty[0..idx];
+            }
         }
+    }
+    if (c.options.abs_paths_metafile && source.path.isFile()) {
+        const text = source.path.text;
+        const base = std.fs.path.basename(text);
+        if (base.len > 0) {
+            if (idx := std.mem.lastIndexOf(u8, pretty, base)) {
+                const ending = pretty[idx + base.len ..];
+                if (ending.len > 0) {
+                    return std.fmt.allocPrint(c.allocator(), "{s}{s}", .{ text, ending }) catch text;
+                }
+            }
+        }
+        return text;
     }
     return pretty;
 }
@@ -552,6 +570,7 @@ pub fn generate(
                             .json => "json",
                             .toml => "toml",
                             .text => "text",
+                            .bytes => "bytes",
                             else => null,
                         };
                         if (wt := with_type) {

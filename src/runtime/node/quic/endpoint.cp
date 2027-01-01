@@ -105,8 +105,6 @@ const IDX_STATS_STATELESS_RESET_RATE_LIMITED: usize = 14;
 const IDX_STATS_PACKETS_BLOCKED: usize = 18;
 
 const QUIC_TRANSPORT_CONNECTION_REFUSED: c_uint = 0x2;
-const QUIC_VERSION_1: u32 = 0x0000_0001;
-const QUIC_VERSION_2: u32 = 0x6b33_43cf;
 const INITIAL_TYPE_V1: u8 = 0b00;
 const INITIAL_TYPE_V2: u8 = 0b01;
 const MAX_CID_LEN: usize = 20;
@@ -1116,6 +1114,9 @@ pub @c struct QuicEndpoint {
                     }
                 }
             }
+            if (_.closed || _.closing) {
+                return global.ERR(.QUIC_ENDPOINT_CLOSED, "Endpoint is closed", .{}).throw();
+            }
             _.server_engine = _.buildEngine(true, unsafe { &config }, options, global)?;
         }
         if (st := _.state) st.listening = 1;
@@ -1147,6 +1148,9 @@ pub @c struct QuicEndpoint {
             config.alpn.appendSlice("\x02h3") catch bun.outOfMemory();
         }
 
+        if (_.closed || _.closing) {
+            return global.ERR(.QUIC_ENDPOINT_CLOSED, "Endpoint is closed", .{}).throw();
+        }
         if (_.client_engine == null) {
             _.client_engine = _.buildEngine(false, unsafe { &config }, options, global)?;
         } else {

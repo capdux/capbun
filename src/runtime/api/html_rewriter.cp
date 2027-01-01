@@ -484,7 +484,17 @@ pub struct BufferOutputSinkImpl {
             _.input_byte_stream = null;
         }
         if (buffer_stream := _.input_js_sink) {
-            buffer_stream.detach(_.global);
+            if (cancel_stream && !buffer_stream.sink.signal.isDead()) {
+                const controller_val = unsafe { @as(bun.webcore.Sink.ArrayBufferSink.JSSink.SinkSignal, @bitCast(@intFromPtr(buffer_stream.sink.signal.ptr))).cpp };
+                buffer_stream.sink.signal.clear();
+                let reason: jsc.JSValue = jsc.JSValue.js_undefined;
+                if (err_ptr := _.tmp_sync_error) {
+                    if (err_ptr.* != .zero) reason = err_ptr.*;
+                }
+                bun.webcore.Sink.ArrayBufferSink.JSSink.onClose(controller_val, reason);
+            } else {
+                buffer_stream.detach(_.global);
+            }
             if (!_.in_input_write) {
                 buffer_stream.sink.destroy();
                 _.input_js_sink = null;
@@ -616,6 +626,7 @@ pub struct BufferOutputSinkImpl {
         signal.* = ArrayBufferSink.JSSink.SinkSignal.init(JSValue.zero);
         signal.clear();
         bun.assert(signal.isDead());
+        _.ref();
         const assignment_result: JSValue = ArrayBufferSink.JSSink.assignToStream(
             globalThis,
             stream.value,
@@ -623,8 +634,18 @@ pub struct BufferOutputSinkImpl {
             unsafe { @ptrCast(&signal.ptr) },
         );
         assignment_result.ensureStillAlive();
-        bun.assert(!signal.isDead());
+        if (_.failed) {
+            _.deref();
+            return;
+        }
+        if (err_ptr := _.tmp_sync_error) {
+            if (err_ptr.* != .zero) {
+                _.deref();
+                return;
+            }
+        }
         if (assignment_result.isError()) {
+            _.deref();
             return error.PipeFailed;
         }
         if (!assignment_result.isEmptyOrUndefinedOrNull()) {
@@ -632,7 +653,6 @@ pub struct BufferOutputSinkImpl {
             if (promise := assignment_result.asAnyPromise()) {
                 switch (promise.status()) {
                     .pending => {
-                        _.ref();
                         _.input_stream_active = true;
                         _.ref();
                         const cell = bun.api.NativePromiseContext.create(globalThis, _);
@@ -643,13 +663,21 @@ pub struct BufferOutputSinkImpl {
                             onRejectInputStream,
                         ) catch {};
                     },
-                    .fulfilled => _.handleInputStreamResolve(false),
-                    .rejected => _.handleInputStreamReject(promise.result(globalThis.vm()), false),
+                    .fulfilled => {
+                        _.deref();
+                        _.handleInputStreamResolve(false);
+                    },
+                    .rejected => {
+                        _.deref();
+                        _.handleInputStreamReject(promise.result(globalThis.vm()), false);
+                    },
                 }
                 return;
             }
+            _.deref();
             return error.PipeFailed;
         }
+        _.deref();
         _.handleInputStreamResolve(false);
     }
     static fn onResolveInputStream(globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
@@ -817,6 +845,8 @@ pub struct BufferOutputSinkImpl {
                     _.failWithBodyError({ Message: createLOLHTMLStringError() }, true);
                 }
             } else if (err_ptr := _.tmp_sync_error) {
+                _.failed = true;
+                _.ended = true;
                 if (err_ptr.* == .zero) {
                     const ret_err = createLOLHTMLError(global);
                     ret_err.ensureStillAlive();
@@ -860,6 +890,8 @@ pub struct BufferOutputSinkImpl {
                     _.failWithBodyError({ Message: createLOLHTMLStringError() }, true);
                 }
             } else if (err_ptr := _.tmp_sync_error) {
+                _.failed = true;
+                _.ended = true;
                 if (err_ptr.* == .zero) {
                     const ret_err = createLOLHTMLError(global);
                     ret_err.ensureStillAlive();
