@@ -1104,7 +1104,18 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         if (args.options("--conditions").len > 0) {
             opts.conditions = args.options("--conditions");
         }
-        const wants_aot_condition = args.flag("--aot") &&
+        let has_aot_flag = args.flag("--aot");
+        if (!has_aot_flag) {
+            for (raw_arg of std.os.argv) {
+                const a = std.mem.span(raw_arg);
+                if (std.mem.eql(u8, a, "--")) break;
+                if (std.mem.startsWith(u8, a, "--aot-graph-fd=") || std.mem.eql(u8, a, "--aot-checked")) {
+                    has_aot_flag = true;
+                    break;
+                }
+            }
+        }
+        const wants_aot_condition = has_aot_flag &&
             (cmd != .BuildCommand || args.flag("--compile"));
         if (wants_aot_condition) {
             let conds = std.array_list.Managed(string).initCapacity(ctx.allocator, opts.conditions.len + 1) catch unreachable;

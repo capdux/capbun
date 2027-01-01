@@ -146,6 +146,26 @@ pub fn variable(name_sid: u32, var_id: u32) ModuleExportRecord {
             w[13] = NONE;
             return ModuleExportRecord{ .words = w };
     }
+    
+pub fn indirect(name_sid: u32, module_id: u32, import_name_sid: u32) ModuleExportRecord {
+            var w: [14]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
+            _ = &w;
+            w[0] = name_sid;
+            w[1] = EXPORT_KIND_INDIRECT;
+            w[2] = NONE;
+            w[3] = module_id;
+            w[4] = import_name_sid;
+            w[5] = 0;
+            w[6] = 0;
+            w[7] = 0;
+            w[8] = 0;
+            w[9] = NONE;
+            w[10] = NONE;
+            w[11] = NONE;
+            w[12] = NONE;
+            w[13] = NONE;
+            return ModuleExportRecord{ .words = w };
+    }
 };
 
 pub const ModuleRecord = struct {
@@ -395,6 +415,8 @@ pub const MODULE_EXPORT_WORDS: usize = 14;
 pub const VAR_INIT_UNINITIALIZED: u32 = 0;
 pub const VAR_INIT_UNDEFINED: u32 = 1;
 pub const EXPORT_KIND_VARIABLE: u32 = 0;
+pub const EXPORT_KIND_NAMESPACE: u32 = 1;
+pub const EXPORT_KIND_INDIRECT: u32 = 2;
 
 pub fn writeWellKnownTypes(sections: *tables.SectionWriter) !void {
         const i32_min: u64 = (cp_shl((if (comptime @typeInfo(@TypeOf(4294967295)) == .@"enum") cp_cast_int(u64, @intFromEnum(4294967295)) else if (comptime @typeInfo(@TypeOf(4294967295)) == .pointer and @typeInfo(@TypeOf(4294967295)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(4294967295)) else cp_cast_int(u64, 4294967295)), 32) | 2147483648);

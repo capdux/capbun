@@ -2125,7 +2125,9 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         let vm_i: usize = 0;
         while (vm_i < mod_count) : (vm_i += 1) {
             const vl = &output.program.modules.items[vm_i].lowered.?;
-            var_total += @as(u64, @intCast(vl.exports.items.len));
+            for (exp_ent of vl.exports.items) {
+                if (exp_ent.var_id != wire_records.NONE) var_total += 1;
+            }
             export_total += @as(u64, @intCast(vl.exports.items.len));
         }
     }
@@ -2169,13 +2171,20 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     defer path_to_init_fn.deinit();
     let path_to_mod_id = std.StringHashMap(u32).init(allocator);
     defer path_to_mod_id.deinit();
+    let mod_var_bases = allocator.alloc(u32, mod_count)?;
+    defer allocator.free(mod_var_bases);
     {
         let pre_fn_base: u32 = 0;
+        let pre_var_base: u32 = 0;
         let pmi: usize = 0;
         while (pmi < mod_count) : (pmi += 1) {
             const pl = &output.program.modules.items[pmi].lowered.?;
             path_to_init_fn.put(output.program.modules.items[pmi].path.items, pre_fn_base + pl.init_fn_id)?;
             path_to_mod_id.put(output.program.modules.items[pmi].path.items, @as(u32, @intCast(pmi)))?;
+            mod_var_bases[pmi] = pre_var_base;
+            for (exp_ent of pl.exports.items) {
+                if (exp_ent.var_id != wire_records.NONE) pre_var_base += 1;
+            }
             pre_fn_base += @as(u32, @intCast(1 + pl.functions.items.len));
         }
     }
@@ -2211,12 +2220,15 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         const per_mod_flags: u32 = (if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (has_req_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0);
         let mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(mod_str_id, disp_str_id, fn_base, 0, 1, lowered.module_is_async, per_mod_flags);
         const mod_exp_count = @as(u32, @intCast(lowered.exports.items.len));
+        let mod_own_var_count: u32 = 0;
         if (mod_exp_count > 0) {
             mod_rec.words[17] = export_base;
             mod_rec.words[18] = mod_exp_count;
             let ei: usize = 0;
             while (ei < lowered.exports.items.len) : (ei += 1) {
                 const exp_ent = lowered.exports.items[ei];
+                if (exp_ent.var_id == wire_records.NONE) continue;
+                mod_own_var_count += 1;
                 const exp_sid = if (exp_ent.name_str_id != wire_records.NONE && @as(usize, exp_ent.name_str_id) < s_remap.len)
                     s_remap[@as(usize, exp_ent.name_str_id)]
                 else
@@ -2248,8 +2260,25 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                     s_remap[@as(usize, exp_ent.name_str_id)]
                 else
                     wire_records.NONE;
-                const erec = wire_records.ModuleExportRecord.variable(exp_sid, var_base + exp_ent.var_id);
-                sections.pushRecords(.ModuleExports, erec.words[0..wire_records.MODULE_EXPORT_WORDS], 1)?;
+                if (exp_ent.var_id != wire_records.NONE) {
+                    const erec = wire_records.ModuleExportRecord.variable(exp_sid, var_base + exp_ent.var_id);
+                    sections.pushRecords(.ModuleExports, erec.words[0..wire_records.MODULE_EXPORT_WORDS], 1)?;
+                } else {
+                    let target_mod_id: u32 = wire_records.NONE;
+                    const dep_idx_usize = @as(usize, exp_ent.reexport_dep_idx);
+                    if (exp_ent.reexport_dep_idx != wire_records.NONE && dep_idx_usize < lowered.dep_paths.items.len) {
+                        const dep_path = lowered.dep_paths.items[dep_idx_usize];
+                        if (next_mod_u32 := path_to_mod_id.get(dep_path)) {
+                            target_mod_id = next_mod_u32;
+                        }
+                    }
+                    const imp_sid = if (exp_ent.reexport_name_str_id != wire_records.NONE && @as(usize, exp_ent.reexport_name_str_id) < s_remap.len)
+                        s_remap[@as(usize, exp_ent.reexport_name_str_id)]
+                    else
+                        exp_sid;
+                    const erec = wire_records.ModuleExportRecord.indirect(exp_sid, target_mod_id, imp_sid);
+                    sections.pushRecords(.ModuleExports, erec.words[0..wire_records.MODULE_EXPORT_WORDS], 1)?;
+                }
             }
         }
         sections.pushRecords(.Modules, mod_rec.words[0..wire_records.MODULE_WORDS], 1)?;
@@ -2336,7 +2365,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         dc_base += @as(u32, @intCast(lowered.capture_names.items.len));
         dt_base += lowered.declared_type_count;
         code_base += @as(u32, @intCast(lowered.code.items.len));
-        var_base += mod_exp_count;
+        var_base += mod_own_var_count;
         export_base += mod_exp_count;
     }
 

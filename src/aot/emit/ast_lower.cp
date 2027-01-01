@@ -29,6 +29,9 @@ pub const ModuleExportEntry = struct {
     name: []const u8,
     name_str_id: u32,
     var_id: u32,
+    reexport_dep_idx: u32 = wire_records.NONE,
+    reexport_name: []const u8 = "",
+    reexport_name_str_id: u32 = wire_records.NONE,
 };
 
 pub const CallArgs = struct {
@@ -184,6 +187,8 @@ pub const ClassFieldEntry = struct {
     init_end: usize,
     has_init: bool,
     is_static: bool,
+    computed_key_start: usize = 0,
+    computed_key_end: usize = 0,
 };
 
 pub const IRBlock = struct {
@@ -1036,6 +1041,9 @@ pub const LoweredModule = struct {
             let cfi: u32 = 0;
             while (cfi < fdef.ctor_fields_count) : (cfi += 1) {
                 const cf = _.class_fields.items[@as(usize, fdef.ctor_fields_start + cfi)];
+                if (cf.computed_key_end > cf.computed_key_start) {
+                    _.scanCapturesInSpan(cf.computed_key_start, cf.computed_key_end, capture_this, *cap_names, *cap_vals, *cap_boxed)?;
+                }
                 if (cf.has_init) {
                     _.scanCapturesInSpan(cf.init_start, cf.init_end, capture_this, *cap_names, *cap_vals, *cap_boxed)?;
                 }
@@ -1199,14 +1207,30 @@ pub const LoweredModule = struct {
         return id;
     }
 
+    fn countOwnExports(): u32 {
+        let count: u32 = 0;
+        let ei: usize = 0;
+        while (ei < _.exports.items.len) : (ei += 1) {
+            if (_.exports.items[ei].var_id != wire_records.NONE) count += 1;
+        }
+        return count;
+    }
+
     fn ensureExportVar(*_, name: []const u8): u32! {
         let ei: usize = 0;
         while (ei < _.exports.items.len) : (ei += 1) {
             if (std.mem.eql(u8, _.exports.items[ei].name, name)) {
-                return _.exports.items[ei].var_id;
+                if (_.exports.items[ei].var_id != wire_records.NONE) {
+                    return _.exports.items[ei].var_id;
+                }
+                const var_id = _.countOwnExports();
+                _.exports.items[ei].var_id = var_id;
+                _.exports.items[ei].reexport_dep_idx = wire_records.NONE;
+                _.exports.items[ei].reexport_name = "";
+                return var_id;
             }
         }
-        const var_id = @as(u32, @intCast(_.exports.items.len));
+        const var_id = _.countOwnExports();
         const name_sid = _.internString(name)?;
         _.exports.append(ModuleExportEntry{
             name: name,
@@ -1214,6 +1238,41 @@ pub const LoweredModule = struct {
             var_id: var_id,
         })?;
         return var_id;
+    }
+
+    fn ensureReexport(*_, name: []const u8, dep_idx: u32, imported_name: []const u8)! {
+        let ei: usize = 0;
+        while (ei < _.exports.items.len) : (ei += 1) {
+            if (std.mem.eql(u8, _.exports.items[ei].name, name)) {
+                return;
+            }
+        }
+        const name_sid = _.internString(name)?;
+        const imp_sid = _.internString(imported_name)?;
+        _.exports.append(ModuleExportEntry{
+            name: name,
+            name_str_id: name_sid,
+            var_id: wire_records.NONE,
+            reexport_dep_idx: dep_idx,
+            reexport_name: imported_name,
+            reexport_name_str_id: imp_sid,
+        })?;
+    }
+
+    fn ensureDepIdx(*_, spec: []const u8): u32? {
+        if (resolved := resolveRelativePath(_.allocator, _.entry_path, spec)) {
+            let di: usize = 0;
+            while (di < _.dep_paths.items.len) : (di += 1) {
+                if (std.mem.eql(u8, _.dep_paths.items[di], resolved)) {
+                    _.allocator.free(resolved);
+                    return @as(u32, @intCast(di));
+                }
+            }
+            const dep_idx = @as(u32, @intCast(_.dep_paths.items.len));
+            _.dep_paths.append(resolved) catch return null;
+            return dep_idx;
+        }
+        return null;
     }
 
     fn emitExportProp(*_, name: []const u8, val_id: u32)! {
@@ -2357,6 +2416,8 @@ pub const LoweredModule = struct {
                         init_end: init_end,
                         has_init: has_init,
                         is_static: is_static,
+                        computed_key_start: computed_key_start,
+                        computed_key_end: computed_key_end,
                     };
                     if (is_static) {
                         static_fields.append(entry)?;
@@ -2576,8 +2637,15 @@ pub const LoweredModule = struct {
                 } else {
                     fval = _.emitUndefined()?;
                 }
-                const fpk = _.internPropKey(sf.name)?;
-                * = _.emitPropSet(ctor_val, fpk, 0, fval)?;
+                if (sf.computed_key_end > sf.computed_key_start) {
+                    _.source = _.orig_source[0..sf.computed_key_end];
+                    _.pos = sf.computed_key_start;
+                    const key_val = _.parseExpr()?;
+                    * = _.emitElemDefine(ctor_val, key_val, fval)?;
+                } else {
+                    const fpk = _.internPropKey(sf.name)?;
+                    * = _.emitPropDefine(ctor_val, fpk, fval)?;
+                }
             }
             _.current_this_val = prev_this;
             _.source = saved_source;
@@ -2602,8 +2670,15 @@ pub const LoweredModule = struct {
             } else {
                 fval = _.emitUndefined()?;
             }
-            const fpk = _.internPropKey(cf.name)?;
-            * = _.emitPropSet(this_v, fpk, 0, fval)?;
+            if (cf.computed_key_end > cf.computed_key_start) {
+                _.source = _.orig_source[0..cf.computed_key_end];
+                _.pos = cf.computed_key_start;
+                const key_val = _.parseExpr()?;
+                * = _.emitElemDefine(this_v, key_val, fval)?;
+            } else {
+                const fpk = _.internPropKey(cf.name)?;
+                * = _.emitPropDefine(this_v, fpk, fval)?;
+            }
         }
         _.source = saved_source;
         _.pos = saved_pos;
@@ -7061,13 +7136,17 @@ pub const LoweredModule = struct {
                         if (_.pos < _.source.len) _.pos += 1;
                     }
                 }
-                _.skipImportOrExportClause();
+                const re_imp_type = _.consumeImportAttributesType();
                 if (re_spec.len > 0) {
                     const is_rel = std.mem.startsWith(u8, re_spec, "./") || std.mem.startsWith(u8, re_spec, "../");
+                    if (_.runs_tests && std.mem.eql(u8, re_imp_type, "html") && !endsWithHtmlExt(re_spec)) {
+                        _.emitThrowPageNotNamedAsOne()?;
+                        return;
+                    }
                     const src_obj = if (is_rel && !_.runs_tests)
                         _.addDepAndEmitCall(re_spec)?
                     else if (is_rel)
-                        _.emitAwait(_.emitImportDynamic(_.emitString(re_spec)?, wire_records.NONE)?)?
+                        _.emitAwait(_.emitImportDynamic(_.emitString(re_spec)?, _.emitImportAttrOptions(re_imp_type)?)?)?
                     else
                         _.emitRequireDynamic(_.emitString(re_spec)?)?;
                     if (is_star) {
@@ -7078,11 +7157,20 @@ pub const LoweredModule = struct {
                             * = _.emitCopyDataProperties(_.mod_exports_val, src_obj, empty_u32[0..0], empty_u32[0..0])?;
                         }
                     } else {
+                        const re_dep_idx = if (is_rel && !_.runs_tests) _.ensureDepIdx(re_spec) else null;
                         let ei: usize = 0;
                         while (ei < exp_locals.items.len) : (ei += 1) {
                             const pk = _.internPropKey(exp_locals.items[ei])?;
                             const pv = _.emitPropGet(src_obj, pk)?;
-                            _.emitExportProp(exp_names.items[ei], pv)?;
+                            if (dep_idx := re_dep_idx) {
+                                if (_.mod_exports_val != wire_records.NONE && exp_names.items[ei].len > 0) {
+                                    const exp_pk = _.internPropKey(exp_names.items[ei])?;
+                                    * = _.emitPropSet(_.mod_exports_val, exp_pk, 0, pv)?;
+                                    _.ensureReexport(exp_names.items[ei], dep_idx, exp_locals.items[ei])?;
+                                }
+                            } else {
+                                _.emitExportProp(exp_names.items[ei], pv)?;
+                            }
                         }
                     }
                 } else {
@@ -7201,8 +7289,12 @@ pub const LoweredModule = struct {
                     spec = _.source[s_start.._.pos];
                     if (_.pos < _.source.len) _.pos += 1;
                 }
-                _.skipImportOrExportClause();
+                const imp_type = _.consumeImportAttributesType();
                 const is_relative = std.mem.startsWith(u8, spec, "./") || std.mem.startsWith(u8, spec, "../");
+                if (_.runs_tests && std.mem.eql(u8, imp_type, "html") && !endsWithHtmlExt(spec)) {
+                    _.emitThrowPageNotNamedAsOne()?;
+                    return;
+                }
                 if (spec.len > 0 && !is_relative && !_.runs_tests) {
                     const spec_v = _.emitString(spec)?;
                     const mod_obj = _.emitRequireDynamic(spec_v)?;
@@ -7233,7 +7325,7 @@ pub const LoweredModule = struct {
                     }
                 } else if (spec.len > 0) {
                     const mod_obj = if (_.runs_tests)
-                        _.emitAwait(_.emitImportDynamic(_.emitString(spec)?, wire_records.NONE)?)?
+                        _.emitAwait(_.emitImportDynamic(_.emitString(spec)?, _.emitImportAttrOptions(imp_type)?)?)?
                     else
                         _.addDepAndEmitCall(spec)?;
                     let ns_key = std.array_list.Managed(u8).init(_.allocator);
@@ -7318,6 +7410,92 @@ pub const LoweredModule = struct {
         }
         * = expr_val;
         * = _.matchByte(';');
+    }
+
+    static fn endsWithHtmlExt(spec: []const u8): bool {
+        let end = spec.len;
+        let i: usize = 0;
+        while (i < spec.len) : (i += 1) {
+            if (spec[i] == '?' || spec[i] == '#') {
+                end = i;
+                break;
+            }
+        }
+        const path = spec[0..end];
+        if (path.len >= 5 && std.ascii.eqlIgnoreCase(path[path.len - 5..path.len], ".html")) return true;
+        if (path.len >= 4 && std.ascii.eqlIgnoreCase(path[path.len - 4..path.len], ".htm")) return true;
+        return false;
+    }
+
+    fn emitThrowPageNotNamedAsOne(*_)! {
+        const g = _.emitGlobalThis()?;
+        const err_pk = _.internPropKey("Error")?;
+        const err_ctor = _.emitPropGet(g, err_pk)?;
+        const msg = _.emitString("bun test --aot imports an HTML page only from a file that is named as one, like page.html")?;
+        const args: [1]u32 = [ msg ];
+        const err_val = _.emitConstruct(err_ctor, args[0..1])?;
+        _.setThrow(_.cur_block, err_val);
+    }
+
+    fn emitImportAttrOptions(*_, import_type: []const u8): u32! {
+        if (import_type.len == 0) return wire_records.NONE;
+        const inner = _.emitNewDictionary()?;
+        const type_pk = _.internPropKey("type")?;
+        const type_val = _.emitString(import_type)?;
+        * = _.emitPropSet(inner, type_pk, 0, type_val)?;
+        * = _.emitFinishObject(inner)?;
+        const outer = _.emitNewDictionary()?;
+        const with_pk = _.internPropKey("with")?;
+        * = _.emitPropSet(outer, with_pk, 0, inner)?;
+        * = _.emitFinishObject(outer)?;
+        return outer;
+    }
+
+    fn consumeImportAttributesType(*_): []const u8 {
+        let found_type: []const u8 = "";
+        _.skipWsAndComments();
+        if (_.peekKeyword("with") || _.peekKeyword("assert")) {
+            * = _.readIdent();
+            _.skipWsAndComments();
+            if (_.matchByte('{')) {
+                while (_.pos < _.source.len) {
+                    _.skipWsAndComments();
+                    if (_.matchByte('}')) break;
+                    let key: []const u8 = "";
+                    const kq = _.peek();
+                    if (kq == '"' || kq == '\'') {
+                        _.pos += 1;
+                        const ks = _.pos;
+                        while (_.pos < _.source.len && _.source[_.pos] != kq) : (_.pos += 1) {}
+                        key = _.source[ks.._.pos];
+                        if (_.pos < _.source.len) _.pos += 1;
+                    } else {
+                        key = _.readIdent();
+                    }
+                    _.skipWsAndComments();
+                    if (!_.matchByte(':')) break;
+                    _.skipWsAndComments();
+                    let val: []const u8 = "";
+                    const vq = _.peek();
+                    if (vq == '"' || vq == '\'') {
+                        _.pos += 1;
+                        const vs = _.pos;
+                        while (_.pos < _.source.len && _.source[_.pos] != vq) : (_.pos += 1) {}
+                        val = _.source[vs.._.pos];
+                        if (_.pos < _.source.len) _.pos += 1;
+                    } else {
+                        val = _.readIdent();
+                    }
+                    if (std.mem.eql(u8, key, "type") && val.len > 0) {
+                        found_type = val;
+                    }
+                    _.skipWsAndComments();
+                    * = _.matchByte(',');
+                }
+            }
+        }
+        _.skipImportOrExportClause();
+        return found_type;
     }
 
     fn skipImportOrExportClause(*_) {

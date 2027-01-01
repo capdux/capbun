@@ -74,6 +74,9 @@ pub const ModuleExportEntry = struct {
     name: []const u8,
     name_str_id: u32,
     var_id: u32,
+    reexport_dep_idx: u32 = wire_records.NONE,
+    reexport_name: []const u8 = "",
+    reexport_name_str_id: u32 = wire_records.NONE,
 };
 pub const CallArgs = struct {
     args: std.array_list.Managed(u32),
@@ -1178,18 +1181,69 @@ pub fn emitPutModuleVariable(self: *@This(), var_id: u32, val_id: u32) !u32 {
             return id;
     }
     
+pub fn countOwnExports(self: @This()) u32 {
+            var count: u32 = 0;
+            _ = &count;
+            var ei: usize = 0;
+            _ = &ei;
+            while ((ei < self.exports.items.len)) : (ei = (ei + 1)) {
+                if ((self.exports.items[@as(usize, @intCast(ei))].var_id != wire_records.NONE)) {
+                    count = (count + 1);
+                }
+            }
+            return count;
+    }
+    
 pub fn ensureExportVar(self: *@This(), name: []const u8) !u32 {
             var ei: usize = 0;
             _ = &ei;
             while ((ei < self.exports.items.len)) : (ei = (ei + 1)) {
                 if (std.mem.eql(u8, (if (@typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])) == .@"enum" or @typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])) == .@"union") @tagName(self.exports.items[@as(usize, @intCast(ei))]) else if (@typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])) == .pointer and @typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])).pointer.child) == .@"union")) @tagName(self.exports.items[@as(usize, @intCast(ei))].*) else self.exports.items[@as(usize, @intCast(ei))].name), name)) {
-                    return self.exports.items[@as(usize, @intCast(ei))].var_id;
+                    if ((self.exports.items[@as(usize, @intCast(ei))].var_id != wire_records.NONE)) {
+                        return self.exports.items[@as(usize, @intCast(ei))].var_id;
+                    }
+                    const var_id = self.countOwnExports();
+                    self.exports.items[@as(usize, @intCast(ei))].var_id = var_id;
+                    self.exports.items[@as(usize, @intCast(ei))].reexport_dep_idx = wire_records.NONE;
+                    self.exports.items[@as(usize, @intCast(ei))].reexport_name = "";
+                    return var_id;
                 }
             }
-            const var_id = @as(u32, @intCast(self.exports.items.len));
+            const var_id = self.countOwnExports();
             const name_sid = try self.internString(name);
             _ = try self.exports.append(ModuleExportEntry{ .name = name, .name_str_id = name_sid, .var_id = var_id });
             return var_id;
+    }
+    
+pub fn ensureReexport(self: *@This(), name: []const u8, dep_idx: u32, imported_name: []const u8) !void {
+            var ei: usize = 0;
+            _ = &ei;
+            while ((ei < self.exports.items.len)) : (ei = (ei + 1)) {
+                if (std.mem.eql(u8, (if (@typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])) == .@"enum" or @typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])) == .@"union") @tagName(self.exports.items[@as(usize, @intCast(ei))]) else if (@typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])) == .pointer and @typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(self.exports.items[@as(usize, @intCast(ei))])).pointer.child) == .@"union")) @tagName(self.exports.items[@as(usize, @intCast(ei))].*) else self.exports.items[@as(usize, @intCast(ei))].name), name)) {
+                    return;
+                }
+            }
+            const name_sid = try self.internString(name);
+            const imp_sid = try self.internString(imported_name);
+            _ = try self.exports.append(ModuleExportEntry{ .name = name, .name_str_id = name_sid, .var_id = wire_records.NONE, .reexport_dep_idx = dep_idx, .reexport_name = imported_name, .reexport_name_str_id = imp_sid });
+    }
+    
+pub fn ensureDepIdx(self: *@This(), spec: []const u8) ?u32 {
+            if (resolveRelativePath(self.allocator, self.entry_path, spec)) |resolved| {
+                _ = &resolved;
+                var di: usize = 0;
+                _ = &di;
+                while ((di < self.dep_paths.items.len)) : (di = (di + 1)) {
+                    if (std.mem.eql(u8, self.dep_paths.items[@as(usize, @intCast(di))], resolved)) {
+                        _ = self.allocator.free(resolved);
+                        return @as(u32, @intCast(di));
+                    }
+                }
+                const dep_idx = @as(u32, @intCast(self.dep_paths.items.len));
+                _ = (blk_catch_3: { break :blk_catch_3 ((self.dep_paths.append(resolved)) catch |__ce_3| { _ = &__ce_3; return null; }); });
+                return dep_idx;
+            }
+            return null;
     }
     
 pub fn emitExportProp(self: *@This(), name: []const u8, val_id: u32) !void {
@@ -2000,7 +2054,7 @@ pub fn parseNumberLiteral(self: *@This()) !u32 {
                     const args: [1]u32 = [1]u32{ arg_s };
                     return self.emitCall(bi_fn, try self.emitUndefined(), args[0..1], bi_pk);
                 }
-                const parsed = (blk_catch_3: { break :blk_catch_3 ((std.fmt.parseInt(i64, buf.items, 0)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 0; }); });
+                const parsed = (blk_catch_4: { break :blk_catch_4 ((std.fmt.parseInt(i64, buf.items, 0)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 0; }); });
                 return self.emitInteger(parsed);
             }
             while ((self.pos < self.source.len)) {
@@ -2043,10 +2097,10 @@ pub fn parseNumberLiteral(self: *@This()) !u32 {
                 return self.emitCall(bi_fn, try self.emitUndefined(), args[0..1], bi_pk);
             }
             if (is_float) {
-                const fval = (blk_catch_4: { break :blk_catch_4 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 0.0; }); });
+                const fval = (blk_catch_5: { break :blk_catch_5 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 0.0; }); });
                 return self.emitDouble(fval);
             }
-            const ival = (blk_catch_5: { break :blk_catch_5 ((std.fmt.parseInt(i64, buf.items, 10)) catch |__ce_5| { _ = &__ce_5; const fval = (blk_catch_6: { break :blk_catch_6 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 0.0; }); });
+            const ival = (blk_catch_6: { break :blk_catch_6 ((std.fmt.parseInt(i64, buf.items, 10)) catch |__ce_6| { _ = &__ce_6; const fval = (blk_catch_7: { break :blk_catch_7 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 0.0; }); });
             return self.emitDouble(fval); }); });
             if (((ival >= -2147483648) and (ival <= 2147483647))) {
                 return self.emitInteger(ival);
@@ -7803,10 +7857,14 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                             }
                         }
                     }
-                    _ = self.skipImportOrExportClause();
+                    const re_imp_type = self.consumeImportAttributesType();
                     if ((re_spec.len > 0)) {
                         const is_rel = (std.mem.startsWith(u8, re_spec, "./") or std.mem.startsWith(u8, re_spec, "../"));
-                        const src_obj = (if ((is_rel and (!self.runs_tests))) try self.addDepAndEmitCall(re_spec) else (if (is_rel) try self.emitAwait(try self.emitImportDynamic(try self.emitString(re_spec), wire_records.NONE)) else try self.emitRequireDynamic(try self.emitString(re_spec))));
+                        if (((self.runs_tests and std.mem.eql(u8, re_imp_type, "html")) and (!endsWithHtmlExt(re_spec)))) {
+                            _ = try self.emitThrowPageNotNamedAsOne();
+                            return;
+                        }
+                        const src_obj = (if ((is_rel and (!self.runs_tests))) try self.addDepAndEmitCall(re_spec) else (if (is_rel) try self.emitAwait(try self.emitImportDynamic(try self.emitString(re_spec), try self.emitImportAttrOptions(re_imp_type))) else try self.emitRequireDynamic(try self.emitString(re_spec))));
                         if (is_star) {
                             if ((star_alias.len > 0)) {
                                 _ = try self.emitExportProp(star_alias, src_obj);
@@ -7817,12 +7875,22 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                                 }
                             }
                         } else {
+                            const re_dep_idx = (if ((is_rel and (!self.runs_tests))) self.ensureDepIdx(re_spec) else null);
                             var ei: usize = 0;
                             _ = &ei;
                             while ((ei < exp_locals.items.len)) : (ei = (ei + 1)) {
                                 const pk = try self.internPropKey(exp_locals.items[@as(usize, @intCast(ei))]);
                                 const pv = try self.emitPropGet(src_obj, pk);
-                                _ = try self.emitExportProp(exp_names.items[@as(usize, @intCast(ei))], pv);
+                                if (re_dep_idx) |dep_idx| {
+                                    _ = &dep_idx;
+                                    if (((self.mod_exports_val != wire_records.NONE) and (exp_names.items[@as(usize, @intCast(ei))].len > 0))) {
+                                        const exp_pk = try self.internPropKey(exp_names.items[@as(usize, @intCast(ei))]);
+                                        _ = try self.emitPropSet(self.mod_exports_val, exp_pk, 0, pv);
+                                        _ = try self.ensureReexport(exp_names.items[@as(usize, @intCast(ei))], dep_idx, exp_locals.items[@as(usize, @intCast(ei))]);
+                                    }
+                                } else {
+                                    _ = try self.emitExportProp(exp_names.items[@as(usize, @intCast(ei))], pv);
+                                }
                             }
                         }
                     } else {
@@ -7950,8 +8018,12 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                             self.pos = (self.pos + 1);
                         }
                     }
-                    _ = self.skipImportOrExportClause();
+                    const imp_type = self.consumeImportAttributesType();
                     const is_relative = (std.mem.startsWith(u8, spec, "./") or std.mem.startsWith(u8, spec, "../"));
+                    if (((self.runs_tests and std.mem.eql(u8, imp_type, "html")) and (!endsWithHtmlExt(spec)))) {
+                        _ = try self.emitThrowPageNotNamedAsOne();
+                        return;
+                    }
                     if ((((spec.len > 0) and (!is_relative)) and (!self.runs_tests))) {
                         const spec_v = try self.emitString(spec);
                         const mod_obj = try self.emitRequireDynamic(spec_v);
@@ -7966,7 +8038,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                             _ = try ns_key.append(95);
                             var cnt_buf: [16]u8 = undefined;
                             _ = &cnt_buf;
-                            const cnt_s = (blk_catch_7: { break :blk_catch_7 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 "0"; }); });
+                            const cnt_s = (blk_catch_8: { break :blk_catch_8 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 "0"; }); });
                             self.import_ns_counter = (self.import_ns_counter + 1);
                             _ = try ns_key.appendSlice(cnt_s);
                             const ns_slot_pk = try self.internPropKey(ns_key.items);
@@ -7987,7 +8059,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                         }
                     } else {
                         if ((spec.len > 0)) {
-                            const mod_obj = (if (self.runs_tests) try self.emitAwait(try self.emitImportDynamic(try self.emitString(spec), wire_records.NONE)) else try self.addDepAndEmitCall(spec));
+                            const mod_obj = (if (self.runs_tests) try self.emitAwait(try self.emitImportDynamic(try self.emitString(spec), try self.emitImportAttrOptions(imp_type))) else try self.addDepAndEmitCall(spec));
                             var ns_key = std.array_list.Managed(u8).init(self.allocator);
                             _ = &ns_key;
                             defer {
@@ -7998,7 +8070,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                             _ = try ns_key.append(95);
                             var cnt_buf: [16]u8 = undefined;
                             _ = &cnt_buf;
-                            const cnt_s = (blk_catch_8: { break :blk_catch_8 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 "0"; }); });
+                            const cnt_s = (blk_catch_9: { break :blk_catch_9 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 "0"; }); });
                             self.import_ns_counter = (self.import_ns_counter + 1);
                             _ = try ns_key.appendSlice(cnt_s);
                             const ns_slot_pk = try self.internPropKey(ns_key.items);
@@ -8072,6 +8144,113 @@ pub fn parseStatement(self: *@This()) anyerror!void {
             }
             _ = &expr_val;
             _ = self.matchByte(59);
+    }
+    
+pub fn endsWithHtmlExt(spec: []const u8) bool {
+            var end = spec.len;
+            _ = &end;
+            var i: usize = 0;
+            _ = &i;
+            while ((i < spec.len)) : (i = (i + 1)) {
+                if (((spec[@as(usize, @intCast(i))] == 63) or (spec[@as(usize, @intCast(i))] == 35))) {
+                    end = i;
+                    break;
+                }
+            }
+            const path = spec[0..end];
+            if (((path.len >= 5) and std.ascii.eqlIgnoreCase(path[(path.len - 5)..path.len], ".html"))) {
+                return true;
+            }
+            if (((path.len >= 4) and std.ascii.eqlIgnoreCase(path[(path.len - 4)..path.len], ".htm"))) {
+                return true;
+            }
+            return false;
+    }
+    
+pub fn emitThrowPageNotNamedAsOne(self: *@This()) !void {
+            const g = try self.emitGlobalThis();
+            const err_pk = try self.internPropKey("Error");
+            const err_ctor = try self.emitPropGet(g, err_pk);
+            const msg = try self.emitString("bun test --aot imports an HTML page only from a file that is named as one, like page.html");
+            const args: [1]u32 = [1]u32{ msg };
+            const err_val = try self.emitConstruct(err_ctor, args[0..1]);
+            _ = self.setThrow(self.cur_block, err_val);
+    }
+    
+pub fn emitImportAttrOptions(self: *@This(), import_type: []const u8) !u32 {
+            if ((import_type.len == 0)) {
+                return wire_records.NONE;
+            }
+            const inner = try self.emitNewDictionary();
+            const type_pk = try self.internPropKey("type");
+            const type_val = try self.emitString(import_type);
+            _ = try self.emitPropSet(inner, type_pk, 0, type_val);
+            _ = try self.emitFinishObject(inner);
+            const outer = try self.emitNewDictionary();
+            const with_pk = try self.internPropKey("with");
+            _ = try self.emitPropSet(outer, with_pk, 0, inner);
+            _ = try self.emitFinishObject(outer);
+            return outer;
+    }
+    
+pub fn consumeImportAttributesType(self: *@This()) []const u8 {
+            var found_type: []const u8 = "";
+            _ = &found_type;
+            _ = self.skipWsAndComments();
+            if ((self.peekKeyword("with") or self.peekKeyword("assert"))) {
+                _ = self.readIdent();
+                _ = self.skipWsAndComments();
+                if (self.matchByte(123)) {
+                    while ((self.pos < self.source.len)) {
+                        _ = self.skipWsAndComments();
+                        if (self.matchByte(125)) {
+                            break;
+                        }
+                        var key: []const u8 = "";
+                        _ = &key;
+                        const kq = self.peek();
+                        if (((kq == 34) or (kq == 39))) {
+                            self.pos = (self.pos + 1);
+                            const ks = self.pos;
+                            while (((self.pos < self.source.len) and (self.source[@as(usize, @intCast(self.pos))] != kq))) : (self.pos = (self.pos + 1)) {
+                            }
+                            key = self.source[ks..self.pos];
+                            if ((self.pos < self.source.len)) {
+                                self.pos = (self.pos + 1);
+                            }
+                        } else {
+                            key = self.readIdent();
+                        }
+                        _ = self.skipWsAndComments();
+                        if ((!self.matchByte(58))) {
+                            break;
+                        }
+                        _ = self.skipWsAndComments();
+                        var val: []const u8 = "";
+                        _ = &val;
+                        const vq = self.peek();
+                        if (((vq == 34) or (vq == 39))) {
+                            self.pos = (self.pos + 1);
+                            const vs = self.pos;
+                            while (((self.pos < self.source.len) and (self.source[@as(usize, @intCast(self.pos))] != vq))) : (self.pos = (self.pos + 1)) {
+                            }
+                            val = self.source[vs..self.pos];
+                            if ((self.pos < self.source.len)) {
+                                self.pos = (self.pos + 1);
+                            }
+                        } else {
+                            val = self.readIdent();
+                        }
+                        if ((std.mem.eql(u8, key, "type") and (val.len > 0))) {
+                            found_type = val;
+                        }
+                        _ = self.skipWsAndComments();
+                        _ = self.matchByte(44);
+                    }
+                }
+            }
+            _ = self.skipImportOrExportClause();
+            return found_type;
     }
     
 pub fn skipImportOrExportClause(self: *@This()) void {
@@ -8621,7 +8800,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 const tg_mod_obj = try self.emitAwait(try self.emitImportDynamic(try self.emitString("bun:test"), wire_records.NONE));
                 var tg_slot_buf: [64]u8 = undefined;
                 _ = &tg_slot_buf;
-                const tg_slot_name = (blk_catch_9: { break :blk_catch_9 ((std.fmt.bufPrint(tg_slot_buf[0..], "__bun_aot_tg_{s}", .{ self.mod_hash[0..] })) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 "__bun_aot_tg"; }); });
+                const tg_slot_name = (blk_catch_10: { break :blk_catch_10 ((std.fmt.bufPrint(tg_slot_buf[0..], "__bun_aot_tg_{s}", .{ self.mod_hash[0..] })) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 "__bun_aot_tg"; }); });
                 const tg_slot_pk = try self.internPropKey(tg_slot_name);
                 self.test_globals_slot_pk = tg_slot_pk;
                 _ = try self.emitPropSet(g_init, tg_slot_pk, 0, tg_mod_obj);
@@ -8634,7 +8813,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 }
                 var fn_slot_buf: [64]u8 = undefined;
                 _ = &fn_slot_buf;
-                const fn_slot_name = (blk_catch_10: { break :blk_catch_10 ((std.fmt.bufPrint(fn_slot_buf[0..], "__bun_aot_fn_{s}_{d}", .{ self.mod_hash[0..], self.functions.items[@as(usize, @intCast(hfi))].fn_id })) catch |__ce_10| { _ = &__ce_10; continue; }); });
+                const fn_slot_name = (blk_catch_11: { break :blk_catch_11 ((std.fmt.bufPrint(fn_slot_buf[0..], "__bun_aot_fn_{s}_{d}", .{ self.mod_hash[0..], self.functions.items[@as(usize, @intCast(hfi))].fn_id })) catch |__ce_11| { _ = &__ce_11; continue; }); });
                 const fn_slot_pk = try self.internPropKey(fn_slot_name);
                 self.functions.items[@as(usize, @intCast(hfi))].slot_pk = fn_slot_pk;
                 const cls_val = try self.emitClosureForFn(self.functions.items[@as(usize, @intCast(hfi))].fn_id, false);
@@ -9239,13 +9418,13 @@ pub fn readEntrySource(allocator: std.mem.Allocator, entry_path: []const u8) []u
         if ((entry_path.len == 0)) {
             return empty_source_buf[0..0];
         }
-        return (blk_catch_11: { break :blk_catch_11 ((std.fs.cwd().readFileAlloc(allocator, entry_path, ((128 * 1024) * 1024))) catch |__ce_11| { _ = &__ce_11; return empty_source_buf[0..0]; }); });
+        return (blk_catch_12: { break :blk_catch_12 ((std.fs.cwd().readFileAlloc(allocator, entry_path, ((128 * 1024) * 1024))) catch |__ce_12| { _ = &__ce_12; return empty_source_buf[0..0]; }); });
 }
 
 pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, spec: []const u8) ?[]u8 {
         const base_dir = ((std.fs.path.dirname(base_file)) orelse (@as([]const u8, ".")));
         const parts: [2][]const u8 = [2][]const u8{ base_dir, spec };
-        const resolved = (blk_catch_12: { break :blk_catch_12 ((std.fs.path.resolve(allocator, parts[0..2])) catch |__ce_12| { _ = &__ce_12; return null; }); });
+        const resolved = (blk_catch_13: { break :blk_catch_13 ((std.fs.path.resolve(allocator, parts[0..2])) catch |__ce_13| { _ = &__ce_13; return null; }); });
         const direct_src = readEntrySource(allocator, resolved);
         if ((direct_src.len > 0)) {
             _ = allocator.free(direct_src);
@@ -9257,7 +9436,7 @@ pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, 
             for (cp_iter_slice(exts)) |ext| {
                 _ = &ext;
                 const cand_parts: [2][]const u8 = [2][]const u8{ resolved, ext };
-                const candidate = (blk_catch_13: { break :blk_catch_13 ((std.mem.concat(allocator, u8, cand_parts[0..2])) catch |__ce_13| { _ = &__ce_13; continue; }); });
+                const candidate = (blk_catch_14: { break :blk_catch_14 ((std.mem.concat(allocator, u8, cand_parts[0..2])) catch |__ce_14| { _ = &__ce_14; continue; }); });
                 const cand_src = readEntrySource(allocator, candidate);
                 if ((cand_src.len > 0)) {
                     _ = allocator.free(cand_src);

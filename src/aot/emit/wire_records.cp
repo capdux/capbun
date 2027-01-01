@@ -229,6 +229,8 @@ pub const MODULE_EXPORT_WORDS: usize = 14;
 pub const VAR_INIT_UNINITIALIZED: u32 = 0;
 pub const VAR_INIT_UNDEFINED: u32 = 1;
 pub const EXPORT_KIND_VARIABLE: u32 = 0;
+pub const EXPORT_KIND_NAMESPACE: u32 = 1;
+pub const EXPORT_KIND_INDIRECT: u32 = 2;
 
 pub struct VariableRecord {
     words: [10]u32,
@@ -259,6 +261,25 @@ pub struct ModuleExportRecord {
         w[2] = var_id;               // variable (Option<VariableId>)
         w[3] = NONE;                 // module
         w[4] = NONE;                 // import_name
+        w[5] = 0;                    // phase (Evaluation)
+        w[6] = 0;                    // is_from_star_export
+        w[7] = 0;                    // is_hidden_until_initialized
+        w[8] = 0;                    // is_omitted
+        w[9] = NONE;                 // writer
+        w[10] = NONE;                // layout
+        w[11] = NONE;                // field
+        w[12] = NONE;                // link
+        w[13] = NONE;                // requested
+        return ModuleExportRecord{ words: w };
+    }
+
+    static fn indirect(name_sid: u32, module_id: u32, import_name_sid: u32): ModuleExportRecord {
+        let w: [14]u32 = @splat(@as(u32, 0));
+        w[0] = name_sid;             // name (StringId)
+        w[1] = EXPORT_KIND_INDIRECT; // kind
+        w[2] = NONE;                 // variable
+        w[3] = module_id;            // module (Option<ModuleId>)
+        w[4] = import_name_sid;      // import_name (Option<StringId>)
         w[5] = 0;                    // phase (Evaluation)
         w[6] = 0;                    // is_from_star_export
         w[7] = 0;                    // is_hidden_until_initialized
