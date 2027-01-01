@@ -2043,6 +2043,7 @@ pub struct H2FrameParser {
 
                 if (!aborted_write && (!_.has_nonnative_backpressure || force_queue)) {
                     total_written += _.flushStreamQueue();
+                    _.uncork();
                 }
                 if (!aborted_write && force_queue && _.writeBuffer.len > 0) {
                     total_written += _.flushWithOptions(true, true);

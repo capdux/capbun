@@ -404,8 +404,14 @@ pub fn onLongTimeout(ptr: AnyPtr, socket: SocketHandler(ssl)) void {
                 }
                 if (tagged.get(bun.http.H2.ClientSession)) |session| {
                     _ = &session;
+                    if (session.outlivesTimeout()) {
+                        _ = session.onTimeout();
+                        return;
+                    }
                     _ = HTTPContext(ssl).markSocketAsDead(socket);
                     _ = session.onTimeout();
+                    _ = HTTPContext(ssl).terminateSocket(socket);
+                    return;
                 }
                 if ((tagged.is(_PooledSocket(ssl)) or tagged.is(_PooledUnixSocket(ssl)))) {
                     _ = HTTPContext(ssl).closeSocket(socket);
@@ -795,7 +801,7 @@ pub fn connectSocket(self: *@This(), client: *bun.http, socket_path: []const u8)
                         return sock;
                     }
                 }
-                const socket = try HTTPSocket.connectUnixGroup(&self.group, kind, (if (ssl) self.secure else null), socket_path, ActiveSocket.init(client).ptr(), false);
+                const socket = try HTTPSocket.connectUnixGroup((&self.group), kind, (if (ssl) self.secure else null), socket_path, ActiveSocket.init(client).ptr(), false);
                 client.allow_retry = false;
                 return socket;
         }
@@ -863,7 +869,7 @@ pub fn connect(self: *@This(), client: *bun.http, hostname_: []const u8, port: u
                         return sock;
                     }
                 }
-                const socket = try HTTPSocket.connectGroup(&self.group, kind, (if (ssl) self.secure else null), hostname, port, ActiveSocket.init(client).ptr(), false);
+                const socket = try HTTPSocket.connectGroup((&self.group), kind, (if (ssl) self.secure else null), hostname, port, ActiveSocket.init(client).ptr(), false);
                 client.allow_retry = false;
                 if (ssl) {
                     if (client.canOfferH2()) {

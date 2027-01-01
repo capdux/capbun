@@ -1790,6 +1790,7 @@ if (self.writing) {
             }
             if (((!aborted_write) and ((!self.has_nonnative_backpressure) or force_queue))) {
                 total_written = (total_written + self.flushStreamQueue());
+                _ = self.uncork();
             }
             if ((((!aborted_write) and force_queue) and (self.writeBuffer.len > 0))) {
                 total_written = (total_written + self.flushWithOptions(true, true));

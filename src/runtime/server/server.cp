@@ -2776,6 +2776,18 @@ pub fn NewServer(comptime protocol_enum: ProtocolEnum, comptime development_kind
 
             _.listener = socket;
             _.vm.event_loop_handle = Async.Loop.get();
+            if (comptime ssl_enabled) {
+                if (_.h2_app == null) {
+                    if (ssl_cfg := _.config.ssl_config) {
+                        if (protos_ptr := ssl_cfg.protos) {
+                            const protos = std.mem.span(protos_ptr);
+                            if (protos.len > 0) {
+                                socket.?.setAlpn(protos, true);
+                            }
+                        }
+                    }
+                }
+            }
             if (!ssl_enabled)
                 _.vm.addListeningSocketForWatchMode(socket.?.socket(ssl_enabled).fd());
             if (_.vm.test_isolation_enabled || !_.config.is_node_http) {

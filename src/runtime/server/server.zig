@@ -3650,6 +3650,20 @@ pub fn onListen(self: *@This(), socket: ?*uws.ListenSocket) void {
             }
             self.listener = socket;
             self.vm.event_loop_handle = Async.Loop.get();
+            if (comptime ssl_enabled) {
+                if ((self.h2_app == null)) {
+                    if (self.config.ssl_config) |ssl_cfg| {
+                        _ = &ssl_cfg;
+                        if (ssl_cfg.protos) |protos_ptr| {
+                            _ = &protos_ptr;
+                            const protos = std.mem.span(protos_ptr);
+                            if ((protos.len > 0)) {
+                                _ = socket.?.setAlpn(protos, true);
+                            }
+                        }
+                    }
+                }
+            }
             if ((!ssl_enabled)) {
                 _ = self.vm.addListeningSocketForWatchMode(socket.?.socket(ssl_enabled).fd());
             }

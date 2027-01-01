@@ -357,8 +357,14 @@ pub struct _Handler<const ssl: bool> {
             return client.onTimeout(comptime ssl, socket);
         }
         if (session := tagged.get(bun.http.H2.ClientSession)) {
+            if (session.outlivesTimeout()) {
+                session.onTimeout();
+                return;
+            }
             HTTPContext(ssl).markSocketAsDead(socket);
             session.onTimeout();
+            HTTPContext(ssl).terminateSocket(socket);
+            return;
         }
         if (tagged.is(_PooledSocket(ssl)) || tagged.is(_PooledUnixSocket(ssl))) {
             HTTPContext(ssl).closeSocket(socket);
