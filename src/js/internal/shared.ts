@@ -285,6 +285,7 @@ function isStoppedModuleGraphRunning() {
 }
 
 export default {
+  isFrameOfStoppedModuleGraph,
   isStoppedModuleGraphRunning,
   withMembers,
   NotImplementedError,

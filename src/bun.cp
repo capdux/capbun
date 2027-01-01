@@ -3917,8 +3917,15 @@ fn assertNoPointers(T: type) {
     }
 }
 
-pub inline fn writeAnyToHasher(hasher: auto, thing: auto) {
+pub fn writeAnyToHasher(hasher: auto, thing: auto) {
     comptime assertNoPointers(@TypeOf(thing)); // catch silly mistakes
+    const info = comptime @typeInfo(@TypeOf(thing));
+    if (comptime info == .@"struct" && info.@"struct".layout != .@"packed") {
+        inline for (f of std.meta.fields(@TypeOf(thing))) {
+            writeAnyToHasher(hasher, @field(thing, f.name));
+        }
+        return;
+    }
     hasher.update(std.mem.asBytes(&thing));
 }
 

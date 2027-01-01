@@ -5244,3 +5244,12 @@
 ## 2027-01-01 (2,928 PASS milestone)
 - `src/js/node/_http_server.ts`: guard `callback(err)` with `listenerCount('error') === 0` (emitting `clientError` when attached) in both early returns of `NodeHTTPServerSocket._destroy` -> `node-http-server-abort-events.test.ts` **144/0/0 FULL PASS**.
 - `src/bake/DevServer.{cp,zig}`, `src/runtime/server/{HTMLBundle,server}.{cp,zig}`, `src/runtime/api/BunObject.{cp,zig}`: `dev.ref()`/`dev.deref()` across `getOrLoadPlugins`, `500 Build Failed` in `.err_val`, `maybeInitDevServer` in `bun --hot`.
+
+## 2027-01-01 (2,929 PASS milestone)
+- `src/jsc/bindings/ModuleGraph.cpp`: guard `getDirect()` empty `JSValue` (`if (storageVal && storageVal.isObject())`, fixes `SIGSEGV 0x5`).
+- `src/js/internal/shared.ts`, `src/js/node/_http_server.ts`: export `isFrameOfStoppedModuleGraph` + `activeBunServerCloseFrames` `WeakMap` (preserves `AsyncLocalStorage`/`ModuleGraph` context without `bun --hot` retention).
+- `src/runtime/server/{server,NodeHTTPResponse}.{cp,zig}`: add `AnyServer.refIfClosingWithConnections()` called in `markRequestAsDone` -> `node-http-server-close-drain.test.ts` **69/0/0 FULL PASS**.
+- `src/bun.{cp,zig}`: recursive field-by-field `writeAnyToHasher` (eliminates padding-byte hashing) -> `react-spa.test.ts` **6/4 -> 8/2**.
+- `src/bundler/bundle_v2.{cp,zig}`: restore 4 `.unspecified => *.options.jsx.development` arms.
+- `src/cli/test/parallel/Coordinator.{cp,zig}`: guard `.ready` / `.file_done` -> `parallel.test.ts` **57/12 -> 60/9**.
+- `src/bake/DevServer.{cp,zig}`, `src/bake/DevServer/IncrementalGraph.{cp,zig}`: hash lookup in CSS HMR, `.keep_css_root`, `.find_errors` CSS recursion -> `bake/dev/css.test.ts` **17/8 -> 18/7**.

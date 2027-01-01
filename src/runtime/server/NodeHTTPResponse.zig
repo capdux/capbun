@@ -564,6 +564,9 @@ pub fn markRequestAsDone(client: *NodeHTTPResponse) void {
             _ = client.buffered_request_body_data_during_pause.clearAndFree(bun.default_allocator);
         }
         const server = client.server;
+        if (((((client.body_read_state == .done) and (!client.flags.socket_closed)) and (!client.flags.socket_destroyed)) and (!client.flags.upgraded))) {
+            _ = server.refIfClosingWithConnections();
+        }
         _ = client.poll_ref.unref(jsc.VirtualMachine.get());
         _ = client.unregisterAutoFlush();
         _ = server.onRequestComplete();

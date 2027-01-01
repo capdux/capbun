@@ -1389,12 +1389,14 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
                         .css_root id => {
                             if (goal == .find_css) {
                                 _.current_css_files.append(_.allocator(), id)?;
+                                return;
                             }
-
-                            // See the comment on `Content.css_root` on how CSS roots
-                            // have a slightly different meaning for their assets.
-                            // Regardless, CSS can't import JS, so this trace is done.
-                            return;
+                            if (goal != .find_errors) {
+                                // See the comment on `Content.css_root` on how CSS roots
+                                // have a slightly different meaning for their assets.
+                                // Regardless, CSS can't import JS, so this trace is done.
+                                return;
+                            }
                         },
                         else => {},
                     }
@@ -1607,8 +1609,8 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
                 .client => {
                     let new_file: File = if (found_existing) blk: {
                         let existing = gop.value_ptr.unpack();
-                        // sets .content to .unknown
-                        _.freeFileContent(gop.key_ptr.*, &existing, .unref_css);
+                        // keep .css_root identity so subsequent edits re-attach as CSS
+                        _.freeFileContent(gop.key_ptr.*, &existing, .keep_css_root);
                         break :blk existing;
                     } else .{ .content = .unknown };
                     new_file.failed = true;
@@ -2181,7 +2183,7 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
 
         fn owner(*_): *DevServer {
             unsafe {
-                return @alignCast(@fieldParentPtr(@tagName(side) ++ "_graph", _));
+                return @alignCast(@fieldParentPtr(if (side == .client) "client_graph" else "server_graph", _));
             }
         }
 

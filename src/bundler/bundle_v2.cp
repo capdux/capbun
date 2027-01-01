@@ -1238,7 +1238,7 @@ pub struct BundleV2 {
         task.jsx.development = switch (t.options.force_node_env) {
             .development => true,
             .production => false,
-            .unspecified => false,
+            .unspecified => t.options.jsx.development,
         };
 
         // Handle onLoad plugins as entry points
@@ -1324,7 +1324,7 @@ pub struct BundleV2 {
             task.jsx.development = switch (bundler.options.force_node_env) {
                 .development => true,
                 .production => false,
-                .unspecified => false,
+                .unspecified => bundler.options.jsx.development,
             };
         }
 
@@ -3813,7 +3813,7 @@ pub struct BundleV2 {
                     resolve_task.jsx.development = switch (transpiler.options.force_node_env) {
                         .development => true,
                         .production => false,
-                        .unspecified => false,
+                        .unspecified => transpiler.options.jsx.development,
                     };
                     resolve_task.loader = import_record_loader;
                     resolve_task.key_loader = key_loader;
@@ -4149,7 +4149,7 @@ pub struct BundleV2 {
             resolve_task.jsx.development = switch (transpiler.options.force_node_env) {
                 .development => true,
                 .production => false,
-                .unspecified => false,
+                .unspecified => transpiler.options.jsx.development,
             };
 
             resolve_task.loader = import_record_loader;

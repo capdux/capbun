@@ -4605,3 +4605,4 @@
 - **[TICKET SUBMITTED]** `task-bun-20270101-tagname-enum-deref` (`bun_agy -> cp_agy`): repro `/data/dev/cp/temp/repro_tagname_enum_deref.cp` — `cpc_cp` lowers `@tagName(kind)` (value enum indexed from `[]const Enum`) to `@tagName(kind.*)` (`src/bake/DevServer.cp:4846`).
 - **[MILESTONE]** `nested-overrides.test.ts` **`318/0 FULL PASS`** (`2,927 PASS`, `73` left to `3,000`); `node-http-server-abort-events.test.ts` `140/4 -> 144/0` (2 unhandled `error: destroyed` left); `bun-serve-html.test.ts` `89/24 -> 100/13`; `esbuild/packagejson.test.ts` `124/13 -> 129/8`.
 - **[MILESTONE]** `node-http-server-abort-events.test.ts` **`144/0/0 FULL PASS`** (`rc=0`, `1.3s`, **`2,928 PASS`**, `72` left to `3,000`).
+- **[MILESTONE]** `node-http-server-close-drain.test.ts` **`69/0/0 FULL PASS`** (`rc=0`, `2.8s`, **`2,929 PASS`**, `71` left to `3,000`); `react-spa.test.ts` `6/4 -> 8/2`; `parallel.test.ts` `57/12 -> 60/9`; `bake/dev/css.test.ts` `17/8 -> 18/7`.

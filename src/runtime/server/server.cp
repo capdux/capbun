@@ -4597,6 +4597,13 @@ pub struct AnyServer {
         if (_.ptr.tag() == case_http) { _.ptr.as(HTTPServer).onRequestComplete(); } else if (_.ptr.tag() == case_https) { _.ptr.as(HTTPSServer).onRequestComplete(); } else if (_.ptr.tag() == case_debug_http) { _.ptr.as(DebugHTTPServer).onRequestComplete(); } else if (_.ptr.tag() == case_debug_https) { _.ptr.as(DebugHTTPSServer).onRequestComplete(); } else { bun.unreachablePanic("Invalid pointer tag", .{}); }
     }
 
+    pub fn refIfClosingWithConnections() {
+        if (_.ptr.tag() == case_http) { const s = _.ptr.as(HTTPServer); if (!s.hasListener() && s.active_connection_count > 0 && s.all_closed_promise.strong.has()) s.ref(); }
+        else if (_.ptr.tag() == case_https) { const s = _.ptr.as(HTTPSServer); if (!s.hasListener() && s.active_connection_count > 0 && s.all_closed_promise.strong.has()) s.ref(); }
+        else if (_.ptr.tag() == case_debug_http) { const s = _.ptr.as(DebugHTTPServer); if (!s.hasListener() && s.active_connection_count > 0 && s.all_closed_promise.strong.has()) s.ref(); }
+        else if (_.ptr.tag() == case_debug_https) { const s = _.ptr.as(DebugHTTPSServer); if (!s.hasListener() && s.active_connection_count > 0 && s.all_closed_promise.strong.has()) s.ref(); }
+    }
+
     pub fn onStaticRequestComplete() {
         if (_.ptr.tag() == case_http) { _.ptr.as(HTTPServer).onStaticRequestComplete(); } else if (_.ptr.tag() == case_https) { _.ptr.as(HTTPSServer).onStaticRequestComplete(); } else if (_.ptr.tag() == case_debug_http) { _.ptr.as(DebugHTTPServer).onStaticRequestComplete(); } else if (_.ptr.tag() == case_debug_https) { _.ptr.as(DebugHTTPSServer).onStaticRequestComplete(); } else { bun.unreachablePanic("Invalid pointer tag", .{}); }
     }

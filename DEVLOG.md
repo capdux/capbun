@@ -3919,3 +3919,5 @@
 - W809: +1 FULL PASS (2,745), TIMEOUT 66->64, node-crypto cracked 300+ PASS (301/29), fixed 18.75 MiB exportChallenge leak & generatePrime infinite loop.
 
 - **[OverrideMap UAF Fix]**: inline `SemverString` (`len <= 7`) left dangling `rhs.input` slices after `toVersion`/`cloneWithDifferentBuffers` returned; passing live `rhs_input` sliced from `dv.literal` in `targetRangeMatches` closed all 11 remaining `nested-overrides.test.ts` fails (`318/0`). Worked around `cpc_cp` `rhs_lit.slice(buf)` mis-lowering via `const slice_fn = String.slice; slice_fn(&rhs_lit, buf)`.
+
+- **[ModuleGraph SIGSEGV 0x5 + close-drain 69/0]**: `frame->getDirect(vm, 'storage')` returns empty `JSValue()` (`0x0`); Release `isObject()` omits `!isEmpty()` so `0x0` dereferenced `JSCell::m_type` at `+0x5`. Fixed with `storageVal && storageVal.isObject()`. Paired with `activeBunServerCloseFrames` `WeakMap` + `AnyServer.refIfClosingWithConnections()` to reach `69/0/0 FULL PASS`.

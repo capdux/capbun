@@ -3639,14 +3639,15 @@ if (html.cached_response) |blob| {
         _ = try w.writeInt(i32, -1, .little);
         if (will_hear_hot_update) {
             if (((dev.client_graph.current_chunk_len > 0) or (css_chunks.len > 0))) {
-                const asset_values = dev.assets.files.values();
                 _ = try w.writeInt(u32, @intCast(css_chunks.len), .little);
                 const sources = bv2.graph.input_files.items(.source);
                 for (cp_iter_slice(css_chunks)) |chunk| {
                     _ = &chunk;
                     const key = sources[@as(usize, @intCast(chunk.entry_point.source_index))].path.keyForIncrementalGraph();
-                    _ = try w.writeAll((&std.fmt.bytesToHex(std.mem.asBytes((&bun.hash(key))), .lower)));
-                    const css_data = asset_values[@as(usize, @intCast(chunk.entry_point.entry_point_id))].blob.InternalBlob.bytes.items;
+                    const key_hash = bun.hash(key);
+                    const asset = ((dev.assets.get(key_hash)) orelse continue);
+                    _ = try w.writeAll((&std.fmt.bytesToHex(std.mem.asBytes((&key_hash)), .lower)));
+                    const css_data = asset.blob.InternalBlob.bytes.items;
                     _ = try w.writeInt(u32, @intCast(css_data.len), .little);
                     _ = try w.writeAll(css_data);
                 }

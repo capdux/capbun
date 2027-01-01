@@ -63,7 +63,7 @@ static JSObject* findModuleGraphFrameInContext(VM& vm, JSValue asyncContext)
         PropertySlot storageSlot(frame, PropertySlot::InternalMethodType::Get);
         if (JSObject::getOwnPropertySlot(frame, frame->globalObject(), Identifier::fromString(vm, "storage"_s), storageSlot)) {
             JSValue storageVal = storageSlot.getValue(frame->globalObject(), Identifier::fromString(vm, "storage"_s));
-            if (storageVal.isObject()) {
+            if (storageVal && storageVal.isObject()) {
                 JSObject* storageObj = storageVal.getObject();
                 if (dynamicDowncast<JSModuleGraph>(storageObj)) {
                     return frame;
@@ -83,7 +83,7 @@ static JSModuleGraph* graphFromFrame(VM& vm, JSObject* frame)
 {
     if (!frame) return nullptr;
     JSValue storageVal = frame->getDirect(vm, Identifier::fromString(vm, "storage"_s));
-    if (storageVal.isObject()) {
+    if (storageVal && storageVal.isObject()) {
         return dynamicDowncast<JSModuleGraph>(storageVal.getObject());
     }
     return nullptr;

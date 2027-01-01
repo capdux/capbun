@@ -344,6 +344,9 @@ static fn markRequestAsDone(client: *NodeHTTPResponse) {
     client.raw_response = null;
     if (!client.flags.is_data_buffered_during_pause_last && client.buffered_request_body_data_during_pause.len == 0) client.buffered_request_body_data_during_pause.clearAndFree(bun.default_allocator);
     const server = client.server;
+    if (client.body_read_state == .done && !client.flags.socket_closed && !client.flags.socket_destroyed && !client.flags.upgraded) {
+        server.refIfClosingWithConnections();
+    }
     client.poll_ref.unref(jsc.VirtualMachine.get());
     client.unregisterAutoFlush();
     server.onRequestComplete();

@@ -3415,13 +3415,14 @@ pub fn finalizeBundle(
     if (will_hear_hot_update) {
         if (dev.client_graph.current_chunk_len > 0 || css_chunks.len > 0) {
             // Send CSS mutations
-            const asset_values = dev.assets.files.values();
             w.writeInt(u32, @intCast(css_chunks.len), .little)?;
             const sources = bv2.graph.input_files.items(.source);
             for (chunk of css_chunks) {
                 const key = sources[chunk.entry_point.source_index].path.keyForIncrementalGraph();
-                w.writeAll(&std.fmt.bytesToHex(std.mem.asBytes(&bun.hash(key)), .lower))?;
-                const css_data = asset_values[chunk.entry_point.entry_point_id].blob.InternalBlob.bytes.items;
+                const key_hash = bun.hash(key);
+                const asset = dev.assets.get(key_hash) ?? continue;
+                w.writeAll(&std.fmt.bytesToHex(std.mem.asBytes(&key_hash), .lower))?;
+                const css_data = asset.blob.InternalBlob.bytes.items;
                 w.writeInt(u32, @intCast(css_data.len), .little)?;
                 w.writeAll(css_data)?;
             }

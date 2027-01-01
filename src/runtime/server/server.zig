@@ -1325,6 +1325,36 @@ pub fn onRequestComplete(self: AnyServer) void {
             }
     }
     
+pub fn refIfClosingWithConnections(self: AnyServer) void {
+            if ((self.ptr.tag() == case_http)) {
+                const s = self.ptr.as(HTTPServer);
+                if ((((!s.hasListener()) and (s.active_connection_count > 0)) and s.all_closed_promise.strong.has())) {
+                    _ = s.ref();
+                }
+            } else {
+                if ((self.ptr.tag() == case_https)) {
+                    const s = self.ptr.as(HTTPSServer);
+                    if ((((!s.hasListener()) and (s.active_connection_count > 0)) and s.all_closed_promise.strong.has())) {
+                        _ = s.ref();
+                    }
+                } else {
+                    if ((self.ptr.tag() == case_debug_http)) {
+                        const s = self.ptr.as(DebugHTTPServer);
+                        if ((((!s.hasListener()) and (s.active_connection_count > 0)) and s.all_closed_promise.strong.has())) {
+                            _ = s.ref();
+                        }
+                    } else {
+                        if ((self.ptr.tag() == case_debug_https)) {
+                            const s = self.ptr.as(DebugHTTPSServer);
+                            if ((((!s.hasListener()) and (s.active_connection_count > 0)) and s.all_closed_promise.strong.has())) {
+                                _ = s.ref();
+                            }
+                        }
+                    }
+                }
+            }
+    }
+    
 pub fn onStaticRequestComplete(self: AnyServer) void {
             if ((self.ptr.tag() == case_http)) {
                 _ = self.ptr.as(HTTPServer).onStaticRequestComplete();

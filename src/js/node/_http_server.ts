@@ -17,7 +17,7 @@ const { allMethods } = process.binding("http_parser");
 const { validateObject, validateLinkHeaderValue, validateBoolean, validateInteger, validateFunction, isUint8Array } = require("internal/validators");
 const { kTimeout, getTimerDuration, setRealTimeout } = require("internal/timers");
 const { addServerAbortSignalOption } = require("internal/net/server_abort_signal");
-const { ConnResetException, ErrnoException, isStoppedModuleGraphRunning } = require("internal/shared");
+const { ConnResetException, ErrnoException, isFrameOfStoppedModuleGraph } = require("internal/shared");
 const { UV_ECANCELED } = process.binding("uv");
 const { AsyncLocalStorage } = require("node:async_hooks");
 
@@ -134,24 +134,35 @@ function emitCloseNotRunning(self: Server) {
   self.emit("close");
 }
 
+const activeBunServerCloseFrames = new WeakMap<object, unknown>();
+
 function queueCloseNTServer(stopped, frame, onClosed: () => void) {
-  if (frame !== undefined && isStoppedModuleGraphRunning()) {
+  if (frame !== undefined && isFrameOfStoppedModuleGraph(frame)) {
     return;
   }
   const current = $getInternalField($asyncContext, 0);
-  if (frame !== current) $putInternalField($asyncContext, 0, frame);
+  if (current !== undefined) $putInternalField($asyncContext, 0, undefined);
   try {
     stopped.$then(onClosed);
   } finally {
-    if (frame !== current) $putInternalField($asyncContext, 0, current);
+    if (current !== undefined) $putInternalField($asyncContext, 0, current);
   }
 }
 
 function onBunServerAllClosed(bunServer: object) {
   const owner = activeBunServerOwners.get(bunServer)?.deref();
+  const frame = activeBunServerCloseFrames.get(bunServer);
   activeBunServerOwners.delete(bunServer);
+  activeBunServerCloseFrames.delete(bunServer);
   if (!owner) return;
-  onBunServerClosed(owner, bunServer, owner[kCloseGeneration]);
+  if (frame !== undefined && isFrameOfStoppedModuleGraph(frame)) return;
+  const current = $getInternalField($asyncContext, 0);
+  if (frame !== current) $putInternalField($asyncContext, 0, frame);
+  try {
+    onBunServerClosed(owner, bunServer, owner[kCloseGeneration]);
+  } finally {
+    if (frame !== current) $putInternalField($asyncContext, 0, current);
+  }
 }
 
 function setCloseCallback(self, callback) {
@@ -1910,6 +1921,7 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
     const previousOwner = activeBunServerOwners.get(bunServer)?.deref();
     const shouldAttachCloseHandler = !activeBunServerOwners.has(bunServer);
     activeBunServerOwners.set(bunServer, new WeakRef(this));
+    activeBunServerCloseFrames.set(bunServer, $getInternalField($asyncContext, 0));
     if (previousOwner && previousOwner !== this) {
       const prevConnections = previousOwner[kConnections];
       if (!prevConnections || prevConnections.size === 0) {
@@ -1920,7 +1932,11 @@ Server.prototype[kRealListen] = function (tls, port, host, socketPath, reusePort
       }
     }
     if (shouldAttachCloseHandler) {
-      queueCloseNTServer(getBunServerAllClosedPromise(bunServer), undefined, onBunServerAllClosed.bind(null, bunServer));
+      queueCloseNTServer(
+        getBunServerAllClosedPromise(bunServer),
+        $getInternalField($asyncContext, 0),
+        onBunServerAllClosed.bind(null, bunServer),
+      );
     }
     isHTTPS = this[serverSymbol].protocol === "https";
     // always set strict method validation to true for node.js compatibility unless insecureHTTPParser/insecure is set
