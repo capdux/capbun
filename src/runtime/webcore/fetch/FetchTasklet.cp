@@ -1606,7 +1606,6 @@ export class FetchTasklet {
                 .tls_props = fetch_options.ssl_config,
                 .compress = fetch_options.compress,
                 .pool = fetch_options.pool,
-                .bypass_pool = fetch_options.bypass_pool,
             },
         );
         const isStream = fetch_tasklet.request_body == .ReadableStream;
