@@ -4609,3 +4609,4 @@
 - **[MILESTONE]** `node-http-server-socket-end-drain.test.ts` `90/6 -> 94/2` (HTTPS 8 MiB backpressure + `httpAllowHalfOpen` fixed); `parallel.test.ts` `60/9 -> 62/7` (`exited worker` x2 + `unknown kind` fixed).
 - **[MILESTONE]** `node-http-server-socket-end-drain.test.ts` **`96/0/0 FULL PASS`** (`rc=0`, `1.4s`, **`2,930 PASS`**, `70` left to `3,000`).
 - **[MILESTONE]** `test/internal/build-cli-config-flags.test.ts` **`19/0/0 FULL PASS`** (`rc=0`, `1.0s`, **`2,931 PASS`**, `69` left to `3,000`).
+- **[MILESTONE]** `test/cli/watch/watch.test.ts` `13/13 -> 15/11` (`clear_screen` shared across threads + `execve ENOENT` error message).

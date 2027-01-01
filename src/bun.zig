@@ -2563,7 +2563,9 @@ if (may_return) {
                     _ = Output.errGeneric("Failed to reload process: {s}", .{ @errorName(e) });
                     return;
                 }
-                _ = Output.panic("Unexpected error while reloading: {s}", .{ @errorName(e) });
+                _ = Output.errGeneric("Failed to reload \"{s}\": {s} (execve)", .{ bun.sliceTo(exec_path, 0), (if ((e == error.FileNotFound)) "ENOENT" else @errorName(e)) });
+                _ = Output.flush();
+                _ = Global.exit(1);
             } else {
                 _ = @compileError("unsupported platform for reloadProcess");
             }

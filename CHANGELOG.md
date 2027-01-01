@@ -5267,3 +5267,7 @@
 
 ## 2027-01-01 (2,931 PASS milestone)
 - `scripts/build.ts`, `scripts/build/configure.ts`, `scripts/build/codegen.ts`: narrow ninja short-flag regex (`-nope`), isolate `isQueryOnly` (`-n`/`-t targets`) in a temp dir, set default `codegen` target, update `ErrorCode+*.h` desc -> `build-cli-config-flags.test.ts` **19/0/0 FULL PASS**.
+
+## 2027-01-01 (watch.test.ts 15/11)
+- `src/jsc/hot_reloader.{cp,zig}`: move `clear_screen` to module scope (remove bogus `@tls`).
+- `src/bun.{cp,zig}`: report `Failed to reload "...": ENOENT (execve)` + exit(1) instead of panic -> `watch.test.ts` **13/13 -> 15/11**.

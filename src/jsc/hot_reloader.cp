@@ -13,6 +13,8 @@ struct FlushEvictionsGuard<T> {
     }
 }
 
+pub let clear_screen: bool = false;
+
 struct OutputFlushGuard {
     ~init() {
         Output.flush();
@@ -262,7 +264,7 @@ pub fn NewTask(comptime Ctx: type, comptime Reloader: type, comptime reload_imme
                         rare.closeAllListenSocketsForWatchMode();
                 }
                 flushChangedPathsForReload();
-                bun.reloadProcess(bun.default_allocator, Reloader.clear_screen, false);
+                bun.reloadProcess(bun.default_allocator, clear_screen, false);
                 unreachable;
             }
 
@@ -339,7 +341,6 @@ pub fn NewHotReloader(comptime Ctx: type, comptime EventLoopType: type, comptime
             _.eventLoop().enqueueTaskConcurrent(task);
         }
 
-        @tls pub let clear_screen: bool = false;
 
         
         pub const Task = NewTask(Ctx, Reloader, reload_immediately);

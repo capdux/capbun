@@ -1818,7 +1818,9 @@ pub fn reloadProcess(
             Output.errGeneric("Failed to reload process: {s}", .{@errorName(e)});
             return;
         }
-        Output.panic("Unexpected error while reloading: {s}", .{@errorName(e)});
+        Output.errGeneric("Failed to reload \"{s}\": {s} (execve)", .{ bun.sliceTo(exec_path, 0), if (e == error.FileNotFound) "ENOENT" else @errorName(e) });
+        Output.flush();
+        Global.exit(1);
     } else {
         @compileError("unsupported platform for reloadProcess");
     }
