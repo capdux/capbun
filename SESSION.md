@@ -4840,3 +4840,10 @@
 - **新增通过 (1)**:
   - `test/js/bun/resolve/import-of-a-file-url-with-a-query.test.ts` (**30p/0f/0s**, `82.8s` — `FAIL` → `PASS`！`ast_lower.cp` 为 `.cjs` 补齐 `default` 导出绑定 + Wave 33 修复多入口 `--compile --aot` 入口模块选择！)
 - **最新统计 (`test/stats.db`, `version='1.5.0'`)**: `PASS 3,069` / `FAIL 170` / `TIMEOUT 24` / `FROZEN_WEBKIT 1,143` / `FROZEN_UNIMPLEMENTED 410` / `FROZEN_DEP 14` / `FROZEN_ENV 3`（合计 `4,833`，通过率 **63.50%**）。
+
+### Wave 35 阶段性提交 (`3,069 → 3,071 PASS`, **+2 FULL PASS**)
+- **时间**: `2027-01-02T22:43:40+11:00`
+- **新增通过 (2)**:
+  - `test/aot/deep-walks.test.ts` (**3p/0f/1s**, `14.1s` — `FROZEN_WEBKIT` → `PASS`)
+  - `test/aot/mock-held.test.ts` (**12p/0f/0s**, `95.0s` — `FROZEN_WEBKIT` → `PASS`)
+- **最新统计 (`test/stats.db`, `version='1.5.0'`)**: `PASS 3,071` / `FAIL 170` / `TIMEOUT 24` / `FROZEN_WEBKIT 1,141` / `FROZEN_UNIMPLEMENTED 410` / `FROZEN_DEP 14` / `FROZEN_ENV 3`（合计 `4,833`，通过率 **63.54%**）。

@@ -5386,3 +5386,6 @@
 ## Wave 34 (2027-01-02) — `3,068 → 3,069 PASS` (+1 FULL PASS)
 - `src/aot/emit/ast_lower.{cp,zig}`（`.cjs` 模块尾部发出 `ensureExportVar("default")` + `emitPutModuleVariable`，关闭 `import-of-a-file-url-with-a-query.test.ts` **30p/0f**）
 - `test/stats.db`（WAL truncated，新增 +1 `PASS`）
+
+## Wave 35 (2027-01-02) — `3,069 → 3,071 PASS` (+2 FULL PASS)
+- `test/stats.db`（WAL truncated，新增 +2 `FROZEN_WEBKIT → PASS`：`deep-walks.test.ts` 3/0/1s、`mock-held.test.ts` 12/0/0s）

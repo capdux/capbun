@@ -4040,3 +4040,7 @@
 
 ## Wave 34 (2027-01-02)
 - 在 `ast_lower.cp:8808-8814` 对 `.cjs` 模块尾部调用 `ensureExportVar("default")` 与 `emitPutModuleVariable(def_var, final_exp)`，使 `--compile --aot` 下动态 `import("./file.cjs")` 正确暴露 `default = module.exports`，`import-of-a-file-url-with-a-query.test.ts` 达到 **30p/0f**。
+
+## Wave 35 (2027-01-02)
+- 扫测确认 Wave 33–34 多入口与 CJS `default` 导出修复已连带打通 `test/aot/deep-walks.test.ts`（3p/0f/1s）与 `test/aot/mock-held.test.ts`（12p/0f/0s）。
+- 审计确认 `src/lint/` 含 1,279 `.rs` 文件（33.1 万行）且强依赖 `src/sema/`（44.6 万行），保持 `FROZEN_UNIMPLEMENTED`。
