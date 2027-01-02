@@ -132,6 +132,7 @@ pub struct _ParseOptions {
     virtual_source: (*const logger.Source)? = null,
     replace_exports: runtime.Runtime.Features.ReplaceableExport.Map = .{},
     inject_jest_globals: bool = false,
+    vitest_globals: bool = false,
     preload_jest_globals_mask: u32 = 0,
     set_breakpoint_on_first_line: bool = false,
     emit_decorator_metadata: bool = false,
@@ -1166,6 +1167,8 @@ pub struct Transpiler {
 
                 opts.features.commonjs_at_runtime = this_parse.allow_commonjs;
                 opts.module_type = this_parse.module_type;
+                // Only the runtime's module loader sets `allow_commonjs`. Other callers just transform text.
+                opts.import_meta_glob = if (this_parse.allow_commonjs) .expand else .leave_as_written;
 
                 opts.tree_shaking = transpiler.options.tree_shaking;
                 opts.features.inlining = transpiler.options.inlining;
@@ -1179,6 +1182,7 @@ pub struct Transpiler {
                 opts.features.lower_using = !target.isBun();
 
                 opts.features.inject_jest_globals = this_parse.inject_jest_globals;
+                opts.features.vitest_globals = this_parse.vitest_globals;
                 opts.features.preload_jest_globals_mask = this_parse.preload_jest_globals_mask;
                 opts.features.minify_syntax = transpiler.options.minify_syntax;
                 opts.features.minify_identifiers = transpiler.options.minify_identifiers;

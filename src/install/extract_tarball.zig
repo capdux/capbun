@@ -164,19 +164,19 @@ integrity: Integrity = .{},
 url: strings.StringOrTinyString,
 package_manager: *PackageManager,
 
-pub inline fn run(self: ExtractTarball, log: *logger.Log, bytes: []const u8) !Install.ExtractData {
-        if (((!self.skip_verify) and self.integrity.tag.isSupported())) {
-            if ((!self.integrity.verify(bytes))) {
-                _ = ((log.addErrorFmt(null, logger.Loc.Empty, bun.default_allocator, "Integrity check failed<r> for tarball: {s}", .{ self.name.slice() })) catch unreachable);
+pub fn run(this_ptr: *const ExtractTarball, log: *logger.Log, bytes: []const u8) !Install.ExtractData {
+        if (((!this_ptr.skip_verify) and this_ptr.integrity.tag.isSupported())) {
+            if ((!this_ptr.integrity.verify(bytes))) {
+                _ = ((log.addErrorFmt(null, logger.Loc.Empty, bun.default_allocator, "Integrity check failed<r> for tarball: {s}", .{ this_ptr.name.slice() })) catch unreachable);
                 return error.IntegrityCheckFailed;
             }
         }
-        var result = try self.extract(log, bytes);
+        var result = try extract(this_ptr, log, bytes);
         _ = &result;
-        switch (self.resolution.tag) {
+        switch (this_ptr.resolution.tag) {
 .github, .remote_tarball, .local_tarball => {
-if (self.integrity.tag.isSupported()) {
-            result.integrity = self.integrity;
+if (this_ptr.integrity.tag.isSupported()) {
+            result.integrity = this_ptr.integrity;
         } else {
             result.integrity = Integrity.forBytes(bytes);
         }
@@ -227,8 +227,8 @@ pub fn usesStreamingExtraction() bool {
         return (!bun.feature_flag.BUN_FEATURE_FLAG_DISABLE_STREAMING_INSTALL.get());
 }
 
-pub fn nameAndBasename(self: ExtractTarball) struct { []const u8, []const u8 } {
-        const name = (if ((self.name.slice().len > 0)) self.name.slice() else brk: {
+pub fn nameAndBasename(this_ptr: *const ExtractTarball) struct { []const u8, []const u8 } {
+        const name = (if ((this_ptr.name.slice().len > 0)) this_ptr.name.slice() else brk: {
         _ = Output.warn("Extracting nameless packages is not supported yet. Please open an issue on GitHub with reproduction steps.", .{});
         _ = bun.debugAssert(false);
         break :brk "unnamed-package";
@@ -264,12 +264,12 @@ pub fn nameAndBasename(self: ExtractTarball) struct { []const u8, []const u8 } {
         return .{ name, basename };
 }
 
-pub fn warnAboutSkippedHeader(self: ExtractTarball, log: *logger.Log) void {
-        const pair = self.nameAndBasename();
+pub fn warnAboutSkippedHeader(this_ptr: *const ExtractTarball, log: *logger.Log) void {
+        const pair = nameAndBasename(this_ptr);
         _ = ((log.addWarningFmt(null, logger.Loc.Empty, bun.default_allocator, "Skipped entries with an invalid header in the tarball for \"{f}\"", .{ bun.fmt.forTerminal(@field(pair, "0")) })) catch unreachable);
 }
 
-pub fn extract(self: ExtractTarball, log: *logger.Log, tgz_bytes: []const u8) !Install.ExtractData {
+pub fn extract(this_ptr: *const ExtractTarball, log: *logger.Log, tgz_bytes: []const u8) !Install.ExtractData {
         var tracer = bun.perf.trace("ExtractTarball.extract");
         _ = &tracer;
         var _tracer_guard = EndGuard(@TypeOf(tracer)){ .ptr = (blk_u_0: {
@@ -279,10 +279,10 @@ pub fn extract(self: ExtractTarball, log: *logger.Log, tgz_bytes: []const u8) !I
         _ = &_tracer_guard;
         var ___tracer_guard_moved = false; _ = &___tracer_guard_moved;
         defer if (!___tracer_guard_moved) { ___tracer_guard_moved = true; cp_drop(_tracer_guard); };
-        const tmpdir = self.temp_dir;
+        const tmpdir = this_ptr.temp_dir;
         var tmpname_buf: if (Environment.isWindows) bun.WPathBuffer else bun.PathBuffer = undefined;
         _ = &tmpname_buf;
-        const name_pair = self.nameAndBasename();
+        const name_pair = nameAndBasename(this_ptr);
         var name = @field(name_pair, "0");
         _ = &name;
         var basename = @field(name_pair, "1");
@@ -368,7 +368,7 @@ pub fn extract(self: ExtractTarball, log: *logger.Log, tgz_bytes: []const u8) !I
             const elapsed = (decompressing_ended_at - time_started_for_verbose_logs);
             _ = Output.prettyErrorln("[{f}] Extract {s}<r> (decompressed {f} tgz file in {D})", .{ bun.fmt.forTerminal(name), tmpname, bun.fmt.size(tgz_bytes.len, .{}), elapsed });
         }
-        switch (self.resolution.tag) {
+        switch (this_ptr.resolution.tag) {
 .github => {
 var dirname_reader = DirnameReader{ .outdirname = (&resolved) };
         _ = &dirname_reader;
@@ -396,7 +396,7 @@ if (PackageManager.verbose_install) {
         } else {
             _ = try Archiver.extractToDir(zlib_pool.data.list.items, extract_destination, null, void, undefined, .{ .log = false, .depth_to_skip = 1, .npm = true });
         }
-        if (((self.resolution.tag == .local_tarball) or (self.resolution.tag == .remote_tarball))) {
+        if (((this_ptr.resolution.tag == .local_tarball) or (this_ptr.resolution.tag == .remote_tarball))) {
             const tag_flags = (((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC) | (if (comptime Environment.isWindows) 0 else bun.O.NOFOLLOW));
             const dest_fd = bun.FD.fromStdDir(extract_destination);
             if (((bun.sys.openat(dest_fd, ".bun-tag", tag_flags, 436).unwrap()) catch null)) |tag_fd| {
@@ -405,8 +405,8 @@ if (PackageManager.verbose_install) {
                 _ = tag_fd.close();
                 }
                 const tag_file = bun.sys.File{ .handle = tag_fd };
-                const unchecked = (self.skip_verify and self.integrity.tag.isSupported());
-                const tag_integrity = (if (unchecked) Integrity{  } else self.integrity);
+                const unchecked = (this_ptr.skip_verify and this_ptr.integrity.tag.isSupported());
+                const tag_integrity = (if (unchecked) Integrity{  } else this_ptr.integrity);
                 var sri_buf: [128]u8 = undefined;
                 _ = &sri_buf;
                 const sri = (blk_catch_14: { break :blk_catch_14 ((std.fmt.bufPrint((&sri_buf), "{f}", .{ tag_integrity })) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 ""; }); });
@@ -421,16 +421,16 @@ if (PackageManager.verbose_install) {
             _ = Output.flush();
         }
         moved_to_cache = true;
-        const tarball_ig: ?Integrity = (if (((self.resolution.tag == .local_tarball) or (self.resolution.tag == .remote_tarball))) (if ((self.integrity.tag == .sha512)) self.integrity else Integrity.forBytes(tgz_bytes)) else null);
-        return self.moveToCacheDirectoryWithIntegrity(log, tmpname, name, basename, resolved, tarball_ig);
+        const tarball_ig: ?Integrity = (if (((this_ptr.resolution.tag == .local_tarball) or (this_ptr.resolution.tag == .remote_tarball))) (if ((this_ptr.integrity.tag == .sha512)) this_ptr.integrity else Integrity.forBytes(tgz_bytes)) else null);
+        return moveToCacheDirectoryWithIntegrity(this_ptr, log, tmpname, name, basename, resolved, tarball_ig);
 }
 
-pub fn moveToCacheDirectory(self: ExtractTarball, log: *logger.Log, tmpname: [:0]const u8, name: []const u8, basename: []const u8, resolved: []const u8) !Install.ExtractData {
-        return self.moveToCacheDirectoryWithIntegrity(log, tmpname, name, basename, resolved, (if ((self.integrity.tag == .sha512)) self.integrity else null));
+pub fn moveToCacheDirectory(this_ptr: *const ExtractTarball, log: *logger.Log, tmpname: [:0]const u8, name: []const u8, basename: []const u8, resolved: []const u8) !Install.ExtractData {
+        return moveToCacheDirectoryWithIntegrity(this_ptr, log, tmpname, name, basename, resolved, (if ((this_ptr.integrity.tag == .sha512)) this_ptr.integrity else null));
 }
 
-pub fn moveToCacheDirectoryWithIntegrity(self: ExtractTarball, log: *logger.Log, tmpname: [:0]const u8, name: []const u8, basename: []const u8, resolved: []const u8, tarball_integrity: ?Integrity) !Install.ExtractData {
-        const tmpdir = self.temp_dir;
+pub fn moveToCacheDirectoryWithIntegrity(this_ptr: *const ExtractTarball, log: *logger.Log, tmpname: [:0]const u8, name: []const u8, basename: []const u8, resolved: []const u8, tarball_integrity: ?Integrity) !Install.ExtractData {
+        const tmpdir = this_ptr.temp_dir;
         var keep_tmpname = false;
         _ = &keep_tmpname;
         defer {
@@ -441,7 +441,7 @@ pub fn moveToCacheDirectoryWithIntegrity(self: ExtractTarball, log: *logger.Log,
         }
         }
         const bufs = tl_bufs.get();
-        if ((self.resolution.tag == .github)) {
+        if ((this_ptr.resolution.tag == .github)) {
             const safe_tag = blk_tag: {
             if ((resolved.len == 0)) {
                 break :blk_tag false;
@@ -462,17 +462,17 @@ pub fn moveToCacheDirectoryWithIntegrity(self: ExtractTarball, log: *logger.Log,
                 return error.InstallFailed;
             }
         }
-        const folder_name = (switch (self.resolution.tag) {
-.npm => self.package_manager.cachedNPMPackageFolderNamePrint((&bufs.folder_name_buf), name, (if (@typeInfo(@TypeOf(self.resolution)) == .@"enum") @intFromEnum(self.resolution) else self.resolution.value).npm.version, null),
+        const folder_name = (switch (this_ptr.resolution.tag) {
+.npm => this_ptr.package_manager.cachedNPMPackageFolderNamePrint((&bufs.folder_name_buf), name, (if (@typeInfo(@TypeOf(this_ptr.resolution)) == .@"enum") @intFromEnum(this_ptr.resolution) else this_ptr.resolution.value).npm.version, null),
 .github => PackageManager.cachedGitHubFolderNamePrint((&bufs.folder_name_buf), resolved, null),
-.local_tarball, .remote_tarball => PackageManager.cachedTarballFolderNamePrint((&bufs.folder_name_buf), self.url.slice(), tarball_integrity, null),
+.local_tarball, .remote_tarball => PackageManager.cachedTarballFolderNamePrint((&bufs.folder_name_buf), this_ptr.url.slice(), tarball_integrity, null),
 else => unreachable,
 });
         if (((folder_name.len == 0) or ((folder_name.len == 1) and (folder_name[0] == 47)))) {
             _ = @panic("Tried to delete root and stopped it");
         }
-        const cache_dir = self.cache_dir;
-        const create_subdir = ((basename.len != name.len) and (!self.resolution.tag.isGit()));
+        const cache_dir = this_ptr.cache_dir;
+        const create_subdir = ((basename.len != name.len) and (!this_ptr.resolution.tag.isGit()));
         if (((bun.sys.File.readFileFrom(bun.FD.fromStdDir(tmpdir), bun.path.joinZBuf((&bufs.json_path_buf), .{ tmpname, "package.json" }, .auto), bun.default_allocator).unwrap()) catch null)) |json_pair| {
             _ = &json_pair;
             var json_file = @field(json_pair, "0");
@@ -517,7 +517,7 @@ else => unreachable,
             }
             const path_to_use = path2;
             while (true) {
-                var dir_to_move = (blk_catch_22: { break :blk_catch_22 ((bun.sys.openDirAtWindowsA(.fromStdDir(self.temp_dir), tmpname, .{ .can_rename_or_delete = true, .iterable = false, .read_only = true }).unwrap()) catch |e| { _ = &e; _ = ((log.addErrorFmt(null, logger.Loc.Empty, bun.default_allocator, "moving \"{s}\" to cache dir failed\n{}\n From: {s}\n   To: {s}", .{ name, e, tmpname, folder_name })) catch unreachable);
+                var dir_to_move = (blk_catch_22: { break :blk_catch_22 ((bun.sys.openDirAtWindowsA(.fromStdDir(this_ptr.temp_dir), tmpname, .{ .can_rename_or_delete = true, .iterable = false, .read_only = true }).unwrap()) catch |e| { _ = &e; _ = ((log.addErrorFmt(null, logger.Loc.Empty, bun.default_allocator, "moving \"{s}\" to cache dir failed\n{}\n From: {s}\n   To: {s}", .{ name, e, tmpname, folder_name })) catch unreachable);
                 return error.InstallFailed; }); });
                 _ = &dir_to_move;
                 switch (bun.windows.moveOpenedFileAt(dir_to_move, .fromStdDir(cache_dir), path_to_use, true)) {
@@ -583,7 +583,7 @@ if ((e.getErrno() == .XDEV)) {
                     keep_tmpname = true;
                     break :publish_loop;
                 }
-                if (PackageManager.isPackageInCacheAt(cache_dir, folder_name, self.resolution.tag)) {
+                if (PackageManager.isPackageInCacheAt(cache_dir, folder_name, this_ptr.resolution.tag)) {
                     break :publish_loop;
                 }
                 attempts = (attempts + 1);
@@ -607,16 +607,16 @@ if ((e.getErrno() == .XDEV)) {
         _ = &_final_dir_guard;
         var ___final_dir_guard_moved = false; _ = &___final_dir_guard_moved;
         defer if (!___final_dir_guard_moved) { ___final_dir_guard_moved = true; cp_drop(_final_dir_guard); };
-        const url = try FileSystem.instance.dirname_store.append(@TypeOf(self.url.slice()), self.url.slice());
+        const url = try FileSystem.instance.dirname_store.append(@TypeOf(this_ptr.url.slice()), this_ptr.url.slice());
         var json_path: []u8 = "";
         _ = &json_path;
         var json_buf: []u8 = "";
         _ = &json_buf;
-        if ((switch (self.resolution.tag) {
+        if ((switch (this_ptr.resolution.tag) {
 .github, .local_tarball, .remote_tarball => true,
-else => ((self.package_manager.lockfile.trusted_dependencies != null) and self.package_manager.lockfile.trusted_dependencies.?.contains(@truncate(Semver.String.Builder.stringHash(name)))),
+else => ((this_ptr.package_manager.lockfile.trusted_dependencies != null) and this_ptr.package_manager.lockfile.trusted_dependencies.?.contains(@truncate(Semver.String.Builder.stringHash(name)))),
 })) {
-            const json_pair = (blk_catch_32: { break :blk_catch_32 ((bun.sys.File.readFileFrom(bun.FD.fromStdDir(cache_dir), bun.path.joinZBuf((&bufs.json_path_buf), .{ folder_name, "package.json" }, .auto), bun.default_allocator).unwrap()) catch |e| { _ = &e; if (((self.resolution.tag == .github) and (e == error.ENOENT))) {
+            const json_pair = (blk_catch_32: { break :blk_catch_32 ((bun.sys.File.readFileFrom(bun.FD.fromStdDir(cache_dir), bun.path.joinZBuf((&bufs.json_path_buf), .{ folder_name, "package.json" }, .auto), bun.default_allocator).unwrap()) catch |e| { _ = &e; if (((this_ptr.resolution.tag == .github) and (e == error.ENOENT))) {
                 return .{ .url = url, .resolved = resolved };
             }
             _ = ((log.addErrorFmt(null, logger.Loc.Empty, bun.default_allocator, "\"package.json\" for \"{s}\" failed to open: {s}", .{ name, @errorName(e) })) catch unreachable);
@@ -646,7 +646,7 @@ else => ((self.package_manager.lockfile.trusted_dependencies != null) and self.p
             if ((strings.indexOfChar(basename, 47) == null)) {
                 _ = create_index: {
                 const final_path = (blk_catch_35: { break :blk_catch_35 ((bun.getFdPathZ(.fromStdDir(final_dir), (&bufs.final_path_buf))) catch |__ce_35| { _ = &__ce_35; break :create_index; }); });
-                const dest_name = (switch (self.resolution.tag) {
+                const dest_name = (switch (this_ptr.resolution.tag) {
 .github => folder_name["@GH@".len..],
 .npm => folder_name[(name.len + 1)..],
 else => folder_name,
@@ -655,7 +655,7 @@ else => folder_name,
                     _ = (blk_catch_36: { break :blk_catch_36 ((bun.MakePath.makePath(u8, cache_dir, name)) catch |__ce_36| { _ = &__ce_36; break :create_index; }); });
                     var dest_buf: bun.PathBuffer = undefined;
                     _ = &dest_buf;
-                    const dest_path = bun.path.joinAbsStringBufZ(self.package_manager.cache_directory_path, (&dest_buf), .{ name, dest_name }, .windows);
+                    const dest_path = bun.path.joinAbsStringBufZ(this_ptr.package_manager.cache_directory_path, (&dest_buf), .{ name, dest_name }, .windows);
                     _ = (blk_catch_37: { break :blk_catch_37 ((bun.sys.sys_uv.symlinkUV(final_path, dest_path, bun.windows.libuv.UV_FS_SYMLINK_JUNCTION).unwrap()) catch |__ce_37| { _ = &__ce_37; break :create_index; }); });
                 } else {
                     var index_dir = bun.FD.fromStdDir((blk_catch_38: { break :blk_catch_38 ((bun.MakePath.makeOpenPath(cache_dir, name, .{})) catch |__ce_38| { _ = &__ce_38; break :create_index; }); }));

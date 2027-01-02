@@ -509,6 +509,7 @@ did_look_for_server: bool = false,
 lifecycle: Lifecycle = .running,
 hot_run_failed: bool = false,
 timers_ran_after_error: bool = false,
+entered_context: u32 = 0,
 }
 
 pub fn vmHandle(client: *VirtualMachine): jsc.VmHandle {
@@ -3188,8 +3189,8 @@ pub fn reloadEntryPoint(client: *VirtualMachine, entry_path: []const u8): !*JSIn
     return vm.main.len > 0 && key.eqlUTF8(vm.main);
 }
 
-@export @c fn Bun__VM__hasGlobalsOfVitest(_: *VirtualMachine): bool {
-    return false;
+@export @c fn Bun__VM__hasGlobalsOfVitest(vm: *VirtualMachine): bool {
+    return vm.transpiler.options.vitest_globals || vm.transpiler.options.test_file_imports_vitest;
 }
 
 @export @c fn Bun__VM__restoreTestTimeZone(vm: *VirtualMachine) {
@@ -3208,6 +3209,11 @@ pub inline fn useIsolationSourceProviderCache(client: *const VirtualMachine): bo
     if (vm.pendingInternalPromise() == null) {
         vm.setPendingInternalPromise(promise);
     }
+}
+@export @c fn Bun__VirtualMachine__replaceEnteredContext(vm: *VirtualMachine, context: u32): u32 {
+    const prev = vm.entered_context;
+    vm.entered_context = context;
+    return prev;
 }
 
 pub fn reloadEntryPointForTestRunner(client: *VirtualMachine, entry_path: []const u8): !*JSInternalPromise {
@@ -3459,14 +3465,14 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
     * = client.auto_killer.kill();
     client.auto_killer.clear();
     client.timer.event_loop_delay.disable();
-    if (client.timer.fake_timers.isActive()) {
-        client.timer.fake_timers.deactivate(client.global);
-    }
 
     if (shares_global) {
         Zig__GlobalObject__retireDerivedRealmsForTestIsolation(client.global);
     } else {
         Zig__GlobalObject__retireForTestIsolation(client.global);
+    }
+    if (client.timer.fake_timers.isActive()) {
+        client.timer.fake_timers.deactivate(client.global);
     }
     client.timer.cancelAllForTestIsolation(client);
     if (rare := client.rare_data) {

@@ -599,7 +599,7 @@ pub export fn Bun__Jest__createTestModuleObject(globalObject: *JSGlobalObject) c
         return (blk_catch_4: { break :blk_catch_4 ((Jest.createTestModule(globalObject)) catch |__ce_4| { _ = &__ce_4; return JSValue.zero; }); });
 }
 
-pub fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), val: JSValue) void {
+pub fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), val: JSValue) bun.JSError!void {
         if (val.isAnyError()) {
             var name_slice = ZigString.Slice.empty;
             _ = &name_slice;
@@ -654,6 +654,12 @@ pub fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Manag
             _ = bun.handleOom(list.append(93));
             return;
         }
+        var alloc_writer = std.Io.Writer.Allocating.init(list.allocator);
+        _ = &alloc_writer;
+        defer {
+        _ = alloc_writer.deinit();
+        }
+        const writer = (&alloc_writer.writer);
         var formatter = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true, .single_line = true, .dom_printer = dom_format.printInMessageForConsole };
         _ = &formatter;
         var _g_fmt = DeinitGuard(@TypeOf(formatter)){ .ptr = (blk_u_7: {
@@ -663,7 +669,8 @@ pub fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Manag
         _ = &_g_fmt;
         var ___g_fmt_moved = false; _ = &___g_fmt_moved;
         defer if (!___g_fmt_moved) { ___g_fmt_moved = true; cp_drop(_g_fmt); };
-        _ = bun.handleOom(list.writer().print("{f}", .{ val.toFmt((&formatter)) }));
+        _ = try formatter.formatValue(@TypeOf(writer), writer, val, globalThis, false);
+        _ = bun.handleOom(list.appendSlice(alloc_writer.written()));
 }
 
 pub fn formatGlobalCall(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), name: []const u8, arg: JSValue, with_radix: bool) !void {
@@ -674,7 +681,7 @@ pub fn formatGlobalCall(globalThis: *JSGlobalObject, list: *std.array_list.Manag
             args[0] = arg;
             args[1] = JSValue.jsNumber(10);
             const slice: []const JSValue = (if (with_radix) args[0..2] else args[0..1]);
-            _ = formatSingleLine(globalThis, list, try fn_val.call(globalThis, .js_undefined, slice));
+            _ = try formatSingleLine(globalThis, list, try fn_val.call(globalThis, .js_undefined, slice));
         }
 }
 
@@ -697,20 +704,20 @@ pub fn appendAsString(globalThis: *JSGlobalObject, list: *std.array_list.Managed
         _ = &target;
         if ((!val.isString())) {
             if ((!val.isObject())) {
-                _ = formatSingleLine(globalThis, list, val);
+                _ = try formatSingleLine(globalThis, list, val);
                 return;
             }
             if (try val.get(globalThis, "toString")) |to_str| {
                 _ = &to_str;
                 if (((((!to_str.isCallable()) or try isProtoToString(globalThis, "Object", to_str)) or (val.jsType().isArray() and try isProtoToString(globalThis, "Array", to_str))) or try isProtoToString(globalThis, "Date", to_str))) {
-                    _ = formatSingleLine(globalThis, list, val);
+                    _ = try formatSingleLine(globalThis, list, val);
                     return;
                 }
                 var empty_args: [0]JSValue = undefined;
                 _ = &empty_args;
                 target = try to_str.call(globalThis, val, empty_args[0..0]);
             } else {
-                _ = formatSingleLine(globalThis, list, val);
+                _ = try formatSingleLine(globalThis, list, val);
                 return;
             }
         }
@@ -832,7 +839,7 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
                             defer if (!___g_owned_moved) { ___g_owned_moved = true; cp_drop(_g_owned); };
                             _ = bun.handleOom(list.appendSlice(owned_slice.slice()));
                         } else {
-                            _ = formatSingleLine(globalThis, (&list), value);
+                            _ = try formatSingleLine(globalThis, (&list), value);
                         }
                         idx = var_end;
                         continue;
@@ -879,7 +886,7 @@ _ = try appendAsString(globalThis, (&list), current_arg);
 },
 'i' => {
 if (current_arg.isBigInt()) {
-                            _ = formatSingleLine(globalThis, (&list), current_arg);
+                            _ = try formatSingleLine(globalThis, (&list), current_arg);
                         } else {
                             if (current_arg.isSymbol()) {
                                 _ = bun.handleOom(list.appendSlice("NaN"));
@@ -892,12 +899,12 @@ if (current_arg.isBigInt()) {
 },
 'd' => {
 if (current_arg.isBigInt()) {
-                            _ = formatSingleLine(globalThis, (&list), current_arg);
+                            _ = try formatSingleLine(globalThis, (&list), current_arg);
                         } else {
                             if (current_arg.isSymbol()) {
                                 _ = bun.handleOom(list.appendSlice("NaN"));
                             } else {
-                                _ = formatSingleLine(globalThis, (&list), JSValue.jsNumber(try current_arg.toNumber(globalThis)));
+                                _ = try formatSingleLine(globalThis, (&list), JSValue.jsNumber(try current_arg.toNumber(globalThis)));
                             }
                         }
                         idx = (idx + 1);
@@ -940,7 +947,7 @@ var str = bun.String.empty;
                             _ = bun.handleOom(list.appendSlice("[Circular]"));
                         } else {
                             if ((std.mem.indexOf(u8, msg, "BigInt") != null)) {
-                                _ = formatSingleLine(globalThis, (&list), current_arg);
+                                _ = try formatSingleLine(globalThis, (&list), current_arg);
                             } else {
                                 return globalThis.throwValue(exc);
                             }
@@ -957,7 +964,7 @@ var str = bun.String.empty;
                         args_idx = (args_idx + 1);
 },
 'o', 'O', 'p' => {
-_ = formatSingleLine(globalThis, (&list), current_arg);
+_ = try formatSingleLine(globalThis, (&list), current_arg);
                         idx = (idx + 1);
                         args_idx = (args_idx + 1);
 },

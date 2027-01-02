@@ -161,9 +161,9 @@ pub struct Context {
         }
     }
 
-    fn updateWriteResult(*_, avail_in: *u32, avail_out: *u32) {
-        avail_in.* = @intCast(_.avail_in);
-        avail_out.* = @intCast(_.avail_out);
+    fn updateWriteResult(*_, avail_in: *[4]u8, avail_out: *[4]u8) {
+        std.mem.writeInt(u32, avail_in, @intCast(_.avail_in), .little);
+        std.mem.writeInt(u32, avail_out, @intCast(_.avail_out), .little);
     }
 
     fn getErrorInfo(*_): Error {
@@ -238,7 +238,7 @@ pub struct Context {
     globalThis: *jsc.JSGlobalObject,
     estimated_size: usize = @sizeOf(NativeBrotli),
     stream: Context = {},
-    write_result: ([*]u32)? = null,
+    write_result: ([*]u8)? = null,
     poll_ref: CountedKeepAlive = {},
     this_value: jsc.Strong.Optional = .empty,
     write_in_progress: bool = false,
@@ -297,11 +297,11 @@ pub struct Context {
         if (writeResult_ab.typed_array_type != .Uint32Array) {
             return globalThis.throwInvalidArgumentTypeValue("writeResult", "Uint32Array", writeResult_value);
         }
-        const writeResult_slice = writeResult_ab.asU32();
-        if (writeResult_slice.len < 2) {
+        const writeResult_bytes = writeResult_ab.byteSlice();
+        if (writeResult_bytes.len < 8) {
             return globalThis.ERR(.INVALID_ARG_VALUE, "writeResult must be a Uint32Array with at least 2 elements", .{}).throw();
         }
-        const writeResult = writeResult_slice.ptr;
+        const writeResult = writeResult_bytes.ptr;
         const writeCallback = validators.validateFunction(globalThis, "writeCallback", arguments[2])?;
 
         const params_value = arguments[0];
@@ -321,10 +321,11 @@ pub struct Context {
             return jsc.JSValue.false;
         }
 
-        const params_ = params_ab.asU32();
+        const params_bytes = params_ab.byteSlice();
+        const params_len = params_bytes.len / @sizeOf(u32);
 
-        for (i of 0..params_.len) {
-            const d = params_[i];
+        for (i of 0..params_len) {
+            const d = std.mem.readInt(u32, params_bytes[i * 4 ..][0..4], .little);
             if (d == std.math.maxInt(u32)) {
                 continue;
             }

@@ -478,6 +478,10 @@ pub fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context) !@F
         if ((opts.retry > 0)) {
             _ = try argv.append(arena_alloc, try printZ(arena_alloc, "--retry={d}", .{ opts.retry }));
         }
+        if (opts.environment) |env| {
+            _ = &env;
+            _ = try argv.append(arena_alloc, try printZ(arena_alloc, "--environment={s}", .{ env.nameStr() }));
+        }
         _ = try argv.append(arena_alloc, try printZ(arena_alloc, "--max-concurrency={d}", .{ opts.max_concurrency }));
         if (opts.test_filter_pattern) |pattern| {
             _ = &pattern;

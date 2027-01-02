@@ -789,7 +789,7 @@ else => 0,
                         if (strings.eqlComptime(env_name, "happy-dom")) {
                             ctx.test_options.environment = .happy_dom;
                         } else {
-                            _ = Output.prettyErrorln("<red>error<r>: --environment expects \"node\", \"jsdom\", or \"happy-dom\", received \"{s}\"", .{ env_name });
+                            _ = Output.prettyErrorln("<red>error<r>: --environment expects 'node', 'jsdom' or 'happy-dom', received \"{s}\"", .{ env_name });
                             _ = Global.exit(1);
                         }
                     }

@@ -82,32 +82,32 @@ struct DirnameReader {
     url: strings.StringOrTinyString,
     package_manager: *PackageManager,
 
-    pub inline fn run(log: *logger.Log, bytes: []const u8): !Install.ExtractData {
-        if (!_.skip_verify && _.integrity.tag.isSupported()) {
-            if (!_.integrity.verify(bytes)) {
+    pub static fn run(this_ptr: *const ExtractTarball, log: *logger.Log, bytes: []const u8): !Install.ExtractData {
+        if (!this_ptr.skip_verify && this_ptr.integrity.tag.isSupported()) {
+            if (!this_ptr.integrity.verify(bytes)) {
                 log.addErrorFmt(
                     null,
                     logger.Loc.Empty,
                     bun.default_allocator,
                     "Integrity check failed<r> for tarball: {s}",
-                    .{_.name.slice()},
+                    .{this_ptr.name.slice()},
                 ) catch unreachable;
                 return error.IntegrityCheckFailed;
             }
         }
-        let result = _.extract(log, bytes)?;
+        let result = extract(this_ptr, log, bytes)?;
 
         // Compute and store SHA-512 integrity hash for GitHub / URL / local tarballs
         // so the lockfile can pin the exact tarball content. On subsequent installs
         // the hash stored in the lockfile is forwarded via this.integrity and verified
         // above, preventing a compromised server from silently swapping the tarball.
-        switch (_.resolution.tag) {
+        switch (this_ptr.resolution.tag) {
             .github, .remote_tarball, .local_tarball => {
-                if (_.integrity.tag.isSupported()) {
+                if (this_ptr.integrity.tag.isSupported()) {
                     // Re-installing with an existing lockfile: integrity was already
                     // verified above, propagate the known value to ExtractData so that
                     // the lockfile keeps it on re-serialisation.
-                    result.integrity = _.integrity;
+                    result.integrity = this_ptr.integrity;
                 } else {
                     // First install (no integrity in the lockfile yet): compute it.
                     result.integrity = Integrity.forBytes(bytes);
@@ -194,8 +194,8 @@ struct DirnameReader {
         return !bun.feature_flag.BUN_FEATURE_FLAG_DISABLE_STREAMING_INSTALL.get();
     }
 
-    pub fn nameAndBasename(_: *const ExtractTarball): [string, string] {
-        const name = if (_.name.slice().len > 0) _.name.slice() else brk: {
+    pub static fn nameAndBasename(this_ptr: *const ExtractTarball): [string, string] {
+        const name = if (this_ptr.name.slice().len > 0) this_ptr.name.slice() else brk: {
             // Not sure where this case hits yet.
             // BUN-2WQ
             Output.warn("Extracting nameless packages is not supported yet. Please open an issue on GitHub with reproduction steps.", .{});
@@ -228,8 +228,8 @@ struct DirnameReader {
         return .{ name, basename };
     }
 
-    pub fn warnAboutSkippedHeader(log: *logger.Log) {
-        const pair = _.nameAndBasename();
+    pub static fn warnAboutSkippedHeader(this_ptr: *const ExtractTarball, log: *logger.Log) {
+        const pair = nameAndBasename(this_ptr);
         log.addWarningFmt(
             null,
             logger.Loc.Empty,
@@ -239,13 +239,13 @@ struct DirnameReader {
         ) catch unreachable;
     }
 
-    fn extract(log: *logger.Log, tgz_bytes: []const u8): !Install.ExtractData {
+    static fn extract(this_ptr: *const ExtractTarball, log: *logger.Log, tgz_bytes: []const u8): !Install.ExtractData {
         let tracer = bun.perf.trace("ExtractTarball.extract");
         const _tracer_guard = EndGuard<@TypeOf(tracer)>{ ptr: unsafe { &tracer } };
 
-        const tmpdir = _.temp_dir;
+        const tmpdir = this_ptr.temp_dir;
         let tmpname_buf: if (Environment.isWindows) bun.WPathBuffer else bun.PathBuffer = undefined;
-        const name_pair = _.nameAndBasename();
+        const name_pair = nameAndBasename(this_ptr);
         let name = @field(name_pair, "0");
         let basename = @field(name_pair, "1");
 
@@ -335,7 +335,7 @@ struct DirnameReader {
             Output.prettyErrorln("[{f}] Extract {s}<r> (decompressed {f} tgz file in {D})", .{ bun.fmt.forTerminal(name), tmpname, bun.fmt.size(tgz_bytes.len, .{}), elapsed });
         }
 
-        switch (_.resolution.tag) {
+        switch (this_ptr.resolution.tag) {
             .github => {
                 let dirname_reader = DirnameReader{ outdirname: &resolved };
 
@@ -408,14 +408,14 @@ struct DirnameReader {
                     )?;
                 }
 
-                if (_.resolution.tag == .local_tarball || _.resolution.tag == .remote_tarball) {
+                if (this_ptr.resolution.tag == .local_tarball || this_ptr.resolution.tag == .remote_tarball) {
                     const tag_flags = bun.O.WRONLY | bun.O.CREAT | bun.O.TRUNC | (if (comptime Environment.isWindows) 0 else bun.O.NOFOLLOW);
                     const dest_fd = bun.FD.fromStdDir(extract_destination);
                     if (tag_fd := bun.sys.openat(dest_fd, ".bun-tag", tag_flags, 0o664).unwrap() catch null) {
                         defer tag_fd.close();
                         const tag_file = bun.sys.File{ handle: tag_fd };
-                        const unchecked = _.skip_verify && _.integrity.tag.isSupported();
-                        const tag_integrity = if (unchecked) Integrity{} else _.integrity;
+                        const unchecked = this_ptr.skip_verify && this_ptr.integrity.tag.isSupported();
+                        const tag_integrity = if (unchecked) Integrity{} else this_ptr.integrity;
                         let sri_buf: [128]u8 = undefined;
                         const sri = std.fmt.bufPrint(&sri_buf, "{f}", .{ tag_integrity }) catch "";
                         tag_file.writeAll(sri).unwrap() catch {
@@ -433,24 +433,26 @@ struct DirnameReader {
         }
 
         moved_to_cache = true;
-        const tarball_ig: Integrity? = if (_.resolution.tag == .local_tarball || _.resolution.tag == .remote_tarball)
-            (if (_.integrity.tag == .sha512) _.integrity else Integrity.forBytes(tgz_bytes))
+        const tarball_ig: Integrity? = if (this_ptr.resolution.tag == .local_tarball || this_ptr.resolution.tag == .remote_tarball)
+            (if (this_ptr.integrity.tag == .sha512) this_ptr.integrity else Integrity.forBytes(tgz_bytes))
         else
             null;
-        return _.moveToCacheDirectoryWithIntegrity(log, tmpname, name, basename, resolved, tarball_ig);
+        return moveToCacheDirectoryWithIntegrity(this_ptr, log, tmpname, name, basename, resolved, tarball_ig);
     }
 
-    pub fn moveToCacheDirectory(
+    pub static fn moveToCacheDirectory(
+        this_ptr: *const ExtractTarball,
         log: *logger.Log,
         tmpname: [:0]const u8,
         name: []const u8,
         basename: []const u8,
         resolved: []const u8,
     ): !Install.ExtractData {
-        return _.moveToCacheDirectoryWithIntegrity(log, tmpname, name, basename, resolved, if (_.integrity.tag == .sha512) _.integrity else null);
+        return moveToCacheDirectoryWithIntegrity(this_ptr, log, tmpname, name, basename, resolved, if (this_ptr.integrity.tag == .sha512) this_ptr.integrity else null);
     }
 
-    pub fn moveToCacheDirectoryWithIntegrity(
+    pub static fn moveToCacheDirectoryWithIntegrity(
+        this_ptr: *const ExtractTarball,
         log: *logger.Log,
         tmpname: [:0]const u8,
         name: []const u8,
@@ -458,7 +460,7 @@ struct DirnameReader {
         resolved: []const u8,
         tarball_integrity: Integrity?,
     ): !Install.ExtractData {
-        const tmpdir = _.temp_dir;
+        const tmpdir = this_ptr.temp_dir;
         let keep_tmpname = false;
         defer {
             if (!keep_tmpname) {
@@ -466,7 +468,7 @@ struct DirnameReader {
             }
         }
         const bufs = tl_bufs.get();
-        if (_.resolution.tag == .github) {
+        if (this_ptr.resolution.tag == .github) {
             const safe_tag = blk_tag: {
                 if (resolved.len == 0) break :blk_tag false;
                 if (std.mem.eql(u8, resolved, ".") || std.mem.eql(u8, resolved, "..")) break :blk_tag false;
@@ -486,16 +488,16 @@ struct DirnameReader {
                 return error.InstallFailed;
             }
         }
-        const folder_name = switch (_.resolution.tag) {
-            .npm => _.package_manager.cachedNPMPackageFolderNamePrint(&bufs.folder_name_buf, name, _.resolution.value.npm.version, null),
+        const folder_name = switch (this_ptr.resolution.tag) {
+            .npm => this_ptr.package_manager.cachedNPMPackageFolderNamePrint(&bufs.folder_name_buf, name, this_ptr.resolution.value.npm.version, null),
             .github => PackageManager.cachedGitHubFolderNamePrint(&bufs.folder_name_buf, resolved, null),
-            .local_tarball, .remote_tarball => PackageManager.cachedTarballFolderNamePrint(&bufs.folder_name_buf, _.url.slice(), tarball_integrity, null),
+            .local_tarball, .remote_tarball => PackageManager.cachedTarballFolderNamePrint(&bufs.folder_name_buf, this_ptr.url.slice(), tarball_integrity, null),
             else => unreachable,
         };
         if (folder_name.len == 0 || (folder_name.len == 1 && folder_name[0] == '/')) @panic("Tried to delete root and stopped it");
-        const cache_dir = _.cache_dir;
+        const cache_dir = this_ptr.cache_dir;
 
-        const create_subdir = basename.len != name.len && !_.resolution.tag.isGit();
+        const create_subdir = basename.len != name.len && !this_ptr.resolution.tag.isGit();
 
         if (json_pair := bun.sys.File.readFileFrom(
             bun.FD.fromStdDir(tmpdir),
@@ -538,7 +540,7 @@ struct DirnameReader {
             const path_to_use = path2;
 
             while (true) {
-                let dir_to_move = bun.sys.openDirAtWindowsA(.fromStdDir(_.temp_dir), tmpname, .{
+                let dir_to_move = bun.sys.openDirAtWindowsA(.fromStdDir(this_ptr.temp_dir), tmpname, .{
                     .can_rename_or_delete = true,
                     .iterable = false,
                     .read_only = true,
@@ -637,7 +639,7 @@ struct DirnameReader {
                             keep_tmpname = true;
                             break :publish_loop;
                         }
-                        if (PackageManager.isPackageInCacheAt(cache_dir, folder_name, _.resolution.tag)) {
+                        if (PackageManager.isPackageInCacheAt(cache_dir, folder_name, this_ptr.resolution.tag)) {
                             // Another process already published a complete cache entry; keep it and let defer delete tmpname.
                             break :publish_loop;
                         }
@@ -671,21 +673,21 @@ struct DirnameReader {
         };
         let _final_dir_guard = CloseGuard<@TypeOf(final_dir)>{ ptr: unsafe { &final_dir } };
 
-        const url = FileSystem.instance.dirname_store.append(@TypeOf(_.url.slice()), _.url.slice())?;
+        const url = FileSystem.instance.dirname_store.append(@TypeOf(this_ptr.url.slice()), this_ptr.url.slice())?;
 
         let json_path: []u8 = "";
         let json_buf: []u8 = "";
-        if (switch (_.resolution.tag) {
+        if (switch (this_ptr.resolution.tag) {
             .github, .local_tarball, .remote_tarball => true,
-            else => _.package_manager.lockfile.trusted_dependencies != null &&
-                _.package_manager.lockfile.trusted_dependencies.?.contains(@truncate(Semver.String.Builder.stringHash(name))),
+            else => this_ptr.package_manager.lockfile.trusted_dependencies != null &&
+                this_ptr.package_manager.lockfile.trusted_dependencies.?.contains(@truncate(Semver.String.Builder.stringHash(name))),
         }) {
             const json_pair = bun.sys.File.readFileFrom(
                 bun.FD.fromStdDir(cache_dir),
                 bun.path.joinZBuf(&bufs.json_path_buf, [ folder_name, "package.json" ], .auto),
                 bun.default_allocator,
             ).unwrap() catch e => {
-                if (_.resolution.tag == .github && e == error.ENOENT) {
+                if (this_ptr.resolution.tag == .github && e == error.ENOENT) {
                     return .{
                         .url = url,
                         .resolved = resolved,
@@ -729,7 +731,7 @@ struct DirnameReader {
                     &bufs.final_path_buf,
                 ) catch break :create_index;
 
-                const dest_name = switch (_.resolution.tag) {
+                const dest_name = switch (this_ptr.resolution.tag) {
                     .github => folder_name["@GH@".len..],
                     .npm => folder_name[name.len + 1 ..],
                     else => folder_name,
@@ -740,7 +742,7 @@ struct DirnameReader {
 
                     let dest_buf: bun.PathBuffer = undefined;
                     const dest_path = bun.path.joinAbsStringBufZ(
-                        _.package_manager.cache_directory_path,
+                        this_ptr.package_manager.cache_directory_path,
                         &dest_buf,
                         [ name, dest_name ],
                         .windows,

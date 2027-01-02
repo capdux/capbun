@@ -3269,6 +3269,48 @@ pub fn jsCreateSocketPair(global: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.J
     fn Bun__JSWebSocket__fd(global: *jsc.JSGlobalObject, value: jsc.JSValue): c_int;
 }
 
+fn unwrapNodeHTTPResponseFD(resp: *jsc.API.NodeHTTPResponse): bun.FD? {
+    if (resp.flags.socket_closed) return null;
+    if (raw_response := resp.raw_response) {
+        if (raw_response == .TCP || raw_response == .SSL) {
+            const sock: *uws.us_socket_t = unsafe { @ptrCast(raw_response.socket()) };
+            return sock.getFd();
+        }
+    } else if (resp.upgraded_fd != bun.invalid_fd) {
+        return resp.upgraded_fd;
+    }
+    return null;
+}
+
+fn unwrapInternalSocketDataFD(global: *jsc.JSGlobalObject, obj: jsc.JSValue): bun.FD? {
+    let key_str = ZigString.init("::bunternal::");
+    const sym = jsc.JSValue.symbolFor(global, &key_str);
+    let internal_val: jsc.JSValue? = obj.getOwnByValue(global, sym);
+    if (internal_val == null) {
+        const global_obj = global.toJSValue();
+        if (reflect := global_obj.get(global, "Reflect") catch null) {
+            if (reflect.isObject()) {
+                if (get_fn := reflect.get(global, "get") catch null) {
+                    if (get_fn.isCallable()) {
+                        const args: [2]jsc.JSValue = [ obj, sym ];
+                        internal_val = get_fn.call(global, reflect, &args) catch null;
+                    }
+                }
+            }
+        }
+    }
+    if (iv := internal_val) {
+        if (resp := iv.as(jsc.API.NodeHTTPResponse)) {
+            return unwrapNodeHTTPResponseFD(resp);
+        }
+        const iv_ws_fd = Bun__JSWebSocket__fd(global, iv);
+        if (iv_ws_fd >= 0) {
+            return bun.FD.fromNative(iv_ws_fd);
+        }
+    }
+    return null;
+}
+
 fn unwrapSocketFD(global: *jsc.JSGlobalObject, val: jsc.JSValue): bun.FD? {
     if (socket := val.as(TCPSocket)) {
         return socket.socket.fd();
@@ -3278,6 +3320,9 @@ fn unwrapSocketFD(global: *jsc.JSGlobalObject, val: jsc.JSValue): bun.FD? {
     }
     if (ws := val.as(jsc.API.ServerWebSocket)) {
         return ws.fd();
+    }
+    if (resp := val.as(jsc.API.NodeHTTPResponse)) {
+        if (fd := unwrapNodeHTTPResponseFD(resp)) return fd;
     }
     const ws_fd = Bun__JSWebSocket__fd(global, val);
     if (ws_fd >= 0) {
@@ -3295,6 +3340,9 @@ fn unwrapSocketFD(global: *jsc.JSGlobalObject, val: jsc.JSValue): bun.FD? {
             if (tls_sock := handle.as(TLSSocket)) {
                 return tls_sock.socket.fd();
             }
+            if (resp := handle.as(jsc.API.NodeHTTPResponse)) {
+                if (fd := unwrapNodeHTTPResponseFD(resp)) return fd;
+            }
         }
         if (sock_obj := val.get(global, "_socket") catch null) {
             if (sock_obj.isObject()) {
@@ -3305,8 +3353,17 @@ fn unwrapSocketFD(global: *jsc.JSGlobalObject, val: jsc.JSValue): bun.FD? {
                     if (tls_sock := handle.as(TLSSocket)) {
                         return tls_sock.socket.fd();
                     }
+                    if (resp := handle.as(jsc.API.NodeHTTPResponse)) {
+                        if (fd := unwrapNodeHTTPResponseFD(resp)) return fd;
+                    }
+                }
+                if (fd := unwrapInternalSocketDataFD(global, sock_obj)) {
+                    return fd;
                 }
             }
+        }
+        if (fd := unwrapInternalSocketDataFD(global, val)) {
+            return fd;
         }
     }
     return null;

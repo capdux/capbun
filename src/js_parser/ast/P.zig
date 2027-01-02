@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -197,14 +197,14 @@ pub fn visit(symbols: []const js_ast.Symbol, char_freq: *js_ast.CharFreq, scope:
                 _ = &entry;
                 const symbol = (&symbols[@as(usize, @intCast(entry.value_ptr.ref.innerIndex()))]);
                 if ((symbol.slotNamespace() != .must_not_be_renamed)) {
-                    _ = char_freq.scan(symbol.original_name, (-(if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .@"enum") cp_cast_int(i32, @intFromEnum(symbol.use_count_estimate)) else if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .pointer and @typeInfo(@TypeOf(symbol.use_count_estimate)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(symbol.use_count_estimate)) else cp_cast_int(i32, symbol.use_count_estimate)))) == .@"enum") cp_cast_int(i32, @intFromEnum((if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .@"enum") cp_cast_int(i32, @intFromEnum(symbol.use_count_estimate)) else if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .pointer and @typeInfo(@TypeOf(symbol.use_count_estimate)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(symbol.use_count_estimate)) else cp_cast_int(i32, symbol.use_count_estimate)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .@"enum") cp_cast_int(i32, @intFromEnum(symbol.use_count_estimate)) else if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .pointer and @typeInfo(@TypeOf(symbol.use_count_estimate)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(symbol.use_count_estimate)) else cp_cast_int(i32, symbol.use_count_estimate)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .@"enum") cp_cast_int(i32, @intFromEnum(symbol.use_count_estimate)) else if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .pointer and @typeInfo(@TypeOf(symbol.use_count_estimate)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(symbol.use_count_estimate)) else cp_cast_int(i32, symbol.use_count_estimate)))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .@"enum") cp_cast_int(i32, @intFromEnum(symbol.use_count_estimate)) else if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .pointer and @typeInfo(@TypeOf(symbol.use_count_estimate)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(symbol.use_count_estimate)) else cp_cast_int(i32, symbol.use_count_estimate)))) else cp_cast_int(i32, (if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .@"enum") cp_cast_int(i32, @intFromEnum(symbol.use_count_estimate)) else if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .pointer and @typeInfo(@TypeOf(symbol.use_count_estimate)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(symbol.use_count_estimate)) else cp_cast_int(i32, symbol.use_count_estimate))))));
+                    _ = char_freq.scan(symbol.original_name, (-cp_cast_int(i32, cp_cast_int(i32, symbol.use_count_estimate))));
                 }
             }
             if (scope.label_ref) |sym_ref| {
                 _ = &sym_ref;
                 const symbol = (&symbols[@as(usize, @intCast(sym_ref.innerIndex()))]);
                 if ((symbol.slotNamespace() != .must_not_be_renamed)) {
-                    _ = char_freq.scan(symbol.original_name, ((-(if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .@"enum") cp_cast_int(i32, @intFromEnum(symbol.use_count_estimate)) else if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .pointer and @typeInfo(@TypeOf(symbol.use_count_estimate)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(symbol.use_count_estimate)) else cp_cast_int(i32, symbol.use_count_estimate)))) == .@"enum") cp_cast_int(i32, @intFromEnum((if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .@"enum") cp_cast_int(i32, @intFromEnum(symbol.use_count_estimate)) else if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .pointer and @typeInfo(@TypeOf(symbol.use_count_estimate)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(symbol.use_count_estimate)) else cp_cast_int(i32, symbol.use_count_estimate)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .@"enum") cp_cast_int(i32, @intFromEnum(symbol.use_count_estimate)) else if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .pointer and @typeInfo(@TypeOf(symbol.use_count_estimate)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(symbol.use_count_estimate)) else cp_cast_int(i32, symbol.use_count_estimate)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .@"enum") cp_cast_int(i32, @intFromEnum(symbol.use_count_estimate)) else if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .pointer and @typeInfo(@TypeOf(symbol.use_count_estimate)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(symbol.use_count_estimate)) else cp_cast_int(i32, symbol.use_count_estimate)))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .@"enum") cp_cast_int(i32, @intFromEnum(symbol.use_count_estimate)) else if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .pointer and @typeInfo(@TypeOf(symbol.use_count_estimate)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(symbol.use_count_estimate)) else cp_cast_int(i32, symbol.use_count_estimate)))) else cp_cast_int(i32, (if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .@"enum") cp_cast_int(i32, @intFromEnum(symbol.use_count_estimate)) else if (comptime @typeInfo(@TypeOf(symbol.use_count_estimate)) == .pointer and @typeInfo(@TypeOf(symbol.use_count_estimate)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(symbol.use_count_estimate)) else cp_cast_int(i32, symbol.use_count_estimate))))) - 1));
+                    _ = char_freq.scan(symbol.original_name, ((-cp_cast_int(i32, cp_cast_int(i32, symbol.use_count_estimate))) - 1));
                 }
             }
             for (cp_iter_slice(scope.children.slice())) |child| {
@@ -381,7 +381,7 @@ else => {
                 }
 };
                 _ = p.recordUsage(caught_ref);
-                _ = bun.handleOom(result.ensureUnusedCapacity((2 + (if (comptime @typeInfo(@TypeOf(@intFromBool((exports.items.len > 0)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((exports.items.len > 0)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((exports.items.len > 0)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((exports.items.len > 0)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((exports.items.len > 0)))) else cp_cast_int(usize, @intFromBool((exports.items.len > 0)))))));
+                _ = bun.handleOom(result.ensureUnusedCapacity((2 + cp_cast_int(usize, @intFromBool((exports.items.len > 0))))));
                 _ = result.appendAssumeCapacity(p.s(S.Local{ .decls = decls: {
                 var decls = bun.handleOom(p.allocator.alloc(Decl, 1));
                 _ = &decls;
@@ -830,7 +830,7 @@ if (p.is_control_flow_dead) {
                 if ((!state.is_require_immediately_assigned_to_decl)) {
                     return p.newExpr(E.Identifier{ .ref = namespace_ref }, arg.loc);
                 }
-                return p.newExpr(E.RequireString{ .import_record_index = import_record_index, .unwrapped_id = (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))) == .@"enum") cp_cast_int(i32, @intFromEnum((p.imports_to_convert_from_require.items.len - 1))) else if (comptime @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))) == .pointer and @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((p.imports_to_convert_from_require.items.len - 1))) else cp_cast_int(i32, (p.imports_to_convert_from_require.items.len - 1))))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))) == .@"enum") cp_cast_int(i32, @intFromEnum((p.imports_to_convert_from_require.items.len - 1))) else if (comptime @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))) == .pointer and @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((p.imports_to_convert_from_require.items.len - 1))) else cp_cast_int(i32, (p.imports_to_convert_from_require.items.len - 1))))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))) == .@"enum") cp_cast_int(i32, @intFromEnum((p.imports_to_convert_from_require.items.len - 1))) else if (comptime @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))) == .pointer and @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((p.imports_to_convert_from_require.items.len - 1))) else cp_cast_int(i32, (p.imports_to_convert_from_require.items.len - 1))))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))) == .@"enum") cp_cast_int(i32, @intFromEnum((p.imports_to_convert_from_require.items.len - 1))) else if (comptime @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))) == .pointer and @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((p.imports_to_convert_from_require.items.len - 1))) else cp_cast_int(i32, (p.imports_to_convert_from_require.items.len - 1))))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))) == .@"enum") cp_cast_int(i32, @intFromEnum((p.imports_to_convert_from_require.items.len - 1))) else if (comptime @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))) == .pointer and @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((p.imports_to_convert_from_require.items.len - 1))) else cp_cast_int(i32, (p.imports_to_convert_from_require.items.len - 1))))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))) == .@"enum") cp_cast_int(i32, @intFromEnum((p.imports_to_convert_from_require.items.len - 1))) else if (comptime @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))) == .pointer and @typeInfo(@TypeOf((p.imports_to_convert_from_require.items.len - 1))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((p.imports_to_convert_from_require.items.len - 1))) else cp_cast_int(i32, (p.imports_to_convert_from_require.items.len - 1))))) }, state.loc);
+                return p.newExpr(E.RequireString{ .import_record_index = import_record_index, .unwrapped_id = cp_cast_int(u32, cp_cast_int(i32, (p.imports_to_convert_from_require.items.len - 1))) }, state.loc);
             }
             const import_record_index = p.addImportRecordByRangeAndPath(.require, p.source.rangeOfString(arg.loc), path);
             p.import_records.items[@as(usize, @intCast(import_record_index))].flags.handles_import_errors = handles_import_errors;
@@ -1385,7 +1385,7 @@ pub fn generateImportStmt(p: *P, import_path: []const u8, imports: anytype, part
             var namespace_identifier = try allocator.alloc(u8, (import_path_identifier.len + prefix.len));
             _ = &namespace_identifier;
             const clause_items = try allocator.alloc(js_ast.ClauseItem, imports.len);
-            var stmts = try allocator.alloc(Stmt, (1 + (if ((additional_stmt != null)) (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(usize, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(1)) else cp_cast_int(usize, 1)) else (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(usize, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(0)) else cp_cast_int(usize, 0)))));
+            var stmts = try allocator.alloc(Stmt, (1 + (if ((additional_stmt != null)) cp_cast_int(usize, 1) else cp_cast_int(usize, 0))));
             _ = &stmts;
             var declared_symbols: DeclaredSymbol.List = .{};
             _ = &declared_symbols;
@@ -1439,7 +1439,7 @@ pub fn generateReactRefreshImportHmr(p: *P, parts: *ListManaged(js_ast.Part), im
             const allocator = p.allocator;
             const import_record_index = p.addImportRecordByRange(.stmt, logger.Range.None, import_path);
             const Item = (if (hot_module_reloading) B.Object.Property else js_ast.ClauseItem);
-            const len = ((1 + (if (comptime @typeInfo(@TypeOf(@intFromBool(p.react_refresh.register_used))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(p.react_refresh.register_used))) else if (comptime @typeInfo(@TypeOf(@intFromBool(p.react_refresh.register_used))) == .pointer and @typeInfo(@TypeOf(@intFromBool(p.react_refresh.register_used))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(p.react_refresh.register_used))) else cp_cast_int(usize, @intFromBool(p.react_refresh.register_used)))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(p.react_refresh.signature_used))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(p.react_refresh.signature_used))) else if (comptime @typeInfo(@TypeOf(@intFromBool(p.react_refresh.signature_used))) == .pointer and @typeInfo(@TypeOf(@intFromBool(p.react_refresh.signature_used))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(p.react_refresh.signature_used))) else cp_cast_int(usize, @intFromBool(p.react_refresh.signature_used))));
+            const len = ((1 + cp_cast_int(usize, @intFromBool(p.react_refresh.register_used))) + cp_cast_int(usize, @intFromBool(p.react_refresh.signature_used)));
             var items = try List(Item).initCapacity(allocator, len);
             _ = &items;
             const stmts = try allocator.alloc(Stmt, 1);
@@ -2566,7 +2566,7 @@ pub fn processImportStatement(p: *P, stmt_: S.Import, path: ParsedPath, loc: log
             }
             var item_refs = ImportItemForNamespaceMap.init(p.allocator);
             _ = &item_refs;
-            const count_excluding_namespace = (stmt.items.len + (if (comptime @typeInfo(@TypeOf(@intFromBool((stmt.default_name != null)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((stmt.default_name != null)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((stmt.default_name != null)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((stmt.default_name != null)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((stmt.default_name != null)))) else cp_cast_int(usize, @intFromBool((stmt.default_name != null)))));
+            const count_excluding_namespace = (stmt.items.len + cp_cast_int(usize, @intFromBool((stmt.default_name != null))));
             _ = try item_refs.ensureUnusedCapacity(@as(u32, @intCast(count_excluding_namespace)));
             _ = try p.is_import_item.ensureUnusedCapacity(p.allocator, @as(u32, @intCast(count_excluding_namespace)));
             var remap_count: u32 = 0;
@@ -2660,7 +2660,7 @@ pub fn processImportStatement(p: *P, stmt_: S.Import, path: ParsedPath, loc: log
                 return p.s(S.Empty, loc);
             } else {
                 if ((remap_count > 0)) {
-                    _ = item_refs.shrinkAndFree((stmt.items.len + (if (comptime @typeInfo(@TypeOf(@intFromBool((stmt.default_name != null)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((stmt.default_name != null)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((stmt.default_name != null)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((stmt.default_name != null)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((stmt.default_name != null)))) else cp_cast_int(usize, @intFromBool((stmt.default_name != null))))));
+                    _ = item_refs.shrinkAndFree((stmt.items.len + cp_cast_int(usize, @intFromBool((stmt.default_name != null)))));
                 }
             }
             if (((path.import_tag != .none) or (path.loader != null))) {
@@ -3135,7 +3135,7 @@ pub fn addImportRecordByRangeAndPath(p: *P, kind: ImportKind, range: logger.Rang
             const index = p.import_records.items.len;
             const record = ImportRecord{ .kind = kind, .range = range, .path = path };
             _ = ((p.import_records.append(record)) catch unreachable);
-            return (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(index)) == .@"enum") cp_cast_int(i32, @intFromEnum(index)) else if (comptime @typeInfo(@TypeOf(index)) == .pointer and @typeInfo(@TypeOf(index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(index)) else cp_cast_int(i32, index)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(index)) == .@"enum") cp_cast_int(i32, @intFromEnum(index)) else if (comptime @typeInfo(@TypeOf(index)) == .pointer and @typeInfo(@TypeOf(index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(index)) else cp_cast_int(i32, index)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(index)) == .@"enum") cp_cast_int(i32, @intFromEnum(index)) else if (comptime @typeInfo(@TypeOf(index)) == .pointer and @typeInfo(@TypeOf(index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(index)) else cp_cast_int(i32, index)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(index)) == .@"enum") cp_cast_int(i32, @intFromEnum(index)) else if (comptime @typeInfo(@TypeOf(index)) == .pointer and @typeInfo(@TypeOf(index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(index)) else cp_cast_int(i32, index)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(index)) == .@"enum") cp_cast_int(i32, @intFromEnum(index)) else if (comptime @typeInfo(@TypeOf(index)) == .pointer and @typeInfo(@TypeOf(index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(index)) else cp_cast_int(i32, index)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(index)) == .@"enum") cp_cast_int(i32, @intFromEnum(index)) else if (comptime @typeInfo(@TypeOf(index)) == .pointer and @typeInfo(@TypeOf(index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(index)) else cp_cast_int(i32, index))));
+            return cp_cast_int(u32, cp_cast_int(i32, index));
     }
     
 pub fn popScope(p: *P) void {
@@ -3867,7 +3867,7 @@ pub fn selectLocalKind(p: *P, kind: S.Local.Kind) S.Local.Kind {
 pub fn ignoreUsage(p: *P, sym_ref: Ref) void {
             if (((!p.is_control_flow_dead) and (!p.is_revisit_for_substitution))) {
                 if (comptime Environment.allow_assert) {
-                    _ = assert(((if (comptime @typeInfo(@TypeOf(sym_ref.innerIndex())) == .@"enum") cp_cast_int(usize, @intFromEnum(sym_ref.innerIndex())) else if (comptime @typeInfo(@TypeOf(sym_ref.innerIndex())) == .pointer and @typeInfo(@TypeOf(sym_ref.innerIndex())).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sym_ref.innerIndex())) else cp_cast_int(usize, sym_ref.innerIndex())) < p.symbols.items.len));
+                    _ = assert((cp_cast_int(usize, sym_ref.innerIndex()) < p.symbols.items.len));
                 }
                 p.symbols.items[@as(usize, @intCast(sym_ref.innerIndex()))].use_count_estimate = (p.symbols.items[@as(usize, @intCast(sym_ref.innerIndex()))].use_count_estimate -| 1);
                 const use_opt = p.symbol_uses.get(sym_ref);
@@ -5293,7 +5293,7 @@ pub fn popAndFlattenScope(p: *P, scope_index: usize) void {
             _ = &parent;
             p.current_scope = parent;
             p.scopes_in_order.items[@as(usize, @intCast(scope_index))] = null;
-            p.scopes_in_order.items.len = (p.scopes_in_order.items.len - (if (comptime @typeInfo(@TypeOf(@intFromBool((p.scopes_in_order.items.len == (scope_index + 1))))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((p.scopes_in_order.items.len == (scope_index + 1))))) else if (comptime @typeInfo(@TypeOf(@intFromBool((p.scopes_in_order.items.len == (scope_index + 1))))) == .pointer and @typeInfo(@TypeOf(@intFromBool((p.scopes_in_order.items.len == (scope_index + 1))))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((p.scopes_in_order.items.len == (scope_index + 1))))) else cp_cast_int(usize, @intFromBool((p.scopes_in_order.items.len == (scope_index + 1))))));
+            p.scopes_in_order.items.len = (p.scopes_in_order.items.len - cp_cast_int(usize, @intFromBool((p.scopes_in_order.items.len == (scope_index + 1)))));
             const last = (parent.children.len - 1);
             if (comptime Environment.allow_assert) {
                 _ = assert((parent.children.ptr[@as(usize, @intCast(last))] == to_flatten));
@@ -5699,6 +5699,40 @@ pub fn imgLessThan(unused_ctx: void, lhs: []const u8, rhs: []const u8) bool {
             return (std.mem.order(u8, lhs, rhs) == .lt);
     }
     
+pub fn imgFail(p: *P, e_: *E.Call, err_loc: logger.Loc, msg: []const u8) ?Expr {
+            if ((!p.source.path.isNodeModule())) {
+                _ = ((p.log.addWarningFmt(p.source, err_loc, p.allocator, "{s}", .{ msg })) catch unreachable);
+            }
+            if ((1 > p.import_meta_glob_use)) {
+                p.import_meta_glob_use = 1;
+            }
+            const type_error_ref = (((p.findSymbol(err_loc, "TypeError")) catch unreachable)).@"ref";
+            var err_args = bun.handleOom(p.allocator.alloc(Expr, 1));
+            _ = &err_args;
+            err_args[0] = p.newExpr(E.String{ .data = msg }, err_loc);
+            const new_err = p.newExpr(E.New{ .target = p.newExpr(E.Identifier{ .@"ref" = type_error_ref }, err_loc), .args = ExprNodeList.fromOwnedSlice(err_args), .close_parens_loc = err_loc }, err_loc);
+            var throw_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
+            _ = &throw_stmts;
+            throw_stmts[0] = p.s(S.Throw{ .value = new_err }, err_loc);
+            e_.target = p.newExpr(E.Arrow{ .args = &.{}, .body = .{ .loc = err_loc, .stmts = throw_stmts } }, err_loc);
+            return null;
+    }
+    
+pub fn imgMakeWithTypeExpr(p: *P, type_str: []const u8, loc: logger.Loc) Expr {
+            var type_props = bun.handleOom(p.allocator.alloc(G.Property, 1));
+            _ = &type_props;
+            type_props[0] = G.Property{ .key = p.newExpr(E.String{ .data = "type" }, loc), .value = p.newExpr(E.String{ .data = type_str }, loc), .flags = Flags.Property.init(.{}) };
+            const with_obj = p.newExpr(E.Object{ .properties = G.Property.List.fromOwnedSlice(type_props), .is_single_line = true }, loc);
+            var opt_props = bun.handleOom(p.allocator.alloc(G.Property, 1));
+            _ = &opt_props;
+            opt_props[0] = G.Property{ .key = p.newExpr(E.String{ .data = "with" }, loc), .value = with_obj, .flags = Flags.Property.init(.{}) };
+            return p.newExpr(E.Object{ .properties = G.Property.List.fromOwnedSlice(opt_props), .is_single_line = true }, loc);
+    }
+    
+pub fn imgIsValidGlobPrefix(pat: []const u8) bool {
+            return (((((pat.len > 0) and (pat[0] == 47)) or bun.strings.hasPrefixComptime(pat, "./")) or bun.strings.hasPrefixComptime(pat, "../")) or bun.strings.hasPrefixComptime(pat, "**"));
+    }
+    
 pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_keys: bool) ?Expr {
             if ((!p.isImportMetaGlobTarget(e_.target))) {
                 return null;
@@ -5707,11 +5741,7 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
                 return p.newExpr(E.Object{ .is_single_line = true }, loc);
             }
             if (((e_.args.len == 0) or (e_.args.len > 2))) {
-                return null;
-            }
-            const new_use: u8 = (if (only_keys) @as(u8, 1) else 2);
-            if ((new_use > p.import_meta_glob_use)) {
-                p.import_meta_glob_use = new_use;
+                return imgFail(p, e_, loc, bun.handleOom(std.fmt.allocPrint(p.allocator, "\"import.meta.glob\" expects 1 or 2 arguments, but got {d}", .{ e_.args.len })));
             }
             var positives = List([]const u8){  };
             _ = &positives;
@@ -5726,10 +5756,17 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
             const arg0 = e_.args.slice()[0];
             if (p.imgStringFromExpr(arg0)) |raw0| {
                 _ = &raw0;
+                if ((std.mem.indexOfScalar(u8, raw0, 0) != null)) {
+                    return imgFail(p, e_, arg0.loc, "Expected a glob pattern without a null byte");
+                }
+                const pat0 = (if (((raw0.len > 0) and (raw0[0] == 33))) raw0[1..] else raw0);
+                if ((!imgIsValidGlobPrefix(pat0))) {
+                    return imgFail(p, e_, arg0.loc, bun.handleOom(std.fmt.allocPrint(p.allocator, "Expected a glob pattern to start with \"/\", \"./\", \"../\" or \"**\", but got \"{s}\"", .{ raw0 })));
+                }
                 if (((raw0.len > 0) and (raw0[0] == 33))) {
-                    _ = ((negatives.append(p.allocator, raw0[1..])) catch unreachable);
+                    _ = ((negatives.append(p.allocator, pat0)) catch unreachable);
                 } else {
-                    _ = ((positives.append(p.allocator, raw0)) catch unreachable);
+                    _ = ((positives.append(p.allocator, pat0)) catch unreachable);
                 }
             } else {
                 if (arg0.data.@"as"(.e_array)) |arr| {
@@ -5739,15 +5776,22 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
                         if ((item.data == .e_missing)) {
                             continue;
                         }
-                        const raw_i = ((p.imgStringFromExpr(item)) orelse { return null; });
+                        const raw_i = ((p.imgStringFromExpr(item)) orelse { return imgFail(p, e_, item.loc, "Expected a glob pattern to be a string literal"); });
+                        if ((std.mem.indexOfScalar(u8, raw_i, 0) != null)) {
+                            return imgFail(p, e_, item.loc, "Expected a glob pattern without a null byte");
+                        }
+                        const pat_i = (if (((raw_i.len > 0) and (raw_i[0] == 33))) raw_i[1..] else raw_i);
+                        if ((!imgIsValidGlobPrefix(pat_i))) {
+                            return imgFail(p, e_, item.loc, bun.handleOom(std.fmt.allocPrint(p.allocator, "Expected a glob pattern to start with \"/\", \"./\", \"../\" or \"**\", but got \"{s}\"", .{ raw_i })));
+                        }
                         if (((raw_i.len > 0) and (raw_i[0] == 33))) {
-                            _ = ((negatives.append(p.allocator, raw_i[1..])) catch unreachable);
+                            _ = ((negatives.append(p.allocator, pat_i)) catch unreachable);
                         } else {
-                            _ = ((positives.append(p.allocator, raw_i)) catch unreachable);
+                            _ = ((positives.append(p.allocator, pat_i)) catch unreachable);
                         }
                     }
                 } else {
-                    return null;
+                    return imgFail(p, e_, arg0.loc, "Expected a glob pattern to be a string literal");
                 }
             }
             var eager = false;
@@ -5760,36 +5804,100 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
             _ = &base_opt;
             var query_suffix: []const u8 = "";
             _ = &query_suffix;
+            var as_opt: []const u8 = "";
+            _ = &as_opt;
             if ((e_.args.len == 2)) {
-                const obj = ((e_.args.slice()[1].data.@"as"(.e_object)) orelse { return null; });
+                const arg1 = e_.args.slice()[1];
+                const obj = ((arg1.data.@"as"(.e_object)) orelse { return imgFail(p, e_, arg1.loc, "Expected the options of \"import.meta.glob\" to be an object literal"); });
                 for (cp_iter_slice(obj.properties.slice())) |prop| {
                     _ = &prop;
                     if ((prop.kind != .normal)) {
-                        return null;
+                        return imgFail(p, e_, arg1.loc, "Expected the options of \"import.meta.glob\" to be plain properties");
                     }
-                    const prop_key = ((prop.key) orelse { return null; });
-                    const k = ((p.imgStringFromExpr(prop_key)) orelse { return null; });
-                    const v = (((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value)) orelse { return null; });
+                    const prop_key = ((prop.key) orelse { return imgFail(p, e_, arg1.loc, "Expected the options of \"import.meta.glob\" to be plain properties"); });
+                    const k = ((p.imgStringFromExpr(prop_key)) orelse { return imgFail(p, e_, prop_key.loc, "Expected the name of an \"import.meta.glob\" option to be a literal"); });
+                    const v = (((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value)) orelse { return imgFail(p, e_, arg1.loc, "Expected the options of \"import.meta.glob\" to be plain properties"); });
                     if (strings.eqlComptime(k, "eager")) {
-                        eager = ((imgBoolFromExpr(v)) orelse { return null; });
+                        eager = ((imgBoolFromExpr(v)) orelse { return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"eager\" to be a boolean literal"); });
                     } else {
                         if (strings.eqlComptime(k, "exhaustive")) {
-                            exhaustive = ((imgBoolFromExpr(v)) orelse { return null; });
+                            exhaustive = ((imgBoolFromExpr(v)) orelse { return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"exhaustive\" to be a boolean literal"); });
                         } else {
                             if (strings.eqlComptime(k, "import")) {
-                                import_name = ((p.imgStringFromExpr(v)) orelse { return null; });
+                                import_name = ((p.imgStringFromExpr(v)) orelse { return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"import\" to be a string literal"); });
                             } else {
                                 if (strings.eqlComptime(k, "base")) {
-                                    base_opt = ((p.imgStringFromExpr(v)) orelse { return null; });
+                                    const bv = ((p.imgStringFromExpr(v)) orelse { return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"base\" to be a string literal"); });
+                                    if ((std.mem.indexOfScalar(u8, bv, 0) != null)) {
+                                        return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"base\" without a null byte");
+                                    }
+                                    if (((((bv.len > 0) and (bv[0] != 47)) and (!bun.strings.hasPrefixComptime(bv, "./"))) and (!bun.strings.hasPrefixComptime(bv, "../")))) {
+                                        return imgFail(p, e_, v.loc, bun.handleOom(std.fmt.allocPrint(p.allocator, "Expected the \"import.meta.glob\" option \"base\" to start with \"/\", \"./\" or \"../\", but got \"{s}\"", .{ bv })));
+                                    }
+                                    base_opt = bv;
                                 } else {
-                                    if (strings.eqlComptime(k, "query")) {
-                                        if (p.imgStringFromExpr(v)) |qs| {
-                                            _ = &qs;
-                                            query_suffix = (if (((qs.len > 0) and (qs[0] != 63))) bun.handleOom(std.fmt.allocPrint(p.allocator, "?{s}", .{ qs })) else qs);
-                                        }
+                                    if (strings.eqlComptime(k, "as")) {
+                                        as_opt = ((p.imgStringFromExpr(v)) orelse { return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"as\" to be a string literal"); });
                                     } else {
-                                        if (strings.eqlComptime(k, "caseSensitive")) {
-                                            _ = ((imgBoolFromExpr(v)) orelse { return null; });
+                                        if (strings.eqlComptime(k, "query")) {
+                                            if (p.imgStringFromExpr(v)) |qs| {
+                                                _ = &qs;
+                                                query_suffix = (if (((qs.len > 0) and (qs[0] != 63))) bun.handleOom(std.fmt.allocPrint(p.allocator, "?{s}", .{ qs })) else qs);
+                                            } else {
+                                                if (v.data.@"as"(.e_object)) |qobj| {
+                                                    _ = &qobj;
+                                                    var qbuf = List(u8){  };
+                                                    _ = &qbuf;
+                                                    defer {
+                                                    _ = qbuf.deinit(p.allocator);
+                                                    }
+                                                    for (cp_iter_slice(qobj.properties.slice())) |qprop| {
+                                                        _ = &qprop;
+                                                        if ((qprop.kind != .normal)) {
+                                                            return imgFail(p, e_, v.loc, "Expected the options of \"import.meta.glob\" to be plain properties");
+                                                        }
+                                                        const qk_expr = ((qprop.key) orelse { return imgFail(p, e_, v.loc, "Expected the options of \"import.meta.glob\" to be plain properties"); });
+                                                        const qk = ((p.imgStringFromExpr(qk_expr)) orelse { return imgFail(p, e_, qk_expr.loc, "Expected the name of an \"import.meta.glob\" option to be a literal"); });
+                                                        const qv_expr = (((if (@typeInfo(@TypeOf(qprop)) == .@"enum") @intFromEnum(qprop) else qprop.value)) orelse { return imgFail(p, e_, v.loc, "Expected the options of \"import.meta.glob\" to be plain properties"); });
+                                                        var qv_str: []const u8 = "";
+                                                        _ = &qv_str;
+                                                        if (p.imgStringFromExpr(qv_expr)) |qs_v| {
+                                                            _ = &qs_v;
+                                                            qv_str = qs_v;
+                                                        } else {
+                                                            if (imgBoolFromExpr(qv_expr)) |qb_v| {
+                                                                _ = &qb_v;
+                                                                qv_str = (if (qb_v) "true" else "false");
+                                                            } else {
+                                                                if (qv_expr.data.@"as"(.e_number)) |qn_v| {
+                                                                    _ = &qn_v;
+                                                                    qv_str = bun.handleOom(std.fmt.allocPrint(p.allocator, "{d}", .{ (if (@typeInfo(@TypeOf(qn_v)) == .@"enum") @intFromEnum(qn_v) else qn_v.value) }));
+                                                                } else {
+                                                                    return imgFail(p, e_, qv_expr.loc, "Expected a value of the \"import.meta.glob\" option \"query\" to be a string, number or boolean literal");
+                                                                }
+                                                            }
+                                                        }
+                                                        _ = ((qbuf.append(p.allocator, (if ((qbuf.items.len == 0)) 63 else 38))) catch unreachable);
+                                                        _ = ((qbuf.appendSlice(p.allocator, qk)) catch unreachable);
+                                                        if ((qv_str.len > 0)) {
+                                                            _ = ((qbuf.append(p.allocator, 61)) catch unreachable);
+                                                            _ = ((qbuf.appendSlice(p.allocator, qv_str)) catch unreachable);
+                                                        }
+                                                    }
+                                                    query_suffix = ((qbuf.toOwnedSlice(p.allocator)) catch unreachable);
+                                                } else {
+                                                    return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"query\" to be a string or an object literal");
+                                                }
+                                            }
+                                        } else {
+                                            if (strings.eqlComptime(k, "caseSensitive")) {
+                                                const cs = ((imgBoolFromExpr(v)) orelse { return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"caseSensitive\" to be a boolean literal"); });
+                                                if ((!cs)) {
+                                                    return imgFail(p, e_, v.loc, "The \"import.meta.glob\" option \"caseSensitive: false\" is not supported");
+                                                }
+                                            } else {
+                                                return imgFail(p, e_, prop_key.loc, bun.handleOom(std.fmt.allocPrint(p.allocator, "Unknown \"import.meta.glob\" option \"{s}\"", .{ k })));
+                                            }
                                         }
                                     }
                                 }
@@ -5797,12 +5905,61 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
                         }
                     }
                 }
+                if ((as_opt.len > 0)) {
+                    if ((query_suffix.len > 0)) {
+                        return imgFail(p, e_, arg1.loc, "The \"import.meta.glob\" options \"as\" and \"query\" cannot be used together");
+                    }
+                    if ((strings.eqlComptime(as_opt, "raw") or strings.eqlComptime(as_opt, "url"))) {
+                        if ((((import_name.len > 0) and (!strings.eqlComptime(import_name, "default"))) and (!strings.eqlComptime(import_name, "*")))) {
+                            return imgFail(p, e_, arg1.loc, bun.handleOom(std.fmt.allocPrint(p.allocator, "Expected the \"import.meta.glob\" option \"import\" to be \"default\" or \"*\" when \"as\" is \"{s}\", but got \"{s}\"", .{ as_opt, import_name })));
+                        }
+                        if ((import_name.len == 0)) {
+                            import_name = "default";
+                        }
+                    }
+                    query_suffix = (if ((as_opt[0] != 63)) bun.handleOom(std.fmt.allocPrint(p.allocator, "?{s}", .{ as_opt })) else as_opt);
+                }
+            }
+            const new_use: u8 = (if (only_keys) @as(u8, 1) else 2);
+            if ((new_use > p.import_meta_glob_use)) {
+                p.import_meta_glob_use = new_use;
             }
             if ((positives.items.len == 0)) {
                 return p.newExpr(E.Object{ .is_single_line = true }, loc);
             }
+            var import_loader: ?bun.options.Loader = null;
+            _ = &import_loader;
+            var import_type_str: ?[]const u8 = null;
+            _ = &import_type_str;
+            if (strings.eqlComptime(query_suffix, "?raw")) {
+                import_loader = .text;
+                import_type_str = "text";
+                query_suffix = "";
+            } else {
+                if (strings.eqlComptime(query_suffix, "?url")) {
+                    import_loader = .file;
+                    import_type_str = "file";
+                    query_suffix = "";
+                }
+            }
+            const raw_root = fs.FileSystem.instance.top_level_dir;
+            var root_len: usize = 0;
+            _ = &root_len;
+            while (((root_len < raw_root.len) and (raw_root[@as(usize, @intCast(root_len))] != 0))) : (root_len = (root_len + 1)) {
+            }
+            const project_root = (if ((root_len > 0)) imgNormalizeAbs(p.allocator, "", raw_root[0..root_len]) else "/");
             const source_dir = imgPathDirname(p.source.path.text);
-            const key_base_dir = (if (base_opt) |bv| (if ((bv.len > 0)) imgNormalizeAbs(p.allocator, source_dir, bv) else source_dir) else source_dir);
+            const source_abs = (if ((p.source.path.text.len > 0)) imgNormalizeAbs(p.allocator, "", p.source.path.text) else "");
+            const key_base_dir = (if (base_opt) |bv| (if ((bv.len > 0)) (if ((bv[0] == 47)) imgNormalizeAbs(p.allocator, project_root, bv[1..]) else imgNormalizeAbs(p.allocator, source_dir, bv)) else source_dir) else source_dir);
+            var all_relative = true;
+            _ = &all_relative;
+            for (positives.items) |raw_pat| {
+                _ = &raw_pat;
+                if (((raw_pat.len > 0) and (raw_pat[0] != 46))) {
+                    all_relative = false;
+                    break;
+                }
+            }
             var matched = List([]const u8){  };
             _ = &matched;
             defer {
@@ -5818,17 +5975,19 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
                 if ((raw_pat.len == 0)) {
                     continue;
                 }
-                const walk_root = (if ((raw_pat[0] == 47)) "/" else source_dir);
-                const walker_pat = (if ((raw_pat[0] == 47)) raw_pat[1..] else raw_pat);
+                const is_abs_pat = (raw_pat[0] == 47);
+                const is_star_pat = bun.strings.hasPrefixComptime(raw_pat, "**");
+                const walk_root = (if ((is_abs_pat or is_star_pat)) project_root else key_base_dir);
+                const walker_pat = (if (is_abs_pat) raw_pat[1..] else raw_pat);
                 const allow_dot = (exhaustive or imgHasSegmentPrefix(walker_pat, 46));
                 const allow_nm = (exhaustive or (bun.strings.indexOf(walker_pat, "node_modules") != null));
                 var walker = bun.glob.BunGlobWalker{  };
                 _ = &walker;
-                const init_res = (blk_catch_202: { break :blk_catch_202 ((walker.initWithCwd((&walk_arena), walker_pat, walk_root, allow_dot, false, false, false, true)) catch |__ce_202| { _ = &__ce_202; continue; }); });
+                const init_res = (blk_catch_209: { break :blk_catch_209 ((walker.initWithCwd((&walk_arena), walker_pat, walk_root, allow_dot, false, false, false, true)) catch |__ce_209| { _ = &__ce_209; continue; }); });
                 if ((init_res == .err)) {
                     continue;
                 }
-                const walk_res = (blk_catch_203: { break :blk_catch_203 ((walker.walk()) catch |__ce_203| { _ = &__ce_203; continue; }); });
+                const walk_res = (blk_catch_210: { break :blk_catch_210 ((walker.walk()) catch |__ce_210| { _ = &__ce_210; continue; }); });
                 if ((walk_res == .err)) {
                     continue;
                 }
@@ -5836,6 +5995,9 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
                     _ = &entry_key;
                     const rel_match = entry_key.toUTF8(p.allocator).slice();
                     const abs_match = imgNormalizeAbs(p.allocator, walk_root, rel_match);
+                    if (((source_abs.len > 0) and bun.strings.eql(abs_match, source_abs))) {
+                        continue;
+                    }
                     if (((!allow_nm) and imgHasNodeModules(abs_match))) {
                         continue;
                     }
@@ -5843,7 +6005,7 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
                     _ = &excluded;
                     for (negatives.items) |neg| {
                         _ = &neg;
-                        const neg_abs = imgNormalizeAbs(p.allocator, source_dir, neg);
+                        const neg_abs = (if (((neg.len > 0) and (neg[0] == 47))) imgNormalizeAbs(p.allocator, project_root, neg[1..]) else imgNormalizeAbs(p.allocator, key_base_dir, neg));
                         if ((imgGlobMatch(neg_abs, abs_match) or imgGlobMatch(neg, rel_match))) {
                             excluded = true;
                             break;
@@ -5875,7 +6037,20 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
             _ = &pi;
             for (matched.items) |abs_path| {
                 _ = &abs_path;
-                const key_expr = p.newExpr(E.String{ .data = imgRelativeSpecifier(p.allocator, key_base_dir, abs_path) }, loc);
+                var key_str: []const u8 = "";
+                _ = &key_str;
+                if (base_opt) |bv| {
+                    _ = &bv;
+                    key_str = imgRelativeSpecifier(p.allocator, (if ((bv.len > 0)) key_base_dir else source_dir), abs_path);
+                } else {
+                    if (all_relative) {
+                        key_str = imgRelativeSpecifier(p.allocator, source_dir, abs_path);
+                    } else {
+                        const from_root = imgRelativeSpecifier(p.allocator, project_root, abs_path);
+                        key_str = (if (bun.strings.hasPrefixComptime(from_root, "./")) from_root[1..] else from_root);
+                    }
+                }
+                const key_expr = p.newExpr(E.String{ .data = key_str }, loc);
                 var val_expr: Expr = undefined;
                 _ = &val_expr;
                 if (only_keys) {
@@ -5885,6 +6060,10 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
                     const spec = (if ((query_suffix.len > 0)) bun.handleOom(std.fmt.allocPrint(p.allocator, "{s}{s}", .{ base_spec, query_suffix })) else base_spec);
                     if (eager) {
                         const record_idx = p.addImportRecord(.stmt, loc, spec);
+                        if (import_loader) |loader| {
+                            _ = &loader;
+                            p.import_records.items[@as(usize, @intCast(record_idx))].loader = loader;
+                        }
                         const sym_ref = bun.handleOom(p.newSymbol(.import, bun.handleOom(std.fmt.allocPrint(p.allocator, "__glob_{d}_{d}", .{ record_idx, pi }))));
                         const use_ns = ((import_name.len == 0) or strings.eqlComptime(import_name, "*"));
                         var imp_stmt: Stmt = undefined;
@@ -5903,8 +6082,18 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
                         val_expr = p.newExpr(E.ImportIdentifier{ .@"ref" = sym_ref, .was_originally_identifier = true }, loc);
                     } else {
                         const record_idx = p.addImportRecord(.dynamic, loc, spec);
+                        if (import_loader) |loader| {
+                            _ = &loader;
+                            p.import_records.items[@as(usize, @intCast(record_idx))].loader = loader;
+                        }
                         _ = ((p.import_records_for_current_part.append(p.allocator, record_idx)) catch unreachable);
-                        var imp_call = p.newExpr(E.Import{ .expr = p.newExpr(E.String{ .data = spec }, loc), .import_record_index = record_idx }, loc);
+                        var imp_options = Expr.empty;
+                        _ = &imp_options;
+                        if (import_type_str) |type_str| {
+                            _ = &type_str;
+                            imp_options = imgMakeWithTypeExpr(p, type_str, loc);
+                        }
+                        var imp_call = p.newExpr(E.Import{ .expr = p.newExpr(E.String{ .data = spec }, loc), .options = imp_options, .import_record_index = record_idx }, loc);
                         _ = &imp_call;
                         if (((import_name.len > 0) and (!strings.eqlComptime(import_name, "*")))) {
                             const m_ref = bun.handleOom(p.newSymbol(.other, "m"));
@@ -5959,7 +6148,7 @@ pub fn wrapValueForServerComponentReference(p: *P, val: Expr, original_name: []c
                 _ = bun.todoPanic(@src(), "registerServerReference", .{});
             }
             const module_path = p.newExpr(E.String{ .data = (if (p.options.jsx.development) p.source.path.pretty else bun.todoPanic(@src(), "TODO: unique_key here", .{})) }, logger.Loc.Empty);
-            return p.newExpr(E.Call{ .target = Expr.initIdentifier(p.server_components_wrap_ref, logger.Loc.Empty), .args = (blk_catch_208: { break :blk_catch_208 ((js_ast.ExprNodeList.fromSlice(p.allocator, (&.{ val, module_path, p.newExpr(E.String{ .data = original_name }, logger.Loc.Empty) }))) catch |e| { _ = &e; break :blk_catch_208 bun.handleOom(e); }); }) }, logger.Loc.Empty);
+            return p.newExpr(E.Call{ .target = Expr.initIdentifier(p.server_components_wrap_ref, logger.Loc.Empty), .args = (blk_catch_215: { break :blk_catch_215 ((js_ast.ExprNodeList.fromSlice(p.allocator, (&.{ val, module_path, p.newExpr(E.String{ .data = original_name }, logger.Loc.Empty) }))) catch |e| { _ = &e; break :blk_catch_215 bun.handleOom(e); }); }) }, logger.Loc.Empty);
     }
     
 pub fn handleReactRefreshHookCall(p: *P, hook_call: *E.Call, original_name: []const u8) void {
@@ -5983,7 +6172,7 @@ pub fn handleReactRefreshHookCall(p: *P, hook_call: *E.Call, original_name: []co
                     }
                 }
                 ctx_storage.* = .{ .hasher = std.hash.Wyhash.init(0), .signature_cb = p.generateTempRefWithScope("_s", scope), .user_hooks = .{} };
-                _ = (blk_catch_209: { break :blk_catch_209 ((p.declared_symbols.append(p.allocator, .{ .is_top_level = true, .ref = ctx_storage.*.?.signature_cb })) catch |e| { _ = &e; break :blk_catch_209 bun.handleOom(e); }); });
+                _ = (blk_catch_216: { break :blk_catch_216 ((p.declared_symbols.append(p.allocator, .{ .is_top_level = true, .ref = ctx_storage.*.?.signature_cb })) catch |e| { _ = &e; break :blk_catch_216 bun.handleOom(e); }); });
             }
             const ctx: *ReactRefresh.HookContext = (&ctx_storage.*.?);
             _ = ctx.hasher.update(original_name);
@@ -6053,7 +6242,7 @@ pub fn handleReactRefreshPostVisitFunctionBody(p: *P, stmts: *ListManaged(Stmt),
 pub fn getReactRefreshHookSignalDecl(p: *P, signal_cb_ref: Ref) Stmt {
             const loc = logger.Loc.Empty;
             p.react_refresh.latest_signature_ref = signal_cb_ref;
-            return p.s(S.Local{ .decls = (blk_catch_210: { break :blk_catch_210 ((G.Decl.List.fromSlice(p.allocator, (&.{ .{ .binding = p.b(B.Identifier{ .ref = signal_cb_ref }, loc), .value = p.newExpr(E.Call{ .target = Expr.initIdentifier(p.react_refresh.create_signature_ref, loc) }, loc) } }))) catch |e| { _ = &e; break :blk_catch_210 bun.handleOom(e); }); }) }, loc);
+            return p.s(S.Local{ .decls = (blk_catch_217: { break :blk_catch_217 ((G.Decl.List.fromSlice(p.allocator, (&.{ .{ .binding = p.b(B.Identifier{ .ref = signal_cb_ref }, loc), .value = p.newExpr(E.Call{ .target = Expr.initIdentifier(p.react_refresh.create_signature_ref, loc) }, loc) } }))) catch |e| { _ = &e; break :blk_catch_217 bun.handleOom(e); }); }) }, loc);
     }
     
 pub fn getReactRefreshHookSignalInit(p: *P, ctx: *ReactRefresh.HookContext, function_with_hook_calls: Expr) Expr {
@@ -6063,14 +6252,14 @@ pub fn getReactRefreshHookSignalInit(p: *P, ctx: *ReactRefresh.HookContext, func
             _ = bun.assert((bun.base64.encode(hash_data, std.mem.asBytes((&final))) == hash_data.len));
             const have_custom_hooks = (ctx.user_hooks.count() > 0);
             const have_force_arg = (have_custom_hooks or p.react_refresh.force_reset);
-            const args = (blk_catch_211: { break :blk_catch_211 ((p.allocator.alloc(Expr, ((2 + (if (comptime @typeInfo(@TypeOf(@intFromBool(have_force_arg))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(have_force_arg))) else if (comptime @typeInfo(@TypeOf(@intFromBool(have_force_arg))) == .pointer and @typeInfo(@TypeOf(@intFromBool(have_force_arg))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(have_force_arg))) else cp_cast_int(usize, @intFromBool(have_force_arg)))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(have_custom_hooks))) else if (comptime @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))) == .pointer and @typeInfo(@TypeOf(@intFromBool(have_custom_hooks))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(have_custom_hooks))) else cp_cast_int(usize, @intFromBool(have_custom_hooks)))))) catch |e| { _ = &e; break :blk_catch_211 bun.handleOom(e); }); });
+            const args = (blk_catch_218: { break :blk_catch_218 ((p.allocator.alloc(Expr, ((2 + cp_cast_int(usize, @intFromBool(have_force_arg))) + cp_cast_int(usize, @intFromBool(have_custom_hooks))))) catch |e| { _ = &e; break :blk_catch_218 bun.handleOom(e); }); });
             args[0] = function_with_hook_calls;
             args[1] = p.newExpr(E.String{ .data = hash_data }, loc);
             if (have_force_arg) {
                 args[2] = p.newExpr(E.Boolean{ .value = p.react_refresh.force_reset }, loc);
             }
             if (have_custom_hooks) {
-                args[3] = p.newExpr(E.Arrow{ .body = .{ .stmts = (blk_catch_212: { break :blk_catch_212 ((p.allocator.dupe(Stmt, (&.{ p.s(S.Return{ .value = p.newExpr(E.Array{ .items = ExprNodeList.fromBorrowedSliceDangerous(ctx.user_hooks.values()) }, loc) }, loc) }))) catch |e| { _ = &e; break :blk_catch_212 bun.handleOom(e); }); }), .loc = loc }, .prefer_expr = true }, loc);
+                args[3] = p.newExpr(E.Arrow{ .body = .{ .stmts = (blk_catch_219: { break :blk_catch_219 ((p.allocator.dupe(Stmt, (&.{ p.s(S.Return{ .value = p.newExpr(E.Array{ .items = ExprNodeList.fromBorrowedSliceDangerous(ctx.user_hooks.values()) }, loc) }, loc) }))) catch |e| { _ = &e; break :blk_catch_219 bun.handleOom(e); }); }), .loc = loc }, .prefer_expr = true }, loc);
             }
             return p.newExpr(E.Call{ .target = Expr.initIdentifier(ctx.signature_cb, loc), .args = ExprNodeList.fromOwnedSlice(args) }, loc);
     }
@@ -6088,7 +6277,7 @@ pub fn toAST(p: *P, parts: *ListManaged(js_ast.Part), exports_kind: js_ast.Expor
                 }
             }
             const bundling = p.options.bundle;
-            var parts_end: usize = (if (comptime @typeInfo(@TypeOf(@intFromBool(bundling))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(bundling))) else if (comptime @typeInfo(@TypeOf(@intFromBool(bundling))) == .pointer and @typeInfo(@TypeOf(@intFromBool(bundling))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(bundling))) else cp_cast_int(usize, @intFromBool(bundling)));
+            var parts_end: usize = cp_cast_int(usize, @intFromBool(bundling));
             _ = &parts_end;
             if (p.options.features.hot_module_reloading) {
                 _ = bun.assert((!p.options.tree_shaking));
@@ -6139,7 +6328,7 @@ pub fn toAST(p: *P, parts: *ListManaged(js_ast.Part), exports_kind: js_ast.Expor
                             if ((part.import_record_indices.len == 0)) {
                                 part.import_record_indices = .fromOwnedSlice(bun.handleOom(p.allocator.dupe(u32, p.import_records_for_current_part.items)));
                             } else {
-                                _ = (blk_catch_215: { break :blk_catch_215 ((part.import_record_indices.appendSlice(p.allocator, p.import_records_for_current_part.items)) catch |e| { _ = &e; break :blk_catch_215 bun.handleOom(e); }); });
+                                _ = (blk_catch_222: { break :blk_catch_222 ((part.import_record_indices.appendSlice(p.allocator, p.import_records_for_current_part.items)) catch |e| { _ = &e; break :blk_catch_222 bun.handleOom(e); }); });
                             }
                             parts.items[@as(usize, @intCast(parts_end))] = part;
                             parts_end = (parts_end + 1);
@@ -6202,7 +6391,7 @@ else => {
                 _ = p.import_meta_glob_eager_calls.clearRetainingCapacity();
             }
             if (((wrap_mode == .bun_commonjs) and (!p.options.features.remove_cjs_module_wrapper))) {
-                var args = bun.handleOom(allocator.alloc(Arg, (5 + (if (comptime @typeInfo(@TypeOf(@intFromBool(p.has_import_meta))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(p.has_import_meta))) else if (comptime @typeInfo(@TypeOf(@intFromBool(p.has_import_meta))) == .pointer and @typeInfo(@TypeOf(@intFromBool(p.has_import_meta))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(p.has_import_meta))) else cp_cast_int(usize, @intFromBool(p.has_import_meta))))));
+                var args = bun.handleOom(allocator.alloc(Arg, (5 + cp_cast_int(usize, @intFromBool(p.has_import_meta)))));
                 _ = &args;
                 (args[0..5]).* = .{ Arg{ .binding = p.b(B.Identifier{ .ref = p.exports_ref }, logger.Loc.Empty) }, Arg{ .binding = p.b(B.Identifier{ .ref = p.require_ref }, logger.Loc.Empty) }, Arg{ .binding = p.b(B.Identifier{ .ref = p.module_ref }, logger.Loc.Empty) }, Arg{ .binding = p.b(B.Identifier{ .ref = p.filename_ref }, logger.Loc.Empty) }, Arg{ .binding = p.b(B.Identifier{ .ref = p.dirname_ref }, logger.Loc.Empty) } };
                 if (p.has_import_meta) {
@@ -6278,7 +6467,7 @@ else => {
                 break :brk p.hmr_api_ref;
             }
             if ((p.options.bundle and (p.options.code_splitting or p.needsWrapperRef(parts.items)))) {
-                break :brk (blk_catch_224: { break :blk_catch_224 ((p.newSymbol(.other, (blk_catch_223: { break :blk_catch_223 ((std.fmt.allocPrint(p.allocator, "require_{f}", .{ p.source.fmtIdentifier() })) catch |e| { _ = &e; break :blk_catch_223 bun.handleOom(e); }); }))) catch |e| { _ = &e; break :blk_catch_224 bun.handleOom(e); }); });
+                break :brk (blk_catch_231: { break :blk_catch_231 ((p.newSymbol(.other, (blk_catch_230: { break :blk_catch_230 ((std.fmt.allocPrint(p.allocator, "require_{f}", .{ p.source.fmtIdentifier() })) catch |e| { _ = &e; break :blk_catch_230 bun.handleOom(e); }); }))) catch |e| { _ = &e; break :blk_catch_231 bun.handleOom(e); }); });
             }
             break :brk Ref.None;
 };

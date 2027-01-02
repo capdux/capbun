@@ -118,12 +118,12 @@ pub fn CompressionStream(comptime T: type): type {
         static fn updateWriteState(stream: *T, globalThis: *jsc.JSGlobalObject, this_value: jsc.JSValue) {
             if (ws_val := (this_value.getOwn(globalThis, "_writeState") catch null)) {
                 if (ws_ab := ws_val.asArrayBuffer(globalThis)) {
-                    const ws_slice = ws_ab.asU32();
-                    if (ws_slice.len >= 2) stream.stream.updateWriteResult(&ws_slice.ptr[1], &ws_slice.ptr[0]);
+                    const ws_bytes = ws_ab.byteSlice();
+                    if (ws_bytes.len >= 8) stream.stream.updateWriteResult(ws_bytes[4..8], ws_bytes[0..4]);
                 }
                 return;
             }
-            if (wr := stream.write_result) stream.stream.updateWriteResult(&wr[1], &wr[0]);
+            if (wr := stream.write_result) unsafe { stream.stream.updateWriteResult(wr[4..8], wr[0..4]); }
         }
 
         pub static fn write(stream: *T, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {

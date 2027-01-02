@@ -427,6 +427,7 @@ pub struct TranspilerJobInternal {
             .dont_bundle_twice = true,
             .allow_commonjs = true,
             .inject_jest_globals = transpiler.options.rewrite_jest_for_tests,
+            .vitest_globals = transpiler.options.vitest_globals || transpiler.options.test_file_imports_vitest,
             .preload_jest_globals_mask = transpiler.options.own_test_globals,
             .set_breakpoint_on_first_line = vm.debugger != null &&
                 vm.debugger.?.set_breakpoint_on_first_line &&

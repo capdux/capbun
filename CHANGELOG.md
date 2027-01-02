@@ -5323,3 +5323,6 @@
 
 ## 2027-01-02 Wave 12 (+1 FULL PASS: 3,033 → 3,034 / 4,833)
 - 修改：`src/options_types/Context.{cp,zig}`、`src/cli/Arguments.{cp,zig}`、`src/cli/test_command.{cp,zig}`、`test/stats.db`。
+
+## 2027-01-02 Wave 13–15 (+1 FULL PASS: 3,034 → 3,035 / 4,833)
+- 修改：`src/js/node/_http_client.ts`、`src/install/extract_tarball.{cp,zig}`、`src/install/PackageManager/{WorkspacePackageJSONCache,PackageManagerEnqueue}.{cp,zig}`、`src/install/lockfile/bun.lock.{cp,zig}`、`src/runtime/server/NodeHTTPResponse.{cp,zig}`、`src/runtime/socket/socket.{cp,zig}`、`src/sourcemap_jsc/CodeCoverage.{cp,zig}`、`src/cli/{bunfig,Arguments,test_command,test/parallel/runner}.{cp,zig}`、`src/bundler/{analyze_transpiled_module,transpiler}.{cp,zig}`、`src/js_parser/{runtime,ast/P}.{cp,zig}`、`src/jsc/{ModuleLoader,RuntimeTranspilerStore,VirtualMachine}.{cp,zig}`、`src/jsc/bindings/{IsolatedModuleCache,ModuleGraph}.cpp`、`src/test_runner/jest.{cp,zig}`、`src/zstd/zstd.{cp,zig}`、`src/runtime/node/{node_zlib_binding,zlib/NativeZlib,zlib/NativeBrotli,zlib/NativeZstd}.{cp,zig}`、`test/stats.db`。

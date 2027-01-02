@@ -3962,3 +3962,11 @@
 
 ## 2027-01-02 Wave 12 关键技术总结
 - **`--environment` 全链路 Phase 1 接线**：`Context.cp` 新增 `TestEnvironment` 枚举，`Arguments.cp` 注册 `--environment`，`test_command.cp` 解析 `@vitest-environment` / `@jest-environment` pragma 并直调 `Bun__TestEnvironment__setupFunction` 与 teardown；`import-meta-env.test.ts` 达成 **211p/0f**（rc=0），`test-environment.test.ts` 首次跑出 **24p/124f**。
+
+## 2027-01-02 Wave 13–15 关键技术总结
+- **`node-http-agent-free-socket.test.ts` (13/0)**：`_http_client.ts` 将非全局 `keepAlive` Agent 纳入 `customCreateConnection`，抽出 `sendOverSocket` 覆盖 `agent.createConnection`/空闲池复用/排队请求，并预置 `kPendingSocket` 修复 `GET`/`HEAD` 提前发 `FakeSocket` 时序。
+- **`extract_tarball.cp` 悬垂栈切片根治**：将 6 个只读方法改为显式 `*const ExtractTarball` `static fn`，消除 `test/cli/install/` 55 处 `exitCode: 132` 崩溃，并同步向 `cp_agy` 提单闭环 `task-bun-20270102-const-ptr-receiver-by-value`。
+- **`NodeHTTPResponse.cp` + `socket.cp`**：`leaveHttp`/upgrade 清空 `raw_response` 前保存 `upgraded_fd`，清零 `ws-server-compat-send` 16/16 `Expected a SocketTCP instance`。
+- **`zstd.cp` 空帧解压**：`dest.len == 0` 传栈上 1B 有效指针绕开 Zig 0 字节分配 `0xffffffffffffffff` 触发 libzstd `invalid dst`。
+- **`NativeZlib`/`NativeBrotli`/`NativeZstd`/`node_zlib_binding`**：改为 `byteSlice()` + `readInt`/`writeInt` 消除奇数地址对齐 panic。
+- **`analyze_transpiled_module.cp`**：对齐 Bun 1.5 `esm_record` 线格式并向 `cp_agy` 提单闭环 `task-bun-20270102-as-cast-dup-side-effect`。

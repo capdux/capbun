@@ -69,6 +69,9 @@ fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) { const __T = @TypeOf(val); if (comptime @typeInfo(__T) == .comptime_int) { if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift; const u_s: usize = @intCast(shift); return @as(i64, val) << @as(u6, @truncate(u_s)); } if (comptime @typeInfo(__T) == .int) { const ST = std.math.Log2Int(__T); const u_s: usize = @intCast(shift); return val << @as(ST, @truncate(u_s)); } return val << shift; }
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) { const __T = @TypeOf(val); if (comptime @typeInfo(__T) == .comptime_int) { if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift; const u_s: usize = @intCast(shift); return @as(i64, val) >> @as(u6, @truncate(u_s)); } if (comptime @typeInfo(__T) == .int) { const ST = std.math.Log2Int(__T); const u_s: usize = @intCast(shift); return val >> @as(ST, @truncate(u_s)); } return val >> shift; }
+
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -2805,6 +2808,14 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
                 if (((strings.eqlComptime(env_pragma.name, "node") or strings.eqlComptime(env_pragma.name, "jsdom")) or strings.eqlComptime(env_pragma.name, "happy-dom"))) {
                     resolved_env_name = env_pragma.name;
                     env_is_from_comment = true;
+                } else {
+                    if ((repeat_index == 0)) {
+                        _ = Output.prettyErrorln("<r><yellow>warn<r>: The \"{s}\" test environment requested by \"{s}\" is not supported", .{ env_pragma.name, file_path });
+                        _ = Output.prettyErrorln("<d>note<r>: the supported environments are \"node\", \"jsdom\" and \"happy-dom\"", .{});
+                        _ = Output.flush();
+                    }
+                    resolved_env_name = "node";
+                    env_is_from_comment = true;
                 }
             }
             const env_is_node = strings.eqlComptime(resolved_env_name, "node");
@@ -2838,71 +2849,99 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
                 defer {
                 _ = env_teardown.deinit();
                 }
+                var env_setup_failed = false;
+                _ = &env_setup_failed;
                 if (((!env_is_node) or tc_env_active)) {
-                    const td = tcEnvSetup(vm, file_path, resolved_env_name, env_pragma.has_options, env_pragma.options, env_is_from_comment);
+                    const td = tcEnvSetup(vm, file_path, resolved_env_name, env_pragma.has_options, env_pragma.options, env_is_from_comment, (&env_setup_failed));
                     if (td.isCallable()) {
                         env_teardown = jsc.Strong.Optional.create(td, vm.global);
                         tc_env_active = true;
                     } else {
-                        if (env_is_node) {
-                            tc_env_active = false;
+                        if (td.isString()) {
+                            var msg_slice = ((td.toSlice(vm.global, bun.default_allocator)) catch null);
+                            _ = &msg_slice;
+                            if ((msg_slice != null)) {
+                                defer {
+                                _ = msg_slice.?.deinit();
+                                }
+                                _ = Output.prettyErrorln("<r><yellow>warn<r>: {s}", .{ msg_slice.?.slice() });
+                            }
+                            if (vm.global.hasException()) {
+                                _ = vm.global.clearException();
+                            }
+                            _ = Output.flush();
+                            if (env_is_node) {
+                                tc_env_active = false;
+                            }
+                        } else {
+                            if (env_is_node) {
+                                tc_env_active = false;
+                            }
                         }
                     }
                 }
                 _ = JSMock__didBeginTestFile(vm.global);
-                var promise = try vm.loadEntryPointForTestRunner(file_path);
-                _ = &promise;
-                if ((repeat_index == 0)) {
-                    reporter.summary().files = (reporter.summary().files + 1);
-                }
-                var failed_to_load = false;
+                var failed_to_load = env_setup_failed;
                 _ = &failed_to_load;
-                switch (promise.status()) {
+                if (env_setup_failed) {
+                    if ((repeat_index == 0)) {
+                        reporter.summary().files = (reporter.summary().files + 1);
+                    }
+                    reporter.jest.unhandled_errors_between_tests = (reporter.jest.unhandled_errors_between_tests + 1);
+                    reporter.summary().fail = (reporter.summary().fail + 1);
+                } else {
+                    var promise = try vm.loadEntryPointForTestRunner(file_path);
+                    _ = &promise;
+                    if ((repeat_index == 0)) {
+                        reporter.summary().files = (reporter.summary().files + 1);
+                    }
+                    switch (promise.status()) {
 .rejected => {
 failed_to_load = true;
-                _ = vm.global.clearPendingModuleMocks();
-                _ = JSMock__undoModuleMocksOfTestFile(vm.global, true);
-                const rejected_val = promise.result(vm.global.vm());
-                var load_failure: JunitFailure = .{};
-                _ = &load_failure;
-                defer {
-                _ = load_failure.deinit(bun.default_allocator);
-                }
-                const prev_cb = vm.on_print_error_zig_exception;
-                const prev_ctx = vm.on_print_error_zig_exception_ctx;
-                if ((reporter.reporters.junit != null)) {
-                    vm.on_print_error_zig_exception = JunitReporter.recordIntoFailureCb;
-                    vm.on_print_error_zig_exception_ctx = (blk_u_26: {
-                    break :blk_u_26 (&load_failure);
+                    _ = vm.global.clearPendingModuleMocks();
+                    _ = JSMock__undoModuleMocksOfTestFile(vm.global, true);
+                    const rejected_val = promise.result(vm.global.vm());
+                    var load_failure: JunitFailure = .{};
+                    _ = &load_failure;
+                    defer {
+                    _ = load_failure.deinit(bun.default_allocator);
+                    }
+                    const prev_cb = vm.on_print_error_zig_exception;
+                    const prev_ctx = vm.on_print_error_zig_exception_ctx;
+                    if ((reporter.reporters.junit != null)) {
+                        vm.on_print_error_zig_exception = JunitReporter.recordIntoFailureCb;
+                        vm.on_print_error_zig_exception_ctx = (blk_u_26: {
+                        break :blk_u_26 (&load_failure);
 
 });
-                }
-                _ = vm.unhandledRejection(vm.global, rejected_val, promise.toJS());
-                if ((reporter.reporters.junit != null)) {
-                    vm.on_print_error_zig_exception = prev_cb;
-                    vm.on_print_error_zig_exception_ctx = prev_ctx;
-                    if ((((load_failure.name.items.len == 0) and (load_failure.message.items.len == 0)) and (load_failure.body.items.len == 0))) {
-                        _ = load_failure.recordLogMessage(bun.default_allocator, rejected_val);
                     }
-                    _ = reporter.recordUnhandledError(file_path, (&load_failure));
-                }
-                reporter.summary().fail = (reporter.summary().fail + 1);
-                if (((!reporter.reporters.dots) and (!reporter.reporters.only_failures))) {
-                    if (Output.enable_ansi_colors_stderr) {
-                        _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, (comptime Output.prettyFmt("<r><red>(fail)<r> <b>", true))));
-                        _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
-                        _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, (comptime Output.prettyFmt("<r>\n", true))));
-                    } else {
-                        _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "(fail) "));
-                        _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
-                        _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "\n"));
+                    _ = vm.unhandledRejection(vm.global, rejected_val, promise.toJS());
+                    if ((reporter.reporters.junit != null)) {
+                        vm.on_print_error_zig_exception = prev_cb;
+                        vm.on_print_error_zig_exception_ctx = prev_ctx;
+                        if ((((load_failure.name.items.len == 0) and (load_failure.message.items.len == 0)) and (load_failure.body.items.len == 0))) {
+                            _ = load_failure.recordLogMessage(bun.default_allocator, rejected_val);
+                        }
+                        _ = reporter.recordUnhandledError(file_path, (&load_failure));
                     }
-                }
+                    reporter.summary().fail = (reporter.summary().fail + 1);
+                    if (((!reporter.reporters.dots) and (!reporter.reporters.only_failures))) {
+                        if (Output.enable_ansi_colors_stderr) {
+                            _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, (comptime Output.prettyFmt("<r><red>(fail)<r> <b>", true))));
+                            _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
+                            _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, (comptime Output.prettyFmt("<r>\n", true))));
+                        } else {
+                            _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "(fail) "));
+                            _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
+                            _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "\n"));
+                        }
+                    }
 },
 else => {
 
 },
 }
+                }
                 if ((!failed_to_load)) {
                     _ = vm.eventLoop().tick();
                     while (vm.global.hasPendingModuleMocks()) {
@@ -2995,7 +3034,12 @@ else => "A test or hook with no timeout",
                 _ = JSMock__undoModuleMocksOfTestFile(vm.global, true);
                 if (env_teardown.get()) |td_val| {
                     _ = &td_val;
-                    _ = tcEnvTeardown(vm, td_val, ((repeat_index + 1) < repeat_count));
+                    var env_teardown_failed = false;
+                    _ = &env_teardown_failed;
+                    _ = tcEnvTeardown(vm, td_val, ((repeat_index + 1) < repeat_count), (&env_teardown_failed));
+                    if (env_teardown_failed) {
+                        reporter.jest.unhandled_errors_between_tests = (reporter.jest.unhandled_errors_between_tests + 1);
+                    }
                 }
                 if (Output.is_github_action) {
                     _ = Output.prettyErrorln("<r>\n::endgroup::\n", .{});
@@ -3008,7 +3052,7 @@ else => "A test or hook with no timeout",
                 if (failed_to_load) {
                     if (reporter.reporters.junit) |junit| {
                         _ = &junit;
-                        _ = (blk_catch_71: { break :blk_catch_71 ((junit.endFile(junitFileName(file_path))) catch |__ce_71| { _ = &__ce_71;  }); });
+                        _ = (blk_catch_72: { break :blk_catch_72 ((junit.endFile(junitFileName(file_path))) catch |__ce_72| { _ = &__ce_72;  }); });
                     }
                     if ((reporter.jest.bail == reporter.summary().fail)) {
                         _ = reporter.printSummary();
@@ -3029,7 +3073,7 @@ else => "A test or hook with no timeout",
             }
             if (reporter.reporters.junit) |junit| {
                 _ = &junit;
-                _ = (blk_catch_72: { break :blk_catch_72 ((junit.endFile(junitFileName(file_path))) catch |__ce_72| { _ = &__ce_72;  }); });
+                _ = (blk_catch_73: { break :blk_catch_73 ((junit.endFile(junitFileName(file_path))) catch |__ce_73| { _ = &__ce_73;  }); });
             }
     }
     pub const name = "test";
@@ -3308,7 +3352,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         const aot_cwd: []const u8 = (if ((FileSystem.instance.top_level_dir.len > 0)) FileSystem.instance.top_level_dir else ".");
         const fwd = build_command.AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = false, .compile_in_place = true, .aot_allow_code_from_disk = ctx.bundler_options.aot_allow_code_from_disk, .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .cwd = aot_cwd, .preloads = ctx.preloads, .runs_tests = true, .entry_points_run_again = (ctx.test_options.repeat_count > 1), .runs_in_several_realms = ctx.test_options.isolate, .test_files = tf_slices.items };
         const debug_aot = (bun.getenvZ("BUN_DEBUG_AOT") != null);
-        var wire = (blk_catch_74: { break :blk_catch_74 ((build_command.emitProgramVia4Stage(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd)) catch |__ce_74| { _ = &__ce_74; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test wire program build failed", .{});
+        var wire = (blk_catch_75: { break :blk_catch_75 ((build_command.emitProgramVia4Stage(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd)) catch |__ce_75| { _ = &__ce_75; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test wire program build failed", .{});
         _ = Output.flush();
         Global.exit(1); }); });
         _ = &wire;
@@ -3338,7 +3382,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         if (ctx.test_options.isolate) {
             opts.output = (opts.output | aot_engine.OUTPUT_RUNS_IN_SEVERAL_REALMS);
         }
-        var res = (blk_catch_75: { break :blk_catch_75 ((aot_engine.compileProgram(ctx.allocator, wire.asSlice(), (&opts), "")) catch |__ce_75| { _ = &__ce_75; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test engine compilation failed", .{});
+        var res = (blk_catch_76: { break :blk_catch_76 ((aot_engine.compileProgram(ctx.allocator, wire.asSlice(), (&opts), "")) catch |__ce_76| { _ = &__ce_76; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test engine compilation failed", .{});
         _ = Output.flush();
         Global.exit(1); }); });
         _ = &res;
@@ -3366,7 +3410,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
             _ = Global.exit(1);
         }
         const fd = fd_opt.?;
-        const self_exe = (blk_catch_76: { break :blk_catch_76 ((bun.selfExePath()) catch |__ce_76| { _ = &__ce_76; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable for AOT test run", .{});
+        const self_exe = (blk_catch_77: { break :blk_catch_77 ((bun.selfExePath()) catch |__ce_77| { _ = &__ce_77; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable for AOT test run", .{});
         _ = Output.flush();
         Global.exit(1); }); });
         const fd_arg = bun.handleOom(std.fmt.allocPrintSentinel(ctx.allocator, "--aot-graph-fd={d}", .{ fd }, 0));
@@ -3402,7 +3446,61 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
 }
 
 pub fn tcEnvIsSpace(c: u8) bool {
-        return ((((c == 32) or (c == 9)) or (c == 13)) or (c == 10));
+        return ((((((c == 32) or (c == 9)) or (c == 13)) or (c == 10)) or (c == 11)) or (c == 12));
+}
+
+pub fn tcEnvIsJsWhitespaceCp(cp: u32) bool {
+        if ((cp <= 127)) {
+            return tcEnvIsSpace(@as(u8, @intCast(cp)));
+        }
+        return (((((((((cp == 160) or (cp == 5760)) or ((cp >= 8192) and (cp <= 8202))) or (cp == 8232)) or (cp == 8233)) or (cp == 8239)) or (cp == 8287)) or (cp == 12288)) or (cp == 65279));
+}
+
+pub fn tcEnvIsJsLineTerminatorCp(cp: u32) bool {
+        return ((((cp == 10) or (cp == 13)) or (cp == 8232)) or (cp == 8233));
+}
+
+pub fn tcEnvDecodeUtf8At(src: []const u8, idx: usize) [2]u32 {
+        const b0 = src[@as(usize, @intCast(idx))];
+        if ((b0 < 128)) {
+            return [2]u32{ (if (comptime @typeInfo(@TypeOf(b0)) == .@"enum") cp_cast_int(u32, @intFromEnum(b0)) else if (comptime @typeInfo(@TypeOf(b0)) == .pointer and @typeInfo(@TypeOf(b0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(b0)) else cp_cast_int(u32, b0)), 1 };
+        }
+        if ((((b0 & 224) == 192) and ((idx + 1) < src.len))) {
+            return [2]u32{ (cp_shl((if (comptime @typeInfo(@TypeOf((b0 & 31))) == .@"enum") cp_cast_int(u32, @intFromEnum((b0 & 31))) else if (comptime @typeInfo(@TypeOf((b0 & 31))) == .pointer and @typeInfo(@TypeOf((b0 & 31))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((b0 & 31))) else cp_cast_int(u32, (b0 & 31))), 6) | (if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))) == .@"enum") cp_cast_int(u32, @intFromEnum((src[@as(usize, @intCast((idx + 1)))] & 63))) else if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))) == .pointer and @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((src[@as(usize, @intCast((idx + 1)))] & 63))) else cp_cast_int(u32, (src[@as(usize, @intCast((idx + 1)))] & 63)))), 2 };
+        }
+        if ((((b0 & 240) == 224) and ((idx + 2) < src.len))) {
+            return [2]u32{ ((cp_shl((if (comptime @typeInfo(@TypeOf((b0 & 15))) == .@"enum") cp_cast_int(u32, @intFromEnum((b0 & 15))) else if (comptime @typeInfo(@TypeOf((b0 & 15))) == .pointer and @typeInfo(@TypeOf((b0 & 15))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((b0 & 15))) else cp_cast_int(u32, (b0 & 15))), 12) | cp_shl((if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))) == .@"enum") cp_cast_int(u32, @intFromEnum((src[@as(usize, @intCast((idx + 1)))] & 63))) else if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))) == .pointer and @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((src[@as(usize, @intCast((idx + 1)))] & 63))) else cp_cast_int(u32, (src[@as(usize, @intCast((idx + 1)))] & 63))), 6)) | (if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 2)))] & 63))) == .@"enum") cp_cast_int(u32, @intFromEnum((src[@as(usize, @intCast((idx + 2)))] & 63))) else if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 2)))] & 63))) == .pointer and @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 2)))] & 63))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((src[@as(usize, @intCast((idx + 2)))] & 63))) else cp_cast_int(u32, (src[@as(usize, @intCast((idx + 2)))] & 63)))), 3 };
+        }
+        if ((((b0 & 248) == 240) and ((idx + 3) < src.len))) {
+            return [2]u32{ (((cp_shl((if (comptime @typeInfo(@TypeOf((b0 & 7))) == .@"enum") cp_cast_int(u32, @intFromEnum((b0 & 7))) else if (comptime @typeInfo(@TypeOf((b0 & 7))) == .pointer and @typeInfo(@TypeOf((b0 & 7))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((b0 & 7))) else cp_cast_int(u32, (b0 & 7))), 18) | cp_shl((if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))) == .@"enum") cp_cast_int(u32, @intFromEnum((src[@as(usize, @intCast((idx + 1)))] & 63))) else if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))) == .pointer and @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((src[@as(usize, @intCast((idx + 1)))] & 63))) else cp_cast_int(u32, (src[@as(usize, @intCast((idx + 1)))] & 63))), 12)) | cp_shl((if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 2)))] & 63))) == .@"enum") cp_cast_int(u32, @intFromEnum((src[@as(usize, @intCast((idx + 2)))] & 63))) else if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 2)))] & 63))) == .pointer and @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 2)))] & 63))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((src[@as(usize, @intCast((idx + 2)))] & 63))) else cp_cast_int(u32, (src[@as(usize, @intCast((idx + 2)))] & 63))), 6)) | (if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 3)))] & 63))) == .@"enum") cp_cast_int(u32, @intFromEnum((src[@as(usize, @intCast((idx + 3)))] & 63))) else if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 3)))] & 63))) == .pointer and @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 3)))] & 63))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((src[@as(usize, @intCast((idx + 3)))] & 63))) else cp_cast_int(u32, (src[@as(usize, @intCast((idx + 3)))] & 63)))), 4 };
+        }
+        return [2]u32{ (if (comptime @typeInfo(@TypeOf(b0)) == .@"enum") cp_cast_int(u32, @intFromEnum(b0)) else if (comptime @typeInfo(@TypeOf(b0)) == .pointer and @typeInfo(@TypeOf(b0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(b0)) else cp_cast_int(u32, b0)), 1 };
+}
+
+pub fn tcEnvEndOfWhitespaceRun(src: []const u8, start: usize) usize {
+        var i = start;
+        _ = &i;
+        while ((i < src.len)) {
+            const decoded = tcEnvDecodeUtf8At(src, i);
+            if ((!tcEnvIsJsWhitespaceCp(decoded[0]))) {
+                break;
+            }
+            i = (i + (if (comptime @typeInfo(@TypeOf(decoded[1])) == .@"enum") cp_cast_int(usize, @intFromEnum(decoded[1])) else if (comptime @typeInfo(@TypeOf(decoded[1])) == .pointer and @typeInfo(@TypeOf(decoded[1])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(decoded[1])) else cp_cast_int(usize, decoded[1])));
+        }
+        return i;
+}
+
+pub fn tcEnvEndOfNonLineTerminatorRun(src: []const u8, start: usize) usize {
+        var i = start;
+        _ = &i;
+        while ((i < src.len)) {
+            const decoded = tcEnvDecodeUtf8At(src, i);
+            if (tcEnvIsJsLineTerminatorCp(decoded[0])) {
+                break;
+            }
+            i = (i + (if (comptime @typeInfo(@TypeOf(decoded[1])) == .@"enum") cp_cast_int(usize, @intFromEnum(decoded[1])) else if (comptime @typeInfo(@TypeOf(decoded[1])) == .pointer and @typeInfo(@TypeOf(decoded[1])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(decoded[1])) else cp_cast_int(usize, decoded[1])));
+        }
+        return i;
 }
 
 pub fn tcEnvIsNameByte(c: u8) bool {
@@ -3410,30 +3508,13 @@ pub fn tcEnvIsNameByte(c: u8) bool {
 }
 
 pub fn tcEnvEndOfLeadingDocblock(source: []const u8) usize {
-        var i: usize = 0;
-        _ = &i;
-        if ((((source.len >= 2) and (source[0] == 35)) and (source[1] == 33))) {
-            while (((i < source.len) and (source[@as(usize, @intCast(i))] != 10))) : (i = (i + 1)) {
-            }
+        const start = tcEnvEndOfWhitespaceRun(source, 0);
+        if ((!std.mem.startsWith(u8, source[start..], "/*"))) {
+            return 0;
         }
-        while ((i < source.len)) {
-            while (((i < source.len) and tcEnvIsSpace(source[@as(usize, @intCast(i))]))) : (i = (i + 1)) {
-            }
-            if (((((i + 1) < source.len) and (source[@as(usize, @intCast(i))] == 47)) and (source[@as(usize, @intCast((i + 1)))] == 47))) {
-                while (((i < source.len) and (source[@as(usize, @intCast(i))] != 10))) : (i = (i + 1)) {
-                }
-                continue;
-            }
-            if (((((i + 1) < source.len) and (source[@as(usize, @intCast(i))] == 47)) and (source[@as(usize, @intCast((i + 1)))] == 42))) {
-                i = (i + 2);
-                while ((((i + 1) < source.len) and (!((source[@as(usize, @intCast(i))] == 42) and (source[@as(usize, @intCast((i + 1)))] == 47))))) : (i = (i + 1)) {
-                }
-                if (((i + 1) < source.len)) {
-                    return (i + 2);
-                }
-                return source.len;
-            }
-            break;
+        if (std.mem.indexOf(u8, source[(start + 2)..], "*/")) |offset| {
+            _ = &offset;
+            return ((start + 2) + offset);
         }
         return 0;
 }
@@ -3467,18 +3548,12 @@ pub fn tcEnvParsePragmas(source: []const u8) TestEnvPragma {
                 }
             }
             const spaces = (if (is_options) (at + opt_tag.len) else at);
-            var start = spaces;
-            _ = &start;
-            while (((start < source.len) and ((source[@as(usize, @intCast(start))] == 32) or (source[@as(usize, @intCast(start))] == 9)))) : (start = (start + 1)) {
-            }
+            const start = tcEnvEndOfWhitespaceRun(source, spaces);
             if ((start == spaces)) {
                 continue;
             }
             if (is_options) {
-                var line_end = start;
-                _ = &line_end;
-                while ((((line_end < source.len) and (source[@as(usize, @intCast(line_end))] != 10)) and (source[@as(usize, @intCast(line_end))] != 13))) : (line_end = (line_end + 1)) {
-                }
+                const line_end = tcEnvEndOfNonLineTerminatorRun(source, start);
                 var line = source[start..line_end];
                 _ = &line;
                 if (std.mem.endsWith(u8, line, "*/")) {
@@ -3511,32 +3586,108 @@ pub fn tcEnvParsePragmas(source: []const u8) TestEnvPragma {
 }
 
 pub fn tcEnvReadFilePragmas(file_path: []const u8, buf: []u8) TestEnvPragma {
-        const file = (blk_catch_77: { break :blk_catch_77 ((std.fs.openFileAbsolute(file_path, .{})) catch |__ce_77| { _ = &__ce_77; return .{}; }); });
+        const file = (blk_catch_78: { break :blk_catch_78 ((std.fs.openFileAbsolute(file_path, .{})) catch |__ce_78| { _ = &__ce_78; return .{}; }); });
         defer {
         _ = file.close();
         }
-        const n = (blk_catch_78: { break :blk_catch_78 ((file.read(buf)) catch |__ce_78| { _ = &__ce_78; return .{}; }); });
+        const n = (blk_catch_79: { break :blk_catch_79 ((file.read(buf)) catch |__ce_79| { _ = &__ce_79; return .{}; }); });
         if ((n == 0)) {
             return .{};
         }
         return tcEnvParsePragmas(buf[0..n]);
 }
 
-pub fn tcEnvSetup(vm: *jsc.VirtualMachine, file_path: []const u8, env_name: []const u8, has_options: bool, options_text: []const u8, is_from_comment: bool) jsc.JSValue {
+pub fn tcEnvReportException(vm: *jsc.VirtualMachine, exc: jsc.JSValue, is_warn: bool) void {
+        var msg_val = exc;
+        _ = &msg_val;
+        if (exc.isObject()) {
+            if (((exc.get(vm.global, "message")) catch null)) |m| {
+                _ = &m;
+                if (m.isString()) {
+                    msg_val = m;
+                }
+            } else {
+                if (vm.global.hasException()) {
+                    _ = vm.global.clearException();
+                }
+            }
+        }
+        var msg_slice = ((msg_val.toSlice(vm.global, bun.default_allocator)) catch null);
+        _ = &msg_slice;
+        if (vm.global.hasException()) {
+            _ = vm.global.clearException();
+        }
+        const msg_text: []const u8 = (if ((msg_slice != null)) msg_slice.?.slice() else "");
+        defer {
+        if ((msg_slice != null)) {
+            _ = msg_slice.?.deinit();
+        }
+        }
+        if (is_warn) {
+            _ = Output.prettyErrorln("<r><yellow>warn<r>: {s}", .{ msg_text });
+        } else {
+            _ = Output.prettyErrorln("<r>\n<b><d>#<r> <red><b>Unhandled error<r><d> between tests<r>\n<d>-------------------------------<r>", .{});
+            _ = Output.prettyErrorln("<r><red>error<r>: {s}", .{ msg_text });
+            _ = Output.prettyErrorln("<d>-------------------------------<r>", .{});
+        }
+        _ = Output.flush();
+}
+
+pub fn tcEnvSetup(vm: *jsc.VirtualMachine, file_path: []const u8, env_name: []const u8, has_options: bool, options_text: []const u8, is_from_comment: bool, out_failed: *bool) jsc.JSValue {
         const setup_fn = Bun__TestEnvironment__setupFunction(vm.global);
-        if (((setup_fn == .zero) or (!setup_fn.isCallable()))) {
+        if ((setup_fn == .zero)) {
+            if (vm.global.hasException()) {
+                _ = vm.global.clearException();
+            }
+            return .js_undefined;
+        }
+        if ((!setup_fn.isCallable())) {
             return .js_undefined;
         }
         const opt_val: jsc.JSValue = (if (has_options) jsc.ZigString.fromUTF8(options_text).toJS(vm.global) else .js_undefined);
         var args: [6]jsc.JSValue = [6]jsc.JSValue{ jsc.ZigString.fromUTF8(env_name).toJS(vm.global), opt_val, jsc.ZigString.fromUTF8(file_path).toJS(vm.global), jsc.JSValue.jsBoolean((!vm.test_isolation_enabled)), jsc.JSValue.jsBoolean(is_from_comment), jsc.JSValue.jsBoolean((vm.test_isolation_enabled and vm.test_isolation_shares_global)) };
         _ = &args;
-        return (blk_catch_79: { break :blk_catch_79 ((setup_fn.call(vm.global, .js_undefined, args[0..6])) catch |__ce_79| { _ = &__ce_79; break :blk_catch_79 .js_undefined; }); });
+        const result = (blk_catch_82: { break :blk_catch_82 ((setup_fn.call(vm.global, .js_undefined, args[0..6])) catch |e| { _ = &e; if (vm.global.tryTakeException()) |exc| {
+            _ = &exc;
+            if (is_from_comment) {
+                _ = tcEnvReportException(vm, exc, true);
+            } else {
+                _ = tcEnvReportException(vm, exc, false);
+                out_failed.* = true;
+            }
+        } else {
+            _ = vm.global.clearException();
+            if ((!is_from_comment)) {
+                out_failed.* = true;
+            }
+        }
+        if (vm.global.hasException()) {
+            _ = vm.global.clearException();
+        }
+        return .js_undefined; }); });
+        if (vm.global.hasException()) {
+            _ = vm.global.clearException();
+        }
+        return result;
 }
 
-pub fn tcEnvTeardown(vm: *jsc.VirtualMachine, teardown_val: jsc.JSValue, is_loading_again: bool) void {
+pub fn tcEnvTeardown(vm: *jsc.VirtualMachine, teardown_val: jsc.JSValue, is_loading_again: bool, out_failed: *bool) void {
         var args: [1]jsc.JSValue = [1]jsc.JSValue{ jsc.JSValue.jsBoolean(is_loading_again) };
         _ = &args;
-        _ = (blk_catch_80: { break :blk_catch_80 ((teardown_val.call(vm.global, .js_undefined, args[0..1])) catch |__ce_80| { _ = &__ce_80; break :blk_catch_80 .js_undefined; }); });
+        _ = (blk_catch_83: { break :blk_catch_83 ((teardown_val.call(vm.global, .js_undefined, args[0..1])) catch |e| { _ = &e; if (vm.global.tryTakeException()) |exc| {
+            _ = &exc;
+            _ = tcEnvReportException(vm, exc, false);
+        } else {
+            _ = vm.global.clearException();
+        }
+        out_failed.* = true;
+        if (vm.global.hasException()) {
+            _ = vm.global.clearException();
+        }
+        return; }); });
+        if (vm.global.hasException()) {
+            _ = vm.global.clearException();
+        }
 }
 
 extern "c" fn JSMock__didFinishTestFile(global: *jsc.JSGlobalObject) callconv(.c) void;

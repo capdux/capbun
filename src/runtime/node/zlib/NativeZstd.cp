@@ -216,9 +216,9 @@ pub struct Context {
         }
     }
 
-    fn updateWriteResult(*_, avail_in: *u32, avail_out: *u32) {
-        avail_in.* = @intCast(_.input.size - _.input.pos);
-        avail_out.* = @intCast(_.output.size - _.output.pos);
+    fn updateWriteResult(*_, avail_in: *[4]u8, avail_out: *[4]u8) {
+        std.mem.writeInt(u32, avail_in, @intCast(_.input.size - _.input.pos), .little);
+        std.mem.writeInt(u32, avail_out, @intCast(_.output.size - _.output.pos), .little);
     }
 
     pub fn getErrorInfo(*_): Error {
@@ -312,7 +312,7 @@ pub struct Context {
     ref_count: RefCount,
     globalThis: *jsc.JSGlobalObject,
     stream: Context = {},
-    write_result: ([*]u32)? = null,
+    write_result: ([*]u8)? = null,
     poll_ref: CountedKeepAlive = {},
     this_value: jsc.Strong.Optional = .empty,
     write_in_progress: bool = false,
@@ -375,11 +375,11 @@ pub struct Context {
         if (writeState_opt == null) return globalThis.throwInvalidArgumentTypeValue("writeState", "Uint32Array", writeState_value);
         const writeState = writeState_opt.?;
         if (writeState.typed_array_type != .Uint32Array) return globalThis.throwInvalidArgumentTypeValue("writeState", "Uint32Array", writeState_value);
-        const writeState_slice = writeState.asU32();
-        if (writeState_slice.len < 2) {
+        const writeState_bytes = writeState.byteSlice();
+        if (writeState_bytes.len < 8) {
             return globalThis.ERR(.INVALID_ARG_VALUE, "writeState must be a Uint32Array with at least 2 elements", .{}).throw();
         }
-        _.write_result = writeState_slice.ptr;
+        _.write_result = writeState_bytes.ptr;
         this_value.put(globalThis, "_writeState", writeState_value);
 
         const write_js_callback = validators.validateFunction(globalThis, "processCallback", processCallback_value)?;
@@ -412,9 +412,10 @@ pub struct Context {
         if (params_opt == null) return globalThis.throwInvalidArgumentTypeValue("initParamsArray", "Uint32Array", initParamsArray_value);
         const params_ = params_opt.?;
         if (params_.typed_array_type != .Uint32Array) return globalThis.throwInvalidArgumentTypeValue("initParamsArray", "Uint32Array", initParamsArray_value);
-        const params_u32 = params_.asU32();
-        for (i of 0..params_u32.len) {
-            const x = params_u32[i];
+        const params_bytes = params_.byteSlice();
+        const params_len = params_bytes.len / @sizeOf(u32);
+        for (i of 0..params_len) {
+            const x = std.mem.readInt(u32, params_bytes[i * 4 ..][0..4], .little);
             if (x == std.math.maxInt(u32)) continue;
             if ((_.stream.mode == .ZSTD_COMPRESS && i == 1006) || (_.stream.mode == .ZSTD_DECOMPRESS && i == 1001)) {
                 _.stream.close();

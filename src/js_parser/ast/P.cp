@@ -7289,60 +7289,192 @@ pub fn NewParser_(
 
         static fn imgLessThan(unused_ctx: void, lhs: []const u8, rhs: []const u8): bool { return std.mem.order(u8, lhs, rhs) == .lt; }
 
+        static fn imgFail(p: *P, e_: *E.Call, err_loc: logger.Loc, msg: []const u8): Expr? {
+            if (!p.source.path.isNodeModule()) {
+                p.log.addWarningFmt(p.source, err_loc, p.allocator, "{s}", .{msg}) catch unreachable;
+            }
+            if (1 > p.import_meta_glob_use) p.import_meta_glob_use = 1;
+            const type_error_ref = (p.findSymbol(err_loc, "TypeError") catch unreachable).@"ref";
+            let err_args = bun.handleOom(p.allocator.alloc(Expr, 1));
+            err_args[0] = p.newExpr(E.String{ data: msg }, err_loc);
+            const new_err = p.newExpr(E.New{
+                target: p.newExpr(E.Identifier{ @"ref": type_error_ref }, err_loc),
+                args: ExprNodeList.fromOwnedSlice(err_args),
+                close_parens_loc: err_loc,
+            }, err_loc);
+            let throw_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
+            throw_stmts[0] = p.s(S.Throw{ value: new_err }, err_loc);
+            e_.target = p.newExpr(E.Arrow{ args: [], body: { loc: err_loc, stmts: throw_stmts } }, err_loc);
+            return null;
+        }
+
+        static fn imgMakeWithTypeExpr(p: *P, type_str: []const u8, loc: logger.Loc): Expr {
+            let type_props = bun.handleOom(p.allocator.alloc(G.Property, 1));
+            type_props[0] = G.Property{
+                key: p.newExpr(E.String{ data: "type" }, loc),
+                value: p.newExpr(E.String{ data: type_str }, loc),
+                flags: Flags.Property.init({}),
+            };
+            const with_obj = p.newExpr(E.Object{ properties: G.Property.List.fromOwnedSlice(type_props), is_single_line: true }, loc);
+            let opt_props = bun.handleOom(p.allocator.alloc(G.Property, 1));
+            opt_props[0] = G.Property{
+                key: p.newExpr(E.String{ data: "with" }, loc),
+                value: with_obj,
+                flags: Flags.Property.init({}),
+            };
+            return p.newExpr(E.Object{ properties: G.Property.List.fromOwnedSlice(opt_props), is_single_line: true }, loc);
+        }
+
+        static fn imgIsValidGlobPrefix(pat: []const u8): bool {
+            return (pat.len > 0 && pat[0] == '/') ||
+                bun.strings.hasPrefixComptime(pat, "./") ||
+                bun.strings.hasPrefixComptime(pat, "../") ||
+                bun.strings.hasPrefixComptime(pat, "**");
+        }
+
         static fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_keys: bool): Expr? {
             if (!p.isImportMetaGlobTarget(e_.target)) return null;
             if (p.is_control_flow_dead) return p.newExpr(E.Object{ is_single_line: true }, loc);
-            if (e_.args.len == 0 || e_.args.len > 2) return null;
-
-            const new_use: u8 = if (only_keys) 1 else 2;
-            if (new_use > p.import_meta_glob_use) p.import_meta_glob_use = new_use;
+            if (e_.args.len == 0 || e_.args.len > 2) {
+                return imgFail(p, e_, loc, bun.handleOom(std.fmt.allocPrint(p.allocator, "\"import.meta.glob\" expects 1 or 2 arguments, but got {d}", .{e_.args.len})));
+            }
 
             let positives = List([]const u8){}; defer positives.deinit(p.allocator);
             let negatives = List([]const u8){}; defer negatives.deinit(p.allocator);
             const arg0 = e_.args.slice()[0];
             if (raw0 := p.imgStringFromExpr(arg0)) {
-                if (raw0.len > 0 && raw0[0] == '!') negatives.append(p.allocator, raw0[1..]) catch unreachable
-                else positives.append(p.allocator, raw0) catch unreachable;
+                if (std.mem.indexOfScalar(u8, raw0, 0) != null) return imgFail(p, e_, arg0.loc, "Expected a glob pattern without a null byte");
+                const pat0 = if (raw0.len > 0 && raw0[0] == '!') raw0[1..] else raw0;
+                if (!imgIsValidGlobPrefix(pat0)) return imgFail(p, e_, arg0.loc, bun.handleOom(std.fmt.allocPrint(p.allocator, "Expected a glob pattern to start with \"/\", \"./\", \"../\" or \"**\", but got \"{s}\"", .{raw0})));
+                if (raw0.len > 0 && raw0[0] == '!') negatives.append(p.allocator, pat0) catch unreachable
+                else positives.append(p.allocator, pat0) catch unreachable;
             } else if (arr := arg0.data.@"as"(.e_array)) {
                 for (item of arr.items.slice()) {
                     if (item.data == .e_missing) continue;
-                    const raw_i = p.imgStringFromExpr(item) ?? return null;
-                    if (raw_i.len > 0 && raw_i[0] == '!') negatives.append(p.allocator, raw_i[1..]) catch unreachable
-                    else positives.append(p.allocator, raw_i) catch unreachable;
+                    const raw_i = p.imgStringFromExpr(item) ?? return imgFail(p, e_, item.loc, "Expected a glob pattern to be a string literal");
+                    if (std.mem.indexOfScalar(u8, raw_i, 0) != null) return imgFail(p, e_, item.loc, "Expected a glob pattern without a null byte");
+                    const pat_i = if (raw_i.len > 0 && raw_i[0] == '!') raw_i[1..] else raw_i;
+                    if (!imgIsValidGlobPrefix(pat_i)) return imgFail(p, e_, item.loc, bun.handleOom(std.fmt.allocPrint(p.allocator, "Expected a glob pattern to start with \"/\", \"./\", \"../\" or \"**\", but got \"{s}\"", .{raw_i})));
+                    if (raw_i.len > 0 && raw_i[0] == '!') negatives.append(p.allocator, pat_i) catch unreachable
+                    else positives.append(p.allocator, pat_i) catch unreachable;
                 }
-            } else return null;
+            } else return imgFail(p, e_, arg0.loc, "Expected a glob pattern to be a string literal");
 
             let eager = false; let exhaustive = false; let import_name: []const u8 = "";
-            let base_opt: ([]const u8)? = null; let query_suffix: []const u8 = "";
+            let base_opt: ([]const u8)? = null; let query_suffix: []const u8 = ""; let as_opt: []const u8 = "";
             if (e_.args.len == 2) {
-                const obj = e_.args.slice()[1].data.@"as"(.e_object) ?? return null;
+                const arg1 = e_.args.slice()[1];
+                const obj = arg1.data.@"as"(.e_object) ?? return imgFail(p, e_, arg1.loc, "Expected the options of \"import.meta.glob\" to be an object literal");
                 for (prop of obj.properties.slice()) {
-                    if (prop.kind != .normal) return null;
-                    const prop_key = prop.key orelse return null;
-                    const k = p.imgStringFromExpr(prop_key) ?? return null;
-                    const v = prop.value orelse return null;
-                    if (strings.eqlComptime(k, "eager")) { eager = imgBoolFromExpr(v) ?? return null; }
-                    else if (strings.eqlComptime(k, "exhaustive")) { exhaustive = imgBoolFromExpr(v) ?? return null; }
-                    else if (strings.eqlComptime(k, "import")) { import_name = p.imgStringFromExpr(v) ?? return null; }
-                    else if (strings.eqlComptime(k, "base")) { base_opt = p.imgStringFromExpr(v) ?? return null; }
-                    else if (strings.eqlComptime(k, "query")) {
+                    if (prop.kind != .normal) return imgFail(p, e_, arg1.loc, "Expected the options of \"import.meta.glob\" to be plain properties");
+                    const prop_key = prop.key orelse return imgFail(p, e_, arg1.loc, "Expected the options of \"import.meta.glob\" to be plain properties");
+                    const k = p.imgStringFromExpr(prop_key) ?? return imgFail(p, e_, prop_key.loc, "Expected the name of an \"import.meta.glob\" option to be a literal");
+                    const v = prop.value orelse return imgFail(p, e_, arg1.loc, "Expected the options of \"import.meta.glob\" to be plain properties");
+                    if (strings.eqlComptime(k, "eager")) {
+                        eager = imgBoolFromExpr(v) ?? return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"eager\" to be a boolean literal");
+                    } else if (strings.eqlComptime(k, "exhaustive")) {
+                        exhaustive = imgBoolFromExpr(v) ?? return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"exhaustive\" to be a boolean literal");
+                    } else if (strings.eqlComptime(k, "import")) {
+                        import_name = p.imgStringFromExpr(v) ?? return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"import\" to be a string literal");
+                    } else if (strings.eqlComptime(k, "base")) {
+                        const bv = p.imgStringFromExpr(v) ?? return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"base\" to be a string literal");
+                        if (std.mem.indexOfScalar(u8, bv, 0) != null) return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"base\" without a null byte");
+                        if (bv.len > 0 && bv[0] != '/' && !bun.strings.hasPrefixComptime(bv, "./") && !bun.strings.hasPrefixComptime(bv, "../")) {
+                            return imgFail(p, e_, v.loc, bun.handleOom(std.fmt.allocPrint(p.allocator, "Expected the \"import.meta.glob\" option \"base\" to start with \"/\", \"./\" or \"../\", but got \"{s}\"", .{bv})));
+                        }
+                        base_opt = bv;
+                    } else if (strings.eqlComptime(k, "as")) {
+                        as_opt = p.imgStringFromExpr(v) ?? return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"as\" to be a string literal");
+                    } else if (strings.eqlComptime(k, "query")) {
                         if (qs := p.imgStringFromExpr(v)) {
                             query_suffix = if (qs.len > 0 && qs[0] != '?') bun.handleOom(std.fmt.allocPrint(p.allocator, "?{s}", .{qs})) else qs;
+                        } else if (qobj := v.data.@"as"(.e_object)) {
+                            let qbuf = List(u8){}; defer qbuf.deinit(p.allocator);
+                            for (qprop of qobj.properties.slice()) {
+                                if (qprop.kind != .normal) return imgFail(p, e_, v.loc, "Expected the options of \"import.meta.glob\" to be plain properties");
+                                const qk_expr = qprop.key orelse return imgFail(p, e_, v.loc, "Expected the options of \"import.meta.glob\" to be plain properties");
+                                const qk = p.imgStringFromExpr(qk_expr) ?? return imgFail(p, e_, qk_expr.loc, "Expected the name of an \"import.meta.glob\" option to be a literal");
+                                const qv_expr = qprop.value orelse return imgFail(p, e_, v.loc, "Expected the options of \"import.meta.glob\" to be plain properties");
+                                let qv_str: []const u8 = "";
+                                if (qs_v := p.imgStringFromExpr(qv_expr)) {
+                                    qv_str = qs_v;
+                                } else if (qb_v := imgBoolFromExpr(qv_expr)) {
+                                    qv_str = if (qb_v) "true" else "false";
+                                } else if (qn_v := qv_expr.data.@"as"(.e_number)) {
+                                    qv_str = bun.handleOom(std.fmt.allocPrint(p.allocator, "{d}", .{qn_v.value}));
+                                } else {
+                                    return imgFail(p, e_, qv_expr.loc, "Expected a value of the \"import.meta.glob\" option \"query\" to be a string, number or boolean literal");
+                                }
+                                qbuf.append(p.allocator, if (qbuf.items.len == 0) '?' else '&') catch unreachable;
+                                qbuf.appendSlice(p.allocator, qk) catch unreachable;
+                                if (qv_str.len > 0) {
+                                    qbuf.append(p.allocator, '=') catch unreachable;
+                                    qbuf.appendSlice(p.allocator, qv_str) catch unreachable;
+                                }
+                            }
+                            query_suffix = qbuf.toOwnedSlice(p.allocator) catch unreachable;
+                        } else {
+                            return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"query\" to be a string or an object literal");
                         }
-                    } else if (strings.eqlComptime(k, "caseSensitive")) { * = imgBoolFromExpr(v) ?? return null; }
+                    } else if (strings.eqlComptime(k, "caseSensitive")) {
+                        const cs = imgBoolFromExpr(v) ?? return imgFail(p, e_, v.loc, "Expected the \"import.meta.glob\" option \"caseSensitive\" to be a boolean literal");
+                        if (!cs) return imgFail(p, e_, v.loc, "The \"import.meta.glob\" option \"caseSensitive: false\" is not supported");
+                    } else {
+                        return imgFail(p, e_, prop_key.loc, bun.handleOom(std.fmt.allocPrint(p.allocator, "Unknown \"import.meta.glob\" option \"{s}\"", .{k})));
+                    }
+                }
+                if (as_opt.len > 0) {
+                    if (query_suffix.len > 0) return imgFail(p, e_, arg1.loc, "The \"import.meta.glob\" options \"as\" and \"query\" cannot be used together");
+                    if (strings.eqlComptime(as_opt, "raw") || strings.eqlComptime(as_opt, "url")) {
+                        if (import_name.len > 0 && !strings.eqlComptime(import_name, "default") && !strings.eqlComptime(import_name, "*")) {
+                            return imgFail(p, e_, arg1.loc, bun.handleOom(std.fmt.allocPrint(p.allocator, "Expected the \"import.meta.glob\" option \"import\" to be \"default\" or \"*\" when \"as\" is \"{s}\", but got \"{s}\"", .{ as_opt, import_name })));
+                        }
+                        if (import_name.len == 0) import_name = "default";
+                    }
+                    query_suffix = if (as_opt[0] != '?') bun.handleOom(std.fmt.allocPrint(p.allocator, "?{s}", .{as_opt})) else as_opt;
                 }
             }
+
+            const new_use: u8 = if (only_keys) 1 else 2;
+            if (new_use > p.import_meta_glob_use) p.import_meta_glob_use = new_use;
+
             if (positives.items.len == 0) return p.newExpr(E.Object{ is_single_line: true }, loc);
 
+            // Map Vite `?raw` / `?url` to ImportRecord loader + `with: { type: "text" | "file" }`.
+            let import_loader: bun.options.Loader? = null;
+            let import_type_str: ([]const u8)? = null;
+            if (strings.eqlComptime(query_suffix, "?raw")) {
+                import_loader = .text;
+                import_type_str = "text";
+                query_suffix = "";
+            } else if (strings.eqlComptime(query_suffix, "?url")) {
+                import_loader = .file;
+                import_type_str = "file";
+                query_suffix = "";
+            }
+
+            const raw_root = fs.FileSystem.instance.top_level_dir;
+            let root_len: usize = 0;
+            while (root_len < raw_root.len && raw_root[root_len] != 0) : (root_len += 1) {}
+            const project_root = if (root_len > 0) imgNormalizeAbs(p.allocator, "", raw_root[0..root_len]) else "/";
+
             const source_dir = imgPathDirname(p.source.path.text);
-            const key_base_dir = if (bv := base_opt) (if (bv.len > 0) imgNormalizeAbs(p.allocator, source_dir, bv) else source_dir) else source_dir;
+            const source_abs = if (p.source.path.text.len > 0) imgNormalizeAbs(p.allocator, "", p.source.path.text) else "";
+            const key_base_dir = if (bv := base_opt) (if (bv.len > 0) (if (bv[0] == '/') imgNormalizeAbs(p.allocator, project_root, bv[1..]) else imgNormalizeAbs(p.allocator, source_dir, bv)) else source_dir) else source_dir;
+            let all_relative = true;
+            for (raw_pat of positives.items) {
+                if (raw_pat.len > 0 && raw_pat[0] != '.') { all_relative = false; break; }
+            }
+
             let matched = List([]const u8){}; defer matched.deinit(p.allocator);
             let walk_arena = std.heap.ArenaAllocator.init(p.allocator); defer walk_arena.deinit();
 
             for (raw_pat of positives.items) {
                 if (raw_pat.len == 0) continue;
-                const walk_root = if (raw_pat[0] == '/') "/" else source_dir;
-                const walker_pat = if (raw_pat[0] == '/') raw_pat[1..] else raw_pat;
+                const is_abs_pat = raw_pat[0] == '/';
+                const is_star_pat = bun.strings.hasPrefixComptime(raw_pat, "**");
+                const walk_root = if (is_abs_pat || is_star_pat) project_root else key_base_dir;
+                const walker_pat = if (is_abs_pat) raw_pat[1..] else raw_pat;
                 const allow_dot = exhaustive || imgHasSegmentPrefix(walker_pat, '.');
                 const allow_nm = exhaustive || bun.strings.indexOf(walker_pat, "node_modules") != null;
                 let walker = bun.glob.BunGlobWalker{};
@@ -7353,10 +7485,11 @@ pub fn NewParser_(
                 for (entry_key of walker.matchedPaths.keys()) {
                     const rel_match = entry_key.toUTF8(p.allocator).slice();
                     const abs_match = imgNormalizeAbs(p.allocator, walk_root, rel_match);
+                    if (source_abs.len > 0 && bun.strings.eql(abs_match, source_abs)) continue;
                     if (!allow_nm && imgHasNodeModules(abs_match)) continue;
                     let excluded = false;
                     for (neg of negatives.items) {
-                        const neg_abs = imgNormalizeAbs(p.allocator, source_dir, neg);
+                        const neg_abs = if (neg.len > 0 && neg[0] == '/') imgNormalizeAbs(p.allocator, project_root, neg[1..]) else imgNormalizeAbs(p.allocator, key_base_dir, neg);
                         if (imgGlobMatch(neg_abs, abs_match) || imgGlobMatch(neg, rel_match)) { excluded = true; break; }
                     }
                     if (!excluded) matched.append(p.allocator, abs_match) catch unreachable;
@@ -7376,7 +7509,16 @@ pub fn NewParser_(
             let props = bun.handleOom(p.allocator.alloc(G.Property, matched.items.len));
             let pi: usize = 0;
             for (abs_path of matched.items) {
-                const key_expr = p.newExpr(E.String{ data: imgRelativeSpecifier(p.allocator, key_base_dir, abs_path) }, loc);
+                let key_str: []const u8 = "";
+                if (bv := base_opt) {
+                    key_str = imgRelativeSpecifier(p.allocator, if (bv.len > 0) key_base_dir else source_dir, abs_path);
+                } else if (all_relative) {
+                    key_str = imgRelativeSpecifier(p.allocator, source_dir, abs_path);
+                } else {
+                    const from_root = imgRelativeSpecifier(p.allocator, project_root, abs_path);
+                    key_str = if (bun.strings.hasPrefixComptime(from_root, "./")) from_root[1..] else from_root;
+                }
+                const key_expr = p.newExpr(E.String{ data: key_str }, loc);
                 let val_expr: Expr = undefined;
                 if (only_keys) {
                     val_expr = p.newExpr(E.Number{ value: 0 }, loc);
@@ -7385,6 +7527,9 @@ pub fn NewParser_(
                     const spec = if (query_suffix.len > 0) bun.handleOom(std.fmt.allocPrint(p.allocator, "{s}{s}", .{ base_spec, query_suffix })) else base_spec;
                     if (eager) {
                         const record_idx = p.addImportRecord(.stmt, loc, spec);
+                        if (loader := import_loader) {
+                            p.import_records.items[record_idx].loader = loader;
+                        }
                         const sym_ref = bun.handleOom(p.newSymbol(.import, bun.handleOom(std.fmt.allocPrint(p.allocator, "__glob_{d}_{d}", .{ record_idx, pi }))));
                         const use_ns = import_name.len == 0 || strings.eqlComptime(import_name, "*");
                         let imp_stmt: Stmt = undefined;
@@ -7401,8 +7546,15 @@ pub fn NewParser_(
                         val_expr = p.newExpr(E.ImportIdentifier{ @"ref": sym_ref, was_originally_identifier: true }, loc);
                     } else {
                         const record_idx = p.addImportRecord(.dynamic, loc, spec);
+                        if (loader := import_loader) {
+                            p.import_records.items[record_idx].loader = loader;
+                        }
                         p.import_records_for_current_part.append(p.allocator, record_idx) catch unreachable;
-                        let imp_call = p.newExpr(E.Import{ expr: p.newExpr(E.String{ data: spec }, loc), import_record_index: record_idx }, loc);
+                        let imp_options = Expr.empty;
+                        if (type_str := import_type_str) {
+                            imp_options = imgMakeWithTypeExpr(p, type_str, loc);
+                        }
+                        let imp_call = p.newExpr(E.Import{ expr: p.newExpr(E.String{ data: spec }, loc), options: imp_options, import_record_index: record_idx }, loc);
                         if (import_name.len > 0 && !strings.eqlComptime(import_name, "*")) {
                             const m_ref = bun.handleOom(p.newSymbol(.other, "m"));
                             const access = p.newExpr(E.Index{ target: p.newExpr(E.Identifier{ @"ref": m_ref }, loc), index: p.newExpr(E.String{ data: import_name }, loc) }, loc);

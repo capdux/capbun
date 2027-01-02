@@ -397,6 +397,9 @@ fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context): !@Fiel
     if (opts.retry > 0) {
         argv.append(arena_alloc, printZ(arena_alloc, "--retry={d}", .{opts.retry})?)?;
     }
+    if (env := opts.environment) {
+        argv.append(arena_alloc, printZ(arena_alloc, "--environment={s}", .{env.nameStr()})?)?;
+    }
     argv.append(arena_alloc, printZ(arena_alloc, "--max-concurrency={d}", .{opts.max_concurrency})?)?;
     if (pattern := opts.test_filter_pattern) {
         argv.append(arena_alloc, "-t")?;

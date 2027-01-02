@@ -692,6 +692,7 @@ did_look_for_server: bool = false,
 lifecycle: Lifecycle = .running,
 hot_run_failed: bool = false,
 timers_ran_after_error: bool = false,
+entered_context: u32 = 0,
 pub const VMHolder = struct {
     pub threadlocal var vm: ?*VirtualMachine = null;
     pub threadlocal var cached_global_object: ?*JSGlobalObject = null;
@@ -3223,8 +3224,8 @@ pub export fn Bun__VM__isTestEntryPoint(vm: *VirtualMachine, key: *const bun.Str
         return ((vm.main.len > 0) and key.eqlUTF8(vm.main));
 }
 
-pub export fn Bun__VM__hasGlobalsOfVitest(_: *VirtualMachine) callconv(.c) bool {
-        return false;
+pub export fn Bun__VM__hasGlobalsOfVitest(vm: *VirtualMachine) callconv(.c) bool {
+        return (vm.transpiler.options.vitest_globals or vm.transpiler.options.test_file_imports_vitest);
 }
 
 pub export fn Bun__VM__restoreTestTimeZone(vm: *VirtualMachine) callconv(.c) void {
@@ -3245,6 +3246,12 @@ pub export fn Bun__VirtualMachine__setOverrideModuleRunMainPromise(vm: *VirtualM
         if ((vm.pendingInternalPromise() == null)) {
             _ = vm.setPendingInternalPromise(promise);
         }
+}
+
+pub export fn Bun__VirtualMachine__replaceEnteredContext(vm: *VirtualMachine, context: u32) callconv(.c) u32 {
+        const prev = vm.entered_context;
+        vm.entered_context = context;
+        return prev;
 }
 
 pub fn reloadEntryPointForTestRunner(client: *VirtualMachine, entry_path: []const u8) !*JSInternalPromise {
@@ -3493,13 +3500,13 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) void {
         _ = client.auto_killer.kill();
         _ = client.auto_killer.clear();
         _ = client.timer.event_loop_delay.disable();
-        if (client.timer.fake_timers.isActive()) {
-            _ = client.timer.fake_timers.deactivate(client.global);
-        }
         if (shares_global) {
             _ = Zig__GlobalObject__retireDerivedRealmsForTestIsolation(client.global);
         } else {
             _ = Zig__GlobalObject__retireForTestIsolation(client.global);
+        }
+        if (client.timer.fake_timers.isActive()) {
+            _ = client.timer.fake_timers.deactivate(client.global);
         }
         _ = client.timer.cancelAllForTestIsolation(client);
         if (client.rare_data) |rare| {

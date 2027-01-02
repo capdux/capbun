@@ -60,7 +60,12 @@ pub fn compressBound(srcSize: usize): usize {
 /// @return : the number of bytes decompressed into `dst` (<= `dstCapacity`),
 ///           or an errorCode if it fails (which can be tested using ZSTD_isError()). */
 pub fn decompress(dest: []u8, src: []const u8): Result {
-    const result = c.ZSTD_decompress(dest.ptr, dest.len, src.ptr, src.len);
+    // Zig's allocator.alloc(u8, 0) returns a slice with ptr = 0xffffffffffffffff,
+    // which libzstd rejects in ZSTD_decompressBlock_internal ("invalid dst") even
+    // when dstCapacity == 0 (e.g. an empty compressed block).
+    let empty_dst: [1]u8 = [0];
+    const dst_ptr: [*]u8 = if (dest.len > 0) dest.ptr else unsafe { @ptrCast(&empty_dst) };
+    const result = c.ZSTD_decompress(dst_ptr, dest.len, src.ptr, src.len);
     if (c.ZSTD_isError(result) != 0) return { err: bun.sliceTo(c.ZSTD_getErrorName(result), 0) };
     return { success: result };
 }

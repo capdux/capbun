@@ -2634,7 +2634,7 @@ fn resolvePeerDepVersionBased(
     };
 
     const overridable = !dep.behavior.isWorkspace() && (dep.version.tag != .npm || !dep.version.value.npm.is_alias);
-    if (overridable && overrides.get(name_hash) != null) {
+    if (overridable && overrides.hasRuleForName(name_hash)) {
         return null;
     }
 
@@ -2675,12 +2675,17 @@ fn mapDepToPkg(dep: *Dependency, dep_id: DependencyID, pkg_id: PackageID, lockfi
         if (res.tag == .workspace) {
             if (dep.version.tag == .workspace) {
                 dep.version.value = { workspace: res.value.workspace };
-            } else if (dep.version.tag == .npm && lockfile.overrides.get(dep.name_hash) == null) {
-                const ws_ver_opt = lockfile.workspace_versions.get(lockfile.packages.items(.name_hash)[pkg_id]);
-                if (ws_ver := ws_ver_opt) {
-                    if (dep.version.value.npm.version.satisfies(ws_ver, lockfile.buffers.string_bytes.items, lockfile.buffers.string_bytes.items)) {
-                        dep.version.tag = .workspace;
-                        dep.version.value = { workspace: res.value.workspace };
+            } else if (dep.version.tag == .npm && !lockfile.overrides.hasRuleForName(dep.name_hash)) {
+                if (dep.version.value.npm.version.@"is *"()) {
+                    dep.version.tag = .workspace;
+                    dep.version.value = { workspace: res.value.workspace };
+                } else {
+                    const ws_ver_opt = lockfile.workspace_versions.get(lockfile.packages.items(.name_hash)[pkg_id]);
+                    if (ws_ver := ws_ver_opt) {
+                        if (dep.version.value.npm.version.satisfies(ws_ver, lockfile.buffers.string_bytes.items, lockfile.buffers.string_bytes.items)) {
+                            dep.version.tag = .workspace;
+                            dep.version.value = { workspace: res.value.workspace };
+                        }
                     }
                 }
             }

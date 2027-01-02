@@ -258,6 +258,7 @@ pub const ref = RefCount.ref;
 pub const deref = RefCount.deref;
 ref_count: RefCount,
 raw_response: uws.AnyResponse?,
+upgraded_fd: bun.FD = bun.invalid_fd,
 flags: Flags = {},
 is_connection_close: bool = false,
 is_ancient_http: bool = false,
@@ -350,6 +351,8 @@ static fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_
         websocket_key = request.header("sec-websocket-key") ?? "";
     }
     if (raw_response := client.raw_response) {
+        const sock: *uws.us_socket_t = unsafe { @ptrCast(raw_response.socket()) };
+        client.upgraded_fd = sock.getFd();
         client.raw_response = null;
         client.flags.upgraded = true;
         if (raw_response == .SSL) {
@@ -371,6 +374,7 @@ static fn upgrade(client: *NodeHTTPResponse, data_value: JSValue, sec_websocket_
         }
         if (upgraded_socket == null) {
             client.flags.socket_closed = true;
+            client.upgraded_fd = bun.invalid_fd;
             client.flags.upgraded = false;
             ws.cancelUpgrade();
             return false;
@@ -793,6 +797,7 @@ fn handleAbortOrTimeout(*_, comptime event: AbortEvent, js_value: jsc.JSValue) {
     const js_this: JSValue = if (js_value == .zero) _.getThisValue() else js_value;
     if (event == .abort) {
         _.flags.socket_closed = true;
+        _.upgraded_fd = bun.invalid_fd;
         _.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, js_this);
     }
     _.ref();
@@ -821,6 +826,7 @@ fn handleAbortOrTimeout(*_, comptime event: AbortEvent, js_value: jsc.JSValue) {
     if (event == .abort) {
         if (_.flags.pending_abort) {
             _.flags.socket_closed = true;
+            _.upgraded_fd = bun.invalid_fd;
             _.onRequestComplete();
         } else {
             _.onDataOrAborted("", true, .abort, js_this);
@@ -928,6 +934,7 @@ static fn abort(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallF
             return .js_undefined;
         }
         client.flags.socket_closed = true;
+        client.upgraded_fd = bun.invalid_fd;
         client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
         resumeSocket(client);
         log("clearOnData", {});
@@ -938,6 +945,7 @@ static fn abort(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallF
         raw_response.forceClose();
     } else {
         client.flags.socket_closed = true;
+        client.upgraded_fd = bun.invalid_fd;
         client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
     }
     client.onRequestComplete();
@@ -1572,6 +1580,7 @@ static fn setClosed(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.C
         if (raw_response := client.raw_response) raw_response.clearOnWritable();
     }
     client.flags.socket_closed = true;
+    client.upgraded_fd = bun.invalid_fd;
     client.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
     client.raw_response = null;
     if (client.body_read_ref.has) {
@@ -1610,6 +1619,8 @@ static fn leaveHttp(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject
         return .false;
     }
     if (raw_response := client.raw_response) {
+        const sock: *uws.us_socket_t = unsafe { @ptrCast(raw_response.socket()) };
+        client.upgraded_fd = sock.getFd();
         client.raw_response = null;
         client.flags.upgraded = true;
         client.flags.request_has_completed = true;
@@ -1736,6 +1747,7 @@ static fn Bun__NodeHTTPResponse_onTrailer(response: *NodeHTTPResponse, name: [*]
 static fn Bun__NodeHTTPResponse_onClose(response: *NodeHTTPResponse, js_value: jsc.JSValue) callconv(.c) { response.onAbort(js_value); }
 static fn Bun__NodeHTTPResponse_setClosed(response: *NodeHTTPResponse) callconv(.c) {
     response.flags.socket_closed = true;
+    response.upgraded_fd = bun.invalid_fd;
     response.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
     deinitHeldOps(&response.held_ops);
     response.held_ops = std.array_list.Managed(HeldOp).init(bun.default_allocator);
@@ -1750,6 +1762,7 @@ static fn markDisplacedCommon(response: *NodeHTTPResponse) {
     response.raw_response = null;
     response.is_queued = false;
     response.flags.socket_closed = true;
+    response.upgraded_fd = bun.invalid_fd;
     response.flags.upgraded = true;
     deinitHeldOps(&response.held_ops);
     response.held_ops = std.array_list.Managed(HeldOp).init(bun.default_allocator);
@@ -1848,6 +1861,7 @@ pub export fn Bun__NodeHTTPRequest__onReject(globalObject: *jsc.JSGlobalObject, 
                     raw_response.deferForceClose();
                 } else {
                     resp.flags.socket_closed = true;
+                    resp.upgraded_fd = bun.invalid_fd;
                     raw_response.forceClose();
                 }
             } else {

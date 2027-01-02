@@ -486,6 +486,31 @@ pub fn parse(self: *BunfigParser, comptime cmd: Command.Tag) !void {
                         _ = try self.expect(expr, .e_boolean);
                         self.ctx.test_options.coverage.skip_test_files = (if (@typeInfo(@TypeOf(expr.data.e_boolean)) == .@"enum") @intFromEnum(expr.data.e_boolean) else expr.data.e_boolean.value);
                     }
+                    if (test_.get("environment")) |expr| {
+                        _ = &expr;
+                        _ = try self.expectString(expr);
+                        const env_name = try expr.data.e_string.string(allocator);
+                        if (strings.eqlComptime(env_name, "node")) {
+                            if ((self.ctx.test_options.environment == null)) {
+                                self.ctx.test_options.environment = .node;
+                            }
+                        } else {
+                            if (strings.eqlComptime(env_name, "jsdom")) {
+                                if ((self.ctx.test_options.environment == null)) {
+                                    self.ctx.test_options.environment = .jsdom;
+                                }
+                            } else {
+                                if (strings.eqlComptime(env_name, "happy-dom")) {
+                                    if ((self.ctx.test_options.environment == null)) {
+                                        self.ctx.test_options.environment = .happy_dom;
+                                    }
+                                } else {
+                                    _ = try self.addErrorFormat(expr.loc, allocator, "expected \"environment\" to be \"node\", \"jsdom\" or \"happy-dom\" but received \"{s}\"", .{ env_name });
+                                    return;
+                                }
+                            }
+                        }
+                    }
                     var randomize_from_config: ?bool = null;
                     _ = &randomize_from_config;
                     if (test_.get("randomize")) |expr| {

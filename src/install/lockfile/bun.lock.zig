@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -2300,7 +2300,7 @@ pub fn resolvePeerDepVersionBased(dep: *const Dependency, package_index: *const 
 else => dep.name_hash,
 });
         const overridable = ((!dep.behavior.isWorkspace()) and ((dep.version.tag != .npm) or (!(if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.is_alias)));
-        if ((overridable and (overrides.get(name_hash) != null))) {
+        if ((overridable and overrides.hasRuleForName(name_hash))) {
             return null;
         }
         const entry = ((package_index.get(name_hash)) orelse { return null; });
@@ -2310,13 +2310,13 @@ else => dep.name_hash,
 }) else entry.ids.items);
         for (cp_iter_slice(candidates)) |id| {
             _ = &id;
-            if ((((if (comptime @typeInfo(@TypeOf(id)) == .@"enum") cp_cast_int(usize, @intFromEnum(id)) else if (comptime @typeInfo(@TypeOf(id)) == .pointer and @typeInfo(@TypeOf(id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(id)) else cp_cast_int(usize, id)) < pkg_resolutions.len) and pkg_resolutions[@as(usize, @intCast(id))].satisfiesDependencyVersion((&dep.version), string_buf, string_buf))) {
+            if (((cp_cast_int(usize, id) < pkg_resolutions.len) and pkg_resolutions[@as(usize, @intCast(id))].satisfiesDependencyVersion((&dep.version), string_buf, string_buf))) {
                 return id;
             }
         }
         if ((candidates.len > 0)) {
             const first = candidates[0];
-            if (((if (comptime @typeInfo(@TypeOf(first)) == .@"enum") cp_cast_int(usize, @intFromEnum(first)) else if (comptime @typeInfo(@TypeOf(first)) == .pointer and @typeInfo(@TypeOf(first)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(first)) else cp_cast_int(usize, first)) < pkg_resolutions.len)) {
+            if ((cp_cast_int(usize, first) < pkg_resolutions.len)) {
                 const res_tag = pkg_resolutions[@as(usize, @intCast(first))].tag;
                 const ver_tag = dep.version.tag;
                 if (((((res_tag == .npm) and (ver_tag == .npm)) or ((res_tag == .git) and (ver_tag == .git))) or ((res_tag == .github) and (ver_tag == .github)))) {
@@ -2335,13 +2335,18 @@ pub fn mapDepToPkg(dep: *Dependency, dep_id: DependencyID, pkg_id: PackageID, lo
                 if ((dep.version.tag == .workspace)) {
                     dep.version.value = .{ .workspace = (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace };
                 } else {
-                    if (((dep.version.tag == .npm) and (lockfile.overrides.get(dep.name_hash) == null))) {
-                        const ws_ver_opt = lockfile.workspace_versions.get(lockfile.packages.items(.name_hash)[@as(usize, @intCast(pkg_id))]);
-                        if (ws_ver_opt) |ws_ver| {
-                            _ = &ws_ver;
-                            if ((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.satisfies(ws_ver, lockfile.buffers.string_bytes.items, lockfile.buffers.string_bytes.items)) {
-                                dep.version.tag = .workspace;
-                                dep.version.value = .{ .workspace = (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace };
+                    if (((dep.version.tag == .npm) and (!lockfile.overrides.hasRuleForName(dep.name_hash)))) {
+                        if ((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.@"is *"()) {
+                            dep.version.tag = .workspace;
+                            dep.version.value = .{ .workspace = (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace };
+                        } else {
+                            const ws_ver_opt = lockfile.workspace_versions.get(lockfile.packages.items(.name_hash)[@as(usize, @intCast(pkg_id))]);
+                            if (ws_ver_opt) |ws_ver| {
+                                _ = &ws_ver;
+                                if ((if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.satisfies(ws_ver, lockfile.buffers.string_bytes.items, lockfile.buffers.string_bytes.items)) {
+                                    dep.version.tag = .workspace;
+                                    dep.version.value = .{ .workspace = (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace };
+                                }
                             }
                         }
                     }

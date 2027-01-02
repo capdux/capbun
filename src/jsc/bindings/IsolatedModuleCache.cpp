@@ -19,6 +19,7 @@ bool IsolatedModuleCache::canUse(JSC::VM&, void* bunVM, const BunString* typeAtt
     return true;
 }
 
+extern "C" bool Bun__VM__isSourceFileUnchanged(void* bunVM, const BunString* key);
 extern "C" bool Bun__VM__isTestEntryPoint(void* bunVM, const BunString* key);
 extern "C" bool Bun__VM__hasGlobalsOfVitest(void* bunVM);
 
@@ -56,10 +57,12 @@ Zig::SourceProvider* IsolatedModuleCache::lookup(JSC::VM& vm, const WTF::String&
     if (provider->m_madeFromHash != madeFromHash(vm, key, pluginContents))
         return nullptr;
     if (source.isModuleUnloaded && !pluginContents) [[unlikely]] {
-        // NOTE: Bun__VM__isSourceFileUnchanged is not exported in this repo yet;
-        // evict unloaded non-plugin entries on lookup so rewritten files are re-read.
-        cache.remove(it);
-        return nullptr;
+        BunString borrowedKey = Bun::toString(key);
+        if (!Bun__VM__isSourceFileUnchanged(WebCore::clientData(vm)->bunVM, &borrowedKey)) {
+            cache.remove(it);
+            return nullptr;
+        }
+        source.isModuleUnloaded = false;
     }
     return provider;
 }

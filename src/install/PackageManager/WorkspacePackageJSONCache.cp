@@ -66,17 +66,17 @@ fn getWithPath(
     const key = unsafe { bun.handleOom(allocator.dupeZ(u8, path)) };
     entry.key_ptr.* = key;
 
-    const source = &(bun.sys.File.toSource(key, allocator, {}).unwrap() catch e => {
+    const source = bun.sys.File.toSource(key, allocator, {}).unwrap() catch e => {
         * = _.map.remove(key);
         unsafe { allocator.free(key); }
         return { read_err: e };
-    });
+    };
 
     if (comptime opts.init_reset_store)
         initializeStore();
 
     const json = BunJSON.parsePackageJSONUTF8WithOpts(
-        source,
+        &source,
         log,
         allocator,
         {
@@ -93,7 +93,7 @@ fn getWithPath(
 
     entry.value_ptr.* = {
         root: bun.handleOom(json.root.deepClone(bun.default_allocator)),
-        source: source.*,
+        source: source,
         indentation: json.indentation,
     };
 

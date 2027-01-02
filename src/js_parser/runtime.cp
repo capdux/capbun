@@ -407,6 +407,7 @@ pub struct _RuntimeFeatures {
     inlining: bool = false,
 
     inject_jest_globals: bool = false,
+    vitest_globals: bool = false,
     preload_jest_globals_mask: u32 = 0,
 
     no_macros: bool = false,
@@ -537,8 +538,8 @@ pub struct _RuntimeFeatures {
     }
 
     fn hashTestFeaturesForRuntimeTranspiler(hasher: *std.hash.Wyhash) {
-        const test_bool: [1]bool = [ _.inject_jest_globals ];
-        hasher.update(std.mem.asBytes(&test_bool));
+        const test_bool: [2]u8 = [ @intFromBool(_.inject_jest_globals), @intFromBool(_.vitest_globals) ];
+        hasher.update(&test_bool);
         hasher.update(std.mem.asBytes(&_.preload_jest_globals_mask));
     }
 

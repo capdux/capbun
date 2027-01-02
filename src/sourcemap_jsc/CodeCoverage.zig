@@ -1064,7 +1064,7 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                         var byte_offset: usize = min;
                         _ = &byte_offset;
                         while ((byte_offset < max)) : (byte_offset = (byte_offset + 1)) {
-                            if (((byte_offset < self.all_braces.bit_length) and self.all_braces.isSet(byte_offset))) {
+                            if ((((!vm.transpiler.options.code_coverage) and (byte_offset < self.all_braces.bit_length)) and self.all_braces.isSet(byte_offset))) {
                                 continue;
                             }
                             if (((byte_offset < self.skip_offsets.bit_length) and self.skip_offsets.isSet(byte_offset))) {
@@ -1124,7 +1124,7 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                         if (((byte_offset < covered_bytes.bit_length) and covered_bytes.isSet(byte_offset))) {
                             continue;
                         }
-                        if (((byte_offset < self.all_braces.bit_length) and self.all_braces.isSet(byte_offset))) {
+                        if ((((!vm.transpiler.options.code_coverage) and (byte_offset < self.all_braces.bit_length)) and self.all_braces.isSet(byte_offset))) {
                             continue;
                         }
                         if (((byte_offset < self.skip_offsets.bit_length) and self.skip_offsets.isSet(byte_offset))) {
@@ -1240,7 +1240,7 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                             var byte_offset: usize = min;
                             _ = &byte_offset;
                             while ((byte_offset < max)) : (byte_offset = (byte_offset + 1)) {
-                                if (((byte_offset < self.all_braces.bit_length) and self.all_braces.isSet(byte_offset))) {
+                                if (((((object_braces.len > 0) or (!vm.transpiler.options.code_coverage)) and (byte_offset < self.all_braces.bit_length)) and self.all_braces.isSet(byte_offset))) {
                                     continue;
                                 }
                                 if (((byte_offset < self.skip_offsets.bit_length) and self.skip_offsets.isSet(byte_offset))) {
@@ -1352,7 +1352,7 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                             if (((byte_offset < covered_bytes.bit_length) and covered_bytes.isSet(byte_offset))) {
                                 continue;
                             }
-                            if (((byte_offset < self.all_braces.bit_length) and self.all_braces.isSet(byte_offset))) {
+                            if (((((object_braces.len > 0) or (!vm.transpiler.options.code_coverage)) and (byte_offset < self.all_braces.bit_length)) and self.all_braces.isSet(byte_offset))) {
                                 continue;
                             }
                             if (((byte_offset < self.skip_offsets.bit_length) and self.skip_offsets.isSet(byte_offset))) {

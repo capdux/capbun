@@ -405,6 +405,27 @@ pub struct BunfigParser {
                         _.ctx.test_options.coverage.skip_test_files = expr.data.e_boolean.value;
                     }
 
+                    if (expr := test_.get("environment")) {
+                        _.expectString(expr)?;
+                        const env_name = expr.data.e_string.string(allocator)?;
+                        if (strings.eqlComptime(env_name, "node")) {
+                            if (_.ctx.test_options.environment == null) {
+                                _.ctx.test_options.environment = .node;
+                            }
+                        } else if (strings.eqlComptime(env_name, "jsdom")) {
+                            if (_.ctx.test_options.environment == null) {
+                                _.ctx.test_options.environment = .jsdom;
+                            }
+                        } else if (strings.eqlComptime(env_name, "happy-dom")) {
+                            if (_.ctx.test_options.environment == null) {
+                                _.ctx.test_options.environment = .happy_dom;
+                            }
+                        } else {
+                            _.addErrorFormat(expr.loc, allocator, "expected \"environment\" to be \"node\", \"jsdom\" or \"happy-dom\" but received \"{s}\"", .{env_name})?;
+                            return;
+                        }
+                    }
+
                     let randomize_from_config: bool? = null;
 
                     if (expr := test_.get("randomize")) {

@@ -2548,7 +2548,7 @@ fn getOrPutResolvedPackage(
             };
 
             if (maybe_find_result == null) {
-                if (version.tag == .dist_tag && mgr.lockfile.overrides.get(name_hash) == null) {
+                if (version.tag == .dist_tag && !mgr.lockfile.overrides.hasRuleForName(name_hash)) {
                     if (workspace_path != null) {
                         if (root_package := mgr.lockfile.rootPackage()) {
                             const root_dependencies = root_package.dependencies.get(mgr.lockfile.buffers.dependencies.items);
@@ -2718,20 +2718,10 @@ fn getOrPutResolvedPackage(
             const workspace_path_raw: *const String = workspace_path_opt ?? &version.value.workspace;
             const workspace_path = mgr.lockfile.str(workspace_path_raw);
             let buf2: bun.PathBuffer = undefined;
-            let ws_slash_buf: bun.PathBuffer = undefined;
-            const workspace_path_u8 = if (std.fs.path.isAbsolute(workspace_path)) workspace_path else blk: {
-                let effective_ws: []const u8 = workspace_path;
-                if (comptime !Environment.isWindows) {
-                    if (strings.indexOfChar(workspace_path, '\\') != null && strings.indexOfChar(workspace_path, 0) == null && workspace_path.len <= ws_slash_buf.len) {
-                        let i: usize = 0;
-                        while (i < workspace_path.len) : (i += 1) {
-                            ws_slash_buf[i] = if (workspace_path[i] == '\\') '/' else workspace_path[i];
-                        }
-                        effective_ws = ws_slash_buf[0..workspace_path.len];
-                    }
-                }
-                break :blk Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, &buf2, &[effective_ws], .auto);
-            };
+            const workspace_path_u8 = if (std.fs.path.isAbsolute(workspace_path))
+                workspace_path
+            else
+                Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, &buf2, &[workspace_path], .auto);
 
             const res = FolderResolution.getOrPut({ relative: .workspace }, version, workspace_path_u8, mgr);
 

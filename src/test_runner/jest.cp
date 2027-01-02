@@ -479,7 +479,7 @@ pub struct on_unhandled_rejection {
     }
 }
 
-fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), val: JSValue) {
+fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), val: JSValue): bun.JSError!void {
     if (val.isAnyError()) {
         let name_slice = ZigString.Slice.empty;
         let _g_name = DeinitGuard<ZigString.Slice>{ ptr: unsafe { &name_slice } };
@@ -512,9 +512,13 @@ fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u
         bun.handleOom(list.append(']'));
         return;
     }
+    let alloc_writer = std.Io.Writer.Allocating.init(list.allocator);
+    defer alloc_writer.deinit();
+    const writer = &alloc_writer.writer;
     let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, single_line: true, dom_printer: dom_format.printInMessageForConsole };
     let _g_fmt = DeinitGuard<@TypeOf(formatter)>{ ptr: unsafe { &formatter } };
-    bun.handleOom(list.writer().print("{f}", .{ val.toFmt(&formatter) }));
+    formatter.formatValue(@TypeOf(writer), writer, val, globalThis, false)?;
+    bun.handleOom(list.appendSlice(alloc_writer.written()));
 }
 
 fn formatGlobalCall(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), name: []const u8, arg: JSValue, with_radix: bool): !void {
@@ -523,7 +527,7 @@ fn formatGlobalCall(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u
         args[0] = arg;
         args[1] = JSValue.jsNumber(10);
         const slice: []const JSValue = if (with_radix) args[0..2] else args[0..1];
-        formatSingleLine(globalThis, list, fn_val.call(globalThis, .js_undefined, slice)?);
+        formatSingleLine(globalThis, list, fn_val.call(globalThis, .js_undefined, slice)?)?;
     }
 }
 
@@ -539,16 +543,16 @@ fn isProtoToString(globalThis: *JSGlobalObject, ctor: []const u8, to_str: JSValu
 fn appendAsString(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u8), val: JSValue): !void {
     let target = val;
     if (!val.isString()) {
-        if (!val.isObject()) { formatSingleLine(globalThis, list, val); return; }
+        if (!val.isObject()) { formatSingleLine(globalThis, list, val)?; return; }
         if (to_str := val.get(globalThis, "toString")?) {
             if (!to_str.isCallable() || isProtoToString(globalThis, "Object", to_str)? || (val.jsType().isArray() && isProtoToString(globalThis, "Array", to_str)?) || isProtoToString(globalThis, "Date", to_str)?) {
-                formatSingleLine(globalThis, list, val);
+                formatSingleLine(globalThis, list, val)?;
                 return;
             }
             let empty_args: [0]JSValue = undefined;
             target = to_str.call(globalThis, val, empty_args[0..0])?;
         } else {
-            formatSingleLine(globalThis, list, val);
+            formatSingleLine(globalThis, list, val)?;
             return;
         }
     }
@@ -640,7 +644,7 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
                         let _g_owned = DeinitGuard<@TypeOf(owned_slice)>{ ptr: unsafe { &owned_slice } };
                         bun.handleOom(list.appendSlice(owned_slice.slice()));
                     } else {
-                        formatSingleLine(globalThis, &list, value);
+                        formatSingleLine(globalThis, &list, value)?;
                     }
                     idx = var_end;
                     continue;
@@ -680,15 +684,15 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
                 switch (spec) {
                     's' => { appendAsString(globalThis, &list, current_arg)?; idx += 1; args_idx += 1; },
                     'i' => {
-                        if (current_arg.isBigInt()) formatSingleLine(globalThis, &list, current_arg)
+                        if (current_arg.isBigInt()) formatSingleLine(globalThis, &list, current_arg)?
                         else if (current_arg.isSymbol()) bun.handleOom(list.appendSlice("NaN"))
                         else formatGlobalCall(globalThis, &list, "parseInt", current_arg, false)?;
                         idx += 1; args_idx += 1;
                     },
                     'd' => {
-                        if (current_arg.isBigInt()) formatSingleLine(globalThis, &list, current_arg)
+                        if (current_arg.isBigInt()) formatSingleLine(globalThis, &list, current_arg)?
                         else if (current_arg.isSymbol()) bun.handleOom(list.appendSlice("NaN"))
-                        else formatSingleLine(globalThis, &list, JSValue.jsNumber(current_arg.toNumber(globalThis)?));
+                        else formatSingleLine(globalThis, &list, JSValue.jsNumber(current_arg.toNumber(globalThis)?))?;
                         idx += 1; args_idx += 1;
                     },
                     'f' => {
@@ -711,7 +715,7 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
                             if (std.mem.indexOf(u8, msg, "cyclic") != null || std.mem.indexOf(u8, msg, "circular") != null) {
                                 bun.handleOom(list.appendSlice("[Circular]"));
                             } else if (std.mem.indexOf(u8, msg, "BigInt") != null) {
-                                formatSingleLine(globalThis, &list, current_arg);
+                                formatSingleLine(globalThis, &list, current_arg)?;
                             } else return globalThis.throwValue(exc);
                         };
                         if (stringify_ok) {
@@ -721,7 +725,7 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: string, function_args: []
                         }
                         idx += 1; args_idx += 1;
                     },
-                    'o', 'O', 'p' => { formatSingleLine(globalThis, &list, current_arg); idx += 1; args_idx += 1; },
+                    'o', 'O', 'p' => { formatSingleLine(globalThis, &list, current_arg)?; idx += 1; args_idx += 1; },
                     'c' => { idx += 1; args_idx += 1; },
                     else => bun.handleOom(list.append(char)),
                 }

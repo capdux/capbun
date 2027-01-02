@@ -859,7 +859,7 @@ pub struct ByteRangeMapping {
 
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
-                    if (byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
+                    if (!vm.transpiler.options.code_coverage && byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
                     if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
                     const start_i32: i32 = @intCast(byte_offset);
                     const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;
@@ -901,7 +901,7 @@ pub struct ByteRangeMapping {
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
                     if (byte_offset < covered_bytes.bit_length && covered_bytes.isSet(byte_offset)) continue;
-                    if (byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
+                    if (!vm.transpiler.options.code_coverage && byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
                     if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
                     const start_i32: i32 = @intCast(byte_offset);
                     const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;
@@ -981,7 +981,7 @@ pub struct ByteRangeMapping {
 
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
-                    if (byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
+                    if ((object_braces.len > 0 || !vm.transpiler.options.code_coverage) && byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
                     if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
                     const start_i32: i32 = @intCast(byte_offset);
                     const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;
@@ -1056,7 +1056,7 @@ pub struct ByteRangeMapping {
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
                     if (byte_offset < covered_bytes.bit_length && covered_bytes.isSet(byte_offset)) continue;
-                    if (byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
+                    if ((object_braces.len > 0 || !vm.transpiler.options.code_coverage) && byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
                     if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
                     const start_i32: i32 = @intCast(byte_offset);
                     const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;

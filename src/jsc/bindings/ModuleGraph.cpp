@@ -56,26 +56,31 @@ static void setCurrentAsyncContext(Zig::GlobalObject* globalObject, JSValue valu
     }
 }
 
-static JSObject* findModuleGraphFrameInContext(VM& vm, JSValue asyncContext)
+static JSObject* findModuleGraphFrameInContext(VM& vm, JSValue asyncContext, Zig::GlobalObject* realmGlobal = nullptr)
 {
     JSValue cur = asyncContext;
     while (cur.isObject()) {
         JSObject* frame = cur.getObject();
+        Identifier storageIdent = Identifier::fromString(vm, "storage"_s);
         PropertySlot storageSlot(frame, PropertySlot::InternalMethodType::Get);
-        if (JSObject::getOwnPropertySlot(frame, frame->globalObject(), Identifier::fromString(vm, "storage"_s), storageSlot)) {
-            JSValue storageVal = storageSlot.getValue(frame->globalObject(), Identifier::fromString(vm, "storage"_s));
+        if (JSObject::getOwnPropertySlot(frame, frame->globalObject(), storageIdent, storageSlot)) {
+            JSValue storageVal = storageSlot.getValue(frame->globalObject(), storageIdent);
             if (storageVal && storageVal.isObject()) {
                 JSObject* storageObj = storageVal.getObject();
+                if (realmGlobal && storageObj == realmGlobal) {
+                    return nullptr;
+                }
                 if (dynamicDowncast<JSModuleGraph>(storageObj)) {
                     return frame;
                 }
             }
         }
+        Identifier prevIdent = Identifier::fromString(vm, "prev"_s);
         PropertySlot prevSlot(frame, PropertySlot::InternalMethodType::Get);
-        if (!JSObject::getOwnPropertySlot(frame, frame->globalObject(), Identifier::fromString(vm, "prev"_s), prevSlot)) {
+        if (!JSObject::getOwnPropertySlot(frame, frame->globalObject(), prevIdent, prevSlot)) {
             break;
         }
-        cur = prevSlot.getValue(frame->globalObject(), Identifier::fromString(vm, "prev"_s));
+        cur = prevSlot.getValue(frame->globalObject(), prevIdent);
     }
     return nullptr;
 }
@@ -634,11 +639,21 @@ Structure* createModuleGraphFrameStructure(VM& vm, JSGlobalObject* globalObject)
 JSObject* createAsyncContextFrame(Zig::GlobalObject* globalObject, JSObject* storage, JSValue previous)
 {
     auto& vm = JSC::getVM(globalObject);
-    JSObject* frame = constructEmptyObject(globalObject, globalObject->objectPrototype(), 3);
+    Identifier maskedIdent = Identifier::fromString(vm, "masked"_s);
+    JSObject* frame = constructEmptyObject(globalObject, globalObject->objectPrototype(), 4);
     frame->putDirect(vm, Identifier::fromString(vm, "storage"_s), storage);
     frame->putDirect(vm, Identifier::fromString(vm, "value"_s), jsUndefined());
     frame->putDirect(vm, Identifier::fromString(vm, "prev"_s), previous);
+    JSValue masked = previous.isObject() ? asObject(previous)->getDirect(vm, maskedIdent) : JSValue();
+    frame->putDirect(vm, maskedIdent, masked ? masked : jsUndefined());
     return frame;
+}
+
+// `graph` null: a frame that leaves the graph's context the frames below are in, keeping their
+// AsyncLocalStorage stores.
+static JSObject* createModuleGraphFrame(Zig::GlobalObject* globalObject, JSModuleGraph* graph, JSValue previous)
+{
+    return createAsyncContextFrame(globalObject, graph ? static_cast<JSObject*>(graph) : static_cast<JSObject*>(globalObject), previous);
 }
 
 // ── Which graph ──────────────────────────────────────────────────────────────────────
@@ -659,7 +674,7 @@ JSModuleGraph* currentModuleGraph(Zig::GlobalObject* globalObject)
 {
     if (!globalObject) return nullptr;
     auto& vm = globalObject->vm();
-    JSObject* frame = findModuleGraphFrameInContext(vm, currentAsyncContext(globalObject));
+    JSObject* frame = findModuleGraphFrameInContext(vm, currentAsyncContext(globalObject), globalObject);
     return graphFromFrame(vm, frame);
 }
 
@@ -671,7 +686,7 @@ JSModuleGraph* moduleGraphForFunction(JSObject*)
 JSObject* currentModuleGraphFrame(Zig::GlobalObject* globalObject)
 {
     if (!globalObject) return nullptr;
-    return findModuleGraphFrameInContext(globalObject->vm(), currentAsyncContext(globalObject));
+    return findModuleGraphFrameInContext(globalObject->vm(), currentAsyncContext(globalObject), globalObject);
 }
 
 // ── What a graph's require() and import() use ────────────────────────────────────────
@@ -751,68 +766,153 @@ JSMap* testFileRequireMap(Zig::GlobalObject* globalObject)
 
 // ── Context scopes ───────────────────────────────────────────────────────────────────
 
+// Makes `graph`'s context current; null: the realm's own, out of whatever graph's context is
+// current (an event the graph's script dispatches to something of the host's). Returns the async context
+// to restore, or the empty value when already there.
+static JSValue makeContextCurrent(Zig::GlobalObject* globalObject, JSModuleGraph* graph)
+{
+    if (!globalObject || currentModuleGraph(globalObject) == graph)
+        return {};
+    auto* asyncContextData = globalObject->m_asyncContextData.get();
+    if (!asyncContextData)
+        return {};
+    JSValue previous = asyncContextData->getInternalField(0);
+    JSObject* frame = createModuleGraphFrame(globalObject, graph, previous);
+    asyncContextData->putInternalField(globalObject->vm(), 0, frame);
+    return previous;
+}
+
+// VirtualMachine::entered_context: makes `context` the one native code entered (0: none) and
+// returns the one to put back.
+extern "C" uint32_t Bun__VirtualMachine__replaceEnteredContext(void* bunVM, uint32_t context);
+
 ErrorHandlerContextScope::ErrorHandlerContextScope(Zig::GlobalObject* globalObject, JSModuleGraph* owner)
     : m_globalObject(globalObject)
     , m_previous(currentAsyncContext(globalObject))
-    , m_previousEntered(0)
+    , m_previousEntered(globalObject
+              ? Bun__VirtualMachine__replaceEnteredContext(
+                    globalObject->bunVM(),
+                    (owner ? owner->context() : *globalObject->scriptExecutionContext()).identifier())
+              : 0)
 {
-    if (owner) {
-        JSObject* frame = createAsyncContextFrame(globalObject, owner, m_previous);
-        setCurrentAsyncContext(globalObject, frame);
-    }
+    makeContextCurrent(globalObject, owner);
 }
 
 ErrorHandlerContextScope::~ErrorHandlerContextScope()
 {
     if (m_globalObject) {
+        Bun__VirtualMachine__replaceEnteredContext(m_globalObject->bunVM(), m_previousEntered);
         setCurrentAsyncContext(m_globalObject, m_previous);
     }
 }
 
-ModuleGraphContextScope::ModuleGraphContextScope(Zig::GlobalObject* globalObject, JSModuleGraph* graph)
-    : m_globalObject(nullptr)
-    , m_previous(jsUndefined())
+// As makeContextCurrent, for native code coming from the event loop: what it entered is what a
+// microtask checkpoint with no script on the stack resets the async context to.
+static JSValue enterContext(Zig::GlobalObject* globalObject, JSModuleGraph* graph)
 {
-    if (!globalObject || !graph) return;
-    if (currentModuleGraph(globalObject) == graph) return;
-    m_globalObject = globalObject;
-    m_previous = currentAsyncContext(globalObject);
-    JSObject* frame = createAsyncContextFrame(globalObject, graph, m_previous);
-    setCurrentAsyncContext(globalObject, frame);
+    JSValue previous = makeContextCurrent(globalObject, graph);
+    if (previous)
+        noteEnteredFromEventLoop(globalObject, currentAsyncContext(globalObject));
+    return previous;
+}
+
+ModuleGraphContextScope::ModuleGraphContextScope(Zig::GlobalObject* globalObject, JSModuleGraph* graph)
+{
+    if (graph)
+        m_previous = enterContext(globalObject, graph);
+    if (m_previous)
+        m_globalObject = globalObject;
 }
 
 ModuleGraphContextScope::ModuleGraphContextScope(Zig::GlobalObject* globalObject)
     : m_globalObject(globalObject)
-    , m_previous(currentAsyncContext(globalObject))
+    , m_previous(enterContext(globalObject, nullptr))
 {
-    if (globalObject) {
-        setCurrentAsyncContext(globalObject, jsUndefined());
-    }
+}
+
+static void leaveModuleGraphContext(Zig::GlobalObject* globalObject, JSValue previous)
+{
+    setCurrentAsyncContext(globalObject, previous);
+    noteEnteredFromEventLoop(globalObject, previous);
 }
 
 ModuleGraphContextScope::~ModuleGraphContextScope()
 {
-    if (m_globalObject) {
-        setCurrentAsyncContext(m_globalObject, m_previous);
-    }
+    if (m_previous && m_globalObject)
+        leaveModuleGraphContext(m_globalObject, m_previous);
 }
 
 bool shouldDropCallbackOfStoppedModuleGraph(Zig::GlobalObject* globalObject, JSValue asyncContext)
 {
     if (!globalObject) return false;
     auto& vm = globalObject->vm();
-    JSObject* frame = findModuleGraphFrameInContext(vm, asyncContext);
+    JSObject* frame = findModuleGraphFrameInContext(vm, asyncContext, globalObject);
     JSModuleGraph* graph = graphFromFrame(vm, frame);
     return graph && graph->disposed();
 }
 
-JSValue asyncContextWithoutModuleGraphs(Zig::GlobalObject*, JSValue asyncContext)
+JSValue asyncContextWithoutModuleGraphs(Zig::GlobalObject* globalObject, JSValue asyncContext)
 {
-    return asyncContext;
+    if (!globalObject || !globalObject->m_moduleGraphs)
+        return asyncContext;
+
+    VM& vm = globalObject->vm();
+    Identifier storageIdent = Identifier::fromString(vm, "storage"_s);
+    Identifier valueIdent = Identifier::fromString(vm, "value"_s);
+    Identifier prevIdent = Identifier::fromString(vm, "prev"_s);
+    Identifier maskedIdent = Identifier::fromString(vm, "masked"_s);
+
+    auto isModuleGraphFrame = [&](JSObject* frame) {
+        JSValue storage = frame->getDirect(vm, storageIdent);
+        return storage && (storage == globalObject || dynamicDowncast<JSModuleGraph>(storage));
+    };
+
+    // `asyncContext` keeps every frame alive. Frames older than the oldest graph frame are reused as-is. Newer ones are copied.
+    Vector<JSObject*, 16> frames;
+    size_t framesToRebuild = 0;
+    for (JSObject* frame = asyncContext.getObject(); frame;) {
+        frames.append(frame);
+        if (isModuleGraphFrame(frame))
+            framesToRebuild = frames.size();
+        JSValue previous = frame->getDirect(vm, prevIdent);
+        frame = previous ? previous.getObject() : nullptr;
+    }
+    if (!framesToRebuild)
+        return asyncContext;
+
+    auto getField = [&](JSObject* frame, const Identifier& name) {
+        JSValue value = frame->getDirect(vm, name);
+        return value ? value : jsUndefined();
+    };
+    JSValue result = getField(frames[framesToRebuild - 1], prevIdent);
+    for (size_t i = framesToRebuild - 1; i--;) {
+        JSObject* frame = frames[i];
+        if (isModuleGraphFrame(frame))
+            continue;
+        JSObject* copy = constructEmptyObject(globalObject, globalObject->objectPrototype(), 4);
+        copy->putDirect(vm, storageIdent, getField(frame, storageIdent));
+        copy->putDirect(vm, valueIdent, getField(frame, valueIdent));
+        copy->putDirect(vm, prevIdent, result);
+        copy->putDirect(vm, maskedIdent, getField(frame, maskedIdent));
+        result = copy;
+    }
+    return result;
 }
 
-void noteEnteredFromEventLoop(Zig::GlobalObject*, JSValue)
+// With no script on the stack, a microtask checkpoint resets the async context
+// (GlobalObject::drainMicrotasks): inside a scope native code entered, to what it entered.
+void noteEnteredFromEventLoop(Zig::GlobalObject* globalObject, JSValue asyncContext)
 {
+    if (!globalObject)
+        return;
+    VM& vm = globalObject->vm();
+    if (vm.entryScope || !globalObject->m_moduleGraphs)
+        return;
+    auto& entered = globalObject->m_moduleGraphs->enteredFromEventLoop;
+    if (asyncContext.isObject())
+        entered.set(vm, asyncContext);
+    else
+        entered.clear();
 }
 
 JSValue moduleGraphAsyncContextAtEventLoop(Zig::GlobalObject* globalObject)

@@ -278,9 +278,9 @@ pub struct Context {
         }
     }
 
-    pub fn updateWriteResult(*_, avail_in: *u32, avail_out: *u32) {
-        avail_in.* = _.state.avail_in;
-        avail_out.* = _.state.avail_out;
+    pub fn updateWriteResult(*_, avail_in: *[4]u8, avail_out: *[4]u8) {
+        std.mem.writeInt(u32, avail_in, _.state.avail_in, .little);
+        std.mem.writeInt(u32, avail_out, _.state.avail_out, .little);
     }
 
     pub fn getErrorInfo(*_): Error {
@@ -339,7 +339,7 @@ pub struct Context {
     ref_count: RefCount,
     globalThis: *jsc.JSGlobalObject,
     stream: Context = {},
-    write_result: ([*]u32)? = null,
+    write_result: ([*]u8)? = null,
     poll_ref: CountedKeepAlive = {},
     this_value: jsc.Strong.Optional = .empty,
     write_in_progress: bool = false,
@@ -397,11 +397,11 @@ pub struct Context {
         if (writeResultAb.typed_array_type != .Uint32Array) {
             return globalThis.throwInvalidArgumentTypeValue("writeResult", "Uint32Array", writeResult_value);
         }
-        const writeResult_slice = writeResultAb.asU32();
-        if (writeResult_slice.len < 2) {
+        const writeResult_bytes = writeResultAb.byteSlice();
+        if (writeResult_bytes.len < 8) {
             return globalThis.ERR(.INVALID_ARG_VALUE, "writeResult must be a Uint32Array with at least 2 elements", .{}).throw();
         }
-        const writeResult = writeResult_slice.ptr;
+        const writeResult = writeResult_bytes.ptr;
         const writeCallback = validators.validateFunction(globalThis, "writeCallback", arguments[5])?;
         let dictionary: ([]u8)? = null;
         if (arguments.len >= 7 && !arguments[6].isUndefined()) {

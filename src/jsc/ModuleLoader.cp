@@ -118,6 +118,7 @@ struct ResetArenaGuard {
 @root struct ModuleLoader {
     transpile_source_code_arena: (*bun.ArenaAllocator)? = null,
     eval_source: (*logger.Source)? = null,
+    source_files: SourceFiles = {},
 
     /// This must be called after calling transpileSourceCode
     pub fn resetArena(*_, jsc_vm: *VirtualMachine) {
@@ -138,6 +139,7 @@ comptime {
     * = Bun__transpileFile;
     * = Bun__fetchBuiltinModule;
     * = Bun__getDefaultLoader;
+    * = Bun__VM__isSourceFileUnchanged;
 }
 
 pub let is_allowed_to_use_internal_testing_apis = false;
@@ -373,6 +375,7 @@ pub fn transpileSourceCode(
                 allow_commonjs: true,
                 module_type: module_type_only_for_wrappables,
                 inject_jest_globals: jsc_vm.transpiler.options.rewrite_jest_for_tests,
+                vitest_globals: jsc_vm.transpiler.options.vitest_globals || jsc_vm.transpiler.options.test_file_imports_vitest,
                 preload_jest_globals_mask: jsc_vm.transpiler.options.own_test_globals,
                 keep_json_and_toml_as_one_statement: true,
                 allow_bytecode_cache: true,
@@ -397,6 +400,9 @@ pub fn transpileSourceCode(
             }
 
             const is_file_only = disable_transpilying || loader == .json;
+            if (jsc_vm.useIsolationSourceProviderCache() && parse_options.virtual_source == null && !is_node_override) {
+                jsc_vm.module_loader.source_files.noteLoad(specifier, path.text);
+            }
             let parse_result: ParseResult = undefined;
             switch (is_file_only) {
                 inline else => |return_file_only| {
@@ -1762,6 +1768,100 @@ pub struct SourceFileState {
         const last_change = @max(modified_at, changed_at);
         return @as(i128, last_change +| longest_tick) < now_ns;
     }
+
+    pub static fn read(path: []const u8): SourceFileState? {
+        const second: i64 = 1_000_000_000;
+        const path_z = bun.default_allocator.dupeZ(u8, path) catch return null;
+        defer unsafe { bun.default_allocator.free(path_z); }
+        const st_raw = switch (bun.sys.stat(path_z)) {
+            .result s => s,
+            .err => return null,
+        };
+        const st = bun.sys.PosixStat.init(&st_raw);
+        const mt = st.mtime();
+        const ct = st.ctime();
+        const modified_at: i64 = @as(i64, @intCast(mt.sec)) *| second +| @as(i64, @intCast(mt.nsec));
+        const changed_at: i64 = @as(i64, @intCast(ct.sec)) *| second +| @as(i64, @intCast(ct.nsec));
+        const size: i64 = std.math.cast(i64, st.size) ?? std.math.maxInt(i64);
+        const is_settled = SourceFileState.computeSettled(modified_at, changed_at, std.time.nanoTimestamp());
+        return SourceFileState{
+            modified_at: modified_at,
+            changed_at: changed_at,
+            size: size,
+            is_settled: is_settled,
+        };
+    }
+}
+
+pub struct SourceFile {
+    path: ([]u8)? = null,
+    before_read: SourceFileState? = null,
+    loads_on_threads: u32 = 0,
+}
+
+pub struct SourceFiles {
+    map: std.StringHashMapUnmanaged(SourceFile) = .empty,
+
+    pub fn noteLoad(*_, key: []const u8, path: []const u8) {
+        if (!std.fs.path.isAbsolute(path)) return;
+        if (_.map.contains(key)) return;
+        const owned_key = bun.default_allocator.dupe(u8, key) catch return;
+        let owned_path: ([]u8)? = null;
+        if (!strings.eqlLong(key, path, true)) {
+            owned_path = bun.default_allocator.dupe(u8, path) catch {
+                unsafe { bun.default_allocator.free(owned_key); }
+                return;
+            };
+        }
+        const before = SourceFileState.read(path);
+        _.map.put(bun.default_allocator, owned_key, SourceFile{
+            path: owned_path,
+            before_read: before,
+            loads_on_threads: 0,
+        }) catch {
+            unsafe { bun.default_allocator.free(owned_key); }
+            if (p := owned_path) unsafe { bun.default_allocator.free(p); }
+        };
+    }
+
+    pub fn forgetChanged(*_, key: []const u8) {
+        if (file := _.map.getPtr(key)) {
+            if (file.loads_on_threads != 0) return;
+            if (kv := _.map.fetchRemove(key)) {
+                unsafe { bun.default_allocator.free(kv.key); }
+                if (p := kv.value.path) unsafe { bun.default_allocator.free(p); }
+            }
+        }
+    }
+
+    pub fn isUnchanged(key: []const u8): bool {
+        if (!std.fs.path.isAbsolute(key)) return true;
+        if (file := _.map.getPtr(key)) {
+            if (before := file.before_read) {
+                if (!before.is_settled) return false;
+                let disk_path: []const u8 = key;
+                if (p := file.path) {
+                    disk_path = p;
+                }
+                if (now := SourceFileState.read(disk_path)) {
+                    return before.equals(now);
+                }
+            }
+        }
+        return false;
+    }
+}
+
+/// C++ entry point. See `IsolatedModuleCache::lookup`.
+@export @c fn Bun__VM__isSourceFileUnchanged(vm: *VirtualMachine, key: *const bun.String): bool {
+    const key_slice = key.toUTF8(bun.default_allocator);
+    const _guard_key = DeinitValGuard<@TypeOf(key_slice)>{ val: key_slice };
+    const k = key_slice.slice();
+    const is_unchanged = vm.module_loader.source_files.isUnchanged(k);
+    if (!is_unchanged) {
+        vm.module_loader.source_files.forgetChanged(k);
+    }
+    return is_unchanged;
 }
 
 const debug = Output.scoped(.ModuleLoader, .hidden);

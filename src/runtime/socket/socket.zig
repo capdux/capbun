@@ -3966,6 +3966,62 @@ pub fn jsCreateSocketPair(global: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JS
 
 extern "c" fn Bun__JSWebSocket__fd(global: *jsc.JSGlobalObject, value: jsc.JSValue) callconv(.c) c_int;
 
+pub fn unwrapNodeHTTPResponseFD(resp: *jsc.API.NodeHTTPResponse) ?bun.FD {
+        if (resp.flags.socket_closed) {
+            return null;
+        }
+        if (resp.raw_response) |raw_response| {
+            _ = &raw_response;
+            if (((raw_response == .TCP) or (raw_response == .SSL))) {
+                const sock: *uws.us_socket_t = (blk_u_20: {
+                break :blk_u_20 @ptrCast(raw_response.socket());
+
+});
+                return sock.getFd();
+            }
+        } else {
+            if ((resp.upgraded_fd != bun.invalid_fd)) {
+                return resp.upgraded_fd;
+            }
+        }
+        return null;
+}
+
+pub fn unwrapInternalSocketDataFD(global: *jsc.JSGlobalObject, obj: jsc.JSValue) ?bun.FD {
+        var key_str = ZigString.init("::bunternal::");
+        _ = &key_str;
+        const sym = jsc.JSValue.symbolFor(global, (&key_str));
+        var internal_val: ?jsc.JSValue = obj.getOwnByValue(global, sym);
+        _ = &internal_val;
+        if ((internal_val == null)) {
+            const global_obj = global.toJSValue();
+            if (((global_obj.get(global, "Reflect")) catch null)) |reflect| {
+                _ = &reflect;
+                if (reflect.isObject()) {
+                    if (((reflect.get(global, "get")) catch null)) |get_fn| {
+                        _ = &get_fn;
+                        if (get_fn.isCallable()) {
+                            const args: [2]jsc.JSValue = [2]jsc.JSValue{ obj, sym };
+                            internal_val = ((get_fn.call(global, reflect, (&args))) catch null);
+                        }
+                    }
+                }
+            }
+        }
+        if (internal_val) |iv| {
+            _ = &iv;
+            if (iv.as(jsc.API.NodeHTTPResponse)) |resp| {
+                _ = &resp;
+                return unwrapNodeHTTPResponseFD(resp);
+            }
+            const iv_ws_fd = Bun__JSWebSocket__fd(global, iv);
+            if ((iv_ws_fd >= 0)) {
+                return bun.FD.fromNative(iv_ws_fd);
+            }
+        }
+        return null;
+}
+
 pub fn unwrapSocketFD(global: *jsc.JSGlobalObject, val: jsc.JSValue) ?bun.FD {
         if (val.as(TCPSocket)) |socket| {
             _ = &socket;
@@ -3978,6 +4034,13 @@ pub fn unwrapSocketFD(global: *jsc.JSGlobalObject, val: jsc.JSValue) ?bun.FD {
         if (val.as(jsc.API.ServerWebSocket)) |ws| {
             _ = &ws;
             return ws.fd();
+        }
+        if (val.as(jsc.API.NodeHTTPResponse)) |resp| {
+            _ = &resp;
+            if (unwrapNodeHTTPResponseFD(resp)) |fd| {
+                _ = &fd;
+                return fd;
+            }
         }
         const ws_fd = Bun__JSWebSocket__fd(global, val);
         if ((ws_fd >= 0)) {
@@ -4001,6 +4064,13 @@ pub fn unwrapSocketFD(global: *jsc.JSGlobalObject, val: jsc.JSValue) ?bun.FD {
                     _ = &tls_sock;
                     return tls_sock.socket.fd();
                 }
+                if (handle.as(jsc.API.NodeHTTPResponse)) |resp| {
+                    _ = &resp;
+                    if (unwrapNodeHTTPResponseFD(resp)) |fd| {
+                        _ = &fd;
+                        return fd;
+                    }
+                }
             }
             if (((val.get(global, "_socket")) catch null)) |sock_obj| {
                 _ = &sock_obj;
@@ -4015,8 +4085,23 @@ pub fn unwrapSocketFD(global: *jsc.JSGlobalObject, val: jsc.JSValue) ?bun.FD {
                             _ = &tls_sock;
                             return tls_sock.socket.fd();
                         }
+                        if (handle.as(jsc.API.NodeHTTPResponse)) |resp| {
+                            _ = &resp;
+                            if (unwrapNodeHTTPResponseFD(resp)) |fd| {
+                                _ = &fd;
+                                return fd;
+                            }
+                        }
+                    }
+                    if (unwrapInternalSocketDataFD(global, sock_obj)) |fd| {
+                        _ = &fd;
+                        return fd;
                     }
                 }
+            }
+            if (unwrapInternalSocketDataFD(global, val)) |fd| {
+                _ = &fd;
+                return fd;
             }
         }
         return null;
@@ -4082,8 +4167,8 @@ pub export fn us_dispatch_psk(ssl: ?*BoringSSL.SSL, peer_name: ?[*:0]const u8, i
         if (((callback == .zero) or (h.vm.scriptExecutionStatus() != .running))) {
             return 0;
         }
-        const is_server = (blk_u_20: {
-        break :blk_u_20 (@intFromPtr(identity) == 0);
+        const is_server = (blk_u_21: {
+        break :blk_u_21 (@intFromPtr(identity) == 0);
 
 });
         const peer_name_slice: ?[]const u8 = (if (peer_name) |pn| std.mem.span(pn) else null);
@@ -4108,11 +4193,11 @@ pub export fn us_dispatch_psk(ssl: ?*BoringSSL.SSL, peer_name: ?[*:0]const u8, i
         defer if (!___scope_guard_moved) { ___scope_guard_moved = true; cp_drop(_scope_guard); };
         const globalObject = h.globalObject;
         const this_value = this_ptr.getThisValue(globalObject);
-        const peer_name_js: JSValue = (if (peer_name_slice) |pn| (blk_catch_58: { break :blk_catch_58 ((bun.String.createUTF8ForJS(globalObject, pn)) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+        const peer_name_js: JSValue = (if (peer_name_slice) |pn| (blk_catch_61: { break :blk_catch_61 ((bun.String.createUTF8ForJS(globalObject, pn)) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
         }
         return 0; }); }) else JSValue.@"null");
-        const answer = (blk_catch_59: { break :blk_catch_59 ((callback.call(globalObject, this_value, (&.{ this_value, peer_name_js }))) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+        const answer = (blk_catch_62: { break :blk_catch_62 ((callback.call(globalObject, this_value, (&.{ this_value, peer_name_js }))) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
         }
         return 0; }); });
@@ -4120,7 +4205,7 @@ pub export fn us_dispatch_psk(ssl: ?*BoringSSL.SSL, peer_name: ?[*:0]const u8, i
             return 0;
         }
         if ((!is_server)) {
-            const name_val_opt = (blk_catch_60: { break :blk_catch_60 ((answer.get(globalObject, "identity")) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+            const name_val_opt = (blk_catch_63: { break :blk_catch_63 ((answer.get(globalObject, "identity")) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
                 _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
             }
             return 0; }); });
@@ -4128,13 +4213,13 @@ pub export fn us_dispatch_psk(ssl: ?*BoringSSL.SSL, peer_name: ?[*:0]const u8, i
             if ((!name_val.isString())) {
                 return 0;
             }
-            var name_slice_owned = (blk_catch_61: { break :blk_catch_61 ((name_val.toSlice(globalObject, default_allocator)) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+            var name_slice_owned = (blk_catch_64: { break :blk_catch_64 ((name_val.toSlice(globalObject, default_allocator)) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
                 _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
             }
             return 0; }); });
             _ = &name_slice_owned;
-            var _name_guard = DeinitGuard(@TypeOf(name_slice_owned)){ .ptr = (blk_u_21: {
-            break :blk_u_21 (&name_slice_owned);
+            var _name_guard = DeinitGuard(@TypeOf(name_slice_owned)){ .ptr = (blk_u_22: {
+            break :blk_u_22 (&name_slice_owned);
 
 }) };
             _ = &_name_guard;
@@ -4149,7 +4234,7 @@ pub export fn us_dispatch_psk(ssl: ?*BoringSSL.SSL, peer_name: ?[*:0]const u8, i
                 identity[@as(usize, @intCast(name_bytes.len))] = 0;
             }
         }
-        const key_val_opt = (blk_catch_62: { break :blk_catch_62 ((answer.get(globalObject, "psk")) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+        const key_val_opt = (blk_catch_65: { break :blk_catch_65 ((answer.get(globalObject, "psk")) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
         }
         return 0; }); });
@@ -4175,8 +4260,8 @@ pub fn jsUsePsk(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSEr
         const ssl_ptr = ((this_sock.socket.ssl()) orelse { return JSValue.jsBoolean(true); });
         var hint_slice = try arguments.ptr[1].toSlice(global, default_allocator);
         _ = &hint_slice;
-        var _hint_guard = DeinitGuard(@TypeOf(hint_slice)){ .ptr = (blk_u_22: {
-        break :blk_u_22 (&hint_slice);
+        var _hint_guard = DeinitGuard(@TypeOf(hint_slice)){ .ptr = (blk_u_23: {
+        break :blk_u_23 (&hint_slice);
 
 }) };
         _ = &_hint_guard;

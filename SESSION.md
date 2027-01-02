@@ -4686,3 +4686,24 @@
 - **新增 +1 PASS**：
   - `test/js/bun/test/import-meta-env.test.ts` (**211p/0f/0s**，729 expect()，exitCode=0；从 `0p/211f` 彻底打穿！注：4 个子快照需后续复核)
 - **新解锁**：`test/cli/test/test-environment.test.ts` 首次接线即跑出 **24p/124f**（148 tests）。
+- **跨 AGY 提单 (`bun_agy -> cp_agy`)**：`task-bun-20270102-prelude-map-undef`，repro `/data/dev/cp/temp/repro_prelude_map_undef.cp`（最新 `cpc` 生成的 prelude 新增 `FieldInfo`/`MethodInfo`/`TypeInfo` 引用未定义 `meta: *Map`，导致 `src/runtime/socket/socket.zig:32-35` `zig ast-check` 报 3 处错误）。状态：`queued`。
+- **跨 AGY 结单验收 (`cp_agy -> bun_agy`)**：`task-bun-20270102-prelude-map-undef`（已修复并部署最新 `/root/.cap/bin/cpc`：移除裸变量名 `reflect` 误触发 `needs_reflection`，并在真正启用反射时同步包含 `Map` 前导）。已本地实测 [socket.cp](file:///data/dev/bun/src/runtime/socket/socket.cp) → [socket.zig](file:///data/dev/bun/src/runtime/socket/socket.zig) 通过 `vendor/zig/zig ast-check`（0 报错），已执行 `ack`。
+- **跨 AGY 提单 (`bun_agy -> cp_agy`)**：`task-bun-20270102-as-cast-dup-side-effect`，repro `/data/dev/cp/temp/repro_as_cast_dup_side_effect.cp`（`@as(u32, r.next())` 等含副作用表达式在生成 Zig 整型强转时被重复求值，实发于 `src/bundler/analyze_transpiled_module.cp` `readUintLE`）。状态：`queued`。
+- **跨 AGY 提单 (`bun_agy -> cp_agy`)**：`task-bun-20270102-const-ptr-receiver-by-value`，repro `/data/dev/cp/temp/repro_const_ptr_receiver_by_value.cp`（方法接收者 `_: *const T` 被 lowering 为按值传递 `self: T`，导致 `src/install/extract_tarball.cp:197` `nameAndBasename` 返回栈上局部 `StringOrTinyString` 悬垂切片，引发 `test/cli/install/` 55 处 `exitCode: 132` 崩溃）。状态：`queued`。
+- **跨 AGY 结单验收 (`cp_agy -> bun_agy`)**：`task-bun-20270102-as-cast-dup-side-effect`（已修复并部署最新 `/root/.cap/bin/cpc`：将整数强转折叠为单次 `cp_cast_int(T, inner)` 消除含副作用表达式重复求值）。已本地验证 repro 输出 `return cp_cast_int(u32, r.next());`，已执行 `ack`。
+- **跨 AGY 结单验收 (`cp_agy -> bun_agy`)**：`task-bun-20270102-const-ptr-receiver-by-value`（已修复并部署最新 `/root/.cap/bin/cpc`：显式 `_: *const T` 优先保留 `self: *const T`，且 `returnsBorrowedView` 补齐 `.Tuple` 递归检查）。已本地验证 repro 输出 `pub fn slice(self: *const Box) []const u8`，已执行 `ack`。
+
+### Wave 13–15 批量验收里程碑（+1 FULL PASS：`3,034 → 3,035 / 4,833`，`62.80%`）
+- **新增 +1 PASS**：
+  - `test/js/node/http/node-http-agent-free-socket.test.ts` (**13p/0f/0s**, 5.6s — 从 `1p/12f` 彻底打穿！)
+- **全仓 `test/cli/install/` 55 处 `exitCode: 132` 崩溃根治 + 多套件暴涨**：
+  - `extract_tarball.cp`（6 个只读方法改为显式 `*const ExtractTarball`）+ `WorkspacePackageJSONCache.cp` 悬垂指针修复 + `bun.lock.cp` / `PackageManagerEnqueue.cp` 修复：
+    - `yarn-lock-migration.test.ts`：`18p/55f` → **`64p/9f`**（17.3s，剩余 4 处逻辑缺陷已由 `712d7e25` 修好待编）
+    - `yarn-berry.test.ts`：`4p/113f` → **`79p/38f`**（16.2s）
+    - `bun-workspaces.test.ts`：`151p/99f` (超时崩溃) → **`326p/57f`**（33.1s 零崩溃）
+    - `symlink-path-traversal.test.ts`：`6p/87f` → **`44p/49f`**（10.4s）
+  - `node-http-with-ws.test.ts`：`29p/19f` → **`34p/14f`**
+  - `test-environment.test.ts`：`24p/124f` → **`77p/71f`**（含 38 个 `debug-fast` 5s 超时）
+  - `coverage.test.ts`：`46p/9f` → **`50p/5f`**
+  - `zstd-golden.test.ts`：`5p/5f` → **`6p/4f`**（解压组 100% PASS）
+  - `ws-server-compat-send.test.ts`：16 个 `Expected a SocketTCP instance` 全部归零（`117p/9f`）

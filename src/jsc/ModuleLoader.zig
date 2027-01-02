@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 comptime {
@@ -28,6 +28,7 @@ comptime {
     _ = &Bun__transpileFile;
     _ = &Bun__fetchBuiltinModule;
     _ = &Bun__getDefaultLoader;
+    _ = &Bun__VM__isSourceFileUnchanged;
 
 }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -276,6 +277,7 @@ pub const ModuleLoader = @This();
 
 transpile_source_code_arena: ?*bun.ArenaAllocator = null,
 eval_source: ?*logger.Source = null,
+source_files: SourceFiles = .{},
 
 pub fn resetArena(self: *ModuleLoader, jsc_vm: *VirtualMachine) void {
         _ = bun.assert(((&jsc_vm.module_loader) == self));
@@ -303,7 +305,116 @@ pub fn computeSettled(modified_at: i64, changed_at: i64, now_ns: i128) bool {
             const has_fractions = ((@rem(modified_at, second) != 0) and (@rem(changed_at, second) != 0));
             const longest_tick: i64 = (if (has_fractions) @divTrunc(second, 50) else (2 * second));
             const last_change = @max(modified_at, changed_at);
-            return ((if (comptime @typeInfo(@TypeOf((last_change +| longest_tick))) == .@"enum") cp_cast_int(i128, @intFromEnum((last_change +| longest_tick))) else if (comptime @typeInfo(@TypeOf((last_change +| longest_tick))) == .pointer and @typeInfo(@TypeOf((last_change +| longest_tick))).pointer.size != .slice) cp_cast_int(i128, @intFromPtr((last_change +| longest_tick))) else cp_cast_int(i128, (last_change +| longest_tick))) < now_ns);
+            return (cp_cast_int(i128, (last_change +| longest_tick)) < now_ns);
+    }
+    
+pub fn read(path: []const u8) ?SourceFileState {
+            const second: i64 = 1000000000;
+            const path_z = (blk_catch_0: { break :blk_catch_0 ((bun.default_allocator.dupeZ(u8, path)) catch |__ce_0| { _ = &__ce_0; return null; }); });
+            defer {
+            {
+                _ = bun.default_allocator.free(path_z);
+            }
+            }
+            const st_raw = (switch (bun.sys.stat(path_z)) {
+.result => |s| s,
+.err => {
+return null;
+},
+});
+            const st = bun.sys.PosixStat.init((&st_raw));
+            const mt = st.mtime();
+            const ct = st.ctime();
+            const modified_at: i64 = ((@as(i64, @intCast(mt.sec)) *| second) +| @as(i64, @intCast(mt.nsec)));
+            const changed_at: i64 = ((@as(i64, @intCast(ct.sec)) *| second) +| @as(i64, @intCast(ct.nsec)));
+            const size: i64 = ((std.math.cast(i64, st.size)) orelse (std.math.maxInt(i64)));
+            const is_settled = SourceFileState.computeSettled(modified_at, changed_at, std.time.nanoTimestamp());
+            return SourceFileState{ .modified_at = modified_at, .changed_at = changed_at, .size = size, .is_settled = is_settled };
+    }
+};
+
+pub const SourceFile = struct {
+    path: ?[]u8 = null,
+    before_read: ?SourceFileState = null,
+    loads_on_threads: u32 = 0,
+};
+
+pub const SourceFiles = struct {
+    map: std.StringHashMapUnmanaged(SourceFile) = .empty,
+    
+pub fn noteLoad(self: *SourceFiles, key: []const u8, path: []const u8) void {
+            if ((!std.fs.path.isAbsolute(path))) {
+                return;
+            }
+            if (self.map.contains(key)) {
+                return;
+            }
+            const owned_key = (blk_catch_1: { break :blk_catch_1 ((bun.default_allocator.dupe(u8, key)) catch |__ce_1| { _ = &__ce_1; return; }); });
+            var owned_path: ?[]u8 = null;
+            _ = &owned_path;
+            if ((!strings.eqlLong(key, path, true))) {
+                owned_path = (blk_catch_2: { break :blk_catch_2 ((bun.default_allocator.dupe(u8, path)) catch |__ce_2| { _ = &__ce_2; {
+                    _ = bun.default_allocator.free(owned_key);
+                }
+                return; }); });
+            }
+            const before = SourceFileState.read(path);
+            _ = (blk_catch_3: { break :blk_catch_3 ((self.map.put(bun.default_allocator, owned_key, SourceFile{ .path = owned_path, .before_read = before, .loads_on_threads = 0 })) catch |__ce_3| { _ = &__ce_3; {
+                _ = bun.default_allocator.free(owned_key);
+            }
+            if (owned_path) |p| {
+                _ = &p;
+                {
+                    _ = bun.default_allocator.free(p);
+                }
+            } }); });
+    }
+    
+pub fn forgetChanged(self: *SourceFiles, key: []const u8) void {
+            if (self.map.getPtr(key)) |file| {
+                _ = &file;
+                if ((file.loads_on_threads != 0)) {
+                    return;
+                }
+                if (self.map.fetchRemove(key)) |kv| {
+                    _ = &kv;
+                    {
+                        _ = bun.default_allocator.free(kv.key);
+                    }
+                    if ((if (@typeInfo(@TypeOf(kv)) == .@"enum") @intFromEnum(kv) else kv.value).path) |p| {
+                        _ = &p;
+                        {
+                            _ = bun.default_allocator.free(p);
+                        }
+                    }
+                }
+            }
+    }
+    
+pub fn isUnchanged(self: SourceFiles, key: []const u8) bool {
+            if ((!std.fs.path.isAbsolute(key))) {
+                return true;
+            }
+            if (self.map.getPtr(key)) |file| {
+                _ = &file;
+                if (file.before_read) |before| {
+                    _ = &before;
+                    if ((!before.is_settled)) {
+                        return false;
+                    }
+                    var disk_path: []const u8 = key;
+                    _ = &disk_path;
+                    if (file.path) |p| {
+                        _ = &p;
+                        disk_path = p;
+                    }
+                    if (SourceFileState.read(disk_path)) |now| {
+                        _ = &now;
+                        return before.equals(now);
+                    }
+                }
+            }
+            return false;
     }
 };
 
@@ -372,7 +483,7 @@ pub fn resolveEmbeddedFile(vm: *VirtualMachine, path_buf: *bun.PathBuffer, input
             _ = (d.*).close();
         }
         }
-        const tmpdir: bun.FD = (if (std.fs.path.isAbsolute(raw_tmpdir_path)) bun.FD.fromStdDir((blk_catch_0: { break :blk_catch_0 ((bun.fs.FileSystem.instance.tmpdir()) catch |__ce_0| { _ = &__ce_0; return null; }); })) else brk: {
+        const tmpdir: bun.FD = (if (std.fs.path.isAbsolute(raw_tmpdir_path)) bun.FD.fromStdDir((blk_catch_4: { break :blk_catch_4 ((bun.fs.FileSystem.instance.tmpdir()) catch |__ce_4| { _ = &__ce_4; return null; }); })) else brk: {
         const default_tmp: []const u8 = (switch (Environment.os) {
 .mac => "/private/tmp",
 .windows => {
@@ -381,14 +492,14 @@ return null;
 else => (if (comptime Environment.isAndroid) "/data/local/tmp" else "/tmp"),
 });
         tmpdir_path = default_tmp;
-        const d = (blk_catch_1: { break :blk_catch_1 ((bun.openDirAbsolute(default_tmp)) catch |__ce_1| { _ = &__ce_1; return null; }); });
+        const d = (blk_catch_5: { break :blk_catch_5 ((bun.openDirAbsolute(default_tmp)) catch |__ce_5| { _ = &__ce_5; return null; }); });
         fallback_dir = d;
         break :brk bun.FD.fromStdDir(d);
 });
         const content_hash = bun.hash(file.contents);
         var final_name_buf: [64]u8 = undefined;
         _ = &final_name_buf;
-        const final_name = (blk_catch_2: { break :blk_catch_2 ((std.fmt.bufPrintZ((&final_name_buf), ".bun-{x}.{s}", .{ content_hash, extname })) catch |__ce_2| { _ = &__ce_2; return null; }); });
+        const final_name = (blk_catch_6: { break :blk_catch_6 ((std.fmt.bufPrintZ((&final_name_buf), ".bun-{x}.{s}", .{ content_hash, extname })) catch |__ce_6| { _ = &__ce_6; return null; }); });
         if (bun.sys.existsAt(tmpdir, final_name)) {
             return bun.path.joinAbsStringBuf(tmpdir_path, path_buf, (&.{ final_name }), .auto);
         }
@@ -397,8 +508,8 @@ else => (if (comptime Environment.isAndroid) "/data/local/tmp" else "/tmp"),
         _ = &_guard_tmpname;
         var ___guard_tmpname_moved = false; _ = &___guard_tmpname_moved;
         defer if (!___guard_tmpname_moved) { ___guard_tmpname_moved = true; cp_drop(_guard_tmpname); };
-        const tmpfilename = (blk_catch_3: { break :blk_catch_3 ((bun.fs.FileSystem.tmpname(extname, tmpname_buf, content_hash)) catch |__ce_3| { _ = &__ce_3; return null; }); });
-        const tmpfile = (blk_catch_4: { break :blk_catch_4 ((bun.Tmpfile.create(tmpdir, tmpfilename).unwrap()) catch |__ce_4| { _ = &__ce_4; return null; }); });
+        const tmpfilename = (blk_catch_7: { break :blk_catch_7 ((bun.fs.FileSystem.tmpname(extname, tmpname_buf, content_hash)) catch |__ce_7| { _ = &__ce_7; return null; }); });
+        const tmpfile = (blk_catch_8: { break :blk_catch_8 ((bun.Tmpfile.create(tmpdir, tmpfilename).unwrap()) catch |__ce_8| { _ = &__ce_8; return null; }); });
         var _guard_tmpfile = CloseFdGuard{ .fd = tmpfile.fd };
         _ = &_guard_tmpfile;
         var ___guard_tmpfile_moved = false; _ = &___guard_tmpfile_moved;
@@ -412,7 +523,7 @@ else => {
 },
 }
         if (comptime Environment.isPosix) {
-            _ = (blk_catch_5: { break :blk_catch_5 ((std.posix.renameatZ(tmpdir.cast(), tmpfilename, tmpdir.cast(), final_name)) catch |__ce_5| { _ = &__ce_5;  }); });
+            _ = (blk_catch_9: { break :blk_catch_9 ((std.posix.renameatZ(tmpdir.cast(), tmpfilename, tmpdir.cast(), final_name)) catch |__ce_9| { _ = &__ce_9;  }); });
         } else {
             _ = bun.sys.renameat(tmpdir, tmpfilename, tmpdir, final_name);
         }
@@ -523,7 +634,7 @@ else => .unknown,
 });
         var input_file_fd: FD = bun.invalid_fd;
         _ = &input_file_fd;
-        var parse_options = Transpiler.ParseOptions{ .allocator = allocator, .path = path, .loader = loader, .dirname_fd = bun.invalid_fd, .file_descriptor = fd, .file_fd_ptr = (&input_file_fd), .file_hash = hash, .macro_remappings = macro_remappings, .jsx = jsc_vm.transpiler.options.jsx, .emit_decorator_metadata = jsc_vm.transpiler.options.emit_decorator_metadata, .experimental_decorators = jsc_vm.transpiler.options.experimental_decorators, .use_define_for_class_fields = jsc_vm.transpiler.options.use_define_for_class_fields, .virtual_source = virtual_source, .dont_bundle_twice = true, .allow_commonjs = true, .module_type = module_type_only_for_wrappables, .inject_jest_globals = jsc_vm.transpiler.options.rewrite_jest_for_tests, .preload_jest_globals_mask = jsc_vm.transpiler.options.own_test_globals, .keep_json_and_toml_as_one_statement = true, .allow_bytecode_cache = true, .set_breakpoint_on_first_line = (((is_main and (jsc_vm.debugger != null)) and jsc_vm.debugger.?.set_breakpoint_on_first_line) and setBreakPointOnFirstLine()), .runtime_transpiler_cache = (if (((!disable_transpilying) and (!jsc.RuntimeTranspilerCache.is_disabled))) (&cache) else null), .remove_cjs_module_wrapper = (is_main and (jsc_vm.module_loader.eval_source != null)) };
+        var parse_options = Transpiler.ParseOptions{ .allocator = allocator, .path = path, .loader = loader, .dirname_fd = bun.invalid_fd, .file_descriptor = fd, .file_fd_ptr = (&input_file_fd), .file_hash = hash, .macro_remappings = macro_remappings, .jsx = jsc_vm.transpiler.options.jsx, .emit_decorator_metadata = jsc_vm.transpiler.options.emit_decorator_metadata, .experimental_decorators = jsc_vm.transpiler.options.experimental_decorators, .use_define_for_class_fields = jsc_vm.transpiler.options.use_define_for_class_fields, .virtual_source = virtual_source, .dont_bundle_twice = true, .allow_commonjs = true, .module_type = module_type_only_for_wrappables, .inject_jest_globals = jsc_vm.transpiler.options.rewrite_jest_for_tests, .vitest_globals = (jsc_vm.transpiler.options.vitest_globals or jsc_vm.transpiler.options.test_file_imports_vitest), .preload_jest_globals_mask = jsc_vm.transpiler.options.own_test_globals, .keep_json_and_toml_as_one_statement = true, .allow_bytecode_cache = true, .set_breakpoint_on_first_line = (((is_main and (jsc_vm.debugger != null)) and jsc_vm.debugger.?.set_breakpoint_on_first_line) and setBreakPointOnFirstLine()), .runtime_transpiler_cache = (if (((!disable_transpilying) and (!jsc.RuntimeTranspilerCache.is_disabled))) (&cache) else null), .remove_cjs_module_wrapper = (is_main and (jsc_vm.module_loader.eval_source != null)) };
         _ = &parse_options;
         var _guard_input_fd = InputFdGuard{ .should_close = (&should_close_input_file_fd), .fd = (&input_file_fd) };
         _ = &_guard_input_fd;
@@ -538,6 +649,9 @@ else => .unknown,
             }
         }
         const is_file_only = (disable_transpilying or (loader == .json));
+        if (((jsc_vm.useIsolationSourceProviderCache() and (parse_options.virtual_source == null)) and (!is_node_override))) {
+            _ = jsc_vm.module_loader.source_files.noteLoad(specifier, path.text);
+        }
         var parse_result: ParseResult = undefined;
         _ = &parse_result;
         switch (is_file_only) {
@@ -615,7 +729,7 @@ else => @compileError("unreachable"),
                 return ResolvedSource{ .allocator = null, .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .jsvalue_for_export = JSValue.createEmptyObject(jsc_vm.global, 0), .tag = .exports_object };
             }
             const js_global = ((globalObject) orelse (jsc_vm.global));
-            const js_val = (blk_catch_7: { break :blk_catch_7 (((if (@typeInfo(@TypeOf(parse_result.ast.parts.at(0).stmts[0].data.s_expr)) == .@"enum") @intFromEnum(parse_result.ast.parts.at(0).stmts[0].data.s_expr) else parse_result.ast.parts.at(0).stmts[0].data.s_expr.value).toJS(allocator, js_global)) catch |e| { _ = &e; if ((e == error.JSError)) {
+            const js_val = (blk_catch_11: { break :blk_catch_11 (((if (@typeInfo(@TypeOf(parse_result.ast.parts.at(0).stmts[0].data.s_expr)) == .@"enum") @intFromEnum(parse_result.ast.parts.at(0).stmts[0].data.s_expr) else parse_result.ast.parts.at(0).stmts[0].data.s_expr.value).toJS(allocator, js_global)) catch |e| { _ = &e; if ((e == error.JSError)) {
                 return error.JSError;
             }
             if ((e == error.JSTerminated)) {
@@ -653,10 +767,10 @@ else => @compileError("unreachable"),
         }
         if (cache.entry) |*entry| {
             _ = &entry;
-            _ = (blk_catch_8: { break :blk_catch_8 ((jsc_vm.source_mappings.putMappings(source, .{ .list = .{ .items = (blk_u_3: {
+            _ = (blk_catch_12: { break :blk_catch_12 ((jsc_vm.source_mappings.putMappings(source, .{ .list = .{ .items = (blk_u_3: {
             break :blk_u_3 @constCast((entry.*).sourcemap);
 
-}), .capacity = (entry.*).sourcemap.len }, .allocator = bun.default_allocator })) catch |__ce_8| { _ = &__ce_8;  }); });
+}), .capacity = (entry.*).sourcemap.len }, .allocator = bun.default_allocator })) catch |__ce_12| { _ = &__ce_12;  }); });
             if (comptime Environment.allow_assert) {
                 _ = dumpSourceString(jsc_vm, specifier, (entry.*).output_code.byteSlice());
             }
@@ -753,7 +867,7 @@ else => @compileError("unreachable"),
 });
         }
         if (jsc_vm.isWatcherEnabled()) {
-            var resolved_source = (blk_catch_11: { break :blk_catch_11 ((jsc_vm.refCountedResolvedSource(printer.ctx.written, input_specifier, path.text, null, false)) catch |__ce_11| { _ = &__ce_11; const global = ((globalObject) orelse (jsc_vm.global));
+            var resolved_source = (blk_catch_15: { break :blk_catch_15 ((jsc_vm.refCountedResolvedSource(printer.ctx.written, input_specifier, path.text, null, false)) catch |__ce_15| { _ = &__ce_15; const global = ((globalObject) orelse (jsc_vm.global));
             return global.ERR(.STRING_TOO_LONG, "Cannot create a string longer than 2147483647 characters", .{}).throw(); }); });
             _ = &resolved_source;
             _guard_mi.armed = false;
@@ -852,7 +966,7 @@ if (flags.disableTranspiling()) {
                 if ((std.fs.path.isAbsolute(path.text) and (!strings.contains(path.text, "node_modules")))) {
                     const input_fd: bun.FD = brk: {
                     if (bun.Watcher.requires_file_descriptors) {
-                        switch (bun.sys.open((&(blk_catch_12: { break :blk_catch_12 ((std.posix.toPosixPath(path.text)) catch |__ce_12| { _ = &__ce_12; break :auto_watch; }); })), bun.Watcher.watch_open_flags, 0)) {
+                        switch (bun.sys.open((&(blk_catch_16: { break :blk_catch_16 ((std.posix.toPosixPath(path.text)) catch |__ce_16| { _ = &__ce_16; break :auto_watch; }); })), bun.Watcher.watch_open_flags, 0)) {
 .err => {
 break :auto_watch;
 },
@@ -955,7 +1069,7 @@ pub export fn Bun__fetchBuiltinModule(jsc_vm: *VirtualMachine, globalObject: *JS
         _ = &_guard_log;
         var ___guard_log_moved = false; _ = &___guard_log_moved;
         defer if (!___guard_log_moved) { ___guard_log_moved = true; cp_drop(_guard_log); };
-        if ((blk_catch_13: { break :blk_catch_13 ((ModuleLoader.fetchBuiltinModule(jsc_vm, specifier.*)) catch |e| { _ = &e; if ((e == error.AsyncModule)) {
+        if ((blk_catch_17: { break :blk_catch_17 ((ModuleLoader.fetchBuiltinModule(jsc_vm, specifier.*)) catch |e| { _ = &e; if ((e == error.AsyncModule)) {
             _ = unreachable;
         }
         _ = VirtualMachine.processFetchLog(globalObject, specifier.*, referrer.*, (&log), ret, e);
@@ -1044,7 +1158,7 @@ pub export fn Bun__transpileFile(jsc_vm: *VirtualMachine, globalObject: *JSGloba
         _ = &virtual_source_to_use;
         var blob_to_deinit: ?jsc.WebCore.Blob = null;
         _ = &blob_to_deinit;
-        var lr = (blk_catch_14: { break :blk_catch_14 ((options.getLoaderAndVirtualSource(_specifier.slice(), jsc_vm, (&virtual_source_to_use), (&blob_to_deinit), type_attribute_str)) catch |__ce_14| { _ = &__ce_14; ret.* = jsc.ErrorableResolvedSource.err(error.JSErrorObject, globalObject.ERR(.MODULE_NOT_FOUND, "Blob not found", .{}).toJS());
+        var lr = (blk_catch_18: { break :blk_catch_18 ((options.getLoaderAndVirtualSource(_specifier.slice(), jsc_vm, (&virtual_source_to_use), (&blob_to_deinit), type_attribute_str)) catch |__ce_18| { _ = &__ce_18; ret.* = jsc.ErrorableResolvedSource.err(error.JSErrorObject, globalObject.ERR(.MODULE_NOT_FOUND, "Blob not found", .{}).toJS());
         return null; }); });
         _ = &lr;
         var _guard_blob = OptDeinitGuard(?jsc.WebCore.Blob){ .ptr = (&blob_to_deinit) };
@@ -1188,7 +1302,7 @@ _ = bun.handleOom(out.appendSlice(bun.default_allocator, "export default async f
             built = true;
 },
 .@"inline" => {
-const file_bytes = (blk_catch_15: { break :blk_catch_15 ((std.fs.cwd().readFileAlloc(bun.default_allocator, lr.path.text, std.math.maxInt(usize))) catch |e| { _ = &e; _ = out.deinit(bun.default_allocator);
+const file_bytes = (blk_catch_19: { break :blk_catch_19 ((std.fs.cwd().readFileAlloc(bun.default_allocator, lr.path.text, std.math.maxInt(usize))) catch |e| { _ = &e; _ = out.deinit(bun.default_allocator);
             _ = VirtualMachine.processFetchLog(globalObject, specifier_ptr.*, referrer.*, (&log), ret, e);
             return null; }); });
             defer {
@@ -1231,7 +1345,7 @@ else => {
         defer if (!___guard_arena_moved) { ___guard_arena_moved = true; cp_drop(_guard_arena); };
         var promise: ?*jsc.JSInternalPromise = null;
         _ = &promise;
-        ret.* = jsc.ErrorableResolvedSource.ok((blk_catch_16: { break :blk_catch_16 ((transpileSourceCode(jsc_vm, lr.specifier, referrer_slice.slice(), specifier_ptr.*, lr.path, synchronous_loader, module_type, (&log), lr.virtual_source, (if (allow_promise) (&promise) else null), VirtualMachine.source_code_printer.?, globalObject, FetchFlags.transpile)) catch |e| { _ = &e; if ((e == error.AsyncModule)) {
+        ret.* = jsc.ErrorableResolvedSource.ok((blk_catch_20: { break :blk_catch_20 ((transpileSourceCode(jsc_vm, lr.specifier, referrer_slice.slice(), specifier_ptr.*, lr.path, synchronous_loader, module_type, (&log), lr.virtual_source, (if (allow_promise) (&promise) else null), VirtualMachine.source_code_printer.?, globalObject, FetchFlags.transpile)) catch |e| { _ = &e; if ((e == error.AsyncModule)) {
             _ = bun.assert((promise != null));
             return promise;
         } else {
@@ -1266,7 +1380,7 @@ pub export fn Bun__runVirtualModule(globalObject: *JSGlobalObject, specifier_ptr
         }
         const namespace = PluginRunner.extractNamespace(specifier);
         const after_namespace = (if ((namespace.len == 0)) specifier else specifier[@min((namespace.len + 1), specifier.len)..]);
-        const plugin_result = (blk_catch_17: { break :blk_catch_17 ((globalObject.runOnLoadPlugins(bun.String.init(namespace), bun.String.init(after_namespace), .bun)) catch |__ce_17| { _ = &__ce_17; return JSValue.zero; }); });
+        const plugin_result = (blk_catch_21: { break :blk_catch_21 ((globalObject.runOnLoadPlugins(bun.String.init(namespace), bun.String.init(after_namespace), .bun)) catch |__ce_21| { _ = &__ce_21; return JSValue.zero; }); });
         return ((plugin_result) orelse (.zero));
 }
 
@@ -1343,7 +1457,7 @@ pub fn fetchBuiltinModule(jsc_vm: *VirtualMachine, specifier: bun.String) !?Reso
                         defer {
                         _ = str.deref();
                         }
-                        const js_val = (blk_catch_18: { break :blk_catch_18 ((str.toJS(jsc_vm.global)) catch |__ce_18| { _ = &__ce_18; return error.JSError; }); });
+                        const js_val = (blk_catch_22: { break :blk_catch_22 ((str.toJS(jsc_vm.global)) catch |__ce_22| { _ = &__ce_22; return error.JSError; }); });
                         return ResolvedSource{ .allocator = null, .jsvalue_for_export = js_val, .specifier = specifier, .source_url = specifier.dupeRef(), .tag = .export_default_object };
                     }
                     return ResolvedSource{ .allocator = null, .source_code = file.toWTFString(), .specifier = specifier, .source_url = specifier.dupeRef(), .bytecode_origin_path = (if ((file.bytecode_origin_path.len > 0)) bun.String.fromBytes(file.bytecode_origin_path) else bun.String.empty), .source_code_needs_deref = true, .bytecode_cache = (if ((file.bytecode.len > 0)) file.bytecode.ptr else null), .bytecode_cache_size = file.bytecode.len, .module_info = (if ((file.module_info.len > 0)) analyze_transpiled_module.ModuleInfoDeserialized.createFromCachedRecord(file.module_info, bun.default_allocator) else null), .is_commonjs_module = (file.module_format == .cjs) };
@@ -1394,7 +1508,7 @@ pub export fn Bun__transpileVirtualModule(globalObject: *JSGlobalObject, specifi
         _ = &_guard_arena;
         var ___guard_arena_moved = false; _ = &___guard_arena_moved;
         defer if (!___guard_arena_moved) { ___guard_arena_moved = true; cp_drop(_guard_arena); };
-        ret.* = jsc.ErrorableResolvedSource.ok((blk_catch_19: { break :blk_catch_19 ((transpileSourceCode(jsc_vm, specifier_slice.slice(), referrer_slice.slice(), specifier_ptr.*, path, loader, .unknown, (&log), (&virtual_source), null, VirtualMachine.source_code_printer.?, globalObject, FetchFlags.transpile)) catch |e| { _ = &e; if ((e == error.PluginError)) {
+        ret.* = jsc.ErrorableResolvedSource.ok((blk_catch_23: { break :blk_catch_23 ((transpileSourceCode(jsc_vm, specifier_slice.slice(), referrer_slice.slice(), specifier_ptr.*, path, loader, .unknown, (&log), (&virtual_source), null, VirtualMachine.source_code_printer.?, globalObject, FetchFlags.transpile)) catch |e| { _ = &e; if ((e == error.PluginError)) {
             return true;
         } else {
             if ((e == error.JSError)) {
@@ -1466,4 +1580,18 @@ pub export fn Bun__onLoadNamespaceLength(key: *const bun.String) callconv(.c) i3
             return -1;
         }
         return @intCast(namespace.len);
+}
+
+pub export fn Bun__VM__isSourceFileUnchanged(vm: *VirtualMachine, key: *const bun.String) callconv(.c) bool {
+        const key_slice = key.toUTF8(bun.default_allocator);
+        var _guard_key = DeinitValGuard(@TypeOf(key_slice)){ .val = key_slice };
+        _ = &_guard_key;
+        var ___guard_key_moved = false; _ = &___guard_key_moved;
+        defer if (!___guard_key_moved) { ___guard_key_moved = true; cp_drop(_guard_key); };
+        const k = key_slice.slice();
+        const is_unchanged = vm.module_loader.source_files.isUnchanged(k);
+        if ((!is_unchanged)) {
+            _ = vm.module_loader.source_files.forgetChanged(k);
+        }
+        return is_unchanged;
 }

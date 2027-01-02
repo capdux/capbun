@@ -972,7 +972,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             } else if (strings.eqlComptime(env_name, "happy-dom")) {
                 ctx.test_options.environment = .happy_dom;
             } else {
-                Output.prettyErrorln("<red>error<r>: --environment expects \"node\", \"jsdom\", or \"happy-dom\", received \"{s}\"", .{env_name});
+                Output.prettyErrorln("<red>error<r>: --environment expects 'node', 'jsdom' or 'happy-dom', received \"{s}\"", .{env_name});
                 Global.exit(1);
             }
         }
