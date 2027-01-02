@@ -1573,8 +1573,9 @@ pub fn NewSocket(comptime ssl: bool): type {
             if (_.socket.isDetached()) {
                 return .js_undefined;
             }
-
-            return JSValue.jsNumber(_.socket.localPort());
+            const port = _.socket.localPort();
+            if (port < 0) return .js_undefined;
+            return JSValue.jsNumber(port);
         }
         pub fn bind(*_, globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
             return _.bindImpl(globalThis, callframe, false);
@@ -1663,8 +1664,9 @@ pub fn NewSocket(comptime ssl: bool): type {
             if (_.socket.isDetached()) {
                 return .js_undefined;
             }
-
-            return JSValue.jsNumber(_.socket.remotePort());
+            const port = _.socket.remotePort();
+            if (port < 0) return .js_undefined;
+            return JSValue.jsNumber(port);
         }
 
         inline fn doSocketWrite(buffer: []const u8): i32 {

@@ -2497,7 +2497,11 @@ pub fn getLocalPort(self: *@This(), _: *jsc.JSGlobalObject) JSValue {
             if (self.socket.isDetached()) {
                 return .js_undefined;
             }
-            return JSValue.jsNumber(self.socket.localPort());
+            const port = self.socket.localPort();
+            if ((port < 0)) {
+                return .js_undefined;
+            }
+            return JSValue.jsNumber(port);
     }
     
 pub fn bind(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
@@ -2607,7 +2611,11 @@ pub fn getRemotePort(self: *@This(), _: *jsc.JSGlobalObject) JSValue {
             if (self.socket.isDetached()) {
                 return .js_undefined;
             }
-            return JSValue.jsNumber(self.socket.remotePort());
+            const port = self.socket.remotePort();
+            if ((port < 0)) {
+                return .js_undefined;
+            }
+            return JSValue.jsNumber(port);
     }
     
 pub inline fn doSocketWrite(self: @This(), buffer: []const u8) i32 {
