@@ -627,6 +627,7 @@ pub const JSValkeyClient = struct {
     _subscription_ctx: SubscriptionCtx,
     _secure: ?*uws.SslCtx = null,
     check_server_identity: jsc.Strong.Optional = jsc.Strong.Optional.empty,
+    check_server_identity_graph_ctx_id: u32 = 0,
     asked_server_identity: bool = false,
     timer: Timer.EventLoopTimer = Timer.EventLoopTimer{ .tag = .ValkeyConnectionTimeout, .next = .epoch },
     reconnect_timer: Timer.EventLoopTimer = Timer.EventLoopTimer{ .tag = .ValkeyConnectionReconnect, .next = .epoch },
@@ -862,7 +863,10 @@ else => (if ((pathname_utf8.slice().len > 1)) brk: {
             return JSValkeyClient.new(.{ .ref_count = .init(), ._subscription_ctx = undefined, .client = .{ .vm = vm, .address = (switch (uri) {
 .standalone_unix, .standalone_tls_unix => .{ .unix = hostname },
 else => .{ .host = .{ .host = hostname, .port = port } },
-}), .protocol = uri, .username = username, .password = password, .in_flight = .init(this_allocator), .queue = .init(this_allocator), .status = .disconnected, .connection_strings = connection_strings, .socket = .{ .SocketTCP = .{ .socket = .detached } }, .tls = (if ((options.tls != .none)) options.tls else (if (uri.isTLS()) .enabled else .none)), .database = database, .allocator = this_allocator, .flags = .{ .enable_auto_reconnect = options.enable_auto_reconnect, .enable_offline_queue = options.enable_offline_queue, .enable_auto_pipelining = options.enable_auto_pipelining }, .max_retries = options.max_retries, .connection_timeout_ms = options.connection_timeout_ms, .idle_timeout_interval_ms = options.idle_timeout_ms }, .globalObject = globalObject, .check_server_identity = (if ((options.check_server_identity != .zero)) jsc.Strong.Optional.create(options.check_server_identity, globalObject) else jsc.Strong.Optional.empty) });
+}), .protocol = uri, .username = username, .password = password, .in_flight = .init(this_allocator), .queue = .init(this_allocator), .status = .disconnected, .connection_strings = connection_strings, .socket = .{ .SocketTCP = .{ .socket = .detached } }, .tls = (if ((options.tls != .none)) options.tls else (if (uri.isTLS()) .enabled else .none)), .database = database, .allocator = this_allocator, .flags = .{ .enable_auto_reconnect = options.enable_auto_reconnect, .enable_offline_queue = options.enable_offline_queue, .enable_auto_pipelining = options.enable_auto_pipelining }, .max_retries = options.max_retries, .connection_timeout_ms = options.connection_timeout_ms, .idle_timeout_interval_ms = options.idle_timeout_ms }, .globalObject = globalObject, .check_server_identity = (if ((options.check_server_identity != .zero)) jsc.Strong.Optional.create(options.check_server_identity, globalObject) else jsc.Strong.Optional.empty), .check_server_identity_graph_ctx_id = (if ((options.check_server_identity != .zero)) (blk_u_8: {
+            break :blk_u_8 Bun__currentModuleGraphContextId(globalObject);
+
+}) else 0) });
     }
     
 pub fn create(globalObject: *jsc.JSGlobalObject, arguments: []const JSValue, js_this: JSValue) bun.JSError!*JSValkeyClient {
@@ -884,7 +888,7 @@ pub fn cloneWithoutConnecting(self: *JSValkeyClient, globalObject: *jsc.JSGlobal
             const hostname = bun.memory.rebaseSlice(orig_hostname, base_ptr, new_base);
             const new_alloc = self.client.allocator;
             const tls: valkey.TLS = self.client.tls.clone();
-            return JSValkeyClient.new(.{ .ref_count = .init(), ._subscription_ctx = undefined, .check_server_identity = (if (self.check_server_identity.get()) |cb| jsc.Strong.Optional.create(cb, globalObject) else jsc.Strong.Optional.empty), .client = .{ .vm = vm, .address = (switch (self.client.protocol) {
+            return JSValkeyClient.new(.{ .ref_count = .init(), ._subscription_ctx = undefined, .check_server_identity = (if (self.check_server_identity.get()) |cb| jsc.Strong.Optional.create(cb, globalObject) else jsc.Strong.Optional.empty), .check_server_identity_graph_ctx_id = self.check_server_identity_graph_ctx_id, .client = .{ .vm = vm, .address = (switch (self.client.protocol) {
 .standalone_unix, .standalone_tls_unix => .{ .unix = hostname },
 else => .{ .host = .{ .host = hostname, .port = self.client.address.host.port } },
 }), .protocol = self.client.protocol, .username = username, .password = password, .in_flight = .init(new_alloc), .queue = .init(new_alloc), .status = .disconnected, .connection_strings = connection_strings_copy, .socket = .{ .SocketTCP = .{ .socket = .detached } }, .tls = tls, .database = self.client.database, .allocator = new_alloc, .flags = .{ .is_authenticated = false, .enable_offline_queue = (if (self._subscription_ctx.is_subscriber) self._subscription_ctx.original_enable_offline_queue else self.client.flags.enable_offline_queue), .needs_to_open_socket = true, .enable_auto_reconnect = self.client.flags.enable_auto_reconnect, .is_reconnecting = false, .enable_auto_pipelining = (if (self._subscription_ctx.is_subscriber) self._subscription_ctx.original_enable_auto_pipelining else self.client.flags.enable_auto_pipelining) }, .max_retries = self.client.max_retries, .connection_timeout_ms = self.client.connection_timeout_ms, .idle_timeout_interval_ms = self.client.idle_timeout_interval_ms }, .globalObject = globalObject });
@@ -1799,6 +1803,10 @@ const Socket = uws.AnySocket;
 const debug = bun.Output.scoped(.RedisJS, .visible);
 var empty_u8: [0]u8 = undefined;
 
+extern "c" fn Bun__currentModuleGraphContextId(globalObject: *jsc.JSGlobalObject) callconv(.c) u32;
+
+extern "c" fn Bun__isModuleGraphContextStopped(contextId: u32) callconv(.c) bool;
+
 pub fn dupeBytesWith(alloc: std.mem.Allocator, src: []const u8) ![]u8 {
         var buf = std.array_list.Managed(u8).init(alloc);
         _ = &buf;
@@ -1886,6 +1894,12 @@ pub fn onOpen(client: *JSValkeyClient, socket: SocketType) bun.JSTerminated!void
                 }
                 client.asked_server_identity = false;
                 if (client.client.tls.rejectUnauthorized(client.client.vm)) {
+                    if (client.check_server_identity.has()) {
+                        if (socket.socket.get()) |raw_sock| {
+                            _ = &raw_sock;
+                            _ = raw_sock.setSSLDeferHandshakeWrite(true);
+                        }
+                    }
                     _ = BoringSSL.c.SSL_set_verify(ssl_ptr, (BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT), BoringSSL.c.SSL_get_verify_callback(ssl_ptr));
                     if (((raw_sni.len > 0) and (!client.check_server_identity.has()))) {
                         if (BoringSSL.c.SSL_get0_param(ssl_ptr)) |param| {
@@ -1966,6 +1980,13 @@ pub fn onHandshake_(client: *JSValkeyClient, _: anytype, success: i32, ssl_error
                             return;
                         }
                         client.asked_server_identity = true;
+                        if (((client.check_server_identity_graph_ctx_id != 0) and (blk_u_10: {
+                        break :blk_u_10 Bun__isModuleGraphContextStopped(client.check_server_identity_graph_ctx_id);
+
+}))) {
+                            const e = client.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames: Host: {s}", .{ hostname }).toJS();
+                            return try failHandshake(client, vm, e);
+                        }
                         const effective_host: []const u8 = (if ((hostname.len > 0)) hostname else "localhost");
                         var host_str = bun.String.cloneUTF8(effective_host);
                         _ = &host_str;
@@ -2022,7 +2043,7 @@ pub fn failHandshakeWithVerifyError(client: *JSValkeyClient, vm: *jsc.VirtualMac
                 const e = client.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames: Host: {s}", .{ host_str }).toJS();
                 return try failHandshake(client, vm, e);
             }
-            const ssl_js_value = (blk_catch_44: { break :blk_catch_44 ((ssl_error.toJS(client.globalObject)) catch |e| { _ = &e; break :blk_catch_44 (__sw_blk_9: { const __disc_9 = e; _ = &__disc_9; if ((!cp_has_ok_val(__disc_9) and !cp_is_null_val(__disc_9))) { const __err_v_9 = cp_unwrap_err_val(__disc_9); _ = &__err_v_9; if (cp_match_tag(__err_v_9, .JSTerminated)) {  return error.JSTerminated; } } if ((!cp_has_ok_val(__disc_9) and !cp_is_null_val(__disc_9))) { const __err_v_9 = cp_unwrap_err_val(__disc_9); _ = &__err_v_9; if (cp_match_tag(__err_v_9, .OutOfMemory)) {  break :__sw_blk_9 cp_val(bun.outOfMemory()); } } if ((!cp_has_ok_val(__disc_9) and !cp_is_null_val(__disc_9))) { const __err_v_9 = cp_unwrap_err_val(__disc_9); _ = &__err_v_9; if (cp_match_tag(__err_v_9, .JSError)) {  _ = client.globalObject.clearException();
+            const ssl_js_value = (blk_catch_44: { break :blk_catch_44 ((ssl_error.toJS(client.globalObject)) catch |e| { _ = &e; break :blk_catch_44 (__sw_blk_11: { const __disc_11 = e; _ = &__disc_11; if ((!cp_has_ok_val(__disc_11) and !cp_is_null_val(__disc_11))) { const __err_v_11 = cp_unwrap_err_val(__disc_11); _ = &__err_v_11; if (cp_match_tag(__err_v_11, .JSTerminated)) {  return error.JSTerminated; } } if ((!cp_has_ok_val(__disc_11) and !cp_is_null_val(__disc_11))) { const __err_v_11 = cp_unwrap_err_val(__disc_11); _ = &__err_v_11; if (cp_match_tag(__err_v_11, .OutOfMemory)) {  break :__sw_blk_11 cp_val(bun.outOfMemory()); } } if ((!cp_has_ok_val(__disc_11) and !cp_is_null_val(__disc_11))) { const __err_v_11 = cp_unwrap_err_val(__disc_11); _ = &__err_v_11; if (cp_match_tag(__err_v_11, .JSError)) {  _ = client.globalObject.clearException();
             client.client.flags.is_authenticated = false;
             client.client.flags.is_manually_closed = true;
             _ = client.client.close();

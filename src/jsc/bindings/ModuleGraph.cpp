@@ -276,6 +276,13 @@ extern "C" WebCore::ScriptExecutionContextIdentifier Bun__currentModuleGraphCont
     return 0;
 }
 
+extern "C" bool Bun__isModuleGraphContextStopped(WebCore::ScriptExecutionContextIdentifier contextId)
+{
+    if (!contextId) return false;
+    auto* ctx = WebCore::ScriptExecutionContext::getScriptExecutionContext(contextId);
+    return !ctx || ctx->isStopped();
+}
+
 void JSModuleGraph::dispose(Zig::GlobalObject* globalObject)
 {
     if (disposed()) return;

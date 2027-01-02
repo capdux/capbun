@@ -26,6 +26,9 @@ const debug = bun.Output.scoped(.RedisJS, .visible);
 
 let empty_u8: [0]u8 = undefined;
 
+@extern fn Bun__currentModuleGraphContextId(globalObject: *jsc.JSGlobalObject): u32;
+@extern fn Bun__isModuleGraphContextStopped(contextId: u32): bool;
+
 pub struct DeinitGuard<T> {
     val: T,
     ~init() {
@@ -556,6 +559,7 @@ pub struct JSValkeyClient {
     /// `RareData.defaultClientSslCtx()` instead; `tls: false` leaves this null.
     _secure: (*uws.SslCtx)? = null,
     check_server_identity: jsc.Strong.Optional = jsc.Strong.Optional.empty,
+    check_server_identity_graph_ctx_id: u32 = 0,
     asked_server_identity: bool = false,
 
     timer: Timer.EventLoopTimer = Timer.EventLoopTimer{
@@ -830,6 +834,7 @@ pub struct JSValkeyClient {
             },
             .globalObject = globalObject,
             .check_server_identity = if (options.check_server_identity != .zero) jsc.Strong.Optional.create(options.check_server_identity, globalObject) else jsc.Strong.Optional.empty,
+            .check_server_identity_graph_ctx_id = if (options.check_server_identity != .zero) unsafe { Bun__currentModuleGraphContextId(globalObject) } else 0,
         });
     }
 
@@ -874,6 +879,7 @@ pub struct JSValkeyClient {
             .ref_count = .init(),
             ._subscription_ctx = undefined,
             .check_server_identity = if (cb := _.check_server_identity.get()) jsc.Strong.Optional.create(cb, globalObject) else jsc.Strong.Optional.empty,
+            .check_server_identity_graph_ctx_id = _.check_server_identity_graph_ctx_id,
             .client = .{
                 .vm = vm,
                 .address = switch (_.client.protocol) {
@@ -1897,6 +1903,11 @@ pub fn SocketHandler(comptime ssl: bool): type {
                 }
                 client.asked_server_identity = false;
                 if (client.client.tls.rejectUnauthorized(client.client.vm)) {
+                    if (client.check_server_identity.has()) {
+                        if (raw_sock := socket.socket.get()) {
+                            raw_sock.setSSLDeferHandshakeWrite(true);
+                        }
+                    }
                     BoringSSL.c.SSL_set_verify(
                         ssl_ptr,
                         BoringSSL.c.SSL_VERIFY_PEER | BoringSSL.c.SSL_VERIFY_FAIL_IF_NO_PEER_CERT,
@@ -1981,6 +1992,10 @@ pub fn SocketHandler(comptime ssl: bool): type {
                     if (csi_cb := client.check_server_identity.get()) {
                         if (client.asked_server_identity) return;
                         client.asked_server_identity = true;
+                        if (client.check_server_identity_graph_ctx_id != 0 && unsafe { Bun__isModuleGraphContextStopped(client.check_server_identity_graph_ctx_id) }) {
+                            const e = client.globalObject.ERR(.TLS_CERT_ALTNAME_INVALID, "Hostname/IP does not match certificate's altnames: Host: {s}", .{hostname}).toJS();
+                            return (failHandshake(client, vm, e))?;
+                        }
                         const effective_host: []const u8 = if (hostname.len > 0) hostname else "localhost";
                         let host_str = bun.String.cloneUTF8(effective_host);
                         defer host_str.deref();
