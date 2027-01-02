@@ -1841,6 +1841,14 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
 }
 
 pub fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions, out_texts: ?*aot_compile.SourceTexts) !aot_compile.ProgramBytes {
+        return emitProgramVia4StageWithTextsAndError(allocator, entry_points, debug_aot, carrier_id, fwd, out_texts, null);
+}
+
+pub fn emitProgramVia4StageWithError(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions, out_error: ?*std.array_list.Managed(u8)) !aot_compile.ProgramBytes {
+        return emitProgramVia4StageWithTextsAndError(allocator, entry_points, debug_aot, carrier_id, fwd, null, out_error);
+}
+
+pub fn emitProgramVia4StageWithTextsAndError(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions, out_texts: ?*aot_compile.SourceTexts, out_error: ?*std.array_list.Managed(u8)) !aot_compile.ProgramBytes {
         var aot_raw = aot_opts_types.AotOptions.init();
         _ = &aot_raw;
         defer {
@@ -2061,33 +2069,56 @@ pub fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points:
         _ = &outcome;
         switch (outcome) {
 .Failed => |failed| {
-for (log.msgs.items) |msg| {
-            _ = &msg;
-            const tag: []const u8 = (switch (msg.kind) {
+if (out_error) |err_buf| {
+            _ = &err_buf;
+            var captured = false;
+            _ = &captured;
+            for (log.msgs.items) |msg| {
+                _ = &msg;
+                if (((msg.kind == .Err) and (msg.data.text.items.len > 0))) {
+                    _ = (blk_catch_39: { break :blk_catch_39 ((err_buf.appendSlice(msg.data.text.items)) catch |__ce_39| { _ = &__ce_39;  }); });
+                    captured = true;
+                    break;
+                }
+            }
+            if ((!captured)) {
+                for (log.msgs.items) |msg| {
+                    _ = &msg;
+                    if ((msg.data.text.items.len > 0)) {
+                        _ = (blk_catch_40: { break :blk_catch_40 ((err_buf.appendSlice(msg.data.text.items)) catch |__ce_40| { _ = &__ce_40;  }); });
+                        break;
+                    }
+                }
+            }
+        } else {
+            for (log.msgs.items) |msg| {
+                _ = &msg;
+                const tag: []const u8 = (switch (msg.kind) {
 .Err => "<r><red>error<r><d>:<r>",
 .Warn => "<r><yellow>warn<r><d>:<r>",
 .Note => "<r><cyan>note<r><d>:<r>",
 .Debug, .Verbose => "<r><d>info:<r>",
 });
-            if (msg.data.location) |loc| {
-                _ = &loc;
-                if ((loc.file.items.len > 0)) {
-                    _ = Output.prettyErrorln("{s} {s} ({s}:{d}:{d})", .{ tag, msg.data.text.items, loc.file.items, loc.line, loc.column });
+                if (msg.data.location) |loc| {
+                    _ = &loc;
+                    if ((loc.file.items.len > 0)) {
+                        _ = Output.prettyErrorln("{s} {s} ({s}:{d}:{d})", .{ tag, msg.data.text.items, loc.file.items, loc.line, loc.column });
+                    } else {
+                        _ = Output.prettyErrorln("{s} {s}", .{ tag, msg.data.text.items });
+                    }
                 } else {
                     _ = Output.prettyErrorln("{s} {s}", .{ tag, msg.data.text.items });
                 }
-            } else {
-                _ = Output.prettyErrorln("{s} {s}", .{ tag, msg.data.text.items });
+                for (msg.notes.items) |note| {
+                    _ = &note;
+                    _ = Output.prettyErrorln("<r><cyan>note<r><d>:<r> {s}", .{ note.text.items });
+                }
             }
-            for (msg.notes.items) |note| {
-                _ = &note;
-                _ = Output.prettyErrorln("<r><cyan>note<r><d>:<r> {s}", .{ note.text.items });
+            if ((log.msgs.items.len == 0)) {
+                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT front-end failed at stage {s}{s}", .{ @tagName(if (comptime @typeInfo(@TypeOf(failed.stage)) == .pointer) failed.stage.* else failed.stage), (if (failed.is_internal_error) " (internal error)" else "") });
             }
+            _ = Output.flush();
         }
-        if ((log.msgs.items.len == 0)) {
-            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT front-end failed at stage {s}{s}", .{ @tagName(if (comptime @typeInfo(@TypeOf(failed.stage)) == .pointer) failed.stage.* else failed.stage), (if (failed.is_internal_error) " (internal error)" else "") });
-        }
-        _ = Output.flush();
         return error.AotLinkFailed;
 },
 .Ok => |linked_val| {
@@ -2173,7 +2204,7 @@ pub fn formatWitnessPos(texts: *const aot_compile.SourceTexts, cwd: []const u8, 
                 col = (col + 1);
             }
         }
-        return (blk_catch_39: { break :blk_catch_39 ((std.fmt.bufPrint(buf, " at {s}:{d}:{d}", .{ rel_path, line, col })) catch |__ce_39| { _ = &__ce_39; break :blk_catch_39 ""; }); });
+        return (blk_catch_41: { break :blk_catch_41 ((std.fmt.bufPrint(buf, " at {s}:{d}:{d}", .{ rel_path, line, col })) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 ""; }); });
 }
 
 pub fn unseenCodeInfo(cause: u32) UnseenCodeInfo {
@@ -2214,7 +2245,7 @@ pub fn hasPathSep(s: []const u8) bool {
 }
 
 pub fn extractJsonStringField(allocator: std.mem.Allocator, json_bytes: []const u8, field: []const u8) ?[]u8 {
-        const parsed = (blk_catch_40: { break :blk_catch_40 ((std.json.parseFromSlice(std.json.Value, allocator, json_bytes, .{ .ignore_unknown_fields = true })) catch |__ce_40| { _ = &__ce_40; return null; }); });
+        const parsed = (blk_catch_42: { break :blk_catch_42 ((std.json.parseFromSlice(std.json.Value, allocator, json_bytes, .{ .ignore_unknown_fields = true })) catch |__ce_42| { _ = &__ce_42; return null; }); });
         defer {
         _ = parsed.deinit();
         }
@@ -2229,7 +2260,7 @@ pub fn extractJsonStringField(allocator: std.mem.Allocator, json_bytes: []const 
 }
 
 pub fn extractPackageBinEntry(allocator: std.mem.Allocator, json_bytes: []const u8, wanted_name: ?[]const u8) ?[]u8 {
-        const parsed = (blk_catch_42: { break :blk_catch_42 ((std.json.parseFromSlice(std.json.Value, allocator, json_bytes, .{ .ignore_unknown_fields = true })) catch |__ce_42| { _ = &__ce_42; return null; }); });
+        const parsed = (blk_catch_44: { break :blk_catch_44 ((std.json.parseFromSlice(std.json.Value, allocator, json_bytes, .{ .ignore_unknown_fields = true })) catch |__ce_44| { _ = &__ce_44; return null; }); });
         defer {
         _ = parsed.deinit();
         }
@@ -2315,15 +2346,15 @@ pub fn findDefaultCompileEntry(allocator: std.mem.Allocator) ?[]const u8 {
 pub fn resolveInstalledBin(allocator: std.mem.Allocator, name: []const u8) ?ResolvedInstalledBin {
         var cwd_buf: [4096]u8 = undefined;
         _ = &cwd_buf;
-        const cwd = (blk_catch_52: { break :blk_catch_52 ((std.process.getCwd((&cwd_buf))) catch |__ce_52| { _ = &__ce_52; return null; }); });
+        const cwd = (blk_catch_54: { break :blk_catch_54 ((std.process.getCwd((&cwd_buf))) catch |__ce_54| { _ = &__ce_54; return null; }); });
         var dir: []const u8 = cwd;
         _ = &dir;
         while ((dir.len > 0)) {
-            const pkg_dir = (blk_catch_53: { break :blk_catch_53 ((std.fmt.allocPrint(allocator, "{s}/node_modules/{s}", .{ dir, name })) catch |__ce_53| { _ = &__ce_53; return null; }); });
+            const pkg_dir = (blk_catch_55: { break :blk_catch_55 ((std.fmt.allocPrint(allocator, "{s}/node_modules/{s}", .{ dir, name })) catch |__ce_55| { _ = &__ce_55; return null; }); });
             defer {
             _ = allocator.free(pkg_dir);
             }
-            const pkg_json_path = (blk_catch_54: { break :blk_catch_54 ((std.fmt.allocPrint(allocator, "{s}/package.json", .{ pkg_dir })) catch |__ce_54| { _ = &__ce_54; return null; }); });
+            const pkg_json_path = (blk_catch_56: { break :blk_catch_56 ((std.fmt.allocPrint(allocator, "{s}/package.json", .{ pkg_dir })) catch |__ce_56| { _ = &__ce_56; return null; }); });
             defer {
             _ = allocator.free(pkg_json_path);
             }
@@ -2337,23 +2368,23 @@ pub fn resolveInstalledBin(allocator: std.mem.Allocator, name: []const u8) ?Reso
                     defer {
                     _ = allocator.free(bin_rel);
                     }
-                    const full_bin = (blk_catch_56: { break :blk_catch_56 ((std.fmt.allocPrint(allocator, "{s}/{s}", .{ pkg_dir, bun.strings.removeLeadingDotSlash(bin_rel) })) catch |__ce_56| { _ = &__ce_56; return null; }); });
+                    const full_bin = (blk_catch_58: { break :blk_catch_58 ((std.fmt.allocPrint(allocator, "{s}/{s}", .{ pkg_dir, bun.strings.removeLeadingDotSlash(bin_rel) })) catch |__ce_58| { _ = &__ce_58; return null; }); });
                     if ((((std.fs.cwd().access(full_bin, .{})) catch null) != null)) {
-                        const rel = (blk_catch_58: { break :blk_catch_58 ((std.fs.path.relative(allocator, cwd, full_bin)) catch |__ce_58| { _ = &__ce_58; break :blk_catch_58 full_bin; }); });
-                        const pkg_name = ((extractJsonStringField(allocator, pkg_bytes, "name")) orelse ((blk_catch_59: { break :blk_catch_59 ((allocator.dupe(u8, name)) catch |__ce_59| { _ = &__ce_59; return null; }); })));
+                        const rel = (blk_catch_60: { break :blk_catch_60 ((std.fs.path.relative(allocator, cwd, full_bin)) catch |__ce_60| { _ = &__ce_60; break :blk_catch_60 full_bin; }); });
+                        const pkg_name = ((extractJsonStringField(allocator, pkg_bytes, "name")) orelse ((blk_catch_61: { break :blk_catch_61 ((allocator.dupe(u8, name)) catch |__ce_61| { _ = &__ce_61; return null; }); })));
                         return ResolvedInstalledBin{ .rel_path = rel, .pkg_name = pkg_name };
                     }
                     _ = allocator.free(full_bin);
                 }
             }
-            const dot_bin = (blk_catch_60: { break :blk_catch_60 ((std.fmt.allocPrint(allocator, "{s}/node_modules/.bin/{s}", .{ dir, name })) catch |__ce_60| { _ = &__ce_60; return null; }); });
+            const dot_bin = (blk_catch_62: { break :blk_catch_62 ((std.fmt.allocPrint(allocator, "{s}/node_modules/.bin/{s}", .{ dir, name })) catch |__ce_62| { _ = &__ce_62; return null; }); });
             defer {
             _ = allocator.free(dot_bin);
             }
             if (((std.fs.cwd().realpathAlloc(allocator, dot_bin)) catch null)) |real_bin| {
                 _ = &real_bin;
-                const rel = (blk_catch_62: { break :blk_catch_62 ((std.fs.path.relative(allocator, cwd, real_bin)) catch |__ce_62| { _ = &__ce_62; break :blk_catch_62 real_bin; }); });
-                const pkg_name = (blk_catch_63: { break :blk_catch_63 ((allocator.dupe(u8, name)) catch |__ce_63| { _ = &__ce_63; return null; }); });
+                const rel = (blk_catch_64: { break :blk_catch_64 ((std.fs.path.relative(allocator, cwd, real_bin)) catch |__ce_64| { _ = &__ce_64; break :blk_catch_64 real_bin; }); });
+                const pkg_name = (blk_catch_65: { break :blk_catch_65 ((allocator.dupe(u8, name)) catch |__ce_65| { _ = &__ce_65; return null; }); });
                 return ResolvedInstalledBin{ .rel_path = rel, .pkg_name = pkg_name };
             }
             const parent = ((std.fs.path.dirname(dir)) orelse break);
@@ -2372,7 +2403,7 @@ pub fn resolveAndExpandCompileEntryPoints(allocator: std.mem.Allocator, is_compi
             if ((eps.len == 0)) {
                 if (findDefaultCompileEntry(allocator)) |found| {
                     _ = &found;
-                    var single = (blk_catch_64: { break :blk_catch_64 ((allocator.alloc([]const u8, 1)) catch |__ce_64| { _ = &__ce_64; return; }); });
+                    var single = (blk_catch_66: { break :blk_catch_66 ((allocator.alloc([]const u8, 1)) catch |__ce_66| { _ = &__ce_66; return; }); });
                     _ = &single;
                     single[0] = found;
                     entry_points_ptr.* = single;
@@ -2387,7 +2418,7 @@ pub fn resolveAndExpandCompileEntryPoints(allocator: std.mem.Allocator, is_compi
                             _ = &resolved;
                             _ = Output.prettyErrorln("   note  {s} is {s}, from the package {s}", .{ ep, resolved.rel_path, resolved.pkg_name });
                             _ = Output.flush();
-                            var single = (blk_catch_66: { break :blk_catch_66 ((allocator.alloc([]const u8, 1)) catch |__ce_66| { _ = &__ce_66; return; }); });
+                            var single = (blk_catch_68: { break :blk_catch_68 ((allocator.alloc([]const u8, 1)) catch |__ce_68| { _ = &__ce_68; return; }); });
                             _ = &single;
                             single[0] = resolved.rel_path;
                             entry_points_ptr.* = single;
@@ -2422,12 +2453,12 @@ pub fn resolveAndExpandCompileEntryPoints(allocator: std.mem.Allocator, is_compi
         for (cp_iter_slice(eps)) |ep| {
             _ = &ep;
             if (((!hasGlobSyntax(ep)) or (((std.fs.cwd().access(ep, .{})) catch null) != null))) {
-                _ = (blk_catch_69: { break :blk_catch_69 ((expanded.append(ep)) catch |__ce_69| { _ = &__ce_69; continue; }); });
+                _ = (blk_catch_71: { break :blk_catch_71 ((expanded.append(ep)) catch |__ce_71| { _ = &__ce_71; continue; }); });
                 continue;
             }
             var walker = bun.glob.BunGlobWalker{  };
             _ = &walker;
-            const init_res = (blk_catch_70: { break :blk_catch_70 ((walker.initWithCwd((&walk_arena), ep, ".", false, false, false, false, true)) catch |__ce_70| { _ = &__ce_70; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ ep });
+            const init_res = (blk_catch_72: { break :blk_catch_72 ((walker.initWithCwd((&walk_arena), ep, ".", false, false, false, false, true)) catch |__ce_72| { _ = &__ce_72; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ ep });
             _ = Output.flush();
             Global.exit(1); }); });
             if ((init_res == .err)) {
@@ -2435,7 +2466,7 @@ pub fn resolveAndExpandCompileEntryPoints(allocator: std.mem.Allocator, is_compi
                 _ = Output.flush();
                 _ = Global.exit(1);
             }
-            const walk_res = (blk_catch_71: { break :blk_catch_71 ((walker.walk()) catch |__ce_71| { _ = &__ce_71; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ ep });
+            const walk_res = (blk_catch_73: { break :blk_catch_73 ((walker.walk()) catch |__ce_73| { _ = &__ce_73; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ ep });
             _ = Output.flush();
             Global.exit(1); }); });
             if ((walk_res == .err)) {
@@ -2454,7 +2485,7 @@ pub fn resolveAndExpandCompileEntryPoints(allocator: std.mem.Allocator, is_compi
                 if ((rel.len > 0)) {
                     if (((allocator.dupe(u8, rel)) catch null)) |dup| {
                         _ = &dup;
-                        _ = (blk_catch_73: { break :blk_catch_73 ((per_pat.append(dup)) catch |__ce_73| { _ = &__ce_73; break :blk_catch_73 allocator.free(dup); }); });
+                        _ = (blk_catch_75: { break :blk_catch_75 ((per_pat.append(dup)) catch |__ce_75| { _ = &__ce_75; break :blk_catch_75 allocator.free(dup); }); });
                     }
                 }
             }
@@ -2473,11 +2504,11 @@ pub fn resolveAndExpandCompileEntryPoints(allocator: std.mem.Allocator, is_compi
                     continue;
                 }
                 prev = m;
-                _ = (blk_catch_74: { break :blk_catch_74 ((expanded.append(m)) catch |__ce_74| { _ = &__ce_74; continue; }); });
+                _ = (blk_catch_76: { break :blk_catch_76 ((expanded.append(m)) catch |__ce_76| { _ = &__ce_76; continue; }); });
             }
         }
         if ((expanded.items.len > 0)) {
-            entry_points_ptr.* = (blk_catch_75: { break :blk_catch_75 ((expanded.toOwnedSlice()) catch |__ce_75| { _ = &__ce_75; break :blk_catch_75 expanded.items; }); });
+            entry_points_ptr.* = (blk_catch_77: { break :blk_catch_77 ((expanded.toOwnedSlice()) catch |__ce_77| { _ = &__ce_77; break :blk_catch_77 expanded.items; }); });
         }
 }
 
@@ -2496,17 +2527,17 @@ pub fn shellQuotePath(allocator: std.mem.Allocator, p: []const u8) []const u8 {
         }
         var out = std.array_list.Managed(u8).init(allocator);
         _ = &out;
-        _ = (blk_catch_76: { break :blk_catch_76 ((out.append(39)) catch |__ce_76| { _ = &__ce_76; return p; }); });
+        _ = (blk_catch_78: { break :blk_catch_78 ((out.append(39)) catch |__ce_78| { _ = &__ce_78; return p; }); });
         for (cp_iter_slice(p)) |c| {
             _ = &c;
             if ((c == 39)) {
-                _ = (blk_catch_77: { break :blk_catch_77 ((out.appendSlice("'\\''")) catch |__ce_77| { _ = &__ce_77; return p; }); });
+                _ = (blk_catch_79: { break :blk_catch_79 ((out.appendSlice("'\\''")) catch |__ce_79| { _ = &__ce_79; return p; }); });
             } else {
-                _ = (blk_catch_78: { break :blk_catch_78 ((out.append(c)) catch |__ce_78| { _ = &__ce_78; return p; }); });
+                _ = (blk_catch_80: { break :blk_catch_80 ((out.append(c)) catch |__ce_80| { _ = &__ce_80; return p; }); });
             }
         }
-        _ = (blk_catch_79: { break :blk_catch_79 ((out.append(39)) catch |__ce_79| { _ = &__ce_79; return p; }); });
-        return (blk_catch_80: { break :blk_catch_80 ((out.toOwnedSlice()) catch |__ce_80| { _ = &__ce_80; break :blk_catch_80 p; }); });
+        _ = (blk_catch_81: { break :blk_catch_81 ((out.append(39)) catch |__ce_81| { _ = &__ce_81; return p; }); });
+        return (blk_catch_82: { break :blk_catch_82 ((out.toOwnedSlice()) catch |__ce_82| { _ = &__ce_82; break :blk_catch_82 p; }); });
 }
 
 pub fn printProgramFileRunWith(allocator: std.mem.Allocator, eff_outfile: []const u8) void {
@@ -2540,14 +2571,14 @@ pub fn printProgramFileRunWith(allocator: std.mem.Allocator, eff_outfile: []cons
                 }
             }
         }
-        var bun_cmd: []const u8 = (blk_catch_84: { break :blk_catch_84 ((bun.selfExePath()) catch |__ce_84| { _ = &__ce_84; break :blk_catch_84 "bun"; }); });
+        var bun_cmd: []const u8 = (blk_catch_86: { break :blk_catch_86 ((bun.selfExePath()) catch |__ce_86| { _ = &__ce_86; break :blk_catch_86 "bun"; }); });
         _ = &bun_cmd;
         if (comptime bun.Environment.isPosix) {
             if (bun.getenvZ("PATH")) |path_env| {
                 _ = &path_env;
                 var self_real_buf: [4096]u8 = undefined;
                 _ = &self_real_buf;
-                const self_real = (blk_catch_85: { break :blk_catch_85 ((std.fs.cwd().realpath(bun_cmd, (&self_real_buf))) catch |__ce_85| { _ = &__ce_85; break :blk_catch_85 bun_cmd; }); });
+                const self_real = (blk_catch_87: { break :blk_catch_87 ((std.fs.cwd().realpath(bun_cmd, (&self_real_buf))) catch |__ce_87| { _ = &__ce_87; break :blk_catch_87 bun_cmd; }); });
                 var it = std.mem.splitScalar(u8, path_env, 58);
                 _ = &it;
                 while (it.next()) |dir| {
@@ -2557,7 +2588,7 @@ pub fn printProgramFileRunWith(allocator: std.mem.Allocator, eff_outfile: []cons
                     }
                     var cand_buf: [4096]u8 = undefined;
                     _ = &cand_buf;
-                    const cand = (blk_catch_86: { break :blk_catch_86 ((std.fmt.bufPrint((&cand_buf), "{s}/bun", .{ dir })) catch |__ce_86| { _ = &__ce_86; continue; }); });
+                    const cand = (blk_catch_88: { break :blk_catch_88 ((std.fmt.bufPrint((&cand_buf), "{s}/bun", .{ dir })) catch |__ce_88| { _ = &__ce_88; continue; }); });
                     var cand_real_buf: [4096]u8 = undefined;
                     _ = &cand_real_buf;
                     if (((std.fs.cwd().realpath(cand, (&cand_real_buf))) catch null)) |cand_real| {
@@ -2638,7 +2669,7 @@ pub fn lookupNameById(bytes: []const u8, stride: usize, text_off_in_rec: usize, 
 pub fn emitExplainGuards(allocator: std.mem.Allocator, emit_text: bool, emit_json: bool, res: anytype, texts: *const aot_compile.SourceTexts) void {
         var cwd_buf: [4096]u8 = undefined;
         _ = &cwd_buf;
-        const cwd: []const u8 = (blk_catch_88: { break :blk_catch_88 ((std.process.getCwd((&cwd_buf))) catch |__ce_88| { _ = &__ce_88; break :blk_catch_88 ""; }); });
+        const cwd: []const u8 = (blk_catch_90: { break :blk_catch_90 ((std.process.getCwd((&cwd_buf))) catch |__ce_90| { _ = &__ce_90; break :blk_catch_90 ""; }); });
         const raw = res.typeTestsBytes();
         const fn_names_bytes = res.functionNamesBytes();
         const layout_names_bytes = res.layoutNamesBytes();
@@ -2661,12 +2692,12 @@ pub fn emitExplainGuards(allocator: std.mem.Allocator, emit_text: bool, emit_jso
                 continue;
             }
             const failure: report_guards.TypeTestFailure = (if ((fail_raw == 0)) .TakesGenericPath else (if ((fail_raw == 1)) .Throws else .ExitsToSlowVersion));
-            _ = (blk_catch_89: { break :blk_catch_89 ((guards.append(report_guards.TypeTestRecord{ .location = report_guards.SourceLocation{ .module = loc_mod, .position = loc_pos }, .function = fn_id, .failure = failure, .copies = copies, .layout = layout_id })) catch |__ce_89| { _ = &__ce_89; continue; }); });
+            _ = (blk_catch_91: { break :blk_catch_91 ((guards.append(report_guards.TypeTestRecord{ .location = report_guards.SourceLocation{ .module = loc_mod, .position = loc_pos }, .function = fn_id, .failure = failure, .copies = copies, .layout = layout_id })) catch |__ce_91| { _ = &__ce_91; continue; }); });
         }
         _ = report_guards.sortGuards(guards.items);
         if (emit_text) {
-            if (((report_guards.heading(allocator, guards.items.len)) catch null)) |__cp_cap_91| {
-                var hdr = __cp_cap_91;
+            if (((report_guards.heading(allocator, guards.items.len)) catch null)) |__cp_cap_93| {
+                var hdr = __cp_cap_93;
                 _ = &hdr;
                 var __hdr_moved = false; _ = &__hdr_moved;
                 defer if (!__hdr_moved) { __hdr_moved = true; cp_drop(hdr); };
@@ -2685,8 +2716,8 @@ pub fn emitExplainGuards(allocator: std.mem.Allocator, emit_text: bool, emit_jso
                 const rec = guards.items[@as(usize, @intCast(i))];
                 const fname = lookupNameById(fn_names_bytes, 16, 8, rec.function, text_bytes);
                 const tname = lookupNameById(layout_names_bytes, 12, 4, rec.layout, text_bytes);
-                if (((report_guards.textEntry(allocator, rec, fname, tname)) catch null)) |__cp_cap_93| {
-                    var ent = __cp_cap_93;
+                if (((report_guards.textEntry(allocator, rec, fname, tname)) catch null)) |__cp_cap_95| {
+                    var ent = __cp_cap_95;
                     _ = &ent;
                     var __ent_moved = false; _ = &__ent_moved;
                     defer if (!__ent_moved) { __ent_moved = true; cp_drop(ent); };
@@ -2705,8 +2736,8 @@ pub fn emitExplainGuards(allocator: std.mem.Allocator, emit_text: bool, emit_jso
             }
             if ((guards.items.len > 0)) {
                 const hidden = (guards.items.len - shown);
-                if (((report_guards.closing(allocator, hidden)) catch null)) |__cp_cap_95| {
-                    var cl = __cp_cap_95;
+                if (((report_guards.closing(allocator, hidden)) catch null)) |__cp_cap_97| {
+                    var cl = __cp_cap_97;
                     _ = &cl;
                     var __cl_moved = false; _ = &__cl_moved;
                     defer if (!__cl_moved) { __cl_moved = true; cp_drop(cl); };
@@ -2739,14 +2770,14 @@ pub fn emitExplainGuards(allocator: std.mem.Allocator, emit_text: bool, emit_jso
                     defer {
                     _ = jw.__cp_deinit();
                     }
-                    _ = (blk_catch_97: { break :blk_catch_97 ((jw.writeString("aot", "type-check")) catch |__ce_97| { _ = &__ce_97; continue; }); });
-                    _ = (blk_catch_98: { break :blk_catch_98 ((jw.writeString("file", (if (pos_opt) |p| p.path else ""))) catch |__ce_98| { _ = &__ce_98; continue; }); });
-                    _ = (blk_catch_99: { break :blk_catch_99 ((jw.number("line", (if (pos_opt) |p| cp_cast_int(u64, p.line) else 0))) catch |__ce_99| { _ = &__ce_99; continue; }); });
-                    _ = (blk_catch_100: { break :blk_catch_100 ((jw.number("col", (if (pos_opt) |p| cp_cast_int(u64, p.column) else 0))) catch |__ce_100| { _ = &__ce_100; continue; }); });
-                    _ = (blk_catch_101: { break :blk_catch_101 ((jw.writeString("function", fname)) catch |__ce_101| { _ = &__ce_101; continue; }); });
-                    _ = (blk_catch_102: { break :blk_catch_102 ((jw.writeString("failure", fail_str)) catch |__ce_102| { _ = &__ce_102; continue; }); });
-                    _ = (blk_catch_103: { break :blk_catch_103 ((jw.number("copies", cp_cast_int(u64, rec.copies))) catch |__ce_103| { _ = &__ce_103; continue; }); });
-                    _ = (blk_catch_104: { break :blk_catch_104 ((jw.writeString("type", tname)) catch |__ce_104| { _ = &__ce_104; continue; }); });
+                    _ = (blk_catch_99: { break :blk_catch_99 ((jw.writeString("aot", "type-check")) catch |__ce_99| { _ = &__ce_99; continue; }); });
+                    _ = (blk_catch_100: { break :blk_catch_100 ((jw.writeString("file", (if (pos_opt) |p| p.path else ""))) catch |__ce_100| { _ = &__ce_100; continue; }); });
+                    _ = (blk_catch_101: { break :blk_catch_101 ((jw.number("line", (if (pos_opt) |p| cp_cast_int(u64, p.line) else 0))) catch |__ce_101| { _ = &__ce_101; continue; }); });
+                    _ = (blk_catch_102: { break :blk_catch_102 ((jw.number("col", (if (pos_opt) |p| cp_cast_int(u64, p.column) else 0))) catch |__ce_102| { _ = &__ce_102; continue; }); });
+                    _ = (blk_catch_103: { break :blk_catch_103 ((jw.writeString("function", fname)) catch |__ce_103| { _ = &__ce_103; continue; }); });
+                    _ = (blk_catch_104: { break :blk_catch_104 ((jw.writeString("failure", fail_str)) catch |__ce_104| { _ = &__ce_104; continue; }); });
+                    _ = (blk_catch_105: { break :blk_catch_105 ((jw.number("copies", cp_cast_int(u64, rec.copies))) catch |__ce_105| { _ = &__ce_105; continue; }); });
+                    _ = (blk_catch_106: { break :blk_catch_106 ((jw.writeString("type", tname)) catch |__ce_106| { _ = &__ce_106; continue; }); });
                     if (((jw.finish()) catch null)) |line| {
                         _ = &line;
                         _ = Output.print("{s}\n", .{ line.items });
@@ -2775,7 +2806,7 @@ pub fn emitExplainForms(allocator: std.mem.Allocator, res: anytype) void {
             const count = std.mem.readInt(u32, raw[(off + 12)..][0..4], .little);
             const bytes = std.mem.readInt(u64, raw[(off + 16)..][0..8], .little);
             const form: report_code_forms.CodeForm = (if ((form_raw == 0)) .Open else (if ((form_raw == 1)) .Closed else .Generic));
-            _ = (blk_catch_106: { break :blk_catch_106 ((recs.append(report_code_forms.FormBytesRecord{ .operation = report_code_forms.TextRange{ .offset = op_off, .length = op_len }, .form = form, .count = count, .bytes = bytes })) catch |__ce_106| { _ = &__ce_106; continue; }); });
+            _ = (blk_catch_108: { break :blk_catch_108 ((recs.append(report_code_forms.FormBytesRecord{ .operation = report_code_forms.TextRange{ .offset = op_off, .length = op_len }, .form = form, .count = count, .bytes = bytes })) catch |__ce_108| { _ = &__ce_108; continue; }); });
         }
         var entries = std.array_list.Managed(report_code_forms.FormEntry).init(allocator);
         _ = &entries;
@@ -2788,7 +2819,7 @@ pub fn emitExplainForms(allocator: std.mem.Allocator, res: anytype) void {
             _ = entries.deinit();
         }
         }
-        _ = (blk_catch_107: { break :blk_catch_107 ((report_code_forms.collect(allocator, recs.items, text_bytes, (&entries))) catch |__ce_107| { _ = &__ce_107; return; }); });
+        _ = (blk_catch_109: { break :blk_catch_109 ((report_code_forms.collect(allocator, recs.items, text_bytes, (&entries))) catch |__ce_109| { _ = &__ce_109; return; }); });
         for (entries.items) |e| {
             _ = &e;
             _ = Output.prettyErrorln("{s}", .{ e.text.items });
@@ -2799,7 +2830,7 @@ pub fn emitExplainForms(allocator: std.mem.Allocator, res: anytype) void {
 pub fn emitExplainAllocations(allocator: std.mem.Allocator, res: anytype, texts: *const aot_compile.SourceTexts) void {
         var cwd_buf: [4096]u8 = undefined;
         _ = &cwd_buf;
-        const cwd: []const u8 = (blk_catch_108: { break :blk_catch_108 ((std.process.getCwd((&cwd_buf))) catch |__ce_108| { _ = &__ce_108; break :blk_catch_108 ""; }); });
+        const cwd: []const u8 = (blk_catch_110: { break :blk_catch_110 ((std.process.getCwd((&cwd_buf))) catch |__ce_110| { _ = &__ce_110; break :blk_catch_110 ""; }); });
         const raw = res.allocationRemarksBytes();
         const text_bytes = res.sectionBytes(.Text);
         var recs = std.array_list.Managed(report_allocations.AllocationRemarkRecord).init(allocator);
@@ -2834,7 +2865,7 @@ pub fn emitExplainAllocations(allocator: std.mem.Allocator, res: anytype, texts:
 else => .Object,
 });
             const cause: report_wording.AllocationHeapCause = @enumFromInt(@as(u8, @truncate(cause_raw)));
-            _ = (blk_catch_109: { break :blk_catch_109 ((recs.append(report_allocations.AllocationRemarkRecord{ .location = report_allocations.SourceLocation{ .module = loc_mod, .position = loc_pos }, .forced_by = report_allocations.SourceLocation{ .module = fb_mod, .position = fb_pos }, .outcome = outcome, .copies = copies, .forcing_operation = report_allocations.TextRange{ .offset = op_off, .length = op_len }, .reasons = report_wording.AllocationEscapeReason{ .bits = reasons_bits }, .function = fn_id, .kind = kind, .cause = cause })) catch |__ce_109| { _ = &__ce_109; continue; }); });
+            _ = (blk_catch_111: { break :blk_catch_111 ((recs.append(report_allocations.AllocationRemarkRecord{ .location = report_allocations.SourceLocation{ .module = loc_mod, .position = loc_pos }, .forced_by = report_allocations.SourceLocation{ .module = fb_mod, .position = fb_pos }, .outcome = outcome, .copies = copies, .forcing_operation = report_allocations.TextRange{ .offset = op_off, .length = op_len }, .reasons = report_wording.AllocationEscapeReason{ .bits = reasons_bits }, .function = fn_id, .kind = kind, .cause = cause })) catch |__ce_111| { _ = &__ce_111; continue; }); });
         }
         if ((recs.items.len == 0)) {
             _ = Output.prettyErrorln("allocations: none", .{});
@@ -2853,7 +2884,7 @@ else => .Object,
             defer {
             _ = line.deinit();
             }
-            _ = (blk_catch_110: { break :blk_catch_110 ((report_allocations.writeRemarkLine((&line), rec, op, loc, fb)) catch |__ce_110| { _ = &__ce_110; continue; }); });
+            _ = (blk_catch_112: { break :blk_catch_112 ((report_allocations.writeRemarkLine((&line), rec, op, loc, fb)) catch |__ce_112| { _ = &__ce_112; continue; }); });
             _ = Output.prettyErrorln("{s}", .{ line.items });
         }
         _ = Output.flush();
@@ -2862,7 +2893,7 @@ else => .Object,
 pub fn emitExplainCauses(allocator: std.mem.Allocator, emit_text: bool, emit_json: bool, res: anytype, texts: *const aot_compile.SourceTexts) void {
         var cwd_buf: [4096]u8 = undefined;
         _ = &cwd_buf;
-        const cwd: []const u8 = (blk_catch_111: { break :blk_catch_111 ((std.process.getCwd((&cwd_buf))) catch |__ce_111| { _ = &__ce_111; break :blk_catch_111 ""; }); });
+        const cwd: []const u8 = (blk_catch_113: { break :blk_catch_113 ((std.process.getCwd((&cwd_buf))) catch |__ce_113| { _ = &__ce_113; break :blk_catch_113 ""; }); });
         const text_bytes = res.sectionBytes(.Text);
         const accesses_raw = res.accessesBytes();
         const origins_raw = res.typeOriginsBytes();
@@ -2870,28 +2901,28 @@ pub fn emitExplainCauses(allocator: std.mem.Allocator, emit_text: bool, emit_jso
         const fn_names_raw = res.functionNamesBytes();
         const layout_names_raw = res.layoutNamesBytes();
         const mod_count = texts.modules.items.len;
-        var mod_origins = (blk_catch_112: { break :blk_catch_112 ((allocator.alloc(report_causes.ModuleOrigin, mod_count)) catch |__ce_112| { _ = &__ce_112; return; }); });
+        var mod_origins = (blk_catch_114: { break :blk_catch_114 ((allocator.alloc(report_causes.ModuleOrigin, mod_count)) catch |__ce_114| { _ = &__ce_114; return; }); });
         _ = &mod_origins;
         defer {
         _ = allocator.free(mod_origins);
         }
-        var mod_paths = (blk_catch_113: { break :blk_catch_113 ((allocator.alloc([]const u8, mod_count)) catch |__ce_113| { _ = &__ce_113; return; }); });
+        var mod_paths = (blk_catch_115: { break :blk_catch_115 ((allocator.alloc([]const u8, mod_count)) catch |__ce_115| { _ = &__ce_115; return; }); });
         _ = &mod_paths;
         defer {
         _ = allocator.free(mod_paths);
         }
-        var mod_pkgs = (blk_catch_114: { break :blk_catch_114 ((allocator.alloc(?[]const u8, mod_count)) catch |__ce_114| { _ = &__ce_114; return; }); });
+        var mod_pkgs = (blk_catch_116: { break :blk_catch_116 ((allocator.alloc(?[]const u8, mod_count)) catch |__ce_116| { _ = &__ce_116; return; }); });
         _ = &mod_pkgs;
         defer {
         _ = allocator.free(mod_pkgs);
         }
-        var mod_texts = (blk_catch_115: { break :blk_catch_115 ((allocator.alloc([]const u8, mod_count)) catch |__ce_115| { _ = &__ce_115; return; }); });
+        var mod_texts = (blk_catch_117: { break :blk_catch_117 ((allocator.alloc([]const u8, mod_count)) catch |__ce_117| { _ = &__ce_117; return; }); });
         _ = &mod_texts;
         defer {
         _ = allocator.free(mod_texts);
         }
         const OptOutline = std.meta.Child([]?report_causes.OutlineView);
-        var mod_outlines = (blk_catch_116: { break :blk_catch_116 ((allocator.alloc(OptOutline, mod_count)) catch |__ce_116| { _ = &__ce_116; return; }); });
+        var mod_outlines = (blk_catch_118: { break :blk_catch_118 ((allocator.alloc(OptOutline, mod_count)) catch |__ce_118| { _ = &__ce_118; return; }); });
         _ = &mod_outlines;
         defer {
         _ = allocator.free(mod_outlines);
@@ -2931,7 +2962,7 @@ pub fn emitExplainCauses(allocator: std.mem.Allocator, emit_text: bool, emit_jso
                 max_fn_id = (fid + 1);
             }
         }
-        var fn_names = (blk_catch_117: { break :blk_catch_117 ((allocator.alloc([]const u8, max_fn_id)) catch |__ce_117| { _ = &__ce_117; return; }); });
+        var fn_names = (blk_catch_119: { break :blk_catch_119 ((allocator.alloc([]const u8, max_fn_id)) catch |__ce_119| { _ = &__ce_119; return; }); });
         _ = &fn_names;
         defer {
         _ = allocator.free(fn_names);
@@ -2956,21 +2987,21 @@ pub fn emitExplainCauses(allocator: std.mem.Allocator, emit_text: bool, emit_jso
                 max_layout_id = (lid + 1);
             }
         }
-        var layout_names = (blk_catch_118: { break :blk_catch_118 ((allocator.alloc([]const u8, max_layout_id)) catch |__ce_118| { _ = &__ce_118; return; }); });
+        var layout_names = (blk_catch_120: { break :blk_catch_120 ((allocator.alloc([]const u8, max_layout_id)) catch |__ce_120| { _ = &__ce_120; return; }); });
         _ = &layout_names;
         defer {
         _ = allocator.free(layout_names);
         }
         _ = @memset(layout_names, "");
         const OptTextRange = std.meta.Child([]?report_causes.TextRange);
-        var layout_ranges = (blk_catch_119: { break :blk_catch_119 ((allocator.alloc(OptTextRange, max_layout_id)) catch |__ce_119| { _ = &__ce_119; return; }); });
+        var layout_ranges = (blk_catch_121: { break :blk_catch_121 ((allocator.alloc(OptTextRange, max_layout_id)) catch |__ce_121| { _ = &__ce_121; return; }); });
         _ = &layout_ranges;
         defer {
         _ = allocator.free(layout_ranges);
         }
         _ = @memset(layout_ranges, null);
         const OptModuleOrigin = std.meta.Child([]?report_causes.ModuleOrigin);
-        var layout_origins = (blk_catch_120: { break :blk_catch_120 ((allocator.alloc(OptModuleOrigin, max_layout_id)) catch |__ce_120| { _ = &__ce_120; return; }); });
+        var layout_origins = (blk_catch_122: { break :blk_catch_122 ((allocator.alloc(OptModuleOrigin, max_layout_id)) catch |__ce_122| { _ = &__ce_122; return; }); });
         _ = &layout_origins;
         defer {
         _ = allocator.free(layout_origins);
@@ -3011,7 +3042,7 @@ pub fn emitExplainCauses(allocator: std.mem.Allocator, emit_text: bool, emit_jso
             const loop_depth = std.mem.readInt(u32, accesses_raw[(aoff + 36)..][0..4], .little);
             const origin_w = std.mem.readInt(u32, accesses_raw[(aoff + 40)..][0..4], .little);
             const has_other = std.mem.readInt(u32, accesses_raw[(aoff + 44)..][0..4], .little);
-            _ = (blk_catch_121: { break :blk_catch_121 ((accesses.append(report_causes.AccessRecord{ .location = report_causes.SourceLocation{ .module = loc_mod, .position = loc_pos }, .kind = @enumFromInt(@as(u8, @truncate(kind_raw))), .cost = @enumFromInt(@as(u8, @truncate(cost_raw))), .level = @enumFromInt(@as(u8, @truncate(level_raw))), .cause = @enumFromInt(@as(u8, @truncate(cause_raw))), .origin = origin_w, .has_other_origins = @as(u8, @truncate(has_other)), .loop_depth = loop_depth, .function_word = fn_w, .layout_word = layout_w })) catch |__ce_121| { _ = &__ce_121; continue; }); });
+            _ = (blk_catch_123: { break :blk_catch_123 ((accesses.append(report_causes.AccessRecord{ .location = report_causes.SourceLocation{ .module = loc_mod, .position = loc_pos }, .kind = @enumFromInt(@as(u8, @truncate(kind_raw))), .cost = @enumFromInt(@as(u8, @truncate(cost_raw))), .level = @enumFromInt(@as(u8, @truncate(level_raw))), .cause = @enumFromInt(@as(u8, @truncate(cause_raw))), .origin = origin_w, .has_other_origins = @as(u8, @truncate(has_other)), .loop_depth = loop_depth, .function_word = fn_w, .layout_word = layout_w })) catch |__ce_123| { _ = &__ce_123; continue; }); });
         }
         var origins = std.array_list.Managed(report_causes.TypeOriginRecord).init(allocator);
         _ = &origins;
@@ -3029,7 +3060,7 @@ pub fn emitExplainCauses(allocator: std.mem.Allocator, emit_text: bool, emit_jso
             const name_off = std.mem.readInt(u32, origins_raw[(ooff + 20)..][0..4], .little);
             const name_len = std.mem.readInt(u32, origins_raw[(ooff + 24)..][0..4], .little);
             const builtin_w = std.mem.readInt(u32, origins_raw[(ooff + 28)..][0..4], .little);
-            _ = (blk_catch_122: { break :blk_catch_122 ((origins.append(report_causes.TypeOriginRecord{ .reason = @enumFromInt(@as(u8, @truncate(reason_raw))), .location = report_causes.SourceLocation{ .module = loc_mod, .position = loc_pos }, .entry = report_causes.SourceLocation{ .module = ent_mod, .position = ent_pos }, .name = report_causes.TextRange{ .offset = name_off, .length = name_len }, .builtin = builtin_w })) catch |__ce_122| { _ = &__ce_122; continue; }); });
+            _ = (blk_catch_124: { break :blk_catch_124 ((origins.append(report_causes.TypeOriginRecord{ .reason = @enumFromInt(@as(u8, @truncate(reason_raw))), .location = report_causes.SourceLocation{ .module = loc_mod, .position = loc_pos }, .entry = report_causes.SourceLocation{ .module = ent_mod, .position = ent_pos }, .name = report_causes.TextRange{ .offset = name_off, .length = name_len }, .builtin = builtin_w })) catch |__ce_124| { _ = &__ce_124; continue; }); });
         }
         var prog_totals = report_levels.ProgramTotals.default();
         _ = &prog_totals;
@@ -3064,7 +3095,7 @@ pub fn emitExplainCauses(allocator: std.mem.Allocator, emit_text: bool, emit_jso
                 }
             }
         }
-        var causes = (blk_catch_123: { break :blk_catch_123 ((report_causes.collectCauses(allocator, accesses.items, origins.items, (&names))) catch |__ce_123| { _ = &__ce_123; return; }); });
+        var causes = (blk_catch_125: { break :blk_catch_125 ((report_causes.collectCauses(allocator, accesses.items, origins.items, (&names))) catch |__ce_125| { _ = &__ce_125; return; }); });
         _ = &causes;
         defer {
         {
@@ -3088,7 +3119,7 @@ pub fn emitExplainCauses(allocator: std.mem.Allocator, emit_text: bool, emit_jso
                 _ = entries.deinit();
             }
             }
-            _ = (blk_catch_124: { break :blk_catch_124 ((report_causes.collectText(allocator, causes.items, total_not_free, (&names), (&positions), (&entries))) catch |__ce_124| { _ = &__ce_124; return; }); });
+            _ = (blk_catch_126: { break :blk_catch_126 ((report_causes.collectText(allocator, causes.items, total_not_free, (&names), (&positions), (&entries))) catch |__ce_126| { _ = &__ce_126; return; }); });
             for (entries.items) |ent| {
                 _ = &ent;
                 const prefix: []const u8 = (switch (ent.level) {
@@ -3135,7 +3166,7 @@ pub fn emitExplainCauses(allocator: std.mem.Allocator, emit_text: bool, emit_jso
                 _ = jentries.deinit();
             }
             }
-            _ = (blk_catch_125: { break :blk_catch_125 ((report_causes.collectJson(allocator, causes.items, (&names), (&positions), (&jentries))) catch |__ce_125| { _ = &__ce_125; return; }); });
+            _ = (blk_catch_127: { break :blk_catch_127 ((report_causes.collectJson(allocator, causes.items, (&names), (&positions), (&jentries))) catch |__ce_127| { _ = &__ce_127; return; }); });
             for (jentries.items) |je| {
                 _ = &je;
                 _ = Output.print("{s}\n", .{ je.text.items });
@@ -3172,8 +3203,8 @@ pub fn emitExplainReports(allocator: std.mem.Allocator, explain_mask: u16, res: 
             var sidx: usize = 0;
             _ = &sidx;
             while ((sidx < stats.len)) : (sidx = (sidx + 1)) {
-                const line_len = (blk_u_60: {
-                break :blk_u_60 Bun__AOT__formatStatisticLine(@as(u32, @intCast(sidx)), stats[@as(usize, @intCast(sidx))], (&line_buf), line_buf.len);
+                const line_len = (blk_u_62: {
+                break :blk_u_62 Bun__AOT__formatStatisticLine(@as(u32, @intCast(sidx)), stats[@as(usize, @intCast(sidx))], (&line_buf), line_buf.len);
 
 });
                 if ((line_len > 0)) {
@@ -3187,7 +3218,7 @@ pub fn emitExplainReports(allocator: std.mem.Allocator, explain_mask: u16, res: 
 pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: *const aot_compile.SourceTexts) void {
         var cwd_buf: [4096]u8 = undefined;
         _ = &cwd_buf;
-        const cwd: []const u8 = (blk_catch_126: { break :blk_catch_126 ((std.process.getCwd((&cwd_buf))) catch |__ce_126| { _ = &__ce_126; break :blk_catch_126 ""; }); });
+        const cwd: []const u8 = (blk_catch_128: { break :blk_catch_128 ((std.process.getCwd((&cwd_buf))) catch |__ce_128| { _ = &__ce_128; break :blk_catch_128 ""; }); });
         const unseen_bytes = res.unseenCodeBytes();
         const builtins_bytes = res.builtinsUsedBytes();
         const features_bytes = res.featuresUsedBytes();
@@ -3227,8 +3258,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                         }
                     }
                 }
-                const bname_len = (if ((builtin_id != std.math.maxInt(u32))) (blk_u_61: {
-                break :blk_u_61 Bun__AOT__formatBuiltinName(builtin_id, (&bname_buf), bname_buf.len);
+                const bname_len = (if ((builtin_id != std.math.maxInt(u32))) (blk_u_63: {
+                break :blk_u_63 Bun__AOT__formatBuiltinName(builtin_id, (&bname_buf), bname_buf.len);
 
 }) else 0);
                 const pos_str = formatWitnessPos(texts, cwd, loc_mod, loc_pos, (&pos_buf));
@@ -3263,41 +3294,41 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                 if ((((uses_mask & cp_shl(1, 7)) != 0) or ((uses_mask & (~cp_cast_int(u32, 1))) == 0))) {
                     continue;
                 }
-                const l1 = (blk_u_63: {
-                break :blk_u_63 Bun__AOT__formatTrimUsesItem(builtin_id, (&line_buf), line_buf.len);
+                const l1 = (blk_u_65: {
+                break :blk_u_65 Bun__AOT__formatTrimUsesItem(builtin_id, (&line_buf), line_buf.len);
 
 });
                 if ((l1 > 0)) {
                     if (((allocator.dupe(u8, line_buf[0..l1])) catch null)) |dup| {
                         _ = &dup;
-                        _ = (blk_catch_128: { break :blk_catch_128 ((use_lines.append(dup)) catch |__ce_128| { _ = &__ce_128; break :blk_catch_128 allocator.free(dup); }); });
+                        _ = (blk_catch_130: { break :blk_catch_130 ((use_lines.append(dup)) catch |__ce_130| { _ = &__ce_130; break :blk_catch_130 allocator.free(dup); }); });
                     }
                 }
-                const root_id = (blk_u_64: {
-                break :blk_u_64 Bun__AOT__builtinRootId(builtin_id);
+                const root_id = (blk_u_66: {
+                break :blk_u_66 Bun__AOT__builtinRootId(builtin_id);
 
 });
                 if (((root_id != std.math.maxInt(u32)) and (root_id != builtin_id))) {
-                    const l2 = (blk_u_65: {
-                    break :blk_u_65 Bun__AOT__formatTrimUsesItem(root_id, (&line_buf), line_buf.len);
+                    const l2 = (blk_u_67: {
+                    break :blk_u_67 Bun__AOT__formatTrimUsesItem(root_id, (&line_buf), line_buf.len);
 
 });
                     if ((l2 > 0)) {
                         if (((allocator.dupe(u8, line_buf[0..l2])) catch null)) |dup| {
                             _ = &dup;
-                            _ = (blk_catch_130: { break :blk_catch_130 ((use_lines.append(dup)) catch |__ce_130| { _ = &__ce_130; break :blk_catch_130 allocator.free(dup); }); });
+                            _ = (blk_catch_132: { break :blk_catch_132 ((use_lines.append(dup)) catch |__ce_132| { _ = &__ce_132; break :blk_catch_132 allocator.free(dup); }); });
                         }
                     }
                 }
                 if (((uses_mask & cp_shl(1, 5)) != 0)) {
-                    const bn = (blk_u_66: {
-                    break :blk_u_66 Bun__AOT__formatBuiltinName(builtin_id, (&bname_buf), bname_buf.len);
+                    const bn = (blk_u_68: {
+                    break :blk_u_68 Bun__AOT__formatBuiltinName(builtin_id, (&bname_buf), bname_buf.len);
 
 });
                     if ((bn > 0)) {
                         if (((std.fmt.allocPrint(allocator, "aot: trim: uses {s} (escapes, so any member may be used)", .{ bname_buf[0..bn] })) catch null)) |esc| {
                             _ = &esc;
-                            _ = (blk_catch_132: { break :blk_catch_132 ((use_lines.append(esc)) catch |__ce_132| { _ = &__ce_132; break :blk_catch_132 allocator.free(esc); }); });
+                            _ = (blk_catch_134: { break :blk_catch_134 ((use_lines.append(esc)) catch |__ce_134| { _ = &__ce_134; break :blk_catch_134 allocator.free(esc); }); });
                         }
                     }
                 }
@@ -3330,8 +3361,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                     const bid = std.mem.readInt(u32, locales_bytes[(loff + 12)..][0..4], .little);
                     const lmod = std.mem.readInt(u32, locales_bytes[(loff + 24)..][0..4], .little);
                     const lpos = std.mem.readInt(u32, locales_bytes[(loff + 28)..][0..4], .little);
-                    const bn = (if ((bid != std.math.maxInt(u32))) (blk_u_68: {
-                    break :blk_u_68 Bun__AOT__formatBuiltinName(bid, (&bname_buf), bname_buf.len);
+                    const bn = (if ((bid != std.math.maxInt(u32))) (blk_u_70: {
+                    break :blk_u_70 Bun__AOT__formatBuiltinName(bid, (&bname_buf), bname_buf.len);
 
 }) else 0);
                     const pstr = formatWitnessPos(texts, cwd, lmod, lpos, (&pos_buf));
@@ -3375,8 +3406,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                 if (((((((feat == 142) or (feat == 184)) or (feat == 135)) or (feat == 136)) and (kind != 0)) and (kind != 3))) {
                     continue;
                 }
-                const bn = (if ((bid != std.math.maxInt(u32))) (blk_u_69: {
-                break :blk_u_69 Bun__AOT__formatBuiltinName(bid, (&bname_buf), bname_buf.len);
+                const bn = (if ((bid != std.math.maxInt(u32))) (blk_u_71: {
+                break :blk_u_71 Bun__AOT__formatBuiltinName(bid, (&bname_buf), bname_buf.len);
 
 }) else 0);
                 const is_internal = ((bn > 0) and (bname_buf[0] == 37));
@@ -3391,8 +3422,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                     used_witness[@as(usize, @intCast(cp_cast_int(usize, feat)))] = TrimFeatureWitness{ .builtin_id = bid, .loc_mod = lmod, .loc_pos = lpos, .is_internal = is_internal };
                 }
             }
-            const fcount = (blk_u_70: {
-            break :blk_u_70 Bun__AOT__removableFeatureCount();
+            const fcount = (blk_u_72: {
+            break :blk_u_72 Bun__AOT__removableFeatureCount();
 
 });
             var disp_buf: [256]u8 = undefined;
@@ -3404,8 +3435,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
             while ((fi < fcount)) : (fi = (fi + 1)) {
                 var feat_idx: u16 = 0;
                 _ = &feat_idx;
-                const dlen = (blk_u_71: {
-                break :blk_u_71 Bun__AOT__formatRemovableFeature(fi, (&feat_idx), (&disp_buf), disp_buf.len);
+                const dlen = (blk_u_73: {
+                break :blk_u_73 Bun__AOT__formatRemovableFeature(fi, (&feat_idx), (&disp_buf), disp_buf.len);
 
 });
                 if (((dlen == 0) or (feat_idx >= 512))) {
@@ -3413,8 +3444,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                 }
                 if (used_witness[@as(usize, @intCast(cp_cast_int(usize, feat_idx)))]) |w| {
                     _ = &w;
-                    const bn = (if ((w.builtin_id != std.math.maxInt(u32))) (blk_u_72: {
-                    break :blk_u_72 Bun__AOT__formatBuiltinName(w.builtin_id, (&bname_buf), bname_buf.len);
+                    const bn = (if ((w.builtin_id != std.math.maxInt(u32))) (blk_u_74: {
+                    break :blk_u_74 Bun__AOT__formatBuiltinName(w.builtin_id, (&bname_buf), bname_buf.len);
 
 }) else 0);
                     const pstr = formatWitnessPos(texts, cwd, w.loc_mod, w.loc_pos, (&pos_buf));
@@ -3434,8 +3465,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                 while ((fi < fcount)) : (fi = (fi + 1)) {
                     var feat_idx: u16 = 0;
                     _ = &feat_idx;
-                    const dlen = (blk_u_73: {
-                    break :blk_u_73 Bun__AOT__formatRemovableFeature(fi, (&feat_idx), (&disp_buf), disp_buf.len);
+                    const dlen = (blk_u_75: {
+                    break :blk_u_75 Bun__AOT__formatRemovableFeature(fi, (&feat_idx), (&disp_buf), disp_buf.len);
 
 });
                     if (((dlen == 0) or (feat_idx >= 512))) {
@@ -3451,15 +3482,15 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
 }
 
 pub fn readIdentityCb(ctx_ptr: ?*anyopaque, reader: *exe_file.ImageReader) bool {
-        const c: *IdentityCtx = (blk_u_74: {
-        break :blk_u_74 @ptrCast(@alignCast(ctx_ptr));
+        const c: *IdentityCtx = (blk_u_76: {
+        break :blk_u_76 @ptrCast(@alignCast(ctx_ptr));
 
 });
-        const id = (blk_catch_133: { break :blk_catch_133 ((exe_identity.findFileIdentity(reader)) catch |__ce_133| { _ = &__ce_133; {
+        const id = (blk_catch_135: { break :blk_catch_135 ((exe_identity.findFileIdentity(reader)) catch |__ce_135| { _ = &__ce_135; {
             c.status = .NotBun;
         }
         return false; }); });
-        var desc = (blk_catch_134: { break :blk_catch_134 ((exe_identity.readRuntimeDescription(reader)) catch |__ce_134| { _ = &__ce_134; {
+        var desc = (blk_catch_136: { break :blk_catch_136 ((exe_identity.readRuntimeDescription(reader)) catch |__ce_136| { _ = &__ce_136; {
             c.status = .NotBun;
         }
         return false; }); });
@@ -3558,7 +3589,7 @@ pub fn readCarrierIdentity(compile_executable_path: ?[]const u8) CarrierInfo {
             }
         }
         if ((path.len == 0)) {
-            path = (blk_catch_135: { break :blk_catch_135 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
+            path = (blk_catch_137: { break :blk_catch_137 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
             _ = Output.flush();
             Global.exit(1); }); });
         }
@@ -3578,8 +3609,8 @@ _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read executable for 
         defer {
         _ = ic.diff_msg.deinit();
         }
-        const ok = (blk_catch_136: { break :blk_catch_136 ((exe_file.withExecutableImage(path, (blk_u_75: {
-        break :blk_u_75 @ptrCast((&ic));
+        const ok = (blk_catch_138: { break :blk_catch_138 ((exe_file.withExecutableImage(path, (blk_u_77: {
+        break :blk_u_77 @ptrCast((&ic));
 
 }), readIdentityCb)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read executable for '{f}': {s}", .{ (&default_target), @errorName(e) });
         _ = Output.flush();
@@ -3611,7 +3642,7 @@ pub fn toEmbeddedName(allocator: std.mem.Allocator, name: []const u8) []u8 {
                 i = (i + 1);
                 continue;
             }
-            const seq_len: usize = (blk_catch_137: { break :blk_catch_137 ((std.unicode.utf8ByteSequenceLength(b0)) catch |__ce_137| { _ = &__ce_137; break :blk_catch_137 0; }); });
+            const seq_len: usize = (blk_catch_139: { break :blk_catch_139 ((std.unicode.utf8ByteSequenceLength(b0)) catch |__ce_139| { _ = &__ce_139; break :blk_catch_139 0; }); });
             const valid = (if (((seq_len >= 2) and ((i + seq_len) <= name.len))) (((std.unicode.utf8Decode(name[i..(i + seq_len)])) catch null) != null) else false);
             if (valid) {
                 _ = bun.handleOom(out.appendSlice(name[i..(i + seq_len)]));
@@ -3751,7 +3782,7 @@ return failAssetRead(allocator, asset, e);
 });
                     var rel_buf: bun.PathBuffer = undefined;
                     _ = &rel_buf;
-                    const rel: []const u8 = (if (comptime bun.Environment.isWindows) bun.path.platformToPosixBuf(u8, (blk_catch_139: { break :blk_catch_139 ((bun.strings.fromUTF16Alloc(allocator, entry.path)) catch |e| { _ = &e; break :blk_catch_139 bun.handleOom(e); }); }), (&rel_buf)) else entry.path);
+                    const rel: []const u8 = (if (comptime bun.Environment.isWindows) bun.path.platformToPosixBuf(u8, (blk_catch_141: { break :blk_catch_141 ((bun.strings.fromUTF16Alloc(allocator, entry.path)) catch |e| { _ = &e; break :blk_catch_141 bun.handleOom(e); }); }), (&rel_buf)) else entry.path);
                     var dest = bun.handleOom(allocator.alloc(u8, ((base.len + 1) + rel.len)));
                     _ = &dest;
                     defer {

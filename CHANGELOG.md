@@ -5347,3 +5347,8 @@
 - **install / yarn-berry / libc 过滤**: `src/cli/package_manager_command.{cp,zig}`, `src/install/{npm,lockfile,yarn_berry}.{cp,zig}`, `src/install/lockfile/{OverrideMap,override_selector,Package,Tree,bun.lock,reachable}.{cp,zig}`, `src/install/lockfile/Package/Meta.{cp,zig}`, `src/install/lockfile/printer/tree_printer.{cp,zig}`, `src/install/PackageManager/{PackageManagerEnqueue,PackageManagerLifecycle,WorkspacePackageJSONCache,install_with_manager}.{cp,zig}`
 - **其他**: `src/js/internal/streams/{writable,duplex,transform}.ts`, `src/runtime/node/path_watcher.{cp,zig}`, `src/http/h3_client/Stream.{cp,zig}`, `src/shell/{Builtin,StdinPipe,interpreter}.{cp,zig}`, `src/shell/states/Cmd.{cp,zig}`, `src/runtime/webcore/FileSink.{cp,zig}`, `src/runtime/socket/{Listener,socket}.{cp,zig}`, `packages/bun-usockets/src/crypto/openssl.c`
 - **数据库**: `test/stats.db`（WAL truncated，新增 +6 `PASS`）
+
+## Wave 23 (2027-01-02) — `3,062 → 3,064 PASS` (+2 FULL PASS)
+- `src/cli/build_command.{cp,zig}`, `src/bundler_jsc/JSBundleCompletionTask.{cp,zig}`（透传 `Could not resolve: "./missing"` 至 `Bun.build` 日志）
+- `src/cli/package_manager_command.{cp,zig}`, `src/install/yarn_berry.{cp,zig}`, `src/install/lockfile/Package.{cp,zig}`（`yarn-berry` 114p/3f → 115p/2f）
+- `test/stats.db`（WAL truncated，新增 +2 `PASS`）

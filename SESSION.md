@@ -4783,3 +4783,11 @@
 - **显著收敛**: `aot-unknown-flags.test.ts` **9p/48f → 56p/1f**；`yarn-berry.test.ts` **105p/12f → 114p/3f**；`what-a-worker-wrote-before-it-exits-is-read.test.ts` **0p/4f → 3p/1f**；`features.test.ts` **11p/2f → 12p/1f**。
 - **跨 AGY 协同**: `agy-comm.service` `active`，`unacked = 0`。
 - **最新统计 (`test/stats.db`, `version='1.5.0'`)**: `PASS 3,062` / `FAIL 174` / `TIMEOUT 24` / `FROZEN_WEBKIT 1,145` / `FROZEN_UNIMPLEMENTED 411` / `FROZEN_DEP 14` / `FROZEN_ENV 3`（合计 `4,833`，通过率 **63.36%**）。
+
+### Wave 23 阶段性提交 (`3,062 → 3,064 PASS`, **+2 FULL PASS**)
+- **时间**: `2027-01-02T21:31:00+11:00`
+- **新增通过 (2)**:
+  - `test/cli/aot-unknown-flags.test.ts` (**57p/0f**, `FROZEN_WEBKIT` → `PASS`)
+  - `test/js/node/worker_threads/what-a-worker-wrote-before-it-exits-is-read.test.ts` (**4p/0f**, `FROZEN_UNIMPLEMENTED` → `PASS` — `worker_threads` 2 个冻结套件全部清零！)
+- **显著收敛**: `yarn-berry.test.ts` **114p/3f → 115p/2f**。
+- **最新统计 (`test/stats.db`, `version='1.5.0'`)**: `PASS 3,064` / `FAIL 174` / `TIMEOUT 24` / `FROZEN_WEBKIT 1,144` / `FROZEN_UNIMPLEMENTED 410` / `FROZEN_DEP 14` / `FROZEN_ENV 3`（合计 `4,833`，通过率 **63.40%**）。

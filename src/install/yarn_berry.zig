@@ -2426,16 +2426,7 @@ pub fn mergePackageExtensionsIntoPackageJSON(allocator: Allocator, scratch: Allo
                 _ = try val_buf.append(44);
             }
             _ = try val_buf.appendSlice("\n    ");
-            var ext_key_out = ext.key;
-            _ = &ext_key_out;
-            if (splitLocator(ext.key)) |sp| {
-                _ = &sp;
-                const stripped_range = stripNpmProtocol(sp[1]);
-                if ((stripped_range.len != sp[1].len)) {
-                    ext_key_out = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ sp[0], stripped_range });
-                }
-            }
-            _ = try appendJsonEscapedString((&val_buf), ext_key_out);
+            _ = try appendJsonEscapedString((&val_buf), ext.key);
             _ = try val_buf.appendSlice(": {");
             var first_sec = true;
             _ = &first_sec;

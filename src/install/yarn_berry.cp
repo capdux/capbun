@@ -2080,14 +2080,7 @@ fn mergePackageExtensionsIntoPackageJSON(
         const ext = yarnrc.extensions.items[ei];
         if (ei > 0) val_buf.append(',')?;
         val_buf.appendSlice("\n    ")?;
-        let ext_key_out = ext.key;
-        if (sp := splitLocator(ext.key)) {
-            const stripped_range = stripNpmProtocol(sp[1]);
-            if (stripped_range.len != sp[1].len) {
-                ext_key_out = std.fmt.allocPrint(scratch, "{s}@{s}", .{ sp[0], stripped_range })?;
-            }
-        }
-        appendJsonEscapedString(&val_buf, ext_key_out)?;
+        appendJsonEscapedString(&val_buf, ext.key)?;
         val_buf.appendSlice(": {")?;
         let first_sec = true;
         if (ext.dependencies.items.len > 0) {

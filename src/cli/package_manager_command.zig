@@ -1466,7 +1466,7 @@ pub fn exec(ctx: Command.Context) !void {
                                                                             const pw_path_z = bun.handleOom(pm.allocator.dupeZ(u8, pw.rel_path));
                                                                             const pw_open = bun.sys.File.openat(bun.FD.cwd(), pw_path_z, (bun.O.WRONLY | bun.O.TRUNC), 0);
                                                                             if ((pw_open == .err)) {
-                                                                                _ = Output.err(pw_open.err, "failed to write {s}", .{ pw.rel_path });
+                                                                                _ = Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, @tagName(if (comptime @typeInfo(@TypeOf(pw_open.err.getErrno())) == .pointer) pw_open.err.getErrno().* else pw_open.err.getErrno()) });
                                                                                 _ = Global.exit(1);
                                                                             }
                                                                             var pw_fd = pw_open.result;
@@ -1518,7 +1518,7 @@ if ((pm.options.log_level != .silent)) {
                                                                             }
 },
 .err => |e| {
-_ = Output.err(e, "failed to write {s}", .{ pw.rel_path });
+_ = Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, @tagName(if (comptime @typeInfo(@TypeOf(e.getErrno())) == .pointer) e.getErrno().* else e.getErrno()) });
                                                                             _ = Global.exit(1);
 },
 }

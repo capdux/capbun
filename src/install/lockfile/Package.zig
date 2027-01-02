@@ -436,14 +436,18 @@ pub fn generate(pm: *PackageManager, allocator: Allocator, log: *logger.Log, fro
                         const to_buf = to_lockfile.buffers.string_bytes.items;
                         const from_scoped = from_lockfile.overrides.scoped.items;
                         const to_scoped = to_lockfile.overrides.scoped.items;
-                        var si: usize = 0;
-                        _ = &si;
-                        while ((si < from_scoped.len)) : (si = (si + 1)) {
-                            const fr = (&from_scoped[@as(usize, @intCast(si))]);
-                            const tr = (&to_scoped[@as(usize, @intCast(si))]);
-                            const parent_same = ((fr.parent_name_hash == tr.parent_name_hash) and std.mem.eql(u8, fr.parent_range.slice(from_buf), tr.parent_range.slice(to_buf)));
-                            const target_same = ((fr.target_name_hash == tr.target_name_hash) and std.mem.eql(u8, fr.target_range.slice(from_buf), tr.target_range.slice(to_buf)));
-                            if ((((!parent_same) or (!target_same)) or (!fr.dep.eql((&tr.dep), from_buf, to_buf)))) {
+                        for (cp_iter_slice(from_scoped)) |fr| {
+                            _ = &fr;
+                            var matched = false;
+                            _ = &matched;
+                            for (cp_iter_slice(to_scoped)) |tr| {
+                                _ = &tr;
+                                if ((((((fr.parent_name_hash == tr.parent_name_hash) and (fr.target_name_hash == tr.target_name_hash)) and std.mem.eql(u8, fr.parent_range.slice(from_buf), tr.parent_range.slice(to_buf))) and std.mem.eql(u8, fr.target_range.slice(from_buf), tr.target_range.slice(to_buf))) and fr.dep.eql((&tr.dep), from_buf, to_buf))) {
+                                    matched = true;
+                                    break;
+                                }
+                            }
+                            if ((!matched)) {
                                 summary.overrides_changed = true;
                                 if (PackageManager.verbose_install) {
                                     _ = Output.prettyErrorln("Overrides changed since last install", .{});
@@ -1422,14 +1426,14 @@ pub fn fromNPM(pm: *PackageManager, allocator: Allocator, lockfile: *Lockfile, l
 }));
                                     const gop = try lockfile.package_extensions.applied.getOrPut(lockfile.allocator, pkg_key);
                                     if ((!gop.found_existing)) {
-                                        gop.key_ptr.* = try (blk_u_34: {
-                                        break :blk_u_34 lockfile.allocator.dupe(u8, pkg_key);
+                                        gop.key_ptr.* = try (blk_u_36: {
+                                        break :blk_u_36 lockfile.allocator.dupe(u8, pkg_key);
 
 });
                                         gop.value_ptr.* = .{};
                                     }
-                                    _ = try gop.value_ptr.optional_peers.append(lockfile.allocator, try (blk_u_35: {
-                                    break :blk_u_35 lockfile.allocator.dupe(u8, (if (@typeInfo(@TypeOf(ext)) == .@"enum" or @typeInfo(@TypeOf(ext)) == .@"union") @tagName(ext) else if (@typeInfo(@TypeOf(ext)) == .pointer and @typeInfo(@TypeOf(ext)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"union")) @tagName(ext.*) else ext.name));
+                                    _ = try gop.value_ptr.optional_peers.append(lockfile.allocator, try (blk_u_37: {
+                                    break :blk_u_37 lockfile.allocator.dupe(u8, (if (@typeInfo(@TypeOf(ext)) == .@"enum" or @typeInfo(@TypeOf(ext)) == .@"union") @tagName(ext) else if (@typeInfo(@TypeOf(ext)) == .pointer and @typeInfo(@TypeOf(ext)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"union")) @tagName(ext.*) else ext.name));
 
 }));
                                 }
@@ -1452,14 +1456,14 @@ pub fn fromNPM(pm: *PackageManager, allocator: Allocator, lockfile: *Lockfile, l
 }));
                         const gop = try lockfile.package_extensions.applied.getOrPut(lockfile.allocator, pkg_key);
                         if ((!gop.found_existing)) {
-                            gop.key_ptr.* = try (blk_u_36: {
-                            break :blk_u_36 lockfile.allocator.dupe(u8, pkg_key);
+                            gop.key_ptr.* = try (blk_u_38: {
+                            break :blk_u_38 lockfile.allocator.dupe(u8, pkg_key);
 
 });
                             gop.value_ptr.* = .{};
                         }
-                        const duped_rec = try (blk_u_37: {
-                        break :blk_u_37 lockfile.allocator.dupe(u8, (if (@typeInfo(@TypeOf(ext)) == .@"enum" or @typeInfo(@TypeOf(ext)) == .@"union") @tagName(ext) else if (@typeInfo(@TypeOf(ext)) == .pointer and @typeInfo(@TypeOf(ext)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"union")) @tagName(ext.*) else ext.name));
+                        const duped_rec = try (blk_u_39: {
+                        break :blk_u_39 lockfile.allocator.dupe(u8, (if (@typeInfo(@TypeOf(ext)) == .@"enum" or @typeInfo(@TypeOf(ext)) == .@"union") @tagName(ext) else if (@typeInfo(@TypeOf(ext)) == .pointer and @typeInfo(@TypeOf(ext)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ext)).pointer.child) == .@"union")) @tagName(ext.*) else ext.name));
 
 });
                         if (ext.behavior.isPeer()) {
@@ -1817,8 +1821,8 @@ else => {
                         }
                         return null;
                     } else {
-                        var notes = try (blk_u_42: {
-                        break :blk_u_42 allocator.alloc(logger.Data, 1);
+                        var notes = try (blk_u_44: {
+                        break :blk_u_44 allocator.alloc(logger.Data, 1);
 
 });
                         _ = &notes;
@@ -2096,8 +2100,8 @@ _ = (blk_catch_14: { break :blk_catch_14 ((log.addErrorFmt(source, q.loc, alloca
             if (comptime Environment.allow_assert) {
                 _ = assert((lockfile.buffers.dependencies.items.len == lockfile.buffers.resolutions.items.len));
             }
-            const package_dependencies = (blk_u_48: {
-            break :blk_u_48 lockfile.buffers.dependencies.items.ptr[off..total_len];
+            const package_dependencies = (blk_u_50: {
+            break :blk_u_50 lockfile.buffers.dependencies.items.ptr[off..total_len];
 
 });
             _ = name: {
@@ -2309,8 +2313,8 @@ else => {
                             break :count i;
 };
                             const notes = notes: {
-                            var notes = try (blk_u_54: {
-                            break :blk_u_54 allocator.alloc(logger.Data, num_notes);
+                            var notes = try (blk_u_56: {
+                            break :blk_u_56 allocator.alloc(logger.Data, num_notes);
 
 });
                             _ = &notes;
@@ -2328,8 +2332,8 @@ else => {
                                     continue;
                                 }
                                 if (strings.eqlLong((if (@typeInfo(@TypeOf(value)) == .@"enum" or @typeInfo(@TypeOf(value)) == .@"union") @tagName(value) else if (@typeInfo(@TypeOf(value)) == .pointer and @typeInfo(@TypeOf(value)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(value)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(value)).pointer.child) == .@"union")) @tagName(value.*) else value.name), (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), true)) {
-                                    const note_abs_path = bun.handleOom((blk_u_56: {
-                                    break :blk_u_56 allocator.dupeZ(u8, Path.joinAbsStringZ(cwd, .{ note_path, "package.json" }, .auto));
+                                    const note_abs_path = bun.handleOom((blk_u_58: {
+                                    break :blk_u_58 allocator.dupeZ(u8, Path.joinAbsStringZ(cwd, .{ note_path, "package.json" }, .auto));
 
 }));
                                     const note_src = (blk_catch_18: { break :blk_catch_18 ((bun.sys.File.toSource(note_abs_path, allocator, .{}).unwrap()) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 logger.Source.initEmptyFile(note_abs_path); }); });
@@ -2528,8 +2532,8 @@ _ = unreachable;
                             }
                             const gop = try lockfile.package_extensions.entries.getOrPut(lockfile.allocator, ext_key_raw);
                             if ((!gop.found_existing)) {
-                                gop.key_ptr.* = try (blk_u_61: {
-                                break :blk_u_61 lockfile.allocator.dupe(u8, ext_key_raw);
+                                gop.key_ptr.* = try (blk_u_63: {
+                                break :blk_u_63 lockfile.allocator.dupe(u8, ext_key_raw);
 
 });
                                 gop.value_ptr.* = .{};
@@ -2563,12 +2567,12 @@ _ = unreachable;
                                             }
                                         }
                                         if ((!already_in_rule)) {
-                                            const duped_name = try (blk_u_65: {
-                                            break :blk_u_65 lockfile.allocator.dupe(u8, dep_name_raw);
+                                            const duped_name = try (blk_u_67: {
+                                            break :blk_u_67 lockfile.allocator.dupe(u8, dep_name_raw);
 
 });
-                                            const duped_spec = try (blk_u_66: {
-                                            break :blk_u_66 lockfile.allocator.dupe(u8, trimmed);
+                                            const duped_spec = try (blk_u_68: {
+                                            break :blk_u_68 lockfile.allocator.dupe(u8, trimmed);
 
 });
                                             _ = (blk_catch_22: { break :blk_catch_22 ((gop.value_ptr.append(lockfile.allocator, .{ .name = duped_name, .name_hash = nh, .specifier = duped_spec, .behavior = behavior })) catch |e| { _ = &e; {
@@ -2584,8 +2588,8 @@ _ = unreachable;
                                         continue;
                                     }
                                     if ((!lockfile.package_extension_tarball_urls.contains(trimmed))) {
-                                        const duped = try (blk_u_67: {
-                                        break :blk_u_67 lockfile.allocator.dupe(u8, trimmed);
+                                        const duped = try (blk_u_69: {
+                                        break :blk_u_69 lockfile.allocator.dupe(u8, trimmed);
 
 });
                                         _ = (blk_catch_23: { break :blk_catch_23 ((lockfile.package_extension_tarball_urls.put(lockfile.allocator, duped, undefined)) catch |e| { _ = &e; {
@@ -2622,12 +2626,12 @@ _ = unreachable;
                                             }
                                         }
                                         if ((!found)) {
-                                            const duped_name = try (blk_u_70: {
-                                            break :blk_u_70 lockfile.allocator.dupe(u8, peer_name);
+                                            const duped_name = try (blk_u_72: {
+                                            break :blk_u_72 lockfile.allocator.dupe(u8, peer_name);
 
 });
-                                            const duped_spec = try (blk_u_71: {
-                                            break :blk_u_71 lockfile.allocator.dupe(u8, "*");
+                                            const duped_spec = try (blk_u_73: {
+                                            break :blk_u_73 lockfile.allocator.dupe(u8, "*");
 
 });
                                             _ = (blk_catch_24: { break :blk_catch_24 ((gop.value_ptr.append(lockfile.allocator, .{ .name = duped_name, .name_hash = nh, .specifier = duped_spec, .behavior = .{ .peer = true, .optional = true } })) catch |e| { _ = &e; {

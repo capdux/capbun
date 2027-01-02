@@ -404,7 +404,26 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
                 }
             }
             const debug_aot = (bun.getenvZ("BUN_DEBUG_AOT") != null);
-            var program = (blk_catch_2: { break :blk_catch_2 ((build_cmd.emitProgramVia4Stage(alloc, entry_points, debug_aot, carrier.id, build_cmd.AotForwardOptions{ .compile_function_source = compile_opts.compile_function_source, .compile_runtime = compile_opts.compile_runtime, .compile_inspector = compile_opts.compile_inspector, .obfuscate = compile_opts.obfuscate, .aot_allow_code_from_disk = compile_opts.aot_allow_code_from_disk, .aot_record_order = compile_opts.aot_record_order, .minify_identifiers = self.config.minify.identifiers, .minify_whitespace = self.config.minify.whitespace, .minify_syntax = self.config.minify.syntax, .keep_names = self.config.minify.keep_names, .ignore_dce_annotations = self.config.ignore_dce_annotations })) catch |__ce_2| { _ = &__ce_2; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "AOT wire program build failed"));
+            var aot_err = std.array_list.Managed(u8).init(alloc);
+            _ = &aot_err;
+            defer {
+            _ = aot_err.deinit();
+            }
+            var program = (blk_catch_2: { break :blk_catch_2 ((build_cmd.emitProgramVia4StageWithError(alloc, entry_points, debug_aot, carrier.id, build_cmd.AotForwardOptions{ .compile_function_source = compile_opts.compile_function_source, .compile_runtime = compile_opts.compile_runtime, .compile_inspector = compile_opts.compile_inspector, .obfuscate = compile_opts.obfuscate, .aot_allow_code_from_disk = compile_opts.aot_allow_code_from_disk, .aot_record_order = compile_opts.aot_record_order, .minify_identifiers = self.config.minify.identifiers, .minify_whitespace = self.config.minify.whitespace, .minify_syntax = self.config.minify.syntax, .keep_names = self.config.minify.keep_names, .ignore_dce_annotations = self.config.ignore_dce_annotations }, (&aot_err))) catch |__ce_2| { _ = &__ce_2; if ((aot_err.items.len > 0)) {
+                var msg = aot_err.items;
+                _ = &msg;
+                if ((msg[@as(usize, @intCast((msg.len - 1)))] == 41)) {
+                    if (std.mem.lastIndexOf(u8, msg, " (")) |paren| {
+                        _ = &paren;
+                        if ((std.mem.indexOfScalar(u8, msg[(paren + 2)..(msg.len - 1)], 58) != null)) {
+                            msg = msg[0..paren];
+                        }
+                    }
+                }
+                _ = bun.handleOom(self.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "{s}", .{ msg }));
+            } else {
+                _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "AOT wire program build failed"));
+            }
             return .{ .@"err" = error.CompilationFailed }; }); });
             _ = &program;
             defer {

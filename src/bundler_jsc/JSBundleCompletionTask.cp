@@ -427,7 +427,9 @@ pub struct JSBundleCompletionTask {
         }
 
         const debug_aot = bun.getenvZ("BUN_DEBUG_AOT") != null;
-        let program = build_cmd.emitProgramVia4Stage(alloc, entry_points, debug_aot, carrier.id, build_cmd.AotForwardOptions{
+        let aot_err = std.array_list.Managed(u8).init(alloc);
+        defer aot_err.deinit();
+        let program = build_cmd.emitProgramVia4StageWithError(alloc, entry_points, debug_aot, carrier.id, build_cmd.AotForwardOptions{
             compile_function_source: compile_opts.compile_function_source,
             compile_runtime: compile_opts.compile_runtime,
             compile_inspector: compile_opts.compile_inspector,
@@ -439,8 +441,20 @@ pub struct JSBundleCompletionTask {
             minify_syntax: _.config.minify.syntax,
             keep_names: _.config.minify.keep_names,
             ignore_dce_annotations: _.config.ignore_dce_annotations,
-        }) catch {
-            bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "AOT wire program build failed"));
+        }, &aot_err) catch {
+            if (aot_err.items.len > 0) {
+                let msg = aot_err.items;
+                if (msg[msg.len - 1] == ')') {
+                    if (paren := std.mem.lastIndexOf(u8, msg, " (")) {
+                        if (std.mem.indexOfScalar(u8, msg[paren + 2 .. msg.len - 1], ':') != null) {
+                            msg = msg[0..paren];
+                        }
+                    }
+                }
+                bun.handleOom(_.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "{s}", .{msg}));
+            } else {
+                bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "AOT wire program build failed"));
+            }
             return .{ .@"err" = error.CompilationFailed };
         };
         defer program.~init();

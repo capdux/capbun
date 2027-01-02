@@ -4006,3 +4006,8 @@
 - **`yarn-berry` 与 `libc` 禁用过滤**: 恢复 `Output.err` 与 `stripNpmProtocol`，修复 `override_selector.cp` 对 `npm:>=1.0.1` 的切分，并在 `npm.cp`/`Meta.cp`/`Tree.cp` 及全部 9 处调用点补齐 `libc` 过滤。
 - **trim**: `generate-removable-features.ts` 与 `RemovedFeature.cpp` 补齐 `name` 字段使 `Bun__removableFeatureName` 返回特性标识符；`bundle-modules.ts` 补齐 `BUILTINS_HEADER_SIZE = 48`；`create-hash-table.ts` 移植 `createHashTables`。
 - **测试环境**: `systemd-run --scope --slice=agy.slice` 中 `TasksMax=128` 不足以支撑多线程 Bun 测试，后续统一提升至 `TasksMax=1024`。
+
+## Wave 23 (2027-01-02)
+- `build_command.cp` 新增 `emitProgramVia4StageWithError` / `emitProgramVia4StageWithTextsAndError`；`JSBundleCompletionTask.cp` 在 `runAotOnBundleThread` 中剥离尾部 ` (<file>:<line>:<col>)` 后将精确错误文案写入 `_.log`，使 `aot-unknown-flags.test.ts` 达到 **57p/0f**。
+- 重编嵌入 `worker_threads.ts` 的 `#onExitPromise = e.code` 顺序修复，使 `what-a-worker-wrote-before-it-exits-is-read.test.ts` 达到 **4p/0f**。
+- `Package.cp` 将 `scoped` overrides 比较改为顺序无关，修复 `a resolution keyed on an npm: alias, and on a range after npm:`。

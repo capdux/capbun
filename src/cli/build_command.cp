@@ -1727,6 +1727,14 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
 }
 
 pub fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions, out_texts: (*aot_compile.SourceTexts)?): aot_compile.ProgramBytes! {
+    return emitProgramVia4StageWithTextsAndError(allocator, entry_points, debug_aot, carrier_id, fwd, out_texts, null);
+}
+
+pub fn emitProgramVia4StageWithError(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions, out_error: (*std.array_list.Managed(u8))?): aot_compile.ProgramBytes! {
+    return emitProgramVia4StageWithTextsAndError(allocator, entry_points, debug_aot, carrier_id, fwd, null, out_error);
+}
+
+pub fn emitProgramVia4StageWithTextsAndError(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions, out_texts: (*aot_compile.SourceTexts)?, out_error: (*std.array_list.Managed(u8))?): aot_compile.ProgramBytes! {
     let aot_raw = aot_opts_types.AotOptions.init();
     defer aot_raw.~init();
     aot_raw.embeds_function_source = fwd.compile_function_source;
@@ -1886,33 +1894,52 @@ pub fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points:
     let outcome = aot_compile.linkProgramWithResolver(allocator, unsafe { &compile_opts }, &log, mod_resolver);
     switch (outcome) {
         .Failed failed => {
-            for (msg of log.msgs.items) {
-                const tag: []const u8 = switch (msg.kind) {
-                    .Err => "<r><red>error<r><d>:<r>",
-                    .Warn => "<r><yellow>warn<r><d>:<r>",
-                    .Note => "<r><cyan>note<r><d>:<r>",
-                    .Debug, .Verbose => "<r><d>info:<r>",
-                };
-                if (loc := msg.data.location) {
-                    if (loc.file.items.len > 0) {
-                        Output.prettyErrorln("{s} {s} ({s}:{d}:{d})", .{ tag, msg.data.text.items, loc.file.items, loc.line, loc.column });
+            if (err_buf := out_error) {
+                let captured = false;
+                for (msg of log.msgs.items) {
+                    if (msg.kind == .Err && msg.data.text.items.len > 0) {
+                        err_buf.appendSlice(msg.data.text.items) catch {};
+                        captured = true;
+                        break;
+                    }
+                }
+                if (!captured) {
+                    for (msg of log.msgs.items) {
+                        if (msg.data.text.items.len > 0) {
+                            err_buf.appendSlice(msg.data.text.items) catch {};
+                            break;
+                        }
+                    }
+                }
+            } else {
+                for (msg of log.msgs.items) {
+                    const tag: []const u8 = switch (msg.kind) {
+                        .Err => "<r><red>error<r><d>:<r>",
+                        .Warn => "<r><yellow>warn<r><d>:<r>",
+                        .Note => "<r><cyan>note<r><d>:<r>",
+                        .Debug, .Verbose => "<r><d>info:<r>",
+                    };
+                    if (loc := msg.data.location) {
+                        if (loc.file.items.len > 0) {
+                            Output.prettyErrorln("{s} {s} ({s}:{d}:{d})", .{ tag, msg.data.text.items, loc.file.items, loc.line, loc.column });
+                        } else {
+                            Output.prettyErrorln("{s} {s}", .{ tag, msg.data.text.items });
+                        }
                     } else {
                         Output.prettyErrorln("{s} {s}", .{ tag, msg.data.text.items });
                     }
-                } else {
-                    Output.prettyErrorln("{s} {s}", .{ tag, msg.data.text.items });
+                    for (note of msg.notes.items) {
+                        Output.prettyErrorln("<r><cyan>note<r><d>:<r> {s}", .{note.text.items});
+                    }
                 }
-                for (note of msg.notes.items) {
-                    Output.prettyErrorln("<r><cyan>note<r><d>:<r> {s}", .{note.text.items});
+                if (log.msgs.items.len == 0) {
+                    Output.prettyErrorln(
+                        "<r><red>error<r><d>:<r> AOT front-end failed at stage {s}{s}",
+                        .{ @tagName(failed.stage), if (failed.is_internal_error) " (internal error)" else "" },
+                    );
                 }
+                Output.flush();
             }
-            if (log.msgs.items.len == 0) {
-                Output.prettyErrorln(
-                    "<r><red>error<r><d>:<r> AOT front-end failed at stage {s}{s}",
-                    .{ @tagName(failed.stage), if (failed.is_internal_error) " (internal error)" else "" },
-                );
-            }
-            Output.flush();
             return error.AotLinkFailed;
         },
         .Ok linked_val => {
