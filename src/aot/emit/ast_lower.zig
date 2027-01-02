@@ -9697,6 +9697,10 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             if ((!self.cur_terminated)) {
                 const final_exp = try self.emitPropGet(cjs_mod_obj, exports_pk);
                 _ = try self.emitPropSet(g_init, exp_pk, 0, final_exp);
+                if (std.mem.endsWith(u8, self.entry_path, ".cjs")) {
+                    const def_var = try self.ensureExportVar("default");
+                    _ = try self.emitPutModuleVariable(def_var, final_exp);
+                }
                 _ = self.setReturn(self.cur_block, final_exp);
             }
             const init_code_start = @as(u32, @intCast(self.code.items.len));

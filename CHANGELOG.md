@@ -5382,3 +5382,7 @@
 
 ## Wave 33 (2027-01-02)
 - `src/jsc/bindings/BunAOTRuntime.cpp`（修复多入口 `--compile --aot` 入口模块选择）
+
+## Wave 34 (2027-01-02) — `3,068 → 3,069 PASS` (+1 FULL PASS)
+- `src/aot/emit/ast_lower.{cp,zig}`（`.cjs` 模块尾部发出 `ensureExportVar("default")` + `emitPutModuleVariable`，关闭 `import-of-a-file-url-with-a-query.test.ts` **30p/0f**）
+- `test/stats.db`（WAL truncated，新增 +1 `PASS`）

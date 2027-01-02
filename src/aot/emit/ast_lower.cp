@@ -8808,6 +8808,10 @@ pub const LoweredModule = struct {
         if (!_.cur_terminated) {
             const final_exp = _.emitPropGet(cjs_mod_obj, exports_pk)?;
             * = _.emitPropSet(g_init, exp_pk, 0, final_exp)?;
+            if (std.mem.endsWith(u8, _.entry_path, ".cjs")) {
+                const def_var = _.ensureExportVar("default")?;
+                * = _.emitPutModuleVariable(def_var, final_exp)?;
+            }
             _.setReturn(_.cur_block, final_exp);
         }
 

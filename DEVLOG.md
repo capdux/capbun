@@ -4037,3 +4037,6 @@
 
 ## Wave 33 (2027-01-02)
 - `discoverModulesDFS` 反向后序压入导致 `entry_paths[0]` 位于 `tableModules` 最后一个 `isEntryPoint()` 槽位；移除 `BunAOTRuntime.cpp:304` 的 `break;` 后，所有多入口 `--compile --aot` 可执行文件正确执行首个入口模块。
+
+## Wave 34 (2027-01-02)
+- 在 `ast_lower.cp:8808-8814` 对 `.cjs` 模块尾部调用 `ensureExportVar("default")` 与 `emitPutModuleVariable(def_var, final_exp)`，使 `--compile --aot` 下动态 `import("./file.cjs")` 正确暴露 `default = module.exports`，`import-of-a-file-url-with-a-query.test.ts` 达到 **30p/0f**。

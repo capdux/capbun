@@ -4834,3 +4834,9 @@
 - **改动**: `src/jsc/bindings/BunAOTRuntime.cpp`（移除 `evaluateEntryModulePromise` 循环中的 `break;`，选中后序 DFS 末尾的 `entry_paths[0]`）。
 - **验证**: `import-of-a-file-url-with-a-query.test.ts`（**29p/1f**）已正确执行 `main.mjs` 并带真实路径堆栈，仅剩 `file.cjs` 动态 `import()` 缺少 `.default` 导出。
 - **统计**: `PASS 3,068 / 4,833` (**63.48%**)。
+
+### Wave 34 阶段性提交 (`3,068 → 3,069 PASS`, **+1 FULL PASS**)
+- **时间**: `2027-01-02T22:33:55+11:00`
+- **新增通过 (1)**:
+  - `test/js/bun/resolve/import-of-a-file-url-with-a-query.test.ts` (**30p/0f/0s**, `82.8s` — `FAIL` → `PASS`！`ast_lower.cp` 为 `.cjs` 补齐 `default` 导出绑定 + Wave 33 修复多入口 `--compile --aot` 入口模块选择！)
+- **最新统计 (`test/stats.db`, `version='1.5.0'`)**: `PASS 3,069` / `FAIL 170` / `TIMEOUT 24` / `FROZEN_WEBKIT 1,143` / `FROZEN_UNIMPLEMENTED 410` / `FROZEN_DEP 14` / `FROZEN_ENV 3`（合计 `4,833`，通过率 **63.50%**）。
