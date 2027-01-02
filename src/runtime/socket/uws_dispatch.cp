@@ -147,4 +147,5 @@ const tables = ({
     * = us_dispatch_long_timeout; * = us_dispatch_end; * = us_dispatch_connect_error;
     * = us_dispatch_connecting_error; * = us_dispatch_handshake;
     * = us_dispatch_ssl_error; * = us_dispatch_ssl_raw_tap;
+    * = bun.api.socket.us_dispatch_psk;
 }

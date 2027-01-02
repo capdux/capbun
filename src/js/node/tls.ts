@@ -6,9 +6,10 @@ const addServerName = $newZigFunction("Listener.zig", "jsAddServerName", 3);
 const upgradeDuplexToTLS = $newZigFunction("runtime/socket/socket.zig", "jsUpgradeDuplexToTLS", 2);
 const { throwNotImplemented, ConnResetException } = require("internal/shared");
 const ObjectPrototypeHasOwnProperty = Object.prototype.hasOwnProperty;
-const { throwOnInvalidTLSArray } = require("internal/tls");
+const { throwOnInvalidTLSArray, readPskOptions } = require("internal/tls");
 const { validateString, validateFunction, validateArray, validateNumber } = require("internal/validators");
 
+const kBytesRead = Symbol.for("::bunnetBytesRead::");
 const { Server: NetServer, Socket: NetSocket } = net;
 
 const getBundledRootCertificates = $newCppFunction("NodeTLS.cpp", "getBundledRootCertificates", 1);
@@ -665,6 +666,7 @@ let netClientSocketChannel;
 const kerrorEmitted = Symbol.for("::buntlsErrorEmitted::");
 const khandshakeTimer = Symbol.for("::buntlsHandshakeTimer::");
 const kOrigServername = Symbol("kOrigServername");
+const kPsk = Symbol.for("::bunPsk::");
 
 function TLSSocket(socket?, options?) {
   this[ksecureContext] = undefined;
@@ -689,6 +691,7 @@ function TLSSocket(socket?, options?) {
   this.encrypted = true;
   this.clientRenegotiationLimit = undefined;
   this.clientRenegotiationWindow = undefined;
+  this[kPsk] = undefined;
 
   const isStreamLike = s =>
     s != null &&
@@ -719,9 +722,9 @@ function TLSSocket(socket?, options?) {
 
   NetSocket.$call(
     this,
-    options.readable === undefined && options.writable === undefined
+    options.readable === undefined && options.writable === undefined && options.typeOfService === undefined
       ? options
-      : { ...options, readable: undefined, writable: undefined },
+      : { ...options, readable: undefined, writable: undefined, typeOfService: undefined },
   );
 
   this.on("error", this._tlsError);
@@ -733,6 +736,9 @@ function TLSSocket(socket?, options?) {
   this.secureOptions = options.secureOptions;
   this.minVersion = options.minVersion;
   this.maxVersion = options.maxVersion;
+
+  const psk = readPskOptions(options, Boolean(options.isServer));
+  if (psk) this[kPsk] = psk;
 
   if (typeof options === "object") {
     const { ALPNProtocols, ALPNCallback } = options;
@@ -852,7 +858,7 @@ function TLSSocket(socket?, options?) {
             const self = s.data?.self;
             if (!self) return;
             self._unrefTimer();
-            self.bytesRead += buffer.length;
+            self[kBytesRead] = (self[kBytesRead] || 0) + buffer.length;
             if (!self.push(buffer)) s.pause();
           },
           drain(s) {
@@ -1293,6 +1299,8 @@ function Server(options, secureConnectionListener): void {
   this.ALPNProtocols = undefined;
   this.ALPNCallback = undefined;
   this._SNICallback = undefined;
+  const psk = options != null && typeof options === "object" ? readPskOptions(options, true) : undefined;
+  this[kPsk] = psk;
 
   if (options != null && typeof options === "object") {
     const sniCallback = options.SNICallback;
@@ -1336,6 +1344,8 @@ function Server(options, secureConnectionListener): void {
       ALPNProtocols: this.ALPNProtocols,
       ALPNCallback: this.ALPNCallback,
       SNICallback: this._SNICallback,
+      pskCallback: psk?.callback,
+      pskIdentityHint: psk?.identityHint,
       ciphers: this.ciphers,
       sigalgs: this.sigalgs,
       secureContext: this._secureContext,
@@ -1525,6 +1535,7 @@ function Server(options, secureConnectionListener): void {
         ciphers: this.ciphers,
         sigalgs: this.sigalgs,
         secureContext: this._secureContext?.context,
+        [kPsk]: psk,
       },
       TLSSocket,
     ];

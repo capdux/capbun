@@ -1085,6 +1085,23 @@ pub const increx = compile.@"(key: RedisKey, ...args: RedisKey[])"("increx", "IN
 pub const object = compile.@"(...strings: string[])"("object", "OBJECT", .not_subscriber).call;
 pub const xautoclaim = compile.stringsPage("xautoclaim", "XAUTOCLAIM", .not_subscriber).call;
 pub const xgroup = compile.@"(...strings: string[])"("xgroup", "XGROUP", .not_subscriber).call;
+pub const jsClient = compile.@"(...strings: string[], options?: ReplyOptions)"("client", "CLIENT", .dont_care).call;
+pub const jsCommand = compile.@"(...strings: string[], options?: ReplyOptions)"("command", "COMMAND", .not_subscriber).call;
+pub const config = compile.@"(...strings: string[], options?: ReplyOptions)"("config", "CONFIG", .not_subscriber).call;
+pub const echo = compile.@"(key: RedisKey, options?: ReplyOptions)"("echo", "ECHO", "message", .not_subscriber).call;
+pub const evalsha = compile.@"(...strings: string[], options?: ReplyOptions)"("evalsha", "EVALSHA", .not_subscriber).call;
+pub const fcall = compile.@"(...strings: string[], options?: ReplyOptions)"("fcall", "FCALL", .not_subscriber).call;
+pub const function = compile.@"(...strings: string[], options?: ReplyOptions)"("function", "FUNCTION", .not_subscriber).call;
+pub const geosearch = compile.@"(...strings: string[], options?: ReplyOptions)"("geosearch", "GEOSEARCH", .not_subscriber).call;
+pub const lcs = compile.@"(...strings: string[], options?: ReplyOptions)"("lcs", "LCS", .not_subscriber).call;
+pub const sort = compile.@"(...strings: string[], options?: ReplyOptions)"("sort", "SORT", .not_subscriber).call;
+pub const xclaim = compile.@"(...strings: string[], options?: ReplyOptions)"("xclaim", "XCLAIM", .not_subscriber).call;
+pub const xinfo = compile.@"(...strings: string[], options?: ReplyOptions)"("xinfo", "XINFO", .not_subscriber).call;
+pub const xpending = compile.@"(...strings: string[], options?: ReplyOptions)"("xpending", "XPENDING", .not_subscriber).call;
+pub const xrange = compile.@"(...strings: string[], options?: ReplyOptions)"("xrange", "XRANGE", .not_subscriber).call;
+pub const xread = compile.@"(...strings: string[], options?: ReplyOptions)"("xread", "XREAD", .not_subscriber).call;
+pub const xreadgroup = compile.@"(...strings: string[], options?: ReplyOptions)"("xreadgroup", "XREADGROUP", .not_subscriber).call;
+pub const xrevrange = compile.@"(...strings: string[], options?: ReplyOptions)"("xrevrange", "XREVRANGE", .not_subscriber).call;
 
 pub fn publish(
     client: *JSValkeyClient,

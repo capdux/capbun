@@ -338,6 +338,13 @@ extern "C"
       }
   }
 
+  bool uws_res_has_fully_drained(int ssl, uws_res_t *res) nonnull_fn_decl;
+
+  bool uws_res_has_fully_drained(int ssl, uws_res_t *res)
+  {
+      return uws_res_get_buffered_amount(ssl, res) == 0;
+  }
+
   void uws_app_any(int ssl, uws_app_t *app, const char *pattern_ptr, size_t pattern_len, uws_method_handler handler, void *user_data)
   {
     std::string_view pattern = std::string_view(pattern_ptr, pattern_len);

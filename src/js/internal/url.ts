@@ -31,7 +31,13 @@ function isURLInstance(value) {
   );
 }
 
+function toPathIfFileURL(fileURLOrPath) {
+  if (fileURLOrPath instanceof URL) return Bun.fileURLToPath(fileURLOrPath);
+  return isURLInstance(fileURLOrPath) ? require("node:url").fileURLToPath(fileURLOrPath) : fileURLOrPath;
+}
+
 export default {
   isURLInstance,
+  toPathIfFileURL,
   urlToHttpOptions,
 };

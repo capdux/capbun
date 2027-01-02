@@ -81,7 +81,7 @@ const ArrayPrototypeIncludes = Array.prototype.includes;
 const ArrayPrototypePush = Array.prototype.push;
 const MathMax = Math.max;
 
-const { UV_ECANCELED, UV_ETIMEDOUT, UV_ENOBUFS, UV_EISCONN, UV_ECONNRESET } = process.binding("uv");
+const { UV_ECANCELED, UV_ETIMEDOUT, UV_ENOBUFS, UV_EISCONN, UV_ECONNRESET, UV_EINVAL, UV_EBADF } = process.binding("uv");
 const isWindows = process.platform === "win32";
 const DEFAULT_IPV4_ADDR = "0.0.0.0";
 const DEFAULT_IPV6_ADDR = "::";
@@ -103,14 +103,17 @@ const upgradeDuplexToTLS = $newZigFunction("runtime/socket/socket.zig", "jsUpgra
 const upgradeTLSDeferred = $newZigFunction("runtime/socket/socket.zig", "jsUpgradeTLSDeferred", 2);
 const isNamedPipeSocket = $newZigFunction("runtime/socket/socket.zig", "jsIsNamedPipeSocket", 1);
 const getBufferedAmount = $newZigFunction("runtime/socket/socket.zig", "jsGetBufferedAmount", 1);
+const usePsk = $newZigFunction("runtime/socket/socket.zig", "jsUsePsk", 2);
 
 const bunTlsSymbol = Symbol.for("::buntls::");
+const kPsk = Symbol.for("::bunPsk::");
 const kerrorEmitted = Symbol.for("::buntlsErrorEmitted::");
 const khandshakeTimer = Symbol.for("::buntlsHandshakeTimer::");
 const bunSocketServerOptions = Symbol.for("::bunnetserveroptions::");
 const owner_symbol = Symbol("owner_symbol");
 
 const kServerSocket = Symbol("kServerSocket");
+const kBytesRead = Symbol.for("::bunnetBytesRead::");
 const kBytesWritten = Symbol("kBytesWritten");
 const kAdoptedFd = Symbol("kAdoptedFd");
 const kUnref = Symbol("kUnref");
@@ -119,6 +122,7 @@ const bunTLSConnectOptions = Symbol.for("::buntlsconnectoptions::");
 const kReinitializeHandle = Symbol("kReinitializeHandle");
 
 const kRealListen = Symbol("kRealListen");
+const kSetTOS = Symbol("kSetTOS");
 const kSetNoDelay = Symbol("kSetNoDelay");
 const kSetKeepAlive = Symbol("kSetKeepAlive");
 const kSetKeepAliveInitialDelay = Symbol("kSetKeepAliveInitialDelay");
@@ -209,7 +213,7 @@ function deliverOnread(self: any) {
       nread = toCopy;
     }
 
-    self.bytesRead += nread;
+    self[kBytesRead] += nread;
     let ret: any;
     let threw = true;
     try {
@@ -253,7 +257,22 @@ function emitCloseNT(self, hasError) {
 }
 function detachSocket(self) {
   if (!self) self = this;
+  const handle = self._handle;
+  if (!handle) return;
+  if (typeof handle.bytesRead === "number") {
+    const state = self[kOnreadState];
+    let declined = 0;
+    if (state) {
+      for (let i = 0; i < state.tail.length; i++) declined += state.tail[i].length;
+      declined -= state.tailOffset;
+    }
+    self[kBytesRead] = handle.bytesRead - declined;
+  }
+  if (typeof handle.bytesWritten === "number") {
+    self[kBytesWritten] = handle.bytesWritten;
+  }
   self._handle = null;
+  self._sockname = null;
 }
 function deepestPendingUpgradedWrite(sock) {
   let pending = null;
@@ -343,7 +362,7 @@ const SocketHandlers: SocketHandler = {
     if (!self) return;
 
     self._unrefTimer();
-    self.bytesRead += buffer.length;
+    self[kBytesRead] += buffer.length;
     const tlsSink = self[kTLSDataSink];
     if (tlsSink) {
       try {
@@ -432,6 +451,7 @@ const SocketHandlers: SocketHandler = {
 
     self.emit("error", error);
   },
+  pskCallback: handlePskCallback,
   open(socket) {
     const self = socket.data;
     if (!self) return;
@@ -449,6 +469,11 @@ const SocketHandlers: SocketHandler = {
       if (session) {
         self.setSession(session);
       }
+    }
+    startPsk(self, socket);
+
+    if (self[kSetTOS] !== undefined && socket.setTypeOfService) {
+      socket.setTypeOfService(self[kSetTOS]);
     }
 
     if (self[kSetNoDelay]) {
@@ -647,7 +672,28 @@ function SocketEmitEndNT(self, _err?) {
   }
 }
 
+function startPsk(self, socket) {
+  const psk = self?.[kPsk];
+  if (!psk) return;
+  const identityHint = psk.identityHint ?? "";
+  if (!require("internal/tls").isValidPskIdentityHint(identityHint) || !usePsk(socket, identityHint)) {
+    throw $ERR_TLS_PSK_SET_IDENTITY_HINT_FAILED();
+  }
+}
+
+function handlePskCallback(socket, peerName) {
+  const data = socket.data;
+  const self = data?.self ?? data;
+  if (!self) return;
+  const psk = self[kPsk];
+  if (self.destroyed || !psk) return;
+  if (self.isServer) self.servername = socket.getServername();
+  const answer = require("internal/tls").askPskCallback(self, psk.callback, peerName);
+  return self.destroyed || (self.isServer && self[kupgraded]?.destroyed) ? undefined : answer;
+}
+
 const ServerHandlers: SocketHandler<NetSocket> = {
+  pskCallback: handlePskCallback,
   serverName(server, servername, socket) {
     const cb = (server as any)?._SNICallback;
     if (typeof cb !== "function" || !servername) {
@@ -675,7 +721,7 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     if (!self) return;
 
     self._unrefTimer();
-    self.bytesRead += buffer.length;
+    self[kBytesRead] += buffer.length;
     const tlsSink = self[kTLSDataSink];
     if (tlsSink) {
       try {
@@ -722,8 +768,8 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     const pauseOnConnect = Boolean(self.pauseOnConnect);
     const { connectionListener, [kSocketClass]: SClass, requestCert, rejectUnauthorized } = options;
     const socketOpts = self._secureContext
-      ? { allowHalfOpen: self.allowHalfOpen, secureContext: self._secureContext }
-      : { allowHalfOpen: self.allowHalfOpen };
+      ? { allowHalfOpen: self.allowHalfOpen, secureContext: self._secureContext, pskCallback: undefined }
+      : { allowHalfOpen: self.allowHalfOpen, pskCallback: undefined };
     const _socket = new SClass(socketOpts) as NetSocket | TLSSocket;
     _socket.isServer = true;
     if (typeof _socket[bunTlsSymbol] === "function") {
@@ -732,6 +778,10 @@ const ServerHandlers: SocketHandler<NetSocket> = {
     }
 
     _socket[kAttach](this.localPort, socket);
+    if (self[kPsk]) {
+      _socket[kPsk] = self[kPsk];
+      startPsk(_socket, socket);
+    }
 
     if (self.blockList) {
       const addressType = isIP(socket.remoteAddress);
@@ -940,6 +990,7 @@ const ServerHandlers: SocketHandler<NetSocket> = {
 
 // TODO: SocketHandlers2 is a bad name but its temporary. reworking the Server in a followup PR
 const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_handle"]>["data"]> = {
+  pskCallback: handlePskCallback,
   open(socket) {
     $debug("Bun.Socket open");
     if (!socket.data) return;
@@ -958,9 +1009,11 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     if (options) {
       const { session } = options;
       if (session) {
+        if (!self._handle) self._handle = socket;
         self.setSession(session);
       }
     }
+    startPsk(self, socket);
     if (self[kupgraded]) {
       self.connecting = false;
       if (self._pendingData != null) {
@@ -974,7 +1027,7 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
     const { self } = socket.data;
     if (!self) return;
     self._unrefTimer();
-    self.bytesRead += buffer.length;
+    self[kBytesRead] += buffer.length;
     const tlsSink = self[kTLSDataSink];
     if (tlsSink) {
       try {
@@ -1273,6 +1326,10 @@ const SocketHandlers2: SocketHandler<NonNullable<import("node:net").Socket["_han
 
 function kConnectTcp(self, addressType, req, address, port) {
   $debug("SocketHandle.kConnectTcp", addressType, address, port);
+  // Node dials through the handle, and @mswjs/interceptors replaces these methods to take over the connection.
+  const handle = self._handle;
+  const replaced = addressType === 6 ? handle?.connect6 : handle?.connect;
+  if (typeof replaced === "function") return replaced.$call(handle, req, address, port);
   return kConnectDispatch(self, req, {
     hostname: address,
     port,
@@ -1286,6 +1343,9 @@ function kConnectTcp(self, addressType, req, address, port) {
 
 function kConnectPipe(self, req, address) {
   $debug("SocketHandle.kConnectPipe");
+  const handle = self._handle;
+  const replaced = handle?.connect;
+  if (typeof replaced === "function") return replaced.$call(handle, req, address);
   return kConnectDispatch(self, req, {
     hostname: address,
     unix: address,
@@ -1357,8 +1417,10 @@ function Socket(options?) {
       }
     }
   }
+  let typeOfService: number | undefined;
   if (opts?.typeOfService !== undefined) {
     validateInt32(opts.typeOfService, "options.typeOfService", 0, 255);
+    typeOfService = opts.typeOfService;
   }
 
   const readable = opts.readable !== undefined ? Boolean(opts.readable) : true;
@@ -1384,6 +1446,9 @@ function Socket(options?) {
   this[kpendingRead] = undefined;
   this[kupgraded] = null;
 
+  if (typeOfService !== undefined) {
+    this[kSetTOS] = typeOfService;
+  }
   this[kSetNoDelay] = Boolean(noDelay);
   this[kSetKeepAlive] = Boolean(keepAlive);
   // Bun's native _handle.setKeepAlive takes milliseconds (it is the public
@@ -1391,7 +1456,7 @@ function Socket(options?) {
   this[kSetKeepAliveInitialDelay] = MathMax(0, ~~keepAliveInitialDelay);
 
   this[khandlers] = SocketHandlers2;
-  this.bytesRead = 0;
+  this[kBytesRead] = 0;
   this[kBytesWritten] = undefined;
   this[kclosed] = false;
   this[kended] = false;
@@ -1513,15 +1578,36 @@ Object.defineProperty(Socket.prototype, "bufferSize", {
   },
 });
 
+// https://github.com/nodejs/node/blob/v26.3.0/lib/net.js#L939-L950
+Object.defineProperty(Socket.prototype, "bytesRead", {
+  configurable: false,
+  enumerable: true,
+  get: function () {
+    const handle = this._handle;
+    if (handle && typeof handle.bytesRead === "number") {
+      const state = this[kOnreadState];
+      let declined = 0;
+      if (state) {
+        for (let i = 0; i < state.tail.length; i++) declined += state.tail[i].length;
+        declined -= state.tailOffset;
+      }
+      return handle.bytesRead - declined;
+    }
+    return this[kBytesRead] || 0;
+  },
+});
+
+// https://github.com/nodejs/node/blob/v26.3.0/lib/net.js#L1043-L1045
 Object.defineProperty(Socket.prototype, "_bytesDispatched", {
   get: function () {
-    return this[kBytesWritten] || 0;
+    const handle = this._handle;
+    return (handle && typeof handle.bytesWritten === "number" ? handle.bytesWritten : this[kBytesWritten]) || 0;
   },
 });
 
 Object.defineProperty(Socket.prototype, "bytesWritten", {
   get: function () {
-    let bytes = this[kBytesWritten] || 0;
+    let bytes = this._bytesDispatched;
     const data = this._pendingData;
     const writableBuffer = this.writableBuffer;
     if (!writableBuffer) return undefined;
@@ -1554,6 +1640,10 @@ Socket.prototype[kAttach] = function (port, socket) {
   socket.timeout(0);
   this._handle = socket;
   this.connecting = false;
+
+  if (this[kSetTOS] !== undefined && socket.setTypeOfService) {
+    socket.setTypeOfService(this[kSetTOS]);
+  }
 
   if (this[kSetNoDelay]) {
     socket.setNoDelay(true);
@@ -2203,15 +2293,21 @@ Socket.prototype[kUpgradeServerTLS] = function (connection, tls, socketHandlers)
     connection.once("connect", onUpgradedConnect.bind(null, this, connection));
   }
   const origDrain = socketHandlers.drain;
-  const handlers = origDrain
-    ? {
-        ...socketHandlers,
-        drain(s) {
+  const origOpen = socketHandlers.open;
+  const handlers = {
+    ...socketHandlers,
+    open(s) {
+      origOpen?.(s);
+      startPsk(s.data?.self, s);
+    },
+    drain: origDrain
+      ? s => {
           SocketHandlers2.drain!(s);
           origDrain(s);
-        },
-      }
-    : { ...socketHandlers, drain: SocketHandlers2.drain };
+        }
+      : SocketHandlers2.drain,
+    pskCallback: handlePskCallback,
+  };
   const options = {
     isServer: true,
     tls,
@@ -2390,6 +2486,53 @@ Socket.prototype.setNoDelay = function setNoDelay(enable = true) {
   return this;
 };
 
+// EINVAL is a unix socket, EBADF is TLS over a stream. Node's Pipe and TLSWrap lack these methods, so it only caches the value.
+function handleHasNoTypeOfService(socket, err) {
+  return err === UV_EINVAL || (err === UV_EBADF && !socket.connecting);
+}
+
+// Matches Node's setTypeOfService/getTypeOfService (lib/net.js + TCPWrap).
+// The native handle does the setsockopt (IP_TOS / IPV6_TCLASS); a socket
+// without a handle yet caches the value and applies it on connect.
+Socket.prototype.setTypeOfService = function setTypeOfService(tos) {
+  if (Number.isNaN(tos)) {
+    throw $ERR_INVALID_ARG_TYPE("tos", "number", tos);
+  }
+  validateInt32(tos, "tos", 0, 255);
+
+  if (!this._handle || !this._handle.setTypeOfService) {
+    this[kSetTOS] = tos;
+    return this;
+  }
+
+  if (tos !== this[kSetTOS]) {
+    this[kSetTOS] = tos;
+    const err = this._handle.setTypeOfService(tos);
+    // Windows often restricts TOS or reports errors even when partially
+    // applied - best-effort there, the way Node treats it.
+    if (err && !isWindows && !handleHasNoTypeOfService(this, err)) {
+      throw new ErrnoException(err, "setTypeOfService");
+    }
+  }
+  return this;
+};
+
+Socket.prototype.getTypeOfService = function getTypeOfService() {
+  if (!this._handle || !this._handle.getTypeOfService) {
+    return this[kSetTOS] !== undefined ? this[kSetTOS] : 0;
+  }
+  const res = this._handle.getTypeOfService();
+  if (typeof res === "number" && res < 0) {
+    // getsockopt(IP_TOS) commonly fails on Windows: fall back to the cached
+    // value the way Node does.
+    if (isWindows || handleHasNoTypeOfService(this, res)) {
+      return this[kSetTOS] !== undefined ? this[kSetTOS] : 0;
+    }
+    throw new ErrnoException(res, "getTypeOfService");
+  }
+  return res;
+};
+
 Socket.prototype.setTimeout = {
   setTimeout(msecs, callback) {
     if (this.destroyed) return this;
@@ -2442,36 +2585,34 @@ Socket.prototype.destroySoon = function destroySoon() {
 };
 
 //TODO: migrate to native
+// Writable calls this with two chunks or more.
 Socket.prototype._writev = function _writev(data, callback) {
-  const allBuffers = data.allBuffers;
-  const chunks = data;
-  if (allBuffers) {
-    if (data.length === 1) {
-      return this._write(data[0], "buffer", callback);
-    }
-    for (let i = 0; i < data.length; i++) {
-      data[i] = data[i].chunk;
-    }
-  } else {
-    if (data.length === 1) {
-      const { chunk, encoding } = data[0];
-      return this._write(chunk, encoding, callback);
-    }
-    for (let i = 0; i < data.length; i++) {
-      const { chunk, encoding } = data[i];
-      if (typeof chunk === "string") {
-        data[i] = Buffer.from(chunk, encoding);
-      } else {
-        data[i] = chunk;
-      }
-    }
-  }
-  const chunk = Buffer.concat(chunks || []);
-  return this._write(chunk, "buffer", callback);
+  return this._writeGeneric(true, data, "", callback);
 };
 
 Socket.prototype._write = function _write(chunk, encoding, callback) {
-  $debug("Socket.prototype._write");
+  return this._writeGeneric(false, chunk, encoding, callback);
+};
+
+function joinChunks(data) {
+  // An HTTP message ends with an empty write, whose callback is its 'finish'. A lone string needs no copy, and nobody can change it while part of it waits.
+  let only;
+  let count = 0;
+  for (let i = 0; i < data.length; i++) {
+    if (data[i].chunk.length !== 0 && ++count === 1) only = data[i];
+  }
+  if (count === 1 && typeof only.chunk === "string") return only;
+  for (let i = 0; i < data.length; i++) {
+    const { chunk, encoding } = data[i];
+    data[i] = typeof chunk === "string" ? Buffer.from(chunk, encoding) : chunk;
+  }
+  return { chunk: Buffer.concat(data), encoding: "buffer" };
+}
+
+// Node writes through this, and @mswjs/interceptors replaces it to read what a connection that it takes over is sent.
+Socket.prototype._writeGeneric = function _writeGeneric(writev, chunk, encoding, callback) {
+  $debug("Socket.prototype._writeGeneric");
+  if (writev) ({ chunk, encoding } = joinChunks(chunk));
   // If we are still connecting, then buffer this for later.
   // The Writable logic will buffer up any more writes while
   // waiting for this one to be done.
@@ -2485,7 +2626,7 @@ Socket.prototype._write = function _write(chunk, encoding, callback) {
     this.once("connect", function connect() {
       this.off("close", onClose);
       if (this._pendingData !== chunk || this[kwriteCallback] !== callback) return;
-      this._write(chunk, encoding, callback);
+      this._writeGeneric(false, chunk, encoding, callback);
     });
     this.once("close", onClose);
     return;
@@ -3097,6 +3238,10 @@ function afterConnect(status, handle, req, readable, writable) {
       self.end();
     }
     self._unrefTimer();
+
+    if (self[kSetTOS] !== undefined && self._handle.setTypeOfService) {
+      self._handle.setTypeOfService(self[kSetTOS]);
+    }
 
     if (self[kSetNoDelay] && self._handle.setNoDelay) {
       self._handle.setNoDelay(true);
@@ -3810,6 +3955,8 @@ function initSocketHandle(self) {
   self._sockname = null;
   self[kclosed] = false;
   self[kended] = false;
+  self[kBytesRead] = 0;
+  self[kBytesWritten] = 0;
 
   // Handle creation may be deferred to bind() or connect() time.
   if (self._handle) {

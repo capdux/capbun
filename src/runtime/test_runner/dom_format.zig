@@ -634,7 +634,7 @@ pub fn hostCheckLength(self: *Printer, printed: usize, copied: usize) JsError!vo
     }
     
 pub fn hostPrint(self: *Printer, value: JSValue, indent: u32, depth: u32) JsError!void {
-            var raw = self.out.takeRaw();
+            var raw = RawBytes{  };
             _ = &raw;
             const st = (if ((self.host_kind == HostKind.Console)) (blk_u_17: {
             break :blk_u_17 Bun__DomFormat__consolePrint(self.host, (&raw), value);
@@ -643,7 +643,11 @@ pub fn hostPrint(self: *Printer, value: JSValue, indent: u32, depth: u32) JsErro
             break :blk_u_18 Bun__DomFormat__prettyPrint(self.host, (&raw), value, indent, depth);
 
 }));
-            self.out = ByteBuf.fromRaw(raw);
+            var tmp = ByteBuf.fromRaw(raw);
+            _ = &tmp;
+            var __tmp_moved = false; _ = &__tmp_moved;
+            defer if (!__tmp_moved) { __tmp_moved = true; cp_drop(tmp); };
+            _ = self.out.append(tmp.slice());
             _ = try statusToErr(st);
     }
     
@@ -1125,7 +1129,7 @@ pub fn captureInto(self: *Printer, entries: *Entries, key: OwnedBunString, value
             } else {
                 const start = self.out.len;
                 _ = try self.printValue(value, indent, depth);
-                _ = try self.hostCheckLength(start, (self.out.len - start));
+                _ = try self.hostCheckLength(start, (self.out.len -| start));
                 var captured = self.out.splitOff(start);
                 _ = &captured;
                 var __captured_moved = false; _ = &__captured_moved;
@@ -2354,6 +2358,9 @@ pub fn lengthOf(global: JSGlobalObjectPtr, list: JSValue) JsError!u32 {
 
 })) {
                 if ((num > 0.0)) {
+                    if (((!std.math.isFinite(num)) or (num >= 4294967295.0))) {
+                        return 4294967295;
+                    }
                     return @intFromFloat(num);
                 }
             }

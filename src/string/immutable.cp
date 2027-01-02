@@ -2475,6 +2475,7 @@ pub const withoutLeadingPathSeparator = paths_.withoutLeadingPathSeparator;
 pub const withoutLeadingSlash = paths_.withoutLeadingSlash;
 pub const withoutNTPrefix = paths_.withoutNTPrefix;
 pub const withoutTrailingSlash = paths_.withoutTrailingSlash;
+pub const withoutTrailingSep = paths_.withoutTrailingSep;
 pub const withoutTrailingSlashWindowsPath = paths_.withoutTrailingSlashWindowsPath;
 pub const basename = paths_.basename;
 

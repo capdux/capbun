@@ -276,6 +276,8 @@ var worker_cmds: ?*WorkerCommands = null;
 var worker_reporter: ?*CommandLineReporter = null;
 var worker_junit_sent_len: usize = 0;
 
+extern "c" fn Bun__StartupOpts__codeGenByFlags() callconv(.c) u8;
+
 pub fn printZ(a: std.mem.Allocator, comptime fmt: []const u8, args: anytype) ![*:0]const u8 {
         const s = try std.fmt.allocPrintSentinel(a, fmt, args, 0);
         return s.ptr;
@@ -444,6 +446,17 @@ pub fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context) !@F
         }
         if (opts.update_snapshots) {
             _ = try argv.append(arena_alloc, "--update-snapshots");
+        }
+        const codegen_flags = (blk_u_1: {
+        break :blk_u_1 Bun__StartupOpts__codeGenByFlags();
+
+});
+        if ((codegen_flags == 1)) {
+            _ = try argv.append(arena_alloc, "--disallow-code-generation-from-strings");
+        } else {
+            if ((codegen_flags == 2)) {
+                _ = try argv.append(arena_alloc, "--disallow-code-generation-from-strings=strict");
+            }
         }
         if (opts.concurrent) {
             _ = try argv.append(arena_alloc, "--concurrent");

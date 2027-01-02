@@ -830,9 +830,10 @@ export class MultiPartUpload {
                 let allocated_size = _.buffered.memoryCost();
                 let slice = _.buffered.slice();
 
-                if (_.enqueuePart(slice, allocated_size, false)?) {
-                    log("processMultiPart {s} {d} full buffer enqueued", .{ _.path, slice.len });
+                if (!_.hasBackpressure()) {
                     _.buffered = .{};
+                    * = _.enqueuePart(slice, allocated_size, false)?;
+                    log("processMultiPart {s} {d} full buffer enqueued", .{ _.path, slice.len });
                     return;
                 }
                 log("processMultiPart {s} {d} queue full", .{ _.path, slice.len });

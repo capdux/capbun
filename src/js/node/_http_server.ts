@@ -26,6 +26,8 @@ const {
   kInternalSocketData,
   serverSymbol,
   kHandle,
+  kLeaveHttp,
+  kUpgradeStream,
   kRealListen,
   tlsSymbol,
   optionsSymbol,
@@ -100,6 +102,7 @@ const kKeepAliveTimerArmed = Symbol("keepAliveTimeoutSet");
 const kClosingServers = Symbol("kClosingServers");
 const kCloseGeneration = Symbol("kCloseGeneration");
 const kUpgraded = Symbol("kUpgraded");
+const kSocket = Symbol("kSocket");
 const GlobalPromise = globalThis.Promise;
 const kEmptyBuffer = Buffer.alloc(0);
 const ObjectKeys = Object.keys;
@@ -553,6 +556,168 @@ Object.defineProperty(Server.prototype, "maxHeadersCount", {
 });
 
 Server.prototype[kIncomingMessage] = undefined;
+
+// ws.handleUpgrade() while uWS still owns the connection: from a 'request' listener, or before the body of an Upgrade request has ended.
+Server.prototype[kLeaveHttp] = function (socket, req) {
+  const http = socket?.[kHandle];
+  if (http === undefined) return;
+  if (req && req[kHandle] === undefined) {
+    req = socket.parser?.incoming ?? socket[kUpgradeStream]?.[kIncomingMessage] ?? socket[kRequest] ?? req;
+  }
+  const resHandle = req?.[kHandle] ?? socket._httpMessage?.[kHandle];
+  if (resHandle) {
+    resHandle.resume?.();
+    if (socket[kHandle] === undefined) return;
+    if (typeof resHandle.leaveHttp === "function") {
+      resHandle.leaveHttp(false);
+    }
+  } else if (typeof http.leaveHttp === "function") {
+    http.leaveHttp(false);
+  }
+  socket[kUpgraded] = true;
+  socket[kUpgradeStream] = undefined;
+  socket[kEnableStreaming]?.(true);
+  socket[kHandle]?.resume?.();
+  if (req && !req.complete) {
+    emitEOFIncomingMessage(req);
+  }
+};
+
+class UpgradeStream extends Duplex {
+  [kSocket];
+  [kIncomingMessage];
+
+  constructor(socket, req) {
+    super({
+      allowHalfOpen: Boolean(socket.allowHalfOpen),
+    });
+
+    this[kSocket] = socket;
+    this[kIncomingMessage] = req;
+
+    socket.on("error", err => this.destroy(err));
+    socket.on("close", () => this.destroy());
+    this.on("close", () => socket.destroy());
+    socket.on("timeout", () => this.emit("timeout"));
+
+    socket.on("end", () => {
+      this.push(null);
+      if (this.readableLength === 0) {
+        this.resume();
+      }
+    });
+  }
+
+  requestBodyCompleted(upgradeHead) {
+    this[kIncomingMessage] = null;
+
+    if (upgradeHead?.length > 0) {
+      if (!this.push(upgradeHead)) {
+        this[kSocket].pause();
+      }
+    }
+
+    this[kSocket].on("data", data => {
+      if (!this.push(data)) {
+        this[kSocket].pause();
+      }
+    });
+  }
+
+  _read(_size) {
+    this[kIncomingMessage]?.resume?.();
+    this[kSocket].resume();
+  }
+
+  _final(callback) {
+    const socket = this[kSocket];
+    if (socket.writableEnded) callback();
+    else socket.end(callback);
+  }
+
+  _write(chunk, encoding, callback) {
+    const socket = this[kSocket];
+    socket.write(chunk, encoding, callback);
+  }
+
+  _destroy(err, callback) {
+    this[kSocket].destroy(err);
+    callback(err);
+  }
+
+  setTimeout(msecs, callback) {
+    this[kSocket].setTimeout?.(msecs);
+    if (callback !== undefined) {
+      if (msecs === 0) this.removeListener("timeout", callback);
+      else this.once("timeout", callback);
+    }
+    return this;
+  }
+  setNoDelay(enable) {
+    this[kSocket].setNoDelay?.(enable);
+    return this;
+  }
+  setKeepAlive(enable, initialDelay) {
+    this[kSocket].setKeepAlive?.(enable, initialDelay);
+    return this;
+  }
+  ref() {
+    this[kSocket].ref?.();
+    return this;
+  }
+  unref() {
+    this[kSocket].unref?.();
+    return this;
+  }
+  address() {
+    return this[kSocket].address?.();
+  }
+  resetAndDestroy() {
+    this[kSocket].resetAndDestroy?.();
+    return this.destroy();
+  }
+  destroySoon() {
+    if (this.writable) this.end();
+    if (this.writableFinished) this.destroy();
+    else this.once("finish", this.destroy);
+  }
+  get bytesRead() {
+    return this[kSocket].bytesRead;
+  }
+  get bytesWritten() {
+    return this[kSocket].bytesWritten;
+  }
+  get connecting() {
+    return this[kSocket].connecting;
+  }
+  get localAddress() {
+    return this[kSocket].localAddress;
+  }
+  get localFamily() {
+    return this[kSocket].localFamily;
+  }
+  get localPort() {
+    return this[kSocket].localPort;
+  }
+  get pending() {
+    return this[kSocket].pending;
+  }
+  get readyState() {
+    return this[kSocket].readyState;
+  }
+  get remoteAddress() {
+    return this[kSocket].remoteAddress;
+  }
+  get remoteFamily() {
+    return this[kSocket].remoteFamily;
+  }
+  get remotePort() {
+    return this[kSocket].remotePort;
+  }
+  get timeout() {
+    return this[kSocket].timeout;
+  }
+}
 
 Server.prototype[kServerResponse] = undefined;
 
@@ -3447,6 +3612,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
     this._callPendingCallbacks();
     return this;
   }
+  let draining = false;
   if (headerState !== NodeHTTPHeaderState.sent) {
     handle.cork(() => {
       materializeDeferredHeaders(this);
@@ -3470,13 +3636,13 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
       }
 
       // https://github.com/nodejs/node/blob/2eff28fb7a93d3f672f80b582f664a7c701569fb/lib/_http_outgoing.js#L987
-      handle.end(chunk, encoding, undefined, strictContentLength(this), this._trailer || undefined);
+      draining = handle.end(chunk, encoding, undefined, strictContentLength(this), this._trailer || undefined) < 0;
     });
   } else {
     // If there's no data but you already called end, then you're done.
     // We can ignore it in that case.
     if (!(!chunk && handle.ended) && !handle.aborted) {
-      handle.end(chunk, encoding, undefined, strictContentLength(this), this._trailer || undefined);
+      draining = handle.end(chunk, encoding, undefined, strictContentLength(this), this._trailer || undefined) < 0;
     }
   }
   this._header = " ";
@@ -3566,7 +3732,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
   };
 
   this.finished = true;
-  if (handle.bufferedAmount > 0 || !handle.finished) {
+  if (draining) {
     this[kPendingEndFinish] = true;
     let settled = false;
     const finishEnd = () => {
@@ -4011,7 +4177,18 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
     if ((http_req[noBodySymbol] || http_req.complete) && socket.readableLength < socket.readableHighWaterMark) {
       socket[kHandle]?.resume?.();
     }
-    server.emit("upgrade", http_req, socket, !upgradeHasHttpBody && connectHead ? connectHead : kEmptyBuffer);
+    let upgradeTarget = socket;
+    if (upgradeHasHttpBody && !http_req.complete) {
+      const upgradeStream = new UpgradeStream(socket, http_req);
+      socket[kUpgradeStream] = upgradeStream;
+      http_req.once("end", () => {
+        if (socket[kUpgradeStream] === upgradeStream) {
+          upgradeStream.requestBodyCompleted(connectHead || kEmptyBuffer);
+        }
+      });
+      upgradeTarget = upgradeStream;
+    }
+    server.emit("upgrade", http_req, upgradeTarget, !upgradeHasHttpBody && connectHead ? connectHead : kEmptyBuffer);
     if (
       socket.writableFinished &&
       !http_req.complete &&

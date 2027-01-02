@@ -15,6 +15,8 @@ const debug = Output.scoped(.migrate, .visible);
 
 type Allocator = std.mem.Allocator;
 type LoadResult = Lockfile.LoadResult;
+type PackageID = Install.PackageID;
+type DependencyID = Install.DependencyID;
 const Environment = bun.Environment;
 const Global = bun.Global;
 const Output = bun.Output;
@@ -85,6 +87,317 @@ const dependency_keys = .{
     .optionalDependencies,
 };
 
+struct LockfileCandidate {
+    name: string,
+    name_z: [:0]const u8,
+}
+
+const lockfile_candidates: [4]LockfileCandidate = [
+    LockfileCandidate{ name: "npm-shrinkwrap.json", name_z: "npm-shrinkwrap.json" },
+    LockfileCandidate{ name: "package-lock.json", name_z: "package-lock.json" },
+    LockfileCandidate{ name: "yarn.lock", name_z: "yarn.lock" },
+    LockfileCandidate{ name: "pnpm-lock.yaml", name_z: "pnpm-lock.yaml" },
+];
+
+struct FoundLockfile {
+    name: string,
+    name_z: [:0]const u8,
+    data: string,
+}
+
+pub fn parseManifestBin(
+    allocator: Allocator,
+    lockfile: *Lockfile,
+    pkg: *Lockfile.Package,
+    manifest: JSAst.Expr,
+)! {
+    let string_buf = lockfile.stringBuf();
+    if (bin_expr := manifest.get("bin")) {
+        pkg.bin = Bin.parseAppend(allocator, bin_expr, &string_buf, &lockfile.buffers.extern_strings)?;
+    } else if (dirs := manifest.get("directories")) {
+        if (bin_expr := dirs.get("bin")) {
+            pkg.bin = Bin.parseAppendFromDirectories(allocator, bin_expr, &string_buf)?;
+        }
+    }
+}
+
+pub fn linkedWorkspacePath(
+    link_workspace_packages: bool,
+    lockfile: *const Lockfile,
+    name_hash: u64,
+    range: *const Semver.Query.Group,
+    buf: string,
+): String? {
+    if (!link_workspace_packages) return null;
+    const path = lockfile.workspace_paths.get(name_hash) ?? return null;
+    if (range.@"is *"()) return path;
+    const version = lockfile.workspace_versions.get(name_hash) ?? return null;
+    if (range.satisfies(version, buf, buf)) {
+        return path;
+    }
+    return null;
+}
+
+pub fn peerCandidateNameHash(
+    dep: *const Dependency,
+    range: *const Dependency.Version,
+    string_buf: string,
+): u64 {
+    switch (range.tag) {
+        .npm => return stringHash(range.value.npm.name.slice(string_buf)),
+        .dist_tag => return stringHash(range.value.dist_tag.name.slice(string_buf)),
+        .git => return stringHash(range.value.git.package_name.slice(string_buf)),
+        .github => return stringHash(range.value.github.package_name.slice(string_buf)),
+        .tarball => return stringHash(range.value.tarball.package_name.slice(string_buf)),
+        else => return dep.name_hash,
+    }
+}
+
+pub fn resolvePeerDepByRange(
+    range: *const Dependency.Version,
+    name_hash: u64,
+    package_index: *const Lockfile.PackageIndex.Map,
+    pkg_resolutions: []const Resolution,
+    string_buf: string,
+): PackageID? {
+    const entry = package_index.get(name_hash) ?? return null;
+    switch (entry) {
+        .id id => {
+            if (@as(usize, @intCast(id)) < pkg_resolutions.len &&
+                pkg_resolutions[@as(usize, @intCast(id))].satisfiesDependencyVersion(range, string_buf, string_buf))
+            {
+                return id;
+            }
+            return null;
+        },
+        .ids ids => {
+            for (id of ids.items) {
+                if (@as(usize, @intCast(id)) < pkg_resolutions.len &&
+                    pkg_resolutions[@as(usize, @intCast(id))].satisfiesDependencyVersion(range, string_buf, string_buf))
+                {
+                    return id;
+                }
+            }
+            return null;
+        },
+    }
+}
+
+pub fn newestPackageForHash(
+    name_hash: u64,
+    package_index: *const Lockfile.PackageIndex.Map,
+): PackageID? {
+    const entry = package_index.get(name_hash) ?? return null;
+    switch (entry) {
+        .id id => return id,
+        .ids ids => {
+            if (ids.items.len > 0) return ids.items[0];
+            return null;
+        },
+    }
+}
+
+fn isLocalDepRow(
+    pkg_deps: []const Lockfile.DependencySlice,
+    pkg_resolutions: []const Resolution,
+    dep_id: DependencyID,
+): bool {
+    let i: usize = 0;
+    while (i < pkg_deps.len) : (i += 1) {
+        const res_tag = pkg_resolutions[i].tag;
+        if (res_tag != .root && res_tag != .workspace) continue;
+        const rows = pkg_deps[i];
+        if (dep_id >= rows.off && dep_id < rows.off + rows.len) {
+            return true;
+        }
+    }
+    return false;
+}
+
+pub fn tagWorkspaceLinks(lockfile: *Lockfile, link_workspace_packages: bool) {
+    const pkg_resolutions = lockfile.packages.items(.resolution);
+    const pkg_deps = lockfile.packages.items(.dependencies);
+
+    let has_ws_or_self = false;
+    let pi: usize = 1;
+    while (pi < pkg_resolutions.len) : (pi += 1) {
+        if (pkg_resolutions[pi].tag == .root || pkg_resolutions[pi].tag == .workspace) {
+            has_ws_or_self = true;
+            break;
+        }
+    }
+    if (!has_ws_or_self) {
+        for (res_id of lockfile.buffers.resolutions.items) {
+            if (res_id == 0) {
+                has_ws_or_self = true;
+                break;
+            }
+        }
+    }
+    if (!has_ws_or_self) return;
+
+    const has_root_rows = pkg_deps.len > 0;
+    const root_off: u32 = if (has_root_rows) pkg_deps[0].off else 0;
+    const root_end: u32 = if (has_root_rows) pkg_deps[0].off + pkg_deps[0].len else 0;
+
+    const buf = lockfile.buffers.string_bytes.items;
+    const deps = lockfile.buffers.dependencies.items;
+    const resolutions = lockfile.buffers.resolutions.items;
+    const count = @min(deps.len, resolutions.len);
+
+    let idx: usize = 0;
+    while (idx < count) : (idx += 1) {
+        const pkg_id = resolutions[idx];
+        if (pkg_id == Install.invalid_package_id) continue;
+        const pkg_idx = @as(usize, @intCast(pkg_id));
+        if (pkg_idx >= pkg_resolutions.len) continue;
+        const res = pkg_resolutions[pkg_idx];
+        const dep_id = @as(DependencyID, @intCast(idx));
+
+        if (res.tag == .root && deps[idx].version.tag == .workspace) {
+            deps[idx].version.value = .{ .workspace = String.init(".", ".") };
+        }
+        if (res.tag != .workspace) continue;
+        const ws_path = res.value.workspace;
+
+        if (deps[idx].version.tag == .workspace &&
+            deps[idx].behavior.isPeer() &&
+            !deps[idx].behavior.isOptionalPeer() &&
+            !isLocalDepRow(pkg_deps, pkg_resolutions, dep_id))
+        {
+            const literal = deps[idx].version.literal.sliced(buf);
+            if (range := Dependency.parse(
+                lockfile.allocator,
+                deps[idx].name,
+                deps[idx].name_hash,
+                literal.slice,
+                &literal,
+                null,
+                null,
+            )) {
+                if (range.tag == .npm) {
+                    deps[idx].version = range;
+                }
+            }
+        }
+
+        let linked = false;
+        switch (deps[idx].version.tag) {
+            .workspace => {
+                linked = true;
+            },
+            .npm => {
+                const npm_ver = deps[idx].version.value.npm;
+                const nh = stringHash(npm_ver.name.slice(buf));
+                if (linkedWorkspacePath(link_workspace_packages, lockfile, nh, &npm_ver.version, buf) != null) {
+                    if (!deps[idx].behavior.isPeer() || isLocalDepRow(pkg_deps, pkg_resolutions, dep_id)) {
+                        linked = true;
+                    } else if (!deps[idx].behavior.isOptionalPeer()) {
+                        const peer_hash = peerCandidateNameHash(&deps[idx], &deps[idx].version, buf);
+                        if (resolvePeerDepByRange(&deps[idx].version, peer_hash, &lockfile.package_index, pkg_resolutions, buf) == null) {
+                            linked = true;
+                        }
+                    }
+                }
+            },
+            .folder => {
+                linked = has_root_rows && dep_id >= root_off && dep_id < root_end;
+            },
+            .dist_tag => {
+                const dist_tag = deps[idx].version.value.dist_tag;
+                linked = has_root_rows &&
+                    dep_id >= root_off &&
+                    dep_id < root_end &&
+                    lockfile.workspace_paths.contains(deps[idx].name_hash) &&
+                    dist_tag.name.eql(deps[idx].name, buf, buf);
+            },
+            else => {
+                linked = false;
+            },
+        }
+        if (!linked) continue;
+        deps[idx].version.tag = .workspace;
+        deps[idx].version.value = .{ .workspace = ws_path };
+    }
+}
+
+pub fn warnUnlockedDependencies(
+    manager: *Install.PackageManager,
+    lockfile: *const Lockfile,
+    lockfile_name: string,
+    dropped: []const Dependency,
+) {
+    if (!manager.options.log_level.isVerbose()) return;
+    const buf = lockfile.buffers.string_bytes.items;
+
+    for (dep of dropped) {
+        if (dep.behavior.isPeer() ||
+            dep.behavior.isOptional() ||
+            dep.behavior.isWorkspace() ||
+            dep.version.tag == .workspace ||
+            lockfile.workspace_paths.contains(dep.name_hash))
+        {
+            continue;
+        }
+        Output.warn("{s} missing \"{f}@{f}\", resolving it", .{
+            lockfile_name,
+            bun.fmt.redacted(bun.fmt.forTerminal(dep.name.slice(buf))),
+            bun.fmt.redacted(bun.fmt.forTerminal(dep.version.literal.slice(buf))),
+        });
+    }
+
+    const deps = lockfile.buffers.dependencies.items;
+    const resolutions = lockfile.buffers.resolutions.items;
+    const count = @min(deps.len, resolutions.len);
+    let i: usize = 0;
+    while (i < count) : (i += 1) {
+        if (resolutions[i] != Install.invalid_package_id) continue;
+        const dep = deps[i];
+        if (dep.behavior.isPeer() ||
+            dep.behavior.isOptional() ||
+            dep.behavior.isWorkspace() ||
+            dep.version.tag == .workspace ||
+            lockfile.workspace_paths.contains(dep.name_hash))
+        {
+            continue;
+        }
+        Output.warn("{s} missing \"{f}@{f}\", resolving it", .{
+            lockfile_name,
+            bun.fmt.redacted(bun.fmt.forTerminal(dep.name.slice(buf))),
+            bun.fmt.redacted(bun.fmt.forTerminal(dep.version.literal.slice(buf))),
+        });
+    }
+}
+
+fn printErrorsAndReset(manager: *Install.PackageManager, log: *logger.Log) {
+    if (manager.options.log_level != .silent && log.hasErrors()) {
+        log.print(Output.errorWriter()) catch {};
+        Output.flush();
+    }
+    log.reset();
+}
+
+fn reportMigrated(
+    manager: *Install.PackageManager,
+    log: *logger.Log,
+    timer: *std.time.Timer,
+    lockfile_name: string,
+) {
+    if (manager.options.log_level == .silent) {
+        log.reset();
+        return;
+    }
+    if (log.warnings > 0 && !log.hasErrors()) {
+        Output.flush();
+        log.print(Output.errorWriter()) catch {};
+        log.reset();
+    }
+    Output.printElapsed(@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms);
+    Output.prettyError(" ", .{});
+    Output.prettyErrorln("<d>migrated lockfile from <r><green>{s}<r>", .{lockfile_name});
+    Output.flush();
+}
+
 pub fn detectAndLoadOtherLockfile(
     lockfile: *Lockfile,
     dir: bun.FD,
@@ -92,126 +405,137 @@ pub fn detectAndLoadOtherLockfile(
     allocator: Allocator,
     log: *logger.Log,
 ): LoadResult {
-    // check for package-lock.json, yarn.lock, etc...
+    // check for npm-shrinkwrap.json, package-lock.json, yarn.lock, pnpm-lock.yaml
     // if it exists, do an in-memory migration
+    let timer = std.time.Timer.start() catch unreachable;
 
-    npm: {
-        let timer = std.time.Timer.start() catch unreachable;
-        const lockfile_file = File.openat(dir, "package-lock.json", bun.O.RDONLY, 0).unwrap() catch break :npm;
+    let found_buf: [4]FoundLockfile = undefined;
+    let found_len: usize = 0;
+
+    for (cand of lockfile_candidates) {
+        const lockfile_file = File.openat(dir, cand.name_z, bun.O.RDONLY, 0).unwrap() catch continue;
         const lockfile_file_guard = CloseGuard<File>{ val: lockfile_file };
-        let lockfile_path_buf: bun.PathBuffer = undefined;
-        const dir_path = strings.withoutTrailingSlash(bun.getFdPath(dir, &lockfile_path_buf) catch break :npm);
-        const suffix = std.fs.path.sep_str ++ "package-lock.json";
-        if (dir_path.len + suffix.len >= lockfile_path_buf.len) break :npm;
-        @memcpy(lockfile_path_buf[dir_path.len .. dir_path.len + suffix.len], suffix);
-        lockfile_path_buf[dir_path.len + suffix.len] = 0;
-        const lockfile_path = lockfile_path_buf[0 .. dir_path.len + suffix.len :0];
-        const data = lockfile_file.readToEnd(allocator).unwrap() catch break :npm;
-        const migrate_result = migrateNPMLockfile(lockfile, manager, allocator, log, data, lockfile_path, dir) catch e => {
-            if (e == error.NPMLockfileVersionMismatch) {
-                Output.prettyErrorln(
-                    "<red><b>error<r><d>:<r> Please upgrade package-lock.json to lockfileVersion 2 or 3\n\nRun 'npm i --lockfile-version 3 --frozen-lockfile' to upgrade your lockfile without changing dependencies.",
-                    .{},
-                );
-                Global.exit(1);
-            }
-            return LoadResult{ err: .{
-                step: .migrating,
-                value: e,
-                lockfile_path: "package-lock.json",
-                format: .text,
-            } };
+        const data = lockfile_file.readToEnd(allocator).unwrap() catch continue;
+        found_buf[found_len] = FoundLockfile{
+            name: cand.name,
+            name_z: cand.name_z,
+            data: data,
         };
-
-        if (migrate_result == .ok && manager.options.log_level != .silent) {
-            Output.printElapsed(@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms);
-            Output.prettyError(" ", .{});
-            Output.prettyErrorln("<d>migrated lockfile from <r><green>package-lock.json<r>", .{});
-            Output.flush();
-        }
-
-        return migrate_result;
+        found_len += 1;
     }
 
-    yarn: {
-        let timer = std.time.Timer.start() catch unreachable;
-        const lockfile_file = File.openat(dir, "yarn.lock", bun.O.RDONLY, 0).unwrap() catch break :yarn;
-        const lockfile_file_guard = CloseGuard<File>{ val: lockfile_file };
-        const data = lockfile_file.readToEnd(allocator).unwrap() catch break :yarn;
-        const migrate_result = yarn_mod.migrateYarnLockfile(lockfile, manager, allocator, log, data, dir) catch e => {
-            return LoadResult{ err: .{
-                step: .migrating,
-                value: e,
-                lockfile_path: "yarn.lock",
-                format: .text,
-            } };
-        };
-
-        if (migrate_result == .ok && manager.options.log_level != .silent) {
-            Output.printElapsed(@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms);
-            Output.prettyError(" ", .{});
-            Output.prettyErrorln("<d>migrated lockfile from <r><green>yarn.lock<r>", .{});
-            if (manager.options.enable.frozen_lockfile) {
-                Output.prettyErrorln("note: lockfile is frozen, migration from yarn.lock not written to bun.lock and package.json; run 'bun install' and commit the result", .{});
-            }
-            Output.flush();
-        }
-
-        return migrate_result;
+    if (found_len == 0) {
+        return LoadResult{ not_found: undefined };
     }
 
-    pnpm: {
-        let timer = std.time.Timer.start() catch unreachable;
-        const lockfile_file = File.openat(dir, "pnpm-lock.yaml", bun.O.RDONLY, 0).unwrap() catch break :pnpm;
-        const lockfile_file_guard = CloseGuard<File>{ val: lockfile_file };
-        const data = lockfile_file.readToEnd(allocator).unwrap() catch break :pnpm;
-        const migrate_result = pnpm_mod.migratePnpmLockfile(lockfile, manager, allocator, log, data, dir, &timer) catch e => {
-            if (e == error.PnpmLockfileTooOld) {
-                Output.prettyErrorln(
-                    "<red><b>warning<r><d>:<r> pnpm-lock.yaml version is too old (\\< v7)\n\nPlease upgrade using 'pnpm install --lockfile-only' first, then try again.",
-                    .{},
-                );
-            } else if (e == error.NonExistentWorkspaceDependency) {
-                Output.warn("Workspace link dependencies to non-existent folders aren't supported yet in pnpm-lock.yaml migration. Please follow along at <magenta>https://github.com/oven-sh/bun/issues/23026<r>", .{});
-            } else if (e == error.RelativeLinkDependency) {
-                Output.warn("Relative link dependencies aren't supported yet. Please follow along at <magenta>https://github.com/oven-sh/bun/issues/23026<r>", .{});
-            } else if (e == error.WorkspaceNameMissing) {
-                if (log.hasErrors()) {
-                    log.print(Output.errorWriter()) catch {};
-                }
-                Output.warn("pnpm-lock.yaml migration failed due to missing workspace name.", .{});
-            } else if (e == error.YamlParseError) {
-                if (log.hasErrors()) {
-                    log.print(Output.errorWriter()) catch {};
-                }
-                Output.warn("Failed to parse pnpm-lock.yaml.", .{});
-            } else if (
-                e == error.PnpmLockfileNotObject ||
-                e == error.PnpmLockfileMissingVersion ||
-                e == error.PnpmLockfileVersionInvalid ||
-                e == error.PnpmLockfileMissingImporters ||
-                e == error.PnpmLockfileMissingRootPackage ||
-                e == error.PnpmLockfileInvalidSnapshot ||
-                e == error.PnpmLockfileInvalidDependency ||
-                e == error.PnpmLockfileMissingDependencyVersion ||
-                e == error.PnpmLockfileInvalidOverride ||
-                e == error.PnpmLockfileInvalidPatchedDependency ||
-                e == error.PnpmLockfileMissingCatalogEntry ||
-                e == error.PnpmLockfileUnresolvableDependency
-            ) {
-                if (log.hasErrors()) {
-                    log.print(Output.errorWriter()) catch {};
-                }
-            }
-            log.reset();
-            return LoadResult{ err: .{
+    let i: usize = 0;
+    while (i < found_len) : (i += 1) {
+        const entry = found_buf[i];
+        const next_name: string? = if (i + 1 < found_len) found_buf[i + 1].name else null;
+
+        let migrate_result: LoadResult = LoadResult{ not_found: undefined };
+        if (strings.eqlComptime(entry.name, "yarn.lock")) {
+            migrate_result = yarn_mod.migrateYarnLockfile(lockfile, manager, allocator, log, entry.data, dir) catch e => LoadResult{ err: .{
                 step: .migrating,
                 value: e,
-                lockfile_path: "pnpm-lock.yaml",
+                lockfile_path: entry.name_z,
                 format: .text,
             } };
-        };
+        } else if (strings.eqlComptime(entry.name, "pnpm-lock.yaml")) {
+            migrate_result = pnpm_mod.migratePnpmLockfile(lockfile, manager, allocator, log, entry.data, dir, &timer) catch e => blk: {
+                if (e == error.PnpmLockfileTooOld) {
+                    Output.prettyErrorln(
+                        "<red><b>warning<r><d>:<r> pnpm-lock.yaml version is too old (\\< v7)\n\nPlease upgrade using 'pnpm install --lockfile-only' first, then try again.",
+                        .{},
+                    );
+                } else if (e == error.NonExistentWorkspaceDependency) {
+                    Output.warn("Workspace link dependencies to non-existent folders aren't supported yet in pnpm-lock.yaml migration. Please follow along at <magenta>https://github.com/oven-sh/bun/issues/23026<r>", .{});
+                } else if (e == error.RelativeLinkDependency) {
+                    Output.warn("Relative link dependencies aren't supported yet. Please follow along at <magenta>https://github.com/oven-sh/bun/issues/23026<r>", .{});
+                } else if (e == error.WorkspaceNameMissing) {
+                    if (log.hasErrors()) {
+                        log.print(Output.errorWriter()) catch {};
+                    }
+                    Output.warn("pnpm-lock.yaml migration failed due to missing workspace name.", .{});
+                } else if (e == error.YamlParseError) {
+                    if (log.hasErrors()) {
+                        log.print(Output.errorWriter()) catch {};
+                    }
+                    Output.warn("Failed to parse pnpm-lock.yaml.", .{});
+                } else if (
+                    e == error.PnpmLockfileNotObject ||
+                    e == error.PnpmLockfileMissingVersion ||
+                    e == error.PnpmLockfileVersionInvalid ||
+                    e == error.PnpmLockfileMissingImporters ||
+                    e == error.PnpmLockfileMissingRootPackage ||
+                    e == error.PnpmLockfileInvalidSnapshot ||
+                    e == error.PnpmLockfileInvalidDependency ||
+                    e == error.PnpmLockfileMissingDependencyVersion ||
+                    e == error.PnpmLockfileInvalidOverride ||
+                    e == error.PnpmLockfileInvalidPatchedDependency ||
+                    e == error.PnpmLockfileMissingCatalogEntry ||
+                    e == error.PnpmLockfileUnresolvableDependency
+                ) {
+                    if (log.hasErrors()) {
+                        log.print(Output.errorWriter()) catch {};
+                    }
+                }
+                log.reset();
+                break :blk LoadResult{ err: .{
+                    step: .migrating,
+                    value: e,
+                    lockfile_path: entry.name_z,
+                    format: .text,
+                } };
+            };
+            if (migrate_result == .ok) {
+                return migrate_result;
+            }
+        } else {
+            let lockfile_path_buf: bun.PathBuffer = undefined;
+            const dir_path = strings.withoutTrailingSlash(bun.getFdPath(dir, &lockfile_path_buf) catch continue);
+            const sep_len = std.fs.path.sep_str.len;
+            if (dir_path.len + sep_len + entry.name.len >= lockfile_path_buf.len) continue;
+            @memcpy(lockfile_path_buf[dir_path.len .. dir_path.len + sep_len], std.fs.path.sep_str);
+            @memcpy(lockfile_path_buf[dir_path.len + sep_len .. dir_path.len + sep_len + entry.name.len], entry.name);
+            lockfile_path_buf[dir_path.len + sep_len + entry.name.len] = 0;
+            const lockfile_path = lockfile_path_buf[0 .. dir_path.len + sep_len + entry.name.len :0];
+            migrate_result = migrateNPMLockfile(lockfile, manager, allocator, log, entry.data, lockfile_path, dir) catch e => blk: {
+                if (e == error.NPMLockfileVersionMismatch && next_name == null) {
+                    Output.prettyErrorln(
+                        "<red><b>error<r><d>:<r> Please upgrade package-lock.json to lockfileVersion 2 or 3\n\nRun 'npm i --lockfile-version 3 --frozen-lockfile' to upgrade your lockfile without changing dependencies.",
+                        .{},
+                    );
+                    Global.exit(1);
+                }
+                break :blk LoadResult{ err: .{
+                    step: .migrating,
+                    value: e,
+                    lockfile_path: entry.name_z,
+                    format: .text,
+                } };
+            };
+        }
 
+        if (migrate_result == .ok) {
+            reportMigrated(manager, log, &timer, entry.name);
+            return migrate_result;
+        }
+
+        printErrorsAndReset(manager, log);
+        if (next := next_name) {
+            if (migrate_result == .err) {
+                const err_val = migrate_result.err;
+                if (manager.options.log_level != .silent && !reportedUnsupportedLockfileVersion(err_val)) {
+                    Output.warn("cannot migrate {s} ({s}), trying {s}", .{
+                        entry.name,
+                        @errorName(err_val.value),
+                        next,
+                    });
+                }
+            }
+            continue;
+        }
         return migrate_result;
     }
 
@@ -241,7 +565,7 @@ pub fn migrateNPMLockfile(
     if (version := json.get("lockfileVersion")) {
         if (!(version.data == .e_number &&
             version.data.e_number.value >= 2 &&
-            version.data.e_number.value <= 3))
+            version.data.e_number.value <= 4))
         {
             return error.NPMLockfileVersionMismatch;
         }
@@ -344,19 +668,13 @@ pub fn migrateNPMLockfile(
 
     const wm_ptr: (*const Lockfile.Package.WorkspaceMap)? = if (workspace_map != null) &workspace_map.? else null;
     npm_lock.migratePackages(lockfile, manager, allocator, packages_properties.slice(), wm_ptr)?;
+    clearNonRegistryPlatformConstraints(lockfile);
     if (manager.options.enable.frozen_lockfile) {
         npm_lock.applyRootOverrides(lockfile, manager, allocator, log, dir, abs_path)?;
     }
 
+    tagWorkspaceLinks(lockfile, manager.options.link_workspace_packages);
     lockfile.resolve(log)?;
-
-    // if (Environment.isDebug) {
-    //     const dump_file = std.fs.cwd().createFileZ("after-clean.json", .{})?;
-    //     defer dump_file.close();
-    //     std.json.stringify(lockfile, .{ whitespace: .indent_2 }, dump_file.writer())?;
-    // }
-
-    clearNonRegistryPlatformConstraints(lockfile);
 
     if (Environment.allow_assert) {
         lockfile.verifyData()?;

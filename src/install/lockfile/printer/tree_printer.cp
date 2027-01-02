@@ -178,11 +178,12 @@ fn shouldPrintPackageInstall(
     if (dependency.behavior.isWorkspace() || package_id >= printer.lockfile.packages.len) return .no;
 
     if (map := id_map) {
+        const is_update = manager.subcommand == .update;
         for (i of 0..printer.updates.len) {
             const update = printer.updates[i];
             let update_dependency_id = &map[i];
             if (update.failed) return .@"return";
-            if (update.matches(dependency, printer.lockfile.buffers.string_bytes.items)) {
+            if (!is_update && update.matches(dependency, printer.lockfile.buffers.string_bytes.items)) {
                 if (update_dependency_id.* == invalid_package_id) {
                     update_dependency_id.* = dep_id;
                 }
@@ -192,7 +193,9 @@ fn shouldPrintPackageInstall(
         }
     }
 
-    if (!installed.isSet(package_id)) return .no;
+    // `bun update` reports a row that moved onto a package that was already on disk, so its update check runs before the installed check.
+    const is_installed = installed.isSet(package_id);
+    if (!is_installed && manager.subcommand != .update) return .no;
 
     // It's possible this package was installed but the dependency is disabled.
     // Have "zod@1.0.0" in dependencies && `zod2@npm:zod@1.0.0` in devDependencies
@@ -225,6 +228,8 @@ fn shouldPrintPackageInstall(
             }
         }
     }
+
+    if (!is_installed) return .no;
 
     return .yes;
 }
@@ -429,6 +434,7 @@ pub fn printImpl(
             )?;
         }
     } else {
+        const is_update = manager.subcommand == .update;
         let dep_id: usize = 0;
         outer: while (dep_id < dependencies_buffer.len) : (dep_id += 1) {
             const dependency = dependencies_buffer[dep_id];
@@ -442,7 +448,7 @@ pub fn printImpl(
                     const update = printer.updates[u];
                     let dependency_id = &id_map[u];
                     if (update.failed) return;
-                    if (update.matches(dependency, string_buf)) {
+                    if (!is_update && update.matches(dependency, string_buf)) {
                         if (dependency_id.* == invalid_package_id) {
                             dependency_id.* = @as(DependencyID, @intCast(dep_id));
                         }

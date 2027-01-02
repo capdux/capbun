@@ -449,6 +449,12 @@ pub fn SSLWrapper(comptime T: type): type {
                     }
                     return true;
                 }
+                if (ssl_err == BoringSSL.SSL_ERROR_PENDING_CERTIFICATE) {
+                    if (BoringSSL.BIO_ctrl_pending(BoringSSL.SSL_get_rbio(ssl)) > 6 + 16384) {
+                        _.triggerCloseCallback();
+                        return false;
+                    }
+                }
                 _.flags.handshake_state = HandshakeState.HANDSHAKE_PENDING;
                 return true;
             }
@@ -526,6 +532,7 @@ pub fn SSLWrapper(comptime T: type): type {
                                 return false;
                             }
                             _.renegotiation_count += 1;
+                            us_ssl_prepare_renegotiate(ssl);
                             if (BoringSSL.SSL_renegotiate(ssl) == 0) {
                                 _.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                                 const already_sent_shutdown = _.flags.sent_ssl_shutdown;
@@ -598,6 +605,12 @@ pub fn SSLWrapper(comptime T: type): type {
                     _.triggerCloseCallback();
                     return false;
                     } else {
+                        if (ssl_err == BoringSSL.SSL_ERROR_PENDING_CERTIFICATE) {
+                            if (BoringSSL.BIO_ctrl_pending(BoringSSL.SSL_get_rbio(ssl)) > 6 + 16384) {
+                                _.triggerCloseCallback();
+                                return false;
+                            }
+                        }
                         log("wanna read/write just break", .{});
                         _.handleEndOfRenegotiation();
                         if (_.ssl == null || _.flags.closed_notified) return false;
@@ -728,4 +741,5 @@ pub fn SSLWrapper(comptime T: type): type {
 @c {
     fn X509_STORE_CTX_get_ex_data(ctx: (*BoringSSL.X509_STORE_CTX)?, idx: c_int): *!?;
     fn us_get_shared_default_ca_store(): (*BoringSSL.X509_STORE)?;
+    fn us_ssl_prepare_renegotiate(ssl: *BoringSSL.SSL);
 }

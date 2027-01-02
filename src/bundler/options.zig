@@ -98,6 +98,14 @@ pub const _ForceNodeEnv = enum {
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+    
+pub fn value(self: _ForceNodeEnv) ?[]const u8 {
+            return (switch (self) {
+.unspecified => null,
+.development => "development",
+.production => "production",
+});
+    }
 };
 
 pub const _ImportPathFormat = enum {
@@ -315,13 +323,15 @@ pub const Loader = enum(u8) {
     xml = 21,
     empty = 22,
     copy = 23,
+    local_css = 24,
+    global_css = 25,
     pub fn get(__cp_s: []const u8) ?@This() { return @This().fromString(__cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return @This().fromString(__cp_s); }
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
     
 pub fn isCSS(self: Loader) bool {
-            return (self == .css);
+            return (((self == .css) or (self == .local_css)) or (self == .global_css));
     }
     
 pub fn isJSLike(self: Loader) bool {
@@ -348,7 +358,7 @@ else => false,
 pub fn shouldCopyForBundling(self: Loader) bool {
             return (switch (self) {
 .file, .copy, .napi, .sqlite, .sqlite_embedded, .wasm => true,
-.css => false,
+.css, .local_css, .global_css => false,
 .html => false,
 else => false,
 });
@@ -368,7 +378,7 @@ else => false,
 pub fn toMimeType(self: Loader, paths: []const []const u8) bun.http.MimeType {
             return (switch (self) {
 .jsx, .js, .ts, .tsx => bun.http.MimeType.javascript,
-.css => bun.http.MimeType.css,
+.css, .local_css, .global_css => bun.http.MimeType.css,
 .toml, .yaml, .json, .jsonc, .json5, .xml => bun.http.MimeType.json,
 .wasm => bun.http.MimeType.wasm,
 .html, .md => bun.http.MimeType.html,
@@ -450,6 +460,8 @@ pub fn toAPI(loader: Loader) api.Loader {
 .xml => .xml,
 .empty => .empty,
 .copy => .copy,
+.local_css => .local_css,
+.global_css => .global_css,
 });
     }
     
@@ -480,6 +492,8 @@ pub fn fromAPI(loader: api.Loader) Loader {
 .xml => .xml,
 .empty => .empty,
 .copy => .copy,
+.local_css => .local_css,
+.global_css => .global_css,
 else => .file,
 });
     }
@@ -572,6 +586,8 @@ pub fn fromMimeType(mime_type: bun.http.MimeType) Loader {
             _ = map.set(.ts, "input.ts");
             _ = map.set(.tsx, "input.tsx");
             _ = map.set(.css, "input.css");
+            _ = map.set(.local_css, "input.css");
+            _ = map.set(.global_css, "input.css");
             _ = map.set(.file, "input");
             _ = map.set(.json, "input.json");
             _ = map.set(.toml, "input.toml");
@@ -589,9 +605,9 @@ pub fn fromMimeType(mime_type: bun.http.MimeType) Loader {
     
     pub const fromJS = options_jsc.loaderFromJS;
     
-    pub const names = bun.ComptimeStringMap(Loader, .{ .{ "js", .js }, .{ "mjs", .js }, .{ "cjs", .js }, .{ "cts", .ts }, .{ "mts", .ts }, .{ "jsx", .jsx }, .{ "ts", .ts }, .{ "tsx", .tsx }, .{ "css", .css }, .{ "file", .file }, .{ "json", .json }, .{ "jsonc", .jsonc }, .{ "toml", .toml }, .{ "yaml", .yaml }, .{ "json5", .json5 }, .{ "wasm", .wasm }, .{ "napi", .napi }, .{ "node", .napi }, .{ "dataurl", .dataurl }, .{ "base64", .base64 }, .{ "txt", .text }, .{ "text", .text }, .{ "sh", .bunsh }, .{ "sqlite", .sqlite }, .{ "sqlite_embedded", .sqlite_embedded }, .{ "html", .html }, .{ "md", .md }, .{ "markdown", .md }, .{ "xml", .xml }, .{ "empty", .empty }, .{ "copy", .copy } });
+    pub const names = bun.ComptimeStringMap(Loader, .{ .{ "js", .js }, .{ "mjs", .js }, .{ "cjs", .js }, .{ "cts", .ts }, .{ "mts", .ts }, .{ "jsx", .jsx }, .{ "ts", .ts }, .{ "tsx", .tsx }, .{ "css", .css }, .{ "file", .file }, .{ "json", .json }, .{ "jsonc", .jsonc }, .{ "toml", .toml }, .{ "yaml", .yaml }, .{ "json5", .json5 }, .{ "wasm", .wasm }, .{ "napi", .napi }, .{ "node", .napi }, .{ "dataurl", .dataurl }, .{ "base64", .base64 }, .{ "txt", .text }, .{ "text", .text }, .{ "sh", .bunsh }, .{ "sqlite", .sqlite }, .{ "sqlite_embedded", .sqlite_embedded }, .{ "html", .html }, .{ "md", .md }, .{ "markdown", .md }, .{ "xml", .xml }, .{ "empty", .empty }, .{ "copy", .copy }, .{ "local-css", .local_css }, .{ "global-css", .global_css } });
     
-    pub const api_names = bun.ComptimeStringMap(api.Loader, .{ .{ "js", .js }, .{ "mjs", .js }, .{ "cjs", .js }, .{ "cts", .ts }, .{ "mts", .ts }, .{ "jsx", .jsx }, .{ "ts", .ts }, .{ "tsx", .tsx }, .{ "css", .css }, .{ "file", .file }, .{ "json", .json }, .{ "jsonc", .json }, .{ "toml", .toml }, .{ "yaml", .yaml }, .{ "json5", .json5 }, .{ "wasm", .wasm }, .{ "node", .napi }, .{ "dataurl", .dataurl }, .{ "base64", .base64 }, .{ "txt", .text }, .{ "text", .text }, .{ "sh", .file }, .{ "sqlite", .sqlite }, .{ "html", .html }, .{ "md", .md }, .{ "markdown", .md }, .{ "xml", .xml }, .{ "empty", .empty }, .{ "copy", .copy } });
+    pub const api_names = bun.ComptimeStringMap(api.Loader, .{ .{ "js", .js }, .{ "mjs", .js }, .{ "cjs", .js }, .{ "cts", .ts }, .{ "mts", .ts }, .{ "jsx", .jsx }, .{ "ts", .ts }, .{ "tsx", .tsx }, .{ "css", .css }, .{ "file", .file }, .{ "json", .json }, .{ "jsonc", .json }, .{ "toml", .toml }, .{ "yaml", .yaml }, .{ "json5", .json5 }, .{ "wasm", .wasm }, .{ "node", .napi }, .{ "dataurl", .dataurl }, .{ "base64", .base64 }, .{ "txt", .text }, .{ "text", .text }, .{ "sh", .file }, .{ "sqlite", .sqlite }, .{ "html", .html }, .{ "md", .md }, .{ "markdown", .md }, .{ "xml", .xml }, .{ "empty", .empty }, .{ "copy", .copy }, .{ "local-css", .local_css }, .{ "global-css", .global_css } });
 };
 
 pub const SourceMapOption = enum {
@@ -1475,6 +1491,9 @@ pub fn setProduction(self: *BundleOptions, value: bool) void {
             if ((self.force_node_env == .unspecified)) {
                 self.production = value;
                 self.jsx.development = (!value);
+                if (value) {
+                    self.jsx.stated.development = true;
+                }
             }
     }
     
@@ -1498,6 +1517,10 @@ pub fn loadDefines(self: *BundleOptions, allocator: std.mem.Allocator, loader_: 
                 return;
             }
             self.define = try definesFromTransformOptions(allocator, self.log, self.transform_options.define, self.target, loader_, env, node_env: {
+            if (self.env.node_env.value()) |env_| {
+                _ = &env_;
+                break :node_env env_;
+            }
             if (loader_) |e| {
                 _ = &e;
                 if (((e.map.get("BUN_ENV")) orelse (e.map.get("NODE_ENV")))) |env_| {
@@ -2501,7 +2524,20 @@ pub fn definesFromTransformOptions(allocator: std.mem.Allocator, log: *logger.Lo
             }
             break :brk "\"development\"";
 };
-            _ = try user_defines.getOrPutValue("process.env.NODE_ENV", quoted_node_env);
+            var has_node_env_define = false;
+            _ = &has_node_env_define;
+            var ud_iter = user_defines.iterator();
+            _ = &ud_iter;
+            while (ud_iter.next()) |ud_entry| {
+                _ = &ud_entry;
+                if (defines.isNodeEnvKey(ud_entry.key_ptr.*)) {
+                    has_node_env_define = true;
+                    break;
+                }
+            }
+            if ((!has_node_env_define)) {
+                _ = try user_defines.getOrPutValue("process.env.NODE_ENV", quoted_node_env);
+            }
             _ = try user_defines.getOrPutValue("process.env.BUN_ENV", quoted_node_env);
             if (target.processBrowserDefineValue()) |value| {
                 _ = &value;

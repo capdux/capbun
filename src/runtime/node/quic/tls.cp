@@ -620,7 +620,15 @@ fn quicCertVerifyCb(ctx: (*ssl.X509_STORE_CTX)?, arg: *!?) callconv(.c): c_int {
     }
     const s = X509_STORE_CTX_get_ex_data(ctx, ssl.SSL_get_ex_data_X509_STORE_CTX_idx());
     const purpose: c_int = if (s != null && ssl.SSL_is_server(unsafe { @ptrCast(s) }) != 0) 1 else 2;
-    return us_x509_verify_cert(ctx, purpose);
+    const ok = us_x509_verify_cert(ctx, purpose);
+    if (ok != 1) {
+        if (c := ctx) {
+            if (ssl.X509_STORE_CTX_get_error(c) == ssl.X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE) {
+                ssl.X509_STORE_CTX_set_error(c, ssl.X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+            }
+        }
+    }
+    return ok;
 }
 
 fn keylogCb(ssl_ptr: (*const ssl.SSL)?, line: [*:0]const u8?) callconv(.c) {

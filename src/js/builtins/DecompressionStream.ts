@@ -296,3 +296,19 @@ export function writable(this) {
   if (!w) throw $makeGetterTypeError("DecompressionStream", "writable");
   return w;
 }
+
+export function inspectDecompressionStream(this: any, depth, options, inspectFn) {
+  const readable = $isObject(this) ? $getByIdDirectPrivate(this, "decompressionStreamReadable") : undefined;
+  if (!readable) throw $ERR_INVALID_THIS("DecompressionStream");
+  return $inspectWebStream(
+    this,
+    "DecompressionStream",
+    {
+      readable,
+      writable: $getByIdDirectPrivate(this, "decompressionStreamWritable"),
+    },
+    depth,
+    options,
+    inspectFn,
+  );
+}

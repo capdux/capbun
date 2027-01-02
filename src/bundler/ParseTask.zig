@@ -950,7 +950,7 @@ var scanner = HTMLScanner.init(allocator, log, source);
         }
         return JSAst.init(ast);
 },
-.css => {
+.css, .local_css, .global_css => {
 var import_records: BabyList(ImportRecord) = .{};
         _ = &import_records;
         const source_code = source.contents;
@@ -963,16 +963,10 @@ var import_records: BabyList(ImportRecord) = .{};
         _ = &_temp_log_guard;
         var ___temp_log_guard_moved = false; _ = &___temp_log_guard_moved;
         defer if (!___temp_log_guard_moved) { ___temp_log_guard_moved = true; cp_drop(_temp_log_guard); };
-        const css_module_suffix: []const u8 = ".module.css";
-        const enable_css_modules = ((source.path.pretty.len > css_module_suffix.len) and strings.eqlComptime(source.path.pretty[(source.path.pretty.len - css_module_suffix.len)..], css_module_suffix));
-        var parser_options = (if (enable_css_modules) init: {
-        var parseropts = bun.css.ParserOptions.default(allocator, (&temp_log));
-        _ = &parseropts;
-        parseropts.filename = source.path.pretty;
-        parseropts.css_modules = bun.css.CssModuleConfig{  };
-        break :init parseropts;
-} else bun.css.ParserOptions.default(allocator, (&temp_log)));
+        var parser_options = bun.css.ParserOptions.default(allocator, (&temp_log));
         _ = &parser_options;
+        parser_options.filename = source.path.pretty;
+        parser_options.css_modules = bun.css.CssModuleConfig.forFile(loader, source.path.text);
         if (transpiler.options.ignore_module_resolution_errors) {
             parser_options.error_recovery_mode = .ineffective_rules;
         }

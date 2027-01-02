@@ -92,6 +92,7 @@ using namespace JSC;
     macro(decompressionStreamReadable) \
     macro(decompressionStreamWritable) \
     macro(dest) \
+    macro(detail) \
     macro(dirname) \
     macro(disturbed) \
     macro(domain) \

@@ -457,8 +457,8 @@ pub struct LinkerContext {
 
     mangled_props: MangledProps = .{},
     cross_chunk_names: AutoHashMapUnmanaged(Ref, string) = .{},
-    /// Per-chunk CSS module stub copies keyed by (chunk_index, source_index)
-    copied_css_stubs: AutoHashMapUnmanaged(u64, void) = .{},
+    /// CSS module source indices copied into each reading chunk during code splitting.
+    copied_css_stubs: AutoHashMapUnmanaged(Index.Int, void) = .{},
 
     pub fn allocator(): std.mem.Allocator {
         return _.graph.allocator;
@@ -477,7 +477,73 @@ pub struct LinkerContext {
             record.source_index.isValid() &&
             (record.kind == .dynamic || (_.options.target.isBun() && record.kind == .require)) &&
             _.graph.files.items(.entry_point_kind)[record.source_index.get()].isEntryPoint() &&
+            _.graph.ast.items(.css)[record.source_index.get()] == null &&
             record.source_index.get() != source_index;
+    }
+
+    pub fn isCopiedCssStub(*_, file: Index.Int): bool {
+        return _.copied_css_stubs.contains(file);
+    }
+
+    pub fn canCopyCssStub(*_, file: Index.Int): bool {
+        const css_opt = _.graph.ast.items(.css)[file];
+        if (css_opt == null) return false;
+        if (css_opt.?.local_scope.count() == 0) return false;
+        if (_.graph.@"meta".items(.flags)[file].wrap != .none) return false;
+        const parts = _.graph.ast.items(.parts)[file].slice();
+        if (js_ast.namespace_export_part_index < parts.len && parts[js_ast.namespace_export_part_index].is_live) return false;
+        if (_.graph.files.items(.entry_point_kind)[file].isEntryPoint()) return false;
+        return true;
+    }
+
+    /// A CSS module stub that would be imported from another chunk belongs to no chunk:
+    /// each chunk that reads it prints a local copy instead of creating tiny shared chunks.
+    pub fn findCopiedCssStubs(*_): void!bun.OOM {
+        _.copied_css_stubs.clearRetainingCapacity();
+        if (!_.graph.code_splitting) return;
+
+        let any_copyable = false;
+        for (rf of _.graph.reachable_files) {
+            const f = rf.get();
+            if (_.graph.files_live.isSet(f) && _.canCopyCssStub(f)) {
+                any_copyable = true;
+                break;
+            }
+        }
+        if (!any_copyable) return;
+
+        const entry_bits = _.graph.files.items(.entry_bits);
+        const parts_list = _.graph.ast.items(.parts);
+        for (rf of _.graph.reachable_files) {
+            const file = rf.get();
+            if (!_.graph.files_live.isSet(file)) continue;
+            for (part of parts_list[file].slice()) {
+                if (!part.is_live) continue;
+                for (dep of part.dependencies.slice()) {
+                    const other = dep.source_index.get();
+                    if (_.canCopyCssStub(other) && !entry_bits[file].eql(&entry_bits[other])) {
+                        _.copied_css_stubs.put(_.allocator(), other, @as(void, undefined))?;
+                    }
+                }
+            }
+        }
+
+        // The chunk that exports for an entry point may not be the one that holds its file.
+        const resolved_exports_list = _.graph.@"meta".items(.resolved_exports);
+        const imports_to_bind_list = _.graph.@"meta".items(.imports_to_bind);
+        const export_aliases_list = _.graph.@"meta".items(.sorted_and_filtered_export_aliases);
+        for (entry of _.graph.entry_points.items(.source_index)) {
+            const resolved_exports = resolved_exports_list[entry];
+            for (alias of export_aliases_list[entry]) {
+                if (export_ := resolved_exports.get(alias)) {
+                    const target_si = export_.data.source_index.get();
+                    * = _.copied_css_stubs.remove(target_si);
+                    if (import_data := imports_to_bind_list[target_si].get(export_.data.import_ref)) {
+                        * = _.copied_css_stubs.remove(import_data.data.source_index.get());
+                    }
+                }
+            }
+        }
     }
 
     /// The file of a page's `record`, if that is a script that is bundled in a function.
@@ -850,7 +916,7 @@ pub struct LinkerContext {
                                 .{@tagName(loader)},
                             ) catch e => bun.handleOom(e);
                         },
-                        .css, .file, .copy, .empty, .toml, .wasm, .base64, .dataurl, .text, .bunsh => {},
+                        .css, .local_css, .global_css, .file, .copy, .empty, .toml, .wasm, .base64, .dataurl, .text, .bunsh => {},
                     }
                 }
             }

@@ -300,6 +300,8 @@ pub noinline fn computeChunks(
 
     const css_reprs = ctx.graph.ast.items(.css);
 
+    ctx.findCopiedCssStubs()?;
+
     // Files with at least one part that will be printed. A file with none
     // gets no code-splitting chunk (#40581).
     let contributes_code = AutoBitSet.initEmpty(temp_allocator, ctx.graph.files.len)?;
@@ -308,6 +310,7 @@ pub noinline fn computeChunks(
         const parts_list = ctx.graph.ast.items(.parts);
         for (source_index of ctx.graph.reachable_files) {
             const si = source_index.get();
+            if (ctx.isCopiedCssStub(si)) continue;
             const parts_in_file = parts_list[si].slice();
             for (part of parts_in_file) {
                 if (part.is_live && ctx.shouldIncludePart(si, part)) {
@@ -320,52 +323,51 @@ pub noinline fn computeChunks(
 
     if (js_chunks.count() > 0) {
         for (source_index of ctx.graph.reachable_files) {
-            if (ctx.graph.files_live.isSet(source_index.get())) {
-                if (ctx.graph.ast.items(.css)[source_index.get()] == null) {
-                    const entry_bits: *AutoBitSet = &file_entry_bits[source_index.get()];
-                    if (css_reprs[source_index.get()] != null) continue;
+            const si = source_index.get();
+            if (ctx.graph.files_live.isSet(si)) {
+                const entry_bits: *AutoBitSet = &file_entry_bits[si];
 
-                    if (ctx.graph.code_splitting) {
-                        if (!contributes_code.isSet(source_index.get())) {
-                            continue;
-                        }
-                        const js_chunk_key = unsafe { temp_allocator.dupe(u8, entry_bits.bytes(ctx.graph.entry_points.len))? };
-                        let js_chunk_entry = js_chunks.getOrPut(js_chunk_key)?;
-
-                        if (!js_chunk_entry.found_existing) {
-                            const is_browser_chunk_from_server_build = could_be_browser_target_from_server_build && ast_targets[source_index.get()] == .browser;
-                            js_chunk_entry.value_ptr.* = Chunk{
-                                entry_bits: entry_bits.*,
-                                entry_point: .{
-                                    source_index: source_index.get(),
-                                },
-                                content: .{
-                                    javascript: .{},
-                                },
-                                output_source_map: SourceMap.SourceMapPieces.init(ctx.allocator()),
-                                flags: .{ is_browser_chunk_from_server_build: is_browser_chunk_from_server_build },
-                            };
-                        } else if (could_be_browser_target_from_server_build &&
-                            !js_chunk_entry.value_ptr.entry_point.is_entry_point &&
-                            !js_chunk_entry.value_ptr.flags.is_browser_chunk_from_server_build &&
-                            ast_targets[source_index.get()] == .browser)
-                        {
-                            js_chunk_entry.value_ptr.flags.is_browser_chunk_from_server_build = true;
-                        }
-
-                        let entry = js_chunk_entry.value_ptr.files_with_parts_in_chunk.getOrPut(ctx.allocator(), @as(u32, @truncate(source_index.get()))) catch unreachable;
-                        if (!entry.found_existing) {
-                            entry.value_ptr.* = 0;
-                        }
-                    } else {
-                        let handler = Handler{
-                            chunks: js_chunks.values(),
-                            allocator: ctx.allocator(),
-                            source_id: source_index.get(),
-                            entry_point_to_js_chunk_idx: entry_point_to_js_chunk_idx,
-                        };
-                        entry_bits.forEach(Handler, &handler, Handler.next);
+                if (ctx.graph.code_splitting) {
+                    if (ctx.isCopiedCssStub(si) || !contributes_code.isSet(si)) {
+                        continue;
                     }
+                    const js_chunk_key = unsafe { temp_allocator.dupe(u8, entry_bits.bytes(ctx.graph.entry_points.len))? };
+                    let js_chunk_entry = js_chunks.getOrPut(js_chunk_key)?;
+
+                    if (!js_chunk_entry.found_existing) {
+                        const is_browser_chunk_from_server_build = could_be_browser_target_from_server_build && ast_targets[si] == .browser;
+                        js_chunk_entry.value_ptr.* = Chunk{
+                            entry_bits: entry_bits.*,
+                            entry_point: .{
+                                source_index: si,
+                            },
+                            content: .{
+                                javascript: .{},
+                            },
+                            output_source_map: SourceMap.SourceMapPieces.init(ctx.allocator()),
+                            flags: .{ is_browser_chunk_from_server_build: is_browser_chunk_from_server_build },
+                        };
+                    } else if (could_be_browser_target_from_server_build &&
+                        !js_chunk_entry.value_ptr.entry_point.is_entry_point &&
+                        !js_chunk_entry.value_ptr.flags.is_browser_chunk_from_server_build &&
+                        ast_targets[si] == .browser)
+                    {
+                        js_chunk_entry.value_ptr.flags.is_browser_chunk_from_server_build = true;
+                    }
+
+                    let entry = js_chunk_entry.value_ptr.files_with_parts_in_chunk.getOrPut(ctx.allocator(), @as(u32, @truncate(si))) catch unreachable;
+                    if (!entry.found_existing) {
+                        entry.value_ptr.* = 0;
+                    }
+                } else {
+                    if (css_reprs[si] != null) continue;
+                    let handler = Handler{
+                        chunks: js_chunks.values(),
+                        allocator: ctx.allocator(),
+                        source_id: si,
+                        entry_point_to_js_chunk_idx: entry_point_to_js_chunk_idx,
+                    };
+                    entry_bits.forEach(Handler, &handler, Handler.next);
                 }
             }
         }

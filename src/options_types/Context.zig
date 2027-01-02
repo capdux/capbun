@@ -96,6 +96,7 @@ pub const BundlerOptions_ = struct {
     compile_autoload_package_json: bool = false,
     compile_executable_path: ?[]const u8 = null,
     compile_jit_policy: f32 = 1.0,
+    compile_assets: []const []const u8 = &.{},
     windows: BundleEnums.WindowsOptions = .{},
     allow_unresolved: StringListOpt = null,
 };

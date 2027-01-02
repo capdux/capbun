@@ -20,6 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
@@ -68,6 +69,7 @@ fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else { return @typeName(__cp_T); } }
 pub const protocol = @import("../../valkey/valkey_protocol.zig");
+pub const protocol_jsc = @import("./protocol_jsc.zig");
 pub const bun = @import("bun");
 pub fn ErrDeinitPtrGuard(comptime T: type) type {
     return struct {
@@ -98,7 +100,7 @@ pub fn len(self: Args) usize {
     }
 };
 
-pub const Meta = packed struct(u8) {
+pub const Meta = packed struct(u16) {
     return_as_bool: bool = false,
     supports_auto_pipelining: bool = true,
     return_as_buffer: bool = false,
@@ -106,10 +108,24 @@ pub const Meta = packed struct(u8) {
     return_cursor_as_string: bool = false,
     is_resubscribe: bool = false,
     return_raw_buffer: bool = false,
-    _padding: u1 = 0,
+    tx_kind: u2 = 0,
+    _padding: u7 = 0,
     
 pub fn check(self: Meta, command: *const ValkeyCommand) Meta {
-            return Meta{ .return_as_bool = self.return_as_bool, .supports_auto_pipelining = (!not_allowed_autopipeline_commands.has(command.command)), .return_as_buffer = self.return_as_buffer, .subscription_request = (self.subscription_request or not_allowed_autopipeline_commands.has(command.command)), .return_cursor_as_string = self.return_cursor_as_string, .is_resubscribe = self.is_resubscribe, .return_raw_buffer = self.return_raw_buffer, ._padding = self._padding };
+            var tx_kind: u2 = 0;
+            _ = &tx_kind;
+            if (std.ascii.eqlIgnoreCase(command.command, "MULTI")) {
+                tx_kind = 1;
+            } else {
+                if (std.ascii.eqlIgnoreCase(command.command, "EXEC")) {
+                    tx_kind = 2;
+                } else {
+                    if (std.ascii.eqlIgnoreCase(command.command, "DISCARD")) {
+                        tx_kind = 3;
+                    }
+                }
+            }
+            return Meta{ .return_as_bool = self.return_as_bool, .supports_auto_pipelining = (!not_allowed_autopipeline_commands.has(command.command)), .return_as_buffer = self.return_as_buffer, .subscription_request = (self.subscription_request or not_allowed_autopipeline_commands.has(command.command)), .return_cursor_as_string = self.return_cursor_as_string, .is_resubscribe = self.is_resubscribe, .return_raw_buffer = self.return_raw_buffer, .tx_kind = tx_kind, ._padding = self._padding };
     }
 };
 
@@ -127,6 +143,31 @@ pub fn resolve(self: *Promise, globalObject: *jsc.JSGlobalObject, value: *protoc
             const js_value = (blk_catch_0: { break :blk_catch_0 ((value.toJSWithOptions(globalObject, options)) catch |e| { _ = &e; _ = try self.reject(globalObject, globalObject.takeError(e));
             return; }); });
             _ = try self.promise.resolve(globalObject, js_value);
+    }
+    
+pub fn resolveExec(self: *Promise, globalObject: *jsc.JSGlobalObject, value: *protocol.RESPValue, metas: []const Meta) !void {
+            if ((value.* != .Array)) {
+                return self.resolve(globalObject, value);
+            }
+            var items = value.Array;
+            _ = &items;
+            var js_array = (blk_catch_1: { break :blk_catch_1 ((jsc.JSValue.createEmptyArray(globalObject, items.len)) catch |e| { _ = &e; _ = try self.reject(globalObject, globalObject.takeError(e));
+            return; }); });
+            _ = &js_array;
+            var i: usize = 0;
+            _ = &i;
+            while ((i < items.len)) : (i = (i + 1)) {
+                const item_meta = (if ((i < metas.len)) metas[@as(usize, @intCast(i))] else self.meta);
+                if ((item_meta.return_as_bool and (items[@as(usize, @intCast(i))] == .Integer))) {
+                    items[@as(usize, @intCast(i))] = .{ .Boolean = (items[@as(usize, @intCast(i))].Integer > 0) };
+                }
+                const options = protocol_jsc.ToJSOptions{ .return_as_buffer = item_meta.return_as_buffer, .return_cursor_as_string = item_meta.return_cursor_as_string, .return_raw_buffer = item_meta.return_raw_buffer };
+                const js_item = (blk_catch_2: { break :blk_catch_2 ((protocol_jsc.respValueToJSExecItem((&items[@as(usize, @intCast(i))]), globalObject, options)) catch |e| { _ = &e; _ = try self.reject(globalObject, globalObject.takeError(e));
+                return; }); });
+                _ = (blk_catch_3: { break :blk_catch_3 ((js_array.putIndex(globalObject, @intCast(i), js_item)) catch |e| { _ = &e; _ = try self.reject(globalObject, globalObject.takeError(e));
+                return; }); });
+            }
+            _ = try self.promise.resolve(globalObject, js_array);
     }
     
 pub fn reject(self: *Promise, globalObject: *jsc.JSGlobalObject, jsvalue: JSError!jsc.JSValue) !void {

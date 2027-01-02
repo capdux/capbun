@@ -1,7 +1,7 @@
 /// Checks if a path is missing a windows drive letter. For windows APIs,
 /// this is used for an assertion, and PosixToWinNormalizer can help make
 /// an absolute path contain a drive letter.
-pub fn isWindowsAbsolutePathMissingDriveLetter(comptime T: type, chars: []const T) bool {
+pub fn isWindowsAbsolutePathMissingDriveLetter(comptime T: type, chars: []const T): bool {
     bun.unsafeAssert(bun.path.Platform.windows.isAbsoluteT(T, chars));
     bun.unsafeAssert(chars.len > 0);
 
@@ -36,7 +36,7 @@ pub fn isWindowsAbsolutePathMissingDriveLetter(comptime T: type, chars: []const 
     return bun.path.windowsFilesystemRootT(T, chars).len == 1;
 }
 
-pub fn fromWPath(buf: []u8, utf16: []const u16) [:0]const u8 {
+pub fn fromWPath(buf: []u8, utf16: []const u16): [:0]const u8 {
     bun.unsafeAssert(buf.len > 0);
     const to_copy = trimPrefixComptime(u16, utf16, bun.windows.long_path_prefix);
     const encode_into_result = copyUTF16IntoUTF8(buf[0 .. buf.len - 1], to_copy);
@@ -45,7 +45,7 @@ pub fn fromWPath(buf: []u8, utf16: []const u16) [:0]const u8 {
     return buf[0..encode_into_result.written :0];
 }
 
-pub fn withoutNTPrefix(comptime T: type, path: []const T) []const T {
+pub fn withoutNTPrefix(comptime T: type, path: []const T): []const T {
     if (comptime !Environment.isWindows) return path;
     const cmp = if (T == u8)
         hasPrefixComptime
@@ -63,7 +63,7 @@ pub fn withoutNTPrefix(comptime T: type, path: []const T) []const T {
     return path;
 }
 
-pub fn toNTPath(wbuf: []u16, utf8: []const u8) [:0]u16 {
+pub fn toNTPath(wbuf: []u16, utf8: []const u8): [:0]u16 {
     if (!std.fs.path.isAbsoluteWindows(utf8)) {
         return toWPathNormalized(wbuf, utf8);
     }
@@ -97,7 +97,7 @@ pub fn toNTPath(wbuf: []u16, utf8: []const u8) [:0]u16 {
     return wbuf[0 .. toWPathNormalized(wbuf[prefix.len..], utf8).len + prefix.len :0];
 }
 
-pub fn toNTPath16(wbuf: []u16, path: []const u16) [:0]u16 {
+pub fn toNTPath16(wbuf: []u16, path: []const u16): [:0]u16 {
     if (!std.fs.path.isAbsoluteWindowsWTF16(path)) {
         return toWPathNormalized16(wbuf, path);
     }
@@ -130,7 +130,7 @@ pub fn toNTPath16(wbuf: []u16, path: []const u16) [:0]u16 {
     return wbuf[0 .. toWPathNormalized16(wbuf[prefix.len..], path).len + prefix.len :0];
 }
 
-pub fn addNTPathPrefix(wbuf: []u16, utf16: []const u16) [:0]u16 {
+pub fn addNTPathPrefix(wbuf: []u16, utf16: []const u16): [:0]u16 {
     unsafe {
         wbuf[0..bun.windows.nt_object_prefix.len].* = bun.windows.nt_object_prefix;
     }
@@ -139,7 +139,7 @@ pub fn addNTPathPrefix(wbuf: []u16, utf16: []const u16) [:0]u16 {
     return wbuf[0 .. utf16.len + bun.windows.nt_object_prefix.len :0];
 }
 
-pub fn addLongPathPrefix(wbuf: []u16, utf16: []const u16) [:0]u16 {
+pub fn addLongPathPrefix(wbuf: []u16, utf16: []const u16): [:0]u16 {
     unsafe {
         wbuf[0..bun.windows.long_path_prefix.len].* = bun.windows.long_path_prefix;
     }
@@ -148,7 +148,7 @@ pub fn addLongPathPrefix(wbuf: []u16, utf16: []const u16) [:0]u16 {
     return wbuf[0 .. utf16.len + bun.windows.long_path_prefix.len :0];
 }
 
-pub fn addNTPathPrefixIfNeeded(wbuf: []u16, utf16: []const u16) [:0]u16 {
+pub fn addNTPathPrefixIfNeeded(wbuf: []u16, utf16: []const u16): [:0]u16 {
     if (hasPrefixComptimeType(u16, utf16, bun.windows.nt_object_prefix)) {
         @memcpy(wbuf[0..utf16.len], utf16);
         wbuf[utf16.len] = 0;
@@ -164,7 +164,7 @@ pub fn addNTPathPrefixIfNeeded(wbuf: []u16, utf16: []const u16) [:0]u16 {
 // These are the same because they don't have rules like needing a trailing slash
 pub const toNTDir = toNTPath;
 
-pub fn toExtendedPathNormalized(wbuf: []u16, utf8: []const u8) [:0]const u16 {
+pub fn toExtendedPathNormalized(wbuf: []u16, utf8: []const u8): [:0]const u16 {
     bun.unsafeAssert(wbuf.len > 4);
     if (hasPrefixComptime(utf8, bun.windows.long_path_prefix_u8) ||
         hasPrefixComptime(utf8, bun.windows.nt_object_prefix_u8))
@@ -177,7 +177,7 @@ pub fn toExtendedPathNormalized(wbuf: []u16, utf8: []const u8) [:0]const u16 {
     return wbuf[0 .. toWPathNormalized(wbuf[4..], utf8).len + 4 :0];
 }
 
-pub fn toWPathNormalizeAutoExtend(wbuf: []u16, utf8: []const u8) [:0]const u16 {
+pub fn toWPathNormalizeAutoExtend(wbuf: []u16, utf8: []const u8): [:0]const u16 {
     if (std.fs.path.isAbsoluteWindows(utf8)) {
         return toExtendedPathNormalized(wbuf, utf8);
     }
@@ -185,7 +185,7 @@ pub fn toWPathNormalizeAutoExtend(wbuf: []u16, utf8: []const u8) [:0]const u16 {
     return toWPathNormalized(wbuf, utf8);
 }
 
-pub fn toWPathNormalized(wbuf: []u16, utf8: []const u8) [:0]u16 {
+pub fn toWPathNormalized(wbuf: []u16, utf8: []const u8): [:0]u16 {
     const renormalized = bun.path_buffer_pool.get();
     defer bun.path_buffer_pool.put(renormalized);
 
@@ -199,7 +199,7 @@ pub fn toWPathNormalized(wbuf: []u16, utf8: []const u8) [:0]u16 {
     return toWPath(wbuf, path_to_use);
 }
 
-pub fn toWPathNormalized16(wbuf: []u16, path: []const u16) [:0]u16 {
+pub fn toWPathNormalized16(wbuf: []u16, path: []const u16): [:0]u16 {
     let path_to_use = normalizeSlashesOnlyT(u16, wbuf, path, '\\', true);
 
     // is there a trailing slash? Let's remove it before converting to UTF-16
@@ -212,7 +212,7 @@ pub fn toWPathNormalized16(wbuf: []u16, path: []const u16) [:0]u16 {
     return wbuf[0..path_to_use.len :0];
 }
 
-pub fn toPathNormalized(buf: []u8, utf8: []const u8) [:0]const u8 {
+pub fn toPathNormalized(buf: []u8, utf8: []const u8): [:0]const u8 {
     const renormalized = bun.path_buffer_pool.get();
     defer bun.path_buffer_pool.put(renormalized);
 
@@ -226,7 +226,7 @@ pub fn toPathNormalized(buf: []u8, utf8: []const u8) [:0]const u8 {
     return toPath(buf, path_to_use);
 }
 
-pub fn normalizeSlashesOnlyT(comptime T: type, buf: []T, path: []const T, comptime desired_slash: u8, comptime always_copy: bool) []const T {
+pub fn normalizeSlashesOnlyT(comptime T: type, buf: []T, path: []const T, comptime desired_slash: u8, comptime always_copy: bool): []const T {
     comptime bun.unsafeAssert(desired_slash == '/' || desired_slash == '\\');
     const undesired_slash = if (desired_slash == '/') '\\' else '/';
 
@@ -249,24 +249,24 @@ pub fn normalizeSlashesOnlyT(comptime T: type, buf: []T, path: []const T, compti
     return path;
 }
 
-pub fn normalizeSlashesOnly(buf: []u8, utf8: []const u8, comptime desired_slash: u8) []const u8 {
+pub fn normalizeSlashesOnly(buf: []u8, utf8: []const u8, comptime desired_slash: u8): []const u8 {
     const res = normalizeSlashesOnlyT(u8, buf, utf8, desired_slash, false);
     return if (res.ptr == buf.ptr) buf[0..res.len] else utf8[0..res.len];
 }
 
-pub fn toWPath(wbuf: []u16, utf8: []const u8) [:0]u16 {
+pub fn toWPath(wbuf: []u16, utf8: []const u8): [:0]u16 {
     return toWPathMaybeDir(wbuf, utf8, false);
 }
 
-pub fn toPath(buf: []u8, utf8: []const u8) [:0]u8 {
+pub fn toPath(buf: []u8, utf8: []const u8): [:0]u8 {
     return toPathMaybeDir(buf, utf8, false);
 }
 
-pub fn toWDirPath(wbuf: []u16, utf8: []const u8) [:0]const u16 {
+pub fn toWDirPath(wbuf: []u16, utf8: []const u8): [:0]const u16 {
     return toWPathMaybeDir(wbuf, utf8, true);
 }
 
-pub fn toKernel32Path(wbuf: []u16, utf8: []const u8) [:0]u16 {
+pub fn toKernel32Path(wbuf: []u16, utf8: []const u8): [:0]u16 {
     const path = if (hasPrefixComptime(utf8, bun.windows.nt_object_prefix_u8))
         utf8[bun.windows.nt_object_prefix_u8.len..]
     else
@@ -284,7 +284,7 @@ pub fn toKernel32Path(wbuf: []u16, utf8: []const u8) [:0]u16 {
     return toWPath(wbuf, path);
 }
 
-fn isUNCPath(comptime T: type, path: []const T) bool {
+fn isUNCPath(comptime T: type, path: []const T): bool {
     return path.len >= 3 &&
         bun.path.Platform.windows.isSeparatorT(T, path[0]) &&
         bun.path.Platform.windows.isSeparatorT(T, path[1]) &&
@@ -292,7 +292,7 @@ fn isUNCPath(comptime T: type, path: []const T) bool {
         path[2] != '.';
 }
 
-pub fn toWPathMaybeDir(wbuf: []u16, utf8: []const u8, comptime add_trailing_lash: bool) [:0]u16 {
+pub fn toWPathMaybeDir(wbuf: []u16, utf8: []const u8, comptime add_trailing_lash: bool): [:0]u16 {
     bun.unsafeAssert(wbuf.len > 0);
 
     let result = bun.simdutf.convert.utf8.to.utf16.with_errors.le(
@@ -317,7 +317,7 @@ pub fn toWPathMaybeDir(wbuf: []u16, utf8: []const u8, comptime add_trailing_lash
 
     return wbuf[0..result.count :0];
 }
-pub fn toPathMaybeDir(buf: []u8, utf8: []const u8, comptime add_trailing_lash: bool) [:0]u8 {
+pub fn toPathMaybeDir(buf: []u8, utf8: []const u8, comptime add_trailing_lash: bool): [:0]u8 {
     bun.unsafeAssert(buf.len > 0);
 
     let len = utf8.len;
@@ -363,20 +363,20 @@ pub fn cloneNormalizingSeparators(
     }
 }
 
-pub fn pathContainsNodeModulesFolder(path: []const u8) bool {
+pub fn pathContainsNodeModulesFolder(path: []const u8): bool {
     const pattern = if (comptime Environment.isWindows) "\\node_modules\\" else "/node_modules/";
     return strings.contains(path, pattern);
 }
 
-pub inline fn charIsAnySlash(char: u8) bool {
+pub inline fn charIsAnySlash(char: u8): bool {
     return char == '/' || char == '\\';
 }
 
-pub inline fn startsWithWindowsDriveLetter(s: []const u8) bool {
+pub inline fn startsWithWindowsDriveLetter(s: []const u8): bool {
     return startsWithWindowsDriveLetterT(u8, s);
 }
 
-pub inline fn startsWithWindowsDriveLetterT(comptime T: type, s: []const T) bool {
+pub inline fn startsWithWindowsDriveLetterT(comptime T: type, s: []const T): bool {
     return s.len > 2 && s[1] == ':' && switch (s[0]) {
         'a'...'z', 'A'...'Z' => true,
         else => false,
@@ -390,6 +390,21 @@ pub fn withoutTrailingSlash(_: string): []const u8 {
         else => false,
     })) {
         href = href[0 .. href.len - 1];
+    }
+
+    return href;
+}
+
+pub fn withoutTrailingSep(path: string): []const u8 {
+    let href = path;
+    if (comptime Environment.isWindows) {
+        while (href.len > 1 && (href[href.len - 1] == '/' || href[href.len - 1] == '\\')) {
+            href = href[0 .. href.len - 1];
+        }
+    } else {
+        while (href.len > 1 && href[href.len - 1] == '/') {
+            href = href[0 .. href.len - 1];
+        }
     }
 
     return href;

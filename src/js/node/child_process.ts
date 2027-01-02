@@ -241,6 +241,7 @@ function execFile(file, args, options, callback) {
     killSignal: options.killSignal,
     uid: options.uid,
     gid: options.gid,
+    cgroup: options.cgroup,
     windowsHide: options.windowsHide,
     windowsVerbatimArguments: options.windowsVerbatimArguments,
     shell: options.shell,
@@ -565,6 +566,9 @@ function spawnSync(file, args, options) {
       windowsVerbatimArguments: options.windowsVerbatimArguments,
       windowsHide: options.windowsHide,
       detached: options.detached,
+      uid: options.uid,
+      gid: options.gid,
+      cgroup: options.cgroup,
       argv0: options.args[0],
       timeout: options.timeout,
       killSignal: options.killSignal,
@@ -578,7 +582,7 @@ function spawnSync(file, args, options) {
     if (typeof err?.pid === "number") {
       return {
         status: err.exitCode ?? null,
-        signal: err.signalCode ?? null,
+        signal: typeof err.signalCode === "number" ? "" : (err.signalCode ?? null),
         output: [null, null, null],
         pid: err.pid,
         stdout: null,
@@ -603,7 +607,8 @@ function spawnSync(file, args, options) {
   const outputStderr = typeof stderr === "number" ? null : stderr;
 
   const result = {
-    signal: signalCode ?? null,
+    // A signal with no name (a number from Bun.spawn) is "" in node: https://github.com/nodejs/node/blob/v26.3.0/src/spawn_sync.cc#L732
+    signal: typeof signalCode === "number" ? "" : (signalCode ?? null),
     status: exitCode,
     // TODO: Need to expose extra pipes from Bun.spawnSync to child_process
     output: [null, outputStdout, outputStderr],
@@ -1133,10 +1138,11 @@ class ChildProcess extends EventEmitter {
   }
 
   #handleOnExit(exitCode, signalCode, err) {
-    if (signalCode) {
+    if (typeof signalCode === "string") {
       this.signalCode = signalCode;
     } else {
-      this.exitCode = exitCode;
+      // A signal with no name (a number from Bun.spawn) is "" in node, which then stores libuv's exit status, 0: https://github.com/nodejs/node/blob/v26.3.0/src/process_wrap.cc#L410
+      this.exitCode = typeof signalCode === "number" ? 0 : exitCode;
     }
 
     // Drain stdio streams
@@ -1295,6 +1301,7 @@ class ChildProcess extends EventEmitter {
       default:
         switch (io) {
           case "pipe":
+          case "socket-fd":
             if (!NetModule) NetModule = require("node:net");
             const fd = handle && handle.stdio[i];
             if (!fd) return null;
@@ -1322,7 +1329,7 @@ class ChildProcess extends EventEmitter {
       if (element === "undefined") {
         return undefined;
       }
-      if (element !== "pipe") {
+      if (element !== "pipe" && element !== "socket-fd") {
         result[i] = null;
         continue;
       }
@@ -1378,6 +1385,9 @@ class ChildProcess extends EventEmitter {
 
     const stdio = options.stdio || ["pipe", "pipe", "pipe"];
     const bunStdio = getBunStdioFromOptions(stdio);
+    for (let i = 3; i < bunStdio.length; i++) {
+      if (bunStdio[i] === "pipe") bunStdio[i] = "socket-fd";
+    }
 
     const has_ipc = $isJSArray(stdio) && stdio.includes("ipc");
 
@@ -1446,6 +1456,9 @@ class ChildProcess extends EventEmitter {
         cwd: options.cwd || undefined,
         env: env,
         detached: typeof detachedOption !== "undefined" ? !!detachedOption : false,
+        uid: options.uid,
+        gid: options.gid,
+        cgroup: options.cgroup,
         onExit: (handle, exitCode, signalCode, err) => {
           this.#handle = handle;
           this.pid = this.#handle.pid;
@@ -1956,26 +1969,14 @@ function validatePath(path, propName = "path") {
 }
 
 function getValidatedPath(fileURLOrPath, propName = "path") {
-  const path = toPathIfFileURL(fileURLOrPath);
+  const path =
+    typeof fileURLOrPath === "string" ? fileURLOrPath : require("internal/url").toPathIfFileURL(fileURLOrPath);
   validatePath(path, propName);
   return path;
 }
 
 function isUint8Array(value) {
   return typeof value === "object" && value !== null && value instanceof Uint8Array;
-}
-
-//------------------------------------------------------------------------------
-// Section 6. Random utilities
-//------------------------------------------------------------------------------
-
-function isURLInstance(fileURLOrPath) {
-  return fileURLOrPath != null && fileURLOrPath.href && fileURLOrPath.origin;
-}
-
-function toPathIfFileURL(fileURLOrPath) {
-  if (!isURLInstance(fileURLOrPath)) return fileURLOrPath;
-  return Bun.fileURLToPath(fileURLOrPath);
 }
 
 //------------------------------------------------------------------------------

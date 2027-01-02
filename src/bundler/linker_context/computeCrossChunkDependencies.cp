@@ -100,6 +100,8 @@ pub struct CrossChunkDependencies {
                 continue;
             }
             if (chunk.content != .javascript) continue;
+            // Copied CSS module stubs are printed locally in each reading chunk, not shared across chunks.
+            if (deps.ctx.isCopiedCssStub(source_index)) continue;
 
             // Go over each part in this file that's marked for inclusion in this chunk
             const parts = deps.parts[source_index].slice();

@@ -543,7 +543,7 @@ pub const LinkerContext = struct {
     framework: ?*const bake.Framework = null,
     mangled_props: MangledProps = .{},
     cross_chunk_names: AutoHashMapUnmanaged(Ref, []const u8) = .{},
-    copied_css_stubs: AutoHashMapUnmanaged(u64, void) = .{},
+    copied_css_stubs: AutoHashMapUnmanaged(Index.Int, void) = .{},
     
 pub fn allocator(self: LinkerContext) std.mem.Allocator {
             return self.graph.allocator;
@@ -554,7 +554,93 @@ pub fn pathWithPrettyInitialized(self: *LinkerContext, path: Fs.Path) !Fs.Path {
     }
     
 pub fn isExternalDynamicImport(self: *LinkerContext, record: *const ImportRecord, source_index: u32) bool {
-            return ((((self.graph.code_splitting and record.source_index.isValid()) and ((record.kind == .dynamic) or (self.options.target.isBun() and (record.kind == .require)))) and self.graph.files.items(.entry_point_kind)[@as(usize, @intCast(record.source_index.get()))].isEntryPoint()) and (record.source_index.get() != source_index));
+            return (((((self.graph.code_splitting and record.source_index.isValid()) and ((record.kind == .dynamic) or (self.options.target.isBun() and (record.kind == .require)))) and self.graph.files.items(.entry_point_kind)[@as(usize, @intCast(record.source_index.get()))].isEntryPoint()) and (self.graph.ast.items(.css)[@as(usize, @intCast(record.source_index.get()))] == null)) and (record.source_index.get() != source_index));
+    }
+    
+pub fn isCopiedCssStub(self: *LinkerContext, file: Index.Int) bool {
+            return self.copied_css_stubs.contains(file);
+    }
+    
+pub fn canCopyCssStub(self: *LinkerContext, file: Index.Int) bool {
+            const css_opt = self.graph.ast.items(.css)[@as(usize, @intCast(file))];
+            if ((css_opt == null)) {
+                return false;
+            }
+            if ((css_opt.?.local_scope.count() == 0)) {
+                return false;
+            }
+            if ((self.graph.@"meta".items(.flags)[@as(usize, @intCast(file))].wrap != .none)) {
+                return false;
+            }
+            const parts = self.graph.ast.items(.parts)[@as(usize, @intCast(file))].slice();
+            if (((js_ast.namespace_export_part_index < parts.len) and parts[@as(usize, @intCast(js_ast.namespace_export_part_index))].is_live)) {
+                return false;
+            }
+            if (self.graph.files.items(.entry_point_kind)[@as(usize, @intCast(file))].isEntryPoint()) {
+                return false;
+            }
+            return true;
+    }
+    
+pub fn findCopiedCssStubs(self: *LinkerContext) bun.OOM!void {
+            _ = self.copied_css_stubs.clearRetainingCapacity();
+            if ((!self.graph.code_splitting)) {
+                return;
+            }
+            var any_copyable = false;
+            _ = &any_copyable;
+            for (cp_iter_slice(self.graph.reachable_files)) |rf| {
+                _ = &rf;
+                const f = rf.get();
+                if ((self.graph.files_live.isSet(f) and self.canCopyCssStub(f))) {
+                    any_copyable = true;
+                    break;
+                }
+            }
+            if ((!any_copyable)) {
+                return;
+            }
+            const entry_bits = self.graph.files.items(.entry_bits);
+            const parts_list = self.graph.ast.items(.parts);
+            for (cp_iter_slice(self.graph.reachable_files)) |rf| {
+                _ = &rf;
+                const file = rf.get();
+                if ((!self.graph.files_live.isSet(file))) {
+                    continue;
+                }
+                for (cp_iter_slice(parts_list[@as(usize, @intCast(file))].slice())) |part| {
+                    _ = &part;
+                    if ((!part.is_live)) {
+                        continue;
+                    }
+                    for (cp_iter_slice(part.dependencies.slice())) |dep| {
+                        _ = &dep;
+                        const other = dep.source_index.get();
+                        if ((self.canCopyCssStub(other) and (!entry_bits[@as(usize, @intCast(file))].eql((&entry_bits[@as(usize, @intCast(other))]))))) {
+                            _ = try self.copied_css_stubs.put(self.allocator(), other, @as(void, undefined));
+                        }
+                    }
+                }
+            }
+            const resolved_exports_list = self.graph.@"meta".items(.resolved_exports);
+            const imports_to_bind_list = self.graph.@"meta".items(.imports_to_bind);
+            const export_aliases_list = self.graph.@"meta".items(.sorted_and_filtered_export_aliases);
+            for (cp_iter_slice(self.graph.entry_points.items(.source_index))) |entry| {
+                _ = &entry;
+                const resolved_exports = resolved_exports_list[@as(usize, @intCast(entry))];
+                for (cp_iter_slice(export_aliases_list[@as(usize, @intCast(entry))])) |alias| {
+                    _ = &alias;
+                    if (resolved_exports.get(alias)) |export_| {
+                        _ = &export_;
+                        const target_si = export_.data.source_index.get();
+                        _ = self.copied_css_stubs.remove(target_si);
+                        if (imports_to_bind_list[@as(usize, @intCast(target_si))].get(export_.data.import_ref)) |import_data| {
+                            _ = &import_data;
+                            _ = self.copied_css_stubs.remove(import_data.data.source_index.get());
+                        }
+                    }
+                }
+            }
     }
     
 pub fn wrappedScript(self: *LinkerContext, record: *const ImportRecord) ?u32 {
@@ -597,8 +683,8 @@ pub fn shouldIncludePart(self: *LinkerContext, source_index: Index.Int, part: Pa
 pub fn load(self: *LinkerContext, bundle: *BundleV2, entry_points: []Index, server_component_boundaries: ServerComponentBoundary.List, reachable: []Index) !void {
             var trace = bun.perf.trace("Bundler.CloneLinkerGraph");
             _ = &trace;
-            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_2: {
-            break :blk_u_2 (&trace);
+            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_8: {
+            break :blk_u_8 (&trace);
 
 }) };
             _ = &_trace_guard;
@@ -647,12 +733,12 @@ pub fn computeDataForSourceMap(self: *LinkerContext, reachable: []const Index.In
             _ = bun.assert((self.options.source_maps != .none));
             self.source_maps.line_offset_wait_group = .initWithCount(reachable.len);
             self.source_maps.quoted_contents_wait_group = .initWithCount(reachable.len);
-            self.source_maps.line_offset_tasks = (blk_u_4: {
-            break :blk_u_4 ((self.allocator().alloc(SourceMapData.Task, reachable.len)) catch unreachable);
+            self.source_maps.line_offset_tasks = (blk_u_10: {
+            break :blk_u_10 ((self.allocator().alloc(SourceMapData.Task, reachable.len)) catch unreachable);
 
 });
-            self.source_maps.quoted_contents_tasks = (blk_u_5: {
-            break :blk_u_5 ((self.allocator().alloc(SourceMapData.Task, reachable.len)) catch unreachable);
+            self.source_maps.quoted_contents_tasks = (blk_u_11: {
+            break :blk_u_11 ((self.allocator().alloc(SourceMapData.Task, reachable.len)) catch unreachable);
 
 });
             var batch: ThreadPoolLib.Batch = .{};
@@ -713,8 +799,8 @@ pub fn processHtmlImportFiles(self: *LinkerContext) void {
 pub noinline fn link(self: *LinkerContext, bundle: *BundleV2, entry_points: []Index, server_component_boundaries: ServerComponentBoundary.List, reachable: []Index) LinkError![]Chunk {
             _ = try self.load(bundle, entry_points, server_component_boundaries, reachable);
             if ((self.options.source_maps != .none)) {
-                _ = self.computeDataForSourceMap((blk_u_8: {
-                break :blk_u_8 @as([]Index.Int, @ptrCast(reachable));
+                _ = self.computeDataForSourceMap((blk_u_14: {
+                break :blk_u_14 @as([]Index.Int, @ptrCast(reachable));
 
 }));
             }
@@ -804,7 +890,7 @@ pub fn scanCSSImports(self: *LinkerContext, file_source_index: u32, file_import_
 .jsx, .js, .ts, .tsx, .napi, .sqlite, .json, .jsonc, .json5, .yaml, .html, .sqlite_embedded, .md, .xml => {
 _ = (blk_catch_3: { break :blk_catch_3 ((log.addErrorFmt(source, (record.*).range.loc, self.allocator(), "Cannot import a \".{s}\" file into a CSS file", .{ @tagName(loader) })) catch |e| { _ = &e; break :blk_catch_3 bun.handleOom(e); }); });
 },
-.css, .file, .copy, .empty, .toml, .wasm, .base64, .dataurl, .text, .bunsh => {
+.css, .local_css, .global_css, .file, .copy, .empty, .toml, .wasm, .base64, .dataurl, .text, .bunsh => {
 
 },
 }
@@ -821,8 +907,8 @@ pub fn getSource(self: *LinkerContext, index: usize) *const Logger.Source {
 pub fn treeShakingAndCodeSplitting(self: *LinkerContext) OOM!void {
             var trace = bun.perf.trace("Bundler.treeShakingAndCodeSplitting");
             _ = &trace;
-            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_10: {
-            break :blk_u_10 (&trace);
+            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_16: {
+            break :blk_u_16 (&trace);
 
 }) };
             _ = &_trace_guard;
@@ -838,8 +924,8 @@ pub fn treeShakingAndCodeSplitting(self: *LinkerContext) OOM!void {
             {
                 var trace2 = bun.perf.trace("Bundler.markFileLiveForTreeShaking");
                 _ = &trace2;
-                var _trace2_guard = TraceGuard(@TypeOf(trace2)){ .ptr = (blk_u_11: {
-                break :blk_u_11 (&trace2);
+                var _trace2_guard = TraceGuard(@TypeOf(trace2)){ .ptr = (blk_u_17: {
+                break :blk_u_17 (&trace2);
 
 }) };
                 _ = &_trace2_guard;
@@ -853,8 +939,8 @@ pub fn treeShakingAndCodeSplitting(self: *LinkerContext) OOM!void {
             {
                 var trace2 = bun.perf.trace("Bundler.markFileReachableForCodeSplitting");
                 _ = &trace2;
-                var _trace2_guard = TraceGuard(@TypeOf(trace2)){ .ptr = (blk_u_13: {
-                break :blk_u_13 (&trace2);
+                var _trace2_guard = TraceGuard(@TypeOf(trace2)){ .ptr = (blk_u_19: {
+                break :blk_u_19 (&trace2);
 
 }) };
                 _ = &_trace2_guard;
@@ -892,8 +978,8 @@ _ = bun.assert(false);
     
 pub fn generateChunk(ctx: GenerateChunkCtx, chunk: *Chunk, chunk_index: usize) void {
             const worker = ThreadPool.Worker.get(@fieldParentPtr("linker", ctx.c));
-            var _worker_guard = WorkerUngetGuard(ThreadPool.Worker){ .ptr = (blk_u_16: {
-            break :blk_u_16 @as(*ThreadPool.Worker, @ptrCast(@alignCast(worker)));
+            var _worker_guard = WorkerUngetGuard(ThreadPool.Worker){ .ptr = (blk_u_22: {
+            break :blk_u_22 @as(*ThreadPool.Worker, @ptrCast(@alignCast(worker)));
 
 }) };
             _ = &_worker_guard;
@@ -923,8 +1009,8 @@ pub fn finishJSRenamer(ctx: GenerateChunkCtx, chunk: *Chunk, chunk_index: usize)
 pub fn generateJSRenamer(ctx: GenerateChunkCtx, chunk: *Chunk, chunk_index: usize) void {
             var worker = ThreadPool.Worker.get(@fieldParentPtr("linker", ctx.c));
             _ = &worker;
-            var _worker_guard = WorkerUngetGuard(ThreadPool.Worker){ .ptr = (blk_u_17: {
-            break :blk_u_17 @as(*ThreadPool.Worker, @ptrCast(@alignCast(worker)));
+            var _worker_guard = WorkerUngetGuard(ThreadPool.Worker){ .ptr = (blk_u_23: {
+            break :blk_u_23 @as(*ThreadPool.Worker, @ptrCast(@alignCast(worker)));
 
 }) };
             _ = &_worker_guard;
@@ -951,8 +1037,8 @@ pub fn generateJSRenamer_(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chu
 pub fn sourceMapRelativePath(self: *const LinkerContext, alloc: std.mem.Allocator, chunk_abs_dir: []const u8, source_abs_path: []const u8) ![]const u8 {
         _ = self;
             const rel = try bun.path.relativeAlloc(alloc, chunk_abs_dir, source_abs_path);
-            _ = bun.path.platformToPosixInPlace(u8, (blk_u_18: {
-            break :blk_u_18 @constCast(rel);
+            _ = bun.path.platformToPosixInPlace(u8, (blk_u_24: {
+            break :blk_u_24 @constCast(rel);
 
 }));
             return rel;
@@ -961,8 +1047,8 @@ pub fn sourceMapRelativePath(self: *const LinkerContext, alloc: std.mem.Allocato
 pub fn generateSourceMapForChunk(self: *LinkerContext, isolated_hash: u64, worker: *ThreadPool.Worker, results: std.MultiArrayList(CompileResultForSourceMap), chunk_abs_dir: []const u8, can_have_shifts: bool) !SourceMap.SourceMapPieces {
             var trace = bun.perf.trace("Bundler.generateSourceMapForChunk");
             _ = &trace;
-            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_19: {
-            break :blk_u_19 (&trace);
+            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_25: {
+            break :blk_u_25 (&trace);
 
 }) };
             _ = &_trace_guard;
@@ -974,8 +1060,8 @@ pub fn generateSourceMapForChunk(self: *LinkerContext, isolated_hash: u64, worke
             const quoted_source_map_contents = self.graph.files.items(.quoted_source_contents);
             var source_id_map = std.AutoArrayHashMap(u32, i32).init(worker.allocator);
             _ = &source_id_map;
-            var _source_id_map_guard = DeinitGuard(@TypeOf(source_id_map)){ .ptr = (blk_u_20: {
-            break :blk_u_20 (&source_id_map);
+            var _source_id_map_guard = DeinitGuard(@TypeOf(source_id_map)){ .ptr = (blk_u_26: {
+            break :blk_u_26 (&source_id_map);
 
 }) };
             _ = &_source_id_map_guard;
@@ -1087,8 +1173,8 @@ pub fn generateSourceMapForChunk(self: *LinkerContext, isolated_hash: u64, worke
 pub fn generateIsolatedHash(self: *LinkerContext, chunk: *const Chunk) u64 {
             var trace = bun.perf.trace("Bundler.generateIsolatedHash");
             _ = &trace;
-            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_24: {
-            break :blk_u_24 (&trace);
+            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_30: {
+            break :blk_u_30 (&trace);
 
 }) };
             _ = &_trace_guard;
@@ -1342,8 +1428,8 @@ pub fn mangleLocalCss(self: *LinkerContext) void {
             const alloc = sfb.get();
             var local_css_names = std.AutoHashMap(bun.bundle_v2.Ref, void).init(alloc);
             _ = &local_css_names;
-            var _local_css_names_guard = DeinitGuard(@TypeOf(local_css_names)){ .ptr = (blk_u_29: {
-            break :blk_u_29 (&local_css_names);
+            var _local_css_names_guard = DeinitGuard(@TypeOf(local_css_names)){ .ptr = (blk_u_35: {
+            break :blk_u_35 (&local_css_names);
 
 }) };
             _ = &_local_css_names_guard;
@@ -2403,8 +2489,8 @@ const source = (&self.parse_graph.input_files.items(.source)[@as(usize, @intCast
 pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: *StringJoiner, count: u32) !Chunk.IntermediateOutput {
             var trace = bun.perf.trace("Bundler.breakOutputIntoPieces");
             _ = &trace;
-            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_65: {
-            break :blk_u_65 (&trace);
+            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_71: {
+            break :blk_u_71 (&trace);
 
 }) };
             _ = &_trace_guard;
@@ -2415,8 +2501,8 @@ pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: 
                 return .{ .joiner = j.* };
             }
             var pieces = brk: {
-            var _j_err_guard = ErrDeinitGuard(StringJoiner){ .ptr = (blk_u_66: {
-            break :blk_u_66 @as(*StringJoiner, @ptrCast(@alignCast(j)));
+            var _j_err_guard = ErrDeinitGuard(StringJoiner){ .ptr = (blk_u_72: {
+            break :blk_u_72 @as(*StringJoiner, @ptrCast(@alignCast(j)));
 
 }) };
             _ = &_j_err_guard;
@@ -2425,8 +2511,8 @@ pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: 
             break :brk try std.array_list.Managed(OutputPiece).initCapacity(alloc, count);
 };
             _ = &pieces;
-            var _pieces_err_guard = ErrDeinitGuard(@TypeOf(pieces)){ .ptr = (blk_u_67: {
-            break :blk_u_67 (&pieces);
+            var _pieces_err_guard = ErrDeinitGuard(@TypeOf(pieces)){ .ptr = (blk_u_73: {
+            break :blk_u_73 (&pieces);
 
 }) };
             _ = &_pieces_err_guard;
@@ -2553,12 +2639,12 @@ _ = unreachable;
 const string = []const u8;
 const _debug = Output.scoped(.LinkerCtx, .visible);
 const debug = _debug;
-const ArrayListUnmanaged = (blk_u_69: {
-    break :blk_u_69 std.ArrayListUnmanaged;
+const ArrayListUnmanaged = (blk_u_75: {
+    break :blk_u_75 std.ArrayListUnmanaged;
 
 });
-const AutoHashMapUnmanaged = (blk_u_70: {
-    break :blk_u_70 std.AutoHashMapUnmanaged;
+const AutoHashMapUnmanaged = (blk_u_76: {
+    break :blk_u_76 std.AutoHashMapUnmanaged;
 
 });
 pub const Ref = bun.ast.Ref;

@@ -410,6 +410,10 @@ extern "C" void JSCInitialize(const char* envp[], size_t envc, void (*onCrash)(c
                     }
                 }
             }
+            // $vm, which an engine built with assertions has, evaluates strings and makes global objects
+            // that are not Bun's, where eval is on. After the loop: BUN_JSC_useDollarVM does not bring it back.
+            if (Bun::codeGenerationFromStrings() != Bun::CodeGenerationFromStrings::Allowed) [[unlikely]]
+                JSC::Options::useDollarVM() = false;
             if (!JSC::Options::useWasmIPInt() && (!JSC::Options::useBBQJIT() || !JSC::Options::useJIT())) [[unlikely]] {
                 const char* badEnv = "BUN_JSC_useWasmIPInt=0";
                 onCrash(badEnv, strlen(badEnv));
@@ -2413,6 +2417,8 @@ void GlobalObject::finishCreation(VM& vm)
             // Node defines `subtle` on Crypto.prototype with a brand check, not on
             // the instance; the getter above enforces the brand.
             JSObject* prototype = crypto->getPrototypeDirect().getObject();
+            // A program compiled ahead of time counts `subtle` among what the prototype has, and may have made it immutable before this first read of `crypto`.
+            JSC::AllowLazyMaterializationOfImmutableProperties allowMaterialization(init.vm);
             prototype->putDirectCustomAccessor(
                 init.vm,
                 Identifier::fromString(init.vm, "subtle"_s),

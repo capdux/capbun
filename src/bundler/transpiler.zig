@@ -658,17 +658,16 @@ const ldr: options.Loader = loader;
             _ = (blk_catch_11: { break :blk_catch_11 ((transpiler.log.addErrorFmt(null, bun.logger.Loc.Empty, transpiler.allocator, "loader \"{s}\" is not supported with --no-bundle", .{ @tagName(ldr) })) catch |__ce_11| { _ = &__ce_11;  }); });
             return null;
 },
-.css => {
+.css, .local_css, .global_css => {
 const alloc = transpiler.allocator;
             const entry = (blk_catch_12: { break :blk_catch_12 ((transpiler.resolver.caches.fs.readFileWithAllocator(transpiler.allocator, transpiler.fs, file_path.text, resolve_result.dirname_fd, false, null)) catch |e| { _ = &e; _ = (blk_catch_13: { break :blk_catch_13 ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{s} reading \"{s}\"", .{ @errorName(e), file_path.pretty })) catch |__ce_13| { _ = &__ce_13;  }); });
             return null; }); });
             var opts = bun.css.ParserOptions.default(alloc, transpiler.log);
             _ = &opts;
-            const css_module_suffix: []const u8 = ".module.css";
-            const enable_css_modules = ((file_path.text.len > css_module_suffix.len) and strings.eqlComptime(file_path.text[(file_path.text.len - css_module_suffix.len)..], css_module_suffix));
-            if (enable_css_modules) {
+            if (bun.css.CssModuleConfig.forFile(loader, file_path.text)) |css_modules_cfg| {
+                _ = &css_modules_cfg;
                 opts.filename = file_path.pretty;
-                opts.css_modules = bun.css.CssModuleConfig{  };
+                opts.css_modules = css_modules_cfg;
             }
             var css_res = (switch (bun.css.StyleSheet(bun.css.DefaultAtRule).parse(alloc, entry.contents, opts, null, bun.bundle_v2.Index.init(0))) {
 .result => |v| v,
@@ -728,7 +727,7 @@ const hashed_name = try transpiler.linker.getHashedFilename(file_path, null);
 }
             if (transpiler.options.transform_only) {
                 const out_ext: []const u8 = (switch (loader) {
-.css => "css",
+.css, .local_css, .global_css => "css",
 .jsx, .tsx, .js, .ts, .json, .jsonc, .toml, .yaml, .json5, .xml, .text, .md => "js",
 else => (if ((((if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else if (@typeInfo(@TypeOf(file_path)) == .pointer and @typeInfo(@TypeOf(file_path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"union")) @tagName(file_path.*) else file_path.name).ext.len > 0) and ((if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else if (@typeInfo(@TypeOf(file_path)) == .pointer and @typeInfo(@TypeOf(file_path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"union")) @tagName(file_path.*) else file_path.name).ext[0] == 46))) (if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else if (@typeInfo(@TypeOf(file_path)) == .pointer and @typeInfo(@TypeOf(file_path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"union")) @tagName(file_path.*) else file_path.name).ext[1..] else (if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else if (@typeInfo(@TypeOf(file_path)) == .pointer and @typeInfo(@TypeOf(file_path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"union")) @tagName(file_path.*) else file_path.name).ext),
 });
@@ -1122,7 +1121,7 @@ if (transpiler.options.target.isBun()) {
                 return ParseResult{ .ast = js_ast.Ast.empty, .source = source.*, .loader = loader, .input_fd = input_fd };
             }
 },
-.css => {
+.css, .local_css, .global_css => {
 
 },
 else => {

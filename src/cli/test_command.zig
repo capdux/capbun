@@ -96,6 +96,24 @@ pub const fs_mod = @import("../resolver/fs.zig");
 pub const which_mod = @import("../which/which.zig");
 pub const CodeCoverageOptionsMod = @import("../options_types/CodeCoverageOptions.zig");
 pub const bun = @import("bun");
+pub const JunitSuites = enum {
+    nested,
+    flat,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+    
+pub fn fromName(suite_name: []const u8) ?JunitSuites {
+            if (strings.eqlComptime(suite_name, "nested")) {
+                return .nested;
+            }
+            if (strings.eqlComptime(suite_name, "flat")) {
+                return .flat;
+            }
+            return null;
+    }
+};
+
 pub fn DeinitGuard(comptime T: type) type {
     return struct {
         ptr: *T,
@@ -378,9 +396,10 @@ pub const JunitSuiteInfo = struct {
     metrics: JunitMetrics = .{},
     is_file_suite: bool = false,
     line_number: u32 = 0,
+    started_ns: i128 = 0,
     
 pub fn deinit(self: *JunitSuiteInfo, allocator: std.mem.Allocator) void {
-            if (((!self.is_file_suite) and (self.name.len > 0))) {
+            if ((self.name.len > 0)) {
                 _ = allocator.free(self.name);
             }
     }
@@ -395,97 +414,50 @@ pub const JunitFailure = struct {
     name: std.ArrayListUnmanaged(u8) = .{},
     message: std.ArrayListUnmanaged(u8) = .{},
     body: std.ArrayListUnmanaged(u8) = .{},
+    uncaught: bool = false,
     
 pub fn deinit(self: *JunitFailure, allocator: std.mem.Allocator) void {
             _ = self.name.deinit(allocator);
             _ = self.message.deinit(allocator);
             _ = self.body.deinit(allocator);
     }
-};
-
-pub const JunitReporter = struct {
-    contents: std.ArrayListUnmanaged(u8) = .{},
-    total_metrics: Metrics = .{},
-    testcases_metrics: Metrics = .{},
-    offset_of_testsuites_value: usize = 0,
-    offset_of_testsuite_value: usize = 0,
-    current_file: []const u8 = "",
-    properties_list_to_repeat_in_every_test_suite: ?[]const u8 = null,
-    suite_stack: std.ArrayListUnmanaged(SuiteInfo) = .{},
-    current_depth: u32 = 0,
-    last_failure: ?JunitFailure = null,
-    hostname_value: ?[]const u8 = null,
     
-pub fn getHostname(self: *JunitReporter) ?[]const u8 {
-            if ((self.hostname_value == null)) {
-                if (Environment.isWindows) {
-                    return null;
-                }
-                const host_max = bun.HOST_NAME_MAX;
-                _ = &host_max;
-                var name_buffer: [host_max]u8 = undefined;
-                _ = &name_buffer;
-                const hostname = (blk_catch_3: { break :blk_catch_3 ((std.posix.gethostname((&name_buffer))) catch |__ce_3| { _ = &__ce_3; self.hostname_value = "";
-                return null; }); });
-                var arraylist_writer = std.array_list.Managed(u8).init(bun.default_allocator);
-                _ = &arraylist_writer;
-                _ = (blk_catch_4: { break :blk_catch_4 ((escapeXml(hostname, arraylist_writer.writer())) catch |__ce_4| { _ = &__ce_4; self.hostname_value = "";
-                return null; }); });
-                self.hostname_value = arraylist_writer.items;
-            }
-            if (self.hostname_value) |hostname| {
-                _ = &hostname;
-                if ((hostname.len > 0)) {
-                    return hostname;
-                }
-            }
-            return null;
+pub fn fromResult(allocator: std.mem.Allocator, result: bun_test.Execution.Result, assertions: u32) ?JunitFailure {
+            var f: JunitFailure = .{};
+            _ = &f;
+            switch (result) {
+.fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback => {
+_ = bun.handleOom(f.name.appendSlice(allocator, "TimeoutError"));
+            _ = bun.handleOom(f.message.appendSlice(allocator, "test timed out"));
+            return f;
+},
+.fail_because_failing_test_passed => {
+_ = bun.handleOom(f.name.appendSlice(allocator, "AssertionError"));
+            _ = bun.handleOom(f.message.appendSlice(allocator, "test marked with .failing() did not throw"));
+            return f;
+},
+.fail_because_expected_assertion_count => {
+_ = bun.handleOom(f.name.appendSlice(allocator, "AssertionError"));
+            _ = bun.handleOom(f.message.writer(allocator).print("Expected more assertions, but only received {d}", .{ assertions }));
+            return f;
+},
+.fail_because_todo_passed => {
+_ = bun.handleOom(f.name.appendSlice(allocator, "AssertionError"));
+            _ = bun.handleOom(f.message.appendSlice(allocator, "TODO passed"));
+            return f;
+},
+.fail_because_expected_has_assertions => {
+_ = bun.handleOom(f.name.appendSlice(allocator, "AssertionError"));
+            _ = bun.handleOom(f.message.appendSlice(allocator, "Expected to have assertions, but none were run"));
+            return f;
+},
+else => {
+return null;
+},
+}
     }
     
-pub fn init() *JunitReporter {
-            return JunitReporter.new(.{ .contents = .{}, .total_metrics = .{}, .suite_stack = .{} });
-    }
-    
-pub fn deinit(self: *JunitReporter) void {
-            for (self.suite_stack.items) |*suite_info| {
-                _ = &suite_info;
-                _ = (suite_info.*).deinit(bun.default_allocator);
-            }
-            _ = self.suite_stack.deinit(bun.default_allocator);
-            _ = self.contents.deinit(bun.default_allocator);
-            if (self.hostname_value) |hostname| {
-                _ = &hostname;
-                if ((hostname.len > 0)) {
-                    _ = bun.default_allocator.free(hostname);
-                }
-            }
-            if (self.properties_list_to_repeat_in_every_test_suite) |properties| {
-                _ = &properties;
-                if ((properties.len > 0)) {
-                    _ = bun.default_allocator.free(properties);
-                }
-            }
-            if (self.last_failure) |*f| {
-                _ = &f;
-                _ = (f.*).deinit(bun.default_allocator);
-                self.last_failure = null;
-            }
-    }
-    
-pub fn clearLastFailure(self: *JunitReporter) void {
-            if (self.last_failure) |*f| {
-                _ = &f;
-                _ = (f.*).deinit(bun.default_allocator);
-                self.last_failure = null;
-            }
-    }
-    
-pub fn recordFailure(self: *JunitReporter, exception: *jsc.ZigException) void {
-            const allocator = bun.default_allocator;
-            if ((self.last_failure == null)) {
-                self.last_failure = JunitFailure{  };
-            }
-            const failure = (&self.last_failure.?);
+pub fn recordException(self: *JunitFailure, allocator: std.mem.Allocator, exception: *jsc.ZigException) void {
             var name_utf8 = (if (@typeInfo(@TypeOf(exception)) == .@"enum" or @typeInfo(@TypeOf(exception)) == .@"union") @tagName(exception) else if (@typeInfo(@TypeOf(exception)) == .pointer and @typeInfo(@TypeOf(exception)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(exception)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(exception)).pointer.child) == .@"union")) @tagName(exception.*) else exception.name).toUTF8(allocator);
             _ = &name_utf8;
             defer {
@@ -504,17 +476,17 @@ pub fn recordFailure(self: *JunitReporter, exception: *jsc.ZigException) void {
             _ = bun.handleOom(pushStrippingAnsi((&message), allocator, raw_message.slice()));
             const name_slice = name_utf8.slice();
             const is_assertion = (strings.hasPrefixComptime(message.items, "expect(") and ((name_slice.len == 0) or strings.eqlComptime(name_slice, "Error")));
-            if ((failure.name.items.len == 0)) {
+            if ((self.name.items.len == 0)) {
                 if (is_assertion) {
-                    _ = bun.handleOom(failure.name.appendSlice(allocator, "AssertionError"));
+                    _ = bun.handleOom(self.name.appendSlice(allocator, "AssertionError"));
                 } else {
-                    _ = bun.handleOom(failure.name.appendSlice(allocator, name_slice));
+                    _ = bun.handleOom(self.name.appendSlice(allocator, name_slice));
                 }
             }
-            if ((failure.message.items.len == 0)) {
-                _ = bun.handleOom(failure.message.appendSlice(allocator, message.items));
+            if ((self.message.items.len == 0)) {
+                _ = bun.handleOom(self.message.appendSlice(allocator, message.items));
             }
-            const body = (&failure.body);
+            const body = (&self.body);
             if ((body.items.len > 0)) {
                 _ = bun.handleOom(body.append(allocator, 10));
             }
@@ -544,7 +516,7 @@ pub fn recordFailure(self: *JunitReporter, exception: *jsc.ZigException) void {
                 defer {
                 _ = source_url.deinit();
                 }
-                const file = CodeCoverageReport.relativeSourceUrl(dir, source_url.slice());
+                const file = jsc.ZigStackFrame.relativeSourceUrl(dir, source_url.slice());
                 var func = frame.function_name.toUTF8(allocator);
                 _ = &func;
                 defer {
@@ -582,12 +554,168 @@ pub fn recordFailure(self: *JunitReporter, exception: *jsc.ZigException) void {
             }
     }
     
+pub fn recordLogMessage(self: *JunitFailure, allocator: std.mem.Allocator, thrown: jsc.JSValue) bool {
+            var name: []const u8 = "";
+            _ = &name;
+            var msg_ptr: ?*const bun.logger.Msg = null;
+            _ = &msg_ptr;
+            if (thrown.@"as"(bun.api.ResolveMessage)) |err_obj| {
+                _ = &err_obj;
+                name = "ResolveMessage";
+                msg_ptr = (&err_obj.msg);
+            } else {
+                if (thrown.@"as"(bun.api.BuildMessage)) |err_obj| {
+                    _ = &err_obj;
+                    name = "BuildMessage";
+                    msg_ptr = (&err_obj.msg);
+                } else {
+                    return false;
+                }
+            }
+            const msg = msg_ptr.?;
+            if ((self.name.items.len == 0)) {
+                _ = bun.handleOom(self.name.appendSlice(allocator, name));
+            }
+            if ((self.message.items.len == 0)) {
+                _ = bun.handleOom(self.message.appendSlice(allocator, msg.data.text));
+            }
+            if ((self.body.items.len > 0)) {
+                _ = bun.handleOom(self.body.append(allocator, 10));
+            }
+            var alloc_writer = std.Io.Writer.Allocating.init(allocator);
+            _ = &alloc_writer;
+            defer {
+            _ = alloc_writer.deinit();
+            }
+            _ = (blk_catch_3: { break :blk_catch_3 ((msg.writeFormat((&alloc_writer.writer), false)) catch |__ce_3| { _ = &__ce_3;  }); });
+            _ = bun.handleOom(self.body.appendSlice(allocator, alloc_writer.written()));
+            _ = bun.handleOom(self.body.append(allocator, 10));
+            return true;
+    }
+};
+
+pub const JunitReporter = struct {
+    contents: std.ArrayListUnmanaged(u8) = .{},
+    total_metrics: Metrics = .{},
+    testcases_metrics: Metrics = .{},
+    offset_of_testsuites_value: usize = 0,
+    offset_of_testsuite_value: usize = 0,
+    current_file: []const u8 = "",
+    file_start_ns: i128 = 0,
+    file_start_unix_ms: i64 = 0,
+    properties_list_to_repeat_in_every_test_suite: ?[]const u8 = null,
+    suite_stack: std.ArrayListUnmanaged(SuiteInfo) = .{},
+    current_depth: u32 = 0,
+    suites: JunitSuites = .nested,
+    last_failure: ?JunitFailure = null,
+    earlier_failures: std.ArrayListUnmanaged(JunitFailure) = .{},
+    next_failure_uncaught: bool = false,
+    hostname_value: ?[]const u8 = null,
+    
+pub fn getHostname(self: *JunitReporter) ?[]const u8 {
+            if ((self.hostname_value == null)) {
+                if (Environment.isWindows) {
+                    return null;
+                }
+                const host_max = bun.HOST_NAME_MAX;
+                _ = &host_max;
+                var name_buffer: [host_max]u8 = undefined;
+                _ = &name_buffer;
+                const hostname = (blk_catch_4: { break :blk_catch_4 ((std.posix.gethostname((&name_buffer))) catch |__ce_4| { _ = &__ce_4; self.hostname_value = "";
+                return null; }); });
+                var arraylist_writer = std.array_list.Managed(u8).init(bun.default_allocator);
+                _ = &arraylist_writer;
+                _ = (blk_catch_5: { break :blk_catch_5 ((escapeXml(hostname, arraylist_writer.writer())) catch |__ce_5| { _ = &__ce_5; self.hostname_value = "";
+                return null; }); });
+                self.hostname_value = arraylist_writer.items;
+            }
+            if (self.hostname_value) |hostname| {
+                _ = &hostname;
+                if ((hostname.len > 0)) {
+                    return hostname;
+                }
+            }
+            return null;
+    }
+    
+pub fn init() *JunitReporter {
+            return JunitReporter.new(.{ .contents = .{}, .total_metrics = .{}, .suite_stack = .{}, .suites = effectiveJunitSuites() });
+    }
+    
+pub fn deinit(self: *JunitReporter) void {
+            for (self.suite_stack.items) |*suite_info| {
+                _ = &suite_info;
+                _ = (suite_info.*).deinit(bun.default_allocator);
+            }
+            _ = self.suite_stack.deinit(bun.default_allocator);
+            _ = self.contents.deinit(bun.default_allocator);
+            if ((self.current_file.len > 0)) {
+                _ = bun.default_allocator.free(self.current_file);
+                self.current_file = "";
+            }
+            if (self.hostname_value) |hostname| {
+                _ = &hostname;
+                if ((hostname.len > 0)) {
+                    _ = bun.default_allocator.free(hostname);
+                }
+            }
+            if (self.properties_list_to_repeat_in_every_test_suite) |properties| {
+                _ = &properties;
+                if ((properties.len > 0)) {
+                    _ = bun.default_allocator.free(properties);
+                }
+            }
+            _ = self.clearAllFailures();
+            _ = self.earlier_failures.deinit(bun.default_allocator);
+    }
+    
+pub fn clearAllFailures(self: *JunitReporter) void {
+            if (self.last_failure) |*f| {
+                _ = &f;
+                _ = (f.*).deinit(bun.default_allocator);
+                self.last_failure = null;
+            }
+            for (self.earlier_failures.items) |*ef| {
+                _ = &ef;
+                _ = (ef.*).deinit(bun.default_allocator);
+            }
+            _ = self.earlier_failures.clearRetainingCapacity();
+    }
+    
+pub fn clearLastFailure(self: *JunitReporter) void {
+            if (self.last_failure) |f| {
+                _ = &f;
+                _ = bun.handleOom(self.earlier_failures.append(bun.default_allocator, f));
+                self.last_failure = null;
+            }
+    }
+    
+pub fn recordFailure(self: *JunitReporter, exception: *jsc.ZigException) void {
+            const allocator = bun.default_allocator;
+            const is_new = (self.last_failure == null);
+            if (is_new) {
+                self.last_failure = JunitFailure{ .uncaught = self.next_failure_uncaught };
+            }
+            var failure = (&self.last_failure.?);
+            _ = &failure;
+            _ = failure.recordException(allocator, exception);
+    }
+    
 pub fn recordFailureCb(ctx: ?*anyopaque, exception: *jsc.ZigException) void {
-            const reporter: *JunitReporter = (blk_u_6: {
-            break :blk_u_6 @ptrCast(@alignCast(ctx.?));
+            const reporter: *JunitReporter = (blk_u_7: {
+            break :blk_u_7 @ptrCast(@alignCast(ctx.?));
 
 });
             _ = reporter.recordFailure(exception);
+    }
+    
+pub fn recordIntoFailureCb(ctx: ?*anyopaque, exception: *jsc.ZigException) void {
+            var failure: *JunitFailure = (blk_u_8: {
+            break :blk_u_8 @ptrCast(@alignCast(ctx.?));
+
+});
+            _ = &failure;
+            _ = failure.recordException(bun.default_allocator, exception);
     }
     
 pub fn generatePropertiesList(self: *JunitReporter) !void {
@@ -717,10 +845,30 @@ pub fn beginTestSuiteWithLine(self: *JunitReporter, name: []const u8, line_numbe
                     }
                 }
             }
-            _ = try self.suite_stack.append(bun.default_allocator, SuiteInfo{ .name = (if (is_file_suite) name else try bun.default_allocator.dupe(u8, name)), .offset_of_attributes = offset_of_attributes, .is_file_suite = is_file_suite, .line_number = line_number });
+            _ = try self.suite_stack.append(bun.default_allocator, SuiteInfo{ .name = try bun.default_allocator.dupe(u8, name), .offset_of_attributes = offset_of_attributes, .is_file_suite = is_file_suite, .line_number = line_number, .started_ns = (if (is_file_suite) self.file_start_ns else 0) });
             self.current_depth = (self.current_depth + 1);
             if (is_file_suite) {
-                self.current_file = name;
+                if ((self.current_file.len > 0)) {
+                    _ = bun.default_allocator.free(self.current_file);
+                }
+                self.current_file = try bun.default_allocator.dupe(u8, name);
+            }
+    }
+    
+pub fn endFile(self: *JunitReporter, file: ?[]const u8) !void {
+            if (file) |f| {
+                _ = &f;
+                if ((!strings.eql(self.current_file, f))) {
+                    _ = try self.endFile(null);
+                    _ = try self.beginTestSuite(f);
+                }
+            }
+            while ((self.suite_stack.items.len > 0)) {
+                _ = try self.endTestSuite();
+            }
+            if ((self.current_file.len > 0)) {
+                _ = bun.default_allocator.free(self.current_file);
+                self.current_file = "";
             }
     }
     
@@ -735,25 +883,24 @@ pub fn endTestSuite(self: *JunitReporter) !void {
             _ = &_guard_suite;
             var ___guard_suite_moved = false; _ = &___guard_suite_moved;
             defer if (!___guard_suite_moved) { ___guard_suite_moved = true; cp_drop(_guard_suite); };
-            var arena_ = std.heap.ArenaAllocator.init(bun.default_allocator);
-            _ = &arena_;
-            var _guard_arena = DeinitGuard(std.heap.ArenaAllocator){ .ptr = (&arena_) };
-            _ = &_guard_arena;
-            var ___guard_arena_moved = false; _ = &___guard_arena_moved;
-            defer if (!___guard_arena_moved) { ___guard_arena_moved = true; cp_drop(_guard_arena); };
-            var stack_fallback_allocator = std.heap.stackFallback(4096, arena_.allocator());
-            _ = &stack_fallback_allocator;
-            const allocator = stack_fallback_allocator.get();
-            const elapsed_time_ms = suite_info.metrics.elapsed_time;
-            const elapsed_time_ms_f64: f64 = @floatFromInt(elapsed_time_ms);
-            const elapsed_time_seconds = (elapsed_time_ms_f64 / std.time.ms_per_s);
-            const secs: u64 = @intCast(@divFloor(std.time.milliTimestamp(), 1000));
-            const utc_seconds = std.time.epoch.EpochSeconds{ .secs = secs };
-            const year_and_day = utc_seconds.getEpochDay().calculateYearDay();
-            const month_and_day = year_and_day.calculateMonthDay();
-            const day_seconds = utc_seconds.getDaySeconds();
-            const summary = try std.fmt.allocPrint(allocator, "tests=\"{d}\" assertions=\"{d}\" failures=\"{d}\" skipped=\"{d}\" time=\"{d}\" hostname=\"{s}\" timestamp=\"{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z\"", .{ suite_info.metrics.test_cases, suite_info.metrics.assertions, suite_info.metrics.failures, suite_info.metrics.skipped, elapsed_time_seconds, ((self.getHostname()) orelse (@as([]const u8, ""))), year_and_day.year, month_and_day.month.numeric(), ((if (comptime @typeInfo(@TypeOf(month_and_day.day_index)) == .@"enum") cp_cast_int(u32, @intFromEnum(month_and_day.day_index)) else if (comptime @typeInfo(@TypeOf(month_and_day.day_index)) == .pointer and @typeInfo(@TypeOf(month_and_day.day_index)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(month_and_day.day_index)) else cp_cast_int(u32, month_and_day.day_index)) + 1), day_seconds.getHoursIntoDay(), day_seconds.getMinutesIntoHour(), day_seconds.getSecondsIntoMinute() });
-            _ = bun.handleOom(self.contents.insertSlice(bun.default_allocator, suite_info.offset_of_attributes, summary));
+            const elapsed_time_seconds: f64 = (if ((suite_info.is_file_suite and (suite_info.started_ns > 0))) brk: {
+            const now_ns = std.time.nanoTimestamp();
+            const diff_ns = (if ((now_ns > suite_info.started_ns)) (now_ns - suite_info.started_ns) else 0);
+            break :brk (@as(f64, @floatFromInt(diff_ns)) / std.time.ns_per_s);
+} else brk: {
+            const elapsed_time_ms_f64: f64 = @floatFromInt(suite_info.metrics.elapsed_time);
+            break :brk (elapsed_time_ms_f64 / std.time.ms_per_s);
+});
+            const ts_ms: i64 = (if ((self.file_start_unix_ms > 0)) self.file_start_unix_ms else std.time.milliTimestamp());
+            var summary: std.ArrayListUnmanaged(u8) = .{};
+            _ = &summary;
+            defer {
+            _ = summary.deinit(bun.default_allocator);
+            }
+            _ = try summary.writer(bun.default_allocator).print("tests=\"{d}\" assertions=\"{d}\" failures=\"{d}\" skipped=\"{d}\" time=\"{d}\" hostname=\"{s}\" timestamp=\"", .{ suite_info.metrics.test_cases, suite_info.metrics.assertions, suite_info.metrics.failures, suite_info.metrics.skipped, elapsed_time_seconds, ((self.getHostname()) orelse (@as([]const u8, ""))) });
+            _ = try writeIso8601((&summary), bun.default_allocator, ts_ms);
+            _ = try summary.append(bun.default_allocator, 34);
+            _ = bun.handleOom(self.contents.insertSlice(bun.default_allocator, suite_info.offset_of_attributes, summary.items));
             const indent = JunitReporter.getIndent(self.current_depth);
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.appendSlice(bun.default_allocator, "</testsuite>\n");
@@ -764,30 +911,89 @@ pub fn endTestSuite(self: *JunitReporter) !void {
             }
     }
     
-pub fn writeRetryFailure(self: *JunitReporter, indent: []const u8, element: []const u8, attempt_result: bun.jsc.Jest.bun_test.Execution.Result) !void {
+pub fn writeFailure(self: *JunitReporter, indent: []const u8, element: []const u8, failure: ?*const JunitFailure) !void {
+            var type_name: []const u8 = "Error";
+            _ = &type_name;
+            if (failure) |f| {
+                _ = &f;
+                if ((f.name.items.len > 0)) {
+                    type_name = f.name.items;
+                }
+            }
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.appendSlice(bun.default_allocator, "  <");
             _ = try self.contents.appendSlice(bun.default_allocator, element);
-            switch (attempt_result) {
-.fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback => {
-_ = try self.contents.appendSlice(bun.default_allocator, " type=\"TimeoutError\" message=\"test timed out\" />\n");
-},
-.fail_because_failing_test_passed => {
-_ = try self.contents.appendSlice(bun.default_allocator, " message=\"test marked with .failing() did not throw\" type=\"AssertionError\" />\n");
-},
-.fail_because_expected_assertion_count => {
-_ = try self.contents.appendSlice(bun.default_allocator, " message=\"Expected more assertions\" type=\"AssertionError\" />\n");
-},
-.fail_because_todo_passed => {
-_ = try self.contents.appendSlice(bun.default_allocator, " message=\"TODO passed\" type=\"AssertionError\" />\n");
-},
-.fail_because_expected_has_assertions => {
-_ = try self.contents.appendSlice(bun.default_allocator, " message=\"Expected to have assertions, but none were run\" type=\"AssertionError\" />\n");
-},
-else => {
-_ = try self.contents.appendSlice(bun.default_allocator, " type=\"Error\" />\n");
-},
-}
+            _ = try self.contents.appendSlice(bun.default_allocator, " type=\"");
+            _ = try escapeXml(type_name, self.contents.writer(bun.default_allocator));
+            _ = try self.contents.appendSlice(bun.default_allocator, "\"");
+            if (failure) |f| {
+                _ = &f;
+                if ((f.message.items.len > 0)) {
+                    _ = try self.contents.appendSlice(bun.default_allocator, " message=\"");
+                    _ = try escapeXml(f.message.items, self.contents.writer(bun.default_allocator));
+                    _ = try self.contents.appendSlice(bun.default_allocator, "\"");
+                }
+                if (f.uncaught) {
+                    _ = try self.contents.appendSlice(bun.default_allocator, " uncaught=\"true\"");
+                }
+                if ((f.body.items.len > 0)) {
+                    _ = try self.contents.appendSlice(bun.default_allocator, ">");
+                    _ = try escapeXml(f.body.items, self.contents.writer(bun.default_allocator));
+                    _ = try self.contents.appendSlice(bun.default_allocator, "</");
+                    _ = try self.contents.appendSlice(bun.default_allocator, element);
+                    _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
+                    return;
+                }
+            }
+            _ = try self.contents.appendSlice(bun.default_allocator, " />\n");
+    }
+    
+pub fn writeEarlierAttempts(self: *JunitReporter, indent: []const u8, element: []const u8, flaky_attempts: []const bun.jsc.Jest.bun_test.Execution.ExecutionSequence.FlakyAttempt) !void {
+            var earlier_idx: usize = 0;
+            _ = &earlier_idx;
+            for (cp_iter_slice(flaky_attempts)) |attempt| {
+                _ = &attempt;
+                if (JunitFailure.fromResult(bun.default_allocator, attempt.result, 0)) |described| {
+                    _ = &described;
+                    var d = described;
+                    _ = &d;
+                    defer {
+                    _ = d.deinit(bun.default_allocator);
+                    }
+                    _ = try self.writeFailure(indent, element, (&d));
+                } else {
+                    if ((earlier_idx < self.earlier_failures.items.len)) {
+                        _ = try self.writeFailure(indent, element, (&self.earlier_failures.items[@as(usize, @intCast(earlier_idx))]));
+                        earlier_idx = (earlier_idx + 1);
+                    } else {
+                        _ = try self.writeFailure(indent, element, null);
+                    }
+                }
+            }
+    }
+    
+pub fn writeUnhandledTestCase(self: *JunitReporter, file: []const u8, failure: *const JunitFailure) !void {
+            if ((!strings.eql(self.current_file, file))) {
+                _ = try self.endFile(null);
+                _ = try self.beginTestSuite(file);
+            }
+            while (((self.suite_stack.items.len > 0) and (!self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].is_file_suite))) {
+                _ = try self.endTestSuite();
+            }
+            if ((self.suite_stack.items.len > 0)) {
+                var current_suite = (&self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))]);
+                _ = &current_suite;
+                current_suite.metrics.test_cases = (current_suite.metrics.test_cases + 1);
+                current_suite.metrics.failures = (current_suite.metrics.failures + 1);
+            }
+            const indent = JunitReporter.getIndent(self.current_depth);
+            _ = try self.contents.appendSlice(bun.default_allocator, indent);
+            _ = try self.contents.appendSlice(bun.default_allocator, "<testcase name=\"(unhandled error)\" classname=\"\" time=\"0\" file=\"");
+            _ = try escapeXml(file, self.contents.writer(bun.default_allocator));
+            _ = try self.contents.appendSlice(bun.default_allocator, "\" assertions=\"0\">\n");
+            _ = try self.writeFailure(indent, "failure", failure);
+            _ = try self.contents.appendSlice(bun.default_allocator, indent);
+            _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
     }
     
 pub fn writeTestCase(self: *JunitReporter, status: bun.jsc.Jest.bun_test.Execution.Result, file: []const u8, name: []const u8, class_name: []const u8, assertions: u32, elapsed_ns: u64, line_number: u32, flaky_attempts: []const bun.jsc.Jest.bun_test.Execution.ExecutionSequence.FlakyAttempt) !void {
@@ -823,115 +1029,10 @@ if ((flaky_attempts.len == 0)) {
                 _ = try self.contents.appendSlice(bun.default_allocator, " />\n");
             } else {
                 _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
-                for (cp_iter_slice(flaky_attempts)) |attempt| {
-                    _ = &attempt;
-                    _ = try self.writeRetryFailure(indent, "flakyFailure", attempt.result);
-                }
+                _ = try self.writeEarlierAttempts(indent, "flakyFailure", flaky_attempts);
                 _ = try self.contents.appendSlice(bun.default_allocator, indent);
                 _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
             }
-},
-.fail => {
-if ((self.suite_stack.items.len > 0)) {
-                self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures = (self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures + 1);
-            }
-            _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
-            _ = try self.contents.appendSlice(bun.default_allocator, indent);
-            var type_name: []const u8 = "Error";
-            _ = &type_name;
-            if (self.last_failure) |f| {
-                _ = &f;
-                if ((f.name.items.len > 0)) {
-                    type_name = f.name.items;
-                }
-            }
-            _ = try self.contents.appendSlice(bun.default_allocator, "  <failure type=\"");
-            _ = try escapeXml(type_name, self.contents.writer(bun.default_allocator));
-            _ = try self.contents.appendSlice(bun.default_allocator, "\"");
-            if (self.last_failure) |f| {
-                _ = &f;
-                if ((f.message.items.len > 0)) {
-                    _ = try self.contents.appendSlice(bun.default_allocator, " message=\"");
-                    _ = try escapeXml(f.message.items, self.contents.writer(bun.default_allocator));
-                    _ = try self.contents.appendSlice(bun.default_allocator, "\"");
-                }
-            }
-            var has_body = false;
-            _ = &has_body;
-            if (self.last_failure) |f| {
-                _ = &f;
-                if ((f.body.items.len > 0)) {
-                    has_body = true;
-                    _ = try self.contents.appendSlice(bun.default_allocator, ">");
-                    _ = try escapeXml(f.body.items, self.contents.writer(bun.default_allocator));
-                    _ = try self.contents.appendSlice(bun.default_allocator, "</failure>\n");
-                }
-            }
-            if ((!has_body)) {
-                _ = try self.contents.appendSlice(bun.default_allocator, " />\n");
-            }
-            for (cp_iter_slice(flaky_attempts)) |attempt| {
-                _ = &attempt;
-                _ = try self.writeRetryFailure(indent, "rerunFailure", attempt.result);
-            }
-            _ = try self.contents.appendSlice(bun.default_allocator, indent);
-            _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
-},
-.fail_because_failing_test_passed => {
-if ((self.suite_stack.items.len > 0)) {
-                self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures = (self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures + 1);
-            }
-            _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
-            _ = try self.contents.appendSlice(bun.default_allocator, indent);
-            _ = try self.contents.writer(bun.default_allocator).writeAll("  <failure message=\"test marked with .failing() did not throw\" type=\"AssertionError\"/>\n");
-            for (cp_iter_slice(flaky_attempts)) |attempt| {
-                _ = &attempt;
-                _ = try self.writeRetryFailure(indent, "rerunFailure", attempt.result);
-            }
-            _ = try self.contents.appendSlice(bun.default_allocator, indent);
-            _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
-},
-.fail_because_expected_assertion_count => {
-if ((self.suite_stack.items.len > 0)) {
-                self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures = (self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures + 1);
-            }
-            _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
-            _ = try self.contents.appendSlice(bun.default_allocator, indent);
-            _ = try self.contents.writer(bun.default_allocator).print("  <failure message=\"Expected more assertions, but only received {d}\" type=\"AssertionError\"/>\n", .{ assertions });
-            for (cp_iter_slice(flaky_attempts)) |attempt| {
-                _ = &attempt;
-                _ = try self.writeRetryFailure(indent, "rerunFailure", attempt.result);
-            }
-            _ = try self.contents.appendSlice(bun.default_allocator, indent);
-            _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
-},
-.fail_because_todo_passed => {
-if ((self.suite_stack.items.len > 0)) {
-                self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures = (self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures + 1);
-            }
-            _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
-            _ = try self.contents.appendSlice(bun.default_allocator, indent);
-            _ = try self.contents.writer(bun.default_allocator).print("  <failure message=\"TODO passed\" type=\"AssertionError\"/>\n", .{});
-            for (cp_iter_slice(flaky_attempts)) |attempt| {
-                _ = &attempt;
-                _ = try self.writeRetryFailure(indent, "rerunFailure", attempt.result);
-            }
-            _ = try self.contents.appendSlice(bun.default_allocator, indent);
-            _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
-},
-.fail_because_expected_has_assertions => {
-if ((self.suite_stack.items.len > 0)) {
-                self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures = (self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures + 1);
-            }
-            _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
-            _ = try self.contents.appendSlice(bun.default_allocator, indent);
-            _ = try self.contents.appendSlice(bun.default_allocator, "  <failure message=\"Expected to have assertions, but none were run\" type=\"AssertionError\"/>\n");
-            for (cp_iter_slice(flaky_attempts)) |attempt| {
-                _ = &attempt;
-                _ = try self.writeRetryFailure(indent, "rerunFailure", attempt.result);
-            }
-            _ = try self.contents.appendSlice(bun.default_allocator, indent);
-            _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
 },
 .skipped_because_label, .skip => {
 if ((self.suite_stack.items.len > 0)) {
@@ -953,17 +1054,27 @@ if ((self.suite_stack.items.len > 0)) {
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
 },
-.fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback => {
+.fail, .fail_because_failing_test_passed, .fail_because_expected_assertion_count, .fail_because_todo_passed, .fail_because_expected_has_assertions, .fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback => {
 if ((self.suite_stack.items.len > 0)) {
                 self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures = (self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures + 1);
             }
             _ = try self.contents.appendSlice(bun.default_allocator, ">\n");
-            _ = try self.contents.appendSlice(bun.default_allocator, indent);
-            _ = try self.contents.appendSlice(bun.default_allocator, "  <failure type=\"TimeoutError\" message=\"test timed out\" />\n");
-            for (cp_iter_slice(flaky_attempts)) |attempt| {
-                _ = &attempt;
-                _ = try self.writeRetryFailure(indent, "rerunFailure", attempt.result);
+            if (JunitFailure.fromResult(bun.default_allocator, status, assertions)) |described| {
+                _ = &described;
+                var d = described;
+                _ = &d;
+                defer {
+                _ = d.deinit(bun.default_allocator);
+                }
+                _ = try self.writeFailure(indent, "failure", (&d));
+            } else {
+                if ((self.last_failure != null)) {
+                    _ = try self.writeFailure(indent, "failure", (&self.last_failure.?));
+                } else {
+                    _ = try self.writeFailure(indent, "failure", null);
+                }
             }
+            _ = try self.writeEarlierAttempts(indent, "rerunFailure", flaky_attempts);
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
 },
@@ -971,16 +1082,14 @@ if ((self.suite_stack.items.len > 0)) {
 _ = unreachable;
 },
 }
-            _ = self.clearLastFailure();
+            _ = self.clearAllFailures();
     }
     
 pub fn writeToFile(self: *JunitReporter, path: []const u8) !void {
             if ((self.contents.items.len == 0)) {
                 return;
             }
-            while ((self.suite_stack.items.len > 0)) {
-                _ = try self.endTestSuite();
-            }
+            _ = try self.endFile(null);
             {
                 var arena_ = std.heap.ArenaAllocator.init(bun.default_allocator);
                 _ = &arena_;
@@ -1002,6 +1111,12 @@ pub fn writeToFile(self: *JunitReporter, path: []const u8) !void {
             if ((path.len >= junit_path_buf.len)) {
                 _ = Output.err(error.JUnitReportFailed, "Failed to write JUnit report to {s}\nNameTooLong", .{ path });
                 return;
+            }
+            if (std.fs.path.dirname(path)) |parent_dir| {
+                _ = &parent_dir;
+                if ((parent_dir.len > 0)) {
+                    _ = (blk_catch_6: { break :blk_catch_6 ((bun.FD.cwd().makePath(u8, parent_dir)) catch |__ce_6| { _ = &__ce_6;  }); });
+                }
             }
             _ = @memcpy(junit_path_buf[0..path.len], path);
             junit_path_buf[@as(usize, @intCast(path.len))] = 0;
@@ -1062,7 +1177,7 @@ pub fn printTestLine(comptime status: bun_test.Execution.Result, sequence: *bun_
             _ = &parent_;
             while (parent_) |scope| {
                 _ = &scope;
-                _ = (blk_catch_6: { break :blk_catch_6 ((scopes_stack.append(scope)) catch |__ce_6| { _ = &__ce_6; break; }); });
+                _ = (blk_catch_8: { break :blk_catch_8 ((scopes_stack.append(scope)) catch |__ce_8| { _ = &__ce_8; break; }); });
                 parent_ = scope.base.parent;
             }
             const scopes: []*bun_test.DescribeScope = scopes_stack.slice();
@@ -1155,25 +1270,25 @@ switch (status) {
 
 },
 .fail_because_failing_test_passed => {
-_ = (blk_catch_21: { break :blk_catch_21 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as failing but it passed.<r> <d>Remove `.failing` if tested behavior now works<r>\n", colors)))) catch |__ce_21| { _ = &__ce_21;  }); });
+_ = (blk_catch_23: { break :blk_catch_23 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as failing but it passed.<r> <d>Remove `.failing` if tested behavior now works<r>\n", colors)))) catch |__ce_23| { _ = &__ce_23;  }); });
 },
 .fail_because_todo_passed => {
-_ = (blk_catch_22: { break :blk_catch_22 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as todo but passes.<r> <d>Remove `.todo` if tested behavior now works<r>\n", colors)))) catch |__ce_22| { _ = &__ce_22;  }); });
+_ = (blk_catch_24: { break :blk_catch_24 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as todo but passes.<r> <d>Remove `.todo` if tested behavior now works<r>\n", colors)))) catch |__ce_24| { _ = &__ce_24;  }); });
 },
 .fail_because_expected_assertion_count, .fail_because_expected_has_assertions => {
 
 },
 .fail_because_timeout => {
-_ = (blk_catch_23: { break :blk_catch_23 ((writer.print((comptime Output.prettyFmt("  <d>^<r> <red>this test timed out after {d}ms.<r>\n", colors)), .{ test_entry.timeout })) catch |__ce_23| { _ = &__ce_23;  }); });
+_ = (blk_catch_25: { break :blk_catch_25 ((writer.print((comptime Output.prettyFmt("  <d>^<r> <red>this test timed out after {d}ms.<r>\n", colors)), .{ test_entry.timeout })) catch |__ce_25| { _ = &__ce_25;  }); });
 },
 .fail_because_hook_timeout => {
-_ = (blk_catch_24: { break :blk_catch_24 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>a beforeEach/afterEach hook timed out for this test.<r>\n", colors)))) catch |__ce_24| { _ = &__ce_24;  }); });
+_ = (blk_catch_26: { break :blk_catch_26 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>a beforeEach/afterEach hook timed out for this test.<r>\n", colors)))) catch |__ce_26| { _ = &__ce_26;  }); });
 },
 .fail_because_timeout_with_done_callback => {
-_ = (blk_catch_25: { break :blk_catch_25 ((writer.print((comptime Output.prettyFmt("  <d>^<r> <red>this test timed out after {d}ms, before its done callback was called.<r> <d>If a done callback was not intended, remove the last parameter from the test callback function<r>\n", colors)), .{ test_entry.timeout })) catch |__ce_25| { _ = &__ce_25;  }); });
+_ = (blk_catch_27: { break :blk_catch_27 ((writer.print((comptime Output.prettyFmt("  <d>^<r> <red>this test timed out after {d}ms, before its done callback was called.<r> <d>If a done callback was not intended, remove the last parameter from the test callback function<r>\n", colors)), .{ test_entry.timeout })) catch |__ce_27| { _ = &__ce_27;  }); });
 },
 .fail_because_hook_timeout_with_done_callback => {
-_ = (blk_catch_26: { break :blk_catch_26 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>a beforeEach/afterEach hook timed out before its done callback was called.<r> <d>If a done callback was not intended, remove the last parameter from the hook callback function<r>\n", colors)))) catch |__ce_26| { _ = &__ce_26;  }); });
+_ = (blk_catch_28: { break :blk_catch_28 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>a beforeEach/afterEach hook timed out before its done callback was called.<r> <d>If a done callback was not intended, remove the last parameter from the hook callback function<r>\n", colors)))) catch |__ce_28| { _ = &__ce_28;  }); });
 },
 }
 },
@@ -1200,137 +1315,152 @@ pub fn maybePrintJunitLine(comptime status: bun_test.Execution.Result, buntest: 
                     }
                     while (parent_) |scope| {
                         _ = &scope;
-                        _ = (blk_catch_28: { break :blk_catch_28 ((scopes_stack.append(scope)) catch |__ce_28| { _ = &__ce_28; break; }); });
+                        _ = (blk_catch_30: { break :blk_catch_30 ((scopes_stack.append(scope)) catch |__ce_30| { _ = &__ce_30; break; }); });
                         parent_ = scope.base.parent;
                     }
                     const scopes: []*bun_test.DescribeScope = scopes_stack.slice();
                     const display_label = (((if (@typeInfo(@TypeOf(test_entry.base)) == .@"enum" or @typeInfo(@TypeOf(test_entry.base)) == .@"union") @tagName(test_entry.base) else if (@typeInfo(@TypeOf(test_entry.base)) == .pointer and @typeInfo(@TypeOf(test_entry.base)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(test_entry.base)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(test_entry.base)).pointer.child) == .@"union")) @tagName(test_entry.base.*) else test_entry.base.name)) orelse (@as([]const u8, "(unnamed)")));
                     {
-                        const filename = brk: {
-                        const top_level_dir = bun.fs.FileSystem.instance.top_level_dir;
-                        if (((((top_level_dir.len > 0) and strings.hasPrefix(file, top_level_dir)) and (file.len > top_level_dir.len)) and ((((top_level_dir[@as(usize, @intCast((top_level_dir.len - 1)))] == 47) or (top_level_dir[@as(usize, @intCast((top_level_dir.len - 1)))] == 92)) or (file[@as(usize, @intCast(top_level_dir.len))] == 47)) or (file[@as(usize, @intCast(top_level_dir.len))] == 92)))) {
-                            break :brk strings.withoutLeadingPathSeparator(file[top_level_dir.len..]);
-                        } else {
-                            break :brk file;
-                        }
-};
+                        const filename = junitFileName(file);
                         if ((!strings.eql(junit.current_file, filename))) {
-                            while (((junit.suite_stack.items.len > 0) and (!junit.suite_stack.items[@as(usize, @intCast((junit.suite_stack.items.len - 1)))].is_file_suite))) {
-                                _ = bun.handleOom(junit.endTestSuite());
-                            }
-                            if ((junit.current_file.len > 0)) {
-                                _ = bun.handleOom(junit.endTestSuite());
-                            }
+                            _ = bun.handleOom(junit.endFile(null));
                             _ = bun.handleOom(junit.beginTestSuite(filename));
                         }
-                        var needed_suites = std.array_list.Managed(*bun_test.DescribeScope).init(bun.default_allocator);
-                        _ = &needed_suites;
-                        var _guard_needed = DeinitGuard(@TypeOf(needed_suites)){ .ptr = (&needed_suites) };
-                        _ = &_guard_needed;
-                        var ___guard_needed_moved = false; _ = &___guard_needed_moved;
-                        defer if (!___guard_needed_moved) { ___guard_needed_moved = true; cp_drop(_guard_needed); };
-                        var i: usize = 0;
-                        _ = &i;
-                        while ((i < scopes.len)) : (i = (i + 1)) {
-                            const index = ((scopes.len - 1) - i);
-                            const scope = scopes[@as(usize, @intCast(index))];
-                            if ((if (@typeInfo(@TypeOf(scope.base)) == .@"enum" or @typeInfo(@TypeOf(scope.base)) == .@"union") @tagName(scope.base) else if (@typeInfo(@TypeOf(scope.base)) == .pointer and @typeInfo(@TypeOf(scope.base)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(scope.base)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(scope.base)).pointer.child) == .@"union")) @tagName(scope.base.*) else scope.base.name)) |name| {
-                                _ = &name;
-                                if ((name.len > 0)) {
-                                    _ = bun.handleOom(needed_suites.append(scope));
+                        if ((junit.suites == .flat)) {
+                            var flat_name: std.ArrayListUnmanaged(u8) = .{};
+                            _ = &flat_name;
+                            defer {
+                            _ = flat_name.deinit(bun.default_allocator);
+                            }
+                            var si: usize = scopes.len;
+                            _ = &si;
+                            while ((si > 0)) {
+                                si = (si - 1);
+                                if ((if (@typeInfo(@TypeOf(scopes[@as(usize, @intCast(si))].base)) == .@"enum" or @typeInfo(@TypeOf(scopes[@as(usize, @intCast(si))].base)) == .@"union") @tagName(scopes[@as(usize, @intCast(si))].base) else if (@typeInfo(@TypeOf(scopes[@as(usize, @intCast(si))].base)) == .pointer and @typeInfo(@TypeOf(scopes[@as(usize, @intCast(si))].base)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(scopes[@as(usize, @intCast(si))].base)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(scopes[@as(usize, @intCast(si))].base)).pointer.child) == .@"union")) @tagName(scopes[@as(usize, @intCast(si))].base.*) else scopes[@as(usize, @intCast(si))].base.name)) |scope_name| {
+                                    _ = &scope_name;
+                                    _ = bun.handleOom(flat_name.appendSlice(bun.default_allocator, scope_name));
+                                    _ = bun.handleOom(flat_name.appendSlice(bun.default_allocator, " > "));
                                 }
                             }
-                        }
-                        var current_suite_depth: u32 = 0;
-                        _ = &current_suite_depth;
-                        if ((junit.suite_stack.items.len > 0)) {
-                            for (junit.suite_stack.items) |suite_info| {
-                                _ = &suite_info;
-                                if ((!suite_info.is_file_suite)) {
-                                    current_suite_depth = (current_suite_depth + 1);
-                                }
-                            }
-                        }
-                        while ((current_suite_depth > needed_suites.items.len)) {
-                            if (((junit.suite_stack.items.len > 0) and (!junit.suite_stack.items[@as(usize, @intCast((junit.suite_stack.items.len - 1)))].is_file_suite))) {
-                                _ = bun.handleOom(junit.endTestSuite());
-                                current_suite_depth = (current_suite_depth - 1);
-                            } else {
-                                break;
-                            }
-                        }
-                        var suites_to_close: u32 = 0;
-                        _ = &suites_to_close;
-                        var suite_index: usize = 0;
-                        _ = &suite_index;
-                        for (junit.suite_stack.items) |suite_info| {
-                            _ = &suite_info;
-                            if (suite_info.is_file_suite) {
-                                continue;
-                            }
-                            if ((suite_index < needed_suites.items.len)) {
-                                const needed_scope = needed_suites.items[@as(usize, @intCast(suite_index))];
-                                if ((!strings.eql((if (@typeInfo(@TypeOf(suite_info)) == .@"enum" or @typeInfo(@TypeOf(suite_info)) == .@"union") @tagName(suite_info) else if (@typeInfo(@TypeOf(suite_info)) == .pointer and @typeInfo(@TypeOf(suite_info)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(suite_info)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(suite_info)).pointer.child) == .@"union")) @tagName(suite_info.*) else suite_info.name), (((if (@typeInfo(@TypeOf(needed_scope.base)) == .@"enum" or @typeInfo(@TypeOf(needed_scope.base)) == .@"union") @tagName(needed_scope.base) else if (@typeInfo(@TypeOf(needed_scope.base)) == .pointer and @typeInfo(@TypeOf(needed_scope.base)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(needed_scope.base)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(needed_scope.base)).pointer.child) == .@"union")) @tagName(needed_scope.base.*) else needed_scope.base.name)) orelse (@as([]const u8, "")))))) {
-                                    suites_to_close = ((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) - (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))));
-                                    break;
-                                }
-                            } else {
-                                suites_to_close = ((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) - (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))));
-                                break;
-                            }
-                            suite_index = (suite_index + 1);
-                        }
-                        while ((suites_to_close > 0)) {
-                            if (((junit.suite_stack.items.len > 0) and (!junit.suite_stack.items[@as(usize, @intCast((junit.suite_stack.items.len - 1)))].is_file_suite))) {
-                                _ = bun.handleOom(junit.endTestSuite());
-                                current_suite_depth = (current_suite_depth - 1);
-                                suites_to_close = (suites_to_close - 1);
-                            } else {
-                                break;
-                            }
-                        }
-                        var describe_suite_index: usize = 0;
-                        _ = &describe_suite_index;
-                        for (junit.suite_stack.items) |suite_info| {
-                            _ = &suite_info;
-                            if ((!suite_info.is_file_suite)) {
-                                describe_suite_index = (describe_suite_index + 1);
-                            }
-                        }
-                        while ((describe_suite_index < needed_suites.items.len)) {
-                            const scope = needed_suites.items[@as(usize, @intCast(describe_suite_index))];
-                            _ = bun.handleOom(junit.beginTestSuiteWithLine((((if (@typeInfo(@TypeOf(scope.base)) == .@"enum" or @typeInfo(@TypeOf(scope.base)) == .@"union") @tagName(scope.base) else if (@typeInfo(@TypeOf(scope.base)) == .pointer and @typeInfo(@TypeOf(scope.base)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(scope.base)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(scope.base)).pointer.child) == .@"union")) @tagName(scope.base.*) else scope.base.name)) orelse (@as([]const u8, ""))), scope.base.line_no, false));
-                            describe_suite_index = (describe_suite_index + 1);
-                        }
-                        var arena_ = std.heap.ArenaAllocator.init(bun.default_allocator);
-                        _ = &arena_;
-                        var _guard_arena = DeinitGuard(std.heap.ArenaAllocator){ .ptr = (&arena_) };
-                        _ = &_guard_arena;
-                        var ___guard_arena_moved = false; _ = &___guard_arena_moved;
-                        defer if (!___guard_arena_moved) { ___guard_arena_moved = true; cp_drop(_guard_arena); };
-                        var stack_fallback = std.heap.stackFallback(4096, arena_.allocator());
-                        _ = &stack_fallback;
-                        const allocator = stack_fallback.get();
-                        var concatenated_describe_scopes = std.array_list.Managed(u8).init(allocator);
-                        _ = &concatenated_describe_scopes;
-                        {
-                            const initial_length = concatenated_describe_scopes.items.len;
-                            for (cp_iter_slice(scopes)) |scope| {
-                                _ = &scope;
+                            _ = bun.handleOom(flat_name.appendSlice(bun.default_allocator, display_label));
+                            _ = bun.handleOom(junit.writeTestCase(status, filename, flat_name.items, filename, assertions, elapsed_ns, line_number, sequence.flakyAttempts()));
+                        } else {
+                            var needed_suites = std.array_list.Managed(*bun_test.DescribeScope).init(bun.default_allocator);
+                            _ = &needed_suites;
+                            var _guard_needed = DeinitGuard(@TypeOf(needed_suites)){ .ptr = (&needed_suites) };
+                            _ = &_guard_needed;
+                            var ___guard_needed_moved = false; _ = &___guard_needed_moved;
+                            defer if (!___guard_needed_moved) { ___guard_needed_moved = true; cp_drop(_guard_needed); };
+                            var i: usize = 0;
+                            _ = &i;
+                            while ((i < scopes.len)) : (i = (i + 1)) {
+                                const index = ((scopes.len - 1) - i);
+                                const scope = scopes[@as(usize, @intCast(index))];
                                 if ((if (@typeInfo(@TypeOf(scope.base)) == .@"enum" or @typeInfo(@TypeOf(scope.base)) == .@"union") @tagName(scope.base) else if (@typeInfo(@TypeOf(scope.base)) == .pointer and @typeInfo(@TypeOf(scope.base)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(scope.base)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(scope.base)).pointer.child) == .@"union")) @tagName(scope.base.*) else scope.base.name)) |name| {
                                     _ = &name;
                                     if ((name.len > 0)) {
-                                        if ((initial_length != concatenated_describe_scopes.items.len)) {
-                                            _ = bun.handleOom(concatenated_describe_scopes.appendSlice(" > "));
-                                        }
-                                        _ = bun.handleOom(concatenated_describe_scopes.appendSlice(name));
+                                        _ = bun.handleOom(needed_suites.append(scope));
                                     }
                                 }
                             }
+                            var current_suite_depth: u32 = 0;
+                            _ = &current_suite_depth;
+                            if ((junit.suite_stack.items.len > 0)) {
+                                for (junit.suite_stack.items) |suite_info| {
+                                    _ = &suite_info;
+                                    if ((!suite_info.is_file_suite)) {
+                                        current_suite_depth = (current_suite_depth + 1);
+                                    }
+                                }
+                            }
+                            while ((current_suite_depth > needed_suites.items.len)) {
+                                if (((junit.suite_stack.items.len > 0) and (!junit.suite_stack.items[@as(usize, @intCast((junit.suite_stack.items.len - 1)))].is_file_suite))) {
+                                    _ = bun.handleOom(junit.endTestSuite());
+                                    current_suite_depth = (current_suite_depth - 1);
+                                } else {
+                                    break;
+                                }
+                            }
+                            var suites_to_close: u32 = 0;
+                            _ = &suites_to_close;
+                            var suite_index: usize = 0;
+                            _ = &suite_index;
+                            for (junit.suite_stack.items) |suite_info| {
+                                _ = &suite_info;
+                                if (suite_info.is_file_suite) {
+                                    continue;
+                                }
+                                if ((suite_index < needed_suites.items.len)) {
+                                    const needed_scope = needed_suites.items[@as(usize, @intCast(suite_index))];
+                                    if ((!strings.eql((if (@typeInfo(@TypeOf(suite_info)) == .@"enum" or @typeInfo(@TypeOf(suite_info)) == .@"union") @tagName(suite_info) else if (@typeInfo(@TypeOf(suite_info)) == .pointer and @typeInfo(@TypeOf(suite_info)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(suite_info)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(suite_info)).pointer.child) == .@"union")) @tagName(suite_info.*) else suite_info.name), (((if (@typeInfo(@TypeOf(needed_scope.base)) == .@"enum" or @typeInfo(@TypeOf(needed_scope.base)) == .@"union") @tagName(needed_scope.base) else if (@typeInfo(@TypeOf(needed_scope.base)) == .pointer and @typeInfo(@TypeOf(needed_scope.base)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(needed_scope.base)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(needed_scope.base)).pointer.child) == .@"union")) @tagName(needed_scope.base.*) else needed_scope.base.name)) orelse (@as([]const u8, "")))))) {
+                                        suites_to_close = ((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) - (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))));
+                                        break;
+                                    }
+                                } else {
+                                    suites_to_close = ((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) - (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))));
+                                    break;
+                                }
+                                suite_index = (suite_index + 1);
+                            }
+                            while ((suites_to_close > 0)) {
+                                if (((junit.suite_stack.items.len > 0) and (!junit.suite_stack.items[@as(usize, @intCast((junit.suite_stack.items.len - 1)))].is_file_suite))) {
+                                    _ = bun.handleOom(junit.endTestSuite());
+                                    current_suite_depth = (current_suite_depth - 1);
+                                    suites_to_close = (suites_to_close - 1);
+                                } else {
+                                    break;
+                                }
+                            }
+                            var describe_suite_index: usize = 0;
+                            _ = &describe_suite_index;
+                            for (junit.suite_stack.items) |suite_info| {
+                                _ = &suite_info;
+                                if ((!suite_info.is_file_suite)) {
+                                    describe_suite_index = (describe_suite_index + 1);
+                                }
+                            }
+                            while ((describe_suite_index < needed_suites.items.len)) {
+                                const scope = needed_suites.items[@as(usize, @intCast(describe_suite_index))];
+                                _ = bun.handleOom(junit.beginTestSuiteWithLine((((if (@typeInfo(@TypeOf(scope.base)) == .@"enum" or @typeInfo(@TypeOf(scope.base)) == .@"union") @tagName(scope.base) else if (@typeInfo(@TypeOf(scope.base)) == .pointer and @typeInfo(@TypeOf(scope.base)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(scope.base)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(scope.base)).pointer.child) == .@"union")) @tagName(scope.base.*) else scope.base.name)) orelse (@as([]const u8, ""))), scope.base.line_no, false));
+                                describe_suite_index = (describe_suite_index + 1);
+                            }
+                            var arena_ = std.heap.ArenaAllocator.init(bun.default_allocator);
+                            _ = &arena_;
+                            var _guard_arena = DeinitGuard(std.heap.ArenaAllocator){ .ptr = (&arena_) };
+                            _ = &_guard_arena;
+                            var ___guard_arena_moved = false; _ = &___guard_arena_moved;
+                            defer if (!___guard_arena_moved) { ___guard_arena_moved = true; cp_drop(_guard_arena); };
+                            var stack_fallback = std.heap.stackFallback(4096, arena_.allocator());
+                            _ = &stack_fallback;
+                            const allocator = stack_fallback.get();
+                            var concatenated_describe_scopes = std.array_list.Managed(u8).init(allocator);
+                            _ = &concatenated_describe_scopes;
+                            {
+                                const initial_length = concatenated_describe_scopes.items.len;
+                                for (cp_iter_slice(scopes)) |scope| {
+                                    _ = &scope;
+                                    if ((if (@typeInfo(@TypeOf(scope.base)) == .@"enum" or @typeInfo(@TypeOf(scope.base)) == .@"union") @tagName(scope.base) else if (@typeInfo(@TypeOf(scope.base)) == .pointer and @typeInfo(@TypeOf(scope.base)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(scope.base)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(scope.base)).pointer.child) == .@"union")) @tagName(scope.base.*) else scope.base.name)) |name| {
+                                        _ = &name;
+                                        if ((name.len > 0)) {
+                                            if ((initial_length != concatenated_describe_scopes.items.len)) {
+                                                _ = bun.handleOom(concatenated_describe_scopes.appendSlice(" > "));
+                                            }
+                                            _ = bun.handleOom(concatenated_describe_scopes.appendSlice(name));
+                                        }
+                                    }
+                                }
+                            }
+                            _ = bun.handleOom(junit.writeTestCase(status, filename, display_label, concatenated_describe_scopes.items, assertions, elapsed_ns, line_number, sequence.flakyAttempts()));
                         }
-                        _ = bun.handleOom(junit.writeTestCase(status, filename, display_label, concatenated_describe_scopes.items, assertions, elapsed_ns, line_number, sequence.flakyAttempts()));
                     }
                 }
+            }
+    }
+    
+pub fn recordUnhandledError(self: *CommandLineReporter, file_path: []const u8, failure: *const JunitFailure) void {
+            if (self.reporters.junit) |junit| {
+                _ = &junit;
+                _ = bun.handleOom(junit.writeUnhandledTestCase(junitFileName(file_path), failure));
             }
     }
     
@@ -1360,19 +1490,19 @@ if ((result != .skipped_because_label)) {
 inline else => |enable_ansi_colors_stderr| {
 switch ((comptime result.basicResult())) {
 .pass => {
-_ = (blk_catch_29: { break :blk_catch_29 ((writer.print((comptime Output.prettyFmt("<r><green>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_29| { _ = &__ce_29;  }); });
+_ = (blk_catch_31: { break :blk_catch_31 ((writer.print((comptime Output.prettyFmt("<r><green>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_31| { _ = &__ce_31;  }); });
 },
 .skip => {
-_ = (blk_catch_30: { break :blk_catch_30 ((writer.print((comptime Output.prettyFmt("<r><yellow>.<d>", enable_ansi_colors_stderr)), .{})) catch |__ce_30| { _ = &__ce_30;  }); });
+_ = (blk_catch_32: { break :blk_catch_32 ((writer.print((comptime Output.prettyFmt("<r><yellow>.<d>", enable_ansi_colors_stderr)), .{})) catch |__ce_32| { _ = &__ce_32;  }); });
 },
 .todo => {
-_ = (blk_catch_31: { break :blk_catch_31 ((writer.print((comptime Output.prettyFmt("<r><magenta>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_31| { _ = &__ce_31;  }); });
+_ = (blk_catch_33: { break :blk_catch_33 ((writer.print((comptime Output.prettyFmt("<r><magenta>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_33| { _ = &__ce_33;  }); });
 },
 .pending => {
-_ = (blk_catch_32: { break :blk_catch_32 ((writer.print((comptime Output.prettyFmt("<r><d>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_32| { _ = &__ce_32;  }); });
+_ = (blk_catch_34: { break :blk_catch_34 ((writer.print((comptime Output.prettyFmt("<r><d>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_34| { _ = &__ce_34;  }); });
 },
 .fail => {
-_ = (blk_catch_33: { break :blk_catch_33 ((writer.print((comptime Output.prettyFmt("<r><red>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_33| { _ = &__ce_33;  }); });
+_ = (blk_catch_35: { break :blk_catch_35 ((writer.print((comptime Output.prettyFmt("<r><red>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_35| { _ = &__ce_35;  }); });
 },
 }
 },
@@ -1409,7 +1539,7 @@ _ = (blk_catch_33: { break :blk_catch_33 ((writer.print((comptime Output.prettyF
             if (((buntest.reporter != null) and (buntest.reporter.?.worker_ipc_file_idx != null))) {
                 _ = ParallelRunner.workerEmitTestDone(buntest.reporter.?.worker_ipc_file_idx.?, formatted_line);
             } else {
-                _ = (blk_catch_34: { break :blk_catch_34 ((Output.errorWriter().writeAll(formatted_line)) catch |__ce_34| { _ = &__ce_34;  }); });
+                _ = (blk_catch_36: { break :blk_catch_36 ((Output.errorWriter().writeAll(formatted_line)) catch |__ce_36| { _ = &__ce_36;  }); });
             }
             if ((buntest.reporter == null)) {
                 return;
@@ -1484,9 +1614,9 @@ pub fn writeJUnitReportIfNeeded(self: *CommandLineReporter) void {
                 if (self.jest.test_options.reporter_outfile) |outfile| {
                     _ = &outfile;
                     if ((junit.current_file.len > 0)) {
-                        _ = (blk_catch_35: { break :blk_catch_35 ((junit.endTestSuite()) catch |__ce_35| { _ = &__ce_35;  }); });
+                        _ = (blk_catch_37: { break :blk_catch_37 ((junit.endTestSuite()) catch |__ce_37| { _ = &__ce_37;  }); });
                     }
-                    _ = (blk_catch_36: { break :blk_catch_36 ((junit.writeToFile(outfile)) catch |__ce_36| { _ = &__ce_36;  }); });
+                    _ = (blk_catch_38: { break :blk_catch_38 ((junit.writeToFile(outfile)) catch |__ce_38| { _ = &__ce_38;  }); });
                 }
             }
     }
@@ -1597,12 +1727,12 @@ pub fn writeLcovOnly(self: *CommandLineReporter, vm: *jsc.VirtualMachine, opts: 
                 _ = &_guard_report;
                 var ___guard_report_moved = false; _ = &___guard_report_moved;
                 defer if (!___guard_report_moved) { ___guard_report_moved = true; cp_drop(_guard_report); };
-                _ = (blk_catch_37: { break :blk_catch_37 ((CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, writer)) catch |__ce_37| { _ = &__ce_37; continue; }); });
+                _ = (blk_catch_39: { break :blk_catch_39 ((CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, writer)) catch |__ce_39| { _ = &__ce_39; continue; }); });
                 var fn_i: usize = 0;
                 _ = &fn_i;
                 while ((fn_i < report.functions.items.len)) : (fn_i = (fn_i + 1)) {
                     const hit: u8 = (if (report.functions_which_have_executed.isSet(fn_i)) @as(u8, 1) else 0);
-                    _ = (blk_catch_38: { break :blk_catch_38 ((writer.print("#FN:{d},{d}\n", .{ fn_i, hit })) catch |__ce_38| { _ = &__ce_38; break; }); });
+                    _ = (blk_catch_40: { break :blk_catch_40 ((writer.print("#FN:{d},{d}\n", .{ fn_i, hit })) catch |__ce_40| { _ = &__ce_40; break; }); });
                 }
             }
             _ = try writer.flush();
@@ -1652,15 +1782,15 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
             var failing = false;
             _ = &failing;
             if (comptime reporters.text) {
-                _ = (blk_catch_39: { break :blk_catch_39 ((console.writeAll(Output.prettyFmt("<r><d>", enable_ansi_colors))) catch |__ce_39| { _ = &__ce_39; return; }); });
-                _ = (blk_catch_40: { break :blk_catch_40 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_40| { _ = &__ce_40; return; }); });
-                _ = (blk_catch_41: { break :blk_catch_41 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_41| { _ = &__ce_41; return; }); });
-                _ = (blk_catch_42: { break :blk_catch_42 ((console.writeAll("File")) catch |__ce_42| { _ = &__ce_42; return; }); });
-                _ = (blk_catch_43: { break :blk_catch_43 ((console.splatByteAll(32, ((max_filepath_length - "File".len) + 1))) catch |__ce_43| { _ = &__ce_43; return; }); });
-                _ = (blk_catch_44: { break :blk_catch_44 ((console.writeAll(Output.prettyFmt(" <d>|<r> % Funcs <d>|<r> % Lines <d>|<r> Uncovered Line #s\n", enable_ansi_colors))) catch |__ce_44| { _ = &__ce_44; return; }); });
-                _ = (blk_catch_45: { break :blk_catch_45 ((console.writeAll(Output.prettyFmt("<d>", enable_ansi_colors))) catch |__ce_45| { _ = &__ce_45; return; }); });
-                _ = (blk_catch_46: { break :blk_catch_46 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_46| { _ = &__ce_46; return; }); });
-                _ = (blk_catch_47: { break :blk_catch_47 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_47| { _ = &__ce_47; return; }); });
+                _ = (blk_catch_41: { break :blk_catch_41 ((console.writeAll(Output.prettyFmt("<r><d>", enable_ansi_colors))) catch |__ce_41| { _ = &__ce_41; return; }); });
+                _ = (blk_catch_42: { break :blk_catch_42 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_42| { _ = &__ce_42; return; }); });
+                _ = (blk_catch_43: { break :blk_catch_43 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_43| { _ = &__ce_43; return; }); });
+                _ = (blk_catch_44: { break :blk_catch_44 ((console.writeAll("File")) catch |__ce_44| { _ = &__ce_44; return; }); });
+                _ = (blk_catch_45: { break :blk_catch_45 ((console.splatByteAll(32, ((max_filepath_length - "File".len) + 1))) catch |__ce_45| { _ = &__ce_45; return; }); });
+                _ = (blk_catch_46: { break :blk_catch_46 ((console.writeAll(Output.prettyFmt(" <d>|<r> % Funcs <d>|<r> % Lines <d>|<r> Uncovered Line #s\n", enable_ansi_colors))) catch |__ce_46| { _ = &__ce_46; return; }); });
+                _ = (blk_catch_47: { break :blk_catch_47 ((console.writeAll(Output.prettyFmt("<d>", enable_ansi_colors))) catch |__ce_47| { _ = &__ce_47; return; }); });
+                _ = (blk_catch_48: { break :blk_catch_48 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_48| { _ = &__ce_48; return; }); });
+                _ = (blk_catch_49: { break :blk_catch_49 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_49| { _ = &__ce_49; return; }); });
             }
             var console_buffer = std.Io.Writer.Allocating.init(bun.default_allocator);
             _ = &console_buffer;
@@ -1758,7 +1888,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                 if (comptime reporters.text) {
                     var fraction = base_fraction;
                     _ = &fraction;
-                    _ = (blk_catch_49: { break :blk_catch_49 ((CodeCoverageReport.Text.writeFormat((&report), max_filepath_length, (&fraction), relative_dir, console_writer, enable_ansi_colors)) catch |__ce_49| { _ = &__ce_49; continue; }); });
+                    _ = (blk_catch_51: { break :blk_catch_51 ((CodeCoverageReport.Text.writeFormat((&report), max_filepath_length, (&fraction), relative_dir, console_writer, enable_ansi_colors)) catch |__ce_51| { _ = &__ce_51; continue; }); });
                     avg.functions = (avg.functions + fraction.functions);
                     avg.lines = (avg.lines + fraction.lines);
                     avg.stmts = (avg.stmts + fraction.stmts);
@@ -1766,7 +1896,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                     if (fraction.failing) {
                         failing = true;
                     }
-                    _ = (blk_catch_50: { break :blk_catch_50 ((console_writer.writeAll("\n")) catch |__ce_50| { _ = &__ce_50; continue; }); });
+                    _ = (blk_catch_52: { break :blk_catch_52 ((console_writer.writeAll("\n")) catch |__ce_52| { _ = &__ce_52; continue; }); });
                 } else {
                     var fraction = base_fraction;
                     _ = &fraction;
@@ -1774,13 +1904,13 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                     _ = &discard_buf;
                     var discard = std.Io.Writer.Discarding.init((&discard_buf));
                     _ = &discard;
-                    _ = (blk_catch_51: { break :blk_catch_51 ((CodeCoverageReport.Text.writeFormat((&report), max_filepath_length, (&fraction), relative_dir, (&discard.writer), false)) catch |__ce_51| { _ = &__ce_51; continue; }); });
+                    _ = (blk_catch_53: { break :blk_catch_53 ((CodeCoverageReport.Text.writeFormat((&report), max_filepath_length, (&fraction), relative_dir, (&discard.writer), false)) catch |__ce_53| { _ = &__ce_53; continue; }); });
                     if (fraction.failing) {
                         failing = true;
                     }
                 }
                 if (comptime reporters.lcov) {
-                    _ = (blk_catch_52: { break :blk_catch_52 ((CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, lcov_writer)) catch |__ce_52| { _ = &__ce_52; continue; }); });
+                    _ = (blk_catch_54: { break :blk_catch_54 ((CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, lcov_writer)) catch |__ce_54| { _ = &__ce_54; continue; }); });
                 }
             }
             if (comptime reporters.text) {
@@ -1798,11 +1928,11 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                     _ = try CodeCoverageReport.Text.writeFormatWithValues("All files", max_filepath_length, avg, failed, failing, console, false, enable_ansi_colors);
                     _ = try console.writeAll(Output.prettyFmt("<r><d> |<r>\n", enable_ansi_colors));
                 }
-                _ = (blk_catch_53: { break :blk_catch_53 ((console_writer.flush()) catch |__ce_53| { _ = &__ce_53; return; }); });
+                _ = (blk_catch_55: { break :blk_catch_55 ((console_writer.flush()) catch |__ce_55| { _ = &__ce_55; return; }); });
                 _ = try console.writeAll(console_buffer.written());
                 _ = try console.writeAll(Output.prettyFmt("<r><d>", enable_ansi_colors));
-                _ = (blk_catch_54: { break :blk_catch_54 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_54| { _ = &__ce_54; return; }); });
-                _ = (blk_catch_55: { break :blk_catch_55 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_55| { _ = &__ce_55; return; }); });
+                _ = (blk_catch_56: { break :blk_catch_56 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_56| { _ = &__ce_56; return; }); });
+                _ = (blk_catch_57: { break :blk_catch_57 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_57| { _ = &__ce_57; return; }); });
                 _ = Output.flush();
             }
             opts.fractions.failing = failing;
@@ -1816,7 +1946,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                 break :err_blk Global.exit(1);
 }));
                 final_lcov_buf[@as(usize, @intCast(final_lcov.len))] = 0;
-                _ = (blk_catch_56: { break :blk_catch_56 ((bun.sys.moveFileZWithHandle(lcov_file.handle, cwd, lcov_name, cwd, final_lcov_buf[0..final_lcov.len :0])) catch |e| { _ = &e; _ = Output.err(e, "Failed to save lcov.info file", .{});
+                _ = (blk_catch_58: { break :blk_catch_58 ((bun.sys.moveFileZWithHandle(lcov_file.handle, cwd, lcov_name, cwd, final_lcov_buf[0..final_lcov.len :0])) catch |e| { _ = &e; _ = Output.err(e, "Failed to save lcov.info file", .{});
                 Global.exit(1); }); });
                 _guard_lcov.armed = false;
                 _ = lcov_file.close();
@@ -1841,15 +1971,15 @@ pub fn exec(ctx: Command.Context) !void {
             if (((!ctx.test_options.test_worker) and (!is_aot_second_process))) {
                 const w = Output.writer();
                 const colors = Output.enable_ansi_colors_stdout;
-                _ = (blk_catch_57: { break :blk_catch_57 ((w.writeAll((if (colors) Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), true) else Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), false)))) catch |__ce_57| { _ = &__ce_57;  }); });
+                _ = (blk_catch_59: { break :blk_catch_59 ((w.writeAll((if (colors) Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), true) else Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), false)))) catch |__ce_59| { _ = &__ce_59;  }); });
                 if ((ctx.test_options.parallel > 0)) {
                     if (colors) {
-                        _ = (blk_catch_58: { break :blk_catch_58 ((w.print(" \x1b[1;2m{d}\u{00d7} PARALLEL\x1b[0m", .{ ctx.test_options.parallel })) catch |__ce_58| { _ = &__ce_58;  }); });
+                        _ = (blk_catch_60: { break :blk_catch_60 ((w.print(" \x1b[1;2m{d}\u{00d7} PARALLEL\x1b[0m", .{ ctx.test_options.parallel })) catch |__ce_60| { _ = &__ce_60;  }); });
                     } else {
-                        _ = (blk_catch_59: { break :blk_catch_59 ((w.print(" {d}x PARALLEL", .{ ctx.test_options.parallel })) catch |__ce_59| { _ = &__ce_59;  }); });
+                        _ = (blk_catch_61: { break :blk_catch_61 ((w.print(" {d}x PARALLEL", .{ ctx.test_options.parallel })) catch |__ce_61| { _ = &__ce_61;  }); });
                     }
                 }
-                _ = (blk_catch_60: { break :blk_catch_60 ((w.writeAll("\n")) catch |__ce_60| { _ = &__ce_60;  }); });
+                _ = (blk_catch_62: { break :blk_catch_62 ((w.writeAll("\n")) catch |__ce_62| { _ = &__ce_62;  }); });
                 _ = Output.flush();
             }
             var env_loader = brk: {
@@ -2051,9 +2181,9 @@ pub fn exec(ctx: Command.Context) !void {
                         const file_res = bun.sys.File.readFrom(bun.FD.cwd(), ff_path, ctx.allocator);
                         const contents = (switch (file_res) {
 .result => |bytes| bytes,
-.err => |e| blk_sw_arm_25: {
+.err => |e| blk_sw_arm_21: {
 _ = Output.prettyErrorln("<r><red>error<r>: failed to read --files-from file <b>{s}<r>: {f}", .{ ff_path, e });
-                        break :blk_sw_arm_25 bun.Global.exit(1);
+                        break :blk_sw_arm_21 bun.Global.exit(1);
 },
 });
                         _ = bun.handleOom(files_from_buffers.append(ctx.allocator, contents));
@@ -2095,8 +2225,8 @@ _ = Output.prettyErrorln("<r><red>error<r>: failed to read --files-from file <b>
                 {
                     var ni: usize = 0;
                     _ = &ni;
-                    const __end_26 = filter_args.items.len;
-                    while (ni < __end_26) : (ni += 1) {
+                    const __end_22 = filter_args.items.len;
+                    while (ni < __end_22) : (ni += 1) {
                         const to_normalize = try ctx.allocator.dupe(u8, filter_args.items[@as(usize, @intCast(ni))]);
                         _ = bun.path.posixToPlatformInPlace(u8, to_normalize);
                         normalized[@as(usize, @intCast(ni))] = to_normalize;
@@ -2111,7 +2241,7 @@ _ = Output.prettyErrorln("<r><red>error<r>: failed to read --files-from file <b>
                 scanner.filter_names = filter_names_normalized;
                 for (paths_to_scan.items) |arg| {
                     _ = &arg;
-                    _ = (blk_catch_61: { break :blk_catch_61 ((scanner.scan(arg)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                    _ = (blk_catch_63: { break :blk_catch_63 ((scanner.scan(arg)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
                         _ = bun.outOfMemory();
                     } else {
                         if ((e == error.DoesNotExist)) {
@@ -2137,8 +2267,8 @@ _ = Output.prettyErrorln("<r><red>error<r>: failed to read --files-from file <b>
                 {
                     var ni: usize = 0;
                     _ = &ni;
-                    const __end_28 = filter_names.len;
-                    while (ni < __end_28) : (ni += 1) {
+                    const __end_24 = filter_names.len;
+                    while (ni < __end_24) : (ni += 1) {
                         const to_normalize = try ctx.allocator.dupe(u8, filter_names[@as(usize, @intCast(ni))]);
                         _ = bun.path.posixToPlatformInPlace(u8, to_normalize);
                         normalized[@as(usize, @intCast(ni))] = to_normalize;
@@ -2163,7 +2293,7 @@ _ = Output.prettyErrorln("<r><red>error<r>: failed to read --files-from file <b>
                 }
                 break :brk scanner.fs.top_level_dir;
 };
-                _ = (blk_catch_62: { break :blk_catch_62 ((scanner.scan(dir_to_scan)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                _ = (blk_catch_64: { break :blk_catch_64 ((scanner.scan(dir_to_scan)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
                     _ = bun.outOfMemory();
                 } else {
                     if ((e == error.DoesNotExist)) {
@@ -2253,7 +2383,7 @@ pub fn lessThan(_: void, a: @This(), b: @This()) bool {
             if (ctx.test_options.changed) |changed_since| {
                 _ = &changed_since;
                 if ((all_test_files.len > 0)) {
-                    const result = (blk_catch_63: { break :blk_catch_63 ((ChangedFilesFilter.filter(ctx, vm, all_test_files, changed_since)) catch |e| { _ = &e; _ = Output.err(e, "--changed: unable to determine affected tests", .{});
+                    const result = (blk_catch_65: { break :blk_catch_65 ((ChangedFilesFilter.filter(ctx, vm, all_test_files, changed_since)) catch |e| { _ = &e; _ = Output.err(e, "--changed: unable to determine affected tests", .{});
                     Global.exit(1); }); });
                     _ = &result;
                     changed_module_graph_files = result.module_graph_files;
@@ -2342,6 +2472,9 @@ else => {
                     _ = startCPUProfiler(vm, ctx.runtime_options.cpu_prof);
                 }
                 if ((ctx.test_options.parallel > 0)) {
+                    if ((effectiveJunitSuites() == .flat)) {
+                        _ = bun.handleOom(vm.transpiler.env.map.put("BUN_TEST_JUNIT_SUITES", "flat"));
+                    }
                     ran_parallel = try ParallelRunner.runAsCoordinator(reporter, vm, test_files, ctx, (&coverage_options));
                 } else {
                     _ = bun.handleOom(vm.transpiler.env.map.put("VITEST_POOL_ID", "1"));
@@ -2364,7 +2497,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    _ = (blk_catch_64: { break :blk_catch_64 ((error_writer.writeAll(reporter.skips_to_repeat_buf.items)) catch |__ce_64| { _ = &__ce_64;  }); });
+                    _ = (blk_catch_66: { break :blk_catch_66 ((error_writer.writeAll(reporter.skips_to_repeat_buf.items)) catch |__ce_66| { _ = &__ce_66;  }); });
                 }
                 if ((reporter.summary().todo > 0)) {
                     if ((reporter.summary().skip > 0)) {
@@ -2374,7 +2507,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    _ = (blk_catch_65: { break :blk_catch_65 ((error_writer.writeAll(reporter.todos_to_repeat_buf.items)) catch |__ce_65| { _ = &__ce_65;  }); });
+                    _ = (blk_catch_67: { break :blk_catch_67 ((error_writer.writeAll(reporter.todos_to_repeat_buf.items)) catch |__ce_67| { _ = &__ce_67;  }); });
                 }
                 if ((reporter.summary().fail > 0)) {
                     if (((reporter.summary().skip > 0) or (reporter.summary().todo > 0))) {
@@ -2384,7 +2517,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    _ = (blk_catch_66: { break :blk_catch_66 ((error_writer.writeAll(reporter.failures_to_repeat_buf.items)) catch |__ce_66| { _ = &__ce_66;  }); });
+                    _ = (blk_catch_68: { break :blk_catch_68 ((error_writer.writeAll(reporter.failures_to_repeat_buf.items)) catch |__ce_68| { _ = &__ce_68;  }); });
                 }
             }
             _ = Output.flush();
@@ -2581,7 +2714,7 @@ pub fn flushCPUProfilerIfNeeded(vm: *jsc.VirtualMachine) void {
             if (vm.cpu_profiler_config) |config| {
                 _ = &config;
                 vm.cpu_profiler_config = null;
-                _ = (blk_catch_67: { break :blk_catch_67 ((CPUProfiler.stopAndWriteProfile(vm.jsc_vm, config)) catch |e| { _ = &e; break :blk_catch_67 @as(void, Output.err(e, "Failed to write CPU profile", .{})); }); });
+                _ = (blk_catch_69: { break :blk_catch_69 ((CPUProfiler.stopAndWriteProfile(vm.jsc_vm, config)) catch |e| { _ = &e; break :blk_catch_69 @as(void, Output.err(e, "Failed to write CPU profile", .{})); }); });
             }
     }
     
@@ -2671,6 +2804,11 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
                 defer if (!___guard_exit_file_moved) { ___guard_exit_file_moved = true; cp_drop(_guard_exit_file); };
                 _ = reporter.jest.current_file.set(file_title, file_prefix, repeat_count, repeat_index, reporter);
                 _ = bun.jsc.Jest.bun_test.debug.group.log("loadEntryPointForTestRunner(\"{f}\")", .{ std.zig.fmtString(file_path) });
+                if (reporter.reporters.junit) |junit| {
+                    _ = &junit;
+                    junit.file_start_ns = std.time.nanoTimestamp();
+                    junit.file_start_unix_ms = std.time.milliTimestamp();
+                }
                 _ = vm.wakeup();
                 _ = vm.global.clearPendingModuleMocks();
                 _ = JSMock__didBeginTestFile(vm.global);
@@ -2686,7 +2824,30 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
 failed_to_load = true;
                 _ = vm.global.clearPendingModuleMocks();
                 _ = JSMock__undoModuleMocksOfTestFile(vm.global, true);
-                _ = vm.unhandledRejection(vm.global, promise.result(vm.global.vm()), promise.toJS());
+                const rejected_val = promise.result(vm.global.vm());
+                var load_failure: JunitFailure = .{};
+                _ = &load_failure;
+                defer {
+                _ = load_failure.deinit(bun.default_allocator);
+                }
+                const prev_cb = vm.on_print_error_zig_exception;
+                const prev_ctx = vm.on_print_error_zig_exception_ctx;
+                if ((reporter.reporters.junit != null)) {
+                    vm.on_print_error_zig_exception = JunitReporter.recordIntoFailureCb;
+                    vm.on_print_error_zig_exception_ctx = (blk_u_26: {
+                    break :blk_u_26 (&load_failure);
+
+});
+                }
+                _ = vm.unhandledRejection(vm.global, rejected_val, promise.toJS());
+                if ((reporter.reporters.junit != null)) {
+                    vm.on_print_error_zig_exception = prev_cb;
+                    vm.on_print_error_zig_exception_ctx = prev_ctx;
+                    if ((((load_failure.name.items.len == 0) and (load_failure.message.items.len == 0)) and (load_failure.body.items.len == 0))) {
+                        _ = load_failure.recordLogMessage(bun.default_allocator, rejected_val);
+                    }
+                    _ = reporter.recordUnhandledError(file_path, (&load_failure));
+                }
                 reporter.summary().fail = (reporter.summary().fail + 1);
                 if (((!reporter.reporters.dots) and (!reporter.reporters.only_failures))) {
                     if (Output.enable_ansi_colors_stderr) {
@@ -2793,6 +2954,10 @@ else => "A test or hook with no timeout",
                     _ = vm.auto_killer.disable();
                 }
                 if (failed_to_load) {
+                    if (reporter.reporters.junit) |junit| {
+                        _ = &junit;
+                        _ = (blk_catch_70: { break :blk_catch_70 ((junit.endFile(junitFileName(file_path))) catch |__ce_70| { _ = &__ce_70;  }); });
+                    }
                     if ((reporter.jest.bail == reporter.summary().fail)) {
                         _ = reporter.printSummary();
                         _ = Output.prettyError("\nBailed out after {d} failure{s}<r>\n", .{ reporter.jest.bail, (if ((reporter.jest.bail == 1)) "" else "s") });
@@ -2810,6 +2975,10 @@ else => "A test or hook with no timeout",
                     return;
                 }
             }
+            if (reporter.reporters.junit) |junit| {
+                _ = &junit;
+                _ = (blk_catch_71: { break :blk_catch_71 ((junit.endFile(junitFileName(file_path))) catch |__ce_71| { _ = &__ce_71;  }); });
+            }
     }
     pub const name = "test";
     pub const CodeCoverageOptions = CodeCoverageOptionsMod.CodeCoverageOptions;
@@ -2820,6 +2989,7 @@ else => "A test or hook with no timeout",
 const string = []const u8;
 var path_buf: bun.PathBuffer = undefined;
 var path_buf2: bun.PathBuffer = undefined;
+pub var bunfig_junit_suites: ?JunitSuites = null;
 const Command = cli_mod.Command;
 const FileSystem = fs_mod.FileSystem;
 const which = which_mod.which;
@@ -2921,6 +3091,54 @@ inline else => |enable_ansi_colors_stderr| {
 _ = ((writer.print((comptime fmtStatusTextLine(status, enable_ansi_colors_stderr)), .{})) catch unreachable);
 },
 }
+}
+
+pub fn setBunfigJunitSuites(suites: JunitSuites) void {
+        if ((bunfig_junit_suites == null)) {
+            bunfig_junit_suites = suites;
+        }
+}
+
+pub fn effectiveJunitSuites() JunitSuites {
+        if (bun.getenvZ("BUN_TEST_JUNIT_SUITES")) |env_val| {
+            _ = &env_val;
+            if (JunitSuites.fromName(env_val)) |s| {
+                _ = &s;
+                return s;
+            }
+        }
+        if (bunfig_junit_suites) |s| {
+            _ = &s;
+            return s;
+        }
+        return .nested;
+}
+
+pub fn junitFileName(path: []const u8) []const u8 {
+        const top_level_dir = bun.fs.FileSystem.instance.top_level_dir;
+        if (((((top_level_dir.len > 0) and strings.hasPrefix(path, top_level_dir)) and (path.len > top_level_dir.len)) and ((((top_level_dir[@as(usize, @intCast((top_level_dir.len - 1)))] == 47) or (top_level_dir[@as(usize, @intCast((top_level_dir.len - 1)))] == 92)) or (path[@as(usize, @intCast(top_level_dir.len))] == 47)) or (path[@as(usize, @intCast(top_level_dir.len))] == 92)))) {
+            return strings.withoutLeadingPathSeparator(path[top_level_dir.len..]);
+        }
+        return path;
+}
+
+pub fn writeIso8601(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, unix_ms: i64) !void {
+        const days: i64 = @divFloor(unix_ms, 86400000);
+        const ms: i64 = @mod(unix_ms, 86400000);
+        const z: i64 = (days + 719468);
+        const era: i64 = @divFloor(z, 146097);
+        const day_of_era: i64 = @mod(z, 146097);
+        const year_of_era: i64 = @divTrunc((((day_of_era - @divTrunc(day_of_era, 1460)) + @divTrunc(day_of_era, 36524)) - @divTrunc(day_of_era, 146096)), 365);
+        const day_of_year: i64 = (day_of_era - (((365 * year_of_era) + @divTrunc(year_of_era, 4)) - @divTrunc(year_of_era, 100)));
+        const shifted_month: i64 = @divTrunc(((5 * day_of_year) + 2), 153);
+        const day: i64 = ((day_of_year - @divTrunc(((153 * shifted_month) + 2), 5)) + 1);
+        const month: i64 = (if ((shifted_month < 10)) (shifted_month + 3) else (shifted_month - 9));
+        const year: i64 = ((year_of_era + (era * 400)) + (if (comptime @typeInfo(@TypeOf((if ((month <= 2)) 1 else 0))) == .@"enum") cp_cast_int(i64, @intFromEnum((if ((month <= 2)) 1 else 0))) else if (comptime @typeInfo(@TypeOf((if ((month <= 2)) 1 else 0))) == .pointer and @typeInfo(@TypeOf((if ((month <= 2)) 1 else 0))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr((if ((month <= 2)) 1 else 0))) else cp_cast_int(i64, (if ((month <= 2)) 1 else 0))));
+        const hour: u64 = @intCast(@divTrunc(ms, 3600000));
+        const minute: u64 = @intCast(@mod(@divTrunc(ms, 60000), 60));
+        const second: u64 = @intCast(@mod(@divTrunc(ms, 1000), 60));
+        const millis: u64 = @intCast(@mod(ms, 1000));
+        _ = try out.writer(allocator).print("{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}Z", .{ @as(u64, @intCast(year)), @as(u64, @intCast(month)), @as(u64, @intCast(day)), hour, minute, second, millis });
 }
 
 pub fn pushStrippingAnsi(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, input: []const u8) !void {
@@ -3029,7 +3247,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         const aot_cwd: []const u8 = (if ((FileSystem.instance.top_level_dir.len > 0)) FileSystem.instance.top_level_dir else ".");
         const fwd = build_command.AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = false, .compile_in_place = true, .aot_allow_code_from_disk = ctx.bundler_options.aot_allow_code_from_disk, .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .cwd = aot_cwd, .preloads = ctx.preloads, .runs_tests = true, .entry_points_run_again = (ctx.test_options.repeat_count > 1), .runs_in_several_realms = ctx.test_options.isolate, .test_files = tf_slices.items };
         const debug_aot = (bun.getenvZ("BUN_DEBUG_AOT") != null);
-        var wire = (blk_catch_69: { break :blk_catch_69 ((build_command.emitProgramVia4Stage(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd)) catch |__ce_69| { _ = &__ce_69; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test wire program build failed", .{});
+        var wire = (blk_catch_73: { break :blk_catch_73 ((build_command.emitProgramVia4Stage(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd)) catch |__ce_73| { _ = &__ce_73; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test wire program build failed", .{});
         _ = Output.flush();
         Global.exit(1); }); });
         _ = &wire;
@@ -3059,7 +3277,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         if (ctx.test_options.isolate) {
             opts.output = (opts.output | aot_engine.OUTPUT_RUNS_IN_SEVERAL_REALMS);
         }
-        var res = (blk_catch_70: { break :blk_catch_70 ((aot_engine.compileProgram(ctx.allocator, wire.asSlice(), (&opts), "")) catch |__ce_70| { _ = &__ce_70; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test engine compilation failed", .{});
+        var res = (blk_catch_74: { break :blk_catch_74 ((aot_engine.compileProgram(ctx.allocator, wire.asSlice(), (&opts), "")) catch |__ce_74| { _ = &__ce_74; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test engine compilation failed", .{});
         _ = Output.flush();
         Global.exit(1); }); });
         _ = &res;
@@ -3087,7 +3305,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
             _ = Global.exit(1);
         }
         const fd = fd_opt.?;
-        const self_exe = (blk_catch_71: { break :blk_catch_71 ((bun.selfExePath()) catch |__ce_71| { _ = &__ce_71; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable for AOT test run", .{});
+        const self_exe = (blk_catch_75: { break :blk_catch_75 ((bun.selfExePath()) catch |__ce_75| { _ = &__ce_75; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable for AOT test run", .{});
         _ = Output.flush();
         Global.exit(1); }); });
         const fd_arg = bun.handleOom(std.fmt.allocPrintSentinel(ctx.allocator, "--aot-graph-fd={d}", .{ fd }, 0));

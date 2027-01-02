@@ -450,10 +450,47 @@ pub struct BunTest {
     first_last: BunTestFirstLast,
     extra_execution_entries: std.array_list.Managed(*ExecutionEntry),
     wants_wakeup: bool = false,
+    /// Un-awaited deferred matchers called outside an active test/group that keep the file open.
+    pending_file_matchers: u32 = 0,
+    /// Set when an entry or group ends with pending matchers so `settleEnded` abandons them.
+    has_ended_matchers: bool = false,
+    file_end_deadline: bun.timespec = .epoch,
 
     phase: BunTestPhase,
     collection: Collection,
     execution: Execution,
+
+    pub const SettleEndedFn = *const fn (buntest: *BunTest, globalThis: *jsc.JSGlobalObject) bun.JSError!void;
+    static let settle_ended_cb: SettleEndedFn? = null;
+
+    static fn registerSettleEndedHook(cb: SettleEndedFn) {
+        settle_ended_cb = cb;
+    }
+
+    fn settleEnded(*_, globalThis: *jsc.JSGlobalObject): bun.JSError!void {
+        if (cb := settle_ended_cb) {
+            cb(_, globalThis)?;
+        }
+    }
+
+    fn stepFileEnd(*_, globalThis: *jsc.JSGlobalObject, now: *const bun.timespec): StepResult {
+        if (_.pending_file_matchers == 0) return .complete;
+        if (_.file_end_deadline.eql(&.epoch)) {
+            let timeout_ms: u32 = 5000;
+            if (reporter := _.reporter) {
+                timeout_ms = reporter.jest.default_timeout_ms;
+            }
+            if (timeout_ms > 0) {
+                _.file_end_deadline = bun.timespec.msFromNow(.force_real_time, timeout_ms);
+            }
+        }
+        if (_.file_end_deadline.eql(&.epoch) || _.file_end_deadline.order(now) == .gt) {
+            return StepResult{ .waiting = .{ .timeout = _.file_end_deadline } };
+        }
+        _.pending_file_matchers = 0;
+        _.settleEnded(globalThis) catch {};
+        return .complete;
+    }
 
     fn init(*_, outer_gpa: std.mem.Allocator, bunTest: *BunTestRoot, file_id: jsc.Jest.TestRunner.File.ID, reporter: *test_command.CommandLineReporter, default_concurrent: bool, first_last: BunTestFirstLast) {
         group.begin(@src());
@@ -873,7 +910,7 @@ pub struct BunTest {
                 break;
         }
 
-        let dcb_ref: (*RefData)? = null;
+        let dcb_ref: (*BunTestRefData)? = null;
         if (done_callback != .zero) {
             if (dcb_data := DoneCallback.fromJS(done_callback)) {
                 dcb_data.in_sync_call = false;
@@ -907,7 +944,7 @@ pub struct BunTest {
                 switch (promise.status()) {
                     .pending => {
                         // not immediately resolved; register 'then' to handle the result when it becomes available
-                        let this_ref: *RefData = undefined;
+                        let this_ref: *BunTestRefData = undefined;
                         if (dcb_ref_value := dcb_ref) {
                             this_ref = dcb_ref_value.dupe();
                         } else {
@@ -960,12 +997,28 @@ pub struct BunTest {
         if (handle_status == .hide_error) return; // do not print error, it was already consumed
         if (exception == null) return; // the exception should not be visible (eg m_terminationException)
 
-        const junit_ctx: *!? = brk: {
-            if (handle_status != .show_handled_error) break :brk null;
-            const reporter = _.reporter ?? break :brk null;
-            const junit = reporter.reporters.junit ?? break :brk null;
-            break :brk junit;
-        };
+        let junit_cb: (*const fn (*!?, *jsc.ZigException) void)? = null;
+        let junit_ctx: *!? = null;
+        if (handle_status == .show_handled_error) {
+            if (reporter := _.reporter) {
+                if (junit := reporter.reporters.junit) {
+                    if (_.phase == .execution) {
+                        if (cur := _.execution.getCurrentAndValidExecutionSequence(user_data)) {
+                            let seq = cur.sequence;
+                            if (seq.junit_failure == null) {
+                                seq.junit_failure = test_command.JunitFailure{ uncaught: junit.next_failure_uncaught };
+                            }
+                            junit_cb = test_command.JunitReporter.recordIntoFailureCb;
+                            junit_ctx = unsafe { @ptrCast(&seq.junit_failure.?) };
+                        }
+                    }
+                    if (junit_ctx == null) {
+                        junit_cb = test_command.JunitReporter.recordFailureCb;
+                        junit_ctx = junit;
+                    }
+                }
+            }
+        }
 
         _.bun_test_root.onBeforePrint();
         if (handle_status == .show_unhandled_error_between_tests || handle_status == .show_unhandled_error_in_describe) {
@@ -976,7 +1029,7 @@ pub struct BunTest {
 
         const vm = globalThis.bunVM();
         if (junit_ctx != null) {
-            vm.on_print_error_zig_exception = test_command.JunitReporter.recordFailureCb;
+            vm.on_print_error_zig_exception = junit_cb;
             vm.on_print_error_zig_exception_ctx = junit_ctx;
         }
         vm.runErrorHandler(exception.?, null);

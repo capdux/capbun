@@ -506,6 +506,7 @@ pub const BundlerCompileOptions = struct {
     windows_description: OwnedString = OwnedString.initEmpty(bun.default_allocator),
     windows_copyright: OwnedString = OwnedString.initEmpty(bun.default_allocator),
     outfile: OwnedString = OwnedString.initEmpty(bun.default_allocator),
+    assets: std.array_list.Managed([]const u8) = std.array_list.Managed([]const u8).init(bun.default_allocator),
     autoload_dotenv: bool = true,
     autoload_bunfig: bool = true,
     autoload_tsconfig: bool = false,
@@ -565,7 +566,7 @@ pub fn appendStringOrArray(globalThis: *jsc.JSGlobalObject, val: jsc.JSValue, ou
     }
     
 pub fn fromJS(globalThis: *jsc.JSGlobalObject, config: jsc.JSValue, allocator: std.mem.Allocator, compile_target: ?CompileTarget) JSError!?BundlerCompileOptions {
-            var opts_guard = CompileOptionsGuard{ .opts = BundlerCompileOptions{ .exec_argv = OwnedString.initEmpty(allocator), .executable_path = OwnedString.initEmpty(allocator), .windows_icon_path = OwnedString.initEmpty(allocator), .windows_title = OwnedString.initEmpty(allocator), .windows_publisher = OwnedString.initEmpty(allocator), .windows_version = OwnedString.initEmpty(allocator), .windows_description = OwnedString.initEmpty(allocator), .windows_copyright = OwnedString.initEmpty(allocator), .outfile = OwnedString.initEmpty(allocator), .trim_locales = OwnedString.initEmpty(allocator), .aot_harden = OwnedString.initEmpty(allocator), .aot_check = OwnedString.initEmpty(allocator), .aot_testing = OwnedString.initEmpty(allocator), .aot_out = OwnedString.initEmpty(allocator), .aot_order = OwnedString.initEmpty(allocator), .explain = OwnedString.initEmpty(allocator), .compile_target = ((compile_target) orelse (.{})) } };
+            var opts_guard = CompileOptionsGuard{ .opts = BundlerCompileOptions{ .exec_argv = OwnedString.initEmpty(allocator), .executable_path = OwnedString.initEmpty(allocator), .windows_icon_path = OwnedString.initEmpty(allocator), .windows_title = OwnedString.initEmpty(allocator), .windows_publisher = OwnedString.initEmpty(allocator), .windows_version = OwnedString.initEmpty(allocator), .windows_description = OwnedString.initEmpty(allocator), .windows_copyright = OwnedString.initEmpty(allocator), .outfile = OwnedString.initEmpty(allocator), .assets = std.array_list.Managed([]const u8).init(allocator), .trim_locales = OwnedString.initEmpty(allocator), .aot_harden = OwnedString.initEmpty(allocator), .aot_check = OwnedString.initEmpty(allocator), .aot_testing = OwnedString.initEmpty(allocator), .aot_out = OwnedString.initEmpty(allocator), .aot_order = OwnedString.initEmpty(allocator), .explain = OwnedString.initEmpty(allocator), .compile_target = ((compile_target) orelse (.{})) } };
             _ = &opts_guard;
             var __opts_guard_moved = false; _ = &__opts_guard_moved;
             defer if (!__opts_guard_moved) { __opts_guard_moved = true; cp_drop(opts_guard); };
@@ -703,6 +704,20 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, config: jsc.JSValue, allocator: s
                 defer if (!__slice_guard_moved) { __slice_guard_moved = true; cp_drop(slice_guard); };
                 _ = try opts_guard.opts.outfile.appendSliceExact(slice_guard.slice.slice());
             }
+            if (try object.getOwnArray(globalThis, "assets")) |assets| {
+                _ = &assets;
+                var iter = try assets.arrayIterator(globalThis);
+                _ = &iter;
+                while (try iter.next()) |arg| {
+                    _ = &arg;
+                    var slice_guard = ZigSliceGuard{ .slice = try arg.toSlice(globalThis, bun.default_allocator) };
+                    _ = &slice_guard;
+                    var __slice_guard_moved = false; _ = &__slice_guard_moved;
+                    defer if (!__slice_guard_moved) { __slice_guard_moved = true; cp_drop(slice_guard); };
+                    const duped = bun.handleOom(allocator.dupe(u8, slice_guard.slice.slice()));
+                    _ = bun.handleOom(opts_guard.opts.assets.append(duped));
+                }
+            }
             if (try object.getBooleanLoose(globalThis, "autoloadDotenv")) |autoload_dotenv| {
                 _ = &autoload_dotenv;
                 opts_guard.opts.autoload_dotenv = autoload_dotenv;
@@ -718,6 +733,39 @@ pub fn fromJS(globalThis: *jsc.JSGlobalObject, config: jsc.JSValue, allocator: s
             if (try object.getBooleanLoose(globalThis, "autoloadPackageJson")) |autoload_package_json| {
                 _ = &autoload_package_json;
                 opts_guard.opts.autoload_package_json = autoload_package_json;
+            }
+            if (try object.getOwn(globalThis, "disallowCodeGenerationFromStrings")) |disallow_codegen| {
+                _ = &disallow_codegen;
+                if (((disallow_codegen != .false) and (!disallow_codegen.isUndefinedOrNull()))) {
+                    var flag_to_prepend: []const u8 = "";
+                    _ = &flag_to_prepend;
+                    if ((disallow_codegen == .true)) {
+                        flag_to_prepend = "--disallow-code-generation-from-strings";
+                    } else {
+                        if (disallow_codegen.isString()) {
+                            var slice_guard = ZigSliceGuard{ .slice = try disallow_codegen.toSlice(globalThis, bun.default_allocator) };
+                            _ = &slice_guard;
+                            var __slice_guard_moved = false; _ = &__slice_guard_moved;
+                            defer if (!__slice_guard_moved) { __slice_guard_moved = true; cp_drop(slice_guard); };
+                            if (bun.strings.eqlComptime(slice_guard.slice.slice(), "strict")) {
+                                flag_to_prepend = "--disallow-code-generation-from-strings=strict";
+                            } else {
+                                return globalThis.throwInvalidArguments("disallowCodeGenerationFromStrings must be a boolean or \"strict\"", .{});
+                            }
+                        } else {
+                            return globalThis.throwInvalidArguments("disallowCodeGenerationFromStrings must be a boolean or \"strict\"", .{});
+                        }
+                    }
+                    var new_exec_argv = OwnedString.initEmpty(bun.default_allocator);
+                    _ = &new_exec_argv;
+                    _ = try new_exec_argv.appendSlice(flag_to_prepend);
+                    if ((opts_guard.opts.exec_argv.list.items.len > 0)) {
+                        _ = try new_exec_argv.appendChar(32);
+                        _ = try new_exec_argv.appendSlice(opts_guard.opts.exec_argv.list.items);
+                    }
+                    _ = opts_guard.opts.exec_argv.deinit();
+                    opts_guard.opts.exec_argv = new_exec_argv;
+                }
             }
             if (try object.getOwn(globalThis, "jitPolicy")) |jit_policy_val| {
                 _ = &jit_policy_val;
@@ -834,6 +882,13 @@ pub fn deinit(self: *BundlerCompileOptions) void {
             _ = self.windows_description.deinit();
             _ = self.windows_copyright.deinit();
             _ = self.outfile.deinit();
+            for (self.assets.items) |asset| {
+                _ = &asset;
+                {
+                    _ = self.assets.allocator.free(asset);
+                }
+            }
+            _ = self.assets.deinit();
             _ = self.trim_locales.deinit();
             _ = self.aot_harden.deinit();
             _ = self.aot_check.deinit();
@@ -890,6 +945,7 @@ pub const BundlerConfig = struct {
     serve: Serve = .{},
     jsx: api.Jsx = .{ .factory = "", .fragment = "", .runtime = .automatic, .import_source = "", .development = true },
     force_node_env: options.BundleOptions.ForceNodeEnv = .unspecified,
+    node_env: bun.transpiler.RequestedNodeEnv = .production_by_default,
     code_splitting: bool = false,
     tree_shaking: ?bool = null,
     minify: Minify = .{},
@@ -1066,6 +1122,12 @@ return globalThis.throwValue(e);
                     cfg_guard.cfg.bytecode_depth = @intFromFloat(n);
                 }
             }
+            if (try config.getBooleanLoose(globalThis, "development")) |dev| {
+                _ = &dev;
+                cfg_guard.cfg.node_env = (if (dev) .development else .production);
+            } else {
+                cfg_guard.cfg.node_env = .production_by_default;
+            }
             if (try config.getBooleanLoose(globalThis, "reactFastRefresh")) |react_fast_refresh| {
                 _ = &react_fast_refresh;
                 cfg_guard.cfg.react_fast_refresh = react_fast_refresh;
@@ -1171,10 +1233,6 @@ return globalThis.throwValue(e);
                     if (options.JSX.RuntimeMap.get(str_lower[0..len])) |runtime| {
                         _ = &runtime;
                         cfg_guard.cfg.jsx.runtime = runtime.runtime;
-                        if (runtime.development) |dev| {
-                            _ = &dev;
-                            cfg_guard.cfg.jsx.development = dev;
-                        }
                     } else {
                         return globalThis.throwInvalidArguments("Invalid jsx.runtime: '{s}'. Must be one of: 'classic', 'automatic', 'react', 'react-jsx', or 'react-jsxdev'", .{ slice_guard.slice.slice() });
                     }
@@ -1185,8 +1243,8 @@ return globalThis.throwValue(e);
                     _ = &slice_guard;
                     var __slice_guard_moved = false; _ = &__slice_guard_moved;
                     defer if (!__slice_guard_moved) { __slice_guard_moved = true; cp_drop(slice_guard); };
-                    cfg_guard.cfg.jsx.factory = try (blk_u_2: {
-                    break :blk_u_2 allocator.dupe(u8, slice_guard.slice.slice());
+                    cfg_guard.cfg.jsx.factory = try (blk_u_3: {
+                    break :blk_u_3 allocator.dupe(u8, slice_guard.slice.slice());
 
 });
                 }
@@ -1196,8 +1254,8 @@ return globalThis.throwValue(e);
                     _ = &slice_guard;
                     var __slice_guard_moved = false; _ = &__slice_guard_moved;
                     defer if (!__slice_guard_moved) { __slice_guard_moved = true; cp_drop(slice_guard); };
-                    cfg_guard.cfg.jsx.fragment = try (blk_u_3: {
-                    break :blk_u_3 allocator.dupe(u8, slice_guard.slice.slice());
+                    cfg_guard.cfg.jsx.fragment = try (blk_u_4: {
+                    break :blk_u_4 allocator.dupe(u8, slice_guard.slice.slice());
 
 });
                 }
@@ -1207,14 +1265,15 @@ return globalThis.throwValue(e);
                     _ = &slice_guard;
                     var __slice_guard_moved = false; _ = &__slice_guard_moved;
                     defer if (!__slice_guard_moved) { __slice_guard_moved = true; cp_drop(slice_guard); };
-                    cfg_guard.cfg.jsx.import_source = try (blk_u_4: {
-                    break :blk_u_4 allocator.dupe(u8, slice_guard.slice.slice());
+                    cfg_guard.cfg.jsx.import_source = try (blk_u_5: {
+                    break :blk_u_5 allocator.dupe(u8, slice_guard.slice.slice());
 
 });
                 }
                 if (try jsx_value.getBooleanLoose(globalThis, "development")) |dev| {
                     _ = &dev;
                     cfg_guard.cfg.jsx.development = dev;
+                    cfg_guard.cfg.jsx.development_origin = .stated;
                 }
                 if (try jsx_value.getBooleanLoose(globalThis, "sideEffects")) |val| {
                     _ = &val;
@@ -1779,7 +1838,11 @@ return globalThis.throwValue(e);
                 break :brk true;
 };
                 const is_standalone_html = ((cfg_guard.cfg.target == .browser) and has_all_html_entrypoints);
-                if ((!is_standalone_html)) {
+                if (is_standalone_html) {
+                    if (((compile.*).assets.items.len > 0)) {
+                        return globalThis.throwInvalidArguments("Cannot use compile.assets with target 'browser' for standalone HTML", .{});
+                    }
+                } else {
                     cfg_guard.cfg.target = .bun;
                     if ((compile.*).aot) {
                         if (cfg_guard.cfg.bytecode) {
@@ -2346,8 +2409,8 @@ pub fn msgFromJS(plugin: *BundlerPlugin, file: []const u8, exception: JSValue) l
                 _ = bun.outOfMemory();
             }
             _ = plugin.globalObject().clearExceptionExceptTermination();
-            return .{ .data = .{ .text = bun.handleOom((blk_u_9: {
-            break :blk_u_9 bun.default_allocator.dupe(u8, "A bundler plugin threw a value that could not be converted to a string");
+            return .{ .data = .{ .text = bun.handleOom((blk_u_10: {
+            break :blk_u_10 bun.default_allocator.dupe(u8, "A bundler plugin threw a value that could not be converted to a string");
 
 })), .location = .{ .file = file, .line = -1, .column = -1 } } }; }); });
     }
@@ -2367,7 +2430,52 @@ pub fn build(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSValue) bu
             }
             var plugins: ?*BundlerPlugin = null;
             _ = &plugins;
-            const config = try BundlerConfig.fromJS(globalThis, arguments[0], (&plugins), bun.default_allocator);
+            var config = try BundlerConfig.fromJS(globalThis, arguments[0], (&plugins), bun.default_allocator);
+            _ = &config;
+            if (config.compile) |*compile| {
+                _ = &compile;
+                if ((compile.*).aot) {
+                    const default_target = CompileTarget{  };
+                    const ct = (compile.*).compile_target;
+                    const is_cross_compile = ((((ct.os != default_target.os) or (ct.arch != default_target.arch)) or (ct.libc != default_target.libc)) or (!ct.version.eql(default_target.version)));
+                    const bad_banner = aotTextHasCode(config.banner.slice());
+                    const bad_footer = aotTextHasCode(config.footer.slice());
+                    if (((is_cross_compile or bad_banner) or bad_footer)) {
+                        const throw_on_error = config.throw_on_error;
+                        _ = config.deinit(bun.default_allocator);
+                        if (plugins) |p| {
+                            _ = &p;
+                            _ = p.deinit();
+                        }
+                        var log = bun.logger.Log.init(bun.default_allocator);
+                        _ = &log;
+                        defer {
+                        _ = log.deinit();
+                        }
+                        if (is_cross_compile) {
+                            _ = (blk_catch_8: { break :blk_catch_8 ((log.addError(null, bun.logger.Loc.Empty, "--aot can't cross-compile. It only builds for the platform it runs on")) catch |__ce_8| { _ = &__ce_8;  }); });
+                        }
+                        if (bad_banner) {
+                            _ = (blk_catch_9: { break :blk_catch_9 ((log.addError(null, bun.logger.Loc.Empty, "--aot does not support --banner with code")) catch |__ce_9| { _ = &__ce_9;  }); });
+                        }
+                        if (bad_footer) {
+                            _ = (blk_catch_10: { break :blk_catch_10 ((log.addError(null, bun.logger.Loc.Empty, "--aot does not support --footer with code")) catch |__ce_10| { _ = &__ce_10;  }); });
+                        }
+                        if (throw_on_error) {
+                            const aggregate_error = log.toJSAggregateError(globalThis, bun.String.static("Bundle failed"));
+                            return jsc.JSPromise.rejectedPromise(globalThis, aggregate_error).asValue(globalThis);
+                        }
+                        const build_result = jsc.JSValue.createEmptyObject(globalThis, 3);
+                        const empty_outputs = try jsc.JSValue.createEmptyArray(globalThis, 0);
+                        _ = build_result.put(globalThis, jsc.ZigString.static("outputs"), empty_outputs);
+                        _ = build_result.put(globalThis, jsc.ZigString.static("success"), .false);
+                        const logs_arr = try log.toJSArray(globalThis, bun.default_allocator);
+                        _ = build_result.put(globalThis, jsc.ZigString.static("logs"), logs_arr);
+                        return jsc.JSPromise.resolvedPromiseValue(globalThis, build_result);
+                    }
+                    (compile.*).compile_target.baseline = default_target.baseline;
+                }
+            }
             return bun.BundleV2.generateFromJavaScript(config, plugins, globalThis, vm.eventLoop(), bun.default_allocator);
     }
     
@@ -2435,7 +2543,7 @@ pub fn getLoader(self: *BuildArtifact, globalThis: *jsc.JSGlobalObject) JSValue 
 pub fn getHash(self: *BuildArtifact, globalThis: *jsc.JSGlobalObject) JSValue {
             var buf: [512]u8 = undefined;
             _ = &buf;
-            const out = (blk_catch_8: { break :blk_catch_8 ((std.fmt.bufPrint((&buf), "{f}", .{ bun.fmt.truncatedHash32WithWidth(self.hash, self.hash_width) })) catch |__ce_8| { _ = &__ce_8; @panic("Unexpected"); }); });
+            const out = (blk_catch_11: { break :blk_catch_11 ((std.fmt.bufPrint((&buf), "{f}", .{ bun.fmt.truncatedHash32WithWidth(self.hash, self.hash_width) })) catch |__ce_11| { _ = &__ce_11; @panic("Unexpected"); }); });
             return ZigString.init(out).toJS(globalThis);
     }
     
@@ -2472,8 +2580,8 @@ pub fn writeFormat(self: *BuildArtifact, comptime Formatter: type, formatter: *F
             _ = try writer.print((comptime Output.prettyFmt("(<blue>{s}<r>) {{\n", enable_ansi_colors)), .{ @tagName(if (comptime @typeInfo(@TypeOf(self.output_kind)) == .pointer) self.output_kind.* else self.output_kind) });
             {
                 formatter.indent = (formatter.indent + 1);
-                var indent_guard = IndentGuard{ .indent = (blk_u_10: {
-                break :blk_u_10 (&formatter.indent);
+                var indent_guard = IndentGuard{ .indent = (blk_u_11: {
+                break :blk_u_11 (&formatter.indent);
 
 }) };
                 _ = &indent_guard;
@@ -2582,3 +2690,49 @@ extern "c" fn JSBundlerPlugin__appendDeferPromise(plugin: *BundlerPlugin) callco
 extern "c" fn JSBundlerPlugin__setConfig(plugin: *BundlerPlugin, config: *anyopaque) callconv(.c) void;
 
 extern "c" fn JSBundlerPlugin__runSetupFunction(plugin: *BundlerPlugin, arg1: jsc.JSValue, arg2: jsc.JSValue, arg3: jsc.JSValue, arg4: jsc.JSValue, arg5: jsc.JSValue) callconv(.c) JSValue;
+
+pub fn aotSkipLine(text: []const u8) []const u8 {
+        var i: usize = 0;
+        _ = &i;
+        while ((i < text.len)) : (i = (i + 1)) {
+            const b = text[@as(usize, @intCast(i))];
+            if (((b == 10) or (b == 13))) {
+                return text[(i + 1)..];
+            }
+            if (((((b == 226) and ((i + 2) < text.len)) and (text[@as(usize, @intCast((i + 1)))] == 128)) and ((text[@as(usize, @intCast((i + 2)))] == 168) or (text[@as(usize, @intCast((i + 2)))] == 169)))) {
+                return text[(i + 3)..];
+            }
+        }
+        return "";
+}
+
+pub fn aotTextHasCode(text: []const u8) bool {
+        var rest = (if (std.mem.startsWith(u8, text, "#!")) aotSkipLine(text) else text);
+        _ = &rest;
+        while (true) {
+            var trim_idx: usize = 0;
+            _ = &trim_idx;
+            while (((trim_idx < rest.len) and (((((rest[@as(usize, @intCast(trim_idx))] == 32) or (rest[@as(usize, @intCast(trim_idx))] == 9)) or (rest[@as(usize, @intCast(trim_idx))] == 10)) or (rest[@as(usize, @intCast(trim_idx))] == 13)) or (rest[@as(usize, @intCast(trim_idx))] == 12)))) : (trim_idx = (trim_idx + 1)) {
+            }
+            rest = rest[trim_idx..];
+            if (std.mem.startsWith(u8, rest, "\xEF\xBB\xBF")) {
+                rest = rest[3..];
+            } else {
+                if (std.mem.startsWith(u8, rest, "//")) {
+                    rest = aotSkipLine(rest);
+                } else {
+                    if (std.mem.startsWith(u8, rest, "/*")) {
+                        const after = rest[2..];
+                        if (std.mem.indexOf(u8, after, "*/")) |end| {
+                            _ = &end;
+                            rest = after[(end + 2)..];
+                        } else {
+                            return true;
+                        }
+                    } else {
+                        return (rest.len > 0);
+                    }
+                }
+            }
+        }
+}

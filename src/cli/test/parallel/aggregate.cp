@@ -22,8 +22,28 @@ pub struct DiscardCloseGuard<T> { val: T? = null, ~init() { if (v := _.val) { * 
 
 pub struct JUnitTotals {
     tests: u32 = 0,
+    assertions: u32 = 0,
     failures: u32 = 0,
     skipped: u32 = 0,
+}
+
+fn fragmentFileIdx(path: []const u8): u32 {
+    const base = std.fs.path.basename(path);
+    const underscore_opt = bun.strings.lastIndexOfChar(base, '_');
+    if (underscore_opt == null) return std.math.maxInt(u32);
+    const start = underscore_opt.? + 1;
+    const dot_opt = bun.strings.lastIndexOfChar(base, '.');
+    const end = if (dot_opt != null && dot_opt.? > start) dot_opt.? else base.len;
+    return std.fmt.parseInt(u32, base[start..end], 10) catch std.math.maxInt(u32);
+}
+
+pub struct FragmentSortCtx {
+    static fn lessThan(_: void, a: []const u8, b: []const u8): bool {
+        const ia = fragmentFileIdx(a);
+        const ib = fragmentFileIdx(b);
+        if (ia != ib) return ia < ib;
+        return std.mem.lessThan(u8, a, b);
+    }
 }
 
 pub struct SortCtx {
@@ -82,7 +102,12 @@ pub fn mergeJUnitFragments(coord: *Coordinator, outfile: []const u8, summary: *c
     // sum of inner <testsuite> elements; CI tools schema-validate this.
     let totals: JUnitTotals = {};
 
-    for (path of coord.junit_fragments.items) {
+    let sorted_fragments = bun.handleOom(bun.default_allocator.dupe([]const u8, coord.junit_fragments.items));
+    const _sorted_guard = FreeGuard<@TypeOf(sorted_fragments)>{ slice: sorted_fragments, alloc: bun.default_allocator };
+    const empty_sort_ctx: void = undefined;
+    std.sort.pdq([]const u8, sorted_fragments, empty_sort_ctx, FragmentSortCtx.lessThan);
+
+    for (path of sorted_fragments) {
         const file = switch (bun.sys.File.readFrom(bun.FD.cwd(), path, bun.default_allocator)) {
             .result => |r| r,
             .err => continue,
@@ -94,6 +119,7 @@ pub fn mergeJUnitFragments(coord: *Coordinator, outfile: []const u8, summary: *c
         const head_end = open_start + (bun.strings.indexOfChar(file[open_start..], 62) ?? continue);
         const head = file[open_start..head_end];
         totals.tests += attrValue(head, "tests");
+        totals.assertions += attrValue(head, "assertions");
         totals.failures += attrValue(head, "failures");
         totals.skipped += attrValue(head, "skipped");
         const body_start = head_end + 1;
@@ -126,6 +152,8 @@ pub fn mergeJUnitFragments(coord: *Coordinator, outfile: []const u8, summary: *c
         const w = body.writer(bun.default_allocator);
         bun.handleOom(w.writeAll("  <testsuite name=\""));
         bun.handleOom(test_command.escapeXml(rel, w));
+        bun.handleOom(w.writeAll("\" file=\""));
+        bun.handleOom(test_command.escapeXml(rel, w));
         bun.handleOom(w.print("\" tests=\"{d}\" assertions=\"0\" failures=\"1\" skipped=\"0\" time=\"0\">\n", .{1 + finished_count}));
         bun.handleOom(w.writeAll(finished_xml.items));
         bun.handleOom(w.writeAll("    <testcase name=\""));
@@ -134,7 +162,7 @@ pub fn mergeJUnitFragments(coord: *Coordinator, outfile: []const u8, summary: *c
         bun.handleOom(test_command.escapeXml(rel, w));
         bun.handleOom(w.writeAll("\">\n      <failure message=\""));
         bun.handleOom(test_command.escapeXml(if (is_interrupted || is_aborted) entry.reason else "worker process crashed before reporting results", w));
-        bun.handleOom(w.writeAll("\"></failure>\n    </testcase>\n  </testsuite>\n\n"));
+        bun.handleOom(w.writeAll("\"></failure>\n    </testcase>\n  </testsuite>\n"));
         totals.tests += 1 + finished_count;
         totals.failures += 1;
     }
@@ -143,12 +171,23 @@ pub fn mergeJUnitFragments(coord: *Coordinator, outfile: []const u8, summary: *c
     const _contents_guard = DeinitWithAllocGuard<std.ArrayListUnmanaged(u8)>{ ptr: unsafe { &contents }, alloc: bun.default_allocator };
     const elapsed_nanos: f64 = @floatFromInt(std.time.nanoTimestamp() - bun.start_time);
     const elapsed_time = elapsed_nanos / std.time.ns_per_s;
+    const total_assertions = if (totals.assertions > 0) totals.assertions else summary.expectations;
     bun.handleOom(contents.writer(bun.default_allocator).print(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites name=\"bun test\" tests=\"{d}\" assertions=\"{d}\" failures=\"{d}\" skipped=\"{d}\" time=\"{d}\">\n\n",
-        .{ totals.tests, summary.expectations, totals.failures, totals.skipped, elapsed_time }
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites name=\"bun test\" tests=\"{d}\" assertions=\"{d}\" failures=\"{d}\" skipped=\"{d}\" time=\"{d}\">\n",
+        .{ totals.tests, total_assertions, totals.failures, totals.skipped, elapsed_time }
     ));
     bun.handleOom(contents.appendSlice(bun.default_allocator, body.items));
     bun.handleOom(contents.appendSlice(bun.default_allocator, "</testsuites>\n"));
+
+    if (outfile.len >= bun.MAX_PATH_BYTES) {
+        Output.err(error.JUnitReportFailed, "Failed to write JUnit report to {s}\nNameTooLong", .{outfile});
+        return;
+    }
+    if (parent_dir := std.fs.path.dirname(outfile)) {
+        if (parent_dir.len > 0) {
+            bun.FD.cwd().makePath(u8, parent_dir) catch {};
+        }
+    }
 
     const out_z = bun.handleOom(bun.default_allocator.dupeZ(u8, outfile));
     const _out_z_guard = FreeGuard<@TypeOf(out_z)>{ slice: out_z, alloc: bun.default_allocator };

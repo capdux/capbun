@@ -288,15 +288,81 @@ struct JunitMetrics {
     }
 }
 
+pub enum JunitSuites {
+    nested,
+    flat,
+
+    static fn fromName(suite_name: string): JunitSuites? {
+        if (strings.eqlComptime(suite_name, "nested")) return .nested;
+        if (strings.eqlComptime(suite_name, "flat")) return .flat;
+        return null;
+    }
+}
+
+pub let bunfig_junit_suites: JunitSuites? = null;
+
+pub fn setBunfigJunitSuites(suites: JunitSuites) {
+    if (bunfig_junit_suites == null) {
+        bunfig_junit_suites = suites;
+    }
+}
+
+pub fn effectiveJunitSuites(): JunitSuites {
+    if (env_val := bun.getenvZ("BUN_TEST_JUNIT_SUITES")) {
+        if (s := JunitSuites.fromName(env_val)) return s;
+    }
+    if (s := bunfig_junit_suites) return s;
+    return .nested;
+}
+
+pub fn junitFileName(path: string): string {
+    const top_level_dir = bun.fs.FileSystem.instance.top_level_dir;
+    if (top_level_dir.len > 0 && strings.hasPrefix(path, top_level_dir) && path.len > top_level_dir.len &&
+        (top_level_dir[top_level_dir.len - 1] == '/' || top_level_dir[top_level_dir.len - 1] == '\\' ||
+         path[top_level_dir.len] == '/' || path[top_level_dir.len] == '\\'))
+    {
+        return strings.withoutLeadingPathSeparator(path[top_level_dir.len..]);
+    }
+    return path;
+}
+
+fn writeIso8601(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, unix_ms: i64)! {
+    const days: i64 = @divFloor(unix_ms, 86_400_000);
+    const ms: i64 = @mod(unix_ms, 86_400_000);
+    const z: i64 = days + 719_468;
+    const era: i64 = @divFloor(z, 146_097);
+    const day_of_era: i64 = @mod(z, 146_097);
+    const year_of_era: i64 = @divTrunc(day_of_era - @divTrunc(day_of_era, 1460) + @divTrunc(day_of_era, 36_524) - @divTrunc(day_of_era, 146_096), 365);
+    const day_of_year: i64 = day_of_era - (365 * year_of_era + @divTrunc(year_of_era, 4) - @divTrunc(year_of_era, 100));
+    const shifted_month: i64 = @divTrunc(5 * day_of_year + 2, 153);
+    const day: i64 = day_of_year - @divTrunc(153 * shifted_month + 2, 5) + 1;
+    const month: i64 = if (shifted_month < 10) shifted_month + 3 else shifted_month - 9;
+    const year: i64 = year_of_era + era * 400 + @as(i64, if (month <= 2) 1 else 0);
+    const hour: u64 = @intCast(@divTrunc(ms, 3_600_000));
+    const minute: u64 = @intCast(@mod(@divTrunc(ms, 60_000), 60));
+    const second: u64 = @intCast(@mod(@divTrunc(ms, 1000), 60));
+    const millis: u64 = @intCast(@mod(ms, 1000));
+    out.writer(allocator).print("{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}.{d:0>3}Z", .{
+        @as(u64, @intCast(year)),
+        @as(u64, @intCast(month)),
+        @as(u64, @intCast(day)),
+        hour,
+        minute,
+        second,
+        millis,
+    })?;
+}
+
 struct JunitSuiteInfo {
     name: string,
     offset_of_attributes: usize,
     metrics: JunitMetrics = {},
     is_file_suite: bool = false,
     line_number: u32 = 0,
+    started_ns: i128 = 0,
 
     fn deinit(*_, allocator: std.mem.Allocator) {
-        if (!_.is_file_suite && _.name.len > 0) {
+        if (_.name.len > 0) {
             allocator.free(_.name);
         }
     }
@@ -311,11 +377,152 @@ pub struct JunitFailure {
     name: std.ArrayListUnmanaged(u8) = {},
     message: std.ArrayListUnmanaged(u8) = {},
     body: std.ArrayListUnmanaged(u8) = {},
+    uncaught: bool = false,
 
-    pub fn deinit(*_, allocator: std.mem.Allocator) {
+    fn deinit(*_, allocator: std.mem.Allocator) {
         _.name.deinit(allocator);
         _.message.deinit(allocator);
         _.body.deinit(allocator);
+    }
+
+    static fn fromResult(allocator: std.mem.Allocator, result: bun_test.Execution.Result, assertions: u32): JunitFailure? {
+        let f: JunitFailure = {};
+        switch (result) {
+            .fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback => {
+                bun.handleOom(f.name.appendSlice(allocator, "TimeoutError"));
+                bun.handleOom(f.message.appendSlice(allocator, "test timed out"));
+                return f;
+            },
+            .fail_because_failing_test_passed => {
+                bun.handleOom(f.name.appendSlice(allocator, "AssertionError"));
+                bun.handleOom(f.message.appendSlice(allocator, "test marked with .failing() did not throw"));
+                return f;
+            },
+            .fail_because_expected_assertion_count => {
+                bun.handleOom(f.name.appendSlice(allocator, "AssertionError"));
+                bun.handleOom(f.message.writer(allocator).print("Expected more assertions, but only received {d}", .{assertions}));
+                return f;
+            },
+            .fail_because_todo_passed => {
+                bun.handleOom(f.name.appendSlice(allocator, "AssertionError"));
+                bun.handleOom(f.message.appendSlice(allocator, "TODO passed"));
+                return f;
+            },
+            .fail_because_expected_has_assertions => {
+                bun.handleOom(f.name.appendSlice(allocator, "AssertionError"));
+                bun.handleOom(f.message.appendSlice(allocator, "Expected to have assertions, but none were run"));
+                return f;
+            },
+            else => return null,
+        }
+    }
+
+    fn recordException(*_, allocator: std.mem.Allocator, exception: *jsc.ZigException) {
+        let name_utf8 = exception.name.toUTF8(allocator);
+        defer name_utf8.deinit();
+        let raw_message = exception.message.toUTF8(allocator);
+        defer raw_message.deinit();
+
+        let message: std.ArrayListUnmanaged(u8) = {};
+        defer message.deinit(allocator);
+        bun.handleOom(pushStrippingAnsi(&message, allocator, raw_message.slice()));
+
+        const name_slice = name_utf8.slice();
+        const is_assertion = strings.hasPrefixComptime(message.items, "expect(") &&
+            (name_slice.len == 0 || strings.eqlComptime(name_slice, "Error"));
+
+        if (_.name.items.len == 0) {
+            if (is_assertion) {
+                bun.handleOom(_.name.appendSlice(allocator, "AssertionError"));
+            } else {
+                bun.handleOom(_.name.appendSlice(allocator, name_slice));
+            }
+        }
+        if (_.message.items.len == 0) {
+            bun.handleOom(_.message.appendSlice(allocator, message.items));
+        }
+
+        const body = &_.body;
+        if (body.items.len > 0) {
+            bun.handleOom(body.append(allocator, '\n'));
+        }
+        const header: []const u8 = if (is_assertion) "AssertionError" else name_slice;
+        if (header.len == 0 && message.items.len == 0) {
+            bun.handleOom(body.appendSlice(allocator, "error"));
+        } else if (header.len == 0) {
+            bun.handleOom(body.appendSlice(allocator, message.items));
+        } else if (message.items.len == 0) {
+            bun.handleOom(body.appendSlice(allocator, header));
+        } else {
+            bun.handleOom(body.appendSlice(allocator, header));
+            bun.handleOom(body.appendSlice(allocator, ": "));
+            bun.handleOom(body.appendSlice(allocator, message.items));
+        }
+        bun.handleOom(body.append(allocator, '\n'));
+
+        const dir = bun.fs.FileSystem.instance.top_level_dir;
+        const body_writer = body.writer(allocator);
+        for (frame of exception.stack.frames()) {
+            let source_url = frame.source_url.toUTF8(allocator);
+            defer source_url.deinit();
+            const file = jsc.ZigStackFrame.relativeSourceUrl(dir, source_url.slice());
+            let func = frame.function_name.toUTF8(allocator);
+            defer func.deinit();
+            if (file.len == 0 && func.slice().len == 0) {
+                continue;
+            }
+            bun.handleOom(body.appendSlice(allocator, "      at "));
+            if (func.slice().len > 0) {
+                bun.handleOom(body_writer.print("{f} (", .{frame.nameFormatter(false)}));
+            }
+            const file_start = body.items.len;
+            bun.handleOom(body.appendSlice(allocator, file));
+            if (comptime Environment.isWindows) {
+                for (*b of body.items[file_start..]) {
+                    if (b == '\\') b = '/';
+                }
+            }
+            const pos = frame.position;
+            if (pos.line.isValid() && pos.column.isValid()) {
+                bun.handleOom(body_writer.print(":{d}:{d}", .{ pos.line.oneBased(), pos.column.oneBased() }));
+            } else if (pos.line.isValid()) {
+                bun.handleOom(body_writer.print(":{d}", .{pos.line.oneBased()}));
+            }
+            if (func.slice().len > 0) {
+                bun.handleOom(body.append(allocator, ')'));
+            }
+            bun.handleOom(body.append(allocator, '\n'));
+        }
+    }
+
+    fn recordLogMessage(*_, allocator: std.mem.Allocator, thrown: jsc.JSValue): bool {
+        let name: []const u8 = "";
+        let msg_ptr: (*const bun.logger.Msg)? = null;
+        if (err_obj := thrown.@"as"(bun.api.ResolveMessage)) {
+            name = "ResolveMessage";
+            msg_ptr = &err_obj.msg;
+        } else if (err_obj := thrown.@"as"(bun.api.BuildMessage)) {
+            name = "BuildMessage";
+            msg_ptr = &err_obj.msg;
+        } else {
+            return false;
+        }
+        const msg = msg_ptr.?;
+        if (_.name.items.len == 0) {
+            bun.handleOom(_.name.appendSlice(allocator, name));
+        }
+        if (_.message.items.len == 0) {
+            bun.handleOom(_.message.appendSlice(allocator, msg.data.text));
+        }
+        if (_.body.items.len > 0) {
+            bun.handleOom(_.body.append(allocator, '\n'));
+        }
+        let alloc_writer = std.Io.Writer.Allocating.init(allocator);
+        defer alloc_writer.deinit();
+        msg.writeFormat(&alloc_writer.writer, false) catch {};
+        bun.handleOom(_.body.appendSlice(allocator, alloc_writer.written()));
+        bun.handleOom(_.body.append(allocator, '\n'));
+        return true;
     }
 }
 
@@ -347,12 +554,17 @@ pub struct JunitReporter {
     offset_of_testsuites_value: usize = 0,
     offset_of_testsuite_value: usize = 0,
     current_file: string = "",
+    file_start_ns: i128 = 0,
+    file_start_unix_ms: i64 = 0,
     properties_list_to_repeat_in_every_test_suite: ([]const u8)? = null,
 
     suite_stack: std.ArrayListUnmanaged(SuiteInfo) = {},
     current_depth: u32 = 0,
+    suites: JunitSuites = .nested,
 
     last_failure: JunitFailure? = null,
+    earlier_failures: std.ArrayListUnmanaged(JunitFailure) = {},
+    next_failure_uncaught: bool = false,
 
     hostname_value: string? = null,
 
@@ -390,7 +602,7 @@ pub struct JunitReporter {
 
     static fn init(): *JunitReporter {
         return JunitReporter.new(
-            { contents: {}, total_metrics: {}, suite_stack: {} },
+            { contents: {}, total_metrics: {}, suite_stack: {}, suites: effectiveJunitSuites() },
         );
     }
 
@@ -404,6 +616,11 @@ pub struct JunitReporter {
 
         _.contents.deinit(bun.default_allocator);
 
+        if (_.current_file.len > 0) {
+            bun.default_allocator.free(_.current_file);
+            _.current_file = "";
+        }
+
         if (hostname := _.hostname_value) {
             if (hostname.len > 0) {
                 bun.default_allocator.free(hostname);
@@ -416,105 +633,46 @@ pub struct JunitReporter {
             }
         }
 
+        _.clearAllFailures();
+        _.earlier_failures.deinit(bun.default_allocator);
+    }
+
+    fn clearAllFailures(*_) {
         if (*f := _.last_failure) {
             f.deinit(bun.default_allocator);
             _.last_failure = null;
         }
+        for (*ef of _.earlier_failures.items) {
+            ef.deinit(bun.default_allocator);
+        }
+        _.earlier_failures.clearRetainingCapacity();
     }
 
     pub fn clearLastFailure(*_) {
-        if (*f := _.last_failure) {
-            f.deinit(bun.default_allocator);
+        if (f := _.last_failure) {
+            bun.handleOom(_.earlier_failures.append(bun.default_allocator, f));
             _.last_failure = null;
         }
     }
 
     pub fn recordFailure(*_, exception: *jsc.ZigException) {
         const allocator = bun.default_allocator;
-        if (_.last_failure == null) {
-            _.last_failure = JunitFailure{};
+        const is_new = _.last_failure == null;
+        if (is_new) {
+            _.last_failure = JunitFailure{ uncaught: _.next_failure_uncaught };
         }
-        const failure = &_.last_failure.?;
-        let name_utf8 = exception.name.toUTF8(allocator);
-        defer name_utf8.deinit();
-        let raw_message = exception.message.toUTF8(allocator);
-        defer raw_message.deinit();
-
-        let message: std.ArrayListUnmanaged(u8) = {};
-        defer message.deinit(allocator);
-        bun.handleOom(pushStrippingAnsi(&message, allocator, raw_message.slice()));
-
-        const name_slice = name_utf8.slice();
-        const is_assertion = strings.hasPrefixComptime(message.items, "expect(") &&
-            (name_slice.len == 0 || strings.eqlComptime(name_slice, "Error"));
-
-        if (failure.name.items.len == 0) {
-            if (is_assertion) {
-                bun.handleOom(failure.name.appendSlice(allocator, "AssertionError"));
-            } else {
-                bun.handleOom(failure.name.appendSlice(allocator, name_slice));
-            }
-        }
-        if (failure.message.items.len == 0) {
-            bun.handleOom(failure.message.appendSlice(allocator, message.items));
-        }
-
-        const body = &failure.body;
-        if (body.items.len > 0) {
-            bun.handleOom(body.append(allocator, '\n'));
-        }
-        const header: []const u8 = if (is_assertion) "AssertionError" else name_slice;
-        if (header.len == 0 && message.items.len == 0) {
-            bun.handleOom(body.appendSlice(allocator, "error"));
-        } else if (header.len == 0) {
-            bun.handleOom(body.appendSlice(allocator, message.items));
-        } else if (message.items.len == 0) {
-            bun.handleOom(body.appendSlice(allocator, header));
-        } else {
-            bun.handleOom(body.appendSlice(allocator, header));
-            bun.handleOom(body.appendSlice(allocator, ": "));
-            bun.handleOom(body.appendSlice(allocator, message.items));
-        }
-        bun.handleOom(body.append(allocator, '\n'));
-
-        const dir = bun.fs.FileSystem.instance.top_level_dir;
-        const body_writer = body.writer(allocator);
-        for (frame of exception.stack.frames()) {
-            let source_url = frame.source_url.toUTF8(allocator);
-            defer source_url.deinit();
-            const file = CodeCoverageReport.relativeSourceUrl(dir, source_url.slice());
-            let func = frame.function_name.toUTF8(allocator);
-            defer func.deinit();
-            if (file.len == 0 && func.slice().len == 0) {
-                continue;
-            }
-            bun.handleOom(body.appendSlice(allocator, "      at "));
-            if (func.slice().len > 0) {
-                bun.handleOom(body_writer.print("{f} (", .{frame.nameFormatter(false)}));
-            }
-            const file_start = body.items.len;
-            bun.handleOom(body.appendSlice(allocator, file));
-            if (comptime Environment.isWindows) {
-                for (*b of body.items[file_start..]) {
-                    if (b == '\\') b = '/';
-                }
-            }
-            const pos = frame.position;
-            if (pos.line.isValid() && pos.column.isValid()) {
-                bun.handleOom(body_writer.print(":{d}:{d}", .{ pos.line.oneBased(), pos.column.oneBased() }));
-            } else if (pos.line.isValid()) {
-                bun.handleOom(body_writer.print(":{d}", .{pos.line.oneBased()}));
-            }
-            if (func.slice().len > 0) {
-                bun.handleOom(body.append(allocator, ')'));
-            }
-            bun.handleOom(body.append(allocator, '\n'));
-        }
+        let failure = &_.last_failure.?;
+        failure.recordException(allocator, exception);
     }
 
     pub static fn recordFailureCb(ctx: *!?, exception: *jsc.ZigException) {
         const reporter: *JunitReporter = unsafe { @ptrCast(@alignCast(ctx.?)) };
         reporter.recordFailure(exception);
+    }
+
+    pub static fn recordIntoFailureCb(ctx: *!?, exception: *jsc.ZigException) {
+        let failure: *JunitFailure = unsafe { @ptrCast(@alignCast(ctx.?)) };
+        failure.recordException(bun.default_allocator, exception);
     }
 
     fn generatePropertiesList(*_)! {
@@ -654,15 +812,35 @@ pub struct JunitReporter {
         }
 
         _.suite_stack.append(bun.default_allocator, SuiteInfo{
-            name: if (is_file_suite) name else bun.default_allocator.dupe(u8, name)?,
+            name: bun.default_allocator.dupe(u8, name)?,
             offset_of_attributes: offset_of_attributes,
             is_file_suite: is_file_suite,
             line_number: line_number,
+            started_ns: if (is_file_suite) _.file_start_ns else 0,
         })?;
 
         _.current_depth += 1;
         if (is_file_suite) {
-            _.current_file = name;
+            if (_.current_file.len > 0) {
+                bun.default_allocator.free(_.current_file);
+            }
+            _.current_file = bun.default_allocator.dupe(u8, name)?;
+        }
+    }
+
+    fn endFile(*_, file: string?)! {
+        if (f := file) {
+            if (!strings.eql(_.current_file, f)) {
+                _.endFile(null)?;
+                _.beginTestSuite(f)?;
+            }
+        }
+        while (_.suite_stack.items.len > 0) {
+            _.endTestSuite()?;
+        }
+        if (_.current_file.len > 0) {
+            bun.default_allocator.free(_.current_file);
+            _.current_file = "";
         }
     }
 
@@ -673,40 +851,33 @@ pub struct JunitReporter {
         let suite_info = _.suite_stack.swapRemove(_.suite_stack.items.len - 1);
         const _guard_suite = DeinitWithAllocGuard<@TypeOf(suite_info)>{ ptr: &suite_info, allocator: bun.default_allocator };
 
-        let arena_ = std.heap.ArenaAllocator.init(bun.default_allocator);
-        const _guard_arena = DeinitGuard<std.heap.ArenaAllocator>{ ptr: &arena_ };
-        let stack_fallback_allocator = std.heap.stackFallback(4096, arena_.allocator());
-        const allocator = stack_fallback_allocator.get();
+        const elapsed_time_seconds: f64 = if (suite_info.is_file_suite && suite_info.started_ns > 0) brk: {
+            const now_ns = std.time.nanoTimestamp();
+            const diff_ns = if (now_ns > suite_info.started_ns) now_ns - suite_info.started_ns else 0;
+            break :brk @as(f64, @floatFromInt(diff_ns)) / std.time.ns_per_s;
+        } else brk: {
+            const elapsed_time_ms_f64: f64 = @floatFromInt(suite_info.metrics.elapsed_time);
+            break :brk elapsed_time_ms_f64 / std.time.ms_per_s;
+        };
 
-        const elapsed_time_ms = suite_info.metrics.elapsed_time;
-        const elapsed_time_ms_f64: f64 = @floatFromInt(elapsed_time_ms);
-        const elapsed_time_seconds = elapsed_time_ms_f64 / std.time.ms_per_s;
+        const ts_ms: i64 = if (_.file_start_unix_ms > 0) _.file_start_unix_ms else std.time.milliTimestamp();
+        let summary: std.ArrayListUnmanaged(u8) = {};
+        defer summary.deinit(bun.default_allocator);
+        summary.writer(bun.default_allocator).print(
+            "tests=\"{d}\" assertions=\"{d}\" failures=\"{d}\" skipped=\"{d}\" time=\"{d}\" hostname=\"{s}\" timestamp=\"",
+            .{
+                suite_info.metrics.test_cases,
+                suite_info.metrics.assertions,
+                suite_info.metrics.failures,
+                suite_info.metrics.skipped,
+                elapsed_time_seconds,
+                _.getHostname() ?? "",
+            },
+        )?;
+        writeIso8601(&summary, bun.default_allocator, ts_ms)?;
+        summary.append(bun.default_allocator, '"')?;
 
-        const secs: u64 = @intCast(@divFloor(std.time.milliTimestamp(), 1000));
-        const utc_seconds = std.time.epoch.EpochSeconds{ .secs = secs };
-        const year_and_day = utc_seconds.getEpochDay().calculateYearDay();
-        const month_and_day = year_and_day.calculateMonthDay();
-        const day_seconds = utc_seconds.getDaySeconds();
-
-        // Insert the summary attributes
-        const summary = std.fmt.allocPrint(allocator,
-            \\tests="{d}" assertions="{d}" failures="{d}" skipped="{d}" time="{d}" hostname="{s}" timestamp="{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z"
-        , .{
-            suite_info.metrics.test_cases,
-            suite_info.metrics.assertions,
-            suite_info.metrics.failures,
-            suite_info.metrics.skipped,
-            elapsed_time_seconds,
-            _.getHostname() ?? "",
-            year_and_day.year,
-            month_and_day.month.numeric(),
-            @as(u32, month_and_day.day_index) + 1,
-            day_seconds.getHoursIntoDay(),
-            day_seconds.getMinutesIntoHour(),
-            day_seconds.getSecondsIntoMinute(),
-        })?;
-
-        bun.handleOom(_.contents.insertSlice(bun.default_allocator, suite_info.offset_of_attributes, summary));
+        bun.handleOom(_.contents.insertSlice(bun.default_allocator, suite_info.offset_of_attributes, summary.items));
 
         const indent = getIndent(_.current_depth);
         _.contents.appendSlice(bun.default_allocator, indent)?;
@@ -719,35 +890,87 @@ pub struct JunitReporter {
         }
     }
 
-    fn writeRetryFailure(
+    fn writeFailure(
         *_,
         indent: []const u8,
         element: []const u8,
-        attempt_result: bun.jsc.Jest.bun_test.Execution.Result,
+        failure: (*const JunitFailure)?,
     )! {
+        let type_name: []const u8 = "Error";
+        if (f := failure) {
+            if (f.name.items.len > 0) {
+                type_name = f.name.items;
+            }
+        }
         _.contents.appendSlice(bun.default_allocator, indent)?;
         _.contents.appendSlice(bun.default_allocator, "  <")?;
         _.contents.appendSlice(bun.default_allocator, element)?;
-        switch (attempt_result) {
-            .fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback => {
-                _.contents.appendSlice(bun.default_allocator, " type=\"TimeoutError\" message=\"test timed out\" />\n")?;
-            },
-            .fail_because_failing_test_passed => {
-                _.contents.appendSlice(bun.default_allocator, " message=\"test marked with .failing() did not throw\" type=\"AssertionError\" />\n")?;
-            },
-            .fail_because_expected_assertion_count => {
-                _.contents.appendSlice(bun.default_allocator, " message=\"Expected more assertions\" type=\"AssertionError\" />\n")?;
-            },
-            .fail_because_todo_passed => {
-                _.contents.appendSlice(bun.default_allocator, " message=\"TODO passed\" type=\"AssertionError\" />\n")?;
-            },
-            .fail_because_expected_has_assertions => {
-                _.contents.appendSlice(bun.default_allocator, " message=\"Expected to have assertions, but none were run\" type=\"AssertionError\" />\n")?;
-            },
-            else => {
-                _.contents.appendSlice(bun.default_allocator, " type=\"Error\" />\n")?;
-            },
+        _.contents.appendSlice(bun.default_allocator, " type=\"")?;
+        escapeXml(type_name, _.contents.writer(bun.default_allocator))?;
+        _.contents.appendSlice(bun.default_allocator, "\"")?;
+        if (f := failure) {
+            if (f.message.items.len > 0) {
+                _.contents.appendSlice(bun.default_allocator, " message=\"")?;
+                escapeXml(f.message.items, _.contents.writer(bun.default_allocator))?;
+                _.contents.appendSlice(bun.default_allocator, "\"")?;
+            }
+            if (f.uncaught) {
+                _.contents.appendSlice(bun.default_allocator, " uncaught=\"true\"")?;
+            }
+            if (f.body.items.len > 0) {
+                _.contents.appendSlice(bun.default_allocator, ">")?;
+                escapeXml(f.body.items, _.contents.writer(bun.default_allocator))?;
+                _.contents.appendSlice(bun.default_allocator, "</")?;
+                _.contents.appendSlice(bun.default_allocator, element)?;
+                _.contents.appendSlice(bun.default_allocator, ">\n")?;
+                return;
+            }
         }
+        _.contents.appendSlice(bun.default_allocator, " />\n")?;
+    }
+
+    fn writeEarlierAttempts(
+        *_,
+        indent: []const u8,
+        element: []const u8,
+        flaky_attempts: []const bun.jsc.Jest.bun_test.Execution.ExecutionSequence.FlakyAttempt,
+    )! {
+        let earlier_idx: usize = 0;
+        for (attempt of flaky_attempts) {
+            if (described := JunitFailure.fromResult(bun.default_allocator, attempt.result, 0)) {
+                let d = described;
+                defer d.deinit(bun.default_allocator);
+                _.writeFailure(indent, element, &d)?;
+            } else if (earlier_idx < _.earlier_failures.items.len) {
+                _.writeFailure(indent, element, &_.earlier_failures.items[earlier_idx])?;
+                earlier_idx += 1;
+            } else {
+                _.writeFailure(indent, element, null)?;
+            }
+        }
+    }
+
+    fn writeUnhandledTestCase(*_, file: string, failure: *const JunitFailure)! {
+        if (!strings.eql(_.current_file, file)) {
+            _.endFile(null)?;
+            _.beginTestSuite(file)?;
+        }
+        while (_.suite_stack.items.len > 0 && !_.suite_stack.items[_.suite_stack.items.len - 1].is_file_suite) {
+            _.endTestSuite()?;
+        }
+        if (_.suite_stack.items.len > 0) {
+            let current_suite = &_.suite_stack.items[_.suite_stack.items.len - 1];
+            current_suite.metrics.test_cases += 1;
+            current_suite.metrics.failures += 1;
+        }
+        const indent = getIndent(_.current_depth);
+        _.contents.appendSlice(bun.default_allocator, indent)?;
+        _.contents.appendSlice(bun.default_allocator, "<testcase name=\"(unhandled error)\" classname=\"\" time=\"0\" file=\"")?;
+        escapeXml(file, _.contents.writer(bun.default_allocator))?;
+        _.contents.appendSlice(bun.default_allocator, "\" assertions=\"0\">\n")?;
+        _.writeFailure(indent, "failure", failure)?;
+        _.contents.appendSlice(bun.default_allocator, indent)?;
+        _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
     }
 
     fn writeTestCase(
@@ -799,115 +1022,10 @@ pub struct JunitReporter {
                     _.contents.appendSlice(bun.default_allocator, " />\n")?;
                 } else {
                     _.contents.appendSlice(bun.default_allocator, ">\n")?;
-                    for (attempt of flaky_attempts) {
-                        _.writeRetryFailure(indent, "flakyFailure", attempt.result)?;
-                    }
+                    _.writeEarlierAttempts(indent, "flakyFailure", flaky_attempts)?;
                     _.contents.appendSlice(bun.default_allocator, indent)?;
                     _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
                 }
-            },
-            .fail => {
-                if (_.suite_stack.items.len > 0) {
-                    _.suite_stack.items[_.suite_stack.items.len - 1].metrics.failures += 1;
-                }
-                _.contents.appendSlice(bun.default_allocator, ">\n")?;
-                _.contents.appendSlice(bun.default_allocator, indent)?;
-                let type_name: []const u8 = "Error";
-                if (f := _.last_failure) {
-                    if (f.name.items.len > 0) {
-                        type_name = f.name.items;
-                    }
-                }
-                _.contents.appendSlice(bun.default_allocator, "  <failure type=\"")?;
-                escapeXml(type_name, _.contents.writer(bun.default_allocator))?;
-                _.contents.appendSlice(bun.default_allocator, "\"")?;
-                if (f := _.last_failure) {
-                    if (f.message.items.len > 0) {
-                        _.contents.appendSlice(bun.default_allocator, " message=\"")?;
-                        escapeXml(f.message.items, _.contents.writer(bun.default_allocator))?;
-                        _.contents.appendSlice(bun.default_allocator, "\"")?;
-                    }
-                }
-                let has_body = false;
-                if (f := _.last_failure) {
-                    if (f.body.items.len > 0) {
-                        has_body = true;
-                        _.contents.appendSlice(bun.default_allocator, ">")?;
-                        escapeXml(f.body.items, _.contents.writer(bun.default_allocator))?;
-                        _.contents.appendSlice(bun.default_allocator, "</failure>\n")?;
-                    }
-                }
-                if (!has_body) {
-                    _.contents.appendSlice(bun.default_allocator, " />\n")?;
-                }
-                for (attempt of flaky_attempts) {
-                    _.writeRetryFailure(indent, "rerunFailure", attempt.result)?;
-                }
-                _.contents.appendSlice(bun.default_allocator, indent)?;
-                _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
-            },
-            .fail_because_failing_test_passed => {
-                if (_.suite_stack.items.len > 0) {
-                    _.suite_stack.items[_.suite_stack.items.len - 1].metrics.failures += 1;
-                }
-                _.contents.appendSlice(bun.default_allocator, ">\n")?;
-                _.contents.appendSlice(bun.default_allocator, indent)?;
-                _.contents.writer(bun.default_allocator).writeAll(
-                    "  <failure message=\"test marked with .failing() did not throw\" type=\"AssertionError\"/>\n"
-                )?;
-                for (attempt of flaky_attempts) {
-                    _.writeRetryFailure(indent, "rerunFailure", attempt.result)?;
-                }
-                _.contents.appendSlice(bun.default_allocator, indent)?;
-                _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
-            },
-            .fail_because_expected_assertion_count => {
-                if (_.suite_stack.items.len > 0) {
-                    _.suite_stack.items[_.suite_stack.items.len - 1].metrics.failures += 1;
-                }
-                _.contents.appendSlice(bun.default_allocator, ">\n")?;
-                _.contents.appendSlice(bun.default_allocator, indent)?;
-                _.contents.writer(bun.default_allocator).print(
-                    "  <failure message=\"Expected more assertions, but only received {d}\" type=\"AssertionError\"/>\n",
-                    .{assertions},
-                )?;
-                for (attempt of flaky_attempts) {
-                    _.writeRetryFailure(indent, "rerunFailure", attempt.result)?;
-                }
-                _.contents.appendSlice(bun.default_allocator, indent)?;
-                _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
-            },
-            .fail_because_todo_passed => {
-                if (_.suite_stack.items.len > 0) {
-                    _.suite_stack.items[_.suite_stack.items.len - 1].metrics.failures += 1;
-                }
-                _.contents.appendSlice(bun.default_allocator, ">\n")?;
-                _.contents.appendSlice(bun.default_allocator, indent)?;
-                _.contents.writer(bun.default_allocator).print(
-                    "  <failure message=\"TODO passed\" type=\"AssertionError\"/>\n",
-                    .{},
-                )?;
-                for (attempt of flaky_attempts) {
-                    _.writeRetryFailure(indent, "rerunFailure", attempt.result)?;
-                }
-                _.contents.appendSlice(bun.default_allocator, indent)?;
-                _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
-            },
-            .fail_because_expected_has_assertions => {
-                if (_.suite_stack.items.len > 0) {
-                    _.suite_stack.items[_.suite_stack.items.len - 1].metrics.failures += 1;
-                }
-                _.contents.appendSlice(bun.default_allocator, ">\n")?;
-                _.contents.appendSlice(bun.default_allocator, indent)?;
-                _.contents.appendSlice(
-                    bun.default_allocator,
-                    "  <failure message=\"Expected to have assertions, but none were run\" type=\"AssertionError\"/>\n",
-                )?;
-                for (attempt of flaky_attempts) {
-                    _.writeRetryFailure(indent, "rerunFailure", attempt.result)?;
-                }
-                _.contents.appendSlice(bun.default_allocator, indent)?;
-                _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
             },
             .skipped_because_label, .skip => {
                 if (_.suite_stack.items.len > 0) {
@@ -929,30 +1047,41 @@ pub struct JunitReporter {
                 _.contents.appendSlice(bun.default_allocator, indent)?;
                 _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
             },
-            .fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback => {
+            .fail,
+            .fail_because_failing_test_passed,
+            .fail_because_expected_assertion_count,
+            .fail_because_todo_passed,
+            .fail_because_expected_has_assertions,
+            .fail_because_timeout,
+            .fail_because_timeout_with_done_callback,
+            .fail_because_hook_timeout,
+            .fail_because_hook_timeout_with_done_callback => {
                 if (_.suite_stack.items.len > 0) {
                     _.suite_stack.items[_.suite_stack.items.len - 1].metrics.failures += 1;
                 }
                 _.contents.appendSlice(bun.default_allocator, ">\n")?;
-                _.contents.appendSlice(bun.default_allocator, indent)?;
-                _.contents.appendSlice(bun.default_allocator, "  <failure type=\"TimeoutError\" message=\"test timed out\" />\n")?;
-                for (attempt of flaky_attempts) {
-                    _.writeRetryFailure(indent, "rerunFailure", attempt.result)?;
+                if (described := JunitFailure.fromResult(bun.default_allocator, status, assertions)) {
+                    let d = described;
+                    defer d.deinit(bun.default_allocator);
+                    _.writeFailure(indent, "failure", &d)?;
+                } else if (_.last_failure != null) {
+                    _.writeFailure(indent, "failure", &_.last_failure.?)?;
+                } else {
+                    _.writeFailure(indent, "failure", null)?;
                 }
+                _.writeEarlierAttempts(indent, "rerunFailure", flaky_attempts)?;
                 _.contents.appendSlice(bun.default_allocator, indent)?;
                 _.contents.appendSlice(bun.default_allocator, "</testcase>\n")?;
             },
             .pending => unreachable,
         }
-        _.clearLastFailure();
+        _.clearAllFailures();
     }
 
     fn writeToFile(*_, path: string)! {
         if (_.contents.items.len == 0) return;
 
-        while (_.suite_stack.items.len > 0) {
-            _.endTestSuite()?;
-        }
+        _.endFile(null)?;
 
         {
             let arena_ = std.heap.ArenaAllocator.init(bun.default_allocator);
@@ -978,6 +1107,12 @@ pub struct JunitReporter {
         if (path.len >= junit_path_buf.len) {
             Output.err(error.JUnitReportFailed, "Failed to write JUnit report to {s}\nNameTooLong", .{path});
             return;
+        }
+
+        if (parent_dir := std.fs.path.dirname(path)) {
+            if (parent_dir.len > 0) {
+                bun.FD.cwd().makePath(u8, parent_dir) catch {};
+            }
         }
 
         @memcpy(junit_path_buf[0..path.len], path);
@@ -1183,127 +1318,134 @@ pub struct CommandLineReporter {
                 const display_label = test_entry.base.name ?? "(unnamed)";
 
                 {
-                    const filename = brk: {
-                        const top_level_dir = bun.fs.FileSystem.instance.top_level_dir;
-                        if (top_level_dir.len > 0 && strings.hasPrefix(file, top_level_dir) && file.len > top_level_dir.len && (top_level_dir[top_level_dir.len - 1] == '/' || top_level_dir[top_level_dir.len - 1] == '\\' || file[top_level_dir.len] == '/' || file[top_level_dir.len] == '\\')) {
-                            break :brk strings.withoutLeadingPathSeparator(file[top_level_dir.len..]);
-                        } else {
-                            break :brk file;
-                        }
-                    };
+                    const filename = junitFileName(file);
 
                     if (!strings.eql(junit.current_file, filename)) {
-                        while (junit.suite_stack.items.len > 0 && !junit.suite_stack.items[junit.suite_stack.items.len - 1].is_file_suite) {
-                            bun.handleOom(junit.endTestSuite());
-                        }
-
-                        if (junit.current_file.len > 0) {
-                            bun.handleOom(junit.endTestSuite());
-                        }
-
+                        bun.handleOom(junit.endFile(null));
                         bun.handleOom(junit.beginTestSuite(filename));
                     }
 
-                    // To make the juint reporter generate nested suites, we need to find the needed suites and create/print them.
-                    // This assumes that the scopes are in the correct order.
-                    let needed_suites = std.array_list.Managed(*bun_test.DescribeScope).init(bun.default_allocator);
-                    const _guard_needed = DeinitGuard<@TypeOf(needed_suites)>{ ptr: &needed_suites };
-
-                    let i: usize = 0;
-                    while (i < scopes.len) : (i += 1) {
-                        const index = (scopes.len - 1) - i;
-                        const scope = scopes[index];
-                        if (name := scope.base.name) {
-                            if (name.len > 0) {
-                                bun.handleOom(needed_suites.append(scope));
+                    if (junit.suites == .flat) {
+                        let flat_name: std.ArrayListUnmanaged(u8) = {};
+                        defer flat_name.deinit(bun.default_allocator);
+                        let si: usize = scopes.len;
+                        while (si > 0) {
+                            si -= 1;
+                            if (scope_name := scopes[si].base.name) {
+                                bun.handleOom(flat_name.appendSlice(bun.default_allocator, scope_name));
+                                bun.handleOom(flat_name.appendSlice(bun.default_allocator, " > "));
                             }
                         }
-                    }
+                        bun.handleOom(flat_name.appendSlice(bun.default_allocator, display_label));
+                        bun.handleOom(junit.writeTestCase(status, filename, flat_name.items, filename, assertions, elapsed_ns, line_number, sequence.flakyAttempts()));
+                    } else {
+                        // To make the juint reporter generate nested suites, we need to find the needed suites and create/print them.
+                        // This assumes that the scopes are in the correct order.
+                        let needed_suites = std.array_list.Managed(*bun_test.DescribeScope).init(bun.default_allocator);
+                        const _guard_needed = DeinitGuard<@TypeOf(needed_suites)>{ ptr: &needed_suites };
 
-                    let current_suite_depth: u32 = 0;
-                    if (junit.suite_stack.items.len > 0) {
-                        for (suite_info of junit.suite_stack.items) {
-                            if (!suite_info.is_file_suite) {
-                                current_suite_depth += 1;
-                            }
-                        }
-                    }
-
-                    while (current_suite_depth > needed_suites.items.len) {
-                        if (junit.suite_stack.items.len > 0 && !junit.suite_stack.items[junit.suite_stack.items.len - 1].is_file_suite) {
-                            bun.handleOom(junit.endTestSuite());
-                            current_suite_depth -= 1;
-                        } else {
-                            break;
-                        }
-                    }
-
-                    let suites_to_close: u32 = 0;
-                    let suite_index: usize = 0;
-                    for (suite_info of junit.suite_stack.items) {
-                        if (suite_info.is_file_suite) continue;
-
-                        if (suite_index < needed_suites.items.len) {
-                            const needed_scope = needed_suites.items[suite_index];
-                            if (!strings.eql(suite_info.name, needed_scope.base.name ?? "")) {
-                                suites_to_close = @as(u32, i32(current_suite_depth)) - @as(u32, i32(suite_index));
-                                break;
-                            }
-                        } else {
-                            suites_to_close = @as(u32, i32(current_suite_depth)) - @as(u32, i32(suite_index));
-                            break;
-                        }
-                        suite_index += 1;
-                    }
-
-                    while (suites_to_close > 0) {
-                        if (junit.suite_stack.items.len > 0 && !junit.suite_stack.items[junit.suite_stack.items.len - 1].is_file_suite) {
-                            bun.handleOom(junit.endTestSuite());
-                            current_suite_depth -= 1;
-                            suites_to_close -= 1;
-                        } else {
-                            break;
-                        }
-                    }
-
-                    let describe_suite_index: usize = 0;
-                    for (suite_info of junit.suite_stack.items) {
-                        if (!suite_info.is_file_suite) {
-                            describe_suite_index += 1;
-                        }
-                    }
-
-                    while (describe_suite_index < needed_suites.items.len) {
-                        const scope = needed_suites.items[describe_suite_index];
-                        bun.handleOom(junit.beginTestSuiteWithLine(scope.base.name ?? "", scope.base.line_no, false));
-                        describe_suite_index += 1;
-                    }
-
-                    let arena_ = std.heap.ArenaAllocator.init(bun.default_allocator);
-                    const _guard_arena = DeinitGuard<std.heap.ArenaAllocator>{ ptr: &arena_ };
-                    let stack_fallback = std.heap.stackFallback(4096, arena_.allocator());
-                    const allocator = stack_fallback.get();
-                    let concatenated_describe_scopes = std.array_list.Managed(u8).init(allocator);
-
-                    {
-                        const initial_length = concatenated_describe_scopes.items.len;
-                        for (scope of scopes) {
+                        let i: usize = 0;
+                        while (i < scopes.len) : (i += 1) {
+                            const index = (scopes.len - 1) - i;
+                            const scope = scopes[index];
                             if (name := scope.base.name) {
                                 if (name.len > 0) {
-                                    if (initial_length != concatenated_describe_scopes.items.len) {
-                                        bun.handleOom(concatenated_describe_scopes.appendSlice(" > "));
-                                    }
-
-                                    // writeTestCase escapes class_name once; do not pre-escape here.
-                                    bun.handleOom(concatenated_describe_scopes.appendSlice(name));
+                                    bun.handleOom(needed_suites.append(scope));
                                 }
                             }
                         }
-                    }
 
-                    bun.handleOom(junit.writeTestCase(status, filename, display_label, concatenated_describe_scopes.items, assertions, elapsed_ns, line_number, sequence.flakyAttempts()));
+                        let current_suite_depth: u32 = 0;
+                        if (junit.suite_stack.items.len > 0) {
+                            for (suite_info of junit.suite_stack.items) {
+                                if (!suite_info.is_file_suite) {
+                                    current_suite_depth += 1;
+                                }
+                            }
+                        }
+
+                        while (current_suite_depth > needed_suites.items.len) {
+                            if (junit.suite_stack.items.len > 0 && !junit.suite_stack.items[junit.suite_stack.items.len - 1].is_file_suite) {
+                                bun.handleOom(junit.endTestSuite());
+                                current_suite_depth -= 1;
+                            } else {
+                                break;
+                            }
+                        }
+
+                        let suites_to_close: u32 = 0;
+                        let suite_index: usize = 0;
+                        for (suite_info of junit.suite_stack.items) {
+                            if (suite_info.is_file_suite) continue;
+
+                            if (suite_index < needed_suites.items.len) {
+                                const needed_scope = needed_suites.items[suite_index];
+                                if (!strings.eql(suite_info.name, needed_scope.base.name ?? "")) {
+                                    suites_to_close = @as(u32, i32(current_suite_depth)) - @as(u32, i32(suite_index));
+                                    break;
+                                }
+                            } else {
+                                suites_to_close = @as(u32, i32(current_suite_depth)) - @as(u32, i32(suite_index));
+                                break;
+                            }
+                            suite_index += 1;
+                        }
+
+                        while (suites_to_close > 0) {
+                            if (junit.suite_stack.items.len > 0 && !junit.suite_stack.items[junit.suite_stack.items.len - 1].is_file_suite) {
+                                bun.handleOom(junit.endTestSuite());
+                                current_suite_depth -= 1;
+                                suites_to_close -= 1;
+                            } else {
+                                break;
+                            }
+                        }
+
+                        let describe_suite_index: usize = 0;
+                        for (suite_info of junit.suite_stack.items) {
+                            if (!suite_info.is_file_suite) {
+                                describe_suite_index += 1;
+                            }
+                        }
+
+                        while (describe_suite_index < needed_suites.items.len) {
+                            const scope = needed_suites.items[describe_suite_index];
+                            bun.handleOom(junit.beginTestSuiteWithLine(scope.base.name ?? "", scope.base.line_no, false));
+                            describe_suite_index += 1;
+                        }
+
+                        let arena_ = std.heap.ArenaAllocator.init(bun.default_allocator);
+                        const _guard_arena = DeinitGuard<std.heap.ArenaAllocator>{ ptr: &arena_ };
+                        let stack_fallback = std.heap.stackFallback(4096, arena_.allocator());
+                        const allocator = stack_fallback.get();
+                        let concatenated_describe_scopes = std.array_list.Managed(u8).init(allocator);
+
+                        {
+                            const initial_length = concatenated_describe_scopes.items.len;
+                            for (scope of scopes) {
+                                if (name := scope.base.name) {
+                                    if (name.len > 0) {
+                                        if (initial_length != concatenated_describe_scopes.items.len) {
+                                            bun.handleOom(concatenated_describe_scopes.appendSlice(" > "));
+                                        }
+
+                                        // writeTestCase escapes class_name once; do not pre-escape here.
+                                        bun.handleOom(concatenated_describe_scopes.appendSlice(name));
+                                    }
+                                }
+                            }
+                        }
+
+                        bun.handleOom(junit.writeTestCase(status, filename, display_label, concatenated_describe_scopes.items, assertions, elapsed_ns, line_number, sequence.flakyAttempts()));
+                    }
                 }
             }
+        }
+    }
+
+    pub fn recordUnhandledError(*_, file_path: string, failure: *const JunitFailure) {
+        if (junit := _.reporters.junit) {
+            bun.handleOom(junit.writeUnhandledTestCase(junitFileName(file_path), failure));
         }
     }
 
@@ -2427,6 +2569,9 @@ pub struct TestCommand {
             }
 
             if (ctx.test_options.parallel > 0) {
+                if (effectiveJunitSuites() == .flat) {
+                    bun.handleOom(vm.transpiler.env.map.put("BUN_TEST_JUNIT_SUITES", "flat"));
+                }
                 ran_parallel = ParallelRunner.runAsCoordinator(reporter, vm, test_files, ctx, &coverage_options)?;
             } else {
                 bun.handleOom(vm.transpiler.env.map.put("VITEST_POOL_ID", "1"));
@@ -2814,6 +2959,10 @@ pub struct TestCommand {
             bun.jsc.Jest.bun_test.debug.group.log("loadEntryPointForTestRunner(\"{f}\")", .{std.zig.fmtString(file_path)});
 
             // need to wake up so autoTick() doesn't wait for 16-100ms after loading the entrypoint
+            if (junit := reporter.reporters.junit) {
+                junit.file_start_ns = std.time.nanoTimestamp();
+                junit.file_start_unix_ms = std.time.milliTimestamp();
+            }
             vm.wakeup();
             vm.global.clearPendingModuleMocks();
             JSMock__didBeginTestFile(vm.global);
@@ -2829,7 +2978,24 @@ pub struct TestCommand {
                     failed_to_load = true;
                     vm.global.clearPendingModuleMocks();
                     JSMock__undoModuleMocksOfTestFile(vm.global, true);
-                    vm.unhandledRejection(vm.global, promise.result(vm.global.vm()), promise.toJS());
+                    const rejected_val = promise.result(vm.global.vm());
+                    let load_failure: JunitFailure = {};
+                    defer load_failure.deinit(bun.default_allocator);
+                    const prev_cb = vm.on_print_error_zig_exception;
+                    const prev_ctx = vm.on_print_error_zig_exception_ctx;
+                    if (reporter.reporters.junit != null) {
+                        vm.on_print_error_zig_exception = JunitReporter.recordIntoFailureCb;
+                        vm.on_print_error_zig_exception_ctx = unsafe { &load_failure };
+                    }
+                    vm.unhandledRejection(vm.global, rejected_val, promise.toJS());
+                    if (reporter.reporters.junit != null) {
+                        vm.on_print_error_zig_exception = prev_cb;
+                        vm.on_print_error_zig_exception_ctx = prev_ctx;
+                        if (load_failure.name.items.len == 0 && load_failure.message.items.len == 0 && load_failure.body.items.len == 0) {
+                            * = load_failure.recordLogMessage(bun.default_allocator, rejected_val);
+                        }
+                        reporter.recordUnhandledError(file_path, &load_failure);
+                    }
                     reporter.summary().fail += 1;
                     if (!reporter.reporters.dots && !reporter.reporters.only_failures) {
                         if (Output.enable_ansi_colors_stderr) {
@@ -2943,6 +3109,9 @@ pub struct TestCommand {
             }
 
             if (failed_to_load) {
+                if (junit := reporter.reporters.junit) {
+                    junit.endFile(junitFileName(file_path)) catch {};
+                }
                 if (reporter.jest.bail == reporter.summary().fail) {
                     reporter.printSummary();
                     Output.prettyError("\nBailed out after {d} failure{s}<r>\n", .{ reporter.jest.bail, if (reporter.jest.bail == 1) "" else "s" });
@@ -2958,6 +3127,9 @@ pub struct TestCommand {
                 }
                 return;
             }
+        }
+        if (junit := reporter.reporters.junit) {
+            junit.endFile(junitFileName(file_path)) catch {};
         }
     }
 }

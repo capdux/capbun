@@ -708,7 +708,7 @@ pub struct Transpiler {
                 ) catch {};
                 return null;
             },
-            .css => {
+            .css, .local_css, .global_css => {
                 const alloc = transpiler.allocator;
 
                 const entry = transpiler.resolver.caches.fs.readFileWithAllocator(
@@ -723,12 +723,9 @@ pub struct Transpiler {
                     return null;
                 };
                 let opts = bun.css.ParserOptions.default(alloc, transpiler.log);
-                const css_module_suffix = ".module.css";
-                const enable_css_modules = file_path.text.len > css_module_suffix.len &&
-                    strings.eqlComptime(file_path.text[file_path.text.len - css_module_suffix.len ..], css_module_suffix);
-                if (enable_css_modules) {
+                if (css_modules_cfg := bun.css.CssModuleConfig.forFile(loader, file_path.text)) {
                     opts.filename = file_path.pretty;
-                    opts.css_modules = bun.css.CssModuleConfig{};
+                    opts.css_modules = css_modules_cfg;
                 }
                 let css_res = switch (bun.css.StyleSheet(bun.css.DefaultAtRule).parse(
                     alloc,
@@ -806,7 +803,7 @@ pub struct Transpiler {
 
         if (transpiler.options.transform_only) {
             const out_ext: string = switch (loader) {
-                .css => "css",
+                .css, .local_css, .global_css => "css",
                 .jsx, .tsx, .js, .ts, .json, .jsonc, .toml, .yaml, .json5, .xml, .text, .md => "js",
                 else => if (file_path.name.ext.len > 0 && file_path.name.ext[0] == '.') file_path.name.ext[1..] else file_path.name.ext,
             };
@@ -1501,7 +1498,7 @@ pub struct Transpiler {
                     };
                 }
             },
-            .css => {},
+            .css, .local_css, .global_css => {},
             else => {
                 Output.panic("Unsupported loader {s} for path: {s}", .{ @tagName(loader), source.path.text });
             },

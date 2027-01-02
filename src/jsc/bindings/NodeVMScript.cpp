@@ -319,7 +319,6 @@ static bool checkForTermination(JSC::VM& vm, JSC::JSGlobalObject* globalObject, 
             DECLARE_TOP_EXCEPTION_SCOPE(vm).clearException();
         }
         vm.clearHasTerminationRequest();
-        vm.drainMicrotasksForGlobalObject(globalObject);
         if (script->getSigintReceived()) {
             script->setSigintReceived(false);
             throwError(globalObject, scope, ErrorCode::ERR_SCRIPT_EXECUTION_INTERRUPTED, "Script execution was interrupted by `SIGINT`"_s);

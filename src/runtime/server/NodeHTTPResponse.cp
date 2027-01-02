@@ -1078,7 +1078,23 @@ fn drainPendingPinnedWrite(*_, response: uws.AnyResponse): bool {
 }
 static fn onDrain(client: *NodeHTTPResponse, offset: u64, response: uws.AnyResponse): bool {
     log("onDrain({d})", .{offset});
-    if (client.flags.socket_closed || client.flags.upgraded || (client.flags.request_has_completed && !client.flags.ended)) return false;
+    if (client.flags.socket_closed || client.flags.upgraded) return false;
+    if (client.flags.request_has_completed) {
+        response.clearOnWritable();
+        return true;
+    }
+    if (client.flags.ended) {
+        if (!response.hasFullyDrained()) {
+            return true;
+        }
+        client.ref();
+        const _guard_deref = DerefGuard<NodeHTTPResponse>{ ptr: client };
+        response.clearOnWritable();
+        response.clearAborted();
+        client.onRequestComplete();
+        onDrainCorked(client, offset);
+        return true;
+    }
     const pinned_before = client.pending_pinned_write.remaining.len;
     if (client.drainPendingPinnedWrite(response)) {
         if (client.pending_pinned_write.remaining.len < pinned_before) {
@@ -1224,7 +1240,6 @@ fn writeOrEnd(
         if (this_value != .zero) {
             js.onAbortedSetCached(this_value, globalObject, .zero);
         }
-        raw_response.clearAborted();
         raw_response.clearOnWritable();
         raw_response.clearTimeout();
         _.flags.ended = true;
@@ -1265,6 +1280,16 @@ fn writeOrEnd(
                 raw_response.end(bytes, state.isHttpConnectionClose());
             } else {
                 raw_response.endStream(state.isHttpConnectionClose());
+            }
+        }
+        if (rr := _.raw_response) {
+            if (!_.flags.socket_closed && !rr.isClosed() && !rr.hasFullyDrained()) {
+                rr.onWritable(*NodeHTTPResponse, onDrain, _);
+                const len_f64 = @as(f64, @floatFromInt(bytes.len));
+                return jsc.JSValue.jsNumber(-len_f64 - 1.0);
+            }
+            if (!_.flags.socket_closed) {
+                rr.clearAborted();
             }
         }
         _.onRequestComplete();
@@ -1577,6 +1602,36 @@ static fn resumeReads(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc
 static fn notifyWhenReadParsed(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     if (client.isDone() || client.flags.upgraded || client.raw_response == null) return .js_undefined;
     return .js_undefined;
+}
+static fn leaveHttp(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    const arguments = callframe.arguments_old(1).slice();
+    const resumes = if (arguments.len > 0) arguments[0].toBoolean() else false;
+    if (client.flags.socket_closed || client.flags.upgraded || client.raw_response == null) {
+        return .false;
+    }
+    if (raw_response := client.raw_response) {
+        client.raw_response = null;
+        client.flags.upgraded = true;
+        client.flags.request_has_completed = true;
+        client.unregisterAutoFlush();
+        client.clearPendingPinnedWrite(globalObject, .zero);
+        raw_response.clearAborted();
+        raw_response.clearOnData();
+        raw_response.clearOnWritable();
+        raw_response.clearTimeout();
+        if (resumes) {
+            raw_response.@"resume"();
+        }
+        client.upgrade_context.deinit();
+        const vm = jsc.VirtualMachine.get();
+        client.poll_ref.unref(vm);
+        if (client.body_read_ref.has || client.body_read_state == .pending) {
+            client.body_read_ref.unref(vm);
+            client.body_read_state = .done;
+        }
+        client.markRequestAsDoneIfNecessary();
+    }
+    return .true;
 }
 static fn cork(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const arguments = callframe.arguments_old(1).slice();

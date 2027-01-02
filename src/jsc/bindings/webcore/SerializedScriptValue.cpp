@@ -1780,6 +1780,15 @@ private:
                 }
                 RETURN_IF_EXCEPTION(scope, false);
 
+                String errorCode;
+                PropertyDescriptor codeDescriptor;
+                if (errorInstance->getOwnPropertyDescriptor(m_lexicalGlobalObject, Identifier::fromString(vm, "code"_s), codeDescriptor) && codeDescriptor.isDataDescriptor()) {
+                    scope.assertNoException();
+                    if (!codeDescriptor.value().isUndefined())
+                        errorCode = codeDescriptor.value().toWTFString(m_lexicalGlobalObject);
+                }
+                RETURN_IF_EXCEPTION(scope, false);
+
                 write(ErrorInstanceTag);
                 write(errorNameToSerializableErrorType(errorTypeString));
                 writeNullableString(message);
@@ -1787,6 +1796,7 @@ private:
                 write(column);
                 writeNullableString(sourceURL);
                 writeNullableString(stack);
+                writeNullableString(errorCode);
                 return true;
             }
             if (obj->inherits<JSMessagePort>()) {
@@ -5285,7 +5295,16 @@ private:
                 fail();
                 return JSValue();
             }
+            String errorCode;
+            if (!readNullableString(errorCode)) {
+                fail();
+                return JSValue();
+            }
             auto* errorInstance = ErrorInstance::create(m_lexicalGlobalObject, WTF::move(message), toErrorType(serializedErrorType), { line, column }, WTF::move(sourceURL), WTF::move(stackString));
+            if (!errorCode.isNull()) {
+                auto& vm = m_lexicalGlobalObject->vm();
+                errorInstance->putDirect(vm, Identifier::fromString(vm, "code"_s), JSC::jsString(vm, errorCode));
+            }
             recordObjectForV14(errorInstance);
             return errorInstance;
         }

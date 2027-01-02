@@ -1,6 +1,10 @@
 // Source: bun-v1.5.0 src/js_parser_jsc/Macro.rs | Eco: bun-only
 import std from "std";
 import bun from "bun";
+
+@c {
+    fn Bun__codeGenerationFromStrings(): u8;
+}
 import DotEnv from "../dotenv/env_loader.zig";
 import PackageJsonPkg from "../resolver/package_json.zig";
 import ResolverPkg from "../resolver/resolver.zig";
@@ -132,6 +136,16 @@ export struct MacroContext {
         Stmt.Data.Store.disable_reset = true;
         defer Expr.Data.Store.disable_reset = false;
         defer Stmt.Data.Store.disable_reset = false;
+        if (unsafe { Bun__codeGenerationFromStrings() } == 2) {
+            log.addRangeErrorFmt(
+                source,
+                import_range,
+                log.msgs.allocator,
+                "Macros cannot be used with --disallow-code-generation-from-strings=strict",
+                .{},
+            ) catch unreachable;
+            return error.MacroFailed;
+        }
         const import_record_path_without_macro_prefix = if (Macro.isMacroPath(import_record_path))
             import_record_path[Macro.namespaceWithColon.len..]
         else

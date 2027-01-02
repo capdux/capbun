@@ -388,6 +388,17 @@ pub fn parse(self: *BunfigParser, comptime cmd: Command.Tag) !void {
                                 self.ctx.test_options.reporter_outfile = try junit_expr.data.e_string.string(allocator);
                             }
                         }
+                        if (expr.get("junitSuites")) |suites_expr| {
+                            _ = &suites_expr;
+                            _ = try self.expectString(suites_expr);
+                            const suites_name = ((suites_expr.asString(allocator)) orelse (@as([]const u8, "")));
+                            if (test_command.JunitSuites.fromName(suites_name)) |suites| {
+                                _ = &suites;
+                                _ = test_command.setBunfigJunitSuites(suites);
+                            } else {
+                                _ = try self.addErrorFormat(suites_expr.loc, allocator, "expected \"junitSuites\" to be \"nested\" or \"flat\" but received \"{s}\"", .{ suites_name });
+                            }
+                        }
                         if (((expr.get("dots")) orelse (expr.get("dot")))) |dots_expr| {
                             _ = &dots_expr;
                             _ = try self.expect(dots_expr, .e_boolean);

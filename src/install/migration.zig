@@ -67,6 +67,8 @@ inline fn cp_eq(__cp_a: anytype, __cp_b: anytype) bool {
 inline fn cp_neq(__cp_a: anytype, __cp_b: anytype) bool { return !cp_eq(__cp_a, __cp_b); }
 fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .many and @typeInfo(__Tb) == .pointer and @typeInfo(__Tb).pointer.size == .many) { return __cp_a == __cp_b; } if (comptime is_string_like(__T) and is_string_like(__Tb)) { return std.mem.eql(u8, to_string_slice(__cp_a), to_string_slice(__cp_b)); } if (comptime __T != __Tb) { return cp_eq(__cp_a, __cp_b); } switch (comptime @typeInfo(__T)) { .int, .float, .bool, .@"enum" => return __cp_a == __cp_b, .optional => { if (__cp_a) |__va| { if (__cp_b) |__vb| return cp_eql_val(__va, __vb); return false; } return __cp_b == null; }, .@"union" => |__u| { if (comptime __u.tag_type != null) { if (std.meta.activeTag(__cp_a) != std.meta.activeTag(__cp_b)) return false; switch (__cp_a) { inline else => |__pa, __tag| { if (comptime @TypeOf(__pa) == void) return true; return cp_eql_val(__pa, @field(__cp_b, @tagName(__tag))); }, } } return false; }, .@"struct" => |__st| { inline for (__st.field_names, __st.field_attrs) |__fname, __fattr| { if (comptime !__fattr.@"comptime") { if (!cp_eql_val(@field(__cp_a, __fname), @field(__cp_b, __fname))) return false; } } return true; }, .array => { for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; }, .pointer => |__p| { if (comptime __p.size == .slice) { if (__cp_a.len != __cp_b.len) return false; for (__cp_a, __cp_b) |__ea, __eb| { if (!cp_eql_val(__ea, __eb)) return false; } return true; } return __cp_a == __cp_b; }, else => return std.meta.eql(__cp_a, __cp_b), } }
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
+fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
+fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -134,8 +136,21 @@ pub const IdMapValue = struct {
     new_package_id: u32,
 };
 
+pub const LockfileCandidate = struct {
+    name: []const u8,
+    name_z: [:0]const u8,
+};
+
+pub const FoundLockfile = struct {
+    name: []const u8,
+    name_z: [:0]const u8,
+    data: []const u8,
+};
+
 const Allocator = std.mem.Allocator;
 const LoadResult = Lockfile.LoadResult;
+const PackageID = Install.PackageID;
+const DependencyID = Install.DependencyID;
 const string = []const u8;
 const ResolvedURLsMap = bun.StringHashMapUnmanaged([]const u8);
 const IdMap = bun.StringHashMapUnmanaged(IdMapValue);
@@ -157,105 +172,378 @@ const package_id_is_bundled = (std.math.maxInt(u32) - 1);
 const unset_package_id = (Install.invalid_package_id - 1);
 const max_checking_path_len: usize = (bun.MAX_PATH_BYTES * 2);
 const dependency_keys = .{ .dependencies, .devDependencies, .peerDependencies, .optionalDependencies };
+const lockfile_candidates: [4]LockfileCandidate = .{ LockfileCandidate{ .name = "npm-shrinkwrap.json", .name_z = "npm-shrinkwrap.json" }, LockfileCandidate{ .name = "package-lock.json", .name_z = "package-lock.json" }, LockfileCandidate{ .name = "yarn.lock", .name_z = "yarn.lock" }, LockfileCandidate{ .name = "pnpm-lock.yaml", .name_z = "pnpm-lock.yaml" } };
 
-pub fn detectAndLoadOtherLockfile(lockfile: *Lockfile, dir: bun.FD, manager: *Install.PackageManager, allocator: Allocator, log: *logger.Log) LoadResult {
-        _ = npm: {
-        var timer = ((std.time.Timer.start()) catch unreachable);
-        _ = &timer;
-        const lockfile_file = (blk_catch_1: { break :blk_catch_1 ((File.openat(dir, "package-lock.json", bun.O.RDONLY, 0).unwrap()) catch |__ce_1| { _ = &__ce_1; break :npm; }); });
-        var lockfile_file_guard = CloseGuard(File){ .val = lockfile_file };
-        _ = &lockfile_file_guard;
-        var __lockfile_file_guard_moved = false; _ = &__lockfile_file_guard_moved;
-        defer if (!__lockfile_file_guard_moved) { __lockfile_file_guard_moved = true; cp_drop(lockfile_file_guard); };
-        var lockfile_path_buf: bun.PathBuffer = undefined;
-        _ = &lockfile_path_buf;
-        const dir_path = strings.withoutTrailingSlash((blk_catch_2: { break :blk_catch_2 ((bun.getFdPath(dir, (&lockfile_path_buf))) catch |__ce_2| { _ = &__ce_2; break :npm; }); }));
-        const suffix = (std.fs.path.sep_str ++ "package-lock.json");
-        if (((dir_path.len + suffix.len) >= lockfile_path_buf.len)) {
-            break :npm;
-        }
-        _ = @memcpy(lockfile_path_buf[dir_path.len..(dir_path.len + suffix.len)], suffix);
-        lockfile_path_buf[@as(usize, @intCast((dir_path.len + suffix.len)))] = 0;
-        const lockfile_path = lockfile_path_buf[0..(dir_path.len + suffix.len) :0];
-        const data = (blk_catch_3: { break :blk_catch_3 ((lockfile_file.readToEnd(allocator).unwrap()) catch |__ce_3| { _ = &__ce_3; break :npm; }); });
-        const migrate_result = (blk_catch_4: { break :blk_catch_4 ((migrateNPMLockfile(lockfile, manager, allocator, log, data, lockfile_path, dir)) catch |e| { _ = &e; if ((e == error.NPMLockfileVersionMismatch)) {
-            _ = Output.prettyErrorln("<red><b>error<r><d>:<r> Please upgrade package-lock.json to lockfileVersion 2 or 3\n\nRun 'npm i --lockfile-version 3 --frozen-lockfile' to upgrade your lockfile without changing dependencies.", .{});
-            _ = Global.exit(1);
-        }
-        return LoadResult{ .err = .{ .step = .migrating, .value = e, .lockfile_path = "package-lock.json", .format = .text } }; }); });
-        if (((migrate_result == .ok) and (manager.options.log_level != .silent))) {
-            _ = Output.printElapsed((@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms));
-            _ = Output.prettyError(" ", .{});
-            _ = Output.prettyErrorln("<d>migrated lockfile from <r><green>package-lock.json<r>", .{});
-            _ = Output.flush();
-        }
-        return migrate_result;
-};
-        _ = yarn: {
-        var timer = ((std.time.Timer.start()) catch unreachable);
-        _ = &timer;
-        const lockfile_file = (blk_catch_6: { break :blk_catch_6 ((File.openat(dir, "yarn.lock", bun.O.RDONLY, 0).unwrap()) catch |__ce_6| { _ = &__ce_6; break :yarn; }); });
-        var lockfile_file_guard = CloseGuard(File){ .val = lockfile_file };
-        _ = &lockfile_file_guard;
-        var __lockfile_file_guard_moved = false; _ = &__lockfile_file_guard_moved;
-        defer if (!__lockfile_file_guard_moved) { __lockfile_file_guard_moved = true; cp_drop(lockfile_file_guard); };
-        const data = (blk_catch_7: { break :blk_catch_7 ((lockfile_file.readToEnd(allocator).unwrap()) catch |__ce_7| { _ = &__ce_7; break :yarn; }); });
-        const migrate_result = (blk_catch_8: { break :blk_catch_8 ((yarn_mod.migrateYarnLockfile(lockfile, manager, allocator, log, data, dir)) catch |e| { _ = &e; return LoadResult{ .err = .{ .step = .migrating, .value = e, .lockfile_path = "yarn.lock", .format = .text } }; }); });
-        if (((migrate_result == .ok) and (manager.options.log_level != .silent))) {
-            _ = Output.printElapsed((@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms));
-            _ = Output.prettyError(" ", .{});
-            _ = Output.prettyErrorln("<d>migrated lockfile from <r><green>yarn.lock<r>", .{});
-            if (manager.options.enable.frozen_lockfile) {
-                _ = Output.prettyErrorln("note: lockfile is frozen, migration from yarn.lock not written to bun.lock and package.json; run 'bun install' and commit the result", .{});
-            }
-            _ = Output.flush();
-        }
-        return migrate_result;
-};
-        _ = pnpm: {
-        var timer = ((std.time.Timer.start()) catch unreachable);
-        _ = &timer;
-        const lockfile_file = (blk_catch_10: { break :blk_catch_10 ((File.openat(dir, "pnpm-lock.yaml", bun.O.RDONLY, 0).unwrap()) catch |__ce_10| { _ = &__ce_10; break :pnpm; }); });
-        var lockfile_file_guard = CloseGuard(File){ .val = lockfile_file };
-        _ = &lockfile_file_guard;
-        var __lockfile_file_guard_moved = false; _ = &__lockfile_file_guard_moved;
-        defer if (!__lockfile_file_guard_moved) { __lockfile_file_guard_moved = true; cp_drop(lockfile_file_guard); };
-        const data = (blk_catch_11: { break :blk_catch_11 ((lockfile_file.readToEnd(allocator).unwrap()) catch |__ce_11| { _ = &__ce_11; break :pnpm; }); });
-        const migrate_result = (blk_catch_12: { break :blk_catch_12 ((pnpm_mod.migratePnpmLockfile(lockfile, manager, allocator, log, data, dir, (&timer))) catch |e| { _ = &e; if ((e == error.PnpmLockfileTooOld)) {
-            _ = Output.prettyErrorln("<red><b>warning<r><d>:<r> pnpm-lock.yaml version is too old (\\< v7)\n\nPlease upgrade using 'pnpm install --lockfile-only' first, then try again.", .{});
+pub fn parseManifestBin(allocator: Allocator, lockfile: *Lockfile, pkg: *Lockfile.Package, manifest: JSAst.Expr) !void {
+        var string_buf = lockfile.stringBuf();
+        _ = &string_buf;
+        if (manifest.get("bin")) |bin_expr| {
+            _ = &bin_expr;
+            pkg.bin = try Bin.parseAppend(allocator, bin_expr, (&string_buf), (&lockfile.buffers.extern_strings));
         } else {
-            if ((e == error.NonExistentWorkspaceDependency)) {
-                _ = Output.warn("Workspace link dependencies to non-existent folders aren't supported yet in pnpm-lock.yaml migration. Please follow along at <magenta>https://github.com/oven-sh/bun/issues/23026<r>", .{});
-            } else {
-                if ((e == error.RelativeLinkDependency)) {
-                    _ = Output.warn("Relative link dependencies aren't supported yet. Please follow along at <magenta>https://github.com/oven-sh/bun/issues/23026<r>", .{});
+            if (manifest.get("directories")) |dirs| {
+                _ = &dirs;
+                if (dirs.get("bin")) |bin_expr| {
+                    _ = &bin_expr;
+                    pkg.bin = try Bin.parseAppendFromDirectories(allocator, bin_expr, (&string_buf));
+                }
+            }
+        }
+}
+
+pub fn linkedWorkspacePath(link_workspace_packages: bool, lockfile: *const Lockfile, name_hash: u64, range: *const Semver.Query.Group, buf: []const u8) ?String {
+        if ((!link_workspace_packages)) {
+            return null;
+        }
+        const path = ((lockfile.workspace_paths.get(name_hash)) orelse { return null; });
+        if (range.@"is *"()) {
+            return path;
+        }
+        const version = ((lockfile.workspace_versions.get(name_hash)) orelse { return null; });
+        if (range.satisfies(version, buf, buf)) {
+            return path;
+        }
+        return null;
+}
+
+pub fn peerCandidateNameHash(dep: *const Dependency, range: *const Dependency.Version, string_buf: []const u8) u64 {
+        switch (range.tag) {
+.npm => {
+return stringHash((if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).npm) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).npm)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).npm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).npm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).npm)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).npm.*) else (if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).npm.name).slice(string_buf));
+},
+.dist_tag => {
+return stringHash((if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).dist_tag)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).dist_tag)) == .@"union") @tagName((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).dist_tag) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).dist_tag)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).dist_tag)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).dist_tag)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).dist_tag)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).dist_tag.*) else (if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).dist_tag.name).slice(string_buf));
+},
+.git => {
+return stringHash((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).git.package_name.slice(string_buf));
+},
+.github => {
+return stringHash((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).github.package_name.slice(string_buf));
+},
+.tarball => {
+return stringHash((if (@typeInfo(@TypeOf(range)) == .@"enum") @intFromEnum(range) else range.value).tarball.package_name.slice(string_buf));
+},
+else => {
+return dep.name_hash;
+},
+}
+}
+
+pub fn resolvePeerDepByRange(range: *const Dependency.Version, name_hash: u64, package_index: *const Lockfile.PackageIndex.Map, pkg_resolutions: []const Resolution, string_buf: []const u8) ?PackageID {
+        const entry = ((package_index.get(name_hash)) orelse { return null; });
+        switch (entry) {
+.id => |id| {
+if (((@as(usize, @intCast(id)) < pkg_resolutions.len) and pkg_resolutions[@as(usize, @intCast(id))].satisfiesDependencyVersion(range, string_buf, string_buf))) {
+            return id;
+        }
+        return null;
+},
+.ids => |ids| {
+for (ids.items) |id| {
+            _ = &id;
+            if (((@as(usize, @intCast(id)) < pkg_resolutions.len) and pkg_resolutions[@as(usize, @intCast(id))].satisfiesDependencyVersion(range, string_buf, string_buf))) {
+                return id;
+            }
+        }
+        return null;
+},
+}
+}
+
+pub fn newestPackageForHash(name_hash: u64, package_index: *const Lockfile.PackageIndex.Map) ?PackageID {
+        const entry = ((package_index.get(name_hash)) orelse { return null; });
+        switch (entry) {
+.id => |id| {
+return id;
+},
+.ids => |ids| {
+if ((ids.items.len > 0)) {
+            return ids.items[0];
+        }
+        return null;
+},
+}
+}
+
+pub fn isLocalDepRow(pkg_deps: []const Lockfile.DependencySlice, pkg_resolutions: []const Resolution, dep_id: DependencyID) bool {
+        var i: usize = 0;
+        _ = &i;
+        while ((i < pkg_deps.len)) : (i = (i + 1)) {
+            const res_tag = pkg_resolutions[@as(usize, @intCast(i))].tag;
+            if (((res_tag != .root) and (res_tag != .workspace))) {
+                continue;
+            }
+            const rows = pkg_deps[@as(usize, @intCast(i))];
+            if (((dep_id >= rows.off) and (dep_id < (rows.off + rows.len)))) {
+                return true;
+            }
+        }
+        return false;
+}
+
+pub fn tagWorkspaceLinks(lockfile: *Lockfile, link_workspace_packages: bool) void {
+        const pkg_resolutions = lockfile.packages.items(.resolution);
+        const pkg_deps = lockfile.packages.items(.dependencies);
+        var has_ws_or_self = false;
+        _ = &has_ws_or_self;
+        var pi: usize = 1;
+        _ = &pi;
+        while ((pi < pkg_resolutions.len)) : (pi = (pi + 1)) {
+            if (((pkg_resolutions[@as(usize, @intCast(pi))].tag == .root) or (pkg_resolutions[@as(usize, @intCast(pi))].tag == .workspace))) {
+                has_ws_or_self = true;
+                break;
+            }
+        }
+        if ((!has_ws_or_self)) {
+            for (lockfile.buffers.resolutions.items) |res_id| {
+                _ = &res_id;
+                if ((res_id == 0)) {
+                    has_ws_or_self = true;
+                    break;
+                }
+            }
+        }
+        if ((!has_ws_or_self)) {
+            return;
+        }
+        const has_root_rows = (pkg_deps.len > 0);
+        const root_off: u32 = (if (has_root_rows) pkg_deps[0].off else 0);
+        const root_end: u32 = (if (has_root_rows) (pkg_deps[0].off + pkg_deps[0].len) else 0);
+        const buf = lockfile.buffers.string_bytes.items;
+        const deps = lockfile.buffers.dependencies.items;
+        const resolutions = lockfile.buffers.resolutions.items;
+        const count = @min(deps.len, resolutions.len);
+        var idx: usize = 0;
+        _ = &idx;
+        while ((idx < count)) : (idx = (idx + 1)) {
+            const pkg_id = resolutions[@as(usize, @intCast(idx))];
+            if ((pkg_id == Install.invalid_package_id)) {
+                continue;
+            }
+            const pkg_idx = @as(usize, @intCast(pkg_id));
+            if ((pkg_idx >= pkg_resolutions.len)) {
+                continue;
+            }
+            const res = pkg_resolutions[@as(usize, @intCast(pkg_idx))];
+            const dep_id = @as(DependencyID, @intCast(idx));
+            if (((res.tag == .root) and (deps[@as(usize, @intCast(idx))].version.tag == .workspace))) {
+                deps[@as(usize, @intCast(idx))].version.value = .{ .workspace = String.init(".", ".") };
+            }
+            if ((res.tag != .workspace)) {
+                continue;
+            }
+            const ws_path = (if (@typeInfo(@TypeOf(res)) == .@"enum") @intFromEnum(res) else res.value).workspace;
+            if (((((deps[@as(usize, @intCast(idx))].version.tag == .workspace) and deps[@as(usize, @intCast(idx))].behavior.isPeer()) and (!deps[@as(usize, @intCast(idx))].behavior.isOptionalPeer())) and (!isLocalDepRow(pkg_deps, pkg_resolutions, dep_id)))) {
+                const literal = deps[@as(usize, @intCast(idx))].version.literal.sliced(buf);
+                if (Dependency.parse(lockfile.allocator, (if (@typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))])) == .@"enum" or @typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))])) == .@"union") @tagName(deps[@as(usize, @intCast(idx))]) else if (@typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))])) == .pointer and @typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))])).pointer.child) == .@"union")) @tagName(deps[@as(usize, @intCast(idx))].*) else deps[@as(usize, @intCast(idx))].name), deps[@as(usize, @intCast(idx))].name_hash, literal.slice, (&literal), null, null)) |range| {
+                    _ = &range;
+                    if ((range.tag == .npm)) {
+                        deps[@as(usize, @intCast(idx))].version = range;
+                    }
+                }
+            }
+            var linked = false;
+            _ = &linked;
+            switch (deps[@as(usize, @intCast(idx))].version.tag) {
+.workspace => {
+linked = true;
+},
+.npm => {
+const npm_ver = (if (@typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))].version)) == .@"enum") @intFromEnum(deps[@as(usize, @intCast(idx))].version) else deps[@as(usize, @intCast(idx))].version.value).npm;
+            const nh = stringHash((if (@typeInfo(@TypeOf(npm_ver)) == .@"enum" or @typeInfo(@TypeOf(npm_ver)) == .@"union") @tagName(npm_ver) else if (@typeInfo(@TypeOf(npm_ver)) == .pointer and @typeInfo(@TypeOf(npm_ver)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(npm_ver)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(npm_ver)).pointer.child) == .@"union")) @tagName(npm_ver.*) else npm_ver.name).slice(buf));
+            if ((linkedWorkspacePath(link_workspace_packages, lockfile, nh, (&npm_ver.version), buf) != null)) {
+                if (((!deps[@as(usize, @intCast(idx))].behavior.isPeer()) or isLocalDepRow(pkg_deps, pkg_resolutions, dep_id))) {
+                    linked = true;
                 } else {
-                    if ((e == error.WorkspaceNameMissing)) {
-                        if (log.hasErrors()) {
-                            _ = (blk_catch_13: { break :blk_catch_13 ((log.print(Output.errorWriter())) catch |__ce_13| { _ = &__ce_13;  }); });
-                        }
-                        _ = Output.warn("pnpm-lock.yaml migration failed due to missing workspace name.", .{});
-                    } else {
-                        if ((e == error.YamlParseError)) {
-                            if (log.hasErrors()) {
-                                _ = (blk_catch_14: { break :blk_catch_14 ((log.print(Output.errorWriter())) catch |__ce_14| { _ = &__ce_14;  }); });
-                            }
-                            _ = Output.warn("Failed to parse pnpm-lock.yaml.", .{});
-                        } else {
-                            if (((((((((((((e == error.PnpmLockfileNotObject) or (e == error.PnpmLockfileMissingVersion)) or (e == error.PnpmLockfileVersionInvalid)) or (e == error.PnpmLockfileMissingImporters)) or (e == error.PnpmLockfileMissingRootPackage)) or (e == error.PnpmLockfileInvalidSnapshot)) or (e == error.PnpmLockfileInvalidDependency)) or (e == error.PnpmLockfileMissingDependencyVersion)) or (e == error.PnpmLockfileInvalidOverride)) or (e == error.PnpmLockfileInvalidPatchedDependency)) or (e == error.PnpmLockfileMissingCatalogEntry)) or (e == error.PnpmLockfileUnresolvableDependency))) {
-                                if (log.hasErrors()) {
-                                    _ = (blk_catch_15: { break :blk_catch_15 ((log.print(Output.errorWriter())) catch |__ce_15| { _ = &__ce_15;  }); });
-                                }
-                            }
+                    if ((!deps[@as(usize, @intCast(idx))].behavior.isOptionalPeer())) {
+                        const peer_hash = peerCandidateNameHash((&deps[@as(usize, @intCast(idx))]), (&deps[@as(usize, @intCast(idx))].version), buf);
+                        if ((resolvePeerDepByRange((&deps[@as(usize, @intCast(idx))].version), peer_hash, (&lockfile.package_index), pkg_resolutions, buf) == null)) {
+                            linked = true;
                         }
                     }
                 }
             }
+},
+.folder => {
+linked = ((has_root_rows and (dep_id >= root_off)) and (dep_id < root_end));
+},
+.dist_tag => {
+const dist_tag = (if (@typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))].version)) == .@"enum") @intFromEnum(deps[@as(usize, @intCast(idx))].version) else deps[@as(usize, @intCast(idx))].version.value).dist_tag;
+            linked = ((((has_root_rows and (dep_id >= root_off)) and (dep_id < root_end)) and lockfile.workspace_paths.contains(deps[@as(usize, @intCast(idx))].name_hash)) and (if (@typeInfo(@TypeOf(dist_tag)) == .@"enum" or @typeInfo(@TypeOf(dist_tag)) == .@"union") @tagName(dist_tag) else if (@typeInfo(@TypeOf(dist_tag)) == .pointer and @typeInfo(@TypeOf(dist_tag)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dist_tag)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dist_tag)).pointer.child) == .@"union")) @tagName(dist_tag.*) else dist_tag.name).eql((if (@typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))])) == .@"enum" or @typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))])) == .@"union") @tagName(deps[@as(usize, @intCast(idx))]) else if (@typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))])) == .pointer and @typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(deps[@as(usize, @intCast(idx))])).pointer.child) == .@"union")) @tagName(deps[@as(usize, @intCast(idx))].*) else deps[@as(usize, @intCast(idx))].name), buf, buf));
+},
+else => {
+linked = false;
+},
+}
+            if ((!linked)) {
+                continue;
+            }
+            deps[@as(usize, @intCast(idx))].version.tag = .workspace;
+            deps[@as(usize, @intCast(idx))].version.value = .{ .workspace = ws_path };
+        }
+}
+
+pub fn warnUnlockedDependencies(manager: *Install.PackageManager, lockfile: *const Lockfile, lockfile_name: []const u8, dropped: []const Dependency) void {
+        if ((!manager.options.log_level.isVerbose())) {
+            return;
+        }
+        const buf = lockfile.buffers.string_bytes.items;
+        for (cp_iter_slice(dropped)) |dep| {
+            _ = &dep;
+            if (((((dep.behavior.isPeer() or dep.behavior.isOptional()) or dep.behavior.isWorkspace()) or (dep.version.tag == .workspace)) or lockfile.workspace_paths.contains(dep.name_hash))) {
+                continue;
+            }
+            _ = Output.warn("{s} missing \"{f}@{f}\", resolving it", .{ lockfile_name, bun.fmt.redacted(bun.fmt.forTerminal((if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(buf))), bun.fmt.redacted(bun.fmt.forTerminal(dep.version.literal.slice(buf))) });
+        }
+        const deps = lockfile.buffers.dependencies.items;
+        const resolutions = lockfile.buffers.resolutions.items;
+        const count = @min(deps.len, resolutions.len);
+        var i: usize = 0;
+        _ = &i;
+        while ((i < count)) : (i = (i + 1)) {
+            if ((resolutions[@as(usize, @intCast(i))] != Install.invalid_package_id)) {
+                continue;
+            }
+            const dep = deps[@as(usize, @intCast(i))];
+            if (((((dep.behavior.isPeer() or dep.behavior.isOptional()) or dep.behavior.isWorkspace()) or (dep.version.tag == .workspace)) or lockfile.workspace_paths.contains(dep.name_hash))) {
+                continue;
+            }
+            _ = Output.warn("{s} missing \"{f}@{f}\", resolving it", .{ lockfile_name, bun.fmt.redacted(bun.fmt.forTerminal((if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(buf))), bun.fmt.redacted(bun.fmt.forTerminal(dep.version.literal.slice(buf))) });
+        }
+}
+
+pub fn printErrorsAndReset(manager: *Install.PackageManager, log: *logger.Log) void {
+        if (((manager.options.log_level != .silent) and log.hasErrors())) {
+            _ = (blk_catch_0: { break :blk_catch_0 ((log.print(Output.errorWriter())) catch |__ce_0| { _ = &__ce_0;  }); });
+            _ = Output.flush();
         }
         _ = log.reset();
-        return LoadResult{ .err = .{ .step = .migrating, .value = e, .lockfile_path = "pnpm-lock.yaml", .format = .text } }; }); });
-        return migrate_result;
-};
+}
+
+pub fn reportMigrated(manager: *Install.PackageManager, log: *logger.Log, timer: *std.time.Timer, lockfile_name: []const u8) void {
+        if ((manager.options.log_level == .silent)) {
+            _ = log.reset();
+            return;
+        }
+        if (((log.warnings > 0) and (!log.hasErrors()))) {
+            _ = Output.flush();
+            _ = (blk_catch_1: { break :blk_catch_1 ((log.print(Output.errorWriter())) catch |__ce_1| { _ = &__ce_1;  }); });
+            _ = log.reset();
+        }
+        _ = Output.printElapsed((@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms));
+        _ = Output.prettyError(" ", .{});
+        _ = Output.prettyErrorln("<d>migrated lockfile from <r><green>{s}<r>", .{ lockfile_name });
+        _ = Output.flush();
+}
+
+pub fn detectAndLoadOtherLockfile(lockfile: *Lockfile, dir: bun.FD, manager: *Install.PackageManager, allocator: Allocator, log: *logger.Log) LoadResult {
+        var timer = ((std.time.Timer.start()) catch unreachable);
+        _ = &timer;
+        var found_buf: [4]FoundLockfile = undefined;
+        _ = &found_buf;
+        var found_len: usize = 0;
+        _ = &found_len;
+        for (cp_iter_slice(lockfile_candidates)) |cand| {
+            _ = &cand;
+            const lockfile_file = (blk_catch_3: { break :blk_catch_3 ((File.openat(dir, cand.name_z, bun.O.RDONLY, 0).unwrap()) catch |__ce_3| { _ = &__ce_3; continue; }); });
+            var lockfile_file_guard = CloseGuard(File){ .val = lockfile_file };
+            _ = &lockfile_file_guard;
+            var __lockfile_file_guard_moved = false; _ = &__lockfile_file_guard_moved;
+            defer if (!__lockfile_file_guard_moved) { __lockfile_file_guard_moved = true; cp_drop(lockfile_file_guard); };
+            const data = (blk_catch_4: { break :blk_catch_4 ((lockfile_file.readToEnd(allocator).unwrap()) catch |__ce_4| { _ = &__ce_4; continue; }); });
+            found_buf[@as(usize, @intCast(found_len))] = FoundLockfile{ .name = (if (@typeInfo(@TypeOf(cand)) == .@"enum" or @typeInfo(@TypeOf(cand)) == .@"union") @tagName(cand) else if (@typeInfo(@TypeOf(cand)) == .pointer and @typeInfo(@TypeOf(cand)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(cand)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(cand)).pointer.child) == .@"union")) @tagName(cand.*) else cand.name), .name_z = cand.name_z, .data = data };
+            found_len = (found_len + 1);
+        }
+        if ((found_len == 0)) {
+            return LoadResult{ .not_found = undefined };
+        }
+        var i: usize = 0;
+        _ = &i;
+        while ((i < found_len)) : (i = (i + 1)) {
+            const entry = found_buf[@as(usize, @intCast(i))];
+            const next_name: ?[]const u8 = (if (((i + 1) < found_len)) found_buf[@as(usize, @intCast((i + 1)))].name else null);
+            var migrate_result: LoadResult = LoadResult{ .not_found = undefined };
+            _ = &migrate_result;
+            if (strings.eqlComptime(entry.name, "yarn.lock")) {
+                migrate_result = (blk_catch_5: { break :blk_catch_5 ((yarn_mod.migrateYarnLockfile(lockfile, manager, allocator, log, entry.data, dir)) catch |e| { _ = &e; break :blk_catch_5 LoadResult{ .err = .{ .step = .migrating, .value = e, .lockfile_path = entry.name_z, .format = .text } }; }); });
+            } else {
+                if (strings.eqlComptime(entry.name, "pnpm-lock.yaml")) {
+                    migrate_result = (blk_catch_6: { break :blk_catch_6 ((pnpm_mod.migratePnpmLockfile(lockfile, manager, allocator, log, entry.data, dir, (&timer))) catch |e| { _ = &e; break :blk_catch_6 blk: {
+                    if ((e == error.PnpmLockfileTooOld)) {
+                        _ = Output.prettyErrorln("<red><b>warning<r><d>:<r> pnpm-lock.yaml version is too old (\\< v7)\n\nPlease upgrade using 'pnpm install --lockfile-only' first, then try again.", .{});
+                    } else {
+                        if ((e == error.NonExistentWorkspaceDependency)) {
+                            _ = Output.warn("Workspace link dependencies to non-existent folders aren't supported yet in pnpm-lock.yaml migration. Please follow along at <magenta>https://github.com/oven-sh/bun/issues/23026<r>", .{});
+                        } else {
+                            if ((e == error.RelativeLinkDependency)) {
+                                _ = Output.warn("Relative link dependencies aren't supported yet. Please follow along at <magenta>https://github.com/oven-sh/bun/issues/23026<r>", .{});
+                            } else {
+                                if ((e == error.WorkspaceNameMissing)) {
+                                    if (log.hasErrors()) {
+                                        _ = (blk_catch_7: { break :blk_catch_7 ((log.print(Output.errorWriter())) catch |__ce_7| { _ = &__ce_7;  }); });
+                                    }
+                                    _ = Output.warn("pnpm-lock.yaml migration failed due to missing workspace name.", .{});
+                                } else {
+                                    if ((e == error.YamlParseError)) {
+                                        if (log.hasErrors()) {
+                                            _ = (blk_catch_8: { break :blk_catch_8 ((log.print(Output.errorWriter())) catch |__ce_8| { _ = &__ce_8;  }); });
+                                        }
+                                        _ = Output.warn("Failed to parse pnpm-lock.yaml.", .{});
+                                    } else {
+                                        if (((((((((((((e == error.PnpmLockfileNotObject) or (e == error.PnpmLockfileMissingVersion)) or (e == error.PnpmLockfileVersionInvalid)) or (e == error.PnpmLockfileMissingImporters)) or (e == error.PnpmLockfileMissingRootPackage)) or (e == error.PnpmLockfileInvalidSnapshot)) or (e == error.PnpmLockfileInvalidDependency)) or (e == error.PnpmLockfileMissingDependencyVersion)) or (e == error.PnpmLockfileInvalidOverride)) or (e == error.PnpmLockfileInvalidPatchedDependency)) or (e == error.PnpmLockfileMissingCatalogEntry)) or (e == error.PnpmLockfileUnresolvableDependency))) {
+                                            if (log.hasErrors()) {
+                                                _ = (blk_catch_9: { break :blk_catch_9 ((log.print(Output.errorWriter())) catch |__ce_9| { _ = &__ce_9;  }); });
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ = log.reset();
+                    break :blk LoadResult{ .err = .{ .step = .migrating, .value = e, .lockfile_path = entry.name_z, .format = .text } };
+}; }); });
+                    if ((migrate_result == .ok)) {
+                        return migrate_result;
+                    }
+                } else {
+                    var lockfile_path_buf: bun.PathBuffer = undefined;
+                    _ = &lockfile_path_buf;
+                    const dir_path = strings.withoutTrailingSlash((blk_catch_10: { break :blk_catch_10 ((bun.getFdPath(dir, (&lockfile_path_buf))) catch |__ce_10| { _ = &__ce_10; continue; }); }));
+                    const sep_len = std.fs.path.sep_str.len;
+                    if ((((dir_path.len + sep_len) + entry.name.len) >= lockfile_path_buf.len)) {
+                        continue;
+                    }
+                    _ = @memcpy(lockfile_path_buf[dir_path.len..(dir_path.len + sep_len)], std.fs.path.sep_str);
+                    _ = @memcpy(lockfile_path_buf[(dir_path.len + sep_len)..((dir_path.len + sep_len) + entry.name.len)], entry.name);
+                    lockfile_path_buf[@as(usize, @intCast(((dir_path.len + sep_len) + entry.name.len)))] = 0;
+                    const lockfile_path = lockfile_path_buf[0..((dir_path.len + sep_len) + entry.name.len) :0];
+                    migrate_result = (blk_catch_11: { break :blk_catch_11 ((migrateNPMLockfile(lockfile, manager, allocator, log, entry.data, lockfile_path, dir)) catch |e| { _ = &e; break :blk_catch_11 @as(LoadResult, blk: {
+                    if (((e == error.NPMLockfileVersionMismatch) and (next_name == null))) {
+                        _ = Output.prettyErrorln("<red><b>error<r><d>:<r> Please upgrade package-lock.json to lockfileVersion 2 or 3\n\nRun 'npm i --lockfile-version 3 --frozen-lockfile' to upgrade your lockfile without changing dependencies.", .{});
+                        _ = Global.exit(1);
+                    }
+                    break :blk LoadResult{ .err = .{ .step = .migrating, .value = e, .lockfile_path = entry.name_z, .format = .text } };
+}); }); });
+                }
+            }
+            if ((migrate_result == .ok)) {
+                _ = reportMigrated(manager, log, (&timer), entry.name);
+                return migrate_result;
+            }
+            _ = printErrorsAndReset(manager, log);
+            if (next_name) |next| {
+                _ = &next;
+                if ((migrate_result == .err)) {
+                    const err_val = migrate_result.err;
+                    if (((manager.options.log_level != .silent) and (!reportedUnsupportedLockfileVersion(err_val)))) {
+                        _ = Output.warn("cannot migrate {s} ({s}), trying {s}", .{ entry.name, @errorName((if (@typeInfo(@TypeOf(err_val)) == .@"enum") @intFromEnum(err_val) else err_val.value)), next });
+                    }
+                }
+                continue;
+            }
+            return migrate_result;
+        }
         return LoadResult{ .not_found = undefined };
 }
 
@@ -264,13 +552,13 @@ pub fn migrateNPMLockfile(lockfile: *Lockfile, manager: *Install.PackageManager,
         _ = lockfile.initEmpty(allocator);
         _ = Install.initializeStore();
         const json_src = logger.Source.initPathString(abs_path, data);
-        const json = (blk_catch_16: { break :blk_catch_16 ((bun.json.parseUTF8((&json_src), log, allocator)) catch |__ce_16| { _ = &__ce_16; return error.InvalidNPMLockfile; }); });
+        const json = (blk_catch_12: { break :blk_catch_12 ((bun.json.parseUTF8((&json_src), log, allocator)) catch |__ce_12| { _ = &__ce_12; return error.InvalidNPMLockfile; }); });
         if ((json.data != .e_object)) {
             return error.InvalidNPMLockfile;
         }
         if (json.get("lockfileVersion")) |version| {
             _ = &version;
-            if ((!(((version.data == .e_number) and ((if (@typeInfo(@TypeOf(version.data.e_number)) == .@"enum") @intFromEnum(version.data.e_number) else version.data.e_number.value) >= 2)) and ((if (@typeInfo(@TypeOf(version.data.e_number)) == .@"enum") @intFromEnum(version.data.e_number) else version.data.e_number.value) <= 3)))) {
+            if ((!(((version.data == .e_number) and ((if (@typeInfo(@TypeOf(version.data.e_number)) == .@"enum") @intFromEnum(version.data.e_number) else version.data.e_number.value) >= 2)) and ((if (@typeInfo(@TypeOf(version.data.e_number)) == .@"enum") @intFromEnum(version.data.e_number) else version.data.e_number.value) <= 4)))) {
                 return error.NPMLockfileVersionMismatch;
             }
         } else {
@@ -356,8 +644,8 @@ return error.InvalidNPMLockfile;
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_0 = wksp_keys.len;
-                while (i < __end_0) : (i += 1) {
+                const __end_4 = wksp_keys.len;
+                while (i < __end_4) : (i += 1) {
                     const k = wksp_keys[@as(usize, @intCast(i))];
                     const v = wksp_vals[@as(usize, @intCast(i))];
                     const name_hash = stringHash((if (@typeInfo(@TypeOf(v)) == .@"enum" or @typeInfo(@TypeOf(v)) == .@"union") @tagName(v) else if (@typeInfo(@TypeOf(v)) == .pointer and @typeInfo(@TypeOf(v)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(v)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(v)).pointer.child) == .@"union")) @tagName(v.*) else v.name));
@@ -378,11 +666,12 @@ return error.InvalidNPMLockfile;
         }
         const wm_ptr: ?*const Lockfile.Package.WorkspaceMap = (if ((workspace_map != null)) (&workspace_map.?) else null);
         _ = try npm_lock.migratePackages(lockfile, manager, allocator, packages_properties.slice(), wm_ptr);
+        _ = clearNonRegistryPlatformConstraints(lockfile);
         if (manager.options.enable.frozen_lockfile) {
             _ = try npm_lock.applyRootOverrides(lockfile, manager, allocator, log, dir, abs_path);
         }
+        _ = tagWorkspaceLinks(lockfile, manager.options.link_workspace_packages);
         _ = try lockfile.resolve(log);
-        _ = clearNonRegistryPlatformConstraints(lockfile);
         if (Environment.allow_assert) {
             _ = try lockfile.verifyData();
         }
@@ -400,8 +689,8 @@ pub fn clearNonRegistryPlatformConstraints(lockfile: *Lockfile) void {
         {
             var i: usize = 0;
             _ = &i;
-            const __end_1 = lockfile.packages.len;
-            while (i < __end_1) : (i += 1) {
+            const __end_5 = lockfile.packages.len;
+            while (i < __end_5) : (i += 1) {
                 switch (resolutions[@as(usize, @intCast(i))].tag) {
 .root, .npm => {
 

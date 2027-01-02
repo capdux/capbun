@@ -1160,7 +1160,10 @@ fn lengthOf(global: JSGlobalObjectPtr, list: JSValue): u32 ! JsError {
     if (len_val := opt) {
         let num: f64 = 0.0;
         if (unsafe { Bun__DomFormat__valueGetNumber(len_val, &num) }) {
-            if (num > 0.0) return @intFromFloat(num);
+            if (num > 0.0) {
+                if (!std.math.isFinite(num) || num >= 4294967295.0) return 0xFFFF_FFFF;
+                return @intFromFloat(num);
+            }
         }
     }
     return 0;
@@ -1269,12 +1272,13 @@ pub struct Printer {
     }
 
     fn hostPrint(*_, value: JSValue, indent: u32, depth: u32) ! JsError {
-        let raw = _.out.takeRaw();
+        let raw = RawBytes{};
         const st = if (_.host_kind == HostKind.Console)
             unsafe { Bun__DomFormat__consolePrint(_.host, &raw, value) }
         else
             unsafe { Bun__DomFormat__prettyPrint(_.host, &raw, value, indent, depth) };
-        _.out = ByteBuf.fromRaw(raw);
+        const tmp = ByteBuf.fromRaw(raw);
+        _.out.append(tmp.slice());
         statusToErr(st)?;
     }
 
@@ -1592,7 +1596,7 @@ pub struct Printer {
         } else {
             const start = _.out.len;
             _.printValue(value, indent, depth)?;
-            _.hostCheckLength(start, _.out.len - start)?;
+            _.hostCheckLength(start, _.out.len -| start)?;
             const captured = _.out.splitOff(start);
             * = entries.pushOther(move key, move captured);
         }

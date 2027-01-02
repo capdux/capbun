@@ -1723,6 +1723,23 @@ if (has_activity) {
     pub const object = fns.object;
     pub const xautoclaim = fns.xautoclaim;
     pub const xgroup = fns.xgroup;
+    pub const jsClient = fns.jsClient;
+    pub const jsCommand = fns.jsCommand;
+    pub const config = fns.config;
+    pub const echo = fns.echo;
+    pub const evalsha = fns.evalsha;
+    pub const fcall = fns.fcall;
+    pub const function = fns.function;
+    pub const geosearch = fns.geosearch;
+    pub const lcs = fns.lcs;
+    pub const sort = fns.sort;
+    pub const xclaim = fns.xclaim;
+    pub const xinfo = fns.xinfo;
+    pub const xpending = fns.xpending;
+    pub const xrange = fns.xrange;
+    pub const xread = fns.xread;
+    pub const xreadgroup = fns.xreadgroup;
+    pub const xrevrange = fns.xrevrange;
 };
 
 pub const Options = struct {

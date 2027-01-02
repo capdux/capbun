@@ -372,6 +372,14 @@ void us_listen_socket_on_server_name(struct us_listen_socket_t *ls,
     void (*cb)(struct us_socket_t *, const char *hostname)) nonnull_fn_decl;
 void us_internal_ssl_sni_resolve(us_socket_r s, struct ssl_ctx_st *ctx, int failed);
 void us_internal_ssl_mark_sni_selected(us_socket_r s);
+/* How many bytes may wait behind the ClientHello of a suspended handshake. A peer that sends more is dropped. */
+unsigned int us_ssl_sni_held_max(void);
+/* Before the handshake starts: turns on the PSK suites of the cipher list, whose key us_dispatch_psk then supplies.
+ * A server sends `identity_hint` unless it is empty. Returns 0, with nothing turned on, if that is too long. */
+int us_ssl_on_psk(struct ssl_st *ssl, const char *identity_hint);
+/* Called before SSL_renegotiate(ssl): if a client never cached a PSK (e.g. resumed session), clears the PSK client
+ * callback so no JS runs during renegotiation and PSK suites are not offered. */
+void us_ssl_prepare_renegotiate(struct ssl_st *ssl);
 struct x509_st *us_ssl_get_certificate(struct ssl_st *ssl);
 struct x509_store_st *us_ssl_ctx_ensure_private_cert_store(struct ssl_ctx_st *ctx);
 void *us_socket_server_name_userdata(us_socket_r s);

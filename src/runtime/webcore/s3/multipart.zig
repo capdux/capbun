@@ -969,9 +969,10 @@ pub fn processMultiPart(self: *MultiPartUpload, part_size: usize) JSTerminatedEr
                     _ = &allocated_size;
                     var slice = self.buffered.slice();
                     _ = &slice;
-                    if (try self.enqueuePart(slice, allocated_size, false)) {
-                        _ = log("processMultiPart {s} {d} full buffer enqueued", .{ self.path, slice.len });
+                    if ((!self.hasBackpressure())) {
                         self.buffered = .{};
+                        _ = try self.enqueuePart(slice, allocated_size, false);
+                        _ = log("processMultiPart {s} {d} full buffer enqueued", .{ self.path, slice.len });
                         return;
                     }
                     _ = log("processMultiPart {s} {d} queue full", .{ self.path, slice.len });

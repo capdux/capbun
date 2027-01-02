@@ -952,6 +952,7 @@ pub fn copyCallbacksFrom(dst: *Handlers, src: *const Handlers) void {
         _ = dst.onSession.unprotect();
         _ = dst.onServerName.unprotect();
         _ = dst.onAlpnCallback.unprotect();
+        _ = dst.onPskCallback.unprotect();
         dst.onOpen = src.onOpen;
         dst.onClose = src.onClose;
         dst.onData = src.onData;
@@ -964,6 +965,7 @@ pub fn copyCallbacksFrom(dst: *Handlers, src: *const Handlers) void {
         dst.onSession = src.onSession;
         dst.onServerName = src.onServerName;
         dst.onAlpnCallback = src.onAlpnCallback;
+        dst.onPskCallback = src.onPskCallback;
         dst.binary_type = src.binary_type;
         _ = dst.onOpen.protect();
         _ = dst.onClose.protect();
@@ -977,6 +979,7 @@ pub fn copyCallbacksFrom(dst: *Handlers, src: *const Handlers) void {
         _ = dst.onSession.protect();
         _ = dst.onServerName.protect();
         _ = dst.onAlpnCallback.protect();
+        _ = dst.onPskCallback.protect();
 }
 
 pub fn stopStaleListener(stale: ?*Listener, handlers: *const Handlers) void {

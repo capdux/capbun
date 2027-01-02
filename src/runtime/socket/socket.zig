@@ -729,6 +729,7 @@ pub const TCPSocket = NewSocket(false);
 pub const TLSSocket = NewSocket(true);
 const log = Output.scoped(.Socket, .visible);
 var live_duplex_head: ?*DuplexUpgradeContext = null;
+var psk_ex_data_idx_val = std.atomic.Value(c_int).init(-1);
 const H2FrameParser = _h2_frame_parser.H2FrameParser;
 const Async = bun.Async;
 const Environment = bun.Environment;
@@ -4050,6 +4051,148 @@ pub fn jsSetSocketOptions(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
             }
         }
         return JSValue.js_undefined;
+}
+
+pub fn getPSKExDataIndex() c_int {
+        const existing = psk_ex_data_idx_val.load(.acquire);
+        if ((existing >= 0)) {
+            return existing;
+        }
+        const new_idx = BoringSSL.SSL_get_ex_new_index(0, null, null, null, null);
+        if ((psk_ex_data_idx_val.cmpxchgStrong(-1, new_idx, .acq_rel, .acquire) == null)) {
+            return new_idx;
+        }
+        return psk_ex_data_idx_val.load(.acquire);
+}
+
+extern "c" fn us_ssl_on_psk(ssl: *BoringSSL.SSL, identity_hint: [*:0]const u8) callconv(.c) c_int;
+
+pub export fn us_dispatch_psk(ssl: ?*BoringSSL.SSL, peer_name: ?[*:0]const u8, identity: [*c]u8, identity_size: c_uint, psk: [*c]u8, psk_size: c_uint) c_uint {
+        const ssl_ptr = ((ssl) orelse { return 0; });
+        const ex_data = ((BoringSSL.SSL_get_ex_data(ssl_ptr, getPSKExDataIndex())) orelse { return 0; });
+        const TLSSocketPtr = @FieldType(struct {
+    p: *TLSSocket,
+}, "p");
+        const this_ptr = bun.cast(TLSSocketPtr, ex_data);
+        if ((this_ptr.socket.isDetached() or this_ptr.socket.isClosed())) {
+            return 0;
+        }
+        const h = ((this_ptr.handlers) orelse { return 0; });
+        const callback = h.onPskCallback;
+        if (((callback == .zero) or (h.vm.scriptExecutionStatus() != .running))) {
+            return 0;
+        }
+        const is_server = (blk_u_20: {
+        break :blk_u_20 (@intFromPtr(identity) == 0);
+
+});
+        const peer_name_slice: ?[]const u8 = (if (peer_name) |pn| std.mem.span(pn) else null);
+        if (is_server) {
+            if (peer_name_slice) |pn| {
+                _ = &pn;
+                if ((!std.unicode.utf8ValidateSlice(pn))) {
+                    return 0;
+                }
+            } else {
+                return 0;
+            }
+        }
+        _ = this_ptr.ref();
+        var _deref_guard = DerefGuard(TLSSocket){ .ptr = this_ptr };
+        _ = &_deref_guard;
+        var ___deref_guard_moved = false; _ = &___deref_guard_moved;
+        defer if (!___deref_guard_moved) { ___deref_guard_moved = true; cp_drop(_deref_guard); };
+        var _scope_guard = HandlersScopeGuard(TLSSocket, @TypeOf(h.enter())){ .socket = this_ptr, .scope = h.enter() };
+        _ = &_scope_guard;
+        var ___scope_guard_moved = false; _ = &___scope_guard_moved;
+        defer if (!___scope_guard_moved) { ___scope_guard_moved = true; cp_drop(_scope_guard); };
+        const globalObject = h.globalObject;
+        const this_value = this_ptr.getThisValue(globalObject);
+        const peer_name_js: JSValue = (if (peer_name_slice) |pn| (blk_catch_58: { break :blk_catch_58 ((bun.String.createUTF8ForJS(globalObject, pn)) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+            _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
+        }
+        return 0; }); }) else JSValue.js_null);
+        const answer = (blk_catch_59: { break :blk_catch_59 ((callback.call(globalObject, this_value, (&.{ this_value, peer_name_js }))) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+            _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
+        }
+        return 0; }); });
+        if ((!answer.isObject())) {
+            return 0;
+        }
+        if ((!is_server)) {
+            const name_val_opt = (blk_catch_60: { break :blk_catch_60 ((answer.get(globalObject, "identity")) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+                _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
+            }
+            return 0; }); });
+            const name_val = ((name_val_opt) orelse { return 0; });
+            if ((!name_val.isString())) {
+                return 0;
+            }
+            var name_slice_owned = (blk_catch_61: { break :blk_catch_61 ((name_val.toSlice(globalObject, default_allocator)) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+                _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
+            }
+            return 0; }); });
+            _ = &name_slice_owned;
+            var _name_guard = DeinitGuard(@TypeOf(name_slice_owned)){ .ptr = (blk_u_21: {
+            break :blk_u_21 (&name_slice_owned);
+
+}) };
+            _ = &_name_guard;
+            var ___name_guard_moved = false; _ = &___name_guard_moved;
+            defer if (!___name_guard_moved) { ___name_guard_moved = true; cp_drop(_name_guard); };
+            const name_bytes = name_slice_owned.slice();
+            if (((name_bytes.len >= (if (comptime @typeInfo(@TypeOf(identity_size)) == .@"enum") cp_cast_int(usize, @intFromEnum(identity_size)) else if (comptime @typeInfo(@TypeOf(identity_size)) == .pointer and @typeInfo(@TypeOf(identity_size)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(identity_size)) else cp_cast_int(usize, identity_size))) or (std.mem.indexOfScalar(u8, name_bytes, 0) != null))) {
+                return 0;
+            }
+            {
+                _ = @memcpy(identity[0..name_bytes.len], name_bytes);
+                identity[@as(usize, @intCast(name_bytes.len))] = 0;
+            }
+        }
+        const key_val_opt = (blk_catch_62: { break :blk_catch_62 ((answer.get(globalObject, "psk")) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+            _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
+        }
+        return 0; }); });
+        const key_val = ((key_val_opt) orelse { return 0; });
+        const ab = ((key_val.asArrayBuffer(globalObject)) orelse { return 0; });
+        const key_bytes = ab.byteSlice();
+        if ((key_bytes.len > (if (comptime @typeInfo(@TypeOf(psk_size)) == .@"enum") cp_cast_int(usize, @intFromEnum(psk_size)) else if (comptime @typeInfo(@TypeOf(psk_size)) == .pointer and @typeInfo(@TypeOf(psk_size)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(psk_size)) else cp_cast_int(usize, psk_size)))) {
+            return 0;
+        }
+        {
+            _ = @memcpy(psk[0..key_bytes.len], key_bytes);
+        }
+        return @as(c_uint, @intCast(key_bytes.len));
+}
+
+pub fn jsUsePsk(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
+        _ = jsc.markBinding(@src());
+        const arguments = callframe.arguments_old(2);
+        if ((arguments.len < 2)) {
+            return JSValue.jsBoolean(false);
+        }
+        const this_sock = ((arguments.ptr[0].as(TLSSocket)) orelse { return JSValue.jsBoolean(true); });
+        const ssl_ptr = ((this_sock.socket.ssl()) orelse { return JSValue.jsBoolean(true); });
+        var hint_slice = try arguments.ptr[1].toSlice(global, default_allocator);
+        _ = &hint_slice;
+        var _hint_guard = DeinitGuard(@TypeOf(hint_slice)){ .ptr = (blk_u_22: {
+        break :blk_u_22 (&hint_slice);
+
+}) };
+        _ = &_hint_guard;
+        var ___hint_guard_moved = false; _ = &___hint_guard_moved;
+        defer if (!___hint_guard_moved) { ___hint_guard_moved = true; cp_drop(_hint_guard); };
+        const hint_bytes = hint_slice.slice();
+        if ((std.mem.indexOfScalar(u8, hint_bytes, 0) != null)) {
+            return JSValue.jsBoolean(false);
+        }
+        const hint_z = bun.handleOom(default_allocator.dupeZ(u8, hint_bytes));
+        var _hz_guard = FreeSliceGuard(u8){ .alloc = default_allocator, .slice = hint_z };
+        _ = &_hz_guard;
+        var ___hz_guard_moved = false; _ = &___hz_guard_moved;
+        defer if (!___hz_guard_moved) { ___hz_guard_moved = true; cp_drop(_hz_guard); };
+        _ = BoringSSL.SSL_set_ex_data(ssl_ptr, getPSKExDataIndex(), this_sock);
+        return JSValue.jsBoolean((us_ssl_on_psk(ssl_ptr, hint_z.ptr) != 0));
 }
 
 pub fn jsSweepSocketTimers(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {

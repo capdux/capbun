@@ -10,6 +10,10 @@ import test_command from "../../test_command.zig";
 import bun from "bun";
 import hardcoded_module_mod from "../../../resolve_builtins/HardcodedModule.zig";
 
+@c {
+    fn Bun__StartupOpts__codeGenByFlags(): u8;
+}
+
 const Channel = ChannelPkg.Channel;
 const Command = cliPkg.Command;
 const Coordinator = CoordinatorPkg.Coordinator;
@@ -372,6 +376,12 @@ fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context): !@Fiel
     if (opts.reporters.dots) argv.append(arena_alloc, "--dots")?;
     if (opts.reporters.only_failures) argv.append(arena_alloc, "--only-failures")?;
     if (opts.update_snapshots) argv.append(arena_alloc, "--update-snapshots")?;
+    const codegen_flags = unsafe { Bun__StartupOpts__codeGenByFlags() };
+    if (codegen_flags == 1) {
+        argv.append(arena_alloc, "--disallow-code-generation-from-strings")?;
+    } else if (codegen_flags == 2) {
+        argv.append(arena_alloc, "--disallow-code-generation-from-strings=strict")?;
+    }
     if (opts.concurrent) argv.append(arena_alloc, "--concurrent")?;
     if (opts.randomize) argv.append(arena_alloc, "--randomize")?;
     if (seed := opts.seed) {

@@ -221,7 +221,7 @@ pub fn installHoistedPackages(
                         (unsafe {
                             _.allocator.dupe(
                                 u8,
-                                strings.withoutTrailingSlash(FileSystem.instance.top_level_dir),
+                                strings.withoutTrailingSep(FileSystem.instance.top_level_dir),
                             )
                         })?,
                     ),
@@ -261,7 +261,7 @@ pub fn installHoistedPackages(
         let installer_guard = DeinitGuard<PackageInstaller>{ val: installer };
 
         while (node_modules := iterator.next(&installer_guard.val.completed_trees)) {
-            installer_guard.val.node_modules.path.items.len = strings.withoutTrailingSlash(FileSystem.instance.top_level_dir).len + 1;
+            installer_guard.val.node_modules.path.items.len = strings.withoutTrailingSep(FileSystem.instance.top_level_dir).len + 1;
             installer_guard.val.node_modules.path.appendSlice(node_modules.relative_path)?;
             installer_guard.val.node_modules.tree_id = node_modules.tree_id;
             let remaining = node_modules.dependencies;

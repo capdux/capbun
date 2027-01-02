@@ -268,3 +268,19 @@ export function writable(this) {
   if (!w) throw $makeGetterTypeError("CompressionStream", "writable");
   return w;
 }
+
+export function inspectCompressionStream(this: any, depth, options, inspectFn) {
+  const readable = $isObject(this) ? $getByIdDirectPrivate(this, "compressionStreamReadable") : undefined;
+  if (!readable) throw $ERR_INVALID_THIS("CompressionStream");
+  return $inspectWebStream(
+    this,
+    "CompressionStream",
+    {
+      readable,
+      writable: $getByIdDirectPrivate(this, "compressionStreamWritable"),
+    },
+    depth,
+    options,
+    inspectFn,
+  );
+}

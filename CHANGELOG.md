@@ -5304,3 +5304,8 @@
 - 新增/同步 `src/codegen/builtin-parser.ts`、`src/js/thirdparty/ws.ts`（移除 `ws.js`）、`src/cli/script_or_command.{cp,zig}`、`src/test_runner/expect/toMatchFileSnapshot.{cp,zig}`。
 - 落地 `options.cgroup`、`packagejson` `(disabled)` 全链路、`metafile` `with`/disabled inputs、`decorators` `super()` & computed key 提升、`JSMockFunction.{h,cpp}` v1.5.0 同步、`dom_format.cp` 原生实现与接线、`hoist_test_mocks.cp` 接线、`ModuleLoader` `appendInternal/NativeModuleExports`、`ws` 纯 CP `WsStreamEngine`、`valkey_jsc` 参数与 `{ buffer: true }` 修复、`quic/{tls,session,endpoint}`、`bake` HMR/CSS/production 修复、`addon-allocations` C++ 外部字符串安全、`AbortSignal`/`EventTarget` 终止处理与 `fs-stat-seccomp-linux` `openat2`/Android/zip 修复。
 - `test/stats.db`（`version='1.5.0'`）：`PASS = 3,016 / 4,833 (62.40%)`。
+
+## 2027-01-02 — Wave 3 批量修复与 +2 FULL PASS（`3,016 → 3,018 PASS`）
+- 闭合 `test/js/bun/s3/s3-upload-abort.test.ts`（22/0）与 `test/js/valkey/reliability/error-handling.test.ts`（275/0/55）。
+- 同步提交 `BunBuiltinNames.h` `macro(detail)`、`valkey.classes.ts`/17 方法与 `MULTI`/`EXEC` 事务、`SerializedScriptValue` `error.code`、`Scanner.cp` 移除残留 `invalid_fd` 断言、`NodeVMScript.cpp` 终止微任务修复、`ExpectDeferred.cpp`、`junit-reporter`、`TLS PSK` + `SNICallback` early data、`yarn.cp`/`yarn_berry.cp`、`install` `withoutTrailingSep`/`tree_printer`、`uws_res_has_fully_drained` 等。
+- `test/stats.db`（`version='1.5.0'`）：`PASS = 3,018 / 4,833 (62.45%)`。

@@ -96,7 +96,6 @@ pub fn scan(scanner: *Scanner, path_literal: []const u8): !void {
         if (root.* == .entries) {
             let iter = root.entries.data.iterator();
             const fd = root.entries.fd;
-            bun.assert(fd != bun.invalid_fd);
             while (entry := iter.next()) {
                 scanner.next(entry.value_ptr.*, fd);
             }
@@ -144,7 +143,6 @@ pub fn scan(scanner: *Scanner, path_literal: []const u8): !void {
             if (!scanner.has_iterated && child_entries.* == .entries) {
                 let iter = child_entries.entries.data.iterator();
                 const fd = child_entries.entries.fd;
-                bun.assert(fd != bun.invalid_fd);
                 while (ce := iter.next()) {
                     scanner.next(ce.value_ptr.*, fd);
                 }
@@ -165,7 +163,6 @@ pub fn scan(scanner: *Scanner, path_literal: []const u8): !void {
             if (!scanner.has_iterated && child_entries.* == .entries) {
                 let iter = child_entries.entries.data.iterator();
                 const fd = child_entries.entries.fd;
-                bun.assert(fd != bun.invalid_fd);
                 while (ce := iter.next()) {
                     scanner.next(ce.value_ptr.*, fd);
                 }

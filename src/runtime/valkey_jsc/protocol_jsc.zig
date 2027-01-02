@@ -263,6 +263,14 @@ pub fn respValueToJSWithOptions(resp_val: *RESPValue, globalObject: *jsc.JSGloba
         return respValueToJSInner(resp_val, globalObject, options, false);
 }
 
+pub fn respValueToJSExecItem(resp_val: *RESPValue, globalObject: *jsc.JSGlobalObject, options: ToJSOptions) bun.JSError!jsc.JSValue {
+        if (((options.return_as_buffer and (!options.return_raw_buffer)) and hasBinaryKey(resp_val))) {
+            const pairs = try respValueToJSInner(resp_val, globalObject, options, true);
+            return binaryKeyError(globalObject, pairs);
+        }
+        return respValueToJSInner(resp_val, globalObject, options, false);
+}
+
 pub fn respValueToJSInner(resp_val: *RESPValue, globalObject: *jsc.JSGlobalObject, options: ToJSOptions, maps_as_pairs: bool) bun.JSError!jsc.JSValue {
         const keeps_bytes = (options.return_as_buffer or options.return_raw_buffer);
         const child_options = ToJSOptions{ .return_as_buffer = options.return_as_buffer, .return_cursor_as_string = false, .return_raw_buffer = options.return_raw_buffer };

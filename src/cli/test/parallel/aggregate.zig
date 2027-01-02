@@ -162,8 +162,21 @@ pub fn __cp_deinit(self: *@This()) void {
 
 pub const JUnitTotals = struct {
     tests: u32 = 0,
+    assertions: u32 = 0,
     failures: u32 = 0,
     skipped: u32 = 0,
+};
+
+pub const FragmentSortCtx = struct {
+    
+pub fn lessThan(_: void, a: []const u8, b: []const u8) bool {
+            const ia = fragmentFileIdx(a);
+            const ib = fragmentFileIdx(b);
+            if ((ia != ib)) {
+                return (ia < ib);
+            }
+            return std.mem.lessThan(u8, a, b);
+    }
 };
 
 pub const SortCtx = struct {
@@ -205,10 +218,22 @@ const CoverageFraction = bun.SourceMap.coverage.Fraction;
 const TestRunner = jsc.Jest.TestRunner;
 const CoverageReportText = bun.SourceMap.coverage.Report.Text;
 
+pub fn fragmentFileIdx(path: []const u8) u32 {
+        const base = std.fs.path.basename(path);
+        const underscore_opt = bun.strings.lastIndexOfChar(base, 95);
+        if ((underscore_opt == null)) {
+            return std.math.maxInt(u32);
+        }
+        const start = (underscore_opt.? + 1);
+        const dot_opt = bun.strings.lastIndexOfChar(base, 46);
+        const end = (if (((dot_opt != null) and (dot_opt.? > start))) dot_opt.? else base.len);
+        return (blk_catch_0: { break :blk_catch_0 ((std.fmt.parseInt(u32, base[start..end], 10)) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 std.math.maxInt(u32); }); });
+}
+
 pub fn writeSep(c: anytype, n: usize, comptime colors: bool) void {
-        _ = (blk_catch_0: { break :blk_catch_0 ((c.writeAll(Output.prettyFmt("<r><d>", colors))) catch |__ce_0| { _ = &__ce_0;  }); });
-        _ = (blk_catch_1: { break :blk_catch_1 ((c.splatByteAll(45, (n + 2))) catch |__ce_1| { _ = &__ce_1;  }); });
-        _ = (blk_catch_2: { break :blk_catch_2 ((c.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", colors))) catch |__ce_2| { _ = &__ce_2;  }); });
+        _ = (blk_catch_1: { break :blk_catch_1 ((c.writeAll(Output.prettyFmt("<r><d>", colors))) catch |__ce_1| { _ = &__ce_1;  }); });
+        _ = (blk_catch_2: { break :blk_catch_2 ((c.splatByteAll(45, (n + 2))) catch |__ce_2| { _ = &__ce_2;  }); });
+        _ = (blk_catch_3: { break :blk_catch_3 ((c.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", colors))) catch |__ce_3| { _ = &__ce_3;  }); });
 }
 
 pub fn attrValue(head: []const u8, comptime name: []const u8) u32 {
@@ -223,7 +248,7 @@ pub fn attrValue(head: []const u8, comptime name: []const u8) u32 {
             return 0;
         }
         const end = (start + end_opt.?);
-        return (blk_catch_3: { break :blk_catch_3 ((std.fmt.parseInt(u32, head[start..end], 10)) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 0; }); });
+        return (blk_catch_4: { break :blk_catch_4 ((std.fmt.parseInt(u32, head[start..end], 10)) catch |__ce_4| { _ = &__ce_4; break :blk_catch_4 0; }); });
 }
 
 pub fn mergeJUnitFragments(coord: *Coordinator, outfile: []const u8, summary: *const TestRunner.Summary) void {
@@ -238,7 +263,15 @@ pub fn mergeJUnitFragments(coord: *Coordinator, outfile: []const u8, summary: *c
         defer if (!___body_guard_moved) { ___body_guard_moved = true; cp_drop(_body_guard); };
         var totals: JUnitTotals = .{};
         _ = &totals;
-        for (coord.junit_fragments.items) |path| {
+        var sorted_fragments = bun.handleOom(bun.default_allocator.dupe([]const u8, coord.junit_fragments.items));
+        _ = &sorted_fragments;
+        var _sorted_guard = FreeGuard(@TypeOf(sorted_fragments)){ .slice = sorted_fragments, .alloc = bun.default_allocator };
+        _ = &_sorted_guard;
+        var ___sorted_guard_moved = false; _ = &___sorted_guard_moved;
+        defer if (!___sorted_guard_moved) { ___sorted_guard_moved = true; cp_drop(_sorted_guard); };
+        const empty_sort_ctx: void = undefined;
+        _ = std.sort.pdq([]const u8, sorted_fragments, empty_sort_ctx, FragmentSortCtx.lessThan);
+        for (cp_iter_slice(sorted_fragments)) |path| {
             _ = &path;
             const file = (switch (bun.sys.File.readFrom(bun.FD.cwd(), path, bun.default_allocator)) {
 .result => |r| r,
@@ -252,6 +285,7 @@ pub fn mergeJUnitFragments(coord: *Coordinator, outfile: []const u8, summary: *c
             const head_end = (open_start + ((bun.strings.indexOfChar(file[open_start..], 62)) orelse continue));
             const head = file[open_start..head_end];
             totals.tests = (totals.tests + attrValue(head, "tests"));
+            totals.assertions = (totals.assertions + attrValue(head, "assertions"));
             totals.failures = (totals.failures + attrValue(head, "failures"));
             totals.skipped = (totals.skipped + attrValue(head, "skipped"));
             const body_start = (head_end + 1);
@@ -297,6 +331,8 @@ pub fn mergeJUnitFragments(coord: *Coordinator, outfile: []const u8, summary: *c
             const w = body.writer(bun.default_allocator);
             _ = bun.handleOom(w.writeAll("  <testsuite name=\""));
             _ = bun.handleOom(test_command.escapeXml(rel, w));
+            _ = bun.handleOom(w.writeAll("\" file=\""));
+            _ = bun.handleOom(test_command.escapeXml(rel, w));
             _ = bun.handleOom(w.print("\" tests=\"{d}\" assertions=\"0\" failures=\"1\" skipped=\"0\" time=\"0\">\n", .{ (1 + finished_count) }));
             _ = bun.handleOom(w.writeAll(finished_xml.items));
             _ = bun.handleOom(w.writeAll("    <testcase name=\""));
@@ -305,7 +341,7 @@ pub fn mergeJUnitFragments(coord: *Coordinator, outfile: []const u8, summary: *c
             _ = bun.handleOom(test_command.escapeXml(rel, w));
             _ = bun.handleOom(w.writeAll("\">\n      <failure message=\""));
             _ = bun.handleOom(test_command.escapeXml((if ((is_interrupted or is_aborted)) entry.reason else "worker process crashed before reporting results"), w));
-            _ = bun.handleOom(w.writeAll("\"></failure>\n    </testcase>\n  </testsuite>\n\n"));
+            _ = bun.handleOom(w.writeAll("\"></failure>\n    </testcase>\n  </testsuite>\n"));
             totals.tests = (totals.tests + (1 + finished_count));
             totals.failures = (totals.failures + 1);
         }
@@ -320,9 +356,20 @@ pub fn mergeJUnitFragments(coord: *Coordinator, outfile: []const u8, summary: *c
         defer if (!___contents_guard_moved) { ___contents_guard_moved = true; cp_drop(_contents_guard); };
         const elapsed_nanos: f64 = @floatFromInt((std.time.nanoTimestamp() - bun.start_time));
         const elapsed_time = (elapsed_nanos / std.time.ns_per_s);
-        _ = bun.handleOom(contents.writer(bun.default_allocator).print("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites name=\"bun test\" tests=\"{d}\" assertions=\"{d}\" failures=\"{d}\" skipped=\"{d}\" time=\"{d}\">\n\n", .{ totals.tests, summary.expectations, totals.failures, totals.skipped, elapsed_time }));
+        const total_assertions = (if ((totals.assertions > 0)) totals.assertions else summary.expectations);
+        _ = bun.handleOom(contents.writer(bun.default_allocator).print("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites name=\"bun test\" tests=\"{d}\" assertions=\"{d}\" failures=\"{d}\" skipped=\"{d}\" time=\"{d}\">\n", .{ totals.tests, total_assertions, totals.failures, totals.skipped, elapsed_time }));
         _ = bun.handleOom(contents.appendSlice(bun.default_allocator, body.items));
         _ = bun.handleOom(contents.appendSlice(bun.default_allocator, "</testsuites>\n"));
+        if ((outfile.len >= bun.MAX_PATH_BYTES)) {
+            _ = Output.err(error.JUnitReportFailed, "Failed to write JUnit report to {s}\nNameTooLong", .{ outfile });
+            return;
+        }
+        if (std.fs.path.dirname(outfile)) |parent_dir| {
+            _ = &parent_dir;
+            if ((parent_dir.len > 0)) {
+                _ = (blk_catch_5: { break :blk_catch_5 ((bun.FD.cwd().makePath(u8, parent_dir)) catch |__ce_5| { _ = &__ce_5;  }); });
+            }
+        }
         const out_z = bun.handleOom(bun.default_allocator.dupeZ(u8, outfile));
         var _out_z_guard = FreeGuard(@TypeOf(out_z)){ .slice = out_z, .alloc = bun.default_allocator };
         _ = &_out_z_guard;
@@ -396,8 +443,8 @@ pub fn mergeCoverageFragments(paths: []const []const u8, opts: *TestCommand.Code
                                 _ = &fc;
                                 var parts = std.mem.splitScalar(u8, line[4..], 44);
                                 _ = &parts;
-                                const fn_idx = (blk_catch_4: { break :blk_catch_4 ((std.fmt.parseInt(u32, ((parts.next()) orelse continue), 10)) catch |__ce_4| { _ = &__ce_4; continue; }); });
-                                const hit = ((blk_catch_5: { break :blk_catch_5 ((std.fmt.parseInt(u32, ((parts.next()) orelse continue), 10)) catch |__ce_5| { _ = &__ce_5; continue; }); }) != 0);
+                                const fn_idx = (blk_catch_6: { break :blk_catch_6 ((std.fmt.parseInt(u32, ((parts.next()) orelse continue), 10)) catch |__ce_6| { _ = &__ce_6; continue; }); });
+                                const hit = ((blk_catch_7: { break :blk_catch_7 ((std.fmt.parseInt(u32, ((parts.next()) orelse continue), 10)) catch |__ce_7| { _ = &__ce_7; continue; }); }) != 0);
                                 var gop = bun.handleOom(fc.fn_hits.getOrPut(arena_alloc, fn_idx));
                                 _ = &gop;
                                 gop.value_ptr.* = (if (gop.found_existing) (gop.value_ptr.* or hit) else hit);
@@ -408,17 +455,17 @@ pub fn mergeCoverageFragments(paths: []const []const u8, opts: *TestCommand.Code
                                 if (bun.strings.hasPrefixComptime(line, "DA:")) {
                                     var parts = std.mem.splitScalar(u8, line[3..], 44);
                                     _ = &parts;
-                                    const ln = (blk_catch_6: { break :blk_catch_6 ((std.fmt.parseInt(u32, ((parts.next()) orelse continue), 10)) catch |__ce_6| { _ = &__ce_6; continue; }); });
-                                    const cnt = (blk_catch_7: { break :blk_catch_7 ((std.fmt.parseInt(u32, ((parts.next()) orelse continue), 10)) catch |__ce_7| { _ = &__ce_7; continue; }); });
+                                    const ln = (blk_catch_8: { break :blk_catch_8 ((std.fmt.parseInt(u32, ((parts.next()) orelse continue), 10)) catch |__ce_8| { _ = &__ce_8; continue; }); });
+                                    const cnt = (blk_catch_9: { break :blk_catch_9 ((std.fmt.parseInt(u32, ((parts.next()) orelse continue), 10)) catch |__ce_9| { _ = &__ce_9; continue; }); });
                                     var gop = bun.handleOom(fc.da.getOrPut(arena_alloc, ln));
                                     _ = &gop;
                                     gop.value_ptr.* = (if (gop.found_existing) (gop.value_ptr.* +| cnt) else cnt);
                                 } else {
                                     if (bun.strings.hasPrefixComptime(line, "FNF:")) {
-                                        fc.fnf = @max(fc.fnf, (blk_catch_8: { break :blk_catch_8 ((std.fmt.parseInt(u32, line[4..], 10)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 0; }); }));
+                                        fc.fnf = @max(fc.fnf, (blk_catch_10: { break :blk_catch_10 ((std.fmt.parseInt(u32, line[4..], 10)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 0; }); }));
                                     } else {
                                         if (bun.strings.hasPrefixComptime(line, "FNH:")) {
-                                            fc.fnh = @max(fc.fnh, (blk_catch_9: { break :blk_catch_9 ((std.fmt.parseInt(u32, line[4..], 10)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 0; }); }));
+                                            fc.fnh = @max(fc.fnh, (blk_catch_11: { break :blk_catch_11 ((std.fmt.parseInt(u32, line[4..], 10)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 0; }); }));
                                         }
                                     }
                                 }
@@ -481,14 +528,14 @@ var _f_guard = CloseGuard(@TypeOf(f)){ .val = f };
                 const sorted = bun.handleOom(arena_alloc.dupe(u32, fc.da.keys()));
                 const empty_sort_ctx: void = undefined;
                 _ = std.sort.pdq(u32, sorted, empty_sort_ctx, std.sort.asc(u32));
-                _ = (blk_catch_10: { break :blk_catch_10 ((w.print("TN:\nSF:{s}\nFNF:{d}\nFNH:{d}\n", .{ fc.path, fc.fnf, fc.fnh })) catch |__ce_10| { _ = &__ce_10;  }); });
+                _ = (blk_catch_12: { break :blk_catch_12 ((w.print("TN:\nSF:{s}\nFNF:{d}\nFNH:{d}\n", .{ fc.path, fc.fnf, fc.fnh })) catch |__ce_12| { _ = &__ce_12;  }); });
                 for (cp_iter_slice(sorted)) |ln| {
                     _ = &ln;
-                    _ = (blk_catch_11: { break :blk_catch_11 ((w.print("DA:{d},{d}\n", .{ ln, (fc.da.get(ln)).? })) catch |__ce_11| { _ = &__ce_11;  }); });
+                    _ = (blk_catch_13: { break :blk_catch_13 ((w.print("DA:{d},{d}\n", .{ ln, (fc.da.get(ln)).? })) catch |__ce_13| { _ = &__ce_13;  }); });
                 }
-                _ = (blk_catch_12: { break :blk_catch_12 ((w.print("LF:{d}\nLH:{d}\nend_of_record\n", .{ fc.da.count(), fc.lh() })) catch |__ce_12| { _ = &__ce_12;  }); });
+                _ = (blk_catch_14: { break :blk_catch_14 ((w.print("LF:{d}\nLH:{d}\nend_of_record\n", .{ fc.da.count(), fc.lh() })) catch |__ce_14| { _ = &__ce_14;  }); });
             }
-            _ = (blk_catch_13: { break :blk_catch_13 ((w.flush()) catch |__ce_13| { _ = &__ce_13;  }); });
+            _ = (blk_catch_15: { break :blk_catch_15 ((w.flush()) catch |__ce_15| { _ = &__ce_15;  }); });
 },
 }
         }
@@ -536,9 +583,9 @@ var _f_guard = CloseGuard(@TypeOf(f)){ .val = f };
             var console = Output.errorWriter();
             _ = &console;
             _ = writeSep(console, max_len, enable_colors);
-            _ = (blk_catch_14: { break :blk_catch_14 ((console.writeAll("File")) catch |__ce_14| { _ = &__ce_14;  }); });
-            _ = (blk_catch_15: { break :blk_catch_15 ((console.splatByteAll(32, ((max_len - "File".len) + 1))) catch |__ce_15| { _ = &__ce_15;  }); });
-            _ = (blk_catch_16: { break :blk_catch_16 ((console.writeAll(Output.prettyFmt(" <d>|<r> % Funcs <d>|<r> % Lines <d>|<r> Uncovered Line #s\n", enable_colors))) catch |__ce_16| { _ = &__ce_16;  }); });
+            _ = (blk_catch_16: { break :blk_catch_16 ((console.writeAll("File")) catch |__ce_16| { _ = &__ce_16;  }); });
+            _ = (blk_catch_17: { break :blk_catch_17 ((console.splatByteAll(32, ((max_len - "File".len) + 1))) catch |__ce_17| { _ = &__ce_17;  }); });
+            _ = (blk_catch_18: { break :blk_catch_18 ((console.writeAll(Output.prettyFmt(" <d>|<r> % Funcs <d>|<r> % Lines <d>|<r> Uncovered Line #s\n", enable_colors))) catch |__ce_18| { _ = &__ce_18;  }); });
             _ = writeSep(console, max_len, enable_colors);
             var body = std.Io.Writer.Allocating.init(arena_alloc);
             _ = &body;
@@ -550,8 +597,8 @@ var _f_guard = CloseGuard(@TypeOf(f)){ .val = f };
                 }
                 const fc = (&vals[@as(usize, @intCast(idx2))]);
                 const frac = fracs[@as(usize, @intCast(idx2))];
-                _ = (blk_catch_17: { break :blk_catch_17 ((CoverageReportText.writeFormatWithValues(fc.path, max_len, frac, base, frac.failing, (&body.writer), true, enable_colors)) catch |__ce_17| { _ = &__ce_17;  }); });
-                _ = (blk_catch_18: { break :blk_catch_18 ((body.writer.writeAll(Output.prettyFmt("<r><d> | <r>", enable_colors))) catch |__ce_18| { _ = &__ce_18;  }); });
+                _ = (blk_catch_19: { break :blk_catch_19 ((CoverageReportText.writeFormatWithValues(fc.path, max_len, frac, base, frac.failing, (&body.writer), true, enable_colors)) catch |__ce_19| { _ = &__ce_19;  }); });
+                _ = (blk_catch_20: { break :blk_catch_20 ((body.writer.writeAll(Output.prettyFmt("<r><d> | <r>", enable_colors))) catch |__ce_20| { _ = &__ce_20;  }); });
                 const sorted = bun.handleOom(arena_alloc.dupe(u32, fc.da.keys()));
                 const empty_sort_ctx: void = undefined;
                 _ = std.sort.pdq(u32, sorted, empty_sort_ctx, std.sort.asc(u32));
@@ -582,17 +629,17 @@ var _f_guard = CloseGuard(@TypeOf(f)){ .val = f };
                 if ((range_start != 0)) {
                     _ = writeRange((&body.writer), (&first), range_start, range_end, enable_colors);
                 }
-                _ = (blk_catch_19: { break :blk_catch_19 ((body.writer.writeAll("\n")) catch |__ce_19| { _ = &__ce_19;  }); });
+                _ = (blk_catch_21: { break :blk_catch_21 ((body.writer.writeAll("\n")) catch |__ce_21| { _ = &__ce_21;  }); });
             }
             if ((avg_n > 0)) {
                 avg.functions = (avg.functions / avg_n);
                 avg.lines = (avg.lines / avg_n);
                 avg.stmts = (avg.stmts / avg_n);
             }
-            _ = (blk_catch_20: { break :blk_catch_20 ((body.writer.flush()) catch |__ce_20| { _ = &__ce_20;  }); });
-            _ = (blk_catch_21: { break :blk_catch_21 ((console.writeAll(body.written())) catch |__ce_21| { _ = &__ce_21;  }); });
-            _ = (blk_catch_22: { break :blk_catch_22 ((CoverageReportText.writeFormatWithValues("All files", max_len, avg, base, failing, console, false, enable_colors)) catch |__ce_22| { _ = &__ce_22;  }); });
-            _ = (blk_catch_23: { break :blk_catch_23 ((console.writeAll(Output.prettyFmt("<r><d> |<r>\n", enable_colors))) catch |__ce_23| { _ = &__ce_23;  }); });
+            _ = (blk_catch_22: { break :blk_catch_22 ((body.writer.flush()) catch |__ce_22| { _ = &__ce_22;  }); });
+            _ = (blk_catch_23: { break :blk_catch_23 ((console.writeAll(body.written())) catch |__ce_23| { _ = &__ce_23;  }); });
+            _ = (blk_catch_24: { break :blk_catch_24 ((CoverageReportText.writeFormatWithValues("All files", max_len, avg, base, failing, console, false, enable_colors)) catch |__ce_24| { _ = &__ce_24;  }); });
+            _ = (blk_catch_25: { break :blk_catch_25 ((console.writeAll(Output.prettyFmt("<r><d> |<r>\n", enable_colors))) catch |__ce_25| { _ = &__ce_25;  }); });
             _ = writeSep(console, max_len, enable_colors);
             _ = Output.flush();
         }
@@ -602,11 +649,11 @@ pub fn writeRange(w: *std.Io.Writer, first: *bool, a: u32, b: u32, comptime colo
         if (first.*) {
             first.* = false;
         } else {
-            _ = (blk_catch_24: { break :blk_catch_24 ((w.writeAll(Output.prettyFmt("<r><d>,<r>", colors))) catch |__ce_24| { _ = &__ce_24;  }); });
+            _ = (blk_catch_26: { break :blk_catch_26 ((w.writeAll(Output.prettyFmt("<r><d>,<r>", colors))) catch |__ce_26| { _ = &__ce_26;  }); });
         }
         if ((a == b)) {
-            _ = (blk_catch_25: { break :blk_catch_25 ((w.print(Output.prettyFmt("<red>{d}", colors), .{ a })) catch |__ce_25| { _ = &__ce_25;  }); });
+            _ = (blk_catch_27: { break :blk_catch_27 ((w.print(Output.prettyFmt("<red>{d}", colors), .{ a })) catch |__ce_27| { _ = &__ce_27;  }); });
         } else {
-            _ = (blk_catch_26: { break :blk_catch_26 ((w.print(Output.prettyFmt("<red>{d}-{d}", colors), .{ a, b })) catch |__ce_26| { _ = &__ce_26;  }); });
+            _ = (blk_catch_28: { break :blk_catch_28 ((w.print(Output.prettyFmt("<red>{d}-{d}", colors), .{ a, b })) catch |__ce_28| { _ = &__ce_28;  }); });
         }
 }

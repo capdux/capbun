@@ -3936,3 +3936,8 @@
 - **`debug-fast` 35s 迭代闭环**：96 核 Zig Debug + `ld.lld -O0` 增量构建稳定在 17–36s，配合 5 路互斥子智能体滚动派发显著提升单日修复吞吐。
 - **`cpc` 可选 RAII 载荷 `move` 缺陷闭环**：在 `dom_format.cp` 实测暴露 `if (v := opt) { consume(move v); }` 未置外层 `__opt_moved = true` 导致 double-drop，已向 `cp_agy` 提单 `task-bun-20270102-opt-raii-move-double-drop` 并在 6 分钟内获上游根治与本地验收 `ack`。
 - **下阶段收尾策略**：优先清零 `ws` 统一 `rc=-6` 断言（一次性解锁 10 套件）及 `valkey`(2f) / `addon-allocations`(`rc=-6`) / `dom-nodes`(`rc=-4`) / `mock-fn`(12f) 的最后 1–2 个收尾点。
+
+## 2027-01-02 — Wave 3 关键突破
+- `Scanner.cp` 移除 3 处残留 `bun.assert(fd != bun.invalid_fd)`，彻底解除临时目录子进程 `bun test` 在 `bun-debug` 下的 `reached unreachable code` 崩溃（`mock-hoist` 立即从 0→89 pass、`mock-fn` 842→851 pass）。
+- `BunBuiltinNames.h` 补齐 `macro(detail)` 解除全部 `ws/` 套件加载期 `SIGABRT`，`ws-server-compat-handshake` 即刻升至 164p/15f。
+- `src/aot/compile.cp` 修复 `scanRelativeImports` 跨注释误判 `.import`，解除 `test/aot/servers/` 全部 6 套件同源 `layout=4294967295` 内部错。

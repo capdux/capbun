@@ -376,10 +376,16 @@ pub struct ValkeyClient {
     // Auto-pipelining
     auto_flusher: AutoFlusher = AutoFlusher{},
 
+    // MULTI/EXEC transaction per-command reply metadata
+    in_multi: bool = false,
+    multi_metas: std.ArrayListUnmanaged(Command.Meta) = .{},
+
     vm: *jsc.VirtualMachine,
 
     /// Clean up resources used by the Valkey client
     fn deinit(*_, globalObjectOrFinalizing: (*jsc.JSGlobalObject)?) {
+        _.multi_metas.deinit(_.allocator);
+        _.in_multi = false;
         let pending = _.in_flight;
         _.in_flight = .init(_.allocator);
         const pending_guard = DeinitGuard<Command.PromisePair.Queue>{ ptr: &pending };
@@ -674,6 +680,8 @@ pub struct ValkeyClient {
         _.flags.is_selecting_db_internal = false;
         _.flags.is_resp2 = false;
         _.flags.failed_from_subscribe = false;
+        _.in_multi = false;
+        _.multi_metas.clearRetainingCapacity();
 
         // Reject any in-flight commands from the closed connection so their promises
         // are not mismatched with replies arriving on the reconnected socket.
@@ -1239,6 +1247,23 @@ pub struct ValkeyClient {
 
         const meta = pair.meta;
 
+        // Track MULTI / QUEUED / EXEC / DISCARD per-command reply metadata
+        if (meta.tx_kind == 1) {
+            if (effective_value.* != .Error) {
+                _.in_multi = true;
+                _.multi_metas.clearRetainingCapacity();
+            }
+        } else if (meta.tx_kind == 3) {
+            _.in_multi = false;
+            _.multi_metas.clearRetainingCapacity();
+        } else if (meta.tx_kind == 2) {
+            _.in_multi = false;
+        } else if (_.in_multi) {
+            if (effective_value.* == .SimpleString && std.ascii.eqlIgnoreCase(effective_value.SimpleString, "QUEUED")) {
+                _.multi_metas.append(_.allocator, meta) catch {};
+            }
+        }
+
         // Handle the response based on command type
         if (meta.return_as_bool) {
             // EXISTS returns 1 if key exists, 0 if not - we convert to boolean
@@ -1256,7 +1281,14 @@ pub struct ValkeyClient {
         loop.enter();
         defer loop.exit();
 
-        if (effective_value.* == .Error) {
+        if (meta.tx_kind == 2) {
+            defer _.multi_metas.clearRetainingCapacity();
+            if (effective_value.* == .Error) {
+                promise_ptr.reject(globalThis, effective_value.toJS(globalThis) catch e => globalThis.takeError(e))?;
+            } else {
+                promise_ptr.resolveExec(globalThis, effective_value, _.multi_metas.items)?;
+            }
+        } else if (effective_value.* == .Error) {
             promise_ptr.reject(globalThis, effective_value.toJS(globalThis) catch e => globalThis.takeError(e))?;
         } else {
             promise_ptr.resolve(globalThis, effective_value)?;
@@ -1335,6 +1367,8 @@ pub struct ValkeyClient {
         _.flags.is_selecting_db_internal = false;
         _.flags.is_resp2 = false;
         _.flags.failed_from_subscribe = false;
+        _.in_multi = false;
+        _.multi_metas.clearRetainingCapacity();
         if (_.socket == .SocketTCP) {
             // if is tcp, we need to start the connection process
             // if is tls, we need to wait for the handshake to complete

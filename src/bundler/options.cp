@@ -61,6 +61,14 @@ pub enum _ForceNodeEnv {
     unspecified,
     development,
     production,
+
+    fn value(): string? {
+        return switch (_) {
+            .unspecified => null,
+            .development => "development",
+            .production => "production",
+        };
+    }
 }
 
 pub enum _ImportPathFormat {
@@ -861,11 +869,13 @@ pub enum Loader: u8 {
     xml = 21,
     empty = 22,
     copy = 23,
+    local_css = 24,
+    global_css = 25,
 
     pub const Optional = LoaderOptional;
 
     pub fn isCSS(): bool {
-        return _ == .css;
+        return _ == .css || _ == .local_css || _ == .global_css;
     }
 
     pub fn isJSLike(): bool {
@@ -898,7 +908,7 @@ pub enum Loader: u8 {
             .sqlite_embedded,
             // TODO: loader for reading bytes and creating module or instance
             .wasm => true,
-            .css => false,
+            .css, .local_css, .global_css => false,
             .html => false,
             else => false,
         };
@@ -918,7 +928,7 @@ pub enum Loader: u8 {
     pub fn toMimeType(paths: []const []const u8): bun.http.MimeType {
         return switch (_) {
             .jsx, .js, .ts, .tsx => bun.http.MimeType.javascript,
-            .css => bun.http.MimeType.css,
+            .css, .local_css, .global_css => bun.http.MimeType.css,
             .toml, .yaml, .json, .jsonc, .json5, .xml => bun.http.MimeType.json,
             .wasm => bun.http.MimeType.wasm,
             .html, .md => bun.http.MimeType.html,
@@ -964,6 +974,8 @@ pub enum Loader: u8 {
         map.set(.ts, "input.ts");
         map.set(.tsx, "input.tsx");
         map.set(.css, "input.css");
+        map.set(.local_css, "input.css");
+        map.set(.global_css, "input.css");
         map.set(.file, "input");
         map.set(.json, "input.json");
         map.set(.toml, "input.toml");
@@ -1017,6 +1029,8 @@ pub enum Loader: u8 {
         [ "xml", .xml  ],
         [ "empty", .empty  ],
         [ "copy", .copy  ],
+        [ "local-css", .local_css  ],
+        [ "global-css", .global_css  ],
     ]);
 
     pub const api_names = bun.ComptimeStringMap(api.Loader, [ 
@@ -1049,6 +1063,8 @@ pub enum Loader: u8 {
         [ "xml", .xml  ],
         [ "empty", .empty  ],
         [ "copy", .copy  ],
+        [ "local-css", .local_css  ],
+        [ "global-css", .global_css  ],
     ]);
 
     static fn fromString(slice_: string): Loader? {
@@ -1091,6 +1107,8 @@ pub enum Loader: u8 {
             .xml => .xml,
             .empty => .empty,
             .copy => .copy,
+            .local_css => .local_css,
+            .global_css => .global_css,
         };
     }
 
@@ -1121,6 +1139,8 @@ pub enum Loader: u8 {
             .xml => .xml,
             .empty => .empty,
             .copy => .copy,
+            .local_css => .local_css,
+            .global_css => .global_css,
             _ => .file,
         };
     }
@@ -1789,10 +1809,20 @@ pub fn definesFromTransformOptions(
             break :brk "\"development\"";
         };
 
-        * = user_defines.getOrPutValue(
-            "process.env.NODE_ENV",
-            quoted_node_env,
-        )?;
+        let has_node_env_define = false;
+        let ud_iter = user_defines.iterator();
+        while (ud_entry := ud_iter.next()) {
+            if (defines.isNodeEnvKey(ud_entry.key_ptr.*)) {
+                has_node_env_define = true;
+                break;
+            }
+        }
+        if (!has_node_env_define) {
+            * = user_defines.getOrPutValue(
+                "process.env.NODE_ENV",
+                quoted_node_env,
+            )?;
+        }
         * = user_defines.getOrPutValue(
             "process.env.BUN_ENV",
             quoted_node_env,
@@ -2271,6 +2301,9 @@ pub struct BundleOptions {
         if (_.force_node_env == .unspecified) {
             _.production = value;
             _.jsx.development = !value;
+            if (value) {
+                _.jsx.stated.development = true;
+            }
         }
     }
 
@@ -2309,6 +2342,7 @@ pub struct BundleOptions {
             loader_,
             env,
             node_env: {
+                if (env_ := _.env.node_env.value()) break :node_env env_;
                 if (e := loader_)
                     if (env_ := e.map.get("BUN_ENV") ?? e.map.get("NODE_ENV")) break :node_env env_;
 

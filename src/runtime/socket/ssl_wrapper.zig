@@ -525,6 +525,12 @@ pub fn updateHandshakeState(self: *@This()) bool {
                     }
                     return true;
                 }
+                if ((ssl_err == BoringSSL.SSL_ERROR_PENDING_CERTIFICATE)) {
+                    if ((BoringSSL.BIO_ctrl_pending(BoringSSL.SSL_get_rbio(ssl)) > (6 + 16384))) {
+                        _ = self.triggerCloseCallback();
+                        return false;
+                    }
+                }
                 self.flags.handshake_state = HandshakeState.HANDSHAKE_PENDING;
                 return true;
             }
@@ -606,6 +612,7 @@ pub fn handleReading(self: *@This(), buffer: *[BUFFER_SIZE]u8) bool {
                                 return false;
                             }
                             self.renegotiation_count = (self.renegotiation_count + 1);
+                            _ = us_ssl_prepare_renegotiate(ssl);
                             if ((BoringSSL.SSL_renegotiate(ssl) == 0)) {
                                 self.flags.handshake_state = HandshakeState.HANDSHAKE_COMPLETED;
                                 const already_sent_shutdown = self.flags.sent_ssl_shutdown;
@@ -708,6 +715,12 @@ pub fn handleReading(self: *@This(), buffer: *[BUFFER_SIZE]u8) bool {
                         _ = self.triggerCloseCallback();
                         return false;
                     } else {
+                        if ((ssl_err == BoringSSL.SSL_ERROR_PENDING_CERTIFICATE)) {
+                            if ((BoringSSL.BIO_ctrl_pending(BoringSSL.SSL_get_rbio(ssl)) > (6 + 16384))) {
+                                _ = self.triggerCloseCallback();
+                                return false;
+                            }
+                        }
                         _ = log("wanna read/write just break", .{});
                         _ = self.handleEndOfRenegotiation();
                         if (((self.ssl == null) or self.flags.closed_notified)) {
@@ -855,3 +868,5 @@ pub fn alwaysContinueVerify(preverify_ok: c_int, ctx: ?*BoringSSL.X509_STORE_CTX
 extern "c" fn X509_STORE_CTX_get_ex_data(ctx: ?*BoringSSL.X509_STORE_CTX, idx: c_int) callconv(.c) ?*anyopaque;
 
 extern "c" fn us_get_shared_default_ca_store() callconv(.c) ?*BoringSSL.X509_STORE;
+
+extern "c" fn us_ssl_prepare_renegotiate(ssl: *BoringSSL.SSL) callconv(.c) void;

@@ -4653,3 +4653,9 @@
   - `test/bundler/metafile.test.ts`（86 pass / 0 fail）
   - `test/bundler/esbuild/packagejson.test.ts`（137 pass / 0 fail / 1 todo）
 - **大幅收敛（待收尾清零）**：`valkey/error-handling` 58→2 fail（273p）、`mock-fn.test.js` 84→12 fail（842p）、`bake/dev/css` 7→4 fail、`quic-sni` 19→6 fail、`bundler_env` 26→12 fail、`unsettled-top-level-await` 19→4 fail、`cli/bun` 141→74 fail、`server-sourcemap` 2→1 fail。
+
+### 2027-01-02 17:07 — Wave 3 批量验收晋升（+2 FULL PASS：`3,016 → 3,018`，`62.45%`）
+- **新晋 FULL PASS（2 套件）**：
+  - `test/js/bun/s3/s3-upload-abort.test.ts`（22 pass / 0 fail）
+  - `test/js/valkey/reliability/error-handling.test.ts`（275 pass / 0 fail / 55 skip）
+- **逼近全绿（2–7 fail，已派 5 路收尾中）**：`mock-fn.test.js`（851p/3f）、`bake/dev/css.test.ts`（23p/2f）、`fs.watch.test.ts`（74p/2f）、`compile-asset-bunfs.test.ts`（10p/2f）、`quic-sni.test.ts`（30p/2f，余 2 为 BoringSSL ML-DSA-87）、`uncaught-error-trace.test.ts`（31p/6f）、`bundler_directive.test.ts`（40p/7f）、`ws-server-compat-handshake.test.ts`（164p/15f）、`ws-client-compat-send.test.ts`（81p/16f）、`mock-hoist.test.ts`（0→89p）。

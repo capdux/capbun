@@ -920,7 +920,16 @@ pub fn quicCertVerifyCb(ctx: ?*ssl.X509_STORE_CTX, arg: ?*anyopaque) callconv(.c
         break :blk_u_26 @ptrCast((s.?));
 
 })) != 0))) 1 else 2);
-        return us_x509_verify_cert(ctx, purpose);
+        const ok = us_x509_verify_cert(ctx, purpose);
+        if ((ok != 1)) {
+            if (ctx) |c| {
+                _ = &c;
+                if ((ssl.X509_STORE_CTX_get_error(c) == ssl.X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE)) {
+                    _ = ssl.X509_STORE_CTX_set_error(c, ssl.X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY);
+                }
+            }
+        }
+        return ok;
 }
 
 pub fn keylogCb(ssl_ptr: ?*const ssl.SSL, line: ?[*:0]const u8) callconv(.c) void {

@@ -26,6 +26,7 @@
 }
 
 let empty_u32s: [0]u32 = undefined;
+let empty_stmts: [0]Stmt = undefined;
 
 @root struct BundledAst {
     approximate_newline_count: u32 = 0,
@@ -38,6 +39,7 @@ let empty_u32s: [0]u32 = undefined;
     import_records: ImportRecord.List = .{},
 
     hashbang: string = "",
+    directives: []const Stmt = empty_stmts[0..0],
     parts: Part.List = .{},
     css: (*bun.css.BundlerStyleSheet)? = null,
     url_for_css: []const u8 = "",
@@ -90,6 +92,7 @@ let empty_u32s: [0]u32 = undefined;
             import_records: _.import_records,
 
             hashbang: _.hashbang,
+            directives: _.directives,
             parts: _.parts,
             // This list may be mutated later, so we should store the capacity
             symbols: _.symbols,
@@ -143,6 +146,7 @@ let empty_u32s: [0]u32 = undefined;
             import_records: ast.import_records,
 
             hashbang: ast.hashbang,
+            directives: ast.directives,
             parts: ast.parts,
             // This list may be mutated later, so we should store the capacity
             symbols: ast.symbols,
@@ -239,5 +243,6 @@ const Part = js_ast.Part;
 const Ref = js_ast.Ref;
 const Scope = js_ast.Scope;
 const SlotCounts = js_ast.SlotCounts;
+const Stmt = js_ast.Stmt;
 const Symbol = js_ast.Symbol;
 const TlaCheck = js_ast.TlaCheck;

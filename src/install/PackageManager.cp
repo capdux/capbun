@@ -260,7 +260,7 @@ pub union(enum) WorkspaceFilter {
         const is_path = remain.len > 0 && remain[0] == '.';
 
         const filter = if (is_path)
-            strings.withoutTrailingSlash(bun.path.joinAbsStringBuf(cwd, path_buf, &.{remain}, .posix))
+            strings.withoutTrailingSep(bun.path.joinAbsStringBuf(cwd, path_buf, &.{remain}, .posix))
         else
             remain;
 
@@ -381,7 +381,7 @@ struct ConfigureEnvForScriptsOnce_ {
         if (!init_cwd_entry.found_existing) {
             init_cwd_entry.key_ptr.* = unsafe { ctx.allocator.dupe(u8, init_cwd_entry.key_ptr.*) }?;
             init_cwd_entry.value_ptr.* = {
-                value: unsafe { ctx.allocator.dupe(u8, strings.withoutTrailingSlash(FileSystem.instance.top_level_dir)) }?,
+                value: unsafe { ctx.allocator.dupe(u8, strings.withoutTrailingSep(FileSystem.instance.top_level_dir)) }?,
                 conditional: false,
             };
         }
@@ -448,21 +448,19 @@ pub struct WakeHandler {
     onDependencyError: *const ! = undefined,
     context: *!? = null,
 
-    const HandlerFn = fn (*!, *PackageManager) void;
-    const OnDepErrFn = fn (*!, Dependency, DependencyID, anyerror) void;
-
-    inline fn getHandler(): HandlerFn {
-        return bun.cast(HandlerFn, _.handler);
+    inline fn getHandler(): *const fn (*!, *PackageManager) void {
+        return bun.cast(*const fn (*!, *PackageManager) void, _.handler);
     }
 
-    inline fn getonDependencyError(): OnDepErrFn {
-        return bun.cast(OnDepErrFn, _.handler);
+    inline fn getonDependencyError(): *const fn (*!, Dependency, DependencyID, anyerror) void {
+        return bun.cast(*const fn (*!, Dependency, DependencyID, anyerror) void, _.handler);
     }
 }
 
 pub fn failRootResolution(client: *PackageManager, dependency: *const Dependency, dependency_id: DependencyID, e: anyerror) {
     if (ctx := client.onWake.context) {
-        client.onWake.getonDependencyError()(
+        const err_fn = client.onWake.getonDependencyError();
+        err_fn(
             ctx,
             dependency.*,
             dependency_id,
@@ -473,7 +471,8 @@ pub fn failRootResolution(client: *PackageManager, dependency: *const Dependency
 
 pub fn wake(client: *PackageManager) {
     if (ctx := client.onWake.context) {
-        client.onWake.getHandler()(ctx, client);
+        const handler_fn = client.onWake.getHandler();
+        handler_fn(ctx, client);
     }
 
     client.event_loop.wakeup();
@@ -573,16 +572,16 @@ struct EnsureTempNodeGypScriptOnce_ {
         PATH.appendSlice(existing_path)?;
         if (existing_path.len > 0 && existing_path[existing_path.len - 1] != std.fs.path.delimiter)
             PATH.append(std.fs.path.delimiter)?;
-        PATH.appendSlice(strings.withoutTrailingSlash(tempdir.name))?;
+        PATH.appendSlice(strings.withoutTrailingSep(tempdir.name))?;
         PATH.append(std.fs.path.sep)?;
         PATH.appendSlice(manager.node_gyp_tempdir_name)?;
         manager.env.map.put("PATH", PATH.items)?;
         path_owned = false;
 
         const npm_config_node_gyp = std.fmt.bufPrint(&path_buf, "{s}{s}{s}{s}{s}", .{
-            strings.withoutTrailingSlash(tempdir.name),
+            strings.withoutTrailingSep(tempdir.name),
             std.fs.path.sep_str,
-            strings.withoutTrailingSlash(manager.node_gyp_tempdir_name),
+            strings.withoutTrailingSep(manager.node_gyp_tempdir_name),
             std.fs.path.sep_str,
             file_name,
         })?;
@@ -678,7 +677,7 @@ pub fn init(
     }
 
     let fs = Fs.FileSystem.init(null)?;
-    const top_level_dir_no_trailing_slash = strings.withoutTrailingSlash(fs.top_level_dir);
+    const top_level_dir_no_trailing_slash = strings.withoutTrailingSep(fs.top_level_dir);
     if (comptime Environment.isWindows) {
         * = Path.pathToPosixBuf(u8, top_level_dir_no_trailing_slash, &cwd_buf);
     } else {
@@ -692,7 +691,7 @@ pub fn init(
     if (comptime !Environment.isWindows) {
         if (!cli.global && ctx.args.absolute_working_dir == null) {
             if (pwd_raw := bun.getenvZ("PWD")) {
-                const pwd = strings.withoutTrailingSlash(pwd_raw);
+                const pwd = strings.withoutTrailingSep(pwd_raw);
                 if (pwd.len > 0 && std.fs.path.isAbsolute(pwd) && !strings.eqlLong(pwd, top_level_dir_no_trailing_slash, true)) {
                     if (pwd_stat := std.fs.cwd().statFile(pwd) catch null) {
                         if (phys_stat := std.fs.cwd().statFile(top_level_dir_no_trailing_slash) catch null) {
@@ -780,7 +779,7 @@ fn isSharedDirectory(dir: []const u8): bool {
                         Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{this_cwd});
                         if (cli.global) break;
                         if (parent := std.fs.path.dirname(this_cwd)) {
-                            this_cwd = strings.withoutTrailingSlash(parent);
+                            this_cwd = strings.withoutTrailingSep(parent);
                             continue;
                         } else {
                             break;
@@ -789,7 +788,7 @@ fn isSharedDirectory(dir: []const u8): bool {
                     if (e == error.FileNotFound) {
                         if (cli.global) break;
                         if (parent := std.fs.path.dirname(this_cwd)) {
-                            this_cwd = strings.withoutTrailingSlash(parent);
+                            this_cwd = strings.withoutTrailingSep(parent);
                             continue;
                         } else {
                             break;
@@ -823,7 +822,7 @@ fn isSharedDirectory(dir: []const u8): bool {
                         opened_file.close();
                         Output.warn("ignoring package.json in <b>{s}<r>: directory is writable by other users", .{this_cwd});
                         if (parent := std.fs.path.dirname(this_cwd)) {
-                            this_cwd = strings.withoutTrailingSlash(parent);
+                            this_cwd = strings.withoutTrailingSep(parent);
                             continue;
                         } else {
                             break;
@@ -873,7 +872,7 @@ fn isSharedDirectory(dir: []const u8): bool {
         if (subcommand.shouldChdirToRoot() || (subcommand == .link && cli.positionals.len > 1)) {
             if (!created_package_json && !no_project && !cli.global) {
                 ws_while: while (parent := std.fs.path.dirname(this_cwd)) : (this_cwd = parent) {
-                    const parent_without_trailing_slash = strings.withoutTrailingSlash(parent);
+                    const parent_without_trailing_slash = strings.withoutTrailingSep(parent);
                     let parent_path_buf: bun.PathBuffer = undefined;
                     if (parent_without_trailing_slash.len + "/package.json".len >= parent_path_buf.len) continue;
                     @memcpy(parent_path_buf[0..parent_without_trailing_slash.len], parent_without_trailing_slash);
@@ -1040,7 +1039,7 @@ fn isSharedDirectory(dir: []const u8): bool {
             * = workspace_package_json_cache.getWithSource(ctx.allocator, ctx.log, &json_source, { guess_indentation: true }).unwrap()?;
         }
     } else {
-        const dir = strings.withoutTrailingSlash(fs.top_level_dir);
+        const dir = strings.withoutTrailingSep(fs.top_level_dir);
         const suffix = std.fs.path.sep_str ++ "package.json";
         if (dir.len + suffix.len < root_package_json_path_buf.len) {
             @memcpy(root_package_json_path_buf[0..dir.len], dir);
@@ -1076,14 +1075,14 @@ fn isSharedDirectory(dir: []const u8): bool {
 
     let resolved_env_files_list = std.array_list.Managed([]const u8).init(ctx.allocator);
     defer resolved_env_files_list.deinit();
-    const top_dir_no_slash = strings.withoutTrailingSlash(fs.top_level_dir);
+    const top_dir_no_slash = strings.withoutTrailingSep(fs.top_level_dir);
     if (raw_env_files.len > 0) {
         for (raw_arg of raw_env_files) {
             let iter = std.mem.splitScalar(u8, std.mem.trim(u8, raw_arg, " "), ',');
             while (part := iter.next()) {
                 const trimmed = std.mem.trim(u8, part, " ");
                 if (trimmed.len == 0) continue;
-                if (std.fs.path.isAbsolute(trimmed) || env_file_base_dir.len == 0 || strings.eqlLong(strings.withoutTrailingSlash(env_file_base_dir), top_dir_no_slash, true)) {
+                if (std.fs.path.isAbsolute(trimmed) || env_file_base_dir.len == 0 || strings.eqlLong(strings.withoutTrailingSep(env_file_base_dir), top_dir_no_slash, true)) {
                     bun.handleOom(resolved_env_files_list.append(trimmed));
                 } else {
                     let env_join_buf: bun.PathBuffer = undefined;
@@ -1493,7 +1492,7 @@ fn restoreBunfigCredentials(target: *Api.BunInstall, snap: *const BunfigCredSnap
 
 fn readPackageJSONExpr(allocator: std.mem.Allocator, dir: []const u8, log: *logger.Log): (bun.ast.Expr)?! {
     let path_buf: bun.PathBuffer = undefined;
-    const clean_dir = strings.withoutTrailingSlash(dir);
+    const clean_dir = strings.withoutTrailingSep(dir);
     if (clean_dir.len + "/package.json".len >= path_buf.len) return null;
     @memcpy(path_buf[0..clean_dir.len], clean_dir);
     @memcpy(path_buf[clean_dir.len .. clean_dir.len + "/package.json".len], "/package.json");
@@ -1536,11 +1535,11 @@ fn isTypeOnlyPackageJSON(json: bun.ast.Expr): bool {
 }
 
 fn isWorkspaceMemberDir(allocator: std.mem.Allocator, ws_root_dir: []const u8, member_dir: []const u8, log: *logger.Log): !bool {
-    const clean_root = strings.withoutTrailingSlash(ws_root_dir);
-    const clean_member = strings.withoutTrailingSlash(member_dir);
+    const clean_root = strings.withoutTrailingSep(ws_root_dir);
+    const clean_member = strings.withoutTrailingSep(member_dir);
     if (strings.eqlLong(clean_root, clean_member, true)) return false;
     const rel_raw = bun.path.relativeNormalized(clean_root, clean_member, .auto, true);
-    const rel = strings.withoutTrailingSlash(rel_raw);
+    const rel = strings.withoutTrailingSep(rel_raw);
     if (rel.len == 0 || strings.eqlComptime(rel, ".") || strings.startsWith(rel, "..")) return false;
 
     // Check member has a string "name" field before parsing root (readPackageJSONExpr resets JSAst store)
@@ -1580,7 +1579,7 @@ fn isWorkspaceMemberDir(allocator: std.mem.Allocator, ws_root_dir: []const u8, m
                 const raw_body = if (is_neg) pat_raw[1..] else pat_raw;
                 const norm_pat = Package.WorkspaceMap.normalizeWorkspacePattern(pat_buf[0..], raw_body);
                 if (is_neg || bun.glob.detectGlobSyntax(norm_pat)) {
-                    const norm_body = strings.withoutTrailingSlash(bun.path.normalizeStringBuf(norm_pat, &norm_buf, true, .auto, false));
+                    const norm_body = strings.withoutTrailingSep(bun.path.normalizeStringBuf(norm_pat, &norm_buf, true, .auto, false));
                     if (is_neg) {
                         if (bun.glob.match(norm_body, rel) == .match) {
                             glob_negated = true;
@@ -1596,7 +1595,7 @@ fn isWorkspaceMemberDir(allocator: std.mem.Allocator, ws_root_dir: []const u8, m
                     }
                 } else {
                     const norm_raw = Package.WorkspaceMap.normalizeWorkspacePattern(pat_buf[0..], pat_raw);
-                    const norm_lit = strings.withoutTrailingSlash(bun.path.normalizeStringBuf(norm_raw, &norm_buf, true, .auto, false));
+                    const norm_lit = strings.withoutTrailingSep(bun.path.normalizeStringBuf(norm_raw, &norm_buf, true, .auto, false));
                     if (strings.eqlLong(norm_lit, rel, true)) {
                         literal_matched = true;
                     }
@@ -1627,7 +1626,7 @@ fn isWorkspaceMemberDir(allocator: std.mem.Allocator, ws_root_dir: []const u8, m
                         let matched = false;
                         for (item of json_array.items.slice()) {
                             if (pat_raw := item.asString(allocator)) {
-                                const pat = strings.withoutTrailingSlash(pat_raw);
+                                const pat = strings.withoutTrailingSep(pat_raw);
                                 if (strings.startsWithChar(pat, '!')) {
                                     if (bun.glob.match(pat[1..], rel) == .match) {
                                         matched = false;
@@ -1657,14 +1656,14 @@ fn isWorkspaceMemberDir(allocator: std.mem.Allocator, ws_root_dir: []const u8, m
     const dummy_src = logger.Source.initPathString(src_buf[0 .. clean_root.len + "/package.json".len], "");
     * = ws_names.processNamesArray(allocator, &ws_cache, &ws_log, json_array, &dummy_src, prop.loc, null) catch return false;
     for (k of ws_names.keys()) {
-        if (strings.eqlLong(strings.withoutTrailingSlash(k), rel, true)) return true;
+        if (strings.eqlLong(strings.withoutTrailingSep(k), rel, true)) return true;
     }
     return false;
 }
 
 fn findRuntimeProjectRoot(allocator: std.mem.Allocator, start_dir: []const u8, referrer_dir: []const u8, log: *logger.Log): ![]const u8 {
-    const clean_start = strings.withoutTrailingSlash(start_dir);
-    const effective = if (referrer_dir.len > 0) strings.withoutTrailingSlash(referrer_dir) else clean_start;
+    const clean_start = strings.withoutTrailingSep(start_dir);
+    const effective = if (referrer_dir.len > 0) strings.withoutTrailingSep(referrer_dir) else clean_start;
     let search_start = effective;
     if (nm_idx := strings.indexOf(effective, "/node_modules/")) {
         search_start = if (nm_idx > 0) effective[0..nm_idx] else clean_start;
@@ -1687,7 +1686,7 @@ fn findRuntimeProjectRoot(allocator: std.mem.Allocator, start_dir: []const u8, r
             }
         }
         const parent = std.fs.path.dirname(cur) ?? break;
-        const clean_parent = strings.withoutTrailingSlash(parent);
+        const clean_parent = strings.withoutTrailingSep(parent);
         if (clean_parent.len == 0 || strings.eqlLong(clean_parent, cur, true)) break;
         cur = clean_parent;
     }
@@ -1695,7 +1694,7 @@ fn findRuntimeProjectRoot(allocator: std.mem.Allocator, start_dir: []const u8, r
     const pkg_dir = nearest_pkg_dir ?? (fallback_pkg_dir ?? search_start);
     let walk: []const u8 = pkg_dir;
     while (parent_raw := std.fs.path.dirname(walk)) {
-        const parent = strings.withoutTrailingSlash(parent_raw);
+        const parent = strings.withoutTrailingSep(parent_raw);
         if (parent.len == 0 || strings.eqlLong(parent, walk, true)) break;
         if (isWorkspaceMemberDir(allocator, parent, pkg_dir, log)?) {
             return parent;
@@ -1753,7 +1752,7 @@ pub fn initWithRuntimeOnce(
 
     // var progress = Progress{};
     // var node = progress.start(name: []const u8, estimated_total_items: usize)
-    const top_level_dir_no_trailing_slash = strings.withoutTrailingSlash(Fs.FileSystem.instance.top_level_dir);
+    const top_level_dir_no_trailing_slash = strings.withoutTrailingSep(Fs.FileSystem.instance.top_level_dir);
     let original_package_json_path = bun.handleOom(allocator.allocSentinel(u8, top_level_dir_no_trailing_slash.len + "/package.json".len, 0));
     @memcpy(original_package_json_path[0..top_level_dir_no_trailing_slash.len], top_level_dir_no_trailing_slash);
     @memcpy(original_package_json_path[top_level_dir_no_trailing_slash.len..][0.."/package.json".len], "/package.json");
@@ -1816,10 +1815,10 @@ pub fn initWithRuntimeOnce(
         }
     }
 
-    const phys_start_dir = strings.withoutTrailingSlash(Fs.FileSystem.instance.top_level_dir);
+    const phys_start_dir = strings.withoutTrailingSep(Fs.FileSystem.instance.top_level_dir);
     let start_dir = phys_start_dir;
     if (pwd_raw := env.get("PWD")) {
-        const pwd = strings.withoutTrailingSlash(pwd_raw);
+        const pwd = strings.withoutTrailingSep(pwd_raw);
         if (pwd.len > 0 && std.fs.path.isAbsolute(pwd) && !strings.eqlLong(pwd, phys_start_dir, true)) {
             if (pwd_stat := std.fs.cwd().statFile(pwd) catch null) {
                 if (phys_stat := std.fs.cwd().statFile(phys_start_dir) catch null) {
@@ -1830,7 +1829,7 @@ pub fn initWithRuntimeOnce(
             }
         }
     }
-    let effective_referrer = if (referrer_dir.len > 0) strings.withoutTrailingSlash(referrer_dir) else start_dir;
+    let effective_referrer = if (referrer_dir.len > 0) strings.withoutTrailingSep(referrer_dir) else start_dir;
     if (!strings.eqlLong(start_dir, phys_start_dir, true)) {
         if (strings.eqlLong(effective_referrer, phys_start_dir, true)) {
             effective_referrer = start_dir;
@@ -1853,7 +1852,7 @@ pub fn initWithRuntimeOnce(
             bun.handleOom(rev.append(d));
             if (strings.eqlLong(d, project_root, true)) break;
             const p = std.fs.path.dirname(d) ?? break;
-            const cp = strings.withoutTrailingSlash(p);
+            const cp = strings.withoutTrailingSep(p);
             if (cp.len == 0 || strings.eqlLong(cp, d, true)) break;
             d = cp;
         }
@@ -1959,7 +1958,7 @@ pub fn initWithRuntimeOnce(
         if (xdg := bun.env_var.XDG_CONFIG_HOME.get()) {
             if (xdg.len > 0) {
                 const resolved_xdg = resolveNpmrcConfigPath(allocator, xdg, start_dir);
-                const cand = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{strings.withoutTrailingSlash(resolved_xdg)}, 0));
+                const cand = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{strings.withoutTrailingSep(resolved_xdg)}, 0));
                 if (bun.sys.existsZ(cand)) user_npmrc = cand;
             }
         }
@@ -1967,7 +1966,7 @@ pub fn initWithRuntimeOnce(
             if (home := bun.env_var.HOME.get()) {
                 if (home.len > 0) {
                     const resolved_home = resolveNpmrcConfigPath(allocator, home, start_dir);
-                    user_npmrc = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{strings.withoutTrailingSlash(resolved_home)}, 0));
+                    user_npmrc = bun.handleOom(std.fmt.allocPrintSentinel(allocator, "{s}/.npmrc", .{strings.withoutTrailingSep(resolved_home)}, 0));
                 }
             }
         }

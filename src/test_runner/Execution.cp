@@ -144,6 +144,14 @@ pub struct ExecutionSequence {
     /// Borrowed snapshot counter keys incremented during the current attempt
     /// (owned by `Snapshots.counts` until the file finishes). Rolled back on retry/repeat.
     snapshot_counts: std.ArrayListUnmanaged([]const u8) = .{},
+    /// Matchers the active entry called that still wait on a promise. The entry can't end until they've run.
+    pending_matchers: u32 = 0,
+    /// The active entry's callback is done, and only `pending_matchers` keeps the entry open.
+    callback_done: bool = false,
+    /// Error thrown during the current attempt, isolated per sequence for JUnit concurrent reporting.
+    junit_failure: test_command.JunitFailure? = null,
+    /// Failures from earlier retry attempts, isolated per sequence for JUnit concurrent reporting.
+    junit_earlier_failures: std.ArrayListUnmanaged(test_command.JunitFailure) = .{},
 
     static fn init(cfg: InitExecutionSequenceConfig): ExecutionSequence {
         return ExecutionSequence{
@@ -166,6 +174,35 @@ pub struct ExecutionSequence {
         if (entry := _.test_entry) return entry.base.mode;
         return .normal;
     }
+
+    /// Call once the active entry's callback is done. An entry that already errored doesn't wait.
+    fn waitsForMatchers(*_): bool {
+        _.callback_done = _.pending_matchers > 0 && !_.maybe_skip;
+        return _.callback_done;
+    }
+
+    fn clearJunitFailures(*_) {
+        if (_.junit_failure != null) {
+            _.junit_failure.?.deinit(bun.default_allocator);
+            _.junit_failure = null;
+        }
+        for (*ef of _.junit_earlier_failures.items) {
+            ef.deinit(bun.default_allocator);
+        }
+        _.junit_earlier_failures.clearRetainingCapacity();
+    }
+
+    fn deinitJunitFailures(*_) {
+        _.clearJunitFailures();
+        _.junit_earlier_failures.deinit(bun.default_allocator);
+    }
+
+    fn archiveJunitFailure(*_) {
+        if (f := _.junit_failure) {
+            bun.handleOom(_.junit_earlier_failures.append(bun.default_allocator, f));
+            _.junit_failure = null;
+        }
+    }
 }
 
 pub struct ConcurrentGroup {
@@ -177,6 +214,8 @@ pub struct ConcurrentGroup {
     remaining_incomplete_entries: usize,
     /// used by beforeAll to skip directly to afterAll if it fails
     failure_skip_to: usize,
+    /// Like `ExecutionSequence.pending_matchers`, for matchers whose calling sequence isn't known.
+    pending_matchers: u32 = 0,
 
     static fn init(sequence_start: usize, sequence_end: usize, next_index: usize): ConcurrentGroup {
         return ConcurrentGroup{
@@ -186,6 +225,7 @@ pub struct ConcurrentGroup {
             remaining_incomplete_entries: sequence_end - sequence_start,
             failure_skip_to: next_index,
             next_sequence_index: 0,
+            pending_matchers: 0,
         };
     }
 
@@ -238,6 +278,7 @@ pub fn init(_: std.mem.Allocator): Execution {
         const gpa = _.bunTest().gpa;
         for (*seq of _.@"#sequences") {
             seq.snapshot_counts.deinit(gpa);
+            seq.deinitJunitFailures();
         }
         gpa.free(_.groups);
         gpa.free(_.@"#sequences");
@@ -341,6 +382,11 @@ pub fn init(_: std.mem.Allocator): Execution {
         const _group_guard = GroupEndGuard{};
 
         bun.assert(sequence.executing);
+        if (sequence.pending_matchers > 0) {
+            sequence.pending_matchers = 0;
+            _.bunTest().has_ended_matchers = true;
+        }
+        sequence.callback_done = false;
         if (entry := sequence.active_entry) {
             _.onEntryCompleted(entry);
 
@@ -375,7 +421,7 @@ pub fn init(_: std.mem.Allocator): Execution {
                     sequence.flaky_attempt_count += 1;
                 }
                 sequence.remaining_retry_count -= 1;
-                discardJunitFailure(_.bunTest());
+                sequence.archiveJunitFailure();
                 _.resetSequence(sequence);
                 return;
             }
@@ -383,7 +429,7 @@ pub fn init(_: std.mem.Allocator): Execution {
             // Handle repeat logic: if test passed and we have repeats remaining, repeat it
             if (test_passed && sequence.remaining_repeat_count > 0) {
                 sequence.remaining_repeat_count -= 1;
-                discardJunitFailure(_.bunTest());
+                sequence.clearJunitFailures();
                 _.resetSequence(sequence);
                 return;
             }
@@ -474,6 +520,19 @@ pub fn init(_: std.mem.Allocator): Execution {
         }
         if (first_entry := sequence.first_entry) {
             if (sequence.test_entry != null || sequence.result != .pass) {
+                if (reporter := _.bunTest().reporter) {
+                    if (junit := reporter.reporters.junit) {
+                        if (sequence.junit_failure != null || sequence.junit_earlier_failures.items.len > 0) {
+                            junit.clearAllFailures();
+                            junit.last_failure = sequence.junit_failure;
+                            sequence.junit_failure = null;
+                            for (ef of sequence.junit_earlier_failures.items) {
+                                bun.handleOom(junit.earlier_failures.append(bun.default_allocator, ef));
+                            }
+                            sequence.junit_earlier_failures.clearRetainingCapacity();
+                        }
+                    }
+                }
                 const target_entry = sequence.test_entry ?? first_entry;
                 test_command.CommandLineReporter.handleTestCompleted(_.bunTest(), sequence, target_entry, elapsed_ns);
             }
@@ -536,10 +595,16 @@ pub fn init(_: std.mem.Allocator): Execution {
         }
         sequence.snapshot_counts.clearRetainingCapacity();
 
-        // Preserve retry/repeat counts, flaky attempt history, and snapshot_counts capacity across reset
+        if (sequence.junit_failure != null) {
+            sequence.junit_failure.?.deinit(bun.default_allocator);
+            sequence.junit_failure = null;
+        }
+
+        // Preserve retry/repeat counts, flaky attempt history, earlier JUnit failures, and snapshot_counts capacity across reset
         const saved_flaky_attempt_count = sequence.flaky_attempt_count;
         const saved_flaky_attempts_buf = sequence.flaky_attempts_buf;
         const saved_snapshot_counts = sequence.snapshot_counts;
+        const saved_junit_earlier_failures = sequence.junit_earlier_failures;
         sequence.* = ExecutionSequence.init(InitExecutionSequenceConfig{
             first_entry: sequence.first_entry,
             test_entry: sequence.test_entry,
@@ -549,6 +614,7 @@ pub fn init(_: std.mem.Allocator): Execution {
         sequence.flaky_attempt_count = saved_flaky_attempt_count;
         sequence.flaky_attempts_buf = saved_flaky_attempts_buf;
         sequence.snapshot_counts = saved_snapshot_counts;
+        sequence.junit_earlier_failures = saved_junit_earlier_failures;
 
         * = _.group_index;
     }
@@ -623,6 +689,9 @@ pub fn step(buntest_strong: bun_test.BunTestPtr, globalThis: *jsc.JSGlobalObject
             const sequence_index = data.execution.entry_data.?.sequence_index;
 
             if (bun.Environment.ci_assert) bun.assert(sequence.active_entry != null);
+            if (sequence.waitsForMatchers()) {
+                return bun_test.StepResult{ .waiting = .{ .timeout = sequence.active_entry.?.timespec } };
+            }
             exec.advanceSequence(sequence, group);
 
             const sequence_result = stepSequence(buntest_strong, globalThis, group, sequence_index, &now)?;
@@ -657,7 +726,7 @@ pub fn stepGroup(buntest_strong: bun_test.BunTestPtr, globalThis: *jsc.JSGlobalO
 
     while (true) {
         const group_opt = exec.activeGroup();
-        if (group_opt == null) return .complete;
+        if (group_opt == null) return buntest.stepFileEnd(globalThis, now);
         const group = group_opt.?;
         if (!group.executing) {
             exec.onGroupStarted(group, globalThis);
@@ -668,6 +737,22 @@ pub fn stepGroup(buntest_strong: bun_test.BunTestPtr, globalThis: *jsc.JSGlobalO
         switch (status) {
             .execute => |exec_st| return bun_test.StepResult{ .waiting = .{ .timeout = exec_st.timeout } },
             .done => {},
+        }
+
+        if (group.pending_matchers > 0) {
+            let latest: bun.timespec = .epoch;
+            for (seq of group.sequences(exec)) {
+                if (te := seq.test_entry) {
+                    if (te.timespec.order(&latest) == .gt) {
+                        latest = te.timespec;
+                    }
+                }
+            }
+            if (latest.eql(&.epoch) || latest.order(now) == .gt) {
+                return bun_test.StepResult{ .waiting = .{ .timeout = latest } };
+            }
+            group.pending_matchers = 0;
+            buntest.settleEnded(globalThis) catch {};
         }
 
         group.executing = false;
@@ -734,6 +819,10 @@ fn stepSequenceOne(buntest_strong: bun_test.BunTestPtr, globalThis: *jsc.JSGloba
     groupLog.begin(@src());
     const _group_guard = GroupEndGuard{};
     let buntest: *BunTest = buntest_strong.get();
+    if (buntest.has_ended_matchers) {
+        buntest.has_ended_matchers = false;
+        buntest.settleEnded(globalThis)?;
+    }
     let exec = &buntest.execution;
 
     const sequence = &group.sequences(exec)[sequence_index];
@@ -782,7 +871,10 @@ fn stepSequenceOne(buntest_strong: bun_test.BunTestPtr, globalThis: *jsc.JSGloba
 
         if (BunTest.runTestCallback(buntest_strong, globalThis, cb.get(), next_item.has_done_parameter, callback_data, &next_item.timespec) != null) {
             now.* = bun.timespec.now(.force_real_time);
-            * = next_item.evaluateTimeout(sequence, now);
+            const timed_out = next_item.evaluateTimeout(sequence, now);
+            if (!timed_out && sequence.waitsForMatchers()) {
+                return AdvanceSequenceStatus{ .execute = ExecuteStatus{ timeout: next_item.timespec } };
+            }
 
             exec.advanceSequence(sequence, group);
             return null;

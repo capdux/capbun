@@ -603,7 +603,7 @@ pub fn updateKeepalive(self: *QuicEndpoint) void {
                 return;
             }
             const listening = (if (self.state) |st| (st.listening != 0) else false);
-            const busy = (listening or (self.inner.sessions.items.len > 0));
+            const busy = ((listening or self.closing) or (self.inner.sessions.items.len > 0));
             const vm = self.global.bunVM();
             if (busy) {
                 _ = self.inner.poll_ref.ref(vm);
@@ -2170,6 +2170,9 @@ pub fn onMiniConnFailed(owner: ?*anyopaque, peer_sa: ?*const posix.sockaddr, err
         const sa = ((peer_sa) orelse { return; });
         const peer = storedAddrFromSockaddr(sa);
         _ = ep.discardEarlyKeylog(peer);
+        const PEER_CLOSE_BIT: u64 = cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u64, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(1)) else cp_cast_int(u64, 1)), 63);
+        const code = (if (((error_code & PEER_CLOSE_BIT) != 0)) (error_code & (~PEER_CLOSE_BIT)) else error_code);
+        const reason: []const u8 = (if ((((error_code & PEER_CLOSE_BIT) != 0) or (error_code == 0))) "" else "handshake failed");
         var i: usize = 0;
         _ = &i;
         while ((i < ep.inner.provisional.items.len)) {
@@ -2180,9 +2183,6 @@ pub fn onMiniConnFailed(owner: ?*anyopaque, peer_sa: ?*const posix.sockaddr, err
                 _ = removed.__cp_deinit();
                 if (ep.liveSession(removed.sess)) |sess| {
                     _ = &sess;
-                    const PEER_CLOSE_BIT: u64 = cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u64, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(1)) else cp_cast_int(u64, 1)), 63);
-                    const code = (if (((error_code & PEER_CLOSE_BIT) != 0)) (error_code & (~PEER_CLOSE_BIT)) else error_code);
-                    const reason: []const u8 = (if ((((error_code & PEER_CLOSE_BIT) != 0) or (error_code == 0))) "" else "handshake failed");
                     _ = sess.pushEvent(session.SessionEvent{ .peer_close = .{ .app_error = false, .code = code, .reason = dupeBytes(reason) } });
                     _ = sess.pushEvent(session.SessionEvent.closed);
                     _ = sess.scheduleProcess();
@@ -2190,6 +2190,22 @@ pub fn onMiniConnFailed(owner: ?*anyopaque, peer_sa: ?*const posix.sockaddr, err
                 return;
             }
             i = (i + 1);
+        }
+        if ((((ep.server_engine != null) and (!ep.closing)) and (!ep.closed))) {
+            const sess = (blk_catch_16: { break :blk_catch_16 ((session.QuicSession.create(ep.global, (blk_u_78: {
+            break :blk_u_78 (&ep.inner.vtable);
+
+}), ep, ((ep.inner.this_value.tryGet()) orelse (JSValue.js_undefined)), null, true)) catch |e| { _ = &e; _ = ep.global.reportUncaughtExceptionFromError(e);
+            return; }); });
+            sess.local_addr = ep.local_addr;
+            sess.remote_addr = peer;
+            _ = ep.applyServerSessionOptions(ep.global, sess);
+            _ = (blk_catch_17: { break :blk_catch_17 ((ep.inner.sessions.append(sess)) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 bun.outOfMemory(); }); });
+            _ = (blk_catch_18: { break :blk_catch_18 ((ep.inner.pending_new_sessions.append(sess)) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 bun.outOfMemory(); }); });
+            _ = ep.addStat(IDX_STATS_SERVER_SESSIONS, 1);
+            _ = sess.pushEvent(session.SessionEvent{ .peer_close = .{ .app_error = false, .code = code, .reason = dupeBytes(reason) } });
+            _ = sess.pushEvent(session.SessionEvent.closed);
+            _ = ep.scheduleProcess();
         }
 }
 
@@ -2202,18 +2218,18 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
         var i: c_uint = 0;
         _ = &i;
         while ((i < n)) : (i = (i + 1)) {
-            const spec: *const ffi.lsquic_out_spec = (blk_u_78: {
-            break :blk_u_78 @ptrFromInt((@intFromPtr(specs) + ((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(usize, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(i)) else cp_cast_int(usize, i)) * stride)));
+            const spec: *const ffi.lsquic_out_spec = (blk_u_79: {
+            break :blk_u_79 @ptrFromInt((@intFromPtr(specs) + ((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(usize, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(i)) else cp_cast_int(usize, i)) * stride)));
 
 });
             var iovlen: usize = 0;
             _ = &iovlen;
-            const iov_ptr = ffi.us_nq_spec_iov(spec, (blk_u_79: {
-            break :blk_u_79 (&iovlen);
+            const iov_ptr = ffi.us_nq_spec_iov(spec, (blk_u_80: {
+            break :blk_u_80 (&iovlen);
 
 }));
-            const iov: [*]const ffi.iovec = (blk_u_80: {
-            break :blk_u_80 @ptrCast(iov_ptr);
+            const iov: [*]const ffi.iovec = (blk_u_81: {
+            break :blk_u_81 @ptrCast(iov_ptr);
 
 });
             var total: usize = 0;
@@ -2221,13 +2237,13 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
             var payload_ptr: ?[*]const u8 = null;
             _ = &payload_ptr;
             if ((iovlen == 1)) {
-                const v = (blk_u_81: {
-                break :blk_u_81 (&iov[0]);
+                const v = (blk_u_82: {
+                break :blk_u_82 (&iov[0]);
 
 });
                 if (((v.iov_base != null) and (v.iov_len > 0))) {
-                    payload_ptr = (blk_u_82: {
-                    break :blk_u_82 @as([*]const u8, @ptrCast(@alignCast(v.iov_base.?)));
+                    payload_ptr = (blk_u_83: {
+                    break :blk_u_83 @as([*]const u8, @ptrCast(@alignCast(v.iov_base.?)));
 
 });
                     total = v.iov_len;
@@ -2238,18 +2254,18 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
                     var j: usize = 0;
                     _ = &j;
                     while ((j < iovlen)) : (j = (j + 1)) {
-                        const v = (blk_u_83: {
-                        break :blk_u_83 (&iov[@as(usize, @intCast(j))]);
+                        const v = (blk_u_84: {
+                        break :blk_u_84 (&iov[@as(usize, @intCast(j))]);
 
 });
                         if (((v.iov_base == null) or (v.iov_len == 0))) {
                             continue;
                         }
-                        const src = (blk_u_84: {
-                        break :blk_u_84 @as([*]const u8, @ptrCast(@alignCast(v.iov_base.?)))[0..v.iov_len];
+                        const src = (blk_u_85: {
+                        break :blk_u_85 @as([*]const u8, @ptrCast(@alignCast(v.iov_base.?)))[0..v.iov_len];
 
 });
-                        _ = (blk_catch_16: { break :blk_catch_16 ((ep.inner.send_scratch.appendSlice(src)) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 bun.outOfMemory(); }); });
+                        _ = (blk_catch_19: { break :blk_catch_19 ((ep.inner.send_scratch.appendSlice(src)) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 bun.outOfMemory(); }); });
                     }
                     total = ep.inner.send_scratch.items.len;
                     if ((total > 0)) {
@@ -2282,8 +2298,8 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
             }
             const payloads_arr: [1]uws.udp.PayloadPtr = [1]uws.udp.PayloadPtr{ payload_ptr.? };
             const lens_arr: [1]usize = [1]usize{ total };
-            const addrs_arr: [1]uws.udp.ConstRawPtr = [1]uws.udp.ConstRawPtr{ (blk_u_85: {
-            break :blk_u_85 @ptrCast(@constCast(dest_sa));
+            const addrs_arr: [1]uws.udp.ConstRawPtr = [1]uws.udp.ConstRawPtr{ (blk_u_86: {
+            break :blk_u_86 @ptrCast(@constCast(dest_sa));
 
 }) };
             const send_fn = uws.udp.Socket.send;

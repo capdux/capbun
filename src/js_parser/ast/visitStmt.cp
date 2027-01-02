@@ -733,6 +733,9 @@ fn VisitStmtVisitors(
         static fn s_label(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Label)! {
             p.pushScopeForVisitPass(.label, stmt.loc) catch unreachable;
             const name = p.loadNameFromRef(data.name.ref.?);
+            if (js_lexer.StrictModeReservedWords.has(name)) {
+                p.markStrictModeFeature(.reserved_word, js_lexer.rangeOfIdentifier(p.source, data.name.loc), name) catch unreachable;
+            }
             const sym_ref = p.newSymbol(.label, name) catch unreachable;
             data.name.ref = sym_ref;
             p.current_scope.label_ref = sym_ref;
@@ -1037,6 +1040,12 @@ fn VisitStmtVisitors(
                 }
             }
 
+            if (data.value != null) {
+                if (call_stmt := p.keepFrameForReturnedCall(&data.value.?)) {
+                    stmts.append(call_stmt)?;
+                }
+            }
+
             stmts.append(stmt.*)?;
         }
         static fn s_block(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Block)! {
@@ -1068,6 +1077,7 @@ fn VisitStmtVisitors(
             stmts.append(stmt.*)?;
         }
         static fn s_with(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.With)! {
+            p.markStrictModeFeature(.with_statement, logger.Range{ loc: stmt.loc, len: 4 }, "") catch unreachable;
             data.value = p.visitExpr(data.value);
 
             p.pushScopeForVisitPass(.with, data.body_loc) catch unreachable;

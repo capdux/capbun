@@ -4,6 +4,7 @@ const DiffFormatter = diff_format_mod.DiffFormatter;
 import pretty_format_mod from "./pretty_format.zig";
 const JestPrettyFormat = pretty_format_mod.JestPrettyFormat;
 import dom_format from "../runtime/test_runner/dom_format.zig";
+import expect_deferred from "../runtime/test_runner/expect_deferred.zig";
 import print_diff_mod from "./diff/printDiff.zig";
 const DiffConfig = print_diff_mod.DiffConfig;
 const printDiffMain = print_diff_mod.printDiffMain;
@@ -215,6 +216,78 @@ pub enum _ExpectPromiseFlag: u2 {
     none = 0,
     resolves = 1,
     rejects = 2,
+    poll = 3,
+}
+
+pub struct MatcherTrampolineCtx {
+    client: *Expect!,
+    callframe: *CallFrame!,
+}
+
+pub fn WrappedMatcher(comptime matcher_fn: auto): type {
+    return struct {
+        static fn trampoline(raw_ctx: *!?, globalThis: *JSGlobalObject, _: *const expect_deferred.MatcherCall!): bun.JSError!JSValue {
+            const ctx = unsafe { raw_ctx as *MatcherTrampolineCtx! };
+            return matcher_fn(unsafe { ctx.client }, globalThis, unsafe { ctx.callframe });
+        }
+
+        static fn call(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+            Expect.ensureDeferredHooks();
+            let ctx = MatcherTrampolineCtx{ client: unsafe { client as *Expect! }, callframe: unsafe { callframe as *CallFrame! } };
+            const args = callframe.arguments();
+            const args_ptr: ([*]const JSValue!)? = if (args.len > 0) unsafe { args.ptr } else null;
+            return expect_deferred.expectCallMatcher(
+                unsafe { client as *!? },
+                callframe.@"this"(),
+                globalThis,
+                callframe.callee(),
+                args_ptr,
+                args.len,
+                client.deferredFlagsBits(),
+                unsafe { &ctx as *!? },
+                trampoline,
+            );
+        }
+    };
+}
+
+fn expectHookCapturedValueGet(this_val: JSValue): JSValue? {
+    return Expect.js.capturedValueGetCached(this_val);
+}
+
+fn expectHookCapturedValueSet(this_val: JSValue, global: *JSGlobalObject, val: JSValue) {
+    Expect.js.capturedValueSetCached(this_val, global, val);
+}
+
+fn expectHookResultValueGet(this_val: JSValue): JSValue? {
+    return Expect.js.resultValueGetCached(this_val);
+}
+
+fn expectHookResultValueSet(this_val: JSValue, global: *JSGlobalObject, val: JSValue) {
+    Expect.js.resultValueSetCached(this_val, global, val);
+}
+
+fn expectHookCreatePrivateCopy(raw_expect: *!?, global: *JSGlobalObject, flags_bits: u8, with_parent: bool): bun.JSError!JSValue {
+    const src = unsafe { raw_expect as *Expect! };
+    return Expect.createPrivateCopy(src, global, flags_bits, with_parent);
+}
+
+fn expectHookAddCallCounter(raw_expect: *!?, delta: i32) {
+    if (raw_expect == null) return;
+    const src = unsafe { raw_expect as *Expect! };
+    src.addExpectCallCounter(delta);
+}
+
+fn expectHookIsVitest(raw_expect: *!?): bool {
+    if (raw_expect == null) return false;
+    const src = unsafe { raw_expect as *Expect! };
+    return src.is_vitest;
+}
+
+fn expectHookReportSoftFailure(raw_expect: *!?, global: *JSGlobalObject, err_val: JSValue): bool {
+    if (raw_expect == null) return false;
+    const src = unsafe { raw_expect as *Expect! };
+    return src.reportSoftFailure(global, err_val);
 }
 
 @packed(u8)
@@ -313,8 +386,106 @@ pub struct Expect {
     pending_not: bool = false,
     has_pending_promise: bool = false,
     pending_promise: _ExpectPromiseFlag = .none,
+    is_soft: bool = false,
+    is_vitest: bool = false,
     parent: (*bun.jsc.Jest.bun_test.BunTest.RefData)?,
     custom_label: bun.String = bun.String.empty,
+
+    static let deferred_hooks_registered: bool = false;
+
+    static fn ensureDeferredHooks() {
+        if (!deferred_hooks_registered) {
+            deferred_hooks_registered = true;
+            expect_deferred.registerExpectHooks(expect_deferred.ExpectHooks{
+                capturedValueGet: expectHookCapturedValueGet,
+                capturedValueSet: expectHookCapturedValueSet,
+                resultValueGet: expectHookResultValueGet,
+                resultValueSet: expectHookResultValueSet,
+                createPrivateCopy: expectHookCreatePrivateCopy,
+                addCallCounter: expectHookAddCallCounter,
+                isVitest: expectHookIsVitest,
+                reportSoftFailure: expectHookReportSoftFailure,
+            });
+        }
+    }
+
+    fn deferredFlagsBits(): u8 {
+        let bits: u8 = 0;
+        if (_.flags.not) bits |= 0x01;
+        switch (_.flags.promise) {
+            .resolves => bits |= (1 << 1),
+            .rejects => bits |= (2 << 1),
+            .poll => bits |= 0x08,
+            .none => {},
+        }
+        if (_.is_soft) bits |= 0x10;
+        return bits;
+    }
+
+    fn addExpectCallCounter(*_, delta: i32) {
+        if (_.parent == null) return;
+        const parent = _.parent.?;
+        const buntest_opt = parent.bunTest();
+        if (buntest_opt == null) return;
+        let buntest_strong = DeinitGuard<bun.jsc.Jest.bun_test.BunTestPtr>{ val: buntest_opt.? };
+        const buntest = buntest_strong.val.get();
+        if (sequence := parent.phase.sequence(buntest)) {
+            if (delta >= 0) {
+                sequence.expect_call_count = std.math.add(u32, sequence.expect_call_count, @intCast(delta)) catch std.math.maxInt(u32);
+            } else {
+                const sub: u32 = @intCast(-delta);
+                sequence.expect_call_count = if (sequence.expect_call_count >= sub) sequence.expect_call_count - sub else 0;
+            }
+        }
+    }
+
+    fn reportSoftFailure(*_, global: *JSGlobalObject, err_val: JSValue): bool {
+        if (_.parent == null) return false;
+        const parent = _.parent.?;
+        const buntest_opt = parent.bunTest();
+        if (buntest_opt == null) return false;
+        let buntest_strong = DeinitGuard<bun.jsc.Jest.bun_test.BunTestPtr>{ val: buntest_opt.? };
+        const buntest = buntest_strong.val.get();
+        if (parent.phase.sequence(buntest) == null) return false;
+        buntest.onUncaughtException(global, err_val, false, parent.phase);
+        return true;
+    }
+
+    static fn createPrivateCopy(src: *Expect, globalThis: *JSGlobalObject, flags_bits: u8, with_parent: bool): bun.JSError!JSValue {
+        let expect = globalThis.bunVM().allocator.create(Expect) catch return globalThis.throwOutOfMemory();
+        const f = expect_deferred.Flags{ bits: flags_bits };
+        let promise_flag: _ExpectPromiseFlag = .none;
+        if (f.poll()) {
+            promise_flag = .poll;
+        } else {
+            switch (f.promise()) {
+                .resolves => promise_flag = .resolves,
+                .rejects => promise_flag = .rejects,
+                .none => promise_flag = .none,
+            }
+        }
+        let cloned_label = src.custom_label.clone();
+        let parent_ref: (*bun.jsc.Jest.bun_test.BunTest.RefData)? = null;
+        if (with_parent) {
+            if (p := src.parent) {
+                parent_ref = p.dupe();
+            }
+        }
+        expect.* = Expect{
+            flags: Flags{
+                promise: promise_flag,
+                not: f.isNot(),
+                asymmetric_matcher_constructor_type: src.flags.asymmetric_matcher_constructor_type,
+            },
+            is_soft: f.soft(),
+            is_vitest: src.is_vitest,
+            parent: parent_ref,
+            custom_label: cloned_label,
+        };
+        const js_val = expect.toJS(globalThis);
+        js_val.ensureStillAlive();
+        return js_val;
+    }
 
     pub const TestScope = _TestScope;
 
@@ -360,7 +531,7 @@ pub struct Expect {
                 const chain = switch (flags.promise) {
                     .resolves => if (flags.not) Output.prettyFmt("resolves<d>.<r>not<d>.<r>", colors) else Output.prettyFmt("resolves<d>.<r>", colors),
                     .rejects => if (flags.not) Output.prettyFmt("rejects<d>.<r>not<d>.<r>", colors) else Output.prettyFmt("rejects<d>.<r>", colors),
-                    .none => if (flags.not) Output.prettyFmt("not<d>.<r>", colors) else "",
+                    .none, .poll => if (flags.not) Output.prettyFmt("not<d>.<r>", colors) else "",
                 };
                 switch (custom_label.isEmpty()) {
                     inline else => |use_default_label| {
@@ -398,6 +569,9 @@ pub struct Expect {
         const cur = if (_.active_matcher_depth > 0 && _.has_pending_promise) _.pending_promise else _.flags.promise;
         const next: _ExpectPromiseFlag = switch (cur) {
             .resolves, .none => .resolves,
+            .poll => {
+                return globalThis.throw("expect.poll() does not support .resolves", .{});
+            },
             .rejects => {
                 return globalThis.throw("Cannot chain .resolves() after .rejects()", .{});
             },
@@ -415,6 +589,9 @@ pub struct Expect {
         const cur = if (_.active_matcher_depth > 0 && _.has_pending_promise) _.pending_promise else _.flags.promise;
         const next: _ExpectPromiseFlag = switch (cur) {
             .none, .rejects => .rejects,
+            .poll => {
+                return globalThis.throw("expect.poll() does not support .rejects", .{});
+            },
             .resolves => {
                 return globalThis.throw("Cannot chain .rejects() after .resolves()", .{});
             },
@@ -462,6 +639,48 @@ pub struct Expect {
     static fn processPromise(custom_label: bun.String, flags: Expect.Flags, globalThis: *JSGlobalObject, value: JSValue, matcher_name: auto, matcher_params: auto, comptime silent: bool): bun.JSError!JSValue {
         switch (flags.promise) {
             inline .resolves, .rejects => |resolution| {
+                if (settled := expect_deferred.currentSettled()) {
+                    switch (settled.kind) {
+                        .fulfilled => switch (resolution) {
+                            .resolves => {
+                                settled.value.ensureStillAlive();
+                                return settled.value;
+                            },
+                            .rejects => {
+                                if (!silent) {
+                                    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
+                                    const message = "Expected promise that rejects<r>\nReceived promise that resolved: <red>{f}<r>\n";
+                                    return throwPrettyMatcherError(globalThis, custom_label, matcher_name, matcher_params, flags, message, .{ value.toFmt(&formatter.val) });
+                                }
+                                return error.JSError;
+                            },
+                            else => unreachable,
+                        },
+                        .rejected => switch (resolution) {
+                            .rejects => {
+                                settled.value.ensureStillAlive();
+                                return settled.value;
+                            },
+                            .resolves => {
+                                if (!silent) {
+                                    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
+                                    const message = "Expected promise that resolves<r>\nReceived promise that rejected: <red>{f}<r>\n";
+                                    return throwPrettyMatcherError(globalThis, custom_label, matcher_name, matcher_params, flags, message, .{ value.toFmt(&formatter.val) });
+                                }
+                                return error.JSError;
+                            },
+                            else => unreachable,
+                        },
+                        .not_a_promise => {
+                            if (!silent) {
+                                let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
+                                const message = "Expected promise<r>\nReceived: <red>{f}<r>\n";
+                                return throwPrettyMatcherError(globalThis, custom_label, matcher_name, matcher_params, flags, message, .{ value.toFmt(&formatter.val) });
+                            }
+                            return error.JSError;
+                        },
+                    }
+                }
                 const native_promise = value.asAnyPromise();
                 let adopted: (*jsc.JSPromise)? = if (native_promise == null) JSC__JSPromise__adoptThenable(globalThis, value) else null;
                 let called_promise: jsc.AnyPromise? = null;
@@ -477,6 +696,9 @@ pub struct Expect {
                     let promise = p;
                     const vm = globalThis.vm();
                     promise.setHandled(vm);
+                    if (promise.status() == .pending && expect_deferred.Pass.current() != null) {
+                        return expect_deferred.Pass.waitFor(globalThis, promise.toJS());
+                    }
                     if (native_promise != null || called_promise != null) callThenIfPending(globalThis, returned_val, promise)?;
 
                     globalThis.bunVM().waitForPromise(promise);
@@ -493,7 +715,7 @@ pub struct Expect {
                                 }
                                 return error.JSError;
                             },
-                            .none => unreachable,
+                            else => unreachable,
                         },
                         .rejected => switch (resolution) {
                             .rejects => {},
@@ -505,7 +727,7 @@ pub struct Expect {
                                 }
                                 return error.JSError;
                             },
-                            .none => unreachable,
+                            else => unreachable,
                         },
                         .pending => unreachable,
                     }
@@ -672,6 +894,78 @@ pub struct Expect {
         return expect_js_value;
     }
 
+    static fn soft(globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        const expect_js_value = Expect.call(globalThis, callframe)?;
+        if (expect := Expect.fromJS(expect_js_value)) {
+            expect.is_soft = true;
+        }
+        return expect_js_value;
+    }
+
+    static fn poll(globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+        const arguments = callframe.arguments_old(2).slice();
+        const func_val = if (arguments.len < 1) .js_undefined else arguments[0];
+        if (!func_val.isCallable()) {
+            return globalThis.throwInvalidArgumentType("poll", "fn", "function");
+        }
+
+        let interval_ms: i32 = 50;
+        let timeout_ms: i32 = 1000;
+        let custom_label = bun.String.empty;
+        if (arguments.len > 1 && arguments[1].isObject()) {
+            const opts = arguments[1];
+            if (iv := opts.get(globalThis, "interval")?) {
+                if (!iv.isUndefined()) {
+                    const n = iv.toNumber(globalThis)?;
+                    if (!std.math.isNan(n) && n >= 0) {
+                        interval_ms = @intFromFloat(@min(n, 2147483647.0));
+                    }
+                }
+            }
+            if (tv := opts.get(globalThis, "timeout")?) {
+                if (!tv.isUndefined()) {
+                    const n = tv.toNumber(globalThis)?;
+                    if (!std.math.isNan(n) && n >= 0) {
+                        timeout_ms = @intFromFloat(@min(n, 2147483647.0));
+                    }
+                }
+            }
+            if (mv := opts.get(globalThis, "message")?) {
+                if (!mv.isUndefined()) {
+                    custom_label = mv.toBunString(globalThis)?;
+                }
+            }
+        }
+
+        let expect = globalThis.bunVM().allocator.create(Expect) catch {
+            custom_label.deref();
+            return globalThis.throwOutOfMemory();
+        };
+        let entry_ref_guard = OptDerefGuard<ExpectRefDataPtr>{};
+        if (!globalThis.bunVM().macro_mode) {
+            if (buntest_strong_ := bun.jsc.Jest.bun_test.cloneActiveStrong()) {
+                let buntest_strong = DeinitGuard<bun.jsc.Jest.bun_test.BunTestPtr>{ val: buntest_strong_ };
+                entry_ref_guard.val = bun.jsc.Jest.bun_test.BunTest.ref(buntest_strong.val, buntest_strong.val.get().getCurrentStateData());
+            }
+        }
+        expect.* = {
+            flags: Flags{ promise: .poll },
+            custom_label: custom_label,
+            parent: entry_ref_guard.take(),
+        };
+        const expect_js_value = expect.toJS(globalThis);
+        expect_js_value.ensureStillAlive();
+        js.capturedValueSetCached(expect_js_value, globalThis, func_val);
+
+        const times = JSValue.createEmptyArray(globalThis, 2)?;
+        times.putIndex(globalThis, 0, JSValue.jsNumberFromInt32(interval_ms))?;
+        times.putIndex(globalThis, 1, JSValue.jsNumberFromInt32(timeout_ms))?;
+        js.resultValueSetCached(expect_js_value, globalThis, times);
+
+        expect.postMatch(globalThis);
+        return expect_js_value;
+    }
+
     static fn ArgsTupleType(comptime T: type): type {
         const ti = @typeInfo(T);
         if (ti == .@"struct" && !ti.@"struct".is_tuple) {
@@ -808,90 +1102,90 @@ pub struct Expect {
         return _.throw(globalThis, signature, "\n\n{s}\n", .{ msg.val.slice() });
     }
 
-    pub const toBe = toBeMod.toBe;
-    pub const toBeArray = toBeArrayMod.toBeArray;
-    pub const toBeArrayOfSize = toBeArrayOfSizeMod.toBeArrayOfSize;
-    pub const toBeBoolean = toBeBooleanMod.toBeBoolean;
-    pub const toBeCloseTo = toBeCloseToMod.toBeCloseTo;
-    pub const toBeDate = toBeDateMod.toBeDate;
-    pub const toBeDefined = toBeDefinedMod.toBeDefined;
-    pub const toBeEmpty = toBeEmptyMod.toBeEmpty;
-    pub const toBeEmptyObject = toBeEmptyObjectMod.toBeEmptyObject;
-    pub const toBeEven = toBeEvenMod.toBeEven;
-    pub const toBeFalse = toBeFalseMod.toBeFalse;
-    pub const toBeFalsy = toBeFalsyMod.toBeFalsy;
-    pub const toBeFinite = toBeFiniteMod.toBeFinite;
-    pub const toBeFunction = toBeFunctionMod.toBeFunction;
-    pub const toBeGreaterThan = toBeGreaterThanMod.toBeGreaterThan;
-    pub const toBeGreaterThanOrEqual = toBeGreaterThanOrEqualMod.toBeGreaterThanOrEqual;
-    pub const toBeInstanceOf = toBeInstanceOfMod.toBeInstanceOf;
-    pub const toBeInteger = toBeIntegerMod.toBeInteger;
-    pub const toBeLessThan = toBeLessThanMod.toBeLessThan;
-    pub const toBeLessThanOrEqual = toBeLessThanOrEqualMod.toBeLessThanOrEqual;
-    pub const toBeNaN = toBeNaNMod.toBeNaN;
-    pub const toBeNegative = toBeNegativeMod.toBeNegative;
-    pub const toBeNil = toBeNilMod.toBeNil;
-    pub const toBeNull = toBeNullMod.toBeNull;
-    pub const toBeNumber = toBeNumberMod.toBeNumber;
-    pub const toBeObject = toBeObjectMod.toBeObject;
-    pub const toBeOdd = toBeOddMod.toBeOdd;
-    pub const toBeOneOf = toBeOneOfMod.toBeOneOf;
-    pub const toBePositive = toBePositiveMod.toBePositive;
-    pub const toBeString = toBeStringMod.toBeString;
-    pub const toBeSymbol = toBeSymbolMod.toBeSymbol;
-    pub const toBeTrue = toBeTrueMod.toBeTrue;
-    pub const toBeTruthy = toBeTruthyMod.toBeTruthy;
-    pub const toBeTypeOf = toBeTypeOfMod.toBeTypeOf;
-    pub const toBeUndefined = toBeUndefinedMod.toBeUndefined;
-    pub const toBeValidDate = toBeValidDateMod.toBeValidDate;
-    pub const toBeWithin = toBeWithinMod.toBeWithin;
-    pub const toContain = toContainMod.toContain;
-    pub const toContainAllKeys = toContainAllKeysMod.toContainAllKeys;
-    pub const toContainAllValues = toContainAllValuesMod.toContainAllValues;
-    pub const toContainAnyKeys = toContainAnyKeysMod.toContainAnyKeys;
-    pub const toContainAnyValues = toContainAnyValuesMod.toContainAnyValues;
-    pub const toContainEqual = toContainEqualMod.toContainEqual;
-    pub const toContainKey = toContainKeyMod.toContainKey;
-    pub const toContainKeys = toContainKeysMod.toContainKeys;
-    pub const toContainValue = toContainValueMod.toContainValue;
-    pub const toContainValues = toContainValuesMod.toContainValues;
-    pub const toEndWith = toEndWithMod.toEndWith;
-    pub const toEqual = toEqualMod.toEqual;
-    pub const toEqualIgnoringWhitespace = toEqualIgnoringWhitespaceMod.toEqualIgnoringWhitespace;
-    pub const toHaveBeenCalled = toHaveBeenCalledMod.toHaveBeenCalled;
-    pub const toHaveBeenCalledOnce = toHaveBeenCalledOnceMod.toHaveBeenCalledOnce;
-    pub const toHaveBeenCalledTimes = toHaveBeenCalledTimesMod.toHaveBeenCalledTimes;
-    pub const toHaveBeenCalledWith = toHaveBeenCalledWithMod.toHaveBeenCalledWith;
-    pub const toHaveBeenCalledAfter = toHaveBeenCalledWithMod.toHaveBeenCalledAfter;
-    pub const toHaveBeenCalledBefore = toHaveBeenCalledWithMod.toHaveBeenCalledBefore;
-    pub const toHaveBeenCalledExactlyOnceWith = toHaveBeenCalledWithMod.toHaveBeenCalledExactlyOnceWith;
-    pub const toHaveBeenLastCalledWith = toHaveBeenLastCalledWithMod.toHaveBeenLastCalledWith;
-    pub const toHaveBeenNthCalledWith = toHaveBeenNthCalledWithMod.toHaveBeenNthCalledWith;
-    pub const toHaveLastReturnedWith = toHaveLastReturnedWithMod.toHaveLastReturnedWith;
-    pub const toHaveLastResolvedWith = toHaveReturnedWithMod.toHaveLastResolvedWith;
-    pub const toHaveLength = toHaveLengthMod.toHaveLength;
-    pub const toHaveNthReturnedWith = toHaveNthReturnedWithMod.toHaveNthReturnedWith;
-    pub const toHaveNthResolvedWith = toHaveReturnedWithMod.toHaveNthResolvedWith;
-    pub const toHaveProperty = toHavePropertyMod.toHaveProperty;
-    pub const toHaveReturned = toHaveReturnedMod.toHaveReturned;
-    pub const toHaveReturnedTimes = toHaveReturnedTimesMod.toHaveReturnedTimes;
-    pub const toHaveReturnedWith = toHaveReturnedWithMod.toHaveReturnedWith;
-    pub const toHaveResolved = toHaveReturnedWithMod.toHaveResolved;
-    pub const toHaveResolvedTimes = toHaveReturnedWithMod.toHaveResolvedTimes;
-    pub const toHaveResolvedWith = toHaveReturnedWithMod.toHaveResolvedWith;
-    pub const toInclude = toIncludeMod.toInclude;
-    pub const toIncludeRepeated = toIncludeRepeatedMod.toIncludeRepeated;
-    pub const toMatch = toMatchMod.toMatch;
-    pub const toMatchFileSnapshot = toMatchFileSnapshotMod.toMatchFileSnapshot;
-    pub const toMatchInlineSnapshot = toMatchInlineSnapshotMod.toMatchInlineSnapshot;
-    pub const toMatchObject = toMatchObjectMod.toMatchObject;
-    pub const toMatchSnapshot = toMatchSnapshotMod.toMatchSnapshot;
-    pub const toSatisfy = toSatisfyMod.toSatisfy;
-    pub const toStartWith = toStartWithMod.toStartWith;
-    pub const toStrictEqual = toStrictEqualMod.toStrictEqual;
-    pub const toThrow = toThrowMod.toThrow;
-    pub const toThrowErrorMatchingInlineSnapshot = toThrowErrorMatchingInlineSnapshotMod.toThrowErrorMatchingInlineSnapshot;
-    pub const toThrowErrorMatchingSnapshot = toThrowErrorMatchingSnapshotMod.toThrowErrorMatchingSnapshot;
+    pub const toBe = WrappedMatcher(toBeMod.toBe).call;
+    pub const toBeArray = WrappedMatcher(toBeArrayMod.toBeArray).call;
+    pub const toBeArrayOfSize = WrappedMatcher(toBeArrayOfSizeMod.toBeArrayOfSize).call;
+    pub const toBeBoolean = WrappedMatcher(toBeBooleanMod.toBeBoolean).call;
+    pub const toBeCloseTo = WrappedMatcher(toBeCloseToMod.toBeCloseTo).call;
+    pub const toBeDate = WrappedMatcher(toBeDateMod.toBeDate).call;
+    pub const toBeDefined = WrappedMatcher(toBeDefinedMod.toBeDefined).call;
+    pub const toBeEmpty = WrappedMatcher(toBeEmptyMod.toBeEmpty).call;
+    pub const toBeEmptyObject = WrappedMatcher(toBeEmptyObjectMod.toBeEmptyObject).call;
+    pub const toBeEven = WrappedMatcher(toBeEvenMod.toBeEven).call;
+    pub const toBeFalse = WrappedMatcher(toBeFalseMod.toBeFalse).call;
+    pub const toBeFalsy = WrappedMatcher(toBeFalsyMod.toBeFalsy).call;
+    pub const toBeFinite = WrappedMatcher(toBeFiniteMod.toBeFinite).call;
+    pub const toBeFunction = WrappedMatcher(toBeFunctionMod.toBeFunction).call;
+    pub const toBeGreaterThan = WrappedMatcher(toBeGreaterThanMod.toBeGreaterThan).call;
+    pub const toBeGreaterThanOrEqual = WrappedMatcher(toBeGreaterThanOrEqualMod.toBeGreaterThanOrEqual).call;
+    pub const toBeInstanceOf = WrappedMatcher(toBeInstanceOfMod.toBeInstanceOf).call;
+    pub const toBeInteger = WrappedMatcher(toBeIntegerMod.toBeInteger).call;
+    pub const toBeLessThan = WrappedMatcher(toBeLessThanMod.toBeLessThan).call;
+    pub const toBeLessThanOrEqual = WrappedMatcher(toBeLessThanOrEqualMod.toBeLessThanOrEqual).call;
+    pub const toBeNaN = WrappedMatcher(toBeNaNMod.toBeNaN).call;
+    pub const toBeNegative = WrappedMatcher(toBeNegativeMod.toBeNegative).call;
+    pub const toBeNil = WrappedMatcher(toBeNilMod.toBeNil).call;
+    pub const toBeNull = WrappedMatcher(toBeNullMod.toBeNull).call;
+    pub const toBeNumber = WrappedMatcher(toBeNumberMod.toBeNumber).call;
+    pub const toBeObject = WrappedMatcher(toBeObjectMod.toBeObject).call;
+    pub const toBeOdd = WrappedMatcher(toBeOddMod.toBeOdd).call;
+    pub const toBeOneOf = WrappedMatcher(toBeOneOfMod.toBeOneOf).call;
+    pub const toBePositive = WrappedMatcher(toBePositiveMod.toBePositive).call;
+    pub const toBeString = WrappedMatcher(toBeStringMod.toBeString).call;
+    pub const toBeSymbol = WrappedMatcher(toBeSymbolMod.toBeSymbol).call;
+    pub const toBeTrue = WrappedMatcher(toBeTrueMod.toBeTrue).call;
+    pub const toBeTruthy = WrappedMatcher(toBeTruthyMod.toBeTruthy).call;
+    pub const toBeTypeOf = WrappedMatcher(toBeTypeOfMod.toBeTypeOf).call;
+    pub const toBeUndefined = WrappedMatcher(toBeUndefinedMod.toBeUndefined).call;
+    pub const toBeValidDate = WrappedMatcher(toBeValidDateMod.toBeValidDate).call;
+    pub const toBeWithin = WrappedMatcher(toBeWithinMod.toBeWithin).call;
+    pub const toContain = WrappedMatcher(toContainMod.toContain).call;
+    pub const toContainAllKeys = WrappedMatcher(toContainAllKeysMod.toContainAllKeys).call;
+    pub const toContainAllValues = WrappedMatcher(toContainAllValuesMod.toContainAllValues).call;
+    pub const toContainAnyKeys = WrappedMatcher(toContainAnyKeysMod.toContainAnyKeys).call;
+    pub const toContainAnyValues = WrappedMatcher(toContainAnyValuesMod.toContainAnyValues).call;
+    pub const toContainEqual = WrappedMatcher(toContainEqualMod.toContainEqual).call;
+    pub const toContainKey = WrappedMatcher(toContainKeyMod.toContainKey).call;
+    pub const toContainKeys = WrappedMatcher(toContainKeysMod.toContainKeys).call;
+    pub const toContainValue = WrappedMatcher(toContainValueMod.toContainValue).call;
+    pub const toContainValues = WrappedMatcher(toContainValuesMod.toContainValues).call;
+    pub const toEndWith = WrappedMatcher(toEndWithMod.toEndWith).call;
+    pub const toEqual = WrappedMatcher(toEqualMod.toEqual).call;
+    pub const toEqualIgnoringWhitespace = WrappedMatcher(toEqualIgnoringWhitespaceMod.toEqualIgnoringWhitespace).call;
+    pub const toHaveBeenCalled = WrappedMatcher(toHaveBeenCalledMod.toHaveBeenCalled).call;
+    pub const toHaveBeenCalledOnce = WrappedMatcher(toHaveBeenCalledOnceMod.toHaveBeenCalledOnce).call;
+    pub const toHaveBeenCalledTimes = WrappedMatcher(toHaveBeenCalledTimesMod.toHaveBeenCalledTimes).call;
+    pub const toHaveBeenCalledWith = WrappedMatcher(toHaveBeenCalledWithMod.toHaveBeenCalledWith).call;
+    pub const toHaveBeenCalledAfter = WrappedMatcher(toHaveBeenCalledWithMod.toHaveBeenCalledAfter).call;
+    pub const toHaveBeenCalledBefore = WrappedMatcher(toHaveBeenCalledWithMod.toHaveBeenCalledBefore).call;
+    pub const toHaveBeenCalledExactlyOnceWith = WrappedMatcher(toHaveBeenCalledWithMod.toHaveBeenCalledExactlyOnceWith).call;
+    pub const toHaveBeenLastCalledWith = WrappedMatcher(toHaveBeenLastCalledWithMod.toHaveBeenLastCalledWith).call;
+    pub const toHaveBeenNthCalledWith = WrappedMatcher(toHaveBeenNthCalledWithMod.toHaveBeenNthCalledWith).call;
+    pub const toHaveLastReturnedWith = WrappedMatcher(toHaveLastReturnedWithMod.toHaveLastReturnedWith).call;
+    pub const toHaveLastResolvedWith = WrappedMatcher(toHaveReturnedWithMod.toHaveLastResolvedWith).call;
+    pub const toHaveLength = WrappedMatcher(toHaveLengthMod.toHaveLength).call;
+    pub const toHaveNthReturnedWith = WrappedMatcher(toHaveNthReturnedWithMod.toHaveNthReturnedWith).call;
+    pub const toHaveNthResolvedWith = WrappedMatcher(toHaveReturnedWithMod.toHaveNthResolvedWith).call;
+    pub const toHaveProperty = WrappedMatcher(toHavePropertyMod.toHaveProperty).call;
+    pub const toHaveReturned = WrappedMatcher(toHaveReturnedMod.toHaveReturned).call;
+    pub const toHaveReturnedTimes = WrappedMatcher(toHaveReturnedTimesMod.toHaveReturnedTimes).call;
+    pub const toHaveReturnedWith = WrappedMatcher(toHaveReturnedWithMod.toHaveReturnedWith).call;
+    pub const toHaveResolved = WrappedMatcher(toHaveReturnedWithMod.toHaveResolved).call;
+    pub const toHaveResolvedTimes = WrappedMatcher(toHaveReturnedWithMod.toHaveResolvedTimes).call;
+    pub const toHaveResolvedWith = WrappedMatcher(toHaveReturnedWithMod.toHaveResolvedWith).call;
+    pub const toInclude = WrappedMatcher(toIncludeMod.toInclude).call;
+    pub const toIncludeRepeated = WrappedMatcher(toIncludeRepeatedMod.toIncludeRepeated).call;
+    pub const toMatch = WrappedMatcher(toMatchMod.toMatch).call;
+    pub const toMatchFileSnapshot = WrappedMatcher(toMatchFileSnapshotMod.toMatchFileSnapshot).call;
+    pub const toMatchInlineSnapshot = WrappedMatcher(toMatchInlineSnapshotMod.toMatchInlineSnapshot).call;
+    pub const toMatchObject = WrappedMatcher(toMatchObjectMod.toMatchObject).call;
+    pub const toMatchSnapshot = WrappedMatcher(toMatchSnapshotMod.toMatchSnapshot).call;
+    pub const toSatisfy = WrappedMatcher(toSatisfyMod.toSatisfy).call;
+    pub const toStartWith = WrappedMatcher(toStartWithMod.toStartWith).call;
+    pub const toStrictEqual = WrappedMatcher(toStrictEqualMod.toStrictEqual).call;
+    pub const toThrow = WrappedMatcher(toThrowMod.toThrow).call;
+    pub const toThrowErrorMatchingInlineSnapshot = WrappedMatcher(toThrowErrorMatchingInlineSnapshotMod.toThrowErrorMatchingInlineSnapshot).call;
+    pub const toThrowErrorMatchingSnapshot = WrappedMatcher(toThrowErrorMatchingSnapshotMod.toThrowErrorMatchingSnapshot).call;
 
     fn getValueAsToThrow(*_, globalThis: *JSGlobalObject, value: JSValue): bun.JSError![JSValue?, JSValue] {
         const vm = globalThis.bunVM();
@@ -1416,6 +1710,9 @@ pub struct Expect {
             let promise = promise_val;
             const vm = globalThis.vm();
             promise.setHandled(vm);
+            if (promise.status() == .pending && expect_deferred.Pass.current() != null) {
+                return expect_deferred.Pass.waitFor(globalThis, result);
+            }
             callThenIfPending(globalThis, result, promise)?;
 
             globalThis.bunVM().waitForPromise(promise);
@@ -1494,8 +1791,21 @@ pub struct Expect {
     /// Function that is run for either `expect.myMatcher()` call or `expect().myMatcher` call,
     /// and we can known which case it is based on if the `callFrame.this()` value is an instance of Expect
     static fn applyCustomMatcher(globalThis: *JSGlobalObject, callFrame: *CallFrame): bun.JSError!jsc.JSValue {
-        defer globalThis.bunVM().autoGarbageCollect();
+        const thisValue: JSValue = callFrame.@"this"();
+        const expect_opt = Expect.fromJS(thisValue);
+        if (expect_opt == null) {
+            const func: JSValue = callFrame.callee();
+            let matcher_fn: JSValue = getCustomMatcherFn(func, globalThis) ?? .js_undefined;
+            if (!matcher_fn.jsType().isFunction()) {
+                return globalThis.throw("Internal consistency error: failed to retrieve the matcher function for a custom matcher!", .{});
+            }
+            matcher_fn.ensureStillAlive();
+            return ExpectCustomAsymmetricMatcher.create(globalThis, callFrame, matcher_fn);
+        }
+        return WrappedMatcher(Expect.applyCustomMatcherImpl).call(expect_opt.?, globalThis, callFrame);
+    }
 
+    static fn applyCustomMatcherImpl(expect: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFrame): bun.JSError!jsc.JSValue {
         // retrieve the user-provided matcher function (matcher_fn)
         const func: JSValue = callFrame.callee();
         let matcher_fn: JSValue = getCustomMatcherFn(func, globalThis) ?? .js_undefined;
@@ -1504,17 +1814,7 @@ pub struct Expect {
         }
         matcher_fn.ensureStillAlive();
 
-        // try to retrieve the Expect instance
         const thisValue: JSValue = callFrame.@"this"();
-        const expect_opt = Expect.fromJS(thisValue);
-        if (expect_opt == null) {
-            // if no Expect instance, assume it is a static call (`expect.myMatcher()`), so create an ExpectCustomAsymmetricMatcher instance
-            return ExpectCustomAsymmetricMatcher.create(globalThis, callFrame, matcher_fn);
-        }
-        const expect: *Expect = expect_opt.?;
-
-        // if we got an Expect instance, then it's a non-static call (`expect().myMatcher`),
-        // so now execute the symmetric matching
 
         // retrieve the matcher name
         const matcher_name = matcher_fn.getName(globalThis)?;
@@ -1562,8 +1862,7 @@ pub struct Expect {
 
     static fn getState(globalThis: *JSGlobalObject, _: *CallFrame): bun.JSError!JSValue {
         const state = JSValue.createEmptyObject(globalThis, 2);
-        const current_test_name: JSValue = JSValue.js_undefined;
-        state.put(globalThis, ZigString.static("currentTestName"), current_test_name);
+        let current_test_name: JSValue = JSValue.js_undefined;
         let assertion_calls: u32 = 0;
         if (!globalThis.bunVM().macro_mode) {
             if (buntest_strong_opt := bun.jsc.Jest.bun_test.cloneActiveStrong()) {
@@ -1572,9 +1871,34 @@ pub struct Expect {
                 const state_data = buntest.getCurrentStateData();
                 if (execution := state_data.sequence(buntest)) {
                     assertion_calls = execution.expect_call_count;
+                    if (entry := execution.test_entry) {
+                        let names = std.array_list.Managed(string).init(bun.default_allocator);
+                        defer names.deinit();
+                        names.append(entry.base.name ?? "(unnamed)") catch bun.outOfMemory();
+                        let cur_parent = entry.base.parent;
+                        while (scope := cur_parent) {
+                            if (scope_name := scope.base.name) {
+                                if (scope_name.len > 0) {
+                                    names.append(scope_name) catch bun.outOfMemory();
+                                }
+                            }
+                            cur_parent = scope.base.parent;
+                        }
+                        std.mem.reverse(string, names.items);
+                        let joined = std.array_list.Managed(u8).init(bun.default_allocator);
+                        defer joined.deinit();
+                        let idx: usize = 0;
+                        for (part of names.items) {
+                            if (idx > 0) joined.append(' ') catch bun.outOfMemory();
+                            joined.appendSlice(part) catch bun.outOfMemory();
+                            idx += 1;
+                        }
+                        current_test_name = bun.String.createUTF8ForJS(globalThis, joined.items)?;
+                    }
                 }
             }
         }
+        state.put(globalThis, ZigString.static("currentTestName"), current_test_name);
         state.put(globalThis, ZigString.static("assertionCalls"), JSValue.jsNumber(assertion_calls));
         return state;
     }
@@ -1747,6 +2071,7 @@ pub struct ExpectStatic {
         const str = switch (flags.promise) {
             .resolves => "resolvesTo",
             .rejects => "rejectsTo",
+            .poll => "poll",
             else => unreachable,
         };
         return globalThis.throw("expect.{s}: already called expect.{s} on this chain", .{ name, str });

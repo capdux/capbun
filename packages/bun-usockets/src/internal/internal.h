@@ -137,6 +137,9 @@ extern struct us_connecting_socket_t *us_dispatch_connecting_error(struct us_con
 extern void us_dispatch_handshake(us_socket_r s, int success, struct us_bun_verify_error_t err);
 extern void us_dispatch_ssl_error(us_socket_r s, const char *code, const char *message);
 extern struct us_socket_t *us_dispatch_ssl_raw_tap(us_socket_r s, char *data, int length);
+/* BoringSSL's PSK callbacks, for an SSL that called us_ssl_on_psk. A client gets the server's hint (or NULL) and fills `identity`, whose size
+ * counts the terminator. A server gets the client's identity and a NULL `identity`. Returns the length of `psk`, or 0 to fail the handshake. */
+extern unsigned int us_dispatch_psk(struct ssl_st *ssl, const char *peer_name, char *identity, unsigned int identity_size, unsigned char *psk, unsigned int psk_size);
 
 extern int Bun__addrinfo_get(struct us_loop_t* loop, const char* host, uint16_t port,  struct addrinfo_request** ptr);
 extern int Bun__addrinfo_set(struct addrinfo_request* ptr, struct us_connecting_socket_t* socket);

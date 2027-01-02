@@ -1794,8 +1794,13 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
     errdefer specs.deinit();
 
     let i: usize = 0;
+    let prev_was_dot = false;
     while (i < source.len) {
         const ch = source[i];
+        if (isWs(ch)) {
+            i += 1;
+            continue;
+        }
         if (ch == '/' && i + 1 < source.len) {
             if (source[i + 1] == '/') {
                 i += 2;
@@ -1810,6 +1815,7 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
             }
         }
         if (ch == '"' || ch == '\'') {
+            prev_was_dot = false;
             if (end_q := scanQuotedString(source, i)) {
                 i = end_q + 1;
             } else {
@@ -1818,6 +1824,7 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
             continue;
         }
         if (ch == '`') {
+            prev_was_dot = false;
             i += 1;
             while (i < source.len) : (i += 1) {
                 if (source[i] == '\\' && i + 1 < source.len) {
@@ -1831,14 +1838,20 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
             }
             continue;
         }
+        if (ch == '.') {
+            if (i + 2 < source.len && source[i + 1] == '.' && source[i + 2] == '.') {
+                prev_was_dot = false;
+                i += 3;
+            } else {
+                prev_was_dot = true;
+                i += 1;
+            }
+            continue;
+        }
         if (isIdentChar(ch)) {
             const word_start = i;
-            let prev_is_dot = false;
-            if (word_start > 0) {
-                let p = word_start;
-                while (p > 0 && isWs(source[p - 1])) : (p -= 1) {}
-                if (p > 0 && source[p - 1] == '.') prev_is_dot = true;
-            }
+            const prev_is_dot = prev_was_dot;
+            prev_was_dot = false;
             while (i < source.len && isIdentChar(source[i])) : (i += 1) {}
             const word = source[word_start..i];
             if (!prev_is_dot && std.mem.eql(u8, word, "require")) {
@@ -1931,6 +1944,7 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
             }
             continue;
         }
+        prev_was_dot = false;
         i += 1;
     }
 

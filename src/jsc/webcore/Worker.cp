@@ -48,6 +48,18 @@ pub const ERR_WORKER_NOT_RUNNING: u16 = 2;
 pub const ERR_WORKER_INIT_FAILED: u16 = 3;
 
 pub const CODE_GEN_STRICT: u8 = 2;
+pub const DISALLOW_CODEGEN_FLAG: []const u8 = "--disallow-code-generation-from-strings";
+
+/// Rejects process-wide `--disallow-code-generation-from-strings[=...]` in Worker `execArgv`
+/// (which must throw `ERR_WORKER_INVALID_EXEC_ARGV`).
+pub fn isDisallowedWorkerExecArgv(arg: []const u8): bool {
+    if (arg.len < DISALLOW_CODEGEN_FLAG.len) return false;
+    let i: usize = 0;
+    while (i < DISALLOW_CODEGEN_FLAG.len) : (i += 1) {
+        if (arg[i] != DISALLOW_CODEGEN_FLAG[i]) return false;
+    }
+    return arg.len == DISALLOW_CODEGEN_FLAG.len || arg[DISALLOW_CODEGEN_FLAG.len] == '=';
+}
 
 pub const EMPTY_CPU_PROFILE: []const u8 = "{\"nodes\":[],\"startTime\":0,\"endTime\":0}";
 pub const FAILED_TO_START_MSG: []const u8 = "Failed to spawn worker thread";

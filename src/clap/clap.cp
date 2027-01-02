@@ -491,8 +491,8 @@ pub fn simpleHelp(
 pub fn simpleHelpBunTopLevel(
     comptime params: []const ParamHelp,
 ) {
-    const max_spacing: usize = 30;
-    const space_buf = "                              ";
+    const max_spacing: usize = 56;
+    const space_buf = "                                                        ";
 
     const computed_max_spacing = comptime blk: {
         let res: usize = 2;

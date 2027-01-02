@@ -135,7 +135,7 @@ pub fn visit(self: *FindImportedPartsVisitor, source_index: Index.Int, comptime 
             if (visited_entry.found_existing) {
                 return;
             }
-            var is_file_in_chunk = (if ((with_code_splitting and (self.c.graph.ast.items(.css)[@as(usize, @intCast(source_index))] == null))) self.entry_bits.eql((&self.c.graph.files.items(.entry_bits)[@as(usize, @intCast(source_index))])) else self.entry_bits.hasIntersection((&self.c.graph.files.items(.entry_bits)[@as(usize, @intCast(source_index))])));
+            var is_file_in_chunk = (if ((with_code_splitting and (!self.c.isCopiedCssStub(source_index)))) self.entry_bits.eql((&self.c.graph.files.items(.entry_bits)[@as(usize, @intCast(source_index))])) else self.entry_bits.hasIntersection((&self.c.graph.files.items(.entry_bits)[@as(usize, @intCast(source_index))])));
             _ = &is_file_in_chunk;
             const can_be_split = (self.flags[@as(usize, @intCast(source_index))].wrap == .none);
             const parts = self.parts[@as(usize, @intCast(source_index))].slice();
@@ -338,6 +338,27 @@ inline else => |with_code_splitting| {
 switch ((ctx.graph.is_scb_bitset.bit_length > 0)) {
 inline else => |with_scb| {
 _ = visitor.visit((if (@typeInfo(@TypeOf(Index.runtime)) == .@"enum") @intFromEnum(Index.runtime) else Index.runtime.value), with_code_splitting, with_scb);
+        if (comptime with_code_splitting) {
+            if ((ctx.copied_css_stubs.count() > 0)) {
+                const parts_list = ctx.graph.ast.items(.parts);
+                for (chunk_order_array.items) |order| {
+                    _ = &order;
+                    for (cp_iter_slice(parts_list[@as(usize, @intCast(order.source_index))].slice())) |part| {
+                        _ = &part;
+                        if ((!part.is_live)) {
+                            continue;
+                        }
+                        for (cp_iter_slice(part.dependencies.slice())) |dep| {
+                            _ = &dep;
+                            const dep_si = dep.source_index.get();
+                            if (ctx.isCopiedCssStub(dep_si)) {
+                                _ = visitor.visit(dep_si, with_code_splitting, with_scb);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         for (chunk_order_array.items) |order| {
             _ = &order;
             _ = visitor.visit(order.source_index, with_code_splitting, with_scb);
@@ -348,6 +369,17 @@ _ = visitor.visit((if (@typeInfo(@TypeOf(Index.runtime)) == .@"enum") @intFromEn
 }
         const parts_in_chunk_order = try ctx.allocator().alloc(PartRange, (visitor.part_ranges.items.len + visitor.parts_prefix.items.len));
         _ = bun.concat(PartRange, parts_in_chunk_order, (&.{ visitor.parts_prefix.items, visitor.part_ranges.items }));
+        for (cp_iter_slice(parts_in_chunk_order)) |pr| {
+            _ = &pr;
+            const si = pr.source_index.get();
+            if ((si != (if (@typeInfo(@TypeOf(Index.runtime)) == .@"enum") @intFromEnum(Index.runtime) else Index.runtime.value))) {
+                var entry = ((chunk.files_with_parts_in_chunk.getOrPut(ctx.allocator(), si)) catch unreachable);
+                _ = &entry;
+                if ((!entry.found_existing)) {
+                    entry.value_ptr.* = 0;
+                }
+            }
+        }
         chunk.content.javascript.files_in_chunk_order = visitor.files.items;
         chunk.content.javascript.parts_in_chunk_in_order = parts_in_chunk_order;
 }

@@ -26,6 +26,7 @@ export const Handlers = b.dictionary(
     timeout: { type: b.RawAny, internalName: "onTimeout" },
     serverName: { type: b.RawAny, internalName: "onServerName" },
     alpnCallback: { type: b.RawAny, internalName: "onAlpnCallback" },
+    pskCallback: { type: b.RawAny, internalName: "onPskCallback" },
     binaryType: {
       type: BinaryType,
       default: "buffer",

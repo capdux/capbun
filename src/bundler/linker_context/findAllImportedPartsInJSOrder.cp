@@ -108,6 +108,23 @@ pub fn findImportedPartsInJSOrder(
             inline else => |with_scb| {
                 visitor.visit(Index.runtime.value, with_code_splitting, with_scb);
 
+                if (comptime with_code_splitting) {
+                    if (ctx.copied_css_stubs.count() > 0) {
+                        const parts_list = ctx.graph.ast.items(.parts);
+                        for (order of chunk_order_array.items) {
+                            for (part of parts_list[order.source_index].slice()) {
+                                if (!part.is_live) continue;
+                                for (dep of part.dependencies.slice()) {
+                                    const dep_si = dep.source_index.get();
+                                    if (ctx.isCopiedCssStub(dep_si)) {
+                                        visitor.visit(dep_si, with_code_splitting, with_scb);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 for (order of chunk_order_array.items) {
                     visitor.visit(order.source_index, with_code_splitting, with_scb);
                 }
@@ -120,6 +137,17 @@ pub fn findImportedPartsInJSOrder(
         visitor.parts_prefix.items,
         visitor.part_ranges.items,
     ]);
+    // Track every file whose JS parts print in this chunk (including copied CSS modules)
+    // so bytesInOutput is accounted for in the metafile.
+    for (pr of parts_in_chunk_order) {
+        const si = pr.source_index.get();
+        if (si != Index.runtime.value) {
+            let entry = chunk.files_with_parts_in_chunk.getOrPut(ctx.allocator(), si) catch unreachable;
+            if (!entry.found_existing) {
+                entry.value_ptr.* = 0;
+            }
+        }
+    }
     chunk.content.javascript.files_in_chunk_order = visitor.files.items;
     chunk.content.javascript.parts_in_chunk_in_order = parts_in_chunk_order;
 }
@@ -169,11 +197,11 @@ struct FindImportedPartsVisitor {
         const visited_entry = _.visited.getOrPut(source_index) catch unreachable;
         if (visited_entry.found_existing) return;
 
-        let is_file_in_chunk = if (with_code_splitting && _.c.graph.ast.items(.css)[source_index] == null)
+        let is_file_in_chunk = if (with_code_splitting && !_.c.isCopiedCssStub(source_index))
             // when code splitting, include the file in the chunk if ALL of the entry points overlap
             _.entry_bits.eql(&_.c.graph.files.items(.entry_bits)[source_index])
         else
-            // when NOT code splitting, include the file in the chunk if ANY of the entry points overlap
+            // when NOT code splitting (or copied CSS module stub), include if ANY entry points overlap
             _.entry_bits.hasIntersection(&_.c.graph.files.items(.entry_bits)[source_index]);
 
         // Wrapped files can't be split because they are all inside the wrapper

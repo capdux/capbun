@@ -428,9 +428,13 @@ pub const ValkeyClient = struct {
     flags: ConnectionFlags = ConnectionFlags{  },
     allocator: std.mem.Allocator,
     auto_flusher: AutoFlusher = AutoFlusher{  },
+    in_multi: bool = false,
+    multi_metas: std.ArrayListUnmanaged(Command.Meta) = .{},
     vm: *jsc.VirtualMachine,
     
 pub fn deinit(self: *ValkeyClient, globalObjectOrFinalizing: ?*jsc.JSGlobalObject) void {
+            _ = self.multi_metas.deinit(self.allocator);
+            self.in_multi = false;
             var pending = self.in_flight;
             _ = &pending;
             self.in_flight = .init(self.allocator);
@@ -707,6 +711,8 @@ pub fn onClose(self: *ValkeyClient) bun.JSTerminated!void {
             self.flags.is_selecting_db_internal = false;
             self.flags.is_resp2 = false;
             self.flags.failed_from_subscribe = false;
+            self.in_multi = false;
+            _ = self.multi_metas.clearRetainingCapacity();
             var had_pending_sub = false;
             _ = &had_pending_sub;
             if ((self.in_flight.readableLength() > 0)) {
@@ -1211,6 +1217,27 @@ else => {
 });
             _ = &pair;
             const meta = pair.meta;
+            if ((meta.tx_kind == 1)) {
+                if ((effective_value.* != .Error)) {
+                    self.in_multi = true;
+                    _ = self.multi_metas.clearRetainingCapacity();
+                }
+            } else {
+                if ((meta.tx_kind == 3)) {
+                    self.in_multi = false;
+                    _ = self.multi_metas.clearRetainingCapacity();
+                } else {
+                    if ((meta.tx_kind == 2)) {
+                        self.in_multi = false;
+                    } else {
+                        if (self.in_multi) {
+                            if (((effective_value.* == .SimpleString) and std.ascii.eqlIgnoreCase(effective_value.SimpleString, "QUEUED"))) {
+                                _ = (blk_catch_22: { break :blk_catch_22 ((self.multi_metas.append(self.allocator, meta)) catch |__ce_22| { _ = &__ce_22;  }); });
+                            }
+                        }
+                    }
+                }
+            }
             if (meta.return_as_bool) {
                 if ((effective_value.* == .Integer)) {
                     const int_value = effective_value.Integer;
@@ -1225,10 +1252,21 @@ else => {
             defer {
             _ = loop.exit();
             }
-            if ((effective_value.* == .Error)) {
-                _ = try promise_ptr.reject(globalThis, (blk_catch_22: { break :blk_catch_22 ((effective_value.toJS(globalThis)) catch |e| { _ = &e; break :blk_catch_22 globalThis.takeError(e); }); }));
+            if ((meta.tx_kind == 2)) {
+                defer {
+                _ = self.multi_metas.clearRetainingCapacity();
+                }
+                if ((effective_value.* == .Error)) {
+                    _ = try promise_ptr.reject(globalThis, (blk_catch_23: { break :blk_catch_23 ((effective_value.toJS(globalThis)) catch |e| { _ = &e; break :blk_catch_23 globalThis.takeError(e); }); }));
+                } else {
+                    _ = try promise_ptr.resolveExec(globalThis, effective_value, self.multi_metas.items);
+                }
             } else {
-                _ = try promise_ptr.resolve(globalThis, effective_value);
+                if ((effective_value.* == .Error)) {
+                    _ = try promise_ptr.reject(globalThis, (blk_catch_24: { break :blk_catch_24 ((effective_value.toJS(globalThis)) catch |e| { _ = &e; break :blk_catch_24 globalThis.takeError(e); }); }));
+                } else {
+                    _ = try promise_ptr.resolve(globalThis, effective_value);
+                }
             }
     }
     
@@ -1254,7 +1292,7 @@ pub fn authenticate(self: *ValkeyClient) bun.JSTerminated!void {
             }
             var hello_cmd = Command{ .command = "HELLO", .args = .{ .raw = hello_args } };
             _ = &hello_cmd;
-            _ = (blk_catch_23: { break :blk_catch_23 ((hello_cmd.write(self.writer())) catch |e| { _ = &e; _ = try self.fail("Failed to write HELLO command", e);
+            _ = (blk_catch_25: { break :blk_catch_25 ((hello_cmd.write(self.writer())) catch |e| { _ = &e; _ = try self.fail("Failed to write HELLO command", e);
             return; }); });
             if ((self.database > 0)) {
                 var int_buf: [64]u8 = undefined;
@@ -1263,7 +1301,7 @@ pub fn authenticate(self: *ValkeyClient) bun.JSTerminated!void {
                 const select_args: [1][]const u8 = [1][]const u8{ db_str };
                 var select_cmd = Command{ .command = "SELECT", .args = .{ .raw = select_args[0..1] } };
                 _ = &select_cmd;
-                _ = (blk_catch_25: { break :blk_catch_25 ((select_cmd.write(self.writer())) catch |e| { _ = &e; _ = try self.fail("Failed to write SELECT command", e);
+                _ = (blk_catch_27: { break :blk_catch_27 ((select_cmd.write(self.writer())) catch |e| { _ = &e; _ = try self.fail("Failed to write SELECT command", e);
                 return; }); });
                 self.flags.is_selecting_db_internal = true;
             }
@@ -1280,6 +1318,8 @@ pub fn onOpen(self: *ValkeyClient, socket: uws.AnySocket) bun.JSTerminated!void 
             self.flags.is_selecting_db_internal = false;
             self.flags.is_resp2 = false;
             self.flags.failed_from_subscribe = false;
+            self.in_multi = false;
+            _ = self.multi_metas.clearRetainingCapacity();
             if ((self.socket == .SocketTCP)) {
                 _ = try self.start();
             }
@@ -1322,7 +1362,7 @@ pub fn drain(self: *ValkeyClient) bool {
             const offline_cmd = ((self.queue.readItem()) orelse {
             return false;
 });
-            _ = (blk_catch_26: { break :blk_catch_26 ((self.in_flight.writeItem(.{ .meta = offline_cmd.meta, .promise = offline_cmd.promise, .resubscribe_channel = offline_cmd.resubscribe_channel, .remaining_acks = offline_cmd.remaining_acks })) catch |e| { _ = &e; break :blk_catch_26 bun.handleOom(e); }); });
+            _ = (blk_catch_28: { break :blk_catch_28 ((self.in_flight.writeItem(.{ .meta = offline_cmd.meta, .promise = offline_cmd.promise, .resubscribe_channel = offline_cmd.resubscribe_channel, .remaining_acks = offline_cmd.remaining_acks })) catch |e| { _ = &e; break :blk_catch_28 bun.handleOom(e); }); });
             const data = offline_cmd.serialized_data;
             _ = self.updateResp2FlagFromData(data);
             if ((self.connectionReady() and (self.write_buffer.remaining().len == 0))) {
@@ -1366,7 +1406,7 @@ pub fn enqueue(self: *ValkeyClient, command: *const Command, promise: *Command.P
             }
             switch (self.status) {
 .connecting, .connected => {
-_ = (blk_catch_27: { break :blk_catch_27 ((command.write(self.writer())) catch |__ce_27| { _ = &__ce_27; _ = try promise.reject(self.globalObject(), self.globalObject().createOutOfMemoryError());
+_ = (blk_catch_29: { break :blk_catch_29 ((command.write(self.writer())) catch |__ce_29| { _ = &__ce_29; _ = try promise.reject(self.globalObject(), self.globalObject().createOutOfMemoryError());
             return; }); });
 },
 else => {

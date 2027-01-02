@@ -803,22 +803,16 @@ fn getAST(
 
             return JSAst.init(ast);
         },
-        .css => {
+        .css, .local_css, .global_css => {
             // make css ast
             let import_records: BabyList(ImportRecord) = {};
             const source_code = source.contents;
             let temp_log = bun.logger.Log.init(allocator);
             const _temp_log_guard = TempLogAppendGuard{ temp: unsafe { &temp_log }, log: log, source: source };
 
-            const css_module_suffix = ".module.css";
-            const enable_css_modules = source.path.pretty.len > css_module_suffix.len &&
-                strings.eqlComptime(source.path.pretty[source.path.pretty.len - css_module_suffix.len ..], css_module_suffix);
-            let parser_options = if (enable_css_modules) init: {
-                let parseropts = bun.css.ParserOptions.default(allocator, &temp_log);
-                parseropts.filename = source.path.pretty;
-                parseropts.css_modules = bun.css.CssModuleConfig{};
-                break :init parseropts;
-            } else bun.css.ParserOptions.default(allocator, &temp_log);
+            let parser_options = bun.css.ParserOptions.default(allocator, &temp_log);
+            parser_options.filename = source.path.pretty;
+            parser_options.css_modules = bun.css.CssModuleConfig.forFile(loader, source.path.text);
             if (transpiler.options.ignore_module_resolution_errors) {
                 parser_options.error_recovery_mode = .ineffective_rules;
             }

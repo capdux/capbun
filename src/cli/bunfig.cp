@@ -315,6 +315,15 @@ pub struct BunfigParser {
                                 _.ctx.test_options.reporter_outfile = junit_expr.data.e_string.string(allocator)?;
                             }
                         }
+                        if (suites_expr := expr.get("junitSuites")) {
+                            _.expectString(suites_expr)?;
+                            const suites_name = suites_expr.asString(allocator) ?? "";
+                            if (suites := test_command.JunitSuites.fromName(suites_name)) {
+                                test_command.setBunfigJunitSuites(suites);
+                            } else {
+                                _.addErrorFormat(suites_expr.loc, allocator, "expected \"junitSuites\" to be \"nested\" or \"flat\" but received \"{s}\"", .{suites_name})?;
+                            }
+                        }
                         if (dots_expr := expr.get("dots") ?? expr.get("dot")) {
                             _.expect(dots_expr, .e_boolean)?;
                             _.ctx.test_options.reporters.dots = dots_expr.data.e_boolean.value;

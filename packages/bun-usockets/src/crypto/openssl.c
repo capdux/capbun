@@ -136,6 +136,33 @@ static int us_ssl_session_sink_idx = -1;
 static int us_ssl_spill_ex_idx = -1;
 static int us_cred_x509_ex_idx = -1;
 static int us_ssl_selected_cert_ex_idx = -1;
+static int us_ssl_psk_ex_idx = -1;
+static int us_ssl_sni_held_ex_idx = -1;
+
+/* Ciphertext a client sent after its ClientHello (TLS 1.3 early data) while an asynchronous SNICallback has the
+ * handshake suspended. The loop's read BIO is a window onto one recv(), so it can't wait there. */
+struct us_ssl_held_t {
+  unsigned int length;
+  char data[];
+};
+
+/* A ChangeCipherSpec record, then as much rejected early data as BoringSSL skips (kMaxEarlyDataSkipped in tls_record.cc). */
+#define US_SSL_SNI_HELD_MAX (6 + 16384)
+
+struct us_ssl_psk_t {
+  char identity[PSK_MAX_IDENTITY_LEN + 1];
+  uint8_t key[PSK_MAX_PSK_LEN];
+  unsigned int length;
+};
+
+static void us_ssl_psk_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad,
+                            int index, long argl, void *argp) {
+  (void)parent; (void)ad; (void)index; (void)argl; (void)argp;
+  if (!ptr) return;
+  struct us_ssl_psk_t *psk = (struct us_ssl_psk_t *)ptr;
+  OPENSSL_cleanse(psk->key, sizeof(psk->key));
+  us_free(psk);
+}
 
 static void us_cred_x509_free(void *parent, void *ptr, CRYPTO_EX_DATA *ad,
                               int index, long argl, void *argp) {
@@ -262,6 +289,8 @@ static void us_ex_idx_init(void) {
   us_ssl_spill_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_ssl_spill_free);
   us_cred_x509_ex_idx = SSL_CREDENTIAL_get_ex_new_index(0, NULL, NULL, NULL, us_cred_x509_free);
   us_ssl_selected_cert_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_cred_x509_free);
+  us_ssl_psk_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_ssl_psk_free);
+  us_ssl_sni_held_ex_idx = SSL_get_ex_new_index(0, NULL, NULL, NULL, us_ssl_reneg_state_free);
 }
 
 #ifdef _WIN32
@@ -1659,6 +1688,102 @@ struct us_bun_verify_error_t us_internal_ssl_verify_error(struct us_socket_t *s)
   return us_ssl_socket_verify_error_from_ssl(s_ssl(s));
 }
 
+/* Appends the unread rest of the read window to what `s` already holds. Returns 0 if that's more than US_SSL_SNI_HELD_MAX. */
+static int ssl_hold_input(struct us_socket_t *s, struct loop_ssl_data *loop_ssl_data) {
+  unsigned int length = loop_ssl_data->ssl_read_input_length;
+  us_ex_idx_ensure();
+  struct us_ssl_held_t *prev = (struct us_ssl_held_t *)SSL_get_ex_data(s_ssl(s), us_ssl_sni_held_ex_idx);
+  unsigned int held = prev ? prev->length : 0;
+  if (length > US_SSL_SNI_HELD_MAX - held) return 0;
+  struct us_ssl_held_t *next = (struct us_ssl_held_t *)us_realloc(prev, sizeof(struct us_ssl_held_t) + held + length);
+  if (!next) return 0;
+  memcpy(next->data + held, loop_ssl_data->ssl_read_input + loop_ssl_data->ssl_read_input_offset, length);
+  next->length = held + length;
+  SSL_set_ex_data(s_ssl(s), us_ssl_sni_held_ex_idx, next);
+  loop_ssl_data->ssl_read_input_length = 0;
+  return 1;
+}
+
+unsigned int us_ssl_sni_held_max(void) {
+  return US_SSL_SNI_HELD_MAX;
+}
+
+void us_ssl_prepare_renegotiate(SSL *ssl) {
+  if (!ssl) return;
+  us_ex_idx_ensure();
+  if (!SSL_get_ex_data(ssl, us_ssl_psk_ex_idx)) {
+    SSL_set_psk_client_callback(ssl, NULL);
+  }
+}
+
+static unsigned int us_psk_ask(SSL *ssl, const char *peer_name, char *identity, unsigned int identity_size,
+                               uint8_t *psk, unsigned int psk_size) {
+  struct us_socket_t *s = (us_ssl_socket_ex_idx >= 0)
+      ? (struct us_socket_t *)SSL_get_ex_data(ssl, us_ssl_socket_ex_idx)
+      : NULL;
+  struct loop_ssl_data *loop_ssl_data = (s && s->group && s->group->loop)
+      ? (struct loop_ssl_data *)s->group->loop->data.ssl_data
+      : NULL;
+  char *saved_input = NULL;
+  unsigned int saved_length = 0;
+  unsigned int saved_offset = 0;
+  struct us_socket_t *saved_socket = NULL;
+  if (loop_ssl_data) {
+    saved_input = loop_ssl_data->ssl_read_input;
+    saved_length = loop_ssl_data->ssl_read_input_length;
+    saved_offset = loop_ssl_data->ssl_read_input_offset;
+    saved_socket = loop_ssl_data->ssl_socket;
+    loop_ssl_data->ssl_read_input_length = 0;
+    loop_ssl_data->ssl_read_input_offset = 0;
+  }
+  unsigned int length = us_dispatch_psk(ssl, peer_name, identity, identity_size, psk, psk_size);
+  if (loop_ssl_data) {
+    loop_ssl_data->ssl_read_input = saved_input;
+    loop_ssl_data->ssl_read_input_length = saved_length;
+    loop_ssl_data->ssl_read_input_offset = saved_offset;
+    loop_ssl_data->ssl_socket = saved_socket;
+  }
+  return length;
+}
+
+static unsigned int us_psk_client_cb(SSL *ssl, const char *hint, char *identity, unsigned int identity_size,
+                                     uint8_t *psk, unsigned int psk_size) {
+  us_ex_idx_ensure();
+  struct us_ssl_psk_t *answer = (struct us_ssl_psk_t *)SSL_get_ex_data(ssl, us_ssl_psk_ex_idx);
+  if (!answer) {
+    answer = (struct us_ssl_psk_t *)us_calloc(1, sizeof(*answer));
+    if (!answer) return 0;
+    answer->length = us_psk_ask(ssl, hint, answer->identity, sizeof(answer->identity), answer->key, sizeof(answer->key));
+    if (SSL_set_ex_data(ssl, us_ssl_psk_ex_idx, answer) != 1) {
+      OPENSSL_cleanse(answer->key, sizeof(answer->key));
+      us_free(answer);
+      return 0;
+    }
+  }
+  if (answer->length > psk_size || OPENSSL_strlcpy(identity, answer->identity, identity_size) >= identity_size) return 0;
+  memcpy(psk, answer->key, answer->length);
+  return answer->length;
+}
+
+static unsigned int us_psk_server_cb(SSL *ssl, const char *identity, uint8_t *psk, unsigned int psk_size) {
+  return us_psk_ask(ssl, identity, NULL, 0, psk, psk_size);
+}
+
+int us_ssl_on_psk(SSL *ssl, const char *identity_hint) {
+  if (!ssl) return 0;
+  us_ex_idx_ensure();
+  if (!SSL_is_server(ssl)) {
+    SSL_set_psk_client_callback(ssl, us_psk_client_cb);
+    return 1;
+  }
+  if (!SSL_use_psk_identity_hint(ssl, identity_hint)) {
+    ERR_clear_error();
+    return 0;
+  }
+  SSL_set_psk_server_callback(ssl, us_psk_server_cb);
+  return 1;
+}
+
 /* ── Handshake state machine ─────────────────────────────────────────────── */
 
 /* The on_handshake callback runs JS which may us_socket_close(s) — that frees
@@ -1779,6 +1904,8 @@ static int ssl_renegotiate(struct us_socket_t *s) {
     return 0;
   }
   st->count++;
+  /* No JS runs inside a handshake on an established session: with no key to use again, the PSK suites aren't offered. */
+  us_ssl_prepare_renegotiate(s_ssl(s));
   if (!SSL_renegotiate(s_ssl(s))) {
     return 0;
   }
@@ -2387,13 +2514,14 @@ restart:
         return NULL;
       } else {
         if (err == SSL_ERROR_WANT_WRITE) s->ssl_read_wants_write = 1;
-        if (err == SSL_ERROR_PENDING_CERTIFICATE) break;
 
-        /* If the BIO still has unread ciphertext at this point, the TLS
-         * framing is broken — close. */
-        if (loop_ssl_data->ssl_read_input_length) {
+        /* A suspended handshake reads nothing, so buffer its input until the SNICallback answers.
+         * Otherwise unread ciphertext means the TLS framing is broken, so close. */
+        if (loop_ssl_data->ssl_read_input_length &&
+            (err != SSL_ERROR_PENDING_CERTIFICATE || !ssl_hold_input(s, loop_ssl_data))) {
           return ssl_close(s, 0, NULL);
         }
+        if (err == SSL_ERROR_PENDING_CERTIFICATE) break;
         /* SSL_read drove the handshake to completion but returned no app
          * data (peer's Finished arrived alone). Fire on_handshake here —
          * deferring to the on_writable tail-call lets the low-prio queue
@@ -2751,8 +2879,24 @@ void us_internal_ssl_sni_resolve(struct us_socket_t *s, SSL_CTX *ctx, int failed
     s->ssl_sni_selected = 1;
   }
   if (s->ssl_io_depth == 0) {
-    ssl_set_loop_data(s);
+    struct loop_ssl_data *loop_ssl_data = ssl_set_loop_data(s);
+    /* Take held early data before re-driving the handshake, which can free the SSL. */
+    struct us_ssl_held_t *held = NULL;
+    if (us_ssl_sni_held_ex_idx >= 0) {
+      held = (struct us_ssl_held_t *)SSL_get_ex_data(s_ssl(s), us_ssl_sni_held_ex_idx);
+      if (held) SSL_set_ex_data(s_ssl(s), us_ssl_sni_held_ex_idx, NULL);
+    }
     ssl_update_handshake(s);
+    if (held) {
+      if (!ssl_gone(s) && s->ssl_handshake_state == HANDSHAKE_PENDING) {
+        unsigned char raw_tap = s->ssl_raw_tap;
+        s->ssl_raw_tap = 0;
+        struct us_socket_t *fed = us_internal_ssl_on_data(s, held->data, (int)held->length);
+        if (fed && !ssl_gone(fed)) fed->ssl_raw_tap = raw_tap;
+        loop_ssl_data->ssl_read_input_length = 0;
+      }
+      us_free(held);
+    }
   }
 }
 

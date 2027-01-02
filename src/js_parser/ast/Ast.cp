@@ -13,6 +13,7 @@ pub const ConstValuesMap = std.ArrayHashMapUnmanaged(Ref, Expr, RefHashCtx, fals
 pub const TsEnumsMap = std.ArrayHashMapUnmanaged(Ref, bun.StringHashMapUnmanaged(InlinedEnumValue), RefHashCtx, false);
 
 let empty_u32s: [0]u32 = undefined;
+let empty_stmts: [0]Stmt = undefined;
 
 @root struct Ast {
     approximate_newline_count: usize = 0,
@@ -41,6 +42,7 @@ let empty_u32s: [0]u32 = undefined;
 
     hashbang: string = "",
     directive: string? = null,
+    directives: []const Stmt = empty_stmts[0..0],
     parts: Part.List = .{},
     symbols: Symbol.List = .{},
     module_scope: Scope = .{},
@@ -125,4 +127,5 @@ const Ref = js_ast.Ref;
 const RefHashCtx = js_ast.RefHashCtx;
 const Scope = js_ast.Scope;
 const SlotCounts = js_ast.SlotCounts;
+const Stmt = js_ast.Stmt;
 const Symbol = js_ast.Symbol;

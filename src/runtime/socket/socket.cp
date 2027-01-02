@@ -3344,6 +3344,130 @@ pub fn jsSetSocketOptions(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
     return JSValue.js_undefined;
 }
 
+let psk_ex_data_idx_val = std.atomic.Value(c_int).init(-1);
+fn getPSKExDataIndex(): c_int {
+    const existing = psk_ex_data_idx_val.load(.acquire);
+    if (existing >= 0) return existing;
+    const new_idx = BoringSSL.SSL_get_ex_new_index(0, null, null, null, null);
+    if (psk_ex_data_idx_val.cmpxchgStrong(-1, new_idx, .acq_rel, .acquire) == null) {
+        return new_idx;
+    }
+    return psk_ex_data_idx_val.load(.acquire);
+}
+
+@extern fn us_ssl_on_psk(ssl: *BoringSSL.SSL, identity_hint: [*:0]const u8): c_int;
+
+@export pub fn us_dispatch_psk(
+    ssl: (*BoringSSL.SSL)?,
+    peer_name: ([*:0]const u8)?,
+    identity: [*c]u8,
+    identity_size: c_uint,
+    psk: [*c]u8,
+    psk_size: c_uint,
+): c_uint {
+    const ssl_ptr = ssl ?? return 0;
+    const ex_data = BoringSSL.SSL_get_ex_data(ssl_ptr, getPSKExDataIndex()) ?? return 0;
+    const TLSSocketPtr = @FieldType(struct { p: *TLSSocket }, "p");
+    const this_ptr = bun.cast(TLSSocketPtr, ex_data);
+    if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) return 0;
+    const h = this_ptr.handlers ?? return 0;
+    const callback = h.onPskCallback;
+    if (callback == .zero || h.vm.scriptExecutionStatus() != .running) return 0;
+
+    const is_server = unsafe { @intFromPtr(identity) == 0 };
+    const peer_name_slice: ([]const u8)? = if (pn := peer_name) std.mem.span(pn) else null;
+    if (is_server) {
+        if (pn := peer_name_slice) {
+            if (!std.unicode.utf8ValidateSlice(pn)) return 0;
+        } else {
+            return 0;
+        }
+    }
+
+    this_ptr.ref();
+    const _deref_guard = DerefGuard<TLSSocket>{ ptr: this_ptr };
+    const _scope_guard = HandlersScopeGuard<TLSSocket, @TypeOf(h.enter())>{ socket: this_ptr, scope: h.enter() };
+    const globalObject = h.globalObject;
+    const this_value = this_ptr.getThisValue(globalObject);
+
+    const peer_name_js: JSValue = if (pn := peer_name_slice)
+        (bun.String.createUTF8ForJS(globalObject, pn) catch e => {
+            if (e != error.JSTerminated && !globalObject.vm().hasTerminationRequest()) {
+                * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
+            }
+            return 0;
+        })
+    else
+        JSValue.js_null;
+
+    const answer = callback.call(globalObject, this_value, &.{ this_value, peer_name_js }) catch e => {
+        if (e != error.JSTerminated && !globalObject.vm().hasTerminationRequest()) {
+            * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
+        }
+        return 0;
+    };
+    if (!answer.isObject()) return 0;
+
+    if (!is_server) {
+        const name_val_opt = answer.get(globalObject, "identity") catch e => {
+            if (e != error.JSTerminated && !globalObject.vm().hasTerminationRequest()) {
+                * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
+            }
+            return 0;
+        };
+        const name_val = name_val_opt ?? return 0;
+        if (!name_val.isString()) return 0;
+        let name_slice_owned = name_val.toSlice(globalObject, default_allocator) catch e => {
+            if (e != error.JSTerminated && !globalObject.vm().hasTerminationRequest()) {
+                * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
+            }
+            return 0;
+        };
+        const _name_guard = DeinitGuard<@TypeOf(name_slice_owned)>{ ptr: unsafe { &name_slice_owned } };
+        const name_bytes = name_slice_owned.slice();
+        if (name_bytes.len >= @as(usize, identity_size) || std.mem.indexOfScalar(u8, name_bytes, 0) != null) {
+            return 0;
+        }
+        unsafe {
+            @memcpy(identity[0..name_bytes.len], name_bytes);
+            identity[name_bytes.len] = 0;
+        }
+    }
+
+    const key_val_opt = answer.get(globalObject, "psk") catch e => {
+        if (e != error.JSTerminated && !globalObject.vm().hasTerminationRequest()) {
+            * = h.callErrorHandler(this_value, &.{ this_value, globalObject.takeError(e) });
+        }
+        return 0;
+    };
+    const key_val = key_val_opt ?? return 0;
+    const ab = key_val.asArrayBuffer(globalObject) ?? return 0;
+    const key_bytes = ab.byteSlice();
+    if (key_bytes.len > @as(usize, psk_size)) return 0;
+    unsafe {
+        @memcpy(psk[0..key_bytes.len], key_bytes);
+    }
+    return @as(c_uint, @intCast(key_bytes.len));
+}
+
+pub fn jsUsePsk(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
+    jsc.markBinding(@src());
+    const arguments = callframe.arguments_old(2);
+    if (arguments.len < 2) return JSValue.jsBoolean(false);
+    const this_sock = arguments.ptr[0].as(TLSSocket) ?? return JSValue.jsBoolean(true);
+    const ssl_ptr = this_sock.socket.ssl() ?? return JSValue.jsBoolean(true);
+    let hint_slice = arguments.ptr[1].toSlice(global, default_allocator)?;
+    const _hint_guard = DeinitGuard<@TypeOf(hint_slice)>{ ptr: unsafe { &hint_slice } };
+    const hint_bytes = hint_slice.slice();
+    if (std.mem.indexOfScalar(u8, hint_bytes, 0) != null) {
+        return JSValue.jsBoolean(false);
+    }
+    const hint_z = bun.handleOom(default_allocator.dupeZ(u8, hint_bytes));
+    const _hz_guard = FreeSliceGuard<u8>{ alloc: default_allocator, slice: hint_z };
+    * = BoringSSL.SSL_set_ex_data(ssl_ptr, getPSKExDataIndex(), this_sock);
+    return JSValue.jsBoolean(us_ssl_on_psk(ssl_ptr, hint_z.ptr) != 0);
+}
+
 pub fn jsSweepSocketTimers(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     const arguments = callframe.arguments();
     if (arguments.len < 1) {

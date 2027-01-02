@@ -1989,8 +1989,14 @@ pub fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8) !st
         }
         var i: usize = 0;
         _ = &i;
+        var prev_was_dot = false;
+        _ = &prev_was_dot;
         while ((i < source.len)) {
             const ch = source[@as(usize, @intCast(i))];
+            if (isWs(ch)) {
+                i = (i + 1);
+                continue;
+            }
             if (((ch == 47) and ((i + 1) < source.len))) {
                 if ((source[@as(usize, @intCast((i + 1)))] == 47)) {
                     i = (i + 2);
@@ -2007,6 +2013,7 @@ pub fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8) !st
                 }
             }
             if (((ch == 34) or (ch == 39))) {
+                prev_was_dot = false;
                 if (scanQuotedString(source, i)) |end_q| {
                     _ = &end_q;
                     i = (end_q + 1);
@@ -2016,6 +2023,7 @@ pub fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8) !st
                 continue;
             }
             if ((ch == 96)) {
+                prev_was_dot = false;
                 i = (i + 1);
                 while ((i < source.len)) : (i = (i + 1)) {
                     if (((source[@as(usize, @intCast(i))] == 92) and ((i + 1) < source.len))) {
@@ -2029,19 +2037,20 @@ pub fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8) !st
                 }
                 continue;
             }
+            if ((ch == 46)) {
+                if (((((i + 2) < source.len) and (source[@as(usize, @intCast((i + 1)))] == 46)) and (source[@as(usize, @intCast((i + 2)))] == 46))) {
+                    prev_was_dot = false;
+                    i = (i + 3);
+                } else {
+                    prev_was_dot = true;
+                    i = (i + 1);
+                }
+                continue;
+            }
             if (isIdentChar(ch)) {
                 const word_start = i;
-                var prev_is_dot = false;
-                _ = &prev_is_dot;
-                if ((word_start > 0)) {
-                    var p = word_start;
-                    _ = &p;
-                    while (((p > 0) and isWs(source[@as(usize, @intCast((p - 1)))]))) : (p = (p - 1)) {
-                    }
-                    if (((p > 0) and (source[@as(usize, @intCast((p - 1)))] == 46))) {
-                        prev_is_dot = true;
-                    }
-                }
+                const prev_is_dot = prev_was_dot;
+                prev_was_dot = false;
                 while (((i < source.len) and isIdentChar(source[@as(usize, @intCast(i))]))) : (i = (i + 1)) {
                 }
                 const word = source[word_start..i];
@@ -2155,6 +2164,7 @@ pub fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8) !st
                 }
                 continue;
             }
+            prev_was_dot = false;
             i = (i + 1);
         }
         return specs;

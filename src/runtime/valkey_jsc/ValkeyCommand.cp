@@ -1,4 +1,5 @@
 import protocol from "../../valkey/valkey_protocol.zig";
+import protocol_jsc from "./protocol_jsc.cp";
 import std from "std";
 
 import bun from "bun";
@@ -50,7 +51,7 @@ const not_allowed_autopipeline_commands = bun.ComptimeStringMap(void, .{
     .{"SPSUBSCRIBE"},
 });
 
-@packed(u8) pub struct Meta {
+@packed(u16) pub struct Meta {
     pub return_as_bool: bool = false,
     pub supports_auto_pipelining: bool = true,
     pub return_as_buffer: bool = false,
@@ -58,9 +59,18 @@ const not_allowed_autopipeline_commands = bun.ComptimeStringMap(void, .{
     pub return_cursor_as_string: bool = false,
     pub is_resubscribe: bool = false,
     pub return_raw_buffer: bool = false,
-    pub _padding: u1 = 0,
+    pub tx_kind: u2 = 0, // 0 = none, 1 = MULTI, 2 = EXEC, 3 = DISCARD
+    pub _padding: u7 = 0,
 
     pub fn check(command: *const ValkeyCommand): Meta {
+        let tx_kind: u2 = 0;
+        if (std.ascii.eqlIgnoreCase(command.command, "MULTI")) {
+            tx_kind = 1;
+        } else if (std.ascii.eqlIgnoreCase(command.command, "EXEC")) {
+            tx_kind = 2;
+        } else if (std.ascii.eqlIgnoreCase(command.command, "DISCARD")) {
+            tx_kind = 3;
+        }
         return Meta{
             return_as_bool: _.return_as_bool,
             supports_auto_pipelining: !not_allowed_autopipeline_commands.has(command.command),
@@ -69,6 +79,7 @@ const not_allowed_autopipeline_commands = bun.ComptimeStringMap(void, .{
             return_cursor_as_string: _.return_cursor_as_string,
             is_resubscribe: _.is_resubscribe,
             return_raw_buffer: _.return_raw_buffer,
+            tx_kind: tx_kind,
             _padding: _._padding,
         };
     }
@@ -98,6 +109,38 @@ pub struct Promise {
             return;
         };
         (_.promise.resolve(globalObject, js_value))?;
+    }
+
+    pub fn resolveExec(*_, globalObject: *jsc.JSGlobalObject, value: *protocol.RESPValue, metas: []const Meta): ! {
+        if (value.* != .Array) {
+            return _.resolve(globalObject, value);
+        }
+        let items = value.Array;
+        let js_array = jsc.JSValue.createEmptyArray(globalObject, items.len) catch e => {
+            (_.reject(globalObject, globalObject.takeError(e)))?;
+            return;
+        };
+        let i: usize = 0;
+        while (i < items.len) : (i += 1) {
+            const item_meta = if (i < metas.len) metas[i] else _.meta;
+            if (item_meta.return_as_bool && items[i] == .Integer) {
+                items[i] = .{ .Boolean = items[i].Integer > 0 };
+            }
+            const options = protocol_jsc.ToJSOptions{
+                return_as_buffer: item_meta.return_as_buffer,
+                return_cursor_as_string: item_meta.return_cursor_as_string,
+                return_raw_buffer: item_meta.return_raw_buffer,
+            };
+            const js_item = protocol_jsc.respValueToJSExecItem(&items[i], globalObject, options) catch e => {
+                (_.reject(globalObject, globalObject.takeError(e)))?;
+                return;
+            };
+            js_array.putIndex(globalObject, @intCast(i), js_item) catch e => {
+                (_.reject(globalObject, globalObject.takeError(e)))?;
+                return;
+            };
+        }
+        (_.promise.resolve(globalObject, js_array))?;
     }
 
     pub fn reject(*_, globalObject: *jsc.JSGlobalObject, jsvalue: jsc.JSValue ! JSError): ! {

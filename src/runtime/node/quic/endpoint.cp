@@ -662,7 +662,7 @@ pub @c struct QuicEndpoint {
     fn updateKeepalive(*_) {
         if (_.closed || _.socket == null) return;
         const listening = if (st := _.state) st.listening != 0 else false;
-        const busy = listening || _.inner.sessions.items.len > 0;
+        const busy = listening || _.closing || _.inner.sessions.items.len > 0;
         const vm = _.global.bunVM();
         if (busy) {
             _.inner.poll_ref.ref(vm);
@@ -1718,6 +1718,9 @@ fn onMiniConnFailed(owner: *!?, peer_sa: *const posix.sockaddr?, error_code: u64
     const sa = peer_sa ?? return;
     const peer = storedAddrFromSockaddr(sa);
     ep.discardEarlyKeylog(peer);
+    const PEER_CLOSE_BIT: u64 = @as(u64, 1) << 63;
+    const code = if ((error_code & PEER_CLOSE_BIT) != 0) (error_code & ~PEER_CLOSE_BIT) else error_code;
+    const reason: []const u8 = if ((error_code & PEER_CLOSE_BIT) != 0 || error_code == 0) "" else "handshake failed";
     let i: usize = 0;
     while (i < ep.inner.provisional.items.len) {
         const p = ep.inner.provisional.items[i];
@@ -1727,9 +1730,6 @@ fn onMiniConnFailed(owner: *!?, peer_sa: *const posix.sockaddr?, error_code: u64
             let removed = ep.inner.provisional.swapRemove(i);
             removed.~init();
             if (sess := ep.liveSession(removed.sess)) {
-                const PEER_CLOSE_BIT: u64 = @as(u64, 1) << 63;
-                const code = if ((error_code & PEER_CLOSE_BIT) != 0) (error_code & ~PEER_CLOSE_BIT) else error_code;
-                const reason: []const u8 = if ((error_code & PEER_CLOSE_BIT) != 0 || error_code == 0) "" else "handshake failed";
                 sess.pushEvent(session.SessionEvent{ .peer_close = .{
                     .app_error = false,
                     .code = code,
@@ -1741,6 +1741,25 @@ fn onMiniConnFailed(owner: *!?, peer_sa: *const posix.sockaddr?, error_code: u64
             return;
         }
         i += 1;
+    }
+    if (ep.server_engine != null && !ep.closing && !ep.closed) {
+        const sess = session.QuicSession.create(ep.global, unsafe { &ep.inner.vtable }, ep, (ep.inner.this_value.tryGet() ?? JSValue.js_undefined), null, true) catch |e| {
+            ep.global.reportUncaughtExceptionFromError(e);
+            return;
+        };
+        sess.local_addr = ep.local_addr;
+        sess.remote_addr = peer;
+        ep.applyServerSessionOptions(ep.global, sess);
+        ep.inner.sessions.append(sess) catch bun.outOfMemory();
+        ep.inner.pending_new_sessions.append(sess) catch bun.outOfMemory();
+        ep.addStat(IDX_STATS_SERVER_SESSIONS, 1);
+        sess.pushEvent(session.SessionEvent{ .peer_close = .{
+            .app_error = false,
+            .code = code,
+            .reason = dupeBytes(reason),
+        } });
+        sess.pushEvent(session.SessionEvent.closed);
+        ep.scheduleProcess();
     }
 }
 
