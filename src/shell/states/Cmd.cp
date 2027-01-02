@@ -685,12 +685,6 @@ pub struct ShellAsyncSubprocessDone {
             _.redirection_fd = null;
             redirfd.deref();
         }
-        if (pipe_val := _.stdin_pipe) {
-            let pipe = pipe_val;
-            _.stdin_pipe = null;
-            pipe.cancel();
-            pipe.deinit();
-        }
         const subproc = switch (spawn_res) {
             .result => _.exec.subproc.child,
             .err *e => {
@@ -779,7 +773,7 @@ pub struct ShellAsyncSubprocessDone {
                                 let body_val = jsc.WebCore.Body.Value{ .Blob = blob };
                                 blob_consumed = true;
                                 defer body_val.deinit();
-                                if (opened := StdinPipe.open(_.base.interpreter, global, &body_val, true)?) {
+                                if (opened := StdinPipe.open(_.base.interpreter, global, &body_val, null, true)?) {
                                     _.stdin_pipe = opened.pipe;
                                     _.redirection_fd = CowFd.init(opened.fd);
                                     spawn_args.stdio[stdin_no] = .{ .fd = opened.fd };
@@ -800,10 +794,15 @@ pub struct ShellAsyncSubprocessDone {
                         return global.throw("ReadableStream is not supported as a shell redirect yet", .{});
                     } else if (req := _.base.interpreter.jsobjs[val.idx].as(jsc.WebCore.Response)) {
                         let body_value = req.getBodyValue();
-                        body_value.toBlobIfPossible();
+                        const existing_stream = req.getBodyReadableStream(global);
+                        const was_locked = body_value.* == .Locked;
+                        body_value.toBlobIfPossibleWithStream(existing_stream, global);
+                        if (was_locked && body_value.* != .Locked) {
+                            req.detachReadableStream(global);
+                        }
                         if (_.node.redirect.stdin) {
                             const is_file_slice = body_value.* == .Blob && (body_value.Blob.isS3() || (body_value.Blob.needsToReadFile() && (body_value.Blob.offset > 0 || body_value.Blob.size != jsc.WebCore.Blob.max_size)));
-                            if (opened := StdinPipe.open(_.base.interpreter, global, body_value, is_file_slice)?) {
+                            if (opened := StdinPipe.open(_.base.interpreter, global, body_value, existing_stream, is_file_slice)?) {
                                 _.stdin_pipe = opened.pipe;
                                 _.redirection_fd = CowFd.init(opened.fd);
                                 spawn_args.stdio[stdin_no] = .{ .fd = opened.fd };

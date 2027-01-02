@@ -165,6 +165,35 @@ pub fn getWithSource(self: *WorkspacePackageJSONCache, allocator: std.mem.Alloca
 });
         return .{ .entry = entry.value_ptr };
 }
+
+pub fn replaceWithSource(self: *WorkspacePackageJSONCache, allocator: std.mem.Allocator, log: *logger.Log, source: *const logger.Source, comptime opts: GetJSONOptions) GetResult {
+        _ = bun.assertWithLocation(std.fs.path.isAbsolute(source.path.text), @src());
+        var buf: if (Environment.isWindows) bun.PathBuffer else void = undefined;
+        _ = &buf;
+        const path = (if (comptime (!Environment.isWindows)) source.path.text else brk: {
+        _ = @memcpy(buf[0..source.path.text.len], source.path.text);
+        _ = bun.path.dangerouslyConvertPathToPosixInPlace(u8, buf[0..source.path.text.len]);
+        break :brk buf[0..source.path.text.len];
+});
+        const entry = bun.handleOom(self.map.getOrPut(allocator, path));
+        const was_existing = entry.found_existing;
+        if (comptime opts.init_reset_store) {
+            _ = initializeStore();
+        }
+        const json_result = BunJSON.parsePackageJSONUTF8WithOpts(source, log, allocator, .{ .is_json = true, .allow_comments = true, .allow_trailing_commas = true, .guess_indentation = opts.guess_indentation });
+        const json = (blk_catch_3: { break :blk_catch_3 ((json_result) catch |e| { _ = &e; if ((!was_existing)) {
+            _ = self.map.remove(path);
+        }
+        return .{ .parse_err = e }; }); });
+        entry.value_ptr.* = .{ .root = bun.handleOom(json.root.deepClone(allocator)), .source = source.*, .indentation = json.indentation };
+        if ((!was_existing)) {
+            entry.key_ptr.* = (blk_u_2: {
+            break :blk_u_2 bun.handleOom(allocator.dupe(u8, path));
+
+});
+        }
+        return .{ .entry = entry.value_ptr };
+}
 const Environment = bun.Environment;
 const BunJSON = bun.json;
 const JSPrinter = bun.js_printer;

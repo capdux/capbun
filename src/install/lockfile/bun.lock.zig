@@ -923,6 +923,15 @@ pub fn writePackageInfoObject(writer: *std.Io.Writer, dep_behavior: Dependency.B
                 }
                 _ = try writer.writeAll(" \"bundled\": true");
             }
+            if (((pkg_meta.libc == @as(Npm.Libc, @enumFromInt(Npm.Libc.glibc))) or (pkg_meta.libc == @as(Npm.Libc, @enumFromInt(Npm.Libc.musl))))) {
+                if (has_any) {
+                    _ = try writer.writeByte(44);
+                } else {
+                    has_any = true;
+                }
+                const libc_name: []const u8 = (if ((pkg_meta.libc == @as(Npm.Libc, @enumFromInt(Npm.Libc.glibc)))) "glibc" else "musl");
+                _ = try writer.print(" \"libc\": \"{s}\"", .{ libc_name });
+            }
             if ((pkg_meta.os != .all)) {
                 if (has_any) {
                     _ = try writer.writeByte(44);
@@ -2011,6 +2020,10 @@ _ = workspace_and_not_v0: {
                     if (deps_os_cpu_libc_bin_bundle_obj.get("cpu")) |arch| {
                         _ = &arch;
                         pkg.@"meta".arch = try Negatable(Npm.Architecture).fromJson(allocator, arch);
+                    }
+                    if (deps_os_cpu_libc_bin_bundle_obj.get("libc")) |libc| {
+                        _ = &libc;
+                        pkg.@"meta".libc = try Negatable(Npm.Libc).fromJson(allocator, libc);
                     }
                 }
 };

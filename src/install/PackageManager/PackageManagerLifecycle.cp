@@ -127,7 +127,7 @@ pub fn determinePreinstallState(
 
             // Do not automatically start downloading packages which are disabled
             // i.e. don't download all of esbuild's versions or SWCs
-            if (pkg.isDisabled(manager.options.cpu, manager.options.os)) {
+            if (pkg.isDisabled(manager.options.cpu, manager.options.os, .all)) {
                 manager.setPreinstallState(pkg.@"meta".id, lockfile, .done);
                 return .done;
             }

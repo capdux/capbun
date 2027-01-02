@@ -2208,10 +2208,10 @@ pub fn migrateYarnBerryLockfile(
             const line = std.mem.trimRight(u8, raw, "\r");
             const trimmed = std.mem.trim(u8, line, " \t");
             if (trimmed.len == 0 || trimmed[0] == '#') continue;
-            if (strings.containsComptime(trimmed, "&a") && strings.containsComptime(trimmed, ":")) {
+            if (strings.hasPrefixComptime(trimmed, "- &") || strings.containsComptime(trimmed, ": &")) {
                 alias_defs += 1;
             }
-            if (strings.containsComptime(trimmed, "*a")) {
+            if (strings.containsComptime(trimmed, "*a") || strings.containsComptime(trimmed, "[*") || strings.containsComptime(trimmed, " *")) {
                 alias_refs += 1;
             }
             if (strings.hasPrefixComptime(trimmed, "<<:") ||
@@ -3310,6 +3310,21 @@ pub fn migrateYarnBerryLockfile(
     }
 
     let root_cur = root_contents;
+    let root_manifest_for_merge = root_manifest;
+    {
+        const top_dir_clean = strings.withoutTrailingSlash(bun.fs.FileSystem.instance.top_level_dir);
+        let root_cache_key_buf: bun.PathBuffer = undefined;
+        let cached_root = manager.workspace_package_json_cache.map.get(root_pkg_path);
+        if (cached_root == null && top_dir_clean.len + "/package.json".len < root_cache_key_buf.len) {
+            @memcpy(root_cache_key_buf[0..top_dir_clean.len], top_dir_clean);
+            @memcpy(root_cache_key_buf[top_dir_clean.len..][0.."/package.json".len], "/package.json");
+            cached_root = manager.workspace_package_json_cache.map.get(root_cache_key_buf[0 .. top_dir_clean.len + "/package.json".len]);
+        }
+        if (cr := cached_root) {
+            root_cur = cr.source.contents;
+            root_manifest_for_merge = cr.root;
+        }
+    }
     let root_rewrote_ranges = false;
     let root_added_patches = false;
     let root_copied_catalogs = false;
@@ -3323,11 +3338,11 @@ pub fn migrateYarnBerryLockfile(
         root_cur = mp;
         root_added_patches = true;
     }
-    if (mc := mergeCatalogsIntoPackageJSON(allocator, scratch, root_cur, root_manifest, &yarnrc)?) {
+    if (mc := mergeCatalogsIntoPackageJSON(allocator, scratch, root_cur, root_manifest_for_merge, &yarnrc)?) {
         root_cur = mc;
         root_copied_catalogs = true;
     }
-    if (me := mergePackageExtensionsIntoPackageJSON(allocator, scratch, root_cur, root_manifest, &yarnrc)?) {
+    if (me := mergePackageExtensionsIntoPackageJSON(allocator, scratch, root_cur, root_manifest_for_merge, &yarnrc)?) {
         root_cur = me;
         root_copied_extensions = true;
     }
@@ -3347,7 +3362,16 @@ pub fn migrateYarnBerryLockfile(
     while (wi < workspaces.items.len) : (wi += 1) {
         const ws = workspaces.items[wi];
         if (ws.rewrites.items.len == 0) continue;
-        if (ws_rw := rewriteSectionRangesJSON(allocator, ws_file_contents.items[wi], ws.rewrites.items)?) {
+        let ws_src_bytes = ws_file_contents.items[wi];
+        {
+            const top_dir_clean = strings.withoutTrailingSlash(bun.fs.FileSystem.instance.top_level_dir);
+            if (ws_abs := std.fmt.allocPrint(scratch, "{s}/{s}/package.json", .{ top_dir_clean, ws.path }) catch null) {
+                if (cws := manager.workspace_package_json_cache.map.get(ws_abs)) {
+                    ws_src_bytes = cws.source.contents;
+                }
+            }
+        }
+        if (ws_rw := rewriteSectionRangesJSON(allocator, ws_src_bytes, ws.rewrites.items)?) {
             const rel_p = std.fmt.allocPrint(allocator, "{s}/package.json", .{ws.path})?;
             lockfile.pending_package_json_writes.append(allocator, Lockfile.PendingPackageJSONWrite{
                 rel_path: rel_p,

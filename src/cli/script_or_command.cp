@@ -20,6 +20,34 @@ const PackageManager = Install.PackageManager;
 /// What `commandAfterFlags` has found.
 pub let name_after_flags: ([]const u8)? = null;
 
+/// How many of `positionals`, which are arguments of this process, stand before the command.
+/// In `bun --preload a.ts compile`, the parser of `compile` doesn't know that `a.ts` is the value of a flag.
+pub fn countBeforeCommand(positionals: []const []const u8): usize {
+    if (cmd := name_after_flags) {
+        let i: usize = 0;
+        while (i < positionals.len) : (i += 1) {
+            if (slicePtrEql(cmd, positionals[i])) return i;
+        }
+    }
+    return 0;
+}
+
+/// Whether `long`, a part of an argument of this process, is a flag of `bun` before the command, as in `bun --smol compile`.
+pub fn isFlagOfBunBeforeCommand(long: []const u8): bool {
+    if (valuesOfLong(long) == null) return false;
+    const args = bun.argv;
+    const split_at = placeOfFirstWord(args) ?? 0;
+    const long_addr = unsafe { @intFromPtr(long.ptr) };
+    let i: usize = 0;
+    while (i < split_at) : (i += 1) {
+        const arg: []const u8 = args[i];
+        const start = unsafe { @intFromPtr(arg.ptr) };
+        const end = start + arg.len;
+        if (long_addr >= start && long_addr <= end) return true;
+    }
+    return false;
+}
+
 const ShortAlias = struct {
     from: []const u8,
     to: []const u8,

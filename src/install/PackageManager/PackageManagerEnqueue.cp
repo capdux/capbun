@@ -2227,10 +2227,11 @@ fn getOrPutResolvedPackageWithFindResult(
     defer successFn(mgr, dependency_id, package.@"meta".id);
 
     const placed = behavior.isPlaced(mgr.options.local_package_features);
+    const target_libc: Npm.Libc = if (behavior.isOptional()) mgr.options.libc else .all;
     const unplaced = if (mgr.options.runtime_auto_install)
         behavior.isBundled() || mgr.lockfile.isInUnplacedSubtree(dependency_id)
     else
-        !placed || package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os) || mgr.lockfile.isInUnplacedSubtree(dependency_id);
+        !placed || package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os, target_libc) || mgr.lockfile.isInUnplacedSubtree(dependency_id);
     if (unplaced) {
         mgr.lockfile.markUnplacedSubtree(package.dependencies);
     }

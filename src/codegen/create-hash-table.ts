@@ -1,5 +1,6 @@
 import { spawn } from "bun";
 import path from "path";
+import { assert } from "../../scripts/build/error.ts";
 import { writeIfNotChanged } from "./helpers";
 
 const [secret0, secret1, secret2] = [0x2d358dccaa6c78a5n, 0x8bb84b93962eacc9n, 0x4b33a62ed433d4a3n];
@@ -50,6 +51,82 @@ export function hashOf(key: string): number {
   return Number(BigInt.asUintN(24, rapidhash(Buffer.from(key)))) || 0x800000;
 }
 
+interface Row {
+  key: string;
+  attributes: string;
+  intrinsic: string;
+  /** The arguments of a constructor of `HashTableValue::ValueStorage`. */
+  storage: string[];
+}
+
+function readRow(table: string, line: string): Row {
+  const unreadable = `${table}: cannot read \`${line}\``;
+  const [, key, value, list, length, intrinsic = "NoIntrinsic"] =
+    /^([\w$][\w$./-]*)\s+(\S+)\s+(\w+(?:\|\w+)*)(?:\s+(0|[1-9]\d*)(?:\s+(\w+))?)?$/.exec(line) ?? [];
+  assert(key && value && list, unreadable);
+
+  const names = list.split("|");
+  const has = (name: string) => names.includes(name);
+  const isBuiltin = value === "JSBuiltin";
+  assert(
+    !["Accessor", "DOMJITAttribute", "DOMJITFunction"].some(has) && (isBuiltin || !has("Builtin")),
+    `${table}: the engine takes ${key} for a kind of value that is not generated`,
+  );
+  const attributes = `static_cast<unsigned>(${names.map(name => `PropertyAttribute::${name}`).join("|")})`;
+  const row = (...storage: string[]): Row => ({ key, attributes, intrinsic, storage });
+  const offset = () => {
+    const [, owner, member] = /^(.+)::(\w+)$/.exec(value) ?? [];
+    assert(owner && member, `${table}: ${value} is not Class::member`);
+    return `OBJECT_OFFSETOF(${owner}, ${member})`;
+  };
+
+  if (isBuiltin || has("Function")) {
+    assert(length, `${table}: the function ${key} has no length`);
+    if (!isBuiltin) return row("NativeFunctionType", value.replace(/^&?/, "&"), length);
+    const generator = `${table.replace(/Table$/, "")}${key.charAt(0).toUpperCase()}${key.slice(1)}CodeGenerator`;
+    return {
+      ...row("BuiltinGeneratorType", generator, length),
+      attributes: `((${attributes}) & ~PropertyAttribute::Function) | PropertyAttribute::Builtin`,
+    };
+  }
+  assert(!length, unreadable);
+  if (has("ConstantInteger")) return row("ConstantType", value);
+  if (has("CellProperty")) return row("LazyCellPropertyType", offset());
+  if (has("ClassStructure")) return row("LazyClassStructureType", offset());
+  if (has("PropertyCallback")) return row("LazyPropertyType", value);
+  if (has("ReadOnly")) return row("GetterSetterType", value, "0");
+  // thing -> setThing, jsThing -> setJSThing
+  const setter = value.replace(/\b(js(?=[A-Z])|\w)(?=\w*$)/, start => `set${start.toUpperCase()}`);
+  assert(setter !== value, `${table}: ${value} gives no name for a setter`);
+  return row("GetterSetterType", value, setter);
+}
+
+function readRows(table: string, lines: string[], os: string): Row[] {
+  const rows = new Map<string, Row>();
+  let open: "#if" | "#else" | undefined;
+  let holds = true;
+  for (const line of lines) {
+    const condition = /^#if\s+(!?)OS\((WINDOWS|DARWIN|LINUX)\)$/.exec(line);
+    if (condition && !open) {
+      open = "#if";
+      holds = condition[1] ? condition[2] !== os : condition[2] === os;
+    } else if (line === "#else" && open === "#if") {
+      open = "#else";
+      holds = !holds;
+    } else if (line === "#endif" && open) {
+      open = undefined;
+      holds = true;
+    } else if (line) {
+      const row = readRow(table, line);
+      if (!holds) continue;
+      assert(!rows.has(row.key), `${table}: ${row.key} is there twice`);
+      rows.set(row.key, row);
+    }
+  }
+  assert(!open, `${table}: #if without #endif`);
+  return [...rows.values()];
+}
+
 /** The `index` and the `indexMask` of a `HashTable`. */
 export function indexOfTable(keys: readonly string[]) {
   let buckets = 1;
@@ -62,6 +139,51 @@ export function indexOfTable(keys: readonly string[]) {
     else entry.next = index.push({ value, next: -1 }) - 1;
   });
   return { index, mask: buckets - 1 };
+}
+
+function printTable(table: string, rows: Row[]): string {
+  const { index, mask } = indexOfTable(rows.map(row => row.key));
+  // `seenPropertyAttributes` is a mask in the engine. `true` is 1 there, which is the bit of no attribute.
+  const seen = rows.some(row => row.storage[0] === "GetterSetterType");
+  return [
+    `static constinit const struct CompactHashIndex ${table}Index[${index.length}] = {`,
+    ...index.map(({ value, next }) => `    { ${value}, ${next} },`),
+    "};",
+    "",
+    `static constinit const struct HashTableValue ${table}Values[${rows.length}] = {`,
+    ...rows.map(
+      ({ key, attributes, intrinsic, storage }) =>
+        `   { "${key}"_s, ${attributes}, ${intrinsic}, { HashTableValue::${storage.join(", ")} } },`,
+    ),
+    "};",
+    "",
+    `static constinit const struct HashTable ${table} =`,
+    `    { ${rows.length}, ${mask}, ${seen}, nullptr, ${table}Values, ${table}Index };`,
+    "",
+  ].join("\n");
+}
+
+const osOfPlatform = new Map([
+  ["win32", "WINDOWS"],
+  ["darwin", "DARWIN"],
+  ["linux", "LINUX"],
+  ["android", "LINUX"],
+  ["freebsd", "FREEBSD"],
+]);
+
+export function createHashTables(source: string, platform: string): string {
+  const os = osOfPlatform.get(platform);
+  assert(os, `${platform} is not one of ${[...osOfPlatform.keys()].join(", ")}`);
+  const shape = "a table is `@begin name`, rows and `@end`, each on a line of its own";
+  const [, ...tables] = source.split(/^[ \t]*@begin\b/m);
+  assert(tables.length > 0, shape);
+  const printed = tables.map(text => {
+    const [table, ...lines] = text.split("\n").map(line => line.trim());
+    const end = lines.indexOf("@end");
+    assert(table && /^\w+$/.test(table) && end !== -1, shape);
+    return printTable(table, readRows(table, lines.slice(0, end), os));
+  });
+  return `#pragma once\n// File generated via \`create-hash-table.ts\`\n${printed.join("\n")}`;
 }
 
 if (import.meta.main) {

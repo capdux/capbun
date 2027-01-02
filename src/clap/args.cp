@@ -14,6 +14,10 @@ pub struct ExampleArgIterator {
     pub fn next(*_): ([]const u8)? ! ExampleArgIterator.Error {
         return "2";
     }
+
+    pub fn lastIsFromBunOptions(): bool {
+        return false;
+    }
 }
 
 /// An argument iterator which iterates over a slice of arguments.
@@ -79,6 +83,10 @@ pub struct OsIterator {
 
         return null;
     }
+
+    pub fn lastIsFromBunOptions(): bool {
+        return bun.argv.len - _.remain.len <= 1 + bun.bun_options_argc;
+    }
 }
 
 enum ShellState {
@@ -111,6 +119,10 @@ pub struct ShellIterator {
 
     pub fn deinit(*_) {
         _.@"arena".deinit();
+    }
+
+    pub fn lastIsFromBunOptions(): bool {
+        return false;
     }
 
     pub fn next(*_): ([]const u8)? ! ShellIterator.Error {

@@ -238,7 +238,8 @@ fn getALPNExDataIndex(): c_int {
     return alpn_ex_data_idx_val.load(.acquire);
 }
 fn attachALPN(ssl_ptr: *BoringSSL.SSL, tls: *TLSSocket, is_server: bool) {
-    if (tls.protos == null && !tls.alpn_callback.has()) return;
+    const has_handler_alpn = if (h := tls.handlers) h.onAlpnCallback != .zero else false;
+    if (tls.protos == null && !tls.alpn_callback.has() && !has_handler_alpn) return;
     if (is_server) {
         * = BoringSSL.SSL_set_ex_data(ssl_ptr, getALPNExDataIndex(), tls);
         BoringSSL.SSL_CTX_set_alpn_select_cb(BoringSSL.SSL_get_SSL_CTX(ssl_ptr), selectALPNCallback, null);
@@ -256,6 +257,78 @@ pub fn selectALPNCallback(ssl: (*BoringSSL.SSL)?, out: [*c][*c]const u8, outlen:
     if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) return BoringSSL.SSL_TLSEXT_ERR_NOACK;
     this_ptr.ref();
     const _keepalive = DerefGuard<TLSSocket>{ ptr: this_ptr };
+    if (h := this_ptr.handlers) {
+        const on_alpn = h.onAlpnCallback;
+        if (on_alpn != .zero && unsafe { @intFromPtr(in_buf) != 0 } && inlen > 0) {
+            const _scope_guard = HandlersScopeGuard<TLSSocket, @TypeOf(h.enter())>{ socket: this_ptr, scope: h.enter() };
+            const g = h.globalObject;
+            const this_value = this_ptr.getThisValue(g);
+            const in_slice: []const u8 = unsafe { in_buf[0..inlen] };
+            const buffer = JSValue.createBufferFromLength(g, in_slice.len) catch e => {
+                if (e != error.JSTerminated && !g.vm().hasTerminationRequest()) {
+                    this_ptr.alpn_error_dispatched = true;
+                    * = h.callErrorHandler(this_value, &.{ this_value, g.takeError(e) });
+                }
+                return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+            };
+            if (ab := buffer.asArrayBuffer(g)) {
+                @memcpy(ab.byteSlice()[0..in_slice.len], in_slice);
+            }
+            let js_sn = jsc.JSValue.js_undefined;
+            if (sn := BoringSSL.SSL_get_servername(ssl, BoringSSL.TLSEXT_NAMETYPE_host_name)) {
+                js_sn = bun.String.createUTF8ForJS(g, std.mem.span(sn)) catch e => {
+                    if (e != error.JSTerminated && !g.vm().hasTerminationRequest()) {
+                        this_ptr.alpn_error_dispatched = true;
+                        * = h.callErrorHandler(this_value, &.{ this_value, g.takeError(e) });
+                    }
+                    return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+                };
+            }
+            const result = on_alpn.call(g, this_value, &.{ this_value, js_sn, buffer }) catch e => {
+                if (e != error.JSTerminated && !g.vm().hasTerminationRequest()) {
+                    this_ptr.alpn_error_dispatched = true;
+                    * = h.callErrorHandler(this_value, &.{ this_value, g.takeError(e) });
+                }
+                return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+            };
+            if (this_ptr.socket.isDetached() || this_ptr.socket.isClosed()) return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+            if (err_val := result.toError()) {
+                this_ptr.alpn_error_dispatched = true;
+                * = h.callErrorHandler(this_value, &.{ this_value, err_val });
+                return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+            }
+            if (!(result.isBoolean() && !result.toBoolean())) {
+                let sel = result.toSlice(g, bun.default_allocator) catch e => {
+                    if (e != error.JSTerminated && !g.vm().hasTerminationRequest()) {
+                        this_ptr.alpn_error_dispatched = true;
+                        * = h.callErrorHandler(this_value, &.{ this_value, g.takeError(e) });
+                    }
+                    return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+                };
+                const _guard_sel = DeinitGuard<@TypeOf(sel)>{ ptr: unsafe { &sel } };
+                const sel_bytes = sel.slice();
+                if (!result.isString() || sel_bytes.len == 0 || sel_bytes.len > 255) {
+                    return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+                }
+                let m_off: usize = 0;
+                while (m_off < in_slice.len) {
+                    const plen: usize = @as(usize, in_slice[m_off]);
+                    m_off += 1;
+                    if (m_off + plen > in_slice.len) break;
+                    const cand = in_slice[m_off .. m_off + plen];
+                    if (std.mem.eql(u8, cand, sel_bytes)) {
+                        unsafe {
+                            out[0] = bun.cast([*c]const u8, cand.ptr);
+                            outlen[0] = @as(u8, @intCast(plen));
+                        }
+                        return BoringSSL.SSL_TLSEXT_ERR_OK;
+                    }
+                    m_off += plen;
+                }
+                return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+            }
+        }
+    }
     if (cb := this_ptr.alpn_callback.get()) {
         const h = this_ptr.handlers ?? return BoringSSL.SSL_TLSEXT_ERR_NOACK;
         const g = h.globalObject;
@@ -506,6 +579,7 @@ pub fn NewSocket(comptime ssl: bool): type {
         connection: Listener.UnixOrHost? = null,
         protos: ([]const u8)?,
         alpn_callback: jsc.Strong.Optional = .empty,
+        alpn_error_dispatched: bool = false,
         sni_callback: jsc.Strong.Optional = .empty,
         sni_state: SNIState = .none,
         sni_contexts: std.ArrayListUnmanaged(SNIContextEntry) = .{},
@@ -678,6 +752,7 @@ pub fn NewSocket(comptime ssl: bool): type {
             * = h.callErrorHandler(this_value, &.{ this_value, err_value });
         }
         pub fn handleSSLError(*_, code: [*:0]const u8, message: [*:0]const u8) {
+            if (_.alpn_error_dispatched) return;
             const h = _.getHandlers();
             if (h.vm.scriptExecutionStatus() != .running || (h.vm.test_isolation_enabled && _.test_isolation_generation != h.vm.test_isolation_generation)) {
                 if (!_.socket.isClosed()) {

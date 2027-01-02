@@ -1578,7 +1578,8 @@ pub fn getOrPutResolvedPackageWithFindResult(mgr: *PackageManager, name_hash: Pa
         _ = successFn(mgr, dependency_id, package.@"meta".id);
         }
         const placed = behavior.isPlaced(mgr.options.local_package_features);
-        const unplaced = (if (mgr.options.runtime_auto_install) (behavior.isBundled() or mgr.lockfile.isInUnplacedSubtree(dependency_id)) else (((!placed) or package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os)) or mgr.lockfile.isInUnplacedSubtree(dependency_id)));
+        const target_libc: Npm.Libc = (if (behavior.isOptional()) mgr.options.libc else .all);
+        const unplaced = (if (mgr.options.runtime_auto_install) (behavior.isBundled() or mgr.lockfile.isInUnplacedSubtree(dependency_id)) else (((!placed) or package.@"meta".isDisabled(mgr.options.cpu, mgr.options.os, target_libc)) or mgr.lockfile.isInUnplacedSubtree(dependency_id)));
         if (unplaced) {
             _ = mgr.lockfile.markUnplacedSubtree(package.dependencies);
         }

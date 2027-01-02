@@ -272,11 +272,20 @@ pub fn Args(comptime Id: type, comptime params: []const Param(Id)): type {
     };
 }
 
+/// An unknown `--flag` skipped by the parser so callers can validate it.
+pub struct UnknownLongFlag {
+    name: []const u8,
+    is_from_bun_options: bool = false,
+}
+
+type UnknownLongFlagList = std.ArrayListUnmanaged(UnknownLongFlag);
+
 /// Options that can be set to customize the behavior of parsing.
 pub struct ParseOptions {
     allocator: mem.Allocator = heap.page_allocator,
     diagnostic: (*Diagnostic)? = null,
     stop_after_positional_at: usize = 0,
+    unknown_long_flags: (*UnknownLongFlagList)? = null,
 }
 
 /// Same as `parseEx` but uses the `args.OsIterator` by default.
@@ -298,6 +307,7 @@ pub fn parse(
         allocator: res.@"arena".allocator(),
         diagnostic: opt.diagnostic,
         stop_after_positional_at: opt.stop_after_positional_at,
+        unknown_long_flags: opt.unknown_long_flags,
     })?;
     return res;
 }

@@ -661,9 +661,6 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue): bun.JSError!JSV
                 }
             }
         }
-        if (!this_ptr.strong_alpn_callback.has() && this_ptr.handlers.onAlpnCallback != .zero) {
-            this_ptr.strong_alpn_callback = .create(this_ptr.handlers.onAlpnCallback, globalObject);
-        }
         if (reused_ctx != null) { this_ptr.secure_ctx = reused_ctx; } else {
             let has_ecdh_curve = false;
             if (tls_js := opts.getTruthy(globalObject, "tls")?) {

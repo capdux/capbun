@@ -49,10 +49,10 @@ pub enum HasInstallScript: u8 {
     /// `id` until the package is a row of `Lockfile.packages`.
     pub const NOT_APPENDED: PackageID = invalid_package_id;
 
-    /// Does the `cpu` arch && `os` match the requirements listed in the package?
+    /// Does the `cpu` arch, `os` && `libc` match the requirements listed in the package?
     /// This is completely unrelated to "devDependencies", "peerDependencies", "optionalDependencies" etc
-    pub fn isDisabled(cpu: Npm.Architecture, os: Npm.OperatingSystem): bool {
-        return !_.arch.isMatch(cpu) || !_.os.isMatch(os);
+    pub fn isDisabled(cpu: Npm.Architecture, os: Npm.OperatingSystem, libc: Npm.Libc): bool {
+        return !_.arch.isMatch(cpu) || !_.os.isMatch(os) || !_.libc.isMatch(libc);
     }
 
     pub fn hasInstallScript(): bool {

@@ -621,7 +621,24 @@ static fn initRedirections(
                     }
 
                     if (node.redirect.stdin) {
-                        body.toBlobIfPossible();
+                        let existing_stream: jsc.WebCore.ReadableStream? = null;
+                        const was_locked = body.* == .Locked;
+                        if (resp := interpreter.jsobjs[file.jsbuf.idx].@"as"(jsc.WebCore.Response)) {
+                            existing_stream = resp.getBodyReadableStream(globalObject);
+                            body.toBlobIfPossibleWithStream(existing_stream, globalObject);
+                            if (was_locked && body.* != .Locked) {
+                                resp.detachReadableStream(globalObject);
+                            }
+                        } else if (req := interpreter.jsobjs[file.jsbuf.idx].@"as"(jsc.WebCore.Request)) {
+                            existing_stream = req.getBodyReadableStream(globalObject);
+                            body.toBlobIfPossibleWithStream(existing_stream, globalObject);
+                            if (was_locked && body.* != .Locked) {
+                                req.detachReadableStream(globalObject);
+                            }
+                        } else {
+                            body.toBlobIfPossible();
+                        }
+
                         let file_store: (*jsc.WebCore.Blob.Store)? = null;
                         if (body.* == .Blob) {
                             if (s := body.Blob.store) {
@@ -635,7 +652,22 @@ static fn initRedirections(
                             }
                         }
 
-                        const piped_opt = StdinPipe.open(interpreter, globalObject, body, true) catch e => {
+                        if (s := file_store) {
+                            if (s.data == .file && s.data.file.pathlike == .path) {
+                                let file_buf: bun.PathBuffer = undefined;
+                                const open_res = bun.sys.open(s.data.file.pathlike.path.sliceZ(&file_buf), bun.O.RDONLY | bun.O.NONBLOCK | bun.O.CLOEXEC, 0);
+                                if (open_res == .result) {
+                                    open_res.result.close();
+                                } else {
+                                    let sys_err = open_res.err.toShellSystemError();
+                                    const _err_guard = DerefGuard<@TypeOf(sys_err)>{ ptr: unsafe { &sys_err } };
+                                    * = _err_guard;
+                                    return cmd.writeFailingError("bun: {f}: {s}", .{ sys_err.message, s.data.file.pathlike.path.slice() });
+                                }
+                            }
+                        }
+
+                        const piped_opt = StdinPipe.open(interpreter, globalObject, body, existing_stream, true) catch e => {
                             if (s := file_store) {
                                 if (s.data == .file && s.data.file.pathlike == .path) {
                                     let file_buf: bun.PathBuffer = undefined;

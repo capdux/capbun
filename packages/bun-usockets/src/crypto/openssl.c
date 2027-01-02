@@ -2627,13 +2627,29 @@ void *us_internal_ssl_get_native_handle(struct us_socket_t *s) {
 int us_internal_ssl_write(struct us_socket_t *s, const char *data, int length) {
   if (us_socket_is_closed(s) || us_internal_ssl_is_shut_down(s) || length == 0) return 0;
 
+  /* Called from inside SSL_read/SSL_do_handshake on this socket (an ALPN/SNI
+   * callback writing): wait for the handshake, same as WANT_READ below. */
+  if (s->ssl_io_depth > 0) {
+    s->ssl_write_wants_read = 1;
+    return 0;
+  }
+
   struct loop_ssl_data *loop_ssl_data = (struct loop_ssl_data *)s->group->loop->data.ssl_data;
+  char *saved_input = loop_ssl_data->ssl_read_input;
+  unsigned int saved_length = loop_ssl_data->ssl_read_input_length;
+  unsigned int saved_offset = loop_ssl_data->ssl_read_input_offset;
+  struct us_socket_t *saved_socket = loop_ssl_data->ssl_socket;
 
   loop_ssl_data->ssl_read_input_length = 0;
+  loop_ssl_data->ssl_read_input_offset = 0;
   loop_ssl_data->ssl_socket = s;
 
   s->ssl_handshake_corked = 0;
   if (s->ssl_has_spill && !ssl_flush_spill(s)) {
+    loop_ssl_data->ssl_read_input = saved_input;
+    loop_ssl_data->ssl_read_input_length = saved_length;
+    loop_ssl_data->ssl_read_input_offset = saved_offset;
+    loop_ssl_data->ssl_socket = saved_socket;
     return 0;
   }
 
@@ -2670,6 +2686,10 @@ int us_internal_ssl_write(struct us_socket_t *s, const char *data, int length) {
       }
     }
   }
+  loop_ssl_data->ssl_read_input = saved_input;
+  loop_ssl_data->ssl_read_input_length = saved_length;
+  loop_ssl_data->ssl_read_input_offset = saved_offset;
+  loop_ssl_data->ssl_socket = saved_socket;
   return total;
 }
 

@@ -60,6 +60,8 @@ pub fn StreamingClap(comptime Id: type, comptime ArgIterator: type): type {
         state: State = .normal,
         positional: (&clap.Param(Id))? = null,
         diagnostic: (*clap.Diagnostic)? = null,
+        unknown_long_flags: (*std.ArrayListUnmanaged(clap.UnknownLongFlag))? = null,
+        allocator: mem.Allocator = bun.default_allocator,
 
         /// Get the next Arg that matches a Param.
         pub fn next(*_): Arg(Id)? ! ArgError {
@@ -111,8 +113,12 @@ pub fn StreamingClap(comptime Id: type, comptime ArgIterator: type): type {
                         return _.makeErr(arg, clap.Names{ long: name }, ArgError.MissingValue);
                     }
 
-                    if (arg_info.kind == .long && mem.startsWith(u8, name, "aot-")) {
-                        return _.makeErr(arg, clap.Names{ long: name }, ArgError.InvalidArgument);
+                    if (unknown := _.unknown_long_flags) {
+                        const from_bun_opts = if (@hasDecl(ArgIterator, "lastIsFromBunOptions")) _.iter.lastIsFromBunOptions() else false;
+                        unknown.append(_.allocator, clap.UnknownLongFlag{
+                            name: name,
+                            is_from_bun_options: from_bun_opts,
+                        }) catch {};
                     }
                     if (arg_info.kind == .long || arg_info.kind == .short) {
                         if (warn_on_unrecognized_flag) {

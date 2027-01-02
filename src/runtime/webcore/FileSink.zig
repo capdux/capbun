@@ -207,7 +207,7 @@ pub fn onAttachedProcessExit(self: *FileSink, status: *const spawn.Status) void 
         _ = self.clearKeepAliveRef();
 }
 
-pub fn readerClosed(self: FileSink) bool {
+pub fn readerClosed(self: *FileSink) bool {
         return self.reader_closed;
 }
 
@@ -657,6 +657,10 @@ pub fn flushFromJS(self: *FileSink, globalThis: *JSGlobalObject, wait: bool) sys
             _ = self.updateRef(false);
         }
         if ((((rc != .done) and (rc != .pending)) and (rc != .wrote))) {
+            const errno_val = rc.err.getErrno();
+            if (((errno_val == .PIPE) or (errno_val == .CONNRESET))) {
+                self.reader_closed = true;
+            }
             return .{ .err = rc.err };
         }
         if ((rc == .done)) {
@@ -858,6 +862,10 @@ pub fn endFromJS(self: *FileSink, globalThis: *JSGlobalObject) sys.Maybe(JSValue
             return .{ .result = JSValue.jsNumber(flush_result.done) };
         } else {
             if ((flush_result == .err)) {
+                const errno_val = flush_result.err.getErrno();
+                if (((errno_val == .PIPE) or (errno_val == .CONNRESET))) {
+                    self.reader_closed = true;
+                }
                 self.done = true;
                 if (has_pending) {
                     self.pending.result = .{ .err = flush_result.err };

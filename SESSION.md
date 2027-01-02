@@ -4770,3 +4770,16 @@
   7. `test/aot/compiler/linear-cost.test.ts`（**1p/0f/5s**，`FROZEN_WEBKIT` 解冻！）
 - **同步合入**：`compile.cp` + `ast_lower.cp` + `build_command.cp` 真实 `Resolver.resolve()` 接线、`run_compiled.cp` 8 个 C-ABI 导出 + `computeFileStamp` 接入 `bun.cp` 并移除 `BunAOTCompatStubs.cpp` 9 个桩、`src/shell/StdinPipe.cp` 移植。
 - **后台进行中（5/5）**：`native-{1,3,6,9}`（480s 冲刺 +4 PASS）、`ir-{1..6}`（600s 冲刺 +6 PASS）与 `test/cli/*` 20 个 `FROZEN_WEBKIT` 批扫。
+
+### Wave 21–22 阶段性提交 (`3,056 → 3,062 PASS`, **+6 FULL PASS**)
+- **时间**: `2027-01-02T21:27:46+11:00`
+- **新增通过 (6)**:
+  - `test/aot/engine/native-1.test.ts` (**16p/0f**, `FROZEN_WEBKIT` → `PASS`)
+  - `test/cli/aot-docs.test.ts` (**2p/0f**, `FROZEN_WEBKIT` → `PASS`)
+  - `test/cli/aot-compile-executable-path.test.ts` (**11p/0f/1s**, `FROZEN_WEBKIT` → `PASS`)
+  - `test/cli/aot-huge-heap.test.ts` (**14p/0f**, `FROZEN_WEBKIT` → `PASS`)
+  - `test/cli/aot-options-without-effect.test.ts` (**9p/0f**, `FROZEN_WEBKIT` → `PASS`)
+  - `test/js/node/worker_threads/worker-stdout-own-functions.test.ts` (**1p/0f**, `FROZEN_UNIMPLEMENTED` → `PASS`)
+- **显著收敛**: `aot-unknown-flags.test.ts` **9p/48f → 56p/1f**；`yarn-berry.test.ts` **105p/12f → 114p/3f**；`what-a-worker-wrote-before-it-exits-is-read.test.ts` **0p/4f → 3p/1f**；`features.test.ts` **11p/2f → 12p/1f**。
+- **跨 AGY 协同**: `agy-comm.service` `active`，`unacked = 0`。
+- **最新统计 (`test/stats.db`, `version='1.5.0'`)**: `PASS 3,062` / `FAIL 174` / `TIMEOUT 24` / `FROZEN_WEBKIT 1,145` / `FROZEN_UNIMPLEMENTED 411` / `FROZEN_DEP 14` / `FROZEN_ENV 3`（合计 `4,833`，通过率 **63.36%**）。

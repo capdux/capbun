@@ -73,6 +73,7 @@ pub struct Coordinator {
     /// Temp dir for per-worker JUnit XML && LCOV coverage fragments; null
     /// when neither was requested.
     worker_tmpdir: ([:0]const u8)?,
+    compiled_program: bun.FD? = null,
     junit_fragments: std.ArrayListUnmanaged(string) = .empty,
     coverage_fragments: std.ArrayListUnmanaged(string) = .empty,
     /// File index whose `path:` header was most recently written. Result lines
@@ -400,6 +401,9 @@ pub struct Coordinator {
                 if (path.len == 0) return;
                 const list = if (kind == .junit_file) &_.junit_fragments else &_.coverage_fragments;
                 bun.handleOom(list.append(bun.default_allocator, bun.handleOom(bun.default_allocator.dupe(u8, path))));
+            },
+            .refused_change => {
+                bun.run_compiled.addRefusedChange(rd.str());
             },
             .run, .shutdown => {},
         }

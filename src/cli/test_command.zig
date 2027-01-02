@@ -85,8 +85,10 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 pub const ChangedFilesFilter = @import("./test/ChangedFilesFilter.zig");
 pub const CPUProfiler = @import("../jsc/BunCPUProfiler.zig");
 pub const build_command = @import("./build_command.zig");
+pub const aot_compile = @import("../aot/compile.zig");
 pub const aot_engine = @import("../aot/engine.zig");
 pub const aot_embed = @import("../aot/embed.zig");
+pub const compiled_program = @import("../jsc/compiled_program.zig");
 pub const DotEnv = @import("../dotenv/env_loader.zig");
 pub const ParallelRunner = @import("./test/ParallelRunner.zig");
 pub const Scanner = @import("./test/Scanner.zig");
@@ -747,7 +749,6 @@ pub fn recordIntoFailureCb(ctx: ?*anyopaque, exception: *jsc.ZigException) void 
     
 pub fn generatePropertiesList(self: *JunitReporter) !void {
             const PropertiesList = JunitPropertiesList;
-            _ = &PropertiesList;
             var arena_ = std.heap.ArenaAllocator.init(bun.default_allocator);
             _ = &arena_;
             var _guard_arena = DeinitGuard(std.heap.ArenaAllocator){ .ptr = (&arena_) };
@@ -1664,6 +1665,7 @@ pub fn generateCodeCoverage(self: *CommandLineReporter, vm: *jsc.VirtualMachine,
             if (comptime ((!reporters.text) and (!reporters.lcov))) {
                 return;
             }
+            _ = addCompiledFilesToCoverage(vm);
             if ((coverage.ByteRangeMapping.map == null)) {
                 return;
             }
@@ -1687,6 +1689,7 @@ pub fn generateCodeCoverage(self: *CommandLineReporter, vm: *jsc.VirtualMachine,
     
 pub fn writeLcovOnly(self: *CommandLineReporter, vm: *jsc.VirtualMachine, opts: *const TestCommand.CodeCoverageOptions, out_path: [:0]const u8) !void {
         _ = self;
+            _ = addCompiledFilesToCoverage(vm);
             if ((coverage.ByteRangeMapping.map == null)) {
                 return;
             }
@@ -2028,6 +2031,8 @@ pub fn exec(ctx: Command.Context) !void {
                     _ = Output.flush();
                     _ = Global.exit(1);
                 }
+                _ = bun.run_compiled.markActivatedFromDescriptor(aot_fd);
+                _ = bun.run_compiled.listRefusedChanges();
             }
             _ = HTTPThread.init(&.{});
             const enable_random = ctx.test_options.randomize;
@@ -2052,6 +2057,7 @@ pub fn exec(ctx: Command.Context) !void {
             var inline_snapshots_to_write = std.AutoArrayHashMap(TestRunner.File.ID, std.array_list.Managed(Snapshots.InlineSnapshotToWrite)).init(ctx.allocator);
             _ = &inline_snapshots_to_write;
             jsc.VirtualMachine.isBunTest = true;
+            _ = bun.run_compiled.setTestFilesRunAgain((ctx.test_options.repeat_count > 1));
             var reporter = try ctx.allocator.create(CommandLineReporter);
             _ = &reporter;
             var _guard_junit = JunitReporterDeinitGuard{ .reporter = reporter };
@@ -2707,6 +2713,7 @@ else => {
                 }
             }
             _ = Output.prettyError("\n", .{});
+            _ = printAotRefusedChangesSummary();
             _ = Output.flush();
             _ = reporter.writeJUnitReportIfNeeded();
             if ((ctx.test_options.update_timings and ((test_files.len > 0) or (ctx.test_options.shard != null)))) {
@@ -2848,6 +2855,7 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
                 var ___guard_exit_file_moved = false; _ = &___guard_exit_file_moved;
                 defer if (!___guard_exit_file_moved) { ___guard_exit_file_moved = true; cp_drop(_guard_exit_file); };
                 _ = reporter.jest.current_file.set(file_title, file_prefix, repeat_count, repeat_index, reporter);
+                _ = bun.run_compiled.willRunTestFile(file_title);
                 _ = bun.jsc.Jest.bun_test.debug.group.log("loadEntryPointForTestRunner(\"{f}\")", .{ std.zig.fmtString(file_path) });
                 if (reporter.reporters.junit) |junit| {
                     _ = &junit;
@@ -3045,6 +3053,11 @@ else => "A test or hook with no timeout",
     const Reporters = CodeCoverageOptionsMod.Reporters;
 };
 
+pub const CountedFileEntry = struct {
+    description: []u8,
+    counts: []u64,
+};
+
 pub const TestEnvSetupResult = struct {
     value: jsc.JSValue = .js_undefined,
     err_val: ?jsc.JSValue = null,
@@ -3180,6 +3193,7 @@ const string = []const u8;
 var path_buf: bun.PathBuffer = undefined;
 var path_buf2: bun.PathBuffer = undefined;
 pub var bunfig_junit_suites: ?JunitSuites = null;
+const CountedFileList = std.array_list.Managed(CountedFileEntry);
 threadlocal var tc_env_is_left: bool = false;
 var tc_env_empty_buf: [0]u8 = undefined;
 const Command = cli_mod.Command;
@@ -3414,6 +3428,242 @@ pub fn @"export"() void {
         _ = (&Scanner.BunTest__shouldGenerateCodeCoverage);
 }
 
+pub fn printAotRefusedChangesSummary() void {
+        var all = bun.run_compiled.refusedChanges();
+        _ = &all;
+        defer {
+        _ = all.__cp_deinit();
+        }
+        if (all.isEmpty()) {
+            return;
+        }
+        var refused_loads = bun.run_compiled.OwnedBytesList.init();
+        _ = &refused_loads;
+        defer {
+        _ = refused_loads.__cp_deinit();
+        }
+        var unreached = bun.run_compiled.OwnedBytesList.init();
+        _ = &unreached;
+        defer {
+        _ = unreached.__cp_deinit();
+        }
+        var from_source = bun.run_compiled.OwnedBytesList.init();
+        _ = &from_source;
+        defer {
+        _ = from_source.__cp_deinit();
+        }
+        var kept_runs = bun.run_compiled.OwnedBytesList.init();
+        _ = &kept_runs;
+        defer {
+        _ = kept_runs.__cp_deinit();
+        }
+        var more_often = bun.run_compiled.OwnedBytesList.init();
+        _ = &more_often;
+        defer {
+        _ = more_often.__cp_deinit();
+        }
+        var addons = bun.run_compiled.OwnedBytesList.init();
+        _ = &addons;
+        defer {
+        _ = addons.__cp_deinit();
+        }
+        var missing_exports = bun.run_compiled.OwnedBytesList.init();
+        _ = &missing_exports;
+        defer {
+        _ = missing_exports.__cp_deinit();
+        }
+        var refused_writes = bun.run_compiled.OwnedBytesList.init();
+        _ = &refused_writes;
+        defer {
+        _ = refused_writes.__cp_deinit();
+        }
+        var i: usize = 0;
+        _ = &i;
+        const total = all.count();
+        while ((i < total)) : (i = (i + 1)) {
+            const line = all.at(i);
+            if (std.mem.startsWith(u8, line, bun.run_compiled.REFUSED_LOAD)) {
+                _ = refused_loads.pushCopy(line);
+            } else {
+                if (std.mem.startsWith(u8, line, bun.run_compiled.UNREACHED_FILE)) {
+                    _ = unreached.pushCopy(line);
+                } else {
+                    if (std.mem.startsWith(u8, line, bun.run_compiled.RAN_FROM_SOURCE)) {
+                        _ = from_source.pushCopy(line);
+                    } else {
+                        if (std.mem.startsWith(u8, line, bun.run_compiled.KEPT_RUN)) {
+                            _ = kept_runs.pushCopy(line);
+                        } else {
+                            if (std.mem.startsWith(u8, line, bun.run_compiled.RAN_MORE_OFTEN)) {
+                                _ = more_often.pushCopy(line);
+                            } else {
+                                if (std.mem.startsWith(u8, line, bun.run_compiled.LOADED_ADDON)) {
+                                    _ = addons.pushCopy(line);
+                                } else {
+                                    if (std.mem.startsWith(u8, line, bun.run_compiled.MISSING_EXPORT)) {
+                                        _ = missing_exports.pushCopy(line);
+                                    } else {
+                                        _ = refused_writes.pushCopy(line);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if ((!refused_loads.isEmpty())) {
+            const n = refused_loads.count();
+            _ = Output.prettyError("<yellow>{d} load{s} of code that wasn't compiled<r> failed during this run, even where the error was caught. An executable refuses them too, unless the file is built into it. Import the file by a constant path, or add --aot-allow-code-from-disk:\n", .{ n, (if ((n == 1)) "" else "s") });
+            var j: usize = 0;
+            _ = &j;
+            while ((j < n)) : (j = (j + 1)) {
+                _ = Output.prettyError("  {s}\n", .{ refused_loads.at(j) });
+            }
+            var askers = bun.run_compiled.findWhyAskersAreOfProduct((&refused_loads));
+            _ = &askers;
+            defer {
+            _ = askers.__cp_deinit();
+            }
+            var k: usize = 0;
+            _ = &k;
+            while ((k < askers.count())) : (k = (k + 1)) {
+                const asker = askers.firstAt(k);
+                const importer = askers.secondAt(k);
+                _ = Output.prettyError("  <d>{s} is part of your program, not your tests: {s} imports it. If your program doesn't need that import, remove it, and tests can load any file through {s}.<r>\n", .{ asker, importer, asker });
+            }
+        }
+        if ((!unreached.isEmpty())) {
+            const n = unreached.count();
+            _ = Output.prettyError("<yellow>{d} load{s} of a compiled file by a computed path<r> failed during this run, even where the error was caught. The build found no import() or require() of a computed path that can reach the file, and it can't see code in a string, as in eval() or new Function(). An executable refuses them too, unless you build it with the file as another entry point. Import the file by a constant path, or add --aot-allow-code-from-disk:\n", .{ n, (if ((n == 1)) "" else "s") });
+            var j: usize = 0;
+            _ = &j;
+            while ((j < n)) : (j = (j + 1)) {
+                _ = Output.prettyError("  {s}\n", .{ unreached.at(j) });
+            }
+        }
+        if ((!from_source.isEmpty())) {
+            const n = from_source.count();
+            _ = Output.prettyError("<yellow>{d} file{s} ran from source<r> in the interpreter during this run, so the tests that used them didn't test the code your executable runs:\n", .{ n, (if ((n == 1)) "" else "s") });
+            var j: usize = 0;
+            _ = &j;
+            while ((j < n)) : (j = (j + 1)) {
+                const line = from_source.at(j);
+                _ = Output.prettyError("  {s}\n", .{ line[bun.run_compiled.RAN_FROM_SOURCE.len..] });
+            }
+        }
+        if ((!kept_runs.isEmpty())) {
+            const n = kept_runs.count();
+            _ = Output.prettyError("<yellow>{d} compiled file{s} didn't run again<r> during this run where `bun test` would run it again, because a module mock that it imports started or ended. The values its top-level code computed were kept:\n", .{ n, (if ((n == 1)) "" else "s") });
+            var j: usize = 0;
+            _ = &j;
+            while ((j < n)) : (j = (j + 1)) {
+                const line = kept_runs.at(j);
+                _ = Output.prettyError("  {s}\n", .{ line[bun.run_compiled.KEPT_RUN.len..] });
+            }
+        }
+        if ((!more_often.isEmpty())) {
+            const n = more_often.count();
+            _ = Output.prettyError("<yellow>{d} mocked file{s} may have run more often, or had other values,<r> during this run than without --aot:\n", .{ n, (if ((n == 1)) "" else "s") });
+            var j: usize = 0;
+            _ = &j;
+            while ((j < n)) : (j = (j + 1)) {
+                const line = more_often.at(j);
+                _ = Output.prettyError("  {s}\n", .{ line[bun.run_compiled.RAN_MORE_OFTEN.len..] });
+            }
+        }
+        if ((!addons.isEmpty())) {
+            const n = addons.count();
+            _ = Output.prettyError("<yellow>{d} native addon{s} that the build didn't find<r> loaded from disk during this run. An executable includes an addon only if the file is passed to the build as an entry point:\n", .{ n, (if ((n == 1)) "" else "s") });
+            var j: usize = 0;
+            _ = &j;
+            while ((j < n)) : (j = (j + 1)) {
+                _ = Output.prettyError("  {s}\n", .{ addons.at(j) });
+            }
+        }
+        if ((!missing_exports.isEmpty())) {
+            const n = missing_exports.count();
+            _ = Output.prettyError("<yellow>{d} import{s} of a name that the build left out<r> failed during this run, even where the error was caught. Code loaded from disk asked a compiled module for the name. Unless the name is misspelled, this is a bug in Bun:\n", .{ n, (if ((n == 1)) "" else "s") });
+            var j: usize = 0;
+            _ = &j;
+            while ((j < n)) : (j = (j + 1)) {
+                const line = missing_exports.at(j);
+                _ = Output.prettyError("  {s}\n", .{ line[bun.run_compiled.MISSING_EXPORT.len..] });
+            }
+        }
+        if ((!refused_writes.isEmpty())) {
+            const n = refused_writes.count();
+            _ = Output.prettyError("<yellow>{d} write{s} to read-only built-ins<r> failed during this run, even where the error was caught. Code that continued after one may have left its work half done:\n", .{ n, (if ((n == 1)) "" else "s") });
+            var j: usize = 0;
+            _ = &j;
+            while ((j < n)) : (j = (j + 1)) {
+                _ = Output.prettyError("  {s}\n", .{ refused_writes.at(j) });
+            }
+            _ = Output.prettyError("<d>Only test code can replace a built-in: test files, preloads, and files that nothing else imports. To let a helper that your program also imports replace one, import from \"bun:test\" in it or load it as a preload.<r>\n", .{});
+        }
+}
+
+pub fn collectCountedFileCb(ctx_ptr: ?*anyopaque, desc: compiled_program.FfiSlice, counts: compiled_program.FfiU64Slice) callconv(.c) void {
+        const raw_ptr = ((ctx_ptr) orelse { return; });
+        var list: *CountedFileList = (blk_u_27: {
+        break :blk_u_27 @ptrCast(@alignCast(raw_ptr));
+
+});
+        _ = &list;
+        const desc_slice = desc.asSlice();
+        const counts_slice = counts.asSlice();
+        const desc_dup = (blk_catch_75: { break :blk_catch_75 ((bun.default_allocator.dupe(u8, desc_slice)) catch |__ce_75| { _ = &__ce_75; return; }); });
+        const counts_dup = (blk_catch_76: { break :blk_catch_76 ((bun.default_allocator.dupe(u64, counts_slice)) catch |__ce_76| { _ = &__ce_76; {
+            _ = bun.default_allocator.free(desc_dup);
+        }
+        return; }); });
+        _ = (blk_catch_77: { break :blk_catch_77 ((list.append(CountedFileEntry{ .description = desc_dup, .counts = counts_dup })) catch |__ce_77| { _ = &__ce_77; {
+            _ = bun.default_allocator.free(desc_dup);
+            _ = bun.default_allocator.free(counts_dup);
+        } }); });
+}
+
+pub fn addCompiledFilesToCoverage(vm: *jsc.VirtualMachine) void {
+        var files = CountedFileList.init(bun.default_allocator);
+        _ = &files;
+        defer {
+        {
+            for (files.items) |entry| {
+                _ = &entry;
+                {
+                    _ = bun.default_allocator.free(entry.description);
+                    _ = bun.default_allocator.free(entry.counts);
+                }
+            }
+            _ = files.deinit();
+        }
+        }
+        _ = compiled_program.forEachCountedFile(vm.global, (blk_u_29: {
+        break :blk_u_29 @as(?*anyopaque, @ptrCast(@alignCast(&(files))));
+
+}), (&collectCountedFileCb));
+        for (files.items) |entry| {
+            _ = &entry;
+            const end_of_path = ((bun.strings.indexOfChar(entry.description, 10)) orelse continue);
+            const path = entry.description[0..end_of_path];
+            const ranges = entry.description[(end_of_path + 1)..];
+            if ((!BunTest__shouldGenerateCodeCoverage(bun.String.fromBytes(path)))) {
+                continue;
+            }
+            const file_res = bun.sys.File.readFrom(bun.FD.cwd(), path, bun.default_allocator);
+            const text = (switch (file_res) {
+.result => |bytes| bytes,
+.err => continue,
+});
+            defer {
+            {
+                _ = bun.default_allocator.free(text);
+            }
+            }
+            _ = coverage.ByteRangeMapping.addCompiledFile(path, text, ranges, entry.counts);
+        }
+}
+
 pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) noreturn {
         var ep_slices = std.array_list.Managed([]const u8).init(ctx.allocator);
         _ = &ep_slices;
@@ -3438,9 +3688,14 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         }
         const carrier = build_command.readCarrierIdentity(null);
         const aot_cwd: []const u8 = (if ((FileSystem.instance.top_level_dir.len > 0)) FileSystem.instance.top_level_dir else ".");
-        const fwd = build_command.AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = false, .compile_in_place = true, .aot_allow_code_from_disk = ctx.bundler_options.aot_allow_code_from_disk, .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .cwd = aot_cwd, .preloads = ctx.preloads, .runs_tests = true, .entry_points_run_again = (ctx.test_options.repeat_count > 1), .runs_in_several_realms = ctx.test_options.isolate, .test_files = tf_slices.items };
+        const fwd = build_command.AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = false, .compile_in_place = true, .aot_allow_code_from_disk = ctx.bundler_options.aot_allow_code_from_disk, .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .cwd = aot_cwd, .preloads = ctx.preloads, .runs_tests = true, .entry_points_run_again = (ctx.test_options.repeat_count > 1), .runs_in_several_realms = ctx.test_options.isolate, .counts_executions = ctx.test_options.coverage.enabled, .test_files = tf_slices.items };
         const debug_aot = (bun.getenvZ("BUN_DEBUG_AOT") != null);
-        var wire = (blk_catch_75: { break :blk_catch_75 ((build_command.emitProgramVia4Stage(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd)) catch |__ce_75| { _ = &__ce_75; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test wire program build failed", .{});
+        var aot_texts = aot_compile.SourceTexts.init(ctx.allocator);
+        _ = &aot_texts;
+        defer {
+        _ = aot_texts.__cp_deinit();
+        }
+        var wire = (blk_catch_78: { break :blk_catch_78 ((build_command.emitProgramVia4StageWithTexts(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd, (&aot_texts))) catch |__ce_78| { _ = &__ce_78; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test wire program build failed", .{});
         _ = Output.flush();
         Global.exit(1); }); });
         _ = &wire;
@@ -3457,9 +3712,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
 .PositionIndependent => .PositionIndependent,
 });
         }
-        if (ctx.bundler_options.aot_huge_heap) {
-            opts.target.reference_width = .Wide;
-        }
+        opts.target.reference_width = (if (ctx.bundler_options.aot_huge_heap) .Wide else .Narrow);
         opts.admitted_code = (opts.admitted_code | aot_engine.ADMITTED_REPLACED_BUILTINS);
         if ((!ctx.bundler_options.compile_function_source)) {
             opts.excluded_code = (opts.excluded_code | aot_engine.EXCLUDED_FUNCTION_SOURCE);
@@ -3470,7 +3723,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         if (ctx.test_options.isolate) {
             opts.output = (opts.output | aot_engine.OUTPUT_RUNS_IN_SEVERAL_REALMS);
         }
-        var res = (blk_catch_76: { break :blk_catch_76 ((aot_engine.compileProgram(ctx.allocator, wire.asSlice(), (&opts), "")) catch |__ce_76| { _ = &__ce_76; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test engine compilation failed", .{});
+        var res = (blk_catch_79: { break :blk_catch_79 ((aot_engine.compileProgram(ctx.allocator, wire.asSlice(), (&opts), "")) catch |__ce_79| { _ = &__ce_79; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test engine compilation failed", .{});
         _ = Output.flush();
         Global.exit(1); }); });
         _ = &res;
@@ -3479,6 +3732,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         defer {
         _ = (blk: { if (!__res_moved) { __res_moved = true; res.__cp_deinit(); } break :blk {}; });
         }
+        _ = build_command.printAotUserDiagnostics((&res), (&aot_texts), aot_cwd, true);
         const img_opt = res.image();
         const internal_err = res.internalErrorsBytes();
         if ((((img_opt == null) or (img_opt.?.len == 0)) or (internal_err.len > 0))) {
@@ -3498,7 +3752,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
             _ = Global.exit(1);
         }
         const fd = fd_opt.?;
-        const self_exe = (blk_catch_77: { break :blk_catch_77 ((bun.selfExePath()) catch |__ce_77| { _ = &__ce_77; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable for AOT test run", .{});
+        const self_exe = (blk_catch_80: { break :blk_catch_80 ((bun.selfExePath()) catch |__ce_80| { _ = &__ce_80; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable for AOT test run", .{});
         _ = Output.flush();
         Global.exit(1); }); });
         const fd_arg = bun.handleOom(std.fmt.allocPrintSentinel(ctx.allocator, "--aot-graph-fd={d}", .{ fd }, 0));
@@ -3674,11 +3928,11 @@ pub fn tcEnvParsePragmas(source: []const u8) TestEnvPragma {
 }
 
 pub fn tcEnvReadFileSource(file_path: []const u8) []u8 {
-        const file = (blk_catch_78: { break :blk_catch_78 ((std.fs.openFileAbsolute(file_path, .{})) catch |__ce_78| { _ = &__ce_78; return tc_env_empty_buf[0..0]; }); });
+        const file = (blk_catch_81: { break :blk_catch_81 ((std.fs.openFileAbsolute(file_path, .{})) catch |__ce_81| { _ = &__ce_81; return tc_env_empty_buf[0..0]; }); });
         defer {
         _ = file.close();
         }
-        return (blk_catch_79: { break :blk_catch_79 ((file.readToEndAlloc(bun.default_allocator, ((64 * 1024) * 1024))) catch |__ce_79| { _ = &__ce_79; return tc_env_empty_buf[0..0]; }); });
+        return (blk_catch_82: { break :blk_catch_82 ((file.readToEndAlloc(bun.default_allocator, ((64 * 1024) * 1024))) catch |__ce_82| { _ = &__ce_82; return tc_env_empty_buf[0..0]; }); });
 }
 
 pub fn tcEnvPrintFileName() void {
@@ -3691,8 +3945,8 @@ pub fn tcEnvPrintFileName() void {
 pub fn tcEnvRejectedPromise(vm: *jsc.VirtualMachine, exc: jsc.JSValue) *jsc.JSInternalPromise {
         const rej = jsc.JSPromise.rejectedPromise(vm.global, exc);
         _ = rej.setHandled();
-        return (blk_u_30: {
-        break :blk_u_30 @ptrCast(rej);
+        return (blk_u_34: {
+        break :blk_u_34 @ptrCast(rej);
 
 });
 }
@@ -3715,7 +3969,7 @@ pub fn tcEnvSetup(vm: *jsc.VirtualMachine, file_path: []const u8, env_name: []co
         const opt_val: jsc.JSValue = (if (has_options) jsc.ZigString.fromUTF8(options_text).toJS(global) else .js_undefined);
         var args: [6]jsc.JSValue = [6]jsc.JSValue{ jsc.ZigString.fromUTF8(env_name).toJS(global), opt_val, jsc.ZigString.fromUTF8(file_path).toJS(global), jsc.JSValue.jsBoolean((!vm.test_isolation_enabled)), jsc.JSValue.jsBoolean(is_from_comment), jsc.JSValue.jsBoolean(shares_global) };
         _ = &args;
-        const result = (blk_catch_80: { break :blk_catch_80 ((setup_fn.call(global, .js_undefined, args[0..6])) catch |__ce_80| { _ = &__ce_80; return TestEnvSetupResult{ .err_val = ((global.tryTakeException()) orelse (.js_undefined)) }; }); });
+        const result = (blk_catch_83: { break :blk_catch_83 ((setup_fn.call(global, .js_undefined, args[0..6])) catch |__ce_83| { _ = &__ce_83; return TestEnvSetupResult{ .err_val = ((global.tryTakeException()) orelse (.js_undefined)) }; }); });
         if (result.isString()) {
             _ = tcEnvPrintFileName();
             var msg_slice = ((result.toSlice(global, bun.default_allocator)) catch null);
@@ -3739,7 +3993,7 @@ pub fn tcEnvTeardown(vm: *jsc.VirtualMachine, teardown_val: jsc.JSValue) void {
         const global = vm.global;
         var args: [1]jsc.JSValue = [1]jsc.JSValue{ jsc.JSValue.jsBoolean(false) };
         _ = &args;
-        const result = (blk_catch_82: { break :blk_catch_82 ((teardown_val.call(global, .js_undefined, args[0..1])) catch |__ce_82| { _ = &__ce_82; const exc = ((global.tryTakeException()) orelse (.js_undefined));
+        const result = (blk_catch_85: { break :blk_catch_85 ((teardown_val.call(global, .js_undefined, args[0..1])) catch |__ce_85| { _ = &__ce_85; const exc = ((global.tryTakeException()) orelse (.js_undefined));
         _ = vm.uncaughtException(global, exc, false);
         return; }); });
         const promise_opt = result.asAnyPromise();

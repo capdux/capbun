@@ -25,6 +25,7 @@ const {
   8: markAsUntransferable,
   9: isMarkedAsUntransferable,
   10: markAsUncloneable,
+  11: _setStdioPorts,
 } = $cpp("Worker.cpp", "createNodeWorkerThreadsBinding") as [
   unknown,
   number,
@@ -37,6 +38,7 @@ const {
   (object: object) => void,
   (object: unknown) => boolean,
   (object: object) => void,
+  (ports: object, factory: (process: typeof globalThis.process, fd: number, ports: any) => any) => void,
 ];
 
 type NodeWorkerOptions = import("node:worker_threads").WorkerOptions;
@@ -124,7 +126,38 @@ const MessagePort = _MessagePort;
 
 let resourceLimits = {};
 
+const BUN_WORKER_STDIO_KEY = "@@bunWorkerThreadsStdio";
+const { kFlushSync, makePortReadable, makePortWritable, makeEndedReadable } = require("internal/worker/stdio");
+
+let _workerStdioPorts: any = null;
+let _workerStdioFactory: ((process: typeof globalThis.process, fd: number, ports: any) => any) | null = null;
+
+function getNodeWorkerStdioStream(process: typeof globalThis.process, fd: number, ports: any) {
+  if (fd === 0) {
+    return ports.stdin ? makePortReadable(ports.stdin, true) : makeEndedReadable();
+  }
+  const stream = makePortWritable(fd === 1 ? ports.stdout : ports.stderr);
+  process.on("exit", stream[kFlushSync]);
+  return stream;
+}
+
+function setupWorkerStdio(stdio: any) {
+  _workerStdioPorts = stdio;
+  _workerStdioFactory = getNodeWorkerStdioStream;
+  _setStdioPorts(stdio, getNodeWorkerStdioStream);
+  const stdoutStream = process.stdout;
+  const stderrStream = process.stderr;
+  void process.stdin;
+  const { Console } = require("node:console");
+  (globalThis as { console: unknown }).console = new Console(stdoutStream, stderrStream);
+}
+
 let workerData = _workerData;
+if (!isMainThread && workerData && typeof workerData === "object" && BUN_WORKER_STDIO_KEY in workerData) {
+  const stdioPorts = (workerData as any)[BUN_WORKER_STDIO_KEY];
+  workerData = (workerData as any).data;
+  if (stdioPorts) setupWorkerStdio(stdioPorts);
+}
 let threadId = _threadId;
 function receiveMessageOnPort(port: MessagePort) {
   return _receiveMessageOnPort(port);
@@ -225,6 +258,13 @@ function moveMessagePortToContext() {
 class Worker extends EventEmitter {
   #worker: WebWorker;
   #performance;
+  #exited = false;
+  #stdinPort: MessagePort | undefined;
+  #stdoutPort: MessagePort | undefined;
+  #stderrPort: MessagePort | undefined;
+  #stdin: any;
+  #stdout: any;
+  #stderr: any;
 
   // this is used by terminate();
   // either is the exit code if exited, a promise resolving to the exit code, or undefined if we haven't sent .terminate() yet
@@ -234,6 +274,7 @@ class Worker extends EventEmitter {
 
   constructor(filename: string, options: NodeWorkerOptions = {}) {
     super();
+    options ??= {};
 
     const builtinsGeneratorHatesEval = "ev" + "a" + "l"[0];
     if (options && options[builtinsGeneratorHatesEval]) {
@@ -266,7 +307,41 @@ class Worker extends EventEmitter {
       }
     }
     try {
-      this.#worker = new WebWorker(filename, options as Bun.WorkerOptions, this);
+      const stdioForWorker: any = {};
+      const stdioTransfer: MessagePort[] = [];
+      if (options.stdin) {
+        const channel = new MessageChannel();
+        this.#stdinPort = channel.port1;
+        stdioForWorker.stdin = channel.port2;
+        stdioTransfer.push(channel.port2);
+      }
+      const stdoutAutoPipe = !options.stdout;
+      const stderrAutoPipe = !options.stderr;
+      {
+        const channel = new MessageChannel();
+        this.#stdoutPort = channel.port1;
+        stdioForWorker.stdout = channel.port2;
+        stdioTransfer.push(channel.port2);
+      }
+      {
+        const channel = new MessageChannel();
+        this.#stderrPort = channel.port1;
+        stdioForWorker.stderr = channel.port2;
+        stdioTransfer.push(channel.port2);
+      }
+      const workerOptions: NodeWorkerOptions = {
+        ...options,
+        workerData: {
+          [BUN_WORKER_STDIO_KEY]: stdioForWorker,
+          data: options.workerData,
+        },
+        transferList: options.transferList ? [...options.transferList, ...stdioTransfer] : stdioTransfer,
+      };
+      this.#worker = new WebWorker(filename, workerOptions as Bun.WorkerOptions, this);
+      this.#stdout = makePortReadable(this.#stdoutPort, !stdoutAutoPipe, _receiveMessageOnPort);
+      this.#stderr = makePortReadable(this.#stderrPort, !stderrAutoPipe, _receiveMessageOnPort);
+      if (stdoutAutoPipe) this.#stdout.on("data", chunk => process.stdout.write(chunk));
+      if (stderrAutoPipe) this.#stderr.on("data", chunk => process.stderr.write(chunk));
     } catch (e) {
       if (this.#urlToRevoke) {
         URL.revokeObjectURL(this.#urlToRevoke);
@@ -317,18 +392,20 @@ class Worker extends EventEmitter {
   }
 
   get stdin() {
-    // TODO:
-    return null;
+    if (this.#stdinPort === undefined) return null;
+    if (this.#stdin === undefined) {
+      this.#stdin = makePortWritable(this.#stdinPort);
+      if (this.#exited) this.#stdin.destroy();
+    }
+    return this.#stdin;
   }
 
   get stdout() {
-    // TODO:
-    return null;
+    return this.#stdout ?? null;
   }
 
   get stderr() {
-    // TODO:
-    return null;
+    return this.#stderr ?? null;
   }
 
   get performance() {
@@ -379,13 +456,29 @@ class Worker extends EventEmitter {
   }
 
   #onClose(e) {
-    this.#onExitPromise = e.code;
+    this.#exited = true;
     try {
-      this.emit("exit", e.code);
+      if (this.#stdout) {
+        this.#stdout.endFromOwner!();
+      }
+      if (this.#stderr) {
+        this.#stderr.endFromOwner!();
+      }
     } finally {
-      const resolve = this.#resolveOnExit;
-      this.#resolveOnExit = undefined;
-      resolve?.(e.code);
+      this.#stdoutPort?.close();
+      this.#stderrPort?.close();
+      if (this.#stdin) {
+        this.#stdin.destroy();
+      }
+      this.#stdinPort?.close();
+      try {
+        this.#onExitPromise = e.code;
+        this.emit("exit", e.code);
+      } finally {
+        const resolve = this.#resolveOnExit;
+        this.#resolveOnExit = undefined;
+        resolve?.(e.code);
+      }
     }
   }
 

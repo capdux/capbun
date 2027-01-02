@@ -196,6 +196,524 @@ pub const ByteRange = struct {
     end: u32,
 };
 
+pub const CountedRange = struct {
+    range: ByteRange,
+    count: u32,
+};
+
+pub const CompiledFunction = struct {
+    range: CountedRange,
+    end_of_head: u32,
+    is_known: bool,
+};
+
+pub const ReadOfConstant = struct {
+    constant: u32,
+    read: u32,
+};
+
+pub const ExecutionStep = struct {
+    offset: u32,
+    count: ?u32,
+};
+
+pub const CalledWhereStand = struct {
+    range: CountedRange,
+    end_of_head: u32,
+    is_known: bool,
+};
+
+pub const PrintedTwice = struct {
+    range: CountedRange,
+    elsewhere: u32,
+};
+
+pub const PendingMapping = struct {
+    constant: u32,
+    line: u32,
+    has_line: bool,
+    from_text: u32,
+};
+
+pub const ExecutionCounts = struct {
+    steps: ExecutionStepList = .{},
+    
+pub fn deinit(self: *ExecutionCounts, allocator: std.mem.Allocator) void {
+            _ = self.steps.deinit(allocator);
+    }
+    
+pub fn init(allocator: std.mem.Allocator, blocks: []const CountedRange, functions: []const CountedRange) !ExecutionCounts {
+            var ranges = CountedRangeList{  };
+            _ = &ranges;
+            defer {
+            _ = ranges.deinit(allocator);
+            }
+            _ = try ranges.ensureTotalCapacityPrecise(allocator, (blocks.len + functions.len));
+            for (cp_iter_slice(blocks)) |b| {
+                _ = &b;
+                _ = ranges.appendAssumeCapacity(b);
+            }
+            for (cp_iter_slice(functions)) |f| {
+                _ = &f;
+                _ = ranges.appendAssumeCapacity(f);
+            }
+            const n = ranges.items.len;
+            var by_start = UsizeList{  };
+            _ = &by_start;
+            defer {
+            _ = by_start.deinit(allocator);
+            }
+            var by_end = UsizeList{  };
+            _ = &by_end;
+            defer {
+            _ = by_end.deinit(allocator);
+            }
+            _ = try by_start.ensureTotalCapacityPrecise(allocator, n);
+            _ = try by_end.ensureTotalCapacityPrecise(allocator, n);
+            var k: usize = 0;
+            _ = &k;
+            while ((k < n)) : (k = (k + 1)) {
+                _ = by_start.appendAssumeCapacity(k);
+                _ = by_end.appendAssumeCapacity(k);
+            }
+            _ = std.sort.pdq(usize, by_start.items, ranges.items, idxByStartLessThan);
+            _ = std.sort.pdq(usize, by_end.items, ranges.items, idxByEndLessThan);
+            var open = UsizeList{  };
+            _ = &open;
+            defer {
+            _ = open.deinit(allocator);
+            }
+            var steps = ExecutionStepList{  };
+            _ = &steps;
+            var si: usize = 0;
+            _ = &si;
+            var ei: usize = 0;
+            _ = &ei;
+            while ((ei < n)) {
+                var offset = ranges.items[@as(usize, @intCast(by_end.items[@as(usize, @intCast(ei))]))].range.end;
+                _ = &offset;
+                if ((si < n)) {
+                    const start_off = ranges.items[@as(usize, @intCast(by_start.items[@as(usize, @intCast(si))]))].range.start;
+                    if ((start_off < offset)) {
+                        offset = start_off;
+                    }
+                }
+                while (((ei < n) and (ranges.items[@as(usize, @intCast(by_end.items[@as(usize, @intCast(ei))]))].range.end == offset))) : (ei = (ei + 1)) {
+                    const target = by_end.items[@as(usize, @intCast(ei))];
+                    var oi: usize = 0;
+                    _ = &oi;
+                    while ((oi < open.items.len)) : (oi = (oi + 1)) {
+                        if ((open.items[@as(usize, @intCast(oi))] == target)) {
+                            _ = open.orderedRemove(oi);
+                            break;
+                        }
+                    }
+                }
+                while (((si < n) and (ranges.items[@as(usize, @intCast(by_start.items[@as(usize, @intCast(si))]))].range.start == offset))) : (si = (si + 1)) {
+                    const item = by_start.items[@as(usize, @intCast(si))];
+                    var pos: usize = 0;
+                    _ = &pos;
+                    while (((pos < open.items.len) and openKeyLessThan(ranges.items, open.items[@as(usize, @intCast(pos))], item))) : (pos = (pos + 1)) {
+                    }
+                    _ = try open.insert(allocator, pos, item);
+                }
+                const count: ?u32 = (if ((open.items.len > 0)) ranges.items[@as(usize, @intCast(open.items[0]))].count else null);
+                const same = (if ((steps.items.len > 0)) (steps.items[@as(usize, @intCast((steps.items.len - 1)))].count == count) else false);
+                if ((!same)) {
+                    _ = try steps.append(allocator, ExecutionStep{ .offset = offset, .count = count });
+                }
+            }
+            return ExecutionCounts{ .steps = steps };
+    }
+    
+pub fn at(self: ExecutionCounts, offset: u32) ?u32 {
+            var lo: usize = 0;
+            _ = &lo;
+            var hi: usize = self.steps.items.len;
+            _ = &hi;
+            while ((lo < hi)) {
+                const mid = (lo + ((hi - lo) / 2));
+                if ((self.steps.items[@as(usize, @intCast(mid))].offset <= offset)) {
+                    lo = (mid + 1);
+                } else {
+                    hi = mid;
+                }
+            }
+            if ((lo == 0)) {
+                return null;
+            }
+            return self.steps.items[@as(usize, @intCast((lo - 1)))].count;
+    }
+};
+
+pub const CompiledCounts = struct {
+    blocks: CountedRangeList = .{},
+    functions: CountedRangeList = .{},
+    all_functions: CompiledFunctionList = .{},
+    reads_of_constants: ReadOfConstantList = .{},
+    line_starts: U32List = .{},
+    
+pub fn deinit(self: *CompiledCounts, allocator: std.mem.Allocator) void {
+            _ = self.blocks.deinit(allocator);
+            _ = self.functions.deinit(allocator);
+            _ = self.all_functions.deinit(allocator);
+            _ = self.reads_of_constants.deinit(allocator);
+            _ = self.line_starts.deinit(allocator);
+    }
+    
+pub fn parseNextU32(words: *std.mem.SplitIterator(u8, .scalar)) ?u32 {
+            const w = ((words.next()) orelse { return null; });
+            return ((std.fmt.parseInt(u32, w, 10)) catch null);
+    }
+    
+pub fn mapUnit(units_before: []const u32, has_units: bool, offset: u32) u32 {
+            if ((!has_units)) {
+                return offset;
+            }
+            const idx: usize = @intCast(offset);
+            if ((idx < units_before.len)) {
+                return units_before[@as(usize, @intCast(idx))];
+            }
+            if ((units_before.len > 0)) {
+                return units_before[@as(usize, @intCast((units_before.len - 1)))];
+            }
+            return 0;
+    }
+    
+pub fn countOf(counts: []const u64, counter: usize) u32 {
+            if ((counter >= counts.len)) {
+                return 0;
+            }
+            const v = counts[@as(usize, @intCast(counter))];
+            return (if ((v > std.math.maxInt(u32))) std.math.maxInt(u32) else @truncate(v));
+    }
+    
+pub fn parse(allocator: std.mem.Allocator, ranges: []const u8, counts: []const u64, text: []const u8) ?CompiledCounts {
+            var is_ascii = true;
+            _ = &is_ascii;
+            for (cp_iter_slice(text)) |b| {
+                _ = &b;
+                if ((b >= 128)) {
+                    is_ascii = false;
+                    break;
+                }
+            }
+            var units_before = U32List{  };
+            _ = &units_before;
+            defer {
+            _ = units_before.deinit(allocator);
+            }
+            if ((!is_ascii)) {
+                _ = (blk_catch_1: { break :blk_catch_1 ((units_before.ensureTotalCapacityPrecise(allocator, (text.len + 1))) catch |__ce_1| { _ = &__ce_1; return null; }); });
+                var units: u32 = 0;
+                _ = &units;
+                for (cp_iter_slice(text)) |b| {
+                    _ = &b;
+                    _ = units_before.appendAssumeCapacity(units);
+                    if (((b >= 128) and (b <= 191))) {
+                        units = (units + 0);
+                    } else {
+                        if ((b >= 240)) {
+                            units = (units + 2);
+                        } else {
+                            units = (units + 1);
+                        }
+                    }
+                }
+                _ = units_before.appendAssumeCapacity(units);
+            }
+            const has_units = (!is_ascii);
+            var blocks = CountedRangeList{  };
+            _ = &blocks;
+            var functions = CountedRangeList{  };
+            _ = &functions;
+            var all_functions = CompiledFunctionList{  };
+            _ = &all_functions;
+            var called_where_they_stand = CalledWhereStandList{  };
+            _ = &called_where_they_stand;
+            defer {
+            _ = called_where_they_stand.deinit(allocator);
+            }
+            var printed_twice = PrintedTwiceList{  };
+            _ = &printed_twice;
+            defer {
+            _ = printed_twice.deinit(allocator);
+            }
+            var reads_of_constants = ReadOfConstantList{  };
+            _ = &reads_of_constants;
+            var line_starts = U32List{  };
+            _ = &line_starts;
+            var ok = false;
+            _ = &ok;
+            defer {
+            {
+                if ((!ok)) {
+                    _ = blocks.deinit(allocator);
+                    _ = functions.deinit(allocator);
+                    _ = all_functions.deinit(allocator);
+                    _ = reads_of_constants.deinit(allocator);
+                    _ = line_starts.deinit(allocator);
+                }
+            }
+            }
+            var counter: usize = 0;
+            _ = &counter;
+            var line_it = std.mem.splitScalar(u8, ranges, 10);
+            _ = &line_it;
+            while (line_it.next()) |line| : (counter = (counter + 1)) {
+                _ = &line;
+                if ((line.len == 0)) {
+                    break;
+                }
+                var words = std.mem.splitScalar(u8, line, 32);
+                _ = &words;
+                const kind_opt = words.next();
+                if ((kind_opt == null)) {
+                    return null;
+                }
+                const kind = kind_opt.?;
+                const start_opt = parseNextU32((&words));
+                if ((start_opt == null)) {
+                    return null;
+                }
+                const start_raw = start_opt.?;
+                const end_opt = parseNextU32((&words));
+                if ((end_opt == null)) {
+                    return null;
+                }
+                const end_raw = end_opt.?;
+                var range = CountedRange{ .range = ByteRange{ .start = mapUnit(units_before.items, has_units, start_raw), .end = mapUnit(units_before.items, has_units, end_raw) }, .count = countOf(counts, counter) };
+                _ = &range;
+                if (((kind.len == 1) and (kind[0] == 98))) {
+                    _ = (blk_catch_2: { break :blk_catch_2 ((blocks.append(allocator, range)) catch |__ce_2| { _ = &__ce_2; return null; }); });
+                } else {
+                    if (((kind.len == 1) and (kind[0] == 115))) {
+                        const ref_idx = ((parseNextU32((&words))) orelse { return null; });
+                        range.count = countOf(counts, @intCast(ref_idx));
+                        _ = (blk_catch_3: { break :blk_catch_3 ((blocks.append(allocator, range)) catch |__ce_3| { _ = &__ce_3; return null; }); });
+                    } else {
+                        if (((kind.len == 1) and (kind[0] == 111))) {
+                            const elsewhere = ((parseNextU32((&words))) orelse { return null; });
+                            _ = (blk_catch_4: { break :blk_catch_4 ((printed_twice.append(allocator, PrintedTwice{ .range = range, .elsewhere = mapUnit(units_before.items, has_units, elsewhere) })) catch |__ce_4| { _ = &__ce_4; return null; }); });
+                        } else {
+                            if (((kind.len == 1) and (kind[0] == 114))) {
+                                const read_off = ((parseNextU32((&words))) orelse { return null; });
+                                _ = (blk_catch_5: { break :blk_catch_5 ((reads_of_constants.append(allocator, ReadOfConstant{ .constant = range.range.start, .read = mapUnit(units_before.items, has_units, read_off) })) catch |__ce_5| { _ = &__ce_5; return null; }); });
+                            } else {
+                                if (((kind.len == 1) and (kind[0] == 101))) {
+                                    const outer = ((parseNextU32((&words))) orelse { return null; });
+                                    const end_of_head = ((parseNextU32((&words))) orelse { return null; });
+                                    const is_known = (countOf(counts, @intCast(outer)) > 0);
+                                    _ = (blk_catch_6: { break :blk_catch_6 ((called_where_they_stand.append(allocator, CalledWhereStand{ .range = range, .end_of_head = mapUnit(units_before.items, has_units, end_of_head), .is_known = is_known })) catch |__ce_6| { _ = &__ce_6; return null; }); });
+                                } else {
+                                    if (((kind.len == 1) and (kind[0] == 102))) {
+                                        const outer = ((parseNextU32((&words))) orelse { return null; });
+                                        const end_of_head = ((parseNextU32((&words))) orelse { return null; });
+                                        const is_known = (countOf(counts, @intCast(outer)) > 0);
+                                        if (is_known) {
+                                            _ = (blk_catch_7: { break :blk_catch_7 ((functions.append(allocator, range)) catch |__ce_7| { _ = &__ce_7; return null; }); });
+                                        } else {
+                                            _ = (blk_catch_8: { break :blk_catch_8 ((blocks.append(allocator, range)) catch |__ce_8| { _ = &__ce_8; return null; }); });
+                                        }
+                                        _ = (blk_catch_9: { break :blk_catch_9 ((all_functions.append(allocator, CompiledFunction{ .range = range, .end_of_head = mapUnit(units_before.items, has_units, end_of_head), .is_known = is_known })) catch |__ce_9| { _ = &__ce_9; return null; }); });
+                                    } else {
+                                        return null;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            _ = (blk_catch_10: { break :blk_catch_10 ((line_starts.append(allocator, 0)) catch |__ce_10| { _ = &__ce_10; return null; }); });
+            var bi: usize = 0;
+            _ = &bi;
+            while ((bi < text.len)) : (bi = (bi + 1)) {
+                const b = text[@as(usize, @intCast(bi))];
+                const ends_line = (if ((b == 13)) (((bi + 1) >= text.len) or (text[@as(usize, @intCast((bi + 1)))] != 10)) else (if ((b == 10)) true else (if (((b == 168) or (b == 169))) (((bi >= 2) and (text[@as(usize, @intCast((bi - 2)))] == 226)) and (text[@as(usize, @intCast((bi - 1)))] == 128)) else false)));
+                if (ends_line) {
+                    const next_off: u32 = @intCast((bi + 1));
+                    _ = (blk_catch_11: { break :blk_catch_11 ((line_starts.append(allocator, mapUnit(units_before.items, has_units, next_off))) catch |__ce_11| { _ = &__ce_11; return null; }); });
+                }
+            }
+            if (((called_where_they_stand.items.len > 0) or (printed_twice.items.len > 0))) {
+                var ec = (blk_catch_12: { break :blk_catch_12 ((ExecutionCounts.init(allocator, blocks.items, functions.items)) catch |__ce_12| { _ = &__ce_12; return null; }); });
+                _ = &ec;
+                defer {
+                _ = ec.deinit(allocator);
+                }
+                for (called_where_they_stand.items) |item| {
+                    _ = &item;
+                    var r = item.range;
+                    _ = &r;
+                    r.count = ((ec.at(r.range.start)) orelse (0));
+                    if (item.is_known) {
+                        _ = (blk_catch_13: { break :blk_catch_13 ((functions.append(allocator, r)) catch |__ce_13| { _ = &__ce_13; return null; }); });
+                    }
+                    _ = (blk_catch_14: { break :blk_catch_14 ((all_functions.append(allocator, CompiledFunction{ .range = r, .end_of_head = item.end_of_head, .is_known = item.is_known })) catch |__ce_14| { _ = &__ce_14; return null; }); });
+                }
+                for (printed_twice.items) |item| {
+                    _ = &item;
+                    var r = item.range;
+                    _ = &r;
+                    const c1 = ((ec.at(r.range.start)) orelse (0));
+                    const c2 = ((ec.at(item.elsewhere)) orelse (0));
+                    r.count = @max(c1, c2);
+                    _ = (blk_catch_15: { break :blk_catch_15 ((blocks.append(allocator, r)) catch |__ce_15| { _ = &__ce_15; return null; }); });
+                }
+            }
+            const empty_sort_ctx: void = undefined;
+            _ = std.sort.pdq(CountedRange, blocks.items, empty_sort_ctx, countedRangeLessThan);
+            _ = std.sort.pdq(CountedRange, functions.items, empty_sort_ctx, countedRangeLessThan);
+            _ = std.sort.pdq(CompiledFunction, all_functions.items, empty_sort_ctx, compiledFunctionLessThan);
+            _ = std.sort.pdq(ReadOfConstant, reads_of_constants.items, empty_sort_ctx, readOfConstantLessThan);
+            ok = true;
+            return CompiledCounts{ .blocks = blocks, .functions = functions, .all_functions = all_functions, .reads_of_constants = reads_of_constants, .line_starts = line_starts };
+    }
+    
+pub fn offsetOf(self: CompiledCounts, position: bun.SourceMap.LineColumnOffset) ?u32 {
+            if (((position.lines.zeroBased() < 0) or (position.columns.zeroBased() < 0))) {
+                return null;
+            }
+            const line: usize = @intCast(position.lines.zeroBased());
+            const column: u32 = @intCast(position.columns.zeroBased());
+            if ((line >= self.line_starts.items.len)) {
+                return null;
+            }
+            return ((std.math.add(u32, self.line_starts.items[@as(usize, @intCast(line))], column)) catch null);
+    }
+    
+pub fn lineOf(self: CompiledCounts, offset: u32) ?u32 {
+            if ((self.line_starts.items.len == 0)) {
+                return null;
+            }
+            var lo: usize = 0;
+            _ = &lo;
+            var hi: usize = self.line_starts.items.len;
+            _ = &hi;
+            while ((lo < hi)) {
+                const mid = (lo + ((hi - lo) / 2));
+                if ((self.line_starts.items[@as(usize, @intCast(mid))] <= offset)) {
+                    lo = (mid + 1);
+                } else {
+                    hi = mid;
+                }
+            }
+            if ((lo == 0)) {
+                return 0;
+            }
+            return @intCast((lo - 1));
+    }
+};
+
+pub const PlacesOfMappings = struct {
+    reads_of_constants: []const ReadOfConstant,
+    previous: u32 = 0,
+    waiting: PendingMappingList = .{},
+    
+pub fn deinit(self: *PlacesOfMappings, allocator: std.mem.Allocator) void {
+            _ = self.waiting.deinit(allocator);
+    }
+    
+pub fn readsRange(self: PlacesOfMappings, constant: u32) ByteRange {
+            const reads = self.reads_of_constants;
+            var lo: usize = 0;
+            _ = &lo;
+            var hi: usize = reads.len;
+            _ = &hi;
+            while ((lo < hi)) {
+                const mid = (lo + ((hi - lo) / 2));
+                if ((reads[@as(usize, @intCast(mid))].constant < constant)) {
+                    lo = (mid + 1);
+                } else {
+                    hi = mid;
+                }
+            }
+            const start = lo;
+            hi = reads.len;
+            while ((lo < hi)) {
+                const mid = (lo + ((hi - lo) / 2));
+                if ((reads[@as(usize, @intCast(mid))].constant <= constant)) {
+                    lo = (mid + 1);
+                } else {
+                    hi = mid;
+                }
+            }
+            return ByteRange{ .start = @intCast(start), .end = @intCast(lo) };
+    }
+    
+pub fn applyPlace(self: PlacesOfMappings, exec_counts: *const ExecutionCounts, place: u32, entry: PendingMapping, lines_exec: *Bitset, executable_lines: *Bitset, line_hits_slice: []u32, line_count: u32) void {
+        _ = self;
+            if (((!entry.has_line) or (entry.line >= line_count))) {
+                return;
+            }
+            const count = ((exec_counts.at(place)) orelse { return; });
+            _ = executable_lines.set(entry.line);
+            const total = (count +| entry.from_text);
+            if ((total > 0)) {
+                _ = lines_exec.set(entry.line);
+                if ((total > line_hits_slice[@as(usize, @intCast(entry.line))])) {
+                    line_hits_slice[@as(usize, @intCast(entry.line))] = total;
+                }
+            }
+    }
+    
+pub fn placeWaiting(self: *PlacesOfMappings, next: u32, exec_counts: *const ExecutionCounts, lines_exec: *Bitset, executable_lines: *Bitset, line_hits_slice: []u32, line_count: u32) void {
+            const previous = self.previous;
+            var end: u32 = (if ((next > previous)) next else std.math.maxInt(u32));
+            _ = &end;
+            while ((self.waiting.items.len > 0)) {
+                const entry = (self.waiting.pop()).?;
+                const r = self.readsRange(entry.constant);
+                const reads = self.reads_of_constants[@intCast(r.start)..@intCast(r.end)];
+                if ((reads.len == 0)) {
+                    continue;
+                }
+                var behind: usize = 0;
+                _ = &behind;
+                var hi: usize = reads.len;
+                _ = &hi;
+                while ((behind < hi)) {
+                    const mid = (behind + ((hi - behind) / 2));
+                    if ((reads[@as(usize, @intCast(mid))].read <= previous)) {
+                        behind = (mid + 1);
+                    } else {
+                        hi = mid;
+                    }
+                }
+                var between: usize = 0;
+                _ = &between;
+                hi = reads.len;
+                while ((between < hi)) {
+                    const mid = (between + ((hi - between) / 2));
+                    if ((reads[@as(usize, @intCast(mid))].read < end)) {
+                        between = (mid + 1);
+                    } else {
+                        hi = mid;
+                    }
+                }
+                const pick = @max(between, behind);
+                const idx = (if ((pick > 0)) (pick - 1) else 0);
+                const place = reads[@as(usize, @intCast(idx))].read;
+                if ((place > previous)) {
+                    end = place;
+                }
+                _ = self.applyPlace(exec_counts, place, entry, lines_exec, executable_lines, line_hits_slice, line_count);
+            }
+    }
+    
+pub fn add(self: *PlacesOfMappings, allocator: std.mem.Allocator, original: u32, entry: PendingMapping, exec_counts: *const ExecutionCounts, lines_exec: *Bitset, executable_lines: *Bitset, line_hits_slice: []u32, line_count: u32) !void {
+            const r = self.readsRange(original);
+            if (((original <= self.previous) and (r.start < r.end))) {
+                _ = try self.waiting.append(allocator, entry);
+                return;
+            }
+            _ = self.placeWaiting(original, exec_counts, lines_exec, executable_lines, line_hits_slice, line_count);
+            self.previous = original;
+            _ = self.applyPlace(exec_counts, original, entry, lines_exec, executable_lines, line_hits_slice, line_count);
+    }
+};
+
 pub const Fraction = struct {
     functions: f64 = 0.9,
     lines: f64 = 0.9,
@@ -215,18 +733,18 @@ pub const Generator = struct {
     
 pub fn do(self: *Generator, blocks_ptr: [*]const BasicBlockRange, blocks_len: usize, function_start_offset: usize, ignore_sourcemap: bool) callconv(.c) void {
             const end = blocks_len;
-            const blocks = (blk_u_0: {
-            break :blk_u_0 blocks_ptr[0..function_start_offset];
+            const blocks = (blk_u_6: {
+            break :blk_u_6 blocks_ptr[0..function_start_offset];
 
 });
-            const function_blocks = (blk_u_1: {
-            break :blk_u_1 blocks_ptr[function_start_offset..end];
+            const function_blocks = (blk_u_7: {
+            break :blk_u_7 blocks_ptr[function_start_offset..end];
 
 });
-            if ((blocks.len == 0)) {
+            if (((blocks.len == 0) and (self.byte_range_mapping.compiled == null))) {
                 return;
             }
-            var rep = (blk_catch_0: { break :blk_catch_0 ((self.byte_range_mapping.generateReportFromBlocks(self.allocator, self.byte_range_mapping.source_url, blocks, function_blocks, ignore_sourcemap)) catch |__ce_0| { _ = &__ce_0; return; }); });
+            var rep = (blk_catch_17: { break :blk_catch_17 ((self.byte_range_mapping.generateReportFromBlocks(self.allocator, self.byte_range_mapping.source_url, blocks, function_blocks, ignore_sourcemap)) catch |__ce_17| { _ = &__ce_17; return; }); });
             _ = &rep;
             {
                 if ((self.result.* != null)) {
@@ -319,8 +837,8 @@ pub fn merge(self: *Report, allocator: std.mem.Allocator, other: *const Report) 
             {
                 var idx: i32 = 0;
                 _ = &idx;
-                const __end_2 = hits_len;
-                while (idx < __end_2) : (idx += 1) {
+                const __end_8 = hits_len;
+                while (idx < __end_8) : (idx += 1) {
                     dst_hits[@as(usize, @intCast(idx))] = (dst_hits[@as(usize, @intCast(idx))] +| src_hits[@as(usize, @intCast(idx))]);
                 }
             }
@@ -337,8 +855,8 @@ pub fn merge(self: *Report, allocator: std.mem.Allocator, other: *const Report) 
                 {
                     var k: usize = 0;
                     _ = &k;
-                    const __end_3 = self.functions.items.len;
-                    while (k < __end_3) : (k += 1) {
+                    const __end_9 = self.functions.items.len;
+                    while (k < __end_9) : (k += 1) {
                         const cur_fn = self.functions.items[@as(usize, @intCast(k))];
                         if (((cur_fn.start_line == target_fn.start_line) and (cur_fn.end_line == target_fn.end_line))) {
                             _ = self.functions_which_have_executed.set(@as(usize, @intCast(k)));
@@ -365,8 +883,8 @@ pub fn merge(self: *Report, allocator: std.mem.Allocator, other: *const Report) 
                 {
                     var k: usize = 0;
                     _ = &k;
-                    const __end_4 = self.stmts.items.len;
-                    while (k < __end_4) : (k += 1) {
+                    const __end_10 = self.stmts.items.len;
+                    while (k < __end_10) : (k += 1) {
                         const cur_stmt = self.stmts.items[@as(usize, @intCast(k))];
                         if (((cur_stmt.start_line == target_stmt.start_line) and (cur_stmt.end_line == target_stmt.end_line))) {
                             _ = self.stmts_which_have_executed.set(@as(usize, @intCast(k)));
@@ -382,8 +900,8 @@ pub fn generate(globalThis: *bun.jsc.JSGlobalObject, allocator: std.mem.Allocato
             const vm = globalThis.vm();
             var result: ?Report = null;
             _ = &result;
-            var generator = Generator{ .result = (blk_u_5: {
-            break :blk_u_5 @as(*?Report, @ptrCast(@alignCast(&(result))));
+            var generator = Generator{ .result = (blk_u_11: {
+            break :blk_u_11 @as(*?Report, @ptrCast(@alignCast(&(result))));
 
 }), .allocator = allocator, .byte_range_mapping = byte_range_mapping };
             _ = &generator;
@@ -391,11 +909,18 @@ pub fn generate(globalThis: *bun.jsc.JSGlobalObject, allocator: std.mem.Allocato
             _ = &any_ok;
             for (byte_range_mapping.source_ids.items) |sid| {
                 _ = &sid;
-                if ((blk_u_7: {
-                break :blk_u_7 CodeCoverage__withBlocksAndFunctions(vm, sid, @as(*Generator, @ptrCast(@alignCast(&(generator)))), ignore_sourcemap_, (&Generator.do));
+                if ((blk_u_13: {
+                break :blk_u_13 CodeCoverage__withBlocksAndFunctions(vm, sid, @as(*Generator, @ptrCast(@alignCast(&(generator)))), ignore_sourcemap_, (&Generator.do));
 
 })) {
                     any_ok = true;
+                }
+            }
+            if (((!any_ok) and (byte_range_mapping.compiled != null))) {
+                const empty_blocks: [0]BasicBlockRange = undefined;
+                if (((byte_range_mapping.generateReportFromBlocks(allocator, byte_range_mapping.source_url, empty_blocks[0..0], empty_blocks[0..0], ignore_sourcemap_)) catch null)) |rep| {
+                    _ = &rep;
+                    return rep;
                 }
             }
             return (if (any_ok) result else null);
@@ -448,8 +973,8 @@ pub fn writeFormatWithValues(filename: []const u8, max_filename_length: usize, v
     }
     
 pub fn writeFormat(report: *const Report, max_filename_length: usize, fraction: *Fraction, base_path: []const u8, writer: *std.Io.Writer, comptime enable_colors: bool) !void {
-            const failing: Fraction = (blk_u_8: {
-            break :blk_u_8 fraction.*;
+            const failing: Fraction = (blk_u_14: {
+            break :blk_u_14 fraction.*;
 
 });
             const fns = report.functionCoverageFraction();
@@ -461,8 +986,8 @@ pub fn writeFormat(report: *const Report, max_filename_length: usize, fraction: 
             const failed = ((fns < failing.functions) or (lines < failing.lines));
             fraction.failing = failed;
             const filename = Report.relativeSourceUrl(base_path, report.source_url.slice());
-            const current_frac: Fraction = (blk_u_9: {
-            break :blk_u_9 fraction.*;
+            const current_frac: Fraction = (blk_u_15: {
+            break :blk_u_15 fraction.*;
 
 });
             _ = try writeFormatWithValues(filename, max_filename_length, current_frac, failing, failed, writer, true, enable_colors);
@@ -567,6 +1092,7 @@ pub const ByteRangeMapping = struct {
     skip_offsets: Bitset = .{},
     all_braces: Bitset = .{},
     class_starts: Bitset = .{},
+    compiled: ?CompiledCounts = null,
     pub threadlocal var map: ?*ByteRangeMappingHashMap = null;
     
 pub fn isLessThan(_: void, a: ByteRangeMapping, b: ByteRangeMapping) bool {
@@ -579,13 +1105,55 @@ pub fn deinit(self: *ByteRangeMapping) void {
             _ = self.skip_offsets.deinit(bun.default_allocator);
             _ = self.all_braces.deinit(bun.default_allocator);
             _ = self.class_starts.deinit(bun.default_allocator);
+            if (self.compiled) |*c| {
+                _ = &c;
+                _ = (c.*).deinit(bun.default_allocator);
+            }
+    }
+    
+pub fn addCompiledFile(path: []const u8, text: []const u8, ranges: []const u8, counts: []const u64) void {
+            var compiled = ((CompiledCounts.parse(bun.default_allocator, ranges, counts, text)) orelse { return; });
+            _ = &compiled;
+            if ((map == null)) {
+                const vm: *bun.jsc.VirtualMachine = bun.jsc.VirtualMachine.get();
+                var created = (blk_u_17: {
+                break :blk_u_17 bun.handleOom(vm.allocator.create(HashMap));
+
+});
+                _ = &created;
+                {
+                    created.* = HashMap.init(vm.allocator);
+                }
+                map = created;
+            }
+            var _map = map.?;
+            _ = &_map;
+            const hash = bun.hash(path);
+            var entry = bun.handleOom(_map.getOrPut(hash));
+            _ = &entry;
+            if ((!entry.found_existing)) {
+                const owned_path = bun.handleOom(bun.default_allocator.dupe(u8, path));
+                const url_slice = bun.jsc.ZigString.Slice.fromUTF8NeverFree(owned_path);
+                const content_hash = bun.hash(text);
+                const computed = compute(text, -1, url_slice, content_hash, text.len);
+                {
+                    entry.value_ptr.* = computed;
+                }
+            }
+            {
+                if (entry.value_ptr.compiled) |*old| {
+                    _ = &old;
+                    _ = (old.*).deinit(bun.default_allocator);
+                }
+                entry.value_ptr.compiled = compiled;
+            }
     }
     
 pub fn generate(str: bun.String, source_contents_str: bun.String, source_id: i32) callconv(.c) void {
             if ((map == null)) {
                 const vm: *bun.jsc.VirtualMachine = bun.jsc.VirtualMachine.get();
-                var created = (blk_u_11: {
-                break :blk_u_11 bun.handleOom(vm.allocator.create(HashMap));
+                var created = (blk_u_18: {
+                break :blk_u_18 bun.handleOom(vm.allocator.create(HashMap));
 
 });
                 _ = &created;
@@ -807,7 +1375,7 @@ pub fn computeSourceMasks(allocator: std.mem.Allocator, src: []const u8, skip_of
                             continue;
                         }
                         if ((((src[@as(usize, @intCast(i))] == 36) and ((i + 1) < src.len)) and (src[@as(usize, @intCast((i + 1)))] == 123))) {
-                            _ = (blk_catch_1: { break :blk_catch_1 ((stack.append(.template_expr)) catch |__ce_1| { _ = &__ce_1;  }); });
+                            _ = (blk_catch_19: { break :blk_catch_19 ((stack.append(.template_expr)) catch |__ce_19| { _ = &__ce_19;  }); });
                             if (((i + 1) < all_braces.bit_length)) {
                                 _ = all_braces.set((i + 1));
                             }
@@ -838,7 +1406,7 @@ pub fn computeSourceMasks(allocator: std.mem.Allocator, src: []const u8, skip_of
                         _ = all_braces.set(i);
                     }
                     const kind: BraceKind = (if ((prev == .expr_ok)) .object else .block);
-                    _ = (blk_catch_2: { break :blk_catch_2 ((stack.append(kind)) catch |__ce_2| { _ = &__ce_2;  }); });
+                    _ = (blk_catch_20: { break :blk_catch_20 ((stack.append(kind)) catch |__ce_20| { _ = &__ce_20;  }); });
                     if (((kind == .block) and (i < skip_offsets.bit_length))) {
                         _ = skip_offsets.set(i);
                     }
@@ -862,7 +1430,7 @@ pub fn computeSourceMasks(allocator: std.mem.Allocator, src: []const u8, skip_of
                                 continue;
                             }
                             if ((((src[@as(usize, @intCast(i))] == 36) and ((i + 1) < src.len)) and (src[@as(usize, @intCast((i + 1)))] == 123))) {
-                                _ = (blk_catch_3: { break :blk_catch_3 ((stack.append(.template_expr)) catch |__ce_3| { _ = &__ce_3;  }); });
+                                _ = (blk_catch_21: { break :blk_catch_21 ((stack.append(.template_expr)) catch |__ce_21| { _ = &__ce_21;  }); });
                                 if (((i + 1) < all_braces.bit_length)) {
                                     _ = all_braces.set((i + 1));
                                 }
@@ -992,8 +1560,8 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
             defer if (!___guard_lines_exec_moved) { ___guard_lines_exec_moved = true; cp_drop(_guard_lines_exec); };
             var line_count: u32 = 0;
             _ = &line_count;
-            var sorted_indices = (blk_u_13: {
-            break :blk_u_13 try allocator.alloc(usize, blocks.len);
+            var sorted_indices = (blk_u_20: {
+            break :blk_u_20 try allocator.alloc(usize, blocks.len);
 
 });
             _ = &sorted_indices;
@@ -1030,7 +1598,8 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
             var ___guard_covered_moved = false; _ = &___guard_covered_moved;
             defer if (!___guard_covered_moved) { ___guard_covered_moved = true; cp_drop(_guard_covered); };
             if ((ignore_sourcemap or (parsed_mappings_ == null))) {
-                line_count = @truncate(line_starts.len);
+                const compiled_lc: usize = (if (self.compiled) |c| c.line_starts.items.len else 0);
+                line_count = @truncate(@max(line_starts.len, compiled_lc));
                 executable_lines = try Bitset.initEmpty(allocator, line_count);
                 lines_which_have_executed = try Bitset.initEmpty(allocator, line_count);
                 line_hits = try LinesHits.initCapacity(allocator, line_count);
@@ -1042,8 +1611,8 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                 {
                     var i: usize = 0;
                     _ = &i;
-                    const __end_16 = function_blocks.len;
-                    while (i < __end_16) : (i += 1) {
+                    const __end_23 = function_blocks.len;
+                    while (i < __end_23) : (i += 1) {
                         const function = function_blocks[@as(usize, @intCast(i))];
                         if (((function.endOffset < 0) or (function.startOffset < 0))) {
                             continue;
@@ -1161,6 +1730,51 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                         _ = try stmts.append(allocator, .{ .start_line = min_line, .end_line = max_line });
                     }
                 }
+                if (self.compiled) |c| {
+                    _ = &c;
+                    for (c.all_functions.items) |cf| {
+                        _ = &cf;
+                        const start_line = ((c.lineOf(cf.range.range.start)) orelse continue);
+                        const end_off = (if ((cf.range.range.end > cf.range.range.start)) (cf.range.range.end - 1) else cf.range.range.start);
+                        const end_line = ((c.lineOf(end_off)) orelse (start_line));
+                        if ((start_line >= line_count)) {
+                            continue;
+                        }
+                        const fn_idx = functions.items.len;
+                        _ = try functions.append(allocator, .{ .start_line = start_line, .end_line = @min(end_line, (line_count - 1)) });
+                        _ = try functions_which_have_executed.resize(allocator, (fn_idx + 1), false);
+                        if ((cf.range.count > 0)) {
+                            _ = functions_which_have_executed.set(fn_idx);
+                        }
+                    }
+                    for (c.blocks.items) |cb| {
+                        _ = &cb;
+                        const start_line = ((c.lineOf(cb.range.start)) orelse continue);
+                        const end_off = (if ((cb.range.end > cb.range.start)) (cb.range.end - 1) else cb.range.start);
+                        const end_line_raw = ((c.lineOf(end_off)) orelse (start_line));
+                        if ((start_line >= line_count)) {
+                            continue;
+                        }
+                        const end_line = @min(end_line_raw, (line_count - 1));
+                        var ln: u32 = start_line;
+                        _ = &ln;
+                        while ((ln <= end_line)) : (ln = (ln + 1)) {
+                            _ = executable_lines.set(ln);
+                            if ((cb.count > 0)) {
+                                _ = lines_which_have_executed.set(ln);
+                                if ((cb.count > line_hits_slice[@as(usize, @intCast(ln))])) {
+                                    line_hits_slice[@as(usize, @intCast(ln))] = cb.count;
+                                }
+                            }
+                        }
+                        const s_idx = stmts.items.len;
+                        _ = try stmts.append(allocator, .{ .start_line = start_line, .end_line = end_line });
+                        _ = try stmts_which_have_executed.resize(allocator, (s_idx + 1), false);
+                        if ((cb.count > 0)) {
+                            _ = stmts_which_have_executed.set(s_idx);
+                        }
+                    }
+                }
             } else {
                 if ((parsed_mappings_ != null)) {
                     const parsed_mapping = parsed_mappings_.?;
@@ -1261,8 +1875,8 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                     {
                         var i: usize = 0;
                         _ = &i;
-                        const __end_20 = function_blocks.len;
-                        while (i < __end_20) : (i += 1) {
+                        const __end_29 = function_blocks.len;
+                        while (i < __end_29) : (i += 1) {
                             const function = function_blocks[@as(usize, @intCast(i))];
                             if (((function.endOffset < 0) or (function.startOffset < 0))) {
                                 continue;
@@ -1505,6 +2119,74 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                             }
                         }
                     }
+                    if (self.compiled) |c| {
+                        _ = &c;
+                        var exec_counts = try ExecutionCounts.init(allocator, c.blocks.items, c.functions.items);
+                        _ = &exec_counts;
+                        defer {
+                        _ = exec_counts.deinit(allocator);
+                        }
+                        var places = PlacesOfMappings{ .reads_of_constants = c.reads_of_constants.items };
+                        _ = &places;
+                        defer {
+                        _ = places.deinit(allocator);
+                        }
+                        var has_prev_orig = false;
+                        _ = &has_prev_orig;
+                        var prev_ol: i32 = 0;
+                        _ = &prev_ol;
+                        var prev_oc: i32 = 0;
+                        _ = &prev_oc;
+                        var g_line: i32 = 0;
+                        _ = &g_line;
+                        const g_line_count: i32 = @intCast(line_starts.len);
+                        var c_cur: ?Cursor = parsed_mapping.internalCursor();
+                        _ = &c_cur;
+                        while ((g_line < g_line_count)) : (g_line = (g_line + 1)) {
+                            var found_m: ?Mapping = null;
+                            _ = &found_m;
+                            if (c_cur) |*cc| {
+                                _ = &cc;
+                                found_m = (cc.*).moveTo(.fromZeroBased(g_line), .fromZeroBased(0));
+                            } else {
+                                found_m = parsed_mapping.findMapping(.fromZeroBased(g_line), .fromZeroBased(0));
+                            }
+                            if (found_m) |m| {
+                                _ = &m;
+                                const ol = m.original.lines.zeroBased();
+                                const oc = m.original.columns.zeroBased();
+                                if (((has_prev_orig and (ol == prev_ol)) and (oc == prev_oc))) {
+                                    continue;
+                                }
+                                has_prev_orig = true;
+                                prev_ol = ol;
+                                prev_oc = oc;
+                                if (c.offsetOf(m.original)) |orig_off| {
+                                    _ = &orig_off;
+                                    const shown_line_i32 = (if (ignore_sourcemap) m.generated.lines.zeroBased() else ol);
+                                    const has_line = ((shown_line_i32 >= 0) and (@as(u32, @intCast(shown_line_i32)) < line_count));
+                                    const shown_line: u32 = (if (has_line) @intCast(shown_line_i32) else 0);
+                                    _ = try places.add(allocator, orig_off, PendingMapping{ .constant = orig_off, .line = shown_line, .has_line = has_line, .from_text = 0 }, (&exec_counts), (&lines_which_have_executed), (&executable_lines), line_hits_slice, line_count);
+                                }
+                            }
+                        }
+                        _ = places.placeWaiting(0, (&exec_counts), (&lines_which_have_executed), (&executable_lines), line_hits_slice, line_count);
+                        for (c.all_functions.items) |cf| {
+                            _ = &cf;
+                            const start_line = ((c.lineOf(cf.range.range.start)) orelse continue);
+                            const end_off = (if ((cf.range.range.end > cf.range.range.start)) (cf.range.range.end - 1) else cf.range.range.start);
+                            const end_line = ((c.lineOf(end_off)) orelse (start_line));
+                            if ((start_line >= line_count)) {
+                                continue;
+                            }
+                            const fn_idx = functions.items.len;
+                            _ = try functions.append(allocator, .{ .start_line = start_line, .end_line = @min(end_line, (line_count - 1)) });
+                            _ = try functions_which_have_executed.resize(allocator, (fn_idx + 1), false);
+                            if ((cf.range.count > 0)) {
+                                _ = functions_which_have_executed.set(fn_idx);
+                            }
+                        }
+                    }
                 } else {
                     _ = unreachable;
                 }
@@ -1520,8 +2202,8 @@ for (cp_iter_slice(list.items(.original))) |orig| {
     }
     
 pub fn findExecutedLines(globalThis: *bun.jsc.JSGlobalObject, source_url_ptr: *const bun.String, ignore_sourcemap: bool) callconv(.c) bun.jsc.JSValue {
-            const source_url = (blk_u_24: {
-            break :blk_u_24 source_url_ptr.*;
+            const source_url = (blk_u_34: {
+            break :blk_u_34 source_url_ptr.*;
 
 });
             const mapping_opt = ByteRangeMapping.find(source_url);
@@ -1549,9 +2231,9 @@ pub fn findExecutedLines(globalThis: *bun.jsc.JSGlobalObject, source_url_ptr: *c
             var ___guard_writer_moved = false; _ = &___guard_writer_moved;
             defer if (!___guard_writer_moved) { ___guard_writer_moved = true; cp_drop(_guard_writer); };
             const buffered_writer = (&allocating_writer.writer);
-            _ = (blk_catch_4: { break :blk_catch_4 ((Report.Text.writeFormat((&report), source_url.utf8ByteLength(), (&coverage_fraction), "", buffered_writer, false)) catch |__ce_4| { _ = &__ce_4; return globalThis.throwOutOfMemoryValue(); }); });
-            _ = (blk_catch_5: { break :blk_catch_5 ((buffered_writer.flush()) catch |__ce_5| { _ = &__ce_5; return globalThis.throwOutOfMemoryValue(); }); });
-            return (blk_catch_6: { break :blk_catch_6 ((bun.String.createUTF8ForJS(globalThis, allocating_writer.written())) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 bun.jsc.JSValue.zero; }); });
+            _ = (blk_catch_22: { break :blk_catch_22 ((Report.Text.writeFormat((&report), source_url.utf8ByteLength(), (&coverage_fraction), "", buffered_writer, false)) catch |__ce_22| { _ = &__ce_22; return globalThis.throwOutOfMemoryValue(); }); });
+            _ = (blk_catch_23: { break :blk_catch_23 ((buffered_writer.flush()) catch |__ce_23| { _ = &__ce_23; return globalThis.throwOutOfMemoryValue(); }); });
+            return (blk_catch_24: { break :blk_catch_24 ((bun.String.createUTF8ForJS(globalThis, allocating_writer.written())) catch |__ce_24| { _ = &__ce_24; break :blk_catch_24 bun.jsc.JSValue.zero; }); });
     }
     
 pub fn compute(source_contents: []const u8, source_id: i32, source_url: bun.jsc.ZigString.Slice, content_hash: u64, content_len: usize) ByteRangeMapping {
@@ -1583,5 +2265,55 @@ const ByteRangeMappingHashMap = std.HashMap(u64, ByteRangeMapping, bun.IdentityC
 const Cursor = bun.SourceMap.InternalSourceMap.Cursor;
 const Mapping = bun.SourceMap.Mapping;
 const AllocatingWriter = std.Io.Writer.Allocating;
+const CountedRangeList = std.array_list.Aligned(CountedRange, null);
+const CompiledFunctionList = std.array_list.Aligned(CompiledFunction, null);
+const ReadOfConstantList = std.array_list.Aligned(ReadOfConstant, null);
+const ExecutionStepList = std.array_list.Aligned(ExecutionStep, null);
+const U32List = std.array_list.Aligned(u32, null);
+const UsizeList = std.array_list.Aligned(usize, null);
+const CalledWhereStandList = std.array_list.Aligned(CalledWhereStand, null);
+const PrintedTwiceList = std.array_list.Aligned(PrintedTwice, null);
+const PendingMappingList = std.array_list.Aligned(PendingMapping, null);
+
+pub fn countedRangeLessThan(_: void, a: CountedRange, b: CountedRange) bool {
+        if ((a.range.start != b.range.start)) {
+            return (a.range.start < b.range.start);
+        }
+        if ((a.range.end != b.range.end)) {
+            return (a.range.end < b.range.end);
+        }
+        return (a.count > b.count);
+}
+
+pub fn compiledFunctionLessThan(_: void, a: CompiledFunction, b: CompiledFunction) bool {
+        if ((a.range.range.start != b.range.range.start)) {
+            return (a.range.range.start < b.range.range.start);
+        }
+        return (a.range.range.end < b.range.range.end);
+}
+
+pub fn readOfConstantLessThan(_: void, a: ReadOfConstant, b: ReadOfConstant) bool {
+        if ((a.constant != b.constant)) {
+            return (a.constant < b.constant);
+        }
+        return (a.read < b.read);
+}
+
+pub fn idxByStartLessThan(ranges: []const CountedRange, a: usize, b: usize) bool {
+        return (ranges[@as(usize, @intCast(a))].range.start < ranges[@as(usize, @intCast(b))].range.start);
+}
+
+pub fn idxByEndLessThan(ranges: []const CountedRange, a: usize, b: usize) bool {
+        return (ranges[@as(usize, @intCast(a))].range.end < ranges[@as(usize, @intCast(b))].range.end);
+}
+
+pub fn openKeyLessThan(ranges: []const CountedRange, a: usize, b: usize) bool {
+        const a_len = (ranges[@as(usize, @intCast(a))].range.end -| ranges[@as(usize, @intCast(a))].range.start);
+        const b_len = (ranges[@as(usize, @intCast(b))].range.end -| ranges[@as(usize, @intCast(b))].range.start);
+        if ((a_len != b_len)) {
+            return (a_len < b_len);
+        }
+        return (a < b);
+}
 
 extern "c" fn CodeCoverage__withBlocksAndFunctions(vm: *bun.jsc.VM, source_id: i32, ctx: *anyopaque, ignore_sourcemap: bool, cb: GeneratorCallback) callconv(.c) bool;

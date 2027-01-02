@@ -222,11 +222,12 @@ pub fn addRule(self: *OverrideMap, allocator: Allocator, selector: override_sele
             parent_hash = String.Builder.stringHash((if (@typeInfo(@TypeOf(parent)) == .@"enum" or @typeInfo(@TypeOf(parent)) == .@"union") @tagName(parent) else if (@typeInfo(@TypeOf(parent)) == .pointer and @typeInfo(@TypeOf(parent)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"union")) @tagName(parent.*) else parent.name));
             parent_name = builder.appendWithHash(String, (if (@typeInfo(@TypeOf(parent)) == .@"enum" or @typeInfo(@TypeOf(parent)) == .@"union") @tagName(parent) else if (@typeInfo(@TypeOf(parent)) == .pointer and @typeInfo(@TypeOf(parent)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(parent)).pointer.child) == .@"union")) @tagName(parent.*) else parent.name), parent_hash.?);
             parent_range = selectorRangeString(parent.range, builder);
-            parent_range_raw = parent.range;
+            parent_range_raw = stripNpmRangeProtocol(parent.range);
         }
+        const target_range_raw = stripNpmRangeProtocol(selector.target.range);
         for (self.scoped.items) |*existing| {
             _ = &existing;
-            if ((((((existing.*).target_name_hash == target_hash) and ((existing.*).parent_name_hash == parent_hash)) and strings.eqlLong((existing.*).parent_range.slice(buf), parent_range_raw, true)) and strings.eqlLong((existing.*).target_range.slice(buf), selector.target.range, true))) {
+            if ((((((existing.*).target_name_hash == target_hash) and ((existing.*).parent_name_hash == parent_hash)) and strings.eqlLong((existing.*).parent_range.slice(buf), parent_range_raw, true)) and strings.eqlLong((existing.*).target_range.slice(buf), target_range_raw, true))) {
                 (existing.*).dep = dep;
                 return;
             }
@@ -1161,7 +1162,7 @@ pub fn selectorRangeString(range: []const u8, builder: *Lockfile.StringBuilder) 
         if ((range.len == 0)) {
             return String{  };
         }
-        return builder.append(String, range);
+        return builder.append(String, stripNpmRangeProtocol(range));
 }
 
 pub fn warnSelectorError(e: override_selector.SelectorError, log: *logger.Log, source: *const logger.Source, loc: logger.Loc, allocator: Allocator, key: []const u8, is_resolution: bool) !void {

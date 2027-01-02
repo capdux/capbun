@@ -834,8 +834,22 @@ fn unsettledTlaWriteError(bytes: []const u8) {
 }
 
 fn compileAndExecAotRun(ctx: Command.Context, entry_path: string): noreturn {
-    if (ctx.debug.hot_reload != .none || ctx.runtime_options.debugger != .unspecified || ctx.runtime_options.eval.script.len > 0 || bun.getenvZ("BUN_INSPECT") != null) {
-        Output.prettyErrorln("<r><red>error<r><d>:<r> --aot / --debug-aot cannot be used with --watch, --hot, --inspect, -e, or -p", {});
+    if (ctx.debug.hot_reload != .none) {
+        if (ctx.debug.hot_reload == .watch) {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> --aot does not support --watch: the program is compiled once, before it starts. Watch without --aot, or run the command again after a change", {});
+        } else {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> --aot does not support --hot: the program is compiled once, before it starts. Use --hot without --aot, or run the command again after a change", {});
+        }
+        Output.flush();
+        Global.exit(1);
+    }
+    if (ctx.runtime_options.debugger != .unspecified || bun.getenvZ("BUN_INSPECT") != null) {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> --aot does not support the debugger (--inspect, BUN_INSPECT) for a program that is compiled. Debug it without --aot", {});
+        Output.flush();
+        Global.exit(1);
+    }
+    if (ctx.runtime_options.eval.script.len > 0) {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> --aot can't compile code passed with -e, -p or --interactive. Pass a file instead", {});
         Output.flush();
         Global.exit(1);
     }
@@ -868,7 +882,9 @@ fn compileAndExecAotRun(ctx: Command.Context, entry_path: string): noreturn {
     };
 
     const debug_aot = bun.getenvZ("BUN_DEBUG_AOT") != null;
-    let wire = build_command.emitProgramVia4Stage(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd) catch {
+    let aot_texts = aot_compile.SourceTexts.init(ctx.allocator);
+    defer aot_texts.~init();
+    let wire = build_command.emitProgramVia4StageWithTexts(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd, &aot_texts) catch {
         Output.prettyErrorln("<r><red>error<r><d>:<r> AOT run wire program build failed", {});
         Output.flush();
         Global.exit(1);
@@ -883,9 +899,7 @@ fn compileAndExecAotRun(ctx: Command.Context, entry_path: string): noreturn {
             .PositionIndependent => .PositionIndependent,
         };
     }
-    if (ctx.bundler_options.aot_huge_heap) {
-        opts.target.reference_width = .Wide;
-    }
+    opts.target.reference_width = if (ctx.bundler_options.aot_huge_heap) .Wide else .Narrow;
     if (!ctx.bundler_options.compile_function_source) {
         opts.excluded_code |= aot_engine.EXCLUDED_FUNCTION_SOURCE;
     }
@@ -899,6 +913,8 @@ fn compileAndExecAotRun(ctx: Command.Context, entry_path: string): noreturn {
         Global.exit(1);
     };
     defer res.~init();
+
+    build_command.printAotUserDiagnostics(&res, &aot_texts, aot_cwd, false);
 
     const img_opt = res.image();
     const internal_err = res.internalErrorsBytes();
@@ -950,6 +966,7 @@ fn compileAndExecAotRun(ctx: Command.Context, entry_path: string): noreturn {
 }
 
 import build_command from "./cli/build_command.cp";
+import aot_compile from "./aot/compile.cp";
 import aot_engine from "./aot/engine.cp";
 import aot_embed from "./aot/embed.cp";
 import unsettled_tla from "./jsc/unsettled_top_level_await.cp";

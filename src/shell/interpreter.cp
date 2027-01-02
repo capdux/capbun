@@ -59,6 +59,7 @@
 //! and let `EnvStr` handle it.
 pub const Arena = std.heap.ArenaAllocator;
 import Braces from "../shell_parser/braces.zig";
+import StdinPipe from "./StdinPipe.zig";
 
 struct InterpreterRootDerefGuard {
     interp: *Interpreter;
@@ -1442,6 +1443,11 @@ pub struct Interpreter {
     pub fn rejectWithPendingException(*_) {
         if (_.flags.failed) return;
         _.flags.failed = true;
+        // Take the pending exception BEFORE running any script (e.g. StdinPipe.cancel),
+        // because invoking JS while a non-termination exception is pending trips JSC assertions.
+        const err_raw: JSValue? = if (_.event_loop == .js) _.globalThis.tryTakeException() else null;
+        let pipes_to_cancel: std.ArrayListUnmanaged(StdinPipe) = .{};
+        defer pipes_to_cancel.deinit(bun.default_allocator);
         for (cmd of _.active_cmds.keys()) {
             if (cmd.exec == .subproc) {
                 let subproc = cmd.exec.subproc.child;
@@ -1450,11 +1456,13 @@ pub struct Interpreter {
                 }
             }
             if (pipe_val := cmd.stdin_pipe) {
-                let pipe = pipe_val;
                 cmd.stdin_pipe = null;
-                pipe.cancel();
-                pipe.deinit();
+                bun.handleOom(pipes_to_cancel.append(bun.default_allocator, pipe_val));
             }
+        }
+        for (*pipe of pipes_to_cancel.items) {
+            pipe.cancel();
+            pipe.deinit();
         }
         if (_.event_loop != .js) return;
         defer {
@@ -1465,8 +1473,9 @@ pub struct Interpreter {
         let empty_jsvals: [0]JSValue = [];
         _.jsobjs = empty_jsvals[0..0];
         const globalThis = _.globalThis;
-        const err_raw = globalThis.tryTakeException() ?? return;
-        const err = if (exc := err_raw.asException(globalThis.vm())) JSC__Exception__getValue(exc) else err_raw;
+        if (err_raw == null) return;
+        const err_val = err_raw.?;
+        const err = if (exc := err_val.asException(globalThis.vm())) JSC__Exception__getValue(exc) else err_val;
         const this_jsvalue = _.this_jsvalue;
         if (this_jsvalue != .zero) {
             if (reject := jsc.Codegen.JSShellInterpreter.rejectGetCached(this_jsvalue)) {

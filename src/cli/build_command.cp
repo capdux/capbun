@@ -164,14 +164,31 @@ pub struct BuildCommand {
                 Global.exit(1);
                 return;
             }
+            if (ctx.bundler_options.bytecode) {
+                if (ctx.bundler_options.is_compile_command) {
+                    Output.prettyErrorln("<r><red>error<r><d>:<r> Cannot use --bytecode with bun compile, which compiles to machine code. Remove --bytecode, or add --no-aot", {});
+                } else {
+                    Output.prettyErrorln("<r><red>error<r><d>:<r> Cannot use both --aot and --bytecode. Choose --aot for machine code or --bytecode for bytecode", {});
+                }
+                Output.flush();
+                Global.exit(1);
+                return;
+            }
+            if (ctx.bundler_options.bytecode_depth != null) {
+                Output.prettyErrorln("<r><cyan>note<r><d>:<r> --bytecode-depth has no effect with --aot: the program is compiled to machine code", {});
+            }
+            if (ctx.bundler_options.bytecode_order.len > 0) {
+                Output.prettyErrorln("<r><cyan>note<r><d>:<r> --bytecode-order has no effect with --aot: the program is compiled to machine code", {});
+            }
+            if (!ctx.bundler_options.optimize_bytecode) {
+                Output.prettyErrorln("<r><cyan>note<r><d>:<r> --no-optimize-bytecode has no effect with --aot: the program is compiled to machine code", {});
+            }
             let opts = aot_engine.defaultRecord();
             opts.excluded_code &= ~aot_engine.EXCLUDED_LIBRARY_TEXT;
             if (threads := ctx.bundler_options.aot_threads) {
                 if (threads > 0) opts.thread_count = threads;
             }
-            if (ctx.bundler_options.aot_huge_heap) {
-                opts.target.reference_width = .Wide;
-            }
+            opts.target.reference_width = if (ctx.bundler_options.aot_huge_heap) .Wide else .Narrow;
             const carrier = readCarrierIdentity(ctx.bundler_options.compile_executable_path);
             opts.executable_identity = carrier.id;
             if (form := carrier.image_form) {
@@ -1512,6 +1529,7 @@ pub struct AotForwardOptions {
     aot_symbols: bool = false;
     aot_erase_types: bool = false;
     aot_huge_heap: bool = false;
+    counts_executions: bool = false;
     builtin_modules: bool = true;
     minify_identifiers: bool = false;
     minify_whitespace: bool = false;
@@ -1528,6 +1546,39 @@ pub struct AotForwardOptions {
     runs_in_several_realms: bool = false;
     test_files: []const []const u8 = [];
     explain_mask: u16 = 0;
+}
+
+fn aotUserDiagMessage(kind: u32): []const u8 {
+    return switch (kind) {
+        0 => "a diagnostic without a kind was reported",
+        1 => "the program exceeds a compiler limit",
+        2 => "invalid regular expression literal",
+        3 => "the value is declared 'int32', but it might not be an int32",
+        4 => "the value is declared 'int32', but the constant is not an int32",
+        5 => "the compiler can't prove every 'int32' that a dependency declares, so it tests them when the program runs",
+        6 => "this assignment always throws: built-in objects are read-only in a compiled executable",
+        7 => "this assignment throws if it runs: built-in objects are read-only in a compiled executable",
+        8 => "this assignment has no effect: built-in objects are read-only in a compiled executable",
+        9 => "this assignment fails if it makes a read-only property of a function that a class already extends: built-in objects are read-only in a compiled executable",
+        10 => "the compiler can't read the property name here. This assignment throws if the name is an existing member, or one that compiled code relies on being absent: a compiled executable keeps both as they are on built-in objects",
+        11 => "this import path isn't a constant, so it throws at run time if the file isn't in the executable. Add the file as an entry point, or build with --aot-allow-code-from-disk",
+        12 => "this call loads a module whose name isn't a constant, so it throws at run time if the module isn't in the executable. Import the module by name, or build with --aot-allow-code-from-disk",
+        13 => "the program passes require() to code that the compiler can't read, like the text given to vm.runInNewContext(). There it throws for a file that isn't in the executable. Add the file as an entry point, or build with --aot-allow-code-from-disk",
+        14 => "a spy may replace the export, and the compiler didn't find that spy when it loaded the program. Code that imports it may keep calling the original, or the spy may be refused",
+        15 => "a test may add a property to a built-in object, and the compiler didn't find that when it loaded the program. The object takes no new property, so adding it throws",
+        16 => "function needs a stack frame over the limit",
+        17 => "the program has too many property names",
+        18 => "the program has too many functions",
+        19 => "the regular expression runs in the interpreter",
+        20 => "the pattern of this regular expression isn't a constant, so it may be compiled when the program runs",
+        21 => "the WebAssembly module runs in the interpreter, as it does under 'bun run': Bun has no WebAssembly compiler for the target CPU",
+        22 => "the WebAssembly module is not valid, so there is nothing to compile. Making a WebAssembly.Module of it throws a CompileError at run time",
+        23 => "the compiled code of the WebAssembly module is too large",
+        24 => "the compiler can't compile a function of the WebAssembly module",
+        25 => "the WebAssembly module can't run: this build of Bun has no WebAssembly",
+        26 => "--aot-order: the program has none of the functions that the order files list. Nothing is placed by them",
+        else => aotUserDiagName(kind),
+    };
 }
 
 fn aotUserDiagName(kind: u32): []const u8 {
@@ -1561,6 +1612,50 @@ fn aotUserDiagName(kind: u32): []const u8 {
         26 => "UnmatchedOrderFiles",
         else => "UserDiagnostic",
     };
+}
+
+fn aotUserDiagCode(kind: u32): u32 {
+    return switch (kind) {
+        3 => 100031,
+        4 => 100032,
+        5 => 100066,
+        6, 7, 8, 9, 10 => 100014,
+        11, 12, 13 => 100064,
+        14, 15 => 100083,
+        19, 20, 21, 22, 23, 24, 25, 26 => 100058,
+        else => 100057,
+    };
+}
+
+fn aotUserDiagIsLoadByUnknownName(kind: u32): bool {
+    return kind == 11 || kind == 12 || kind == 13;
+}
+
+pub fn printAotUserDiagnostics(res: auto, texts: *const aot_compile.SourceTexts, cwd: []const u8, runs_tests: bool) {
+    const diag_bytes = res.userDiagnosticsBytes();
+    if (diag_bytes.len == 0) return;
+    const text_bytes = res.sectionBytes(.Text);
+    let doff: usize = 0;
+    while (doff + 72 <= diag_bytes.len) : (doff += 72) {
+        const kind = std.mem.readInt(u32, diag_bytes[doff..][0..4], .little);
+        if (runs_tests && aotUserDiagIsLoadByUnknownName(kind)) continue;
+        const loc_mod = std.mem.readInt(u32, diag_bytes[doff + 28 ..][0..4], .little);
+        const loc_pos = std.mem.readInt(u32, diag_bytes[doff + 32 ..][0..4], .little);
+        const msg_off = std.mem.readInt(u32, diag_bytes[doff + 36 ..][0..4], .little);
+        const msg_len = std.mem.readInt(u32, diag_bytes[doff + 40 ..][0..4], .little);
+        const msg_end = @as(usize, msg_off) +| @as(usize, msg_len);
+        const msg_text = if (msg_end <= text_bytes.len) text_bytes[@as(usize, msg_off)..msg_end] else "";
+        const sev_tag: []const u8 = if (aotUserDiagIsError(kind)) "<r><red>error<r><d>:<r>" else "<r><yellow>warn<r><d>:<r>";
+        const code = aotUserDiagCode(kind);
+        const body: []const u8 = if (msg_text.len > 0) msg_text else aotUserDiagMessage(kind);
+        Output.prettyErrorln("{s} TS{d}: {s}", .{ sev_tag, code, body });
+        if (loc_mod != std.math.maxInt(u32)) {
+            if (pos := resolveSourcePosFromTexts(texts, cwd, loc_mod, loc_pos)) {
+                Output.prettyErrorln("{s}:{d}:{d}", .{ pos.path, pos.line, pos.column });
+            }
+        }
+    }
+    Output.flush();
 }
 
 fn aotUserDiagIsError(kind: u32): bool {
@@ -1631,7 +1726,7 @@ pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const 
     return emitProgramVia4StageWithTexts(allocator, entry_points, debug_aot, carrier_id, fwd, null);
 }
 
-fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions, out_texts: (*aot_compile.SourceTexts)?): aot_compile.ProgramBytes! {
+pub fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions, out_texts: (*aot_compile.SourceTexts)?): aot_compile.ProgramBytes! {
     let aot_raw = aot_opts_types.AotOptions.init();
     defer aot_raw.~init();
     aot_raw.embeds_function_source = fwd.compile_function_source;
@@ -1649,6 +1744,7 @@ fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points: []c
     aot_raw.runs_tests = fwd.runs_tests;
     aot_raw.entry_points_run_again = fwd.entry_points_run_again;
     aot_raw.runs_in_several_realms = fwd.runs_in_several_realms;
+    aot_raw.counts_executions = fwd.counts_executions;
     aot_raw.explain = aot_opts_types.ExplainSet.fromBits(fwd.explain_mask);
     for (k of fwd.user_define_keys) {
         aot_raw.user_defined_names.pushSlice(k);
@@ -1757,7 +1853,6 @@ fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points: []c
     let res_log = bun.logger.Log.init(allocator);
     defer res_log.deinit();
     let res_bundle_opts: options.BundleOptions? = null;
-    defer if (*bo := res_bundle_opts) bo.deinit(allocator);
     let res_inst: resolver_mod.Resolver? = null;
     defer if (*ri := res_inst) ri.deinit();
     let res_state = AotResolveState{
@@ -1876,6 +1971,9 @@ fn formatWitnessPos(texts: *const aot_compile.SourceTexts, cwd: []const u8, mod_
     let rel_path = full_path;
     if (cwd.len > 0 && full_path.len > cwd.len + 1 && std.mem.startsWith(u8, full_path, cwd) && (full_path[cwd.len] == '/' || full_path[cwd.len] == '\\')) {
         rel_path = full_path[cwd.len + 1 ..];
+    }
+    if (std.mem.startsWith(u8, rel_path, "./") || std.mem.startsWith(u8, rel_path, ".\\")) {
+        rel_path = rel_path[2..];
     }
     const src = texts.modules.items[@as(usize, mod_id)].function_source.items;
     const limit = @min(@as(usize, byte_off), src.len);
@@ -2217,6 +2315,9 @@ fn resolveSourcePosFromTexts(texts: *const aot_compile.SourceTexts, cwd: []const
     let rel_path = full_path;
     if (cwd.len > 0 && full_path.len > cwd.len + 1 && std.mem.startsWith(u8, full_path, cwd) && (full_path[cwd.len] == '/' || full_path[cwd.len] == '\\')) {
         rel_path = full_path[cwd.len + 1 ..];
+    }
+    if (std.mem.startsWith(u8, rel_path, "./") || std.mem.startsWith(u8, rel_path, ".\\")) {
+        rel_path = rel_path[2..];
     }
     const src = texts.modules.items[@as(usize, mod_id)].function_source.items;
     const limit = @min(@as(usize, byte_off), src.len);
@@ -2916,8 +3017,10 @@ fn emitExplainTrimReport(allocator: std.mem.Allocator, res: auto, texts: *const 
             if ((feat == 142 || feat == 184 || feat == 135 || feat == 136) && kind != 0 && kind != 3) continue;
             const bn = if (bid != std.math.maxInt(u32)) unsafe { Bun__AOT__formatBuiltinName(bid, &bname_buf, bname_buf.len) } else 0;
             const is_internal = bn > 0 && bname_buf[0] == '%';
+            const has_loc = lmod != std.math.maxInt(u32) && @as(usize, lmod) < texts.modules.items.len && !texts.isRuntime(@as(usize, lmod));
             if (existing := used_witness[@as(usize, feat)]) {
-                if (existing.is_internal && !is_internal) {
+                const existing_has_loc = existing.loc_mod != std.math.maxInt(u32) && @as(usize, existing.loc_mod) < texts.modules.items.len && !texts.isRuntime(@as(usize, existing.loc_mod));
+                if ((existing.is_internal && !is_internal) || (!existing_has_loc && has_loc && (!is_internal || existing.is_internal))) {
                     used_witness[@as(usize, feat)] = TrimFeatureWitness{ builtin_id: bid, loc_mod: lmod, loc_pos: lpos, is_internal: is_internal };
                 }
             } else {
@@ -2964,25 +3067,93 @@ pub struct CarrierInfo {
     image_form: aot_engine.TargetImageForm?,
 }
 
+enum IdentityStatus: u8 {
+    Ok = 0,
+    NotBun = 1,
+    Differs = 2,
+}
+
 struct IdentityCtx {
     id: [16]u8 = std.mem.zeroes([16]u8),
     image_form: aot_engine.TargetImageForm? = null,
-    err_name: []const u8 = "",
+    status: IdentityStatus = .NotBun,
+    diff_msg: std.array_list.Managed(u8),
 }
 
 fn readIdentityCb(ctx_ptr: *!?, reader: *exe_file.ImageReader): bool {
     const c: *IdentityCtx! = unsafe { @ptrCast(@alignCast(ctx_ptr)) };
-    const id = exe_identity.findFileIdentity(reader) catch e => {
-        unsafe { c.err_name = exe_identity.identityErrorName(e); }
+    const id = exe_identity.findFileIdentity(reader) catch {
+        unsafe { c.status = .NotBun; }
         return false;
     };
-    unsafe { c.id = id; }
-    if (desc := exe_identity.readRuntimeDescription(reader) catch null) {
-        let d = move desc;
-        defer d.~init();
-        if (tag := d.imageFormTag()) {
-            unsafe { c.image_form = if (tag == 0) .Absolute else .PositionIndependent; }
+    let desc = exe_identity.readRuntimeDescription(reader) catch {
+        unsafe { c.status = .NotBun; }
+        return false;
+    };
+    defer desc.~init();
+
+    const unreadable_msg = "its description of the run time can't be read";
+    const rt_host: [8]u8 = [ 'B', 'U', 'N', 'A', 'O', 'T', 'H', 'O' ];
+    const rt_engine: [8]u8 = [ 'B', 'U', 'N', 'A', 'O', 'T', 'R', 'T' ];
+    const rt_builtin_table: [8]u8 = [ 'B', 'U', 'N', 'A', 'O', 'T', 'T', 'B' ];
+    if (host := desc.record(rt_host)) {
+        if (rev := exe_identity.HostDescription.revisionIn(host)) {
+            const own_rev = bun.Environment.git_sha;
+            if (!std.mem.eql(u8, rev, own_rev)) {
+                unsafe {
+                    c.status = .Differs;
+                    bun.handleOom(c.diff_msg.appendSlice("it is revision "));
+                    bun.handleOom(c.diff_msg.appendSlice(rev));
+                    bun.handleOom(c.diff_msg.appendSlice(" of Bun and this is "));
+                    bun.handleOom(c.diff_msg.appendSlice(own_rev));
+                }
+                return false;
+            }
+        } else {
+            unsafe {
+                c.status = .Differs;
+                bun.handleOom(c.diff_msg.appendSlice(unreadable_msg));
+            }
+            return false;
         }
+    }
+
+    const engine_opt = desc.record(rt_engine);
+    const table_opt = desc.record(rt_builtin_table);
+    if (engine_opt == null || table_opt == null) {
+        unsafe {
+            c.status = .Differs;
+            bun.handleOom(c.diff_msg.appendSlice(unreadable_msg));
+        }
+        return false;
+    }
+
+    if (diff := aot_engine.describeDifferenceOfRuntime(default_allocator, engine_opt.?)) {
+        let d = move diff;
+        defer d.deinit();
+        unsafe {
+            c.status = .Differs;
+            bun.handleOom(c.diff_msg.appendSlice(d.items));
+        }
+        return false;
+    }
+
+    if (diff := aot_engine.describeDifferenceOfRuntime(default_allocator, table_opt.?)) {
+        let d = move diff;
+        defer d.deinit();
+        unsafe {
+            c.status = .Differs;
+            bun.handleOom(c.diff_msg.appendSlice(d.items));
+        }
+        return false;
+    }
+
+    unsafe {
+        c.id = id;
+        c.status = .Ok;
+    }
+    if (tag := desc.imageFormTag()) {
+        unsafe { c.image_form = if (tag == 0) .Absolute else .PositionIndependent; }
     }
     return true;
 }
@@ -3004,14 +3175,36 @@ pub fn readCarrierIdentity(compile_executable_path: ([]const u8)?): CarrierInfo 
             Global.exit(1);
         };
     }
-    let ic = IdentityCtx{};
+
+    const default_target = cli.Cli.CompileTarget{};
+    switch (bun.sys.open(path, bun.O.RDONLY | bun.O.CLOEXEC | bun.O.NONBLOCK, 0)) {
+        .result fd => fd.close(),
+        .err e => {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read executable for '{f}': {f}", .{ &default_target, e });
+            Output.flush();
+            Global.exit(1);
+        },
+    }
+
+    let ic = IdentityCtx{ diff_msg: std.array_list.Managed(u8).init(default_allocator) };
+    defer ic.diff_msg.deinit();
     const ok = exe_file.withExecutableImage(path, unsafe { @ptrCast(&ic) }, readIdentityCb) catch e => {
-        Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read executable identity from \"{s}\": {s}", .{ path, @errorName(e) });
+        Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read executable for '{f}': {s}", .{ &default_target, @errorName(e) });
         Output.flush();
         Global.exit(1);
     };
     if (!ok) {
-        Output.prettyErrorln("<r><red>error<r><d>:<r> missing/zero build-id in \"{s}\" ({s})", .{ path, ic.err_name });
+        if (ic.status == .NotBun) {
+            Output.prettyErrorln(
+                "<r><red>error<r><d>:<r> {s} can't run code compiled by this Bun. It isn't a Bun executable, or it's a different version. Use the same version of Bun, built for this platform",
+                .{path},
+            );
+        } else {
+            Output.prettyErrorln(
+                "<r><red>error<r><d>:<r> {s} can't run code compiled by this Bun: {s}\n<cyan>note<r><d>:<r> use a Bun built from the same sources with the same configuration",
+                .{ path, ic.diff_msg.items },
+            );
+        }
         Output.flush();
         Global.exit(1);
     }

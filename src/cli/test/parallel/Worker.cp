@@ -149,7 +149,7 @@ pub struct WorkerPipe {
     /// Set when the process-exit notification arrives. Reaping waits for both
     /// this && `ipc.done` so trailing IPC frames are decoded first.
     exit_status: bun.spawn.Status? = null,
-    extra_fd_stdio: [1]bun.spawn.SpawnOptions.Stdio = [ .ignore ],
+    extra_fd_stdio: [2]bun.spawn.SpawnOptions.Stdio = [ .ignore, .ignore ],
 
     pub fn start(*_)! {
         bun.assert(!_.alive);
@@ -166,13 +166,19 @@ pub struct WorkerPipe {
 
         if (Environment.isPosix) {
             // `.buffer` extra_fd creates an AF_UNIX socketpair; the parent end is
-            // adopted into a usockets `Channel`.
-            _.extra_fd_stdio = [ .buffer ];
+            // adopted into a usockets `Channel`. When running under `--aot`,
+            // extra_fds[1] (fd 4) passes the compiled program memfd to the worker.
+            _.extra_fd_stdio[0] = .buffer;
+            let extra_fds_len: usize = 1;
+            if (cp_fd := coord.compiled_program) {
+                _.extra_fd_stdio[1] = bun.spawn.SpawnOptions.Stdio{ .pipe = cp_fd };
+                extra_fds_len = 2;
+            }
             const options: bun.spawn.SpawnOptions = {
                 stdin: .ignore,
                 stdout: .buffer,
                 stderr: .buffer,
-                extra_fds: &mut _.extra_fd_stdio,
+                extra_fds: _.extra_fd_stdio[0..extra_fds_len],
                 cwd: coord.cwd,
                 stream: true,
                 // Own pgrp so abortAll can kill(-pid, SIGTERM) the worker &&
@@ -211,12 +217,12 @@ pub struct WorkerPipe {
             const ipc_pipe = bun.new(uv.Pipe, std.mem.zeroes(uv.Pipe));
             let _ipc_pipe_guard = IpcPipeGuard<@TypeOf(ipc_pipe)>{ worker: unsafe { _ }, pipe: ipc_pipe };
 
-            _.extra_fd_stdio = [ { ipc: ipc_pipe } ];
+            _.extra_fd_stdio[0] = bun.spawn.SpawnOptions.Stdio{ .ipc = ipc_pipe };
             const options: bun.spawn.SpawnOptions = {
                 stdin: .ignore,
                 stdout: { buffer: bun.new(uv.Pipe, std.mem.zeroes(uv.Pipe)) },
                 stderr: { buffer: bun.new(uv.Pipe, std.mem.zeroes(uv.Pipe)) },
-                extra_fds: &mut _.extra_fd_stdio,
+                extra_fds: _.extra_fd_stdio[0..1],
                 cwd: coord.cwd,
                 windows: { loop: jsc.EventLoopHandle.init(coord.vm) },
                 stream: true,

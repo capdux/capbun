@@ -225,6 +225,7 @@ fn shouldPrintPackageInstall(
         &pkg_metas[package_id],
         printer.options.cpu,
         printer.options.os,
+        printer.options.libc,
     )) {
         return .no;
     }

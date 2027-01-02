@@ -9,6 +9,8 @@ const I32List = std.array_list.Managed(i32);
 const WalkLevelList = std.array_list.Managed(_WalkLevel);
 const WdOwnerList = std.array_list.Managed(_LinuxWdOwner);
 const WatcherMap = std.StringArrayHashMap(*PathWatcher);
+const WatcherSet = std.AutoArrayHashMap(*PathWatcher, void);
+const WatcherStore = if (Environment.isLinux) WatcherSet else WatcherMap;
 const HandlerMap = std.AutoArrayHashMap(CtxPtr, _ChangeEvent);
 const TouchedMap = std.AutoArrayHashMap(*PathWatcher, void);
 const WdMap = std.AutoHashMap(i32, WdOwnerList);
@@ -56,10 +58,10 @@ pub struct PathWatcherManager {
     /// design.
     mutex: bun.Mutex = {},
 
-    /// Dedup map: dedup key → PathWatcher. The key is the resolved path with a one-byte
-    /// suffix encoding `recursive` (so `fs.watch(p)` and `fs.watch(p, {recursive:true})`
-    /// don't share — they want different OS registrations on every platform).
-    watchers: WatcherMap = WatcherMap.init(bun.default_allocator),
+    /// Dedup map on macOS/FreeBSD (`key -> PathWatcher`); active watcher set on Linux
+    /// (Linux deduplicates by kernel inotify wd via `Linux.rootOwner` so inode changes
+    /// at the same path get distinct watchers).
+    watchers: WatcherStore = WatcherStore.init(bun.default_allocator),
 
     /// Platform-specific state (inotify fd / kqueue fd + dispatch maps + thread).
     /// On macOS this is empty — FSEvents owns its own thread via `fs_events.zig`.
@@ -94,11 +96,15 @@ pub struct PathWatcherManager {
         return buf[0 .. resolved_path.len + 1];
     }
 
-    /// Remove `watcher` from the dedup map. Caller holds `mutex`.
+    /// Remove `watcher` from the manager's watcher store. Caller holds `mutex`.
     fn unlinkWatcherLocked(*_, watcher: *PathWatcher) {
-        if (i := std.mem.indexOfScalar(*PathWatcher, _.watchers.values(), watcher)) {
-            bun.freeSensitive(bun.default_allocator, _.watchers.keys()[i]);
-            _.watchers.swapRemoveAt(i);
+        if (comptime Environment.isLinux) {
+            * = _.watchers.swapRemove(watcher);
+        } else {
+            if (i := std.mem.indexOfScalar(*PathWatcher, _.watchers.values(), watcher)) {
+                bun.freeSensitive(bun.default_allocator, _.watchers.keys()[i]);
+                _.watchers.swapRemoveAt(i);
+            }
         }
     }
 }
@@ -323,12 +329,31 @@ pub fn watch(
         },
     };
 
+    // Linux: dedup by (root_wd, resolved, recursive, is_file) since inotify tracks by inode.
+    if (comptime Environment.isLinux) {
+        manager.mutex.lock();
+        const root_wd = switch (Platform.mark(manager, resolved, is_file)) {
+            .err e => { manager.mutex.unlock(); return { err: e.withoutPath() }; },
+            .result wd => wd,
+        };
+        if (existing := Platform.rootOwner(manager, root_wd, resolved, recursive, is_file)) {
+            bun.handleOom(existing.handlers.put(ctx, {}));
+            manager.mutex.unlock();
+            return { result: existing };
+        }
+        const watcher = PathWatcher.@"new"(.{ .manager = manager, .path = dupeBytesZ(resolved), .recursive = recursive, .is_file = is_file });
+        bun.handleOom(watcher.handlers.put(ctx, {}));
+        const empty_void: void = undefined;
+        bun.handleOom(manager.watchers.put(watcher, empty_void));
+        Platform.addWatch(manager, watcher, root_wd);
+        manager.mutex.unlock();
+        return { result: watcher };
+    }
+
     const key_buf = bun.path_buffer_pool.get();
     const _key_buf_guard = PathBufferGuard<@TypeOf(key_buf)>{ buf: key_buf };
     const key = PathWatcherManager.makeKey(key_buf, resolved, recursive);
-
     manager.mutex.lock();
-
     const gop = bun.handleOom(manager.watchers.getOrPut(key));
     if (gop.found_existing) {
         const existing = gop.value_ptr.*;
@@ -336,37 +361,19 @@ pub fn watch(
         manager.mutex.unlock();
         return { result: existing };
     }
-
-    // New watcher: own the key and path.
     gop.key_ptr.* = dupeBytes(key);
-    const watcher = PathWatcher.@"new"(.{
-        .manager = manager,
-        .path = dupeBytesZ(resolved),
-        .recursive = recursive,
-        .is_file = is_file,
-    });
+    const watcher = PathWatcher.@"new"(.{ .manager = manager, .path = dupeBytesZ(resolved), .recursive = recursive, .is_file = is_file });
     bun.handleOom(watcher.handlers.put(ctx, {}));
     gop.value_ptr.* = watcher;
 
-    // Linux/FreeBSD: `addWatch` mutates the platform dispatch maps (wd_map/entries)
-    // which live under `manager.mutex`, so call it while still locked.
-    //
-    // macOS: `addWatch` calls `FSEvents.watch()` which takes the FSEvents loop mutex.
-    // The CF thread holds that mutex while calling `onFSEvent`, which in turn takes
-    // `manager.mutex`. To keep lock order one-way (fsevents → manager), release ours
-    // first. Another Worker's `watch()` finding this PathWatcher in the interim is
-    // fine — it just appends a handler; events won't deliver until the FSEventStream
-    // is scheduled anyway.
+    // FreeBSD: `addWatch` mutates dispatch maps under `manager.mutex`.
+    // macOS: release `manager.mutex` before `FSEvents.watch()` to keep lock order one-way (fsevents → manager).
     if (comptime !Environment.isMac) {
         if (e := Platform.addWatch(manager, watcher).asErr()) {
-            // Still under the same lock as the map insertion, so no other thread
-            // can have observed `watcher` yet — unconditional destroy is safe.
             manager.unlinkWatcherLocked(watcher);
             manager.mutex.unlock();
             watcher.manager = null;
             watcher.destroy();
-            // `Linux.addOne` builds the error with `.path = watcher.path`, which we
-            // just freed; strip it like every other return in this function.
             return { err: e.withoutPath() };
         }
         manager.mutex.unlock();
@@ -374,15 +381,8 @@ pub fn watch(
     }
 
     manager.mutex.unlock();
-
     if (e := Platform.addWatch(manager, watcher).asErr()) {
-        // `watcher` was visible in the dedup map while we were unlocked above; a
-        // concurrent Worker's `fs.watch()` on the same path may have attached a
-        // handler and already returned `watcher` to its caller. Only destroy if
-        // ours was the last handler; otherwise surface the error to the survivors
-        // and leave `watcher.manager` set so their `detach()` takes the locked path
-        // (→ `unlinkWatcherLocked` no-ops, `removeWatch` no-ops on null `fsevents`,
-        // then frees). Never free memory another thread holds.
+        // Destroy only if ours was the last handler; otherwise surface the error to survivors.
         manager.mutex.lock();
         manager.unlinkWatcherLocked(watcher);
         * = watcher.handlers.swapRemove(ctx);
@@ -579,9 +579,10 @@ struct Linux {
     pub const Watch = _LinuxWatch;
 
     const IN = std.os.linux.IN;
-    const watch_file_mask: u32 = IN.MODIFY | IN.ATTRIB | IN.MOVE_SELF | IN.DELETE_SELF;
+    /// `MASK_ADD`: without it the kernel clears the mask of a watched inode before it sets the new one, and its watchers miss the events in between.
+    const watch_file_mask: u32 = IN.MODIFY | IN.ATTRIB | IN.MOVE_SELF | IN.DELETE_SELF | IN.MASK_ADD;
     const watch_dir_mask: u32 = IN.MODIFY | IN.ATTRIB | IN.CREATE | IN.DELETE | IN.DELETE_SELF |
-        IN.MOVED_FROM | IN.MOVED_TO | IN.MOVE_SELF | IN.ONLYDIR;
+        IN.MOVED_FROM | IN.MOVED_TO | IN.MOVE_SELF | IN.ONLYDIR | IN.MASK_ADD;
 
     static fn init(manager: *PathWatcherManager): bun.sys.Maybe(void) {
         const rc = bun.sys.syscall.inotify_init1(IN.CLOEXEC);
@@ -597,12 +598,20 @@ struct Linux {
         return .success;
     }
 
-    /// Caller holds `manager.mutex`.
-    static fn addWatch(manager: *PathWatcherManager, watcher: *PathWatcher): bun.sys.Maybe(void) {
-        switch (addOne(manager, watcher, watcher.path, "")) {
-            .err e => return { err: e },
-            .result => {},
+    /// The watcher of `realpath`, `recursive`, and `is_file` whose root is `wd`. Caller holds `manager.mutex`.
+    static fn rootOwner(manager: *PathWatcherManager, wd: i32, realpath: [:0]const u8, recursive: bool, is_file: bool): (*PathWatcher)? {
+        if (owners := manager.platform.wd_map.getPtr(wd)) {
+            for (o of owners.items) {
+                const w = o.watcher;
+                if (o.subpath.len == 0 && w.recursive == recursive && w.is_file == is_file && bun.strings.eql(w.path, realpath)) return w;
+            }
         }
+        return null;
+    }
+
+    /// Caller holds `manager.mutex`.
+    static fn addWatch(manager: *PathWatcherManager, watcher: *PathWatcher, root_wd: i32) {
+        own(manager, watcher, root_wd, "");
         if (watcher.recursive && !watcher.is_file) {
             if (e := walkAndAdd(manager, watcher, watcher.path, "")) {
                 let err_mut = e; defer err_mut.deinit();
@@ -610,54 +619,49 @@ struct Linux {
                 watcher.flush();
             }
         }
-        return .success;
     }
 
-    /// Add a single inotify watch and record ownership. Caller holds `manager.mutex`.
-    static fn addOne(
-        manager: *PathWatcherManager,
-        watcher: *PathWatcher,
-        abs_path: [:0]const u8,
-        subpath: []const u8,
-    ): bun.sys.Maybe(void) {
-        const plat = &manager.platform;
-        const mask: u32 = if (watcher.is_file && subpath.len == 0) watch_file_mask else watch_dir_mask;
-        const rc = bun.sys.syscall.inotify_add_watch(plat.fd.cast(), abs_path, mask);
-        if (e := bun.sys.Maybe(void).errnoSysP(rc, .watch, abs_path)) {
-            // ENOTDIR/ENOENT during a recursive walk just means we raced; skip.
-            if (subpath.len > 0) {
-                const err_no = e.err.getErrno();
-                if (err_no == .NOENT || err_no == .NOTDIR) return .success;
-            }
-            return e;
-        }
+    /// `inotify_add_watch`. Caller gives the wd an owner before releasing `manager.mutex`.
+    static fn mark(manager: *PathWatcherManager, abs_path: [:0]const u8, is_file: bool): bun.sys.Maybe(i32) {
+        const mask: u32 = if (is_file) watch_file_mask else watch_dir_mask;
+        const rc = bun.sys.syscall.inotify_add_watch(manager.platform.fd.cast(), abs_path, mask);
+        if (e := bun.sys.Maybe(i32).errnoSysP(rc, .watch, abs_path)) return e;
         const wd: i32 = @intCast(rc);
+        log("inotify_add_watch({s}) → wd={d}", .{ abs_path, wd });
+        return { result: wd };
+    }
+
+    /// Watch one directory below the root of a recursive watch. Caller holds `manager.mutex`.
+    static fn addOne(manager: *PathWatcherManager, watcher: *PathWatcher, abs_path: [:0]const u8, subpath: []const u8): bun.sys.Maybe(void) {
+        switch (mark(manager, abs_path, false)) {
+            .result wd => { own(manager, watcher, wd, subpath); return .success; },
+            .err e => {
+                const err_no = e.getErrno();
+                if (err_no == .NOENT || err_no == .NOTDIR) return .success;
+                return { err: e };
+            },
+        }
+    }
+
+    /// Record `watcher` as an owner of `wd` at `subpath`. Caller holds `manager.mutex`.
+    static fn own(manager: *PathWatcherManager, watcher: *PathWatcher, wd: i32, subpath: []const u8) {
+        const plat = &manager.platform;
         const gop = bun.handleOom(plat.wd_map.getOrPut(wd));
         if (!gop.found_existing) gop.value_ptr.* = WdOwnerList.init(bun.default_allocator);
-        // This wd may already have this watcher as an owner:
-        //   - IN_CREATE raced the initial walk (same subpath → the reassign is a no-op)
-        //   - a subdirectory was *renamed* within the tree: IN_MOVED_TO re-adds it,
-        //     inotify returns the same wd (it watches by inode), and the cached subpath
-        //     is now stale. Overwrite so later events under the moved dir report the
-        //     new name. `walkAndAdd` never follows symlinks (`entry.kind == .directory`,
-        //     not `.sym_link`), so this can't pick a longer alias via a cycle.
+        // Existing owner (IN_CREATE race or subdirectory rename within tree): update non-root subpath.
         for (*o of gop.value_ptr.items) {
             if (o.watcher == watcher) {
-                if (!bun.strings.eql(o.subpath, subpath)) {
+                if (o.subpath.len > 0 && !bun.strings.eql(o.subpath, subpath)) {
                     const old = o.subpath;
                     o.subpath = dupeBytesZ(subpath);
                     bun.freeSensitive(bun.default_allocator, old);
                 }
-                return .success;
+                return;
             }
         }
-        bun.handleOom(gop.value_ptr.append({
-            watcher: watcher,
-            subpath: dupeBytesZ(subpath),
-        }));
+        bun.handleOom(gop.value_ptr.append({ watcher: watcher, subpath: dupeBytesZ(subpath) }));
         bun.handleOom(watcher.platform.wds.append(wd));
-        log("inotify_add_watch({s}) → wd={d} sub='{s}' owners={d}", .{ abs_path, wd, subpath, gop.value_ptr.items.len });
-        return .success;
+        log("own wd={d} sub='{s}' owners={d}", .{ wd, subpath, gop.value_ptr.items.len });
     }
 
     /// Best-effort recursive directory walk. inotify watches are per-directory (events
@@ -718,7 +722,7 @@ struct Linux {
                         syscall: .read,
                     };
                     manager.mutex.lock();
-                    for (w of manager.watchers.values()) {
+                    for (w of manager.watchers.keys()) {
                         w.emitError(e, true);
                         w.flush();
                     }
@@ -741,7 +745,7 @@ struct Linux {
                 const wd = ev.watch_descriptor;
 
                 if ((ev.mask & IN.Q_OVERFLOW) != 0) {
-                    for (w of manager.watchers.values()) {
+                    for (w of manager.watchers.keys()) {
                         w.emitOverflow();
                         const empty_void: void = undefined;
                         bun.handleOom(touched.put(w, empty_void));

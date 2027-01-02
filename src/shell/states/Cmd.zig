@@ -707,14 +707,6 @@ pub fn initSubproc(self: *Cmd) Yield {
             self.redirection_fd = null;
             _ = redirfd.deref();
         }
-        if (self.stdin_pipe) |pipe_val| {
-            _ = &pipe_val;
-            var pipe = pipe_val;
-            _ = &pipe;
-            self.stdin_pipe = null;
-            _ = pipe.cancel();
-            _ = pipe.deinit();
-        }
         const subproc = (switch (spawn_res) {
 .result => self.exec.subproc.child,
 .err => |*e| {
@@ -813,7 +805,7 @@ if ((self.base.eventLoop() != .js)) {
                                 defer {
                                 _ = body_val.deinit();
                                 }
-                                if (try StdinPipe.open(self.base.interpreter, global, (&body_val), true)) |opened| {
+                                if (try StdinPipe.open(self.base.interpreter, global, (&body_val), null, true)) |opened| {
                                     _ = &opened;
                                     self.stdin_pipe = opened.pipe;
                                     self.redirection_fd = CowFd.init(opened.fd);
@@ -844,10 +836,15 @@ if ((self.base.eventLoop() != .js)) {
                                 _ = &req;
                                 var body_value = req.getBodyValue();
                                 _ = &body_value;
-                                _ = body_value.toBlobIfPossible();
+                                const existing_stream = req.getBodyReadableStream(global);
+                                const was_locked = (body_value.* == .Locked);
+                                _ = body_value.toBlobIfPossibleWithStream(existing_stream, global);
+                                if ((was_locked and (body_value.* != .Locked))) {
+                                    _ = req.detachReadableStream(global);
+                                }
                                 if (self.node.redirect.stdin) {
                                     const is_file_slice = ((body_value.* == .Blob) and (body_value.Blob.isS3() or (body_value.Blob.needsToReadFile() and ((body_value.Blob.offset > 0) or (body_value.Blob.size != jsc.WebCore.Blob.max_size)))));
-                                    if (try StdinPipe.open(self.base.interpreter, global, body_value, is_file_slice)) |opened| {
+                                    if (try StdinPipe.open(self.base.interpreter, global, body_value, existing_stream, is_file_slice)) |opened| {
                                         _ = &opened;
                                         self.stdin_pipe = opened.pipe;
                                         self.redirection_fd = CowFd.init(opened.fd);

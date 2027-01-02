@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -174,13 +174,20 @@ _ = Output.prettyErrorln("<red>error<r><d>:<r> {s} while parsing argument '{s}'"
     }
 };
 
+pub const UnknownLongFlag = struct {
+    name: []const u8,
+    is_from_bun_options: bool = false,
+};
+
 pub const ParseOptions = struct {
     allocator: mem.Allocator = heap.page_allocator,
     diagnostic: ?*Diagnostic = null,
     stop_after_positional_at: usize = 0,
+    unknown_long_flags: ?*UnknownLongFlagList = null,
 };
 
 const ParamHelp = Param(Help);
+const UnknownLongFlagList = std.ArrayListUnmanaged(UnknownLongFlag);
 pub const ComptimeClap = comptime_mod.ComptimeClap;
 pub const StreamingClap = streaming_mod.StreamingClap;
 const heap = std.heap;
@@ -385,7 +392,7 @@ pub fn parse(comptime Id: type, comptime params: []const Param(Id), opt: ParseOp
         break :blk_u_0 @as(*args.OsIterator, @ptrCast(@alignCast(@as(*anyopaque, @ptrCast(@alignCast(&(iter)))))));
 
 });
-        res.clap = try parseEx(Id, params, iter_ptr, ParseOptions{ .allocator = res.@"arena".allocator(), .diagnostic = opt.diagnostic, .stop_after_positional_at = opt.stop_after_positional_at });
+        res.clap = try parseEx(Id, params, iter_ptr, ParseOptions{ .allocator = res.@"arena".allocator(), .diagnostic = opt.diagnostic, .stop_after_positional_at = opt.stop_after_positional_at, .unknown_long_flags = opt.unknown_long_flags });
         return res;
 }
 
@@ -404,7 +411,7 @@ pub fn helpFull(stream: anytype, comptime Id: type, params: []const Param(Id), c
             var cs = io.countingWriter(io.null_writer);
             _ = &cs;
             _ = try printParam(cs.writer(), Id, param, ErrorType, context, valueText);
-            const written = (if (comptime @typeInfo(@TypeOf(cs.bytes_written)) == .@"enum") cp_cast_int(usize, @intFromEnum(cs.bytes_written)) else if (comptime @typeInfo(@TypeOf(cs.bytes_written)) == .pointer and @typeInfo(@TypeOf(cs.bytes_written)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(cs.bytes_written)) else cp_cast_int(usize, cs.bytes_written));
+            const written = cp_cast_int(usize, cs.bytes_written);
             if ((max_spacing < written)) {
                 max_spacing = written;
             }
@@ -422,7 +429,7 @@ pub fn helpFull(stream: anytype, comptime Id: type, params: []const Param(Id), c
                 _ = &cs;
                 _ = try stream.print("\t", &.{});
                 _ = try printParam(cs.writer(), Id, param, ErrorType, context, valueText);
-                _ = try stream.splatByteAll(32, (max_spacing - (if (comptime @typeInfo(@TypeOf(cs.bytes_written)) == .@"enum") cp_cast_int(usize, @intFromEnum(cs.bytes_written)) else if (comptime @typeInfo(@TypeOf(cs.bytes_written)) == .pointer and @typeInfo(@TypeOf(cs.bytes_written)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(cs.bytes_written)) else cp_cast_int(usize, cs.bytes_written))));
+                _ = try stream.splatByteAll(32, (max_spacing - cp_cast_int(usize, cs.bytes_written)));
                 _ = try stream.print("\t{s}\n", .{ try helpText(context, param) });
             }
         }

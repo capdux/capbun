@@ -985,14 +985,15 @@ pub struct Stringifier {
             writer.writeAll(" \"bundled\": true")?;
         }
 
-        // TODO(dylan-conway)
-        // if (meta.libc != .all) {
-        //     try writer.writeAll(
-        //         \\"libc": [
-        //     );
-        //     try Negatable(Npm.Libc).toJson(meta.libc, writer);
-        //     try writer.writeAll("], ");
-        // }
+        if (pkg_meta.libc == @as(Npm.Libc, @enumFromInt(Npm.Libc.glibc)) || pkg_meta.libc == @as(Npm.Libc, @enumFromInt(Npm.Libc.musl))) {
+            if (has_any) {
+                writer.writeByte(',')?;
+            } else {
+                has_any = true;
+            }
+            const libc_name: []const u8 = if (pkg_meta.libc == @as(Npm.Libc, @enumFromInt(Npm.Libc.glibc))) "glibc" else "musl";
+            writer.print(" \"libc\": \"{s}\"", .{libc_name})?;
+        }
 
         if (pkg_meta.os != .all) {
             if (has_any) {
@@ -2293,10 +2294,9 @@ pub fn parseIntoBinaryLockfile(
                         if (arch := deps_os_cpu_libc_bin_bundle_obj.get("cpu")) {
                             pkg.@"meta".arch = Negatable(Npm.Architecture).fromJson(allocator, arch)?;
                         }
-                        // TODO(dylan-conway)
-                        // if (os_cpu_libc_obj.get("libc")) |libc| {
-                        //     pkg.meta.libc = Negatable(Npm.Libc).fromJson(allocator, libc);
-                        // }
+                        if (libc := deps_os_cpu_libc_bin_bundle_obj.get("libc")) {
+                            pkg.@"meta".libc = Negatable(Npm.Libc).fromJson(allocator, libc)?;
+                        }
                     }
                 },
                 .root => {

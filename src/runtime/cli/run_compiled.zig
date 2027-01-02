@@ -3581,6 +3581,12 @@ pub fn graphFlagOfTestWorker() ?OwnedByteBuffer {
         return null;
 }
 
+pub fn markActivatedFromDescriptor(fd: FdNative) void {
+        g_is_from_descriptor = true;
+        g_has_graph_descriptor = true;
+        g_graph_descriptor = fd;
+}
+
 pub fn runsCompiledCode() bool {
         return g_is_from_descriptor;
 }
@@ -3989,11 +3995,8 @@ pub fn writeNoteOnRefusal(writer: WriterHandle) void {
 }
 
 pub fn findWhyAskersAreOfProduct(refusals: *OwnedBytesList) OwnedBytesPairList {
-        const top_raw = (blk_u_156: {
-        break :blk_u_156 Bun__RunCompiled__topLevelDir();
-
-});
-        const top = withoutTrailingSep(rawToSlice(top_raw));
+        const top_raw_str: []const u8 = (if (bun.fs.FileSystem.instance_loaded) bun.fs.FileSystem.instance.top_level_dir else "");
+        const top = withoutTrailingSep(top_raw_str);
         var askers = OwnedBytesList.init();
         _ = &askers;
         var __askers_moved = false; _ = &__askers_moved;
@@ -4053,11 +4056,7 @@ pub fn findWhyAskersAreOfProduct(refusals: *OwnedBytesList) OwnedBytesPairList {
                 _ = &importer;
                 if (stripPathPrefix(importer, top)) |stripped| {
                     _ = &stripped;
-                    const portable_raw = (blk_u_157: {
-                    break :blk_u_157 Bun__RunCompiled__pathToPortable(stripped.ptr, stripped.len);
-
-});
-                    var portable = OwnedByteBuffer.fromRaw(portable_raw);
+                    var portable = OwnedByteBuffer.fromSlice(stripped);
                     _ = &portable;
                     var __portable_moved = false; _ = &__portable_moved;
                     defer if (!__portable_moved) { __portable_moved = true; cp_drop(portable); };
@@ -4150,8 +4149,8 @@ pub fn noteEnvironmentFiles(paths: []const []const u8) void {
         var i: usize = 0;
         _ = &i;
         while ((i < paths.len)) : (i = (i + 1)) {
-            if ((!(blk_u_158: {
-            break :blk_u_158 Bun__RunCompiled__isRegularFile(paths[@as(usize, @intCast(i))].ptr, paths[@as(usize, @intCast(i))].len);
+            if ((!(blk_u_156: {
+            break :blk_u_156 Bun__RunCompiled__isRegularFile(paths[@as(usize, @intCast(i))].ptr, paths[@as(usize, @intCast(i))].len);
 
 }))) {
                 all_regular = false;
@@ -4188,8 +4187,8 @@ pub fn handOnEnvironment(map: DotEnvMapHandle) void {
 pub fn printBuildIdAndExit() noreturn {
         var id: [32]u8 = @as([32]u8, @splat(@as(u8, 0)));
         _ = &id;
-        if ((!(blk_u_159: {
-        break :blk_u_159 Bun__RunCompiled__getBuildId((&id[0]));
+        if ((!(blk_u_157: {
+        break :blk_u_157 Bun__RunCompiled__getBuildId((&id[0]));
 
 }))) {
             _ = errGeneric0("--aot-build-id: this executable contains no compiled program");
@@ -4225,8 +4224,8 @@ pub fn decodeRequestedCrashReport() void {
         }
         if (g_crash_report_ptr) |p| {
             _ = &p;
-            const slice = (blk_u_160: {
-            break :blk_u_160 p[0..g_crash_report_len];
+            const slice = (blk_u_158: {
+            break :blk_u_158 p[0..g_crash_report_len];
 
 });
             _ = exitWithDecodedReport(slice);

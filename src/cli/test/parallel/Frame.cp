@@ -18,6 +18,7 @@ pub enum Kind: u8 {
     // worker → coordinator (internal)
     junit_file, // str path
     coverage_file, // str path
+    refused_change, // str refused-change line from AOT run
 }
 
 /// Upper bound on a single IPC frame payload. The protocol is internal but

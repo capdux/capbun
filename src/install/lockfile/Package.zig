@@ -677,7 +677,8 @@ pub fn generate(pm: *PackageManager, allocator: Allocator, log: *logger.Log, fro
                                     matches = true;
                                 } else {
                                     if ((((key.len > (pkg_name.len + 1)) and std.mem.startsWith(u8, key, pkg_name)) and (key[@as(usize, @intCast(pkg_name.len))] == 64))) {
-                                        const range_str = key[(pkg_name.len + 1)..];
+                                        const raw_range_str = key[(pkg_name.len + 1)..];
+                                        const range_str = (if (strings.hasPrefixComptime(raw_range_str, "npm:")) raw_range_str["npm:".len..] else raw_range_str);
                                         const range_sliced = Semver.SlicedString.init(range_str, range_str);
                                         const parsed_range = (blk_catch_0: { break :blk_catch_0 ((Semver.Query.parse(allocator, range_str, range_sliced)) catch |__ce_0| { _ = &__ce_0; continue; }); });
                                         if (((parsed_range.@"is *"() or parsed_range.satisfies(version, range_str, from_buf)) or ((version.tag.hasPre() and extRangeAllowsPrerelease(range_str)) and parsed_range.satisfies(Semver.Version{ .major = version.major, .minor = version.minor, .patch = version.patch }, range_str, from_buf)))) {
@@ -1035,8 +1036,8 @@ pub fn Package(comptime SemverIntType: type) type {
     bin: Bin = .{},
     scripts: Scripts = .{},
     
-pub inline fn isDisabled(self: @This(), cpu: Npm.Architecture, os: Npm.OperatingSystem) bool {
-            return self.@"meta".isDisabled(cpu, os);
+pub inline fn isDisabled(self: @This(), cpu: Npm.Architecture, os: Npm.OperatingSystem, libc: Npm.Libc) bool {
+            return self.@"meta".isDisabled(cpu, os, libc);
     }
     
 pub fn clone(self: @This(), pm: *PackageManager, old: *Lockfile, new_lockfile: *Lockfile, package_id_mapping: []PackageID, cloner: *Cloner) !PackageID {
@@ -1238,7 +1239,8 @@ pub fn fromNPM(pm: *PackageManager, allocator: Allocator, lockfile: *Lockfile, l
                         matches = true;
                     } else {
                         if ((((key.len > (pkg_name.len + 1)) and std.mem.startsWith(u8, key, pkg_name)) and (key[@as(usize, @intCast(pkg_name.len))] == 64))) {
-                            const range_str = key[(pkg_name.len + 1)..];
+                            const raw_range_str = key[(pkg_name.len + 1)..];
+                            const range_str = (if (strings.hasPrefixComptime(raw_range_str, "npm:")) raw_range_str["npm:".len..] else raw_range_str);
                             const range_sliced = Semver.SlicedString.init(range_str, range_str);
                             const parsed_range = (blk_catch_3: { break :blk_catch_3 ((Semver.Query.parse(allocator, range_str, range_sliced)) catch |__ce_3| { _ = &__ce_3; continue; }); });
                             if (((parsed_range.@"is *"() or parsed_range.satisfies(version, range_str, manifest.string_buf)) or ((version.tag.hasPre() and extRangeAllowsPrerelease(range_str)) and parsed_range.satisfies(Semver.Version{ .major = version.major, .minor = version.minor, .patch = version.patch }, range_str, manifest.string_buf)))) {

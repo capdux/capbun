@@ -1869,6 +1869,11 @@ pub fn graphFlagOfTestWorker(): OwnedByteBuffer? {
     }
     return null;
 }
+pub fn markActivatedFromDescriptor(fd: FdNative) {
+    g_is_from_descriptor = true;
+    g_has_graph_descriptor = true;
+    g_graph_descriptor = fd;
+}
 pub fn runsCompiledCode(): bool { return g_is_from_descriptor; }
 pub fn testFilesShareGlobal(ctx: ContextDataHandle): bool {
     return unsafe { Bun__RunCompiled__ctxIsIsolateModules(ctx) } && !runsCompiledCode();
@@ -2109,8 +2114,8 @@ pub fn writeNoteOnRefusal(writer: WriterHandle) {
     unsafe { Bun__RunCompiled__writePretty(writer, ansi, what.ptr, what.len, body.ptr, body.len, way_out.ptr, way_out.len); }
 }
 pub fn findWhyAskersAreOfProduct(refusals: *OwnedBytesList): OwnedBytesPairList {
-    const top_raw = unsafe { Bun__RunCompiled__topLevelDir() };
-    const top = withoutTrailingSep(rawToSlice(top_raw)); let askers = OwnedBytesList.init();
+    const top_raw_str: []const u8 = if (bun.fs.FileSystem.instance_loaded) bun.fs.FileSystem.instance.top_level_dir else "";
+    const top = withoutTrailingSep(top_raw_str); let askers = OwnedBytesList.init();
     let i: usize = 0;
     while (i < refusals.count()) : (i += 1) {
         const refusal = refusals.at(i);
@@ -2143,8 +2148,7 @@ pub fn findWhyAskersAreOfProduct(refusals: *OwnedBytesList): OwnedBytesPairList 
         full_path.append(asker);
         if (importer := g_importers.findImporter(full_path.slice())) {
             if (stripped := stripPathPrefix(importer, top)) {
-                const portable_raw = unsafe { Bun__RunCompiled__pathToPortable(stripped.ptr, stripped.len) };
-                const portable = OwnedByteBuffer.fromRaw(portable_raw);
+                const portable = OwnedByteBuffer.fromSlice(stripped);
                 result.pushPair(asker, portable.slice());
             }
         }

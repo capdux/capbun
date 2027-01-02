@@ -146,7 +146,13 @@ fn createExecArgv(globalObject: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
         defer prev = arg;
 
         if (arg.len >= 1 && arg[0] == '-') {
-            args.append(bun.String.cloneUTF8(arg))?;
+            if (bun.strings.hasPrefixComptime(arg, "--aot-graph-fd=")) {
+                args.append(bun.String.static("--debug-aot"))?;
+            } else if (bun.strings.hasPrefixComptime(arg, "--aot-checked=")) {
+                args.append(bun.String.static("--aot"))?;
+            } else {
+                args.append(bun.String.cloneUTF8(arg))?;
+            }
             continue;
         }
 

@@ -179,6 +179,15 @@ pub struct WorkerLoop {
                 }
             }
 
+            let refused = bun.run_compiled.refusedChanges();
+            defer refused.~init();
+            let ri: usize = 0;
+            while (ri < refused.count()) : (ri += 1) {
+                worker_frame.begin(.refused_change);
+                worker_frame.str(refused.at(ri));
+                _.cmds.send(worker_frame.finish());
+            }
+
             const after = _.reporter.summary().*;
             worker_frame.begin(.file_done);
             inline for (v of [
@@ -305,6 +314,7 @@ pub fn runAsCoordinator(
         scale_up_after_ms = @max(@as(i64, 0), std.fmt.parseInt(i64, s, 10) catch default_scale_up_after_ms);
     }
     const windows_job = if (Environment.isWindows) Coordinator.createWindowsKillOnCloseJob() else {};
+    const compiled_program_fd: bun.FD? = if (fd := bun.run_compiled.graphDescriptor()) bun.FD.fromNative(fd) else null;
     let coord = Coordinator{
         vm: vm,
         reporter: reporter,
@@ -315,6 +325,7 @@ pub fn runAsCoordinator(
         envps: envps,
         workers: workers,
         worker_tmpdir: tmpdir_guard.dir,
+        compiled_program: compiled_program_fd,
         parallel_limit: K,
         scale_up_after_ms: scale_up_after_ms,
         bail: ctx.test_options.bail,
@@ -585,6 +596,16 @@ fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context): !@Fiel
     if (ctx.args.bunfig_path.len > 0) {
         argv.append(arena_alloc, printZ(arena_alloc, "--config={s}", .{ctx.args.bunfig_path})?)?;
     }
+    if (flag := bun.run_compiled.graphFlagOfTestWorker()) {
+        let f = flag;
+        defer f.~init();
+        argv.append(arena_alloc, dupeZPtr(arena_alloc, f.slice())?)?;
+    }
+    if (ctx.bundler_options.aot_refuse_code_from_disk) {
+        argv.append(arena_alloc, "--aot-refuse-code-from-disk")?;
+    } else if (ctx.bundler_options.aot_allow_code_from_disk) {
+        argv.append(arena_alloc, "--aot-allow-code-from-disk")?;
+    }
 
     argv.append(arena_alloc, null)?;
     return argv.items[0 .. argv.items.len - 1 :null];
@@ -645,6 +666,7 @@ fn workerFlushAggregates(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine
         else
             @intCast(std.c.getpid());
         if (ctx.test_options.coverage.enabled) {
+            test_command.addCompiledFilesToCoverage(vm);
             const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/cov{d}.lcov", .{ dir, id }, 0));
             let lcov_ok = true;
             reporter.writeLcovOnly(vm, &ctx.test_options.coverage, path) catch e => {

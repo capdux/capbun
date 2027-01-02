@@ -255,6 +255,18 @@ pub fn begin(self: *WorkerLoop) void {
                         self.reporter.reporters.junit = test_command.JunitReporter.init();
                     }
                 }
+                var refused = bun.run_compiled.refusedChanges();
+                _ = &refused;
+                defer {
+                _ = refused.__cp_deinit();
+                }
+                var ri: usize = 0;
+                _ = &ri;
+                while ((ri < refused.count())) : (ri = (ri + 1)) {
+                    _ = worker_frame.begin(.refused_change);
+                    _ = worker_frame.str(refused.at(ri));
+                    _ = self.cmds.send(worker_frame.finish());
+                }
                 const after = (self.reporter.summary()).*;
                 _ = worker_frame.begin(.file_done);
                 inline for (.{ idx, (after.pass - before.pass), (after.fail - before.fail), (after.skip - before.skip), (after.todo - before.todo), (after.expectations - before.expectations), (after.skipped_because_label - before.skipped_because_label), (after.files - before.files), (self.reporter.jest.unhandled_errors_between_tests - before_unhandled) }) |v| {
@@ -380,7 +392,8 @@ pub fn runAsCoordinator(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine,
         }
         const windows_job = (if (Environment.isWindows) Coordinator.createWindowsKillOnCloseJob() else ({
 }));
-        var coord = Coordinator{ .vm = vm, .reporter = reporter, .files = sorted, .costs = costs, .cwd = bun.fs.FileSystem.instance.top_level_dir, .argv = argv, .envps = envps, .workers = workers, .worker_tmpdir = tmpdir_guard.dir, .parallel_limit = K, .scale_up_after_ms = scale_up_after_ms, .bail = ctx.test_options.bail, .dots = ctx.test_options.reporters.dots, .windows_job = windows_job };
+        const compiled_program_fd: ?bun.FD = (if (bun.run_compiled.graphDescriptor()) |fd| bun.FD.fromNative(fd) else null);
+        var coord = Coordinator{ .vm = vm, .reporter = reporter, .files = sorted, .costs = costs, .cwd = bun.fs.FileSystem.instance.top_level_dir, .argv = argv, .envps = envps, .workers = workers, .worker_tmpdir = tmpdir_guard.dir, .compiled_program = compiled_program_fd, .parallel_limit = K, .scale_up_after_ms = scale_up_after_ms, .bail = ctx.test_options.bail, .dots = ctx.test_options.reporters.dots, .windows_job = windows_job };
         _ = &coord;
         _ = Coordinator.AbortHandler.install();
         var _abort_guard = AbortHandlerGuard{  };
@@ -692,6 +705,22 @@ pub fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context) !@F
         if ((ctx.args.bunfig_path.len > 0)) {
             _ = try argv.append(arena_alloc, try printZ(arena_alloc, "--config={s}", .{ ctx.args.bunfig_path }));
         }
+        if (bun.run_compiled.graphFlagOfTestWorker()) |flag| {
+            _ = &flag;
+            var f = flag;
+            _ = &f;
+            defer {
+            _ = f.__cp_deinit();
+            }
+            _ = try argv.append(arena_alloc, try dupeZPtr(arena_alloc, f.slice()));
+        }
+        if (ctx.bundler_options.aot_refuse_code_from_disk) {
+            _ = try argv.append(arena_alloc, "--aot-refuse-code-from-disk");
+        } else {
+            if (ctx.bundler_options.aot_allow_code_from_disk) {
+                _ = try argv.append(arena_alloc, "--aot-allow-code-from-disk");
+            }
+        }
         _ = try argv.append(arena_alloc, null);
         return argv.items[0..(argv.items.len - 1) :null];
 }
@@ -738,6 +767,7 @@ pub fn workerFlushAggregates(reporter: *CommandLineReporter, vm: *jsc.VirtualMac
             _ = &dir;
             const id: i64 = (if (Environment.isWindows) @intCast(std.os.windows.GetCurrentProcessId()) else @intCast(std.c.getpid()));
             if (ctx.test_options.coverage.enabled) {
+                _ = test_command.addCompiledFilesToCoverage(vm);
                 const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/cov{d}.lcov", .{ dir, id }, 0));
                 var lcov_ok = true;
                 _ = &lcov_ok;

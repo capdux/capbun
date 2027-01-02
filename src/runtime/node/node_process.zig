@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 comptime {
     _ = @export((&getTitle), .{ .name = "Bun__Process__getTitle" });
@@ -252,7 +252,7 @@ pub fn createExecArgv(globalObject: *jsc.JSGlobalObject) bun.JSError!jsc.JSValue
                     _ = &i;
                     const __end_4 = execArgv.len;
                     while (i < __end_4) : (i += 1) {
-                        _ = try array.putIndex(globalObject, (if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(u32, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(i)) else cp_cast_int(u32, i)), try bun.String.init(execArgv[@as(usize, @intCast(i))]).toJS(globalObject));
+                        _ = try array.putIndex(globalObject, cp_cast_int(u32, i), try bun.String.init(execArgv[@as(usize, @intCast(i))]).toJS(globalObject));
                     }
                 }
                 return array;
@@ -292,7 +292,7 @@ pub fn createExecArgv(globalObject: *jsc.JSGlobalObject) bun.JSError!jsc.JSValue
                     _ = &idx;
                     const __end_6 = args.items.len;
                     while (idx < __end_6) : (idx += 1) {
-                        _ = try array.putIndex(globalObject, (if (comptime @typeInfo(@TypeOf(idx)) == .@"enum") cp_cast_int(u32, @intFromEnum(idx)) else if (comptime @typeInfo(@TypeOf(idx)) == .pointer and @typeInfo(@TypeOf(idx)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(idx)) else cp_cast_int(u32, idx)), try args.items[@as(usize, @intCast(idx))].toJS(globalObject));
+                        _ = try array.putIndex(globalObject, cp_cast_int(u32, idx), try args.items[@as(usize, @intCast(idx))].toJS(globalObject));
                     }
                 }
                 return array;
@@ -318,7 +318,15 @@ pub fn createExecArgv(globalObject: *jsc.JSGlobalObject) bun.JSError!jsc.JSValue
             prev = arg;
             }
             if (((arg.len >= 1) and (arg[0] == 45))) {
-                _ = try args.append(bun.String.cloneUTF8(arg));
+                if (bun.strings.hasPrefixComptime(arg, "--aot-graph-fd=")) {
+                    _ = try args.append(bun.String.static("--debug-aot"));
+                } else {
+                    if (bun.strings.hasPrefixComptime(arg, "--aot-checked=")) {
+                        _ = try args.append(bun.String.static("--aot"));
+                    } else {
+                        _ = try args.append(bun.String.cloneUTF8(arg));
+                    }
+                }
                 continue;
             }
             if (((!seen_run) and bun.strings.eqlComptime(arg, "run"))) {

@@ -643,7 +643,8 @@ pub struct PackageDiff<PackageType> {
                             if (std.mem.eql(u8, key, pkg_name)) {
                                 matches = true;
                             } else if (key.len > pkg_name.len + 1 && std.mem.startsWith(u8, key, pkg_name) && key[pkg_name.len] == '@') {
-                                const range_str = key[pkg_name.len + 1 ..];
+                                const raw_range_str = key[pkg_name.len + 1 ..];
+                                const range_str = if (strings.hasPrefixComptime(raw_range_str, "npm:")) raw_range_str["npm:".len..] else raw_range_str;
                                 const range_sliced = Semver.SlicedString.init(range_str, range_str);
                                 const parsed_range = Semver.Query.parse(allocator, range_str, range_sliced) catch continue;
                                 if (parsed_range.@"is *"() ||
@@ -983,8 +984,8 @@ pub fn Package(comptime SemverIntType: type): type {
 
         pub const DependencyGroup = PackageDependencyGroup;
 
-        inline fn isDisabled(cpu: Npm.Architecture, os: Npm.OperatingSystem): bool {
-            return _.@"meta".isDisabled(cpu, os);
+        inline fn isDisabled(cpu: Npm.Architecture, os: Npm.OperatingSystem, libc: Npm.Libc): bool {
+            return _.@"meta".isDisabled(cpu, os, libc);
         }
 
         pub const Alphabetizer = PackageAlphabetizer(Resolution);
@@ -1288,7 +1289,8 @@ pub fn Package(comptime SemverIntType: type): type {
                     if (std.mem.eql(u8, key, pkg_name)) {
                         matches = true;
                     } else if (key.len > pkg_name.len + 1 && std.mem.startsWith(u8, key, pkg_name) && key[pkg_name.len] == '@') {
-                        const range_str = key[pkg_name.len + 1 ..];
+                        const raw_range_str = key[pkg_name.len + 1 ..];
+                        const range_str = if (strings.hasPrefixComptime(raw_range_str, "npm:")) raw_range_str["npm:".len..] else raw_range_str;
                         const range_sliced = Semver.SlicedString.init(range_str, range_str);
                         const parsed_range = Semver.Query.parse(allocator, range_str, range_sliced) catch continue;
                         if (parsed_range.@"is *"() ||

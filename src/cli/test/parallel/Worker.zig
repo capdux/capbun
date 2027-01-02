@@ -20,6 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
@@ -210,7 +211,7 @@ alive: bool = false,
 ready_received: bool = false,
 startup_failures: u8 = 0,
 exit_status: ?bun.spawn.Status = null,
-extra_fd_stdio: [1]bun.spawn.SpawnOptions.Stdio = [1]bun.spawn.SpawnOptions.Stdio{ .ignore },
+extra_fd_stdio: [2]bun.spawn.SpawnOptions.Stdio = [2]bun.spawn.SpawnOptions.Stdio{ .ignore, .ignore },
 
 pub fn readOutputWrittenSoFar(self: *Worker) void {
         if (comptime (!Environment.isPosix)) {
@@ -260,8 +261,15 @@ pub fn start(self: *Worker) !void {
         var ___start_guard_moved = false; _ = &___start_guard_moved;
         defer if (!___start_guard_moved) { ___start_guard_moved = true; cp_drop(_start_guard); };
         if (Environment.isPosix) {
-            self.extra_fd_stdio = .{ .buffer };
-            const options: bun.spawn.SpawnOptions = .{ .stdin = .ignore, .stdout = .buffer, .stderr = .buffer, .extra_fds = (&self.extra_fd_stdio), .cwd = coord.cwd, .stream = true, .new_process_group = true, .linux_pdeathsig = (if (Environment.isLinux) std.posix.SIG.KILL else null) };
+            self.extra_fd_stdio[0] = .buffer;
+            var extra_fds_len: usize = 1;
+            _ = &extra_fds_len;
+            if (coord.compiled_program) |cp_fd| {
+                _ = &cp_fd;
+                self.extra_fd_stdio[1] = bun.spawn.SpawnOptions.Stdio{ .pipe = cp_fd };
+                extra_fds_len = 2;
+            }
+            const options: bun.spawn.SpawnOptions = .{ .stdin = .ignore, .stdout = .buffer, .stderr = .buffer, .extra_fds = self.extra_fd_stdio[0..extra_fds_len], .cwd = coord.cwd, .stream = true, .new_process_group = true, .linux_pdeathsig = (if (Environment.isLinux) std.posix.SIG.KILL else null) };
             var sp_raw = try bun.spawn.spawnProcess((&options), coord.argv.ptr, coord.envps[@as(usize, @intCast(self.idx))].ptr);
             _ = &sp_raw;
             var spawned = try sp_raw.unwrap();
@@ -303,8 +311,8 @@ pub fn start(self: *Worker) !void {
             _ = &_ipc_pipe_guard;
             var ___ipc_pipe_guard_moved = false; _ = &___ipc_pipe_guard_moved;
             defer if (!___ipc_pipe_guard_moved) { ___ipc_pipe_guard_moved = true; cp_drop(_ipc_pipe_guard); };
-            self.extra_fd_stdio = .{ .{ .ipc = ipc_pipe } };
-            const options: bun.spawn.SpawnOptions = .{ .stdin = .ignore, .stdout = .{ .buffer = bun.new(uv.Pipe, std.mem.zeroes(uv.Pipe)) }, .stderr = .{ .buffer = bun.new(uv.Pipe, std.mem.zeroes(uv.Pipe)) }, .extra_fds = (&self.extra_fd_stdio), .cwd = coord.cwd, .windows = .{ .loop = jsc.EventLoopHandle.init(coord.vm) }, .stream = true };
+            self.extra_fd_stdio[0] = bun.spawn.SpawnOptions.Stdio{ .ipc = ipc_pipe };
+            const options: bun.spawn.SpawnOptions = .{ .stdin = .ignore, .stdout = .{ .buffer = bun.new(uv.Pipe, std.mem.zeroes(uv.Pipe)) }, .stderr = .{ .buffer = bun.new(uv.Pipe, std.mem.zeroes(uv.Pipe)) }, .extra_fds = self.extra_fd_stdio[0..1], .cwd = coord.cwd, .windows = .{ .loop = jsc.EventLoopHandle.init(coord.vm) }, .stream = true };
             var sp_raw = try bun.spawn.spawnProcess((&options), coord.argv.ptr, coord.envps[@as(usize, @intCast(self.idx))].ptr);
             _ = &sp_raw;
             var spawned = try sp_raw.unwrap();

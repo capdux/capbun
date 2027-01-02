@@ -1477,14 +1477,43 @@ pub fn exec(ctx: Command.Context) !void {
                                                                             switch (pw_fd.writeAll(pw.bytes)) {
 .result => {
 if ((pm.options.log_level != .silent)) {
-                                                                                if ((pw.rewrote_ranges and pw.added_patches)) {
-                                                                                    _ = Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges, added patchedDependencies in {s}<r>", .{ pw.rel_path });
-                                                                                } else {
-                                                                                    if (pw.added_patches) {
-                                                                                        _ = Output.prettyErrorln("<d>added patchedDependencies in {s}<r>", .{ pw.rel_path });
-                                                                                    } else {
-                                                                                        _ = Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges in {s}<r>", .{ pw.rel_path });
+                                                                                var parts_buf: [4][]const u8 = undefined;
+                                                                                _ = &parts_buf;
+                                                                                var parts_len: usize = 0;
+                                                                                _ = &parts_len;
+                                                                                if (pw.rewrote_ranges) {
+                                                                                    parts_buf[@as(usize, @intCast(parts_len))] = "rewrote patch:/portal:/link:/npm: ranges";
+                                                                                    parts_len = (parts_len + 1);
+                                                                                }
+                                                                                if (pw.added_patches) {
+                                                                                    parts_buf[@as(usize, @intCast(parts_len))] = "added patchedDependencies";
+                                                                                    parts_len = (parts_len + 1);
+                                                                                }
+                                                                                if (pw.copied_catalogs) {
+                                                                                    parts_buf[@as(usize, @intCast(parts_len))] = "copied .yarnrc.yml catalogs to workspaces";
+                                                                                    parts_len = (parts_len + 1);
+                                                                                }
+                                                                                if (pw.copied_extensions) {
+                                                                                    parts_buf[@as(usize, @intCast(parts_len))] = "copied .yarnrc.yml packageExtensions to packageExtensions";
+                                                                                    parts_len = (parts_len + 1);
+                                                                                }
+                                                                                if ((parts_len > 0)) {
+                                                                                    var msg_buf: [256]u8 = undefined;
+                                                                                    _ = &msg_buf;
+                                                                                    var msg_pos: usize = 0;
+                                                                                    _ = &msg_pos;
+                                                                                    var pi: usize = 0;
+                                                                                    _ = &pi;
+                                                                                    while ((pi < parts_len)) : (pi = (pi + 1)) {
+                                                                                        if ((pi > 0)) {
+                                                                                            _ = @memcpy(msg_buf[msg_pos..(msg_pos + 2)], ", ");
+                                                                                            msg_pos = (msg_pos + 2);
+                                                                                        }
+                                                                                        const p = parts_buf[@as(usize, @intCast(pi))];
+                                                                                        _ = @memcpy(msg_buf[msg_pos..(msg_pos + p.len)], p);
+                                                                                        msg_pos = (msg_pos + p.len);
                                                                                     }
+                                                                                    _ = Output.prettyErrorln("<d>{s} in {s}<r>", .{ msg_buf[0..msg_pos], pw.rel_path });
                                                                                 }
                                                                             }
 },

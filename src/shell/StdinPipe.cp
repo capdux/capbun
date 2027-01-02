@@ -21,6 +21,7 @@ pub struct OpenResult {
         interp: *Interpreter,
         global: *jsc.JSGlobalObject,
         body: *jsc.WebCore.Body.Value,
+        existing_stream: jsc.WebCore.ReadableStream?,
         streams_files: bool,
     ): bun.JSError!(OpenResult?) {
         let stream_opt: jsc.WebCore.ReadableStream? = null;
@@ -35,7 +36,8 @@ pub struct OpenResult {
                 if (body.Locked.promise != null || body.Locked.is_being_cloned || body.Locked.action != .none) {
                     return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
                 }
-                if (existing := body.Locked.readable.get(global)) {
+                const found_existing = existing_stream ?? body.Locked.readable.get(global);
+                if (existing := found_existing) {
                     if (existing.isDisturbed(global)) {
                         return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
                     }
@@ -46,7 +48,17 @@ pub struct OpenResult {
                     stream_opt = existing;
                 } else {
                     const stream_val = body.toReadableStream(global)?;
-                    stream_opt = jsc.WebCore.ReadableStream.fromJS(stream_val, global)?;
+                    const created_opt = jsc.WebCore.ReadableStream.fromJS(stream_val, global)?;
+                    if (created := created_opt) {
+                        if (created.isDisturbed(global)) {
+                            return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
+                        }
+                        const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                        if (isLockedFn(created, global)) {
+                            return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
+                        }
+                        stream_opt = created;
+                    }
                 }
             },
             .Blob => {

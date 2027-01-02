@@ -2579,10 +2579,10 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                 if (((trimmed.len == 0) or (trimmed[0] == 35))) {
                     continue;
                 }
-                if ((strings.containsComptime(trimmed, "&a") and strings.containsComptime(trimmed, ":"))) {
+                if ((strings.hasPrefixComptime(trimmed, "- &") or strings.containsComptime(trimmed, ": &"))) {
                     alias_defs = (alias_defs + 1);
                 }
-                if (strings.containsComptime(trimmed, "*a")) {
+                if (((strings.containsComptime(trimmed, "*a") or strings.containsComptime(trimmed, "[*")) or strings.containsComptime(trimmed, " *"))) {
                     alias_refs = (alias_refs + 1);
                 }
                 if ((((((((((((strings.hasPrefixComptime(trimmed, "<<:") or strings.eqlComptime(trimmed, "<<")) or strings.containsComptime(trimmed, "\"<<\":")) or strings.containsComptime(trimmed, "'<<':")) or strings.containsComptime(trimmed, "\\x3c\\x3c")) or strings.containsComptime(trimmed, "\\x3c\\x3C")) or strings.containsComptime(trimmed, "\\x3C\\x3c")) or strings.containsComptime(trimmed, "\\x3C\\x3C")) or strings.containsComptime(trimmed, "\\u003c\\u003c")) or strings.containsComptime(trimmed, "\\u003c\\u003C")) or strings.containsComptime(trimmed, "\\u003C\\u003c")) or strings.containsComptime(trimmed, "\\u003C\\u003C"))) {
@@ -3783,6 +3783,25 @@ else => null,
         }
         var root_cur = root_contents;
         _ = &root_cur;
+        var root_manifest_for_merge = root_manifest;
+        _ = &root_manifest_for_merge;
+        {
+            const top_dir_clean = strings.withoutTrailingSlash(bun.fs.FileSystem.instance.top_level_dir);
+            var root_cache_key_buf: bun.PathBuffer = undefined;
+            _ = &root_cache_key_buf;
+            var cached_root = manager.workspace_package_json_cache.map.get(root_pkg_path);
+            _ = &cached_root;
+            if (((cached_root == null) and ((top_dir_clean.len + "/package.json".len) < root_cache_key_buf.len))) {
+                _ = @memcpy(root_cache_key_buf[0..top_dir_clean.len], top_dir_clean);
+                _ = @memcpy(root_cache_key_buf[top_dir_clean.len..][0.."/package.json".len], "/package.json");
+                cached_root = manager.workspace_package_json_cache.map.get(root_cache_key_buf[0..(top_dir_clean.len + "/package.json".len)]);
+            }
+            if (cached_root) |cr| {
+                _ = &cr;
+                root_cur = cr.source.contents;
+                root_manifest_for_merge = cr.root;
+            }
+        }
         var root_rewrote_ranges = false;
         _ = &root_rewrote_ranges;
         var root_added_patches = false;
@@ -3801,12 +3820,12 @@ else => null,
             root_cur = mp;
             root_added_patches = true;
         }
-        if (try mergeCatalogsIntoPackageJSON(allocator, scratch, root_cur, root_manifest, (&yarnrc))) |mc| {
+        if (try mergeCatalogsIntoPackageJSON(allocator, scratch, root_cur, root_manifest_for_merge, (&yarnrc))) |mc| {
             _ = &mc;
             root_cur = mc;
             root_copied_catalogs = true;
         }
-        if (try mergePackageExtensionsIntoPackageJSON(allocator, scratch, root_cur, root_manifest, (&yarnrc))) |me| {
+        if (try mergePackageExtensionsIntoPackageJSON(allocator, scratch, root_cur, root_manifest_for_merge, (&yarnrc))) |me| {
             _ = &me;
             root_cur = me;
             root_copied_extensions = true;
@@ -3821,7 +3840,19 @@ else => null,
             if ((ws.rewrites.items.len == 0)) {
                 continue;
             }
-            if (try rewriteSectionRangesJSON(allocator, ws_file_contents.items[@as(usize, @intCast(wi))], ws.rewrites.items)) |ws_rw| {
+            var ws_src_bytes = ws_file_contents.items[@as(usize, @intCast(wi))];
+            _ = &ws_src_bytes;
+            {
+                const top_dir_clean = strings.withoutTrailingSlash(bun.fs.FileSystem.instance.top_level_dir);
+                if (((std.fmt.allocPrint(scratch, "{s}/{s}/package.json", .{ top_dir_clean, ws.path })) catch null)) |ws_abs| {
+                    _ = &ws_abs;
+                    if (manager.workspace_package_json_cache.map.get(ws_abs)) |cws| {
+                        _ = &cws;
+                        ws_src_bytes = cws.source.contents;
+                    }
+                }
+            }
+            if (try rewriteSectionRangesJSON(allocator, ws_src_bytes, ws.rewrites.items)) |ws_rw| {
                 _ = &ws_rw;
                 const rel_p = try std.fmt.allocPrint(allocator, "{s}/package.json", .{ ws.path });
                 _ = try lockfile.pending_package_json_writes.append(allocator, Lockfile.PendingPackageJSONWrite{ .rel_path = rel_p, .bytes = ws_rw, .rewrote_ranges = true, .added_patches = false });
@@ -3829,7 +3860,7 @@ else => null,
         }
         if (((resolutions.items.len > 0) and (root_cur.len > 0))) {
             const src_rw = logger.Source.initPathString(root_pkg_path, root_cur);
-            const parsed_rw = (blk_catch_29: { break :blk_catch_29 ((JSON.parsePackageJSONUTF8WithOpts((&src_rw), log, scratch, .{ .is_json = true, .allow_comments = true, .allow_trailing_commas = true, .guess_indentation = true })) catch |__ce_29| { _ = &__ce_29; return error.InvalidPackageJSON; }); });
+            const parsed_rw = (blk_catch_30: { break :blk_catch_30 ((JSON.parsePackageJSONUTF8WithOpts((&src_rw), log, scratch, .{ .is_json = true, .allow_comments = true, .allow_trailing_commas = true, .guess_indentation = true })) catch |__ce_30| { _ = &__ce_30; return error.InvalidPackageJSON; }); });
             if ((parsed_rw.root.asProperty("resolutions") != null)) {
                 var root_package = lockfile.packages.get(0);
                 _ = &root_package;

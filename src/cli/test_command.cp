@@ -1611,6 +1611,7 @@ pub struct CommandLineReporter {
             return;
         }
 
+        addCompiledFilesToCoverage(vm);
         if (coverage.ByteRangeMapping.map == null) return;
         let map = coverage.ByteRangeMapping.map.?;
         let iter = map.valueIterator();
@@ -1638,6 +1639,7 @@ pub struct CommandLineReporter {
     /// Write an LCOV-only report to a specific path. Used by `--parallel`
     /// workers to emit a fragment the coordinator merges.
     fn writeLcovOnly(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts: *const TestCommand.CodeCoverageOptions, out_path: [:0]const u8)! {
+        addCompiledFilesToCoverage(vm);
         if (coverage.ByteRangeMapping.map == null) return;
         let map = coverage.ByteRangeMapping.map.?;
         let iter = map.valueIterator();
@@ -2043,6 +2045,8 @@ pub struct TestCommand {
                 Output.flush();
                 Global.exit(1);
             }
+            bun.run_compiled.markActivatedFromDescriptor(aot_fd);
+            bun.run_compiled.listRefusedChanges();
         }
         HTTPThread.init([]);
 
@@ -2063,6 +2067,7 @@ pub struct TestCommand {
         let snapshot_counts = bun.StringHashMap(usize).init(ctx.allocator);
         let inline_snapshots_to_write = std.AutoArrayHashMap(TestRunner.File.ID, std.array_list.Managed(Snapshots.InlineSnapshotToWrite)).init(ctx.allocator);
         jsc.VirtualMachine.isBunTest = true;
+        bun.run_compiled.setTestFilesRunAgain(ctx.test_options.repeat_count > 1);
 
         let reporter = ctx.allocator.create(CommandLineReporter)?;
         const _guard_junit = JunitReporterDeinitGuard{ reporter: reporter };
@@ -2827,6 +2832,7 @@ pub struct TestCommand {
         }
 
         Output.prettyError("\n", {});
+        printAotRefusedChangesSummary();
         Output.flush();
 
         reporter.writeJUnitReportIfNeeded();
@@ -2973,6 +2979,7 @@ pub struct TestCommand {
             const _guard_exit_file = ExitFileGuard<bun_test.BunTestRoot>{ ptr: bun_test_root };
 
             reporter.jest.current_file.set(file_title, file_prefix, repeat_count, repeat_index, reporter);
+            bun.run_compiled.willRunTestFile(file_title);
 
             bun.jsc.Jest.bun_test.debug.group.log("loadEntryPointForTestRunner(\"{f}\")", .{std.zig.fmtString(file_path)});
 
@@ -3183,8 +3190,187 @@ pub fn @"export"() {
 import ChangedFilesFilter from "./test/ChangedFilesFilter.zig";
 import CPUProfiler from "../jsc/BunCPUProfiler.cp";
 import build_command from "./build_command.cp";
+import aot_compile from "../aot/compile.cp";
 import aot_engine from "../aot/engine.cp";
 import aot_embed from "../aot/embed.cp";
+import compiled_program from "../jsc/compiled_program.cp";
+
+fn printAotRefusedChangesSummary() {
+    let all = bun.run_compiled.refusedChanges();
+    defer all.~init();
+    if (all.isEmpty()) return;
+
+    let refused_loads = bun.run_compiled.OwnedBytesList.init();
+    defer refused_loads.~init();
+    let unreached = bun.run_compiled.OwnedBytesList.init();
+    defer unreached.~init();
+    let from_source = bun.run_compiled.OwnedBytesList.init();
+    defer from_source.~init();
+    let kept_runs = bun.run_compiled.OwnedBytesList.init();
+    defer kept_runs.~init();
+    let more_often = bun.run_compiled.OwnedBytesList.init();
+    defer more_often.~init();
+    let addons = bun.run_compiled.OwnedBytesList.init();
+    defer addons.~init();
+    let missing_exports = bun.run_compiled.OwnedBytesList.init();
+    defer missing_exports.~init();
+    let refused_writes = bun.run_compiled.OwnedBytesList.init();
+    defer refused_writes.~init();
+
+    let i: usize = 0;
+    const total = all.count();
+    while (i < total) : (i += 1) {
+        const line = all.at(i);
+        if (std.mem.startsWith(u8, line, bun.run_compiled.REFUSED_LOAD)) {
+            refused_loads.pushCopy(line);
+        } else if (std.mem.startsWith(u8, line, bun.run_compiled.UNREACHED_FILE)) {
+            unreached.pushCopy(line);
+        } else if (std.mem.startsWith(u8, line, bun.run_compiled.RAN_FROM_SOURCE)) {
+            from_source.pushCopy(line);
+        } else if (std.mem.startsWith(u8, line, bun.run_compiled.KEPT_RUN)) {
+            kept_runs.pushCopy(line);
+        } else if (std.mem.startsWith(u8, line, bun.run_compiled.RAN_MORE_OFTEN)) {
+            more_often.pushCopy(line);
+        } else if (std.mem.startsWith(u8, line, bun.run_compiled.LOADED_ADDON)) {
+            addons.pushCopy(line);
+        } else if (std.mem.startsWith(u8, line, bun.run_compiled.MISSING_EXPORT)) {
+            missing_exports.pushCopy(line);
+        } else {
+            refused_writes.pushCopy(line);
+        }
+    }
+
+    if (!refused_loads.isEmpty()) {
+        const n = refused_loads.count();
+        Output.prettyError("<yellow>{d} load{s} of code that wasn't compiled<r> failed during this run, even where the error was caught. An executable refuses them too, unless the file is built into it. Import the file by a constant path, or add --aot-allow-code-from-disk:\n", .{ n, if (n == 1) "" else "s" });
+        let j: usize = 0;
+        while (j < n) : (j += 1) {
+            Output.prettyError("  {s}\n", .{refused_loads.at(j)});
+        }
+        let askers = bun.run_compiled.findWhyAskersAreOfProduct(*refused_loads);
+        defer askers.~init();
+        let k: usize = 0;
+        while (k < askers.count()) : (k += 1) {
+            const asker = askers.firstAt(k);
+            const importer = askers.secondAt(k);
+            Output.prettyError("  <d>{s} is part of your program, not your tests: {s} imports it. If your program doesn't need that import, remove it, and tests can load any file through {s}.<r>\n", .{ asker, importer, asker });
+        }
+    }
+    if (!unreached.isEmpty()) {
+        const n = unreached.count();
+        Output.prettyError("<yellow>{d} load{s} of a compiled file by a computed path<r> failed during this run, even where the error was caught. The build found no import() or require() of a computed path that can reach the file, and it can't see code in a string, as in eval() or new Function(). An executable refuses them too, unless you build it with the file as another entry point. Import the file by a constant path, or add --aot-allow-code-from-disk:\n", .{ n, if (n == 1) "" else "s" });
+        let j: usize = 0;
+        while (j < n) : (j += 1) {
+            Output.prettyError("  {s}\n", .{unreached.at(j)});
+        }
+    }
+    if (!from_source.isEmpty()) {
+        const n = from_source.count();
+        Output.prettyError("<yellow>{d} file{s} ran from source<r> in the interpreter during this run, so the tests that used them didn't test the code your executable runs:\n", .{ n, if (n == 1) "" else "s" });
+        let j: usize = 0;
+        while (j < n) : (j += 1) {
+            const line = from_source.at(j);
+            Output.prettyError("  {s}\n", .{line[bun.run_compiled.RAN_FROM_SOURCE.len..]});
+        }
+    }
+    if (!kept_runs.isEmpty()) {
+        const n = kept_runs.count();
+        Output.prettyError("<yellow>{d} compiled file{s} didn't run again<r> during this run where `bun test` would run it again, because a module mock that it imports started or ended. The values its top-level code computed were kept:\n", .{ n, if (n == 1) "" else "s" });
+        let j: usize = 0;
+        while (j < n) : (j += 1) {
+            const line = kept_runs.at(j);
+            Output.prettyError("  {s}\n", .{line[bun.run_compiled.KEPT_RUN.len..]});
+        }
+    }
+    if (!more_often.isEmpty()) {
+        const n = more_often.count();
+        Output.prettyError("<yellow>{d} mocked file{s} may have run more often, or had other values,<r> during this run than without --aot:\n", .{ n, if (n == 1) "" else "s" });
+        let j: usize = 0;
+        while (j < n) : (j += 1) {
+            const line = more_often.at(j);
+            Output.prettyError("  {s}\n", .{line[bun.run_compiled.RAN_MORE_OFTEN.len..]});
+        }
+    }
+    if (!addons.isEmpty()) {
+        const n = addons.count();
+        Output.prettyError("<yellow>{d} native addon{s} that the build didn't find<r> loaded from disk during this run. An executable includes an addon only if the file is passed to the build as an entry point:\n", .{ n, if (n == 1) "" else "s" });
+        let j: usize = 0;
+        while (j < n) : (j += 1) {
+            Output.prettyError("  {s}\n", .{addons.at(j)});
+        }
+    }
+    if (!missing_exports.isEmpty()) {
+        const n = missing_exports.count();
+        Output.prettyError("<yellow>{d} import{s} of a name that the build left out<r> failed during this run, even where the error was caught. Code loaded from disk asked a compiled module for the name. Unless the name is misspelled, this is a bug in Bun:\n", .{ n, if (n == 1) "" else "s" });
+        let j: usize = 0;
+        while (j < n) : (j += 1) {
+            const line = missing_exports.at(j);
+            Output.prettyError("  {s}\n", .{line[bun.run_compiled.MISSING_EXPORT.len..]});
+        }
+    }
+    if (!refused_writes.isEmpty()) {
+        const n = refused_writes.count();
+        Output.prettyError("<yellow>{d} write{s} to read-only built-ins<r> failed during this run, even where the error was caught. Code that continued after one may have left its work half done:\n", .{ n, if (n == 1) "" else "s" });
+        let j: usize = 0;
+        while (j < n) : (j += 1) {
+            Output.prettyError("  {s}\n", .{refused_writes.at(j)});
+        }
+        Output.prettyError("<d>Only test code can replace a built-in: test files, preloads, and files that nothing else imports. To let a helper that your program also imports replace one, import from \"bun:test\" in it or load it as a preload.<r>\n", {});
+    }
+}
+
+struct CountedFileEntry {
+    description: []u8,
+    counts: []u64,
+}
+
+const CountedFileList = std.array_list.Managed(CountedFileEntry);
+
+@callconv("c")
+fn collectCountedFileCb(ctx_ptr: *!?, desc: compiled_program.FfiSlice, counts: compiled_program.FfiU64Slice) {
+    const raw_ptr = ctx_ptr ?? return;
+    let list: *CountedFileList! = unsafe { @ptrCast(@alignCast(raw_ptr)) };
+    const desc_slice = desc.asSlice();
+    const counts_slice = counts.asSlice();
+    const desc_dup = bun.default_allocator.dupe(u8, desc_slice) catch return;
+    const counts_dup = bun.default_allocator.dupe(u64, counts_slice) catch {
+        unsafe { bun.default_allocator.free(desc_dup); }
+        return;
+    };
+    list.append(CountedFileEntry{ description: desc_dup, counts: counts_dup }) catch {
+        unsafe {
+            bun.default_allocator.free(desc_dup);
+            bun.default_allocator.free(counts_dup);
+        }
+    };
+}
+
+pub fn addCompiledFilesToCoverage(vm: *jsc.VirtualMachine) {
+    let files = CountedFileList.init(bun.default_allocator);
+    defer {
+        for (entry of files.items) {
+            unsafe {
+                bun.default_allocator.free(entry.description);
+                bun.default_allocator.free(entry.counts);
+            }
+        }
+        files.deinit();
+    }
+    compiled_program.forEachCountedFile(vm.global, unsafe { &files as *!? }, &collectCountedFileCb);
+    for (entry of files.items) {
+        const end_of_path = bun.strings.indexOfChar(entry.description, '\n') ?? continue;
+        const path = entry.description[0..end_of_path];
+        const ranges = entry.description[end_of_path + 1 ..];
+        if (!BunTest__shouldGenerateCodeCoverage(bun.String.fromBytes(path))) continue;
+        const file_res = bun.sys.File.readFrom(bun.FD.cwd(), path, bun.default_allocator);
+        const text = switch (file_res) {
+            .result bytes => bytes,
+            .err => continue,
+        };
+        defer unsafe { bun.default_allocator.free(text); }
+        coverage.ByteRangeMapping.addCompiledFile(path, text, ranges, entry.counts);
+    }
+}
 
 fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString): noreturn {
     let ep_slices = std.array_list.Managed([]const u8).init(ctx.allocator);
@@ -3217,11 +3403,14 @@ fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString): noret
         runs_tests: true,
         entry_points_run_again: ctx.test_options.repeat_count > 1,
         runs_in_several_realms: ctx.test_options.isolate,
+        counts_executions: ctx.test_options.coverage.enabled,
         test_files: tf_slices.items,
     };
 
     const debug_aot = bun.getenvZ("BUN_DEBUG_AOT") != null;
-    let wire = build_command.emitProgramVia4Stage(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd) catch {
+    let aot_texts = aot_compile.SourceTexts.init(ctx.allocator);
+    defer aot_texts.~init();
+    let wire = build_command.emitProgramVia4StageWithTexts(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd, &aot_texts) catch {
         Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test wire program build failed", {});
         Output.flush();
         Global.exit(1);
@@ -3236,9 +3425,7 @@ fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString): noret
             .PositionIndependent => .PositionIndependent,
         };
     }
-    if (ctx.bundler_options.aot_huge_heap) {
-        opts.target.reference_width = .Wide;
-    }
+    opts.target.reference_width = if (ctx.bundler_options.aot_huge_heap) .Wide else .Narrow;
     opts.admitted_code |= aot_engine.ADMITTED_REPLACED_BUILTINS;
     if (!ctx.bundler_options.compile_function_source) {
         opts.excluded_code |= aot_engine.EXCLUDED_FUNCTION_SOURCE;
@@ -3256,6 +3443,8 @@ fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString): noret
         Global.exit(1);
     };
     defer res.~init();
+
+    build_command.printAotUserDiagnostics(&res, &aot_texts, aot_cwd, true);
 
     const img_opt = res.image();
     const internal_err = res.internalErrorsBytes();

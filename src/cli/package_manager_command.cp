@@ -1337,12 +1337,38 @@ pub struct PackageManagerCommand {
                     switch (pw_fd.writeAll(pw.bytes)) {
                         .result => {
                             if (pm.options.log_level != .silent) {
-                                if (pw.rewrote_ranges && pw.added_patches) {
-                                    Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges, added patchedDependencies in {s}<r>", .{pw.rel_path});
-                                } else if (pw.added_patches) {
-                                    Output.prettyErrorln("<d>added patchedDependencies in {s}<r>", .{pw.rel_path});
-                                } else {
-                                    Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges in {s}<r>", .{pw.rel_path});
+                                let parts_buf: [4][]const u8 = undefined;
+                                let parts_len: usize = 0;
+                                if (pw.rewrote_ranges) {
+                                    parts_buf[parts_len] = "rewrote patch:/portal:/link:/npm: ranges";
+                                    parts_len += 1;
+                                }
+                                if (pw.added_patches) {
+                                    parts_buf[parts_len] = "added patchedDependencies";
+                                    parts_len += 1;
+                                }
+                                if (pw.copied_catalogs) {
+                                    parts_buf[parts_len] = "copied .yarnrc.yml catalogs to workspaces";
+                                    parts_len += 1;
+                                }
+                                if (pw.copied_extensions) {
+                                    parts_buf[parts_len] = "copied .yarnrc.yml packageExtensions to packageExtensions";
+                                    parts_len += 1;
+                                }
+                                if (parts_len > 0) {
+                                    let msg_buf: [256]u8 = undefined;
+                                    let msg_pos: usize = 0;
+                                    let pi: usize = 0;
+                                    while (pi < parts_len) : (pi += 1) {
+                                        if (pi > 0) {
+                                            @memcpy(msg_buf[msg_pos .. msg_pos + 2], ", ");
+                                            msg_pos += 2;
+                                        }
+                                        const p = parts_buf[pi];
+                                        @memcpy(msg_buf[msg_pos .. msg_pos + p.len], p);
+                                        msg_pos += p.len;
+                                    }
+                                    Output.prettyErrorln("<d>{s} in {s}<r>", .{ msg_buf[0..msg_pos], pw.rel_path });
                                 }
                             }
                         },

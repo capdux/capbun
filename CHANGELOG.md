@@ -5339,3 +5339,11 @@
 ## 2027-01-02 Wave 20 (+7 FULL PASS: 3,049 → 3,056 / 4,833)
 - 新增：`src/shell/StdinPipe.{cp,zig}`。
 - 修改：`src/aot/{compile,emit/ast_lower}.{cp,zig}`、`src/cli/build_command.{cp,zig}`、`src/bun.{cp,zig}`、`src/runtime/cli/run_compiled.{cp,zig}`、`src/jsc/compiled_program.{cp,zig}`、`src/jsc/bindings/BunAOTCompatStubs.cpp`、`src/js_parser/ast/lowerDecorators.{cp,zig}`、`src/runtime/webcore/FileSink.{cp,zig}`、`src/shell/{Builtin,interpreter,states/Cmd}.{cp,zig}`、`test/stats.db`。
+
+## Wave 21–22 (2027-01-02) — `3,056 → 3,062 PASS` (+6 FULL PASS)
+- **AOT CLI & 覆盖率/诊断**: `src/cli/build_command.{cp,zig}`, `src/cli/Arguments.{cp,zig}`, `src/cli/cli.{cp,zig}`, `src/cli/run_command.{cp,zig}`, `src/cli/test_command.{cp,zig}`, `src/cli/test/parallel/{Coordinator,Frame,Worker,runner}.{cp,zig}`, `src/clap/{args,clap,comptime,streaming}.{cp,zig}`, `src/cli/script_or_command.{cp,zig}`, `src/bun.js.{cp,zig}`, `src/aot/compile.{cp,zig}`, `src/runtime/api/JSBundler.{cp,zig}`, `src/runtime/cli/run_compiled.{cp,zig}`, `src/runtime/node/node_process.{cp,zig}`, `src/sourcemap_jsc/CodeCoverage.{cp,zig}`
+- **worker_threads stdio (解冻 1/2)**: 新增 `src/js/internal/worker/stdio.ts`，修改 `src/js/node/worker_threads.ts`, `src/jsc/bindings/webcore/Worker.cpp`, `src/jsc/bindings/BunProcess.cpp`
+- **trim & codegen**: `src/codegen/{bundle-modules,create-hash-table,generate-removable-features}.ts`, `src/jsc/bindings/RemovedFeature.cpp`
+- **install / yarn-berry / libc 过滤**: `src/cli/package_manager_command.{cp,zig}`, `src/install/{npm,lockfile,yarn_berry}.{cp,zig}`, `src/install/lockfile/{OverrideMap,override_selector,Package,Tree,bun.lock,reachable}.{cp,zig}`, `src/install/lockfile/Package/Meta.{cp,zig}`, `src/install/lockfile/printer/tree_printer.{cp,zig}`, `src/install/PackageManager/{PackageManagerEnqueue,PackageManagerLifecycle,WorkspacePackageJSONCache,install_with_manager}.{cp,zig}`
+- **其他**: `src/js/internal/streams/{writable,duplex,transform}.ts`, `src/runtime/node/path_watcher.{cp,zig}`, `src/http/h3_client/Stream.{cp,zig}`, `src/shell/{Builtin,StdinPipe,interpreter}.{cp,zig}`, `src/shell/states/Cmd.{cp,zig}`, `src/runtime/webcore/FileSink.{cp,zig}`, `src/runtime/socket/{Listener,socket}.{cp,zig}`, `packages/bun-usockets/src/crypto/openssl.c`
+- **数据库**: `test/stats.db`（WAL truncated，新增 +6 `PASS`）

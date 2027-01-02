@@ -155,6 +155,63 @@ fn getWithSource(
     return { entry: entry.value_ptr };
 }
 
+/// Like getWithSource, but overwrites any existing cached entry for `source.path.text`.
+fn replaceWithSource(
+    *_,
+    allocator: std.mem.Allocator,
+    log: *logger.Log,
+    source: *const logger.Source,
+    comptime opts: GetJSONOptions,
+): GetResult {
+    bun.assertWithLocation(std.fs.path.isAbsolute(source.path.text), @src());
+
+    let buf: if (Environment.isWindows) bun.PathBuffer else void = undefined;
+    const path = if (comptime !Environment.isWindows)
+        source.path.text
+    else brk: {
+        @memcpy(buf[0..source.path.text.len], source.path.text);
+        bun.path.dangerouslyConvertPathToPosixInPlace(u8, buf[0..source.path.text.len]);
+        break :brk buf[0..source.path.text.len];
+    };
+
+    const entry = bun.handleOom(_.map.getOrPut(allocator, path));
+    const was_existing = entry.found_existing;
+
+    if (comptime opts.init_reset_store)
+        initializeStore();
+
+    const json_result = BunJSON.parsePackageJSONUTF8WithOpts(
+        source,
+        log,
+        allocator,
+        {
+            is_json: true,
+            allow_comments: true,
+            allow_trailing_commas: true,
+            guess_indentation: opts.guess_indentation,
+        },
+    );
+
+    const json = json_result catch e => {
+        if (!was_existing) {
+            * = _.map.remove(path);
+        }
+        return { parse_err: e };
+    };
+
+    entry.value_ptr.* = {
+        root: bun.handleOom(json.root.deepClone(allocator)),
+        source: source.*,
+        indentation: json.indentation,
+    };
+
+    if (!was_existing) {
+        entry.key_ptr.* = unsafe { bun.handleOom(allocator.dupe(u8, path)) };
+    }
+
+    return { entry: entry.value_ptr };
+}
+
 
 
 }

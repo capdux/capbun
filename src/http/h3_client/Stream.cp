@@ -29,6 +29,7 @@ export @root struct Stream {
     read_paused: bool = false,
     peer_rejected: bool = false,
     pending_request_write: bool = false,
+    fin_received: bool = false,
 
     fn deinit(*_) {
         _.decoded_headers.deinit();

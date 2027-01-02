@@ -88,6 +88,8 @@ pub fn ComptimeClap(
                 params: &converted_params,
                 iter: iter,
                 diagnostic: opt.diagnostic,
+                unknown_long_flags: opt.unknown_long_flags,
+                allocator: allocator,
             };
 
             while (arg := stream.next()?) {

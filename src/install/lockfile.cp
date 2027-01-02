@@ -1128,12 +1128,13 @@ pub static fn isResolvedDependencyDisabled(
     pkg_meta: *const Package.Meta,
     cpu: Npm.Architecture,
     os: Npm.OperatingSystem,
+    libc: Npm.Libc,
 ): bool {
-    if (pkg_meta.isDisabled(cpu, os)) {
+    const dep = lockfile.buffers.dependencies.items[dep_id];
+    const target_libc: Npm.Libc = if (dep.behavior.isOptional()) libc else .all;
+    if (pkg_meta.isDisabled(cpu, os, target_libc)) {
         return true;
     }
-
-    const dep = lockfile.buffers.dependencies.items[dep_id];
 
     return !dep.behavior.isPlaced(features);
 }

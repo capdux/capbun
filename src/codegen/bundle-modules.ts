@@ -308,6 +308,8 @@ await bundleBuiltinFunctions({
 
 mark("Bundle Functions");
 
+const BUILTINS_HEADER_SIZE = 48;
+
 // This is a file with a single macro that is used in defining InternalModuleRegistry.h
 writeIfNotChanged(
   path.join(CODEGEN_DIR, "InternalModuleRegistry+numberOfModules.h"),

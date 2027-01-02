@@ -1360,6 +1360,7 @@ pub struct Command {
                 Output.pretty("\n\n<b>Flags:<r>", {});
                 Output.flush();
                 clap.simpleHelp(&Arguments.test_only_params);
+                Output.pretty("      <cyan>--aot<r>                            Compile test files to machine code before running them\n", {});
                 Output.pretty("\n\n", {});
                 Output.pretty(outro_text, {});
                 Output.flush();

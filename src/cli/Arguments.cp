@@ -201,9 +201,9 @@ pub const runtime_params_ = [
     clap.parseParam("--debug-aot") catch unreachable,
     clap.parseParam("--aot-allow-code-from-disk       With --aot: allow loading uncompiled files from disk") catch unreachable,
     clap.parseParam("--aot-refuse-code-from-disk      With --aot: refuse loading uncompiled files from disk") catch unreachable,
-    clap.parseParam("--aot-huge-heap                  With --aot: use wide references (huge heap)") catch unreachable,
+    clap.parseParam("--aot-huge-heap") catch unreachable,
     clap.parseParam("--no-compile-function-source     With --aot: omit function source code") catch unreachable,
-    clap.parseParam("--aot-graph-fd <STR>             (internal) Inherited fd holding compiled AOT image") catch unreachable,
+    clap.parseParam("--aot-graph-fd <STR>") catch unreachable,
     clap.parseParam("--aot-checked <STR>") catch unreachable,
     clap.parseParam("--aot-decode-crash-report <STR>") catch unreachable,
     clap.parseParam("--aot-build-id") catch unreachable,
@@ -243,6 +243,7 @@ pub const build_only_params = [
     clap.parseParam("--production                     Set NODE_ENV=production and enable minification") catch unreachable,
     clap.parseParam("--compile                        Generate a standalone Bun executable containing your bundled code. Implies --production") catch unreachable,
     clap.parseParam("--compile-exec-argv <STR>       Prepend arguments to the standalone executable's execArgv") catch unreachable,
+    clap.parseParam("--bytecode-order <STR>...        With --compile --bytecode: lay the bytecode out by order file(s) a run of the executable wrote (BUN_BYTECODE_ORDER_OUT); comma-separated or repeated, most important first") catch unreachable,
     clap.parseParam("--compile-autoload-dotenv        Enable autoloading of .env files in standalone executable (default: true)") catch unreachable,
     clap.parseParam("--no-compile-autoload-dotenv     Disable autoloading of .env files in standalone executable") catch unreachable,
     clap.parseParam("--compile-autoload-bunfig        Enable autoloading of bunfig.toml in standalone executable (default: true)") catch unreachable,
@@ -259,7 +260,6 @@ pub const build_only_params = [
     clap.parseParam("--aot-harden <STR>               With --aot: enable AOT hardening (proof-checks, bounds-checks)") catch unreachable,
     clap.parseParam("--aot-huge-heap                  Build AOT executable with wide references (huge heap)") catch unreachable,
     clap.parseParam("--aot-order <STR>                Use recorded AOT order file") catch unreachable,
-    clap.parseParam("--aot-program-file <STR>         Run a standalone AOT program file") catch unreachable,
     clap.parseParam("--aot-record-order               With --aot: build an executable that writes an order file when it runs (BUN_AOT_ORDER_OUT)") catch unreachable,
     clap.parseParam("--trim                           (EXPERIMENTAL) Trim unused runtime features from compiled executable") catch unreachable,
     clap.parseParam("--trim-locales <STR>             Keep only specified locales when trimming (implies --trim)") catch unreachable,
@@ -273,6 +273,7 @@ pub const build_only_params = [
     clap.parseParam("--no-builtin-modules             Omit builtin modules during AOT compilation") catch unreachable,
     clap.parseParam("--bytecode                       Use a bytecode cache") catch unreachable,
     clap.parseParam("--bytecode-depth <NUMBER>        How many levels of nested functions to compile to bytecode") catch unreachable,
+    clap.parseParam("--no-optimize-bytecode           With --bytecode: skip the build-time bytecode optimization passes") catch unreachable,
     clap.parseParam("--watch                          Automatically restart the process on file change") catch unreachable,
     clap.parseParam("--no-clear-screen                Disable clearing the terminal screen on reload when --watch is enabled") catch unreachable,
     clap.parseParam("--target <STR>                   The intended execution environment for the bundle. \"browser\", \"bun\" or \"node\"") catch unreachable,
@@ -619,6 +620,7 @@ pub fn loadConfigWithCmdArgs(
 
 pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: Command.Tag): !Api.TransformOptions {
     let diag = clap.Diagnostic{};
+    let unknown_long_flags = std.ArrayListUnmanaged(clap.UnknownLongFlag){};
     const params_to_parse = comptime cmd.params();
 
     let args = clap.parse(clap.Help, params_to_parse, {
@@ -629,20 +631,8 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             .AutoCommand, .RunAsNodeCommand => 1,
             else => 0,
         },
+        unknown_long_flags: &unknown_long_flags,
     }) catch e => {
-        if (comptime cmd == .BuildCommand) {
-            if (e == error.InvalidArgument && strings.hasPrefixComptime(diag.arg, "aot-")) {
-                let flag_name: []const u8 = diag.arg;
-                if (eq := std.mem.indexOfScalar(u8, diag.arg, '=')) {
-                    flag_name = diag.arg[0..eq];
-                }
-                Output.errGeneric(
-                    "unknown flag --{s}. The --aot flags for this command are --aot, --aot-allow-code-from-disk, --aot-harden, --aot-huge-heap, --aot-order, --aot-record-order",
-                    .{flag_name},
-                );
-                Global.exit(1);
-            }
-        }
         // Report useful error and exit
         diag.report(Output.errorWriter(), e) catch {};
         cmd.printHelp(false);
@@ -654,6 +644,10 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         cmd.printHelp(true);
         Output.flush();
         Global.exit(0);
+    }
+
+    if (unknown_long_flags.items.len > 0) {
+        rejectUnknownFlags(cmd, unknown_long_flags.items);
     }
 
     if (cmd == .AutoCommand) {
@@ -1015,7 +1009,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         }
         if (args.flag("--aot-huge-heap")) {
             if (!ctx.bundler_options.aot && ctx.test_options.aot_graph_fd == null) {
-                Output.errGeneric("--aot-huge-heap requires --aot", {});
+                Output.errGeneric("--aot-huge-heap is only valid with bun build --compile --aot and bun compile", {});
                 Global.exit(1);
             }
             ctx.bundler_options.aot_huge_heap = true;
@@ -1616,7 +1610,11 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             if (args.flag("--aot-refuse-code-from-disk")) {
                 ctx.bundler_options.aot_refuse_code_from_disk = true;
             }
-        if (args.flag("--aot-huge-heap")) {
+            if (args.flag("--aot-huge-heap")) {
+                if (!args.flag("--debug-aot") && ctx.test_options.aot_graph_fd == null) {
+                    Output.errGeneric("--aot-huge-heap is only valid with bun build --compile --aot and bun compile", {});
+                    Global.exit(1);
+                }
                 ctx.bundler_options.aot_huge_heap = true;
             }
             if (args.flag("--no-compile-function-source")) {
@@ -1666,6 +1664,10 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
     ctx.bundler_options.ignore_dce_annotations = args.flag("--ignore-dce-annotations");
 
     if (cmd == .BuildCommand) {
+        const is_compile_subcmd = Command.isCompileCommand();
+        if (is_compile_subcmd || args.flag("--aot")) {
+            rejectUnknownCompileFlags(is_compile_subcmd, unknown_long_flags.items, !is_compile_subcmd && args.flag("--no-script"));
+        }
         ctx.bundler_options.transform_only = args.flag("--no-bundle");
         ctx.bundler_options.bytecode = args.flag("--bytecode");
         if (depth_str := args.option("--bytecode-depth")) {
@@ -1674,6 +1676,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                 Global.exit(1);
             };
         }
+        ctx.bundler_options.optimize_bytecode = !args.flag("--no-optimize-bytecode");
 
         const production = args.flag("--production");
 
@@ -2137,9 +2140,6 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         if (aot_order := args.option("--aot-order")) {
             ctx.bundler_options.aot_order = aot_order;
         }
-        if (aot_prog := args.option("--aot-program-file")) {
-            ctx.bundler_options.aot_program_file = aot_prog;
-        }
         if (aot_refs := args.option("--aot-references")) {
             if (!strings.eqlComptime(aot_refs, "narrow") && !strings.eqlComptime(aot_refs, "wide")) {
                 Output.errGeneric("Invalid value for --aot-references: \"{s}\". Must be one of narrow, wide", .{aot_refs});
@@ -2177,6 +2177,15 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                 Global.crash();
             }
             ctx.bundler_options.compile_exec_argv = compile_exec_argv;
+        }
+
+        const bytecode_order_opts = args.options("--bytecode-order");
+        if (bytecode_order_opts.len > 0) {
+            if (!ctx.bundler_options.aot && (!ctx.bundler_options.compile || !ctx.bundler_options.bytecode)) {
+                Output.errGeneric("--bytecode-order requires --compile --bytecode", {});
+                Global.crash();
+            }
+            ctx.bundler_options.bytecode_order = bytecode_order_opts;
         }
 
         // Handle --compile-autoload-dotenv flags
@@ -2551,6 +2560,10 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
 
         switch (comptime cmd) {
             .BuildCommand => {
+                const before_cmd = script_or_command.countBeforeCommand(entry_points);
+                if (before_cmd < entry_points.len) {
+                    entry_points = entry_points[before_cmd..];
+                }
                 if (entry_points.len > 0 && (strings.eqlComptime(
                     entry_points[0],
                     "build",
@@ -2756,6 +2769,7 @@ import HardcodedModulePkg from "../resolve_builtins/HardcodedModule.zig";
 import node_net_binding from "../runtime/node/node_net_binding.zig";
 import test_command from "./test_command.zig";
 import aot_engine from "../aot/engine/shared.cp";
+import script_or_command from "./script_or_command.cp";
 const Bunfig = bun.Bunfig;
 const Environment = bun.Environment;
 const FeatureFlags = bun.FeatureFlags;
@@ -2817,3 +2831,241 @@ fn aotTextHasCode(text: []const u8): bool {
 
 const printRevisionAndExit = CLI.printRevisionAndExit;
 const printVersionAndExit = CLI.printVersionAndExit;
+
+const AUTO_AOT_FLAGS: [3]string = [ "--aot", "--aot-allow-code-from-disk", "--aot-program-file" ];
+const RUN_AOT_FLAGS: [2]string = [ "--aot", "--aot-allow-code-from-disk" ];
+const BUILD_AOT_FLAGS: [6]string = [
+    "--aot",
+    "--aot-allow-code-from-disk",
+    "--aot-harden",
+    "--aot-huge-heap",
+    "--aot-order",
+    "--aot-record-order",
+];
+
+fn aotNormalizeName(input: []const u8, buf: []u8): []const u8 {
+    let n: usize = 0;
+    let i: usize = 0;
+    while (i < input.len && n < buf.len) : (i += 1) {
+        const c = input[i];
+        if (c == '-' || c == '_') continue;
+        buf[n] = std.ascii.toLower(c);
+        n += 1;
+    }
+    return buf[0..n];
+}
+
+fn aotEditDistance(a: []const u8, b: []const u8): usize {
+    if (a.len >= 256 || b.len >= 256) return 999;
+    let prev: [256]usize = undefined;
+    let curr: [256]usize = undefined;
+    let j: usize = 0;
+    while (j <= b.len) : (j += 1) {
+        prev[j] = j;
+    }
+    let i: usize = 0;
+    while (i < a.len) : (i += 1) {
+        curr[0] = i + 1;
+        j = 0;
+        while (j < b.len) : (j += 1) {
+            const cost: usize = if (a[i] == b[j]) 0 else 1;
+            const del = prev[j + 1] + 1;
+            const ins = curr[j] + 1;
+            const sub = prev[j] + cost;
+            let best = del;
+            if (ins < best) best = ins;
+            if (sub < best) best = sub;
+            curr[j + 1] = best;
+        }
+        j = 0;
+        while (j <= b.len) : (j += 1) {
+            prev[j] = curr[j];
+        }
+    }
+    return prev[b.len];
+}
+
+fn aotSuggestFromSlice(written: []const u8, candidates: []const string): string? {
+    let w_buf: [256]u8 = undefined;
+    const w = aotNormalizeName(written, &w_buf);
+    const raw_furthest = w.len / 3;
+    const furthest: usize = if (raw_furthest < 1) 1 else if (raw_furthest > 3) 3 else raw_furthest;
+    let best: string? = null;
+    let best_dist: usize = 999;
+    let i: usize = 0;
+    while (i < candidates.len) : (i += 1) {
+        let c_buf: [256]u8 = undefined;
+        const c = aotNormalizeName(candidates[i], &c_buf);
+        const dist = aotEditDistance(w, c);
+        if (dist <= furthest && dist < best_dist) {
+            best = candidates[i];
+            best_dist = dist;
+        }
+    }
+    return best;
+}
+
+struct AotSuggestState {
+    best: string? = null,
+    best_dist: usize = 999,
+}
+
+fn aotSuggestFromParams(w: []const u8, furthest: usize, params: []const ParamType, state: *AotSuggestState) {
+    let i: usize = 0;
+    while (i < params.len) : (i += 1) {
+        const param = params[i];
+        if (param.id.msg.len == 0) continue;
+        if (l := param.names.long) {
+            let c_buf: [256]u8 = undefined;
+            const c = aotNormalizeName(l, &c_buf);
+            const dist = aotEditDistance(w, c);
+            if (dist <= furthest && dist < state.best_dist) {
+                state.best = l;
+                state.best_dist = dist;
+            }
+        }
+    }
+}
+
+fn aotParamLongEqSlice(name: []const u8, params: []const ParamType): bool {
+    let i: usize = 0;
+    while (i < params.len) : (i += 1) {
+        if (l := params[i].names.long) {
+            if (strings.eql(l, name)) return true;
+        }
+    }
+    return false;
+}
+
+fn aotParamMatchesSlice(name: []const u8, params: []const ParamType): bool {
+    let i: usize = 0;
+    while (i < params.len) : (i += 1) {
+        if (params[i].names.matchesLong(name)) return true;
+    }
+    return false;
+}
+
+fn aotFlagLoadsCode(name: []const u8): bool {
+    return strings.eqlComptime(name, "watch") ||
+        strings.eqlComptime(name, "hot") ||
+        strings.eqlComptime(name, "preload") ||
+        strings.eqlComptime(name, "require") ||
+        strings.eqlComptime(name, "import") ||
+        strings.eqlComptime(name, "eval") ||
+        strings.eqlComptime(name, "print") ||
+        strings.eqlComptime(name, "trace-events-enabled") ||
+        strings.eqlComptime(name, "trace-event-categories") ||
+        strings.eqlComptime(name, "trace-event-file-pattern") ||
+        strings.eqlComptime(name, "trace-env") ||
+        strings.eqlComptime(name, "trace-env-js-stack") ||
+        strings.eqlComptime(name, "trace-exit");
+}
+
+fn rejectUnknownFlags(cmd: Command.Tag, unknown: []const clap.UnknownLongFlag) {
+    @branchHint(.cold);
+    const valid_cmd = cmd == .AutoCommand || cmd == .RunCommand || cmd == .TestCommand || cmd == .BuildCommand;
+    if (!valid_cmd) return;
+
+    let i: usize = 0;
+    while (i < unknown.len) : (i += 1) {
+        if (strings.eqlComptime(unknown[i].name, "aot-program-file")) {
+            Output.errGeneric(
+                "--aot-program-file has to be the first argument: bun --aot-program-file \\<path\\> [arguments of the program]\nnote: other flags of Bun go in BUN_OPTIONS, or in --compile-exec-argv when you compile",
+                .{},
+            );
+            Global.exit(1);
+        }
+    }
+
+    const is_build = cmd == .BuildCommand;
+    const list_str: string = if (cmd == .AutoCommand)
+        "--aot, --aot-allow-code-from-disk, --aot-program-file"
+    else if (is_build)
+        "--aot, --aot-allow-code-from-disk, --aot-harden, --aot-huge-heap, --aot-order, --aot-record-order"
+    else
+        "--aot, --aot-allow-code-from-disk";
+
+    i = 0;
+    while (i < unknown.len) : (i += 1) {
+        const flag = unknown[i];
+        if (!strings.hasPrefixComptime(flag.name, "aot")) continue;
+
+        const matches_other = if (is_build)
+            aotParamLongEqSlice(flag.name, &auto_params)
+        else
+            (aotParamLongEqSlice(flag.name, &build_only_params) || aotParamLongEqSlice(flag.name, &hidden_aot_params));
+
+        if (matches_other) {
+            if (flag.is_from_bun_options) continue;
+            const other_commands: string = if (is_build) "bun run and bun test" else "bun build";
+            Output.errGeneric("--{s} is only valid with {s}. The --aot flags for this command are {s}", .{ flag.name, other_commands, list_str });
+            Global.exit(1);
+        }
+
+        const sugg: string? = if (cmd == .AutoCommand)
+            aotSuggestFromSlice(flag.name, &AUTO_AOT_FLAGS)
+        else if (is_build)
+            aotSuggestFromSlice(flag.name, &BUILD_AOT_FLAGS)
+        else
+            aotSuggestFromSlice(flag.name, &RUN_AOT_FLAGS);
+
+        if (s := sugg) {
+            Output.errGeneric("unknown flag --{s}. Did you mean {s}? The --aot flags for this command are {s}", .{ flag.name, s, list_str });
+        } else {
+            Output.errGeneric("unknown flag --{s}. The --aot flags for this command are {s}", .{ flag.name, list_str });
+        }
+        Global.exit(1);
+    }
+}
+
+fn rejectUnknownCompileFlags(is_compile_cmd: bool, unknown: []const clap.UnknownLongFlag, has_build_no_script: bool) {
+    @branchHint(.cold);
+    let target_name: string? = null;
+    let i: usize = 0;
+    while (i < unknown.len) : (i += 1) {
+        const f = unknown[i];
+        if (!f.is_from_bun_options &&
+            !strings.eqlComptime(f.name, "no-aot") &&
+            !script_or_command.isFlagOfBunBeforeCommand(f.name))
+        {
+            target_name = f.name;
+            break;
+        }
+    }
+    if (target_name == null && has_build_no_script) {
+        target_name = "no-script";
+    }
+    if (target_name == null) return;
+
+    const fname = target_name.?;
+    const command_name: string = if (is_compile_cmd) "compile" else "build";
+    const is_of_bun = aotParamMatchesSlice(fname, &auto_params);
+
+    if (strings.eqlComptime(fname, "preload") || strings.eqlComptime(fname, "require") || strings.eqlComptime(fname, "import")) {
+        Output.errGeneric("unknown flag --{s}\nnote: import that file from the entry point", .{fname});
+        Global.exit(1);
+    }
+    if (is_of_bun && !aotFlagLoadsCode(fname)) {
+        Output.errGeneric("unknown flag --{s}\nnote: flags for the executable go in --compile-exec-argv", .{fname});
+        Global.exit(1);
+    }
+    if (!is_of_bun) {
+        let w_buf: [256]u8 = undefined;
+        const w = aotNormalizeName(fname, &w_buf);
+        const raw_furthest = w.len / 3;
+        const furthest: usize = if (raw_furthest < 1) 1 else if (raw_furthest > 3) 3 else raw_furthest;
+        let state = AotSuggestState{};
+        aotSuggestFromParams(w, furthest, &build_only_params, &state);
+        if (is_compile_cmd) {
+            aotSuggestFromParams(w, furthest, &compile_only_params, &state);
+        }
+        aotSuggestFromParams(w, furthest, &transpiler_params_, &state);
+        aotSuggestFromParams(w, furthest, &base_params_, &state);
+        if (s := state.best) {
+            Output.errGeneric("unknown flag --{s}. Did you mean --{s}?", .{ fname, s });
+            Global.exit(1);
+        }
+    }
+    Output.errGeneric("unknown flag --{s}\nnote: run 'bun {s} --help' to list the flags", .{ fname, command_name });
+    Global.exit(1);
+}

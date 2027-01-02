@@ -82,6 +82,7 @@ pub const lower_stage = @import("./compile/lower_stage.zig");
 pub const link_stage = @import("./compile/link_stage.zig");
 pub const diag_codes = @import("./diagnostic_codes.zig");
 pub const diagnostics_mod = @import("./diagnostics.zig");
+pub const diag_sink = @import("./diagnostics/sink.zig");
 pub const emit_layout = @import("./emit/layout.zig");
 pub const emit_tables = @import("./emit/tables.zig");
 pub const wire_records = @import("./emit/wire_records.zig");
@@ -888,10 +889,16 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                     _ = (blk_catch_6: { break :blk_catch_6 ((all_sources.append((if ((ep.len > 0)) ast_lower.readEntrySource(self.allocator, ep) else ""))) catch |__ce_6| { _ = &__ce_6;  }); });
                 }
             } else {
-                _ = discoverModulesDFS(self.allocator, entry_paths.items, self.module_resolver, (&all_paths), (&all_sources), (&owned_paths), (&resolved_deps));
+                _ = discoverModulesDFS(self.allocator, entry_paths.items, self.module_resolver, (&all_paths), (&all_sources), (&owned_paths), (&resolved_deps), (blk_u_46: {
+                break :blk_u_46 (&self.options.load.externals);
+
+}), (&self.diagnostics));
             }
-            const raw_exts = (blk_u_46: {
-            break :blk_u_46 self.options.load.externals.packages.items;
+            if (self.diagnostics.hasErrors()) {
+                return FrontEndOutput.init(self.allocator);
+            }
+            const raw_exts = (blk_u_47: {
+            break :blk_u_47 self.options.load.externals.packages.items;
 
 });
             var ex_i: usize = 0;
@@ -954,21 +961,21 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 _ = (blk_catch_13: { break :blk_catch_13 ((lower_metas.append(lower_stage.FileMeta{ .file = fid, .file_name = ep_path, .public_path = ep_path, .text = ep_src, .origin = .ProgramSource, .kind = .EsModule, .lowering_kind = (if ((ep_src.len > 0)) .Module else null), .is_data = false, .has_source_path = true, .is_plugin_module = false, .is_plugin_source = false, .is_found_by_computed_names_alone = false, .is_module_form = true, .is_placeholder = false, .is_unloadable = false, .matches_own_project_checks = true, .script_for_project = false, .ran_out_of_stack = false, .deepest_nesting = 0, .has_missing_class_symbol = false, .has_fold_errors = false, .first_fold_error = null, .mentions_resolve_filename = false, .makes_registries = false, .mentions_evaluator = false, .loads_unknown_modules = false, .hir_diagnostics = &.{}, .ident_bindings = &.{}, .import_sites = &.{}, .dead_exprs = &.{} })) catch |__ce_13| { _ = &__ce_13;  }); });
             }
             _ = self.clock.start(.Load);
-            const load_aot = load_stage.AotOptions{ .thread_count = (if ((blk_u_47: {
-            break :blk_u_47 aot_ptr.thread_count;
+            const load_aot = load_stage.AotOptions{ .thread_count = (if ((blk_u_48: {
+            break :blk_u_48 aot_ptr.thread_count;
 
-})) |tc_val| (if ((tc_val > 0)) cp_cast_int(usize, tc_val) else null) else null), .runs_in_place = runs_in_place, .runs_tests = runs_tests, .checks_only = checks_only, .looks_for_type_errors = false, .dependency_type_errors = .NotChecked, .discards_first_visits = false, .check_order = .Default, .takes_first_texts = false, .only_tests_load_code_from_disk = (blk_u_48: {
-            break :blk_u_48 aot_ptr.only_tests_load_code_from_disk;
+})) |tc_val| (if ((tc_val > 0)) cp_cast_int(usize, tc_val) else null) else null), .runs_in_place = runs_in_place, .runs_tests = runs_tests, .checks_only = checks_only, .looks_for_type_errors = false, .dependency_type_errors = .NotChecked, .discards_first_visits = false, .check_order = .Default, .takes_first_texts = false, .only_tests_load_code_from_disk = (blk_u_49: {
+            break :blk_u_49 aot_ptr.only_tests_load_code_from_disk;
 
-}), .loads_code_from_disk = (blk_u_49: {
-            break :blk_u_49 aot_ptr.loads_code_from_disk;
+}), .loads_code_from_disk = (blk_u_50: {
+            break :blk_u_50 aot_ptr.loads_code_from_disk;
 
-}), .admits_inspector = (blk_u_50: {
-            break :blk_u_50 aot_ptr.admits_inspector;
+}), .admits_inspector = (blk_u_51: {
+            break :blk_u_51 aot_ptr.admits_inspector;
 
 }), .explain = explains };
-            const load_opts = load_stage.LoadOptions{ .omits_builtin_modules = (blk_u_51: {
-            break :blk_u_51 self.options.load.omits_builtin_modules;
+            const load_opts = load_stage.LoadOptions{ .omits_builtin_modules = (blk_u_52: {
+            break :blk_u_52 self.options.load.omits_builtin_modules;
 
 }), .runs_tests_flag = runs_tests, .project_root = proj_root, .external_packages = ext_pkgs.items };
             const load_build_opts = load_stage.BuildOptions{ .aot = load_aot, .load = load_opts, .code = load_stage.CodeOptions.bun_run(root_dir), .entry_points = all_paths.items, .root_directory = root_dir };
@@ -1008,13 +1015,16 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             }
             _ = self.clock.start(.BindModules);
             const bind_output: bind_stage.CompiledOutput = (if (self.hands_code_over_beside_program) .WithRuntime else .ProgramFile);
-            const bind_opts = bind_stage.BuildOptions{ .runs_tests_flag = runs_tests, .runs_in_place = runs_in_place, .admits_inspector = (blk_u_52: {
-            break :blk_u_52 aot_ptr.admits_inspector;
+            const bind_opts = bind_stage.BuildOptions{ .runs_tests_flag = runs_tests, .runs_in_place = runs_in_place, .admits_inspector = (blk_u_53: {
+            break :blk_u_53 aot_ptr.admits_inspector;
 
-}), .isolates_code_from_disk = (blk_u_53: {
-            break :blk_u_53 aot_ptr.isolates_code_from_disk;
+}), .isolates_code_from_disk = (blk_u_54: {
+            break :blk_u_54 aot_ptr.isolates_code_from_disk;
 
-}), .counts_executions = false, .output = bind_output, .explain = explains, .project_root = proj_root, .root_directory = root_dir, .entry_point_count = all_paths.items.len };
+}), .counts_executions = (blk_u_55: {
+            break :blk_u_55 aot_ptr.counts_executions;
+
+}), .output = bind_output, .explain = explains, .project_root = proj_root, .root_directory = root_dir, .entry_point_count = all_paths.items.len };
             var bind_provider = bind_stage.SourceProvider.init(self.allocator);
             _ = &bind_provider;
             var bind_build = bind_stage.Build.init(self.allocator, (&bind_opts), (&bind_provider), stage_platform);
@@ -1042,31 +1052,34 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 return FrontEndOutput.init(self.allocator);
             }
             _ = self.clock.start(.Lower);
-            const embeds_fn_src = (blk_u_54: {
-            break :blk_u_54 aot_ptr.embeds_function_source;
+            const embeds_fn_src = (blk_u_56: {
+            break :blk_u_56 aot_ptr.embeds_function_source;
 
 });
-            const obfuscates = (blk_u_55: {
-            break :blk_u_55 aot_ptr.obfuscates;
+            const obfuscates = (blk_u_57: {
+            break :blk_u_57 aot_ptr.obfuscates;
 
 });
-            const keeps_names = (blk_u_56: {
-            break :blk_u_56 aot_ptr.keeps_names;
+            const keeps_names = (blk_u_58: {
+            break :blk_u_58 aot_ptr.keeps_names;
 
 });
             const hides_names = (obfuscates and (!keeps_names));
             const emit_fn_source = (embeds_fn_src and (!hides_names));
-            const lower_opts = lower_stage.BuildOptions{ .runs_tests = runs_tests, .react_compiler = .Disabled, .dependency_type_errors = .NotChecked, .type_errors_warn = false, .erases_types = true, .embeds_function_source = embeds_fn_src, .reads_back_what_it_writes = (blk_u_57: {
-            break :blk_u_57 self.options.readsBackWhatItWrites();
+            const lower_opts = lower_stage.BuildOptions{ .runs_tests = runs_tests, .react_compiler = .Disabled, .dependency_type_errors = .NotChecked, .type_errors_warn = false, .erases_types = true, .embeds_function_source = embeds_fn_src, .reads_back_what_it_writes = (blk_u_59: {
+            break :blk_u_59 self.options.readsBackWhatItWrites();
 
-}), .minifies_identifiers = (blk_u_58: {
-            break :blk_u_58 self.options.minifies_identifiers;
+}), .minifies_identifiers = (blk_u_60: {
+            break :blk_u_60 self.options.minifies_identifiers;
 
-}), .minifies_whitespace = (blk_u_59: {
-            break :blk_u_59 self.options.minifies_whitespace;
+}), .minifies_whitespace = (blk_u_61: {
+            break :blk_u_61 self.options.minifies_whitespace;
 
-}), .hides_names = hides_names, .obfuscates = obfuscates, .counts_executions = false, .lowers_small_files_in_parts = false, .explains_causes = (explains != 0), .has_explicit_thread_count = ((((blk_u_60: {
-            break :blk_u_60 aot_ptr.thread_count;
+}), .hides_names = hides_names, .obfuscates = obfuscates, .counts_executions = (blk_u_62: {
+            break :blk_u_62 aot_ptr.counts_executions;
+
+}), .lowers_small_files_in_parts = false, .explains_causes = (explains != 0), .has_explicit_thread_count = ((((blk_u_63: {
+            break :blk_u_63 aot_ptr.thread_count;
 
 })) orelse (0)) > 0), .threads = self.threads, .logs_stages = false };
             var lower_build = lower_stage.BuildStage.init(self.allocator, lower_opts);
@@ -1093,8 +1106,8 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 _ = (blk_catch_26: { break :blk_catch_26 ((self.unreached_runtime_files.append(urf)) catch |__ce_26| { _ = &__ce_26;  }); });
             }
             _ = self.clock.start(.LinkAndEmit);
-            const link_opts = link_stage.LinkBuildOptions{ .explain_mask = explains, .runs_tests = runs_tests, .runs_in_place = runs_in_place, .lists_modules = (blk_u_62: {
-            break :blk_u_62 self.options.lists_modules;
+            const link_opts = link_stage.LinkBuildOptions{ .explain_mask = explains, .runs_tests = runs_tests, .runs_in_place = runs_in_place, .lists_modules = (blk_u_65: {
+            break :blk_u_65 self.options.lists_modules;
 
 }), .hands_code_over_beside_program = self.hands_code_over_beside_program, .stays_in_compiled_files = self.stays_in_compiled_files };
             var link_state = link_stage.LinkStageState.init(self.allocator, link_opts);
@@ -1119,8 +1132,8 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             const empty_added: [0]link_stage.AddedNameEntry = undefined;
             const empty_used: [0]link_stage.BuiltinId = undefined;
             const empty_fixed: [0]link_stage.BuiltinId = undefined;
-            const link_contents = link_stage.LinkLoadedContents{ .replaced_builtins = (blk_u_64: {
-            break :blk_u_64 self.options.load.replaced_builtins.items;
+            const link_contents = link_stage.LinkLoadedContents{ .replaced_builtins = (blk_u_67: {
+            break :blk_u_67 self.options.load.replaced_builtins.items;
 
 }), .fixed_builtins = empty_fixed[0..0], .any_file_may_become_main_module = load_host.may_any_file_become_main_flag, .method_that_hands_out_global_object_may_come_out = false, .gives_node_module_loader = false, .names_added_to_builtins = empty_added[0..0], .base_used_at_start = empty_used[0..0] };
             _ = (blk_catch_30: { break :blk_catch_30 ((link_state.populate_program_metadata((&link_program), (&link_contents))) catch |e| { _ = &e; var msg = std.array_list.Managed(u8).init(self.allocator);
@@ -1235,6 +1248,24 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 mod_i = (mod_i + 1);
                 continue; }); });
                 _ = output.program.modules.appendAssumeCapacity(ProgramModule{ .path = mod_path, .body_fn = body_fn_val, .function_source = fn_src_buf, .lowered = lowered_mod });
+                const is_runtime_mod = (if ((mod_i < lowered_units.items.len)) (lowered_units.items[@as(usize, @intCast(mod_i))].project == .Runtime) else false);
+                var texts_ok = true;
+                _ = &texts_ok;
+                _ = (blk_catch_58: { break :blk_catch_58 ((output.texts.modules.ensureUnusedCapacity(1)) catch |__ce_58| { _ = &__ce_58; texts_ok = false;
+                break :blk_catch_58 {}; }); });
+                if (texts_ok) {
+                    var txt_path = std.array_list.Managed(u8).init(self.allocator);
+                    _ = &txt_path;
+                    if ((path_slice.len > 0)) {
+                        _ = (blk_catch_59: { break :blk_catch_59 ((txt_path.appendSlice(path_slice)) catch |__ce_59| { _ = &__ce_59;  }); });
+                    }
+                    var txt_src = std.array_list.Managed(u8).init(self.allocator);
+                    _ = &txt_src;
+                    if ((unit_file_idx < all_sources.items.len)) {
+                        _ = (blk_catch_60: { break :blk_catch_60 ((txt_src.appendSlice(all_sources.items[@as(usize, @intCast(unit_file_idx))])) catch |__ce_60| { _ = &__ce_60;  }); });
+                    }
+                    _ = output.texts.modules.appendAssumeCapacity(SourceTextEntry{ .path = txt_path, .function_source = txt_src, .is_runtime = is_runtime_mod });
+                }
                 mod_i = (mod_i + 1);
             }
             for (link_program.opened_names.items) |on| {
@@ -1242,12 +1273,12 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 var on_name = std.array_list.Managed(u8).init(self.allocator);
                 _ = &on_name;
                 if ((cp_cast_int(usize, (if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name)) < link_program.strings.items.len)) {
-                    _ = (blk_catch_58: { break :blk_catch_58 ((on_name.appendSlice(link_program.strings.items[@as(usize, @intCast(cp_cast_int(usize, (if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))))])) catch |__ce_58| { _ = &__ce_58;  }); });
+                    _ = (blk_catch_61: { break :blk_catch_61 ((on_name.appendSlice(link_program.strings.items[@as(usize, @intCast(cp_cast_int(usize, (if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))))])) catch |__ce_61| { _ = &__ce_61;  }); });
                 }
-                _ = (blk_catch_59: { break :blk_catch_59 ((output.program.opened_names.append(OpenedNameEntry{ .holder_wire = on.holder.to_wire(), .name = on_name })) catch |__ce_59| { _ = &__ce_59;  }); });
+                _ = (blk_catch_62: { break :blk_catch_62 ((output.program.opened_names.append(OpenedNameEntry{ .holder_wire = on.holder.to_wire(), .name = on_name })) catch |__ce_62| { _ = &__ce_62;  }); });
             }
-            const ep_names = (blk_u_67: {
-            break :blk_u_67 self.options.paths.entry_point_names.items;
+            const ep_names = (blk_u_70: {
+            break :blk_u_70 self.options.paths.entry_point_names.items;
 
 });
             var idx: usize = 0;
@@ -1258,10 +1289,10 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 var src_p = std.array_list.Managed(u8).init(self.allocator);
                 _ = &src_p;
                 if ((idx < ep_names.len)) {
-                    _ = (blk_catch_60: { break :blk_catch_60 ((pub_p.appendSlice(ep_names[@as(usize, @intCast(idx))].items)) catch |__ce_60| { _ = &__ce_60;  }); });
+                    _ = (blk_catch_63: { break :blk_catch_63 ((pub_p.appendSlice(ep_names[@as(usize, @intCast(idx))].items)) catch |__ce_63| { _ = &__ce_63;  }); });
                 }
-                _ = (blk_catch_61: { break :blk_catch_61 ((src_p.appendSlice(entry_paths.items[@as(usize, @intCast(idx))])) catch |__ce_61| { _ = &__ce_61;  }); });
-                _ = (blk_catch_62: { break :blk_catch_62 ((output.entry_points.append(EntryPointPaths{ .public_path = pub_p, .source_path = src_p })) catch |__ce_62| { _ = &__ce_62;  }); });
+                _ = (blk_catch_64: { break :blk_catch_64 ((src_p.appendSlice(entry_paths.items[@as(usize, @intCast(idx))])) catch |__ce_64| { _ = &__ce_64;  }); });
+                _ = (blk_catch_65: { break :blk_catch_65 ((output.entry_points.append(EntryPointPaths{ .public_path = pub_p, .source_path = src_p })) catch |__ce_65| { _ = &__ce_65;  }); });
             }
             output.holds_source_paths = app_ctx.noted_source_paths;
             _ = self.clock.stop();
@@ -1323,8 +1354,8 @@ pub fn fillFunctionSources(allocator: std.mem.Allocator, program: *Program, text
         {
             var index: usize = 0;
             _ = &index;
-            const __end_68 = program.modules.items.len;
-            while (index < __end_68) : (index += 1) {
+            const __end_71 = program.modules.items.len;
+            while (index < __end_71) : (index += 1) {
                 const len = texts.functionSourceLen(index);
                 if ((len > 0)) {
                     _ = program.modules.items[@as(usize, @intCast(index))].function_source.clearRetainingCapacity();
@@ -1369,8 +1400,8 @@ pub fn collectPathsOfModulesWithoutBodies(allocator: std.mem.Allocator, program:
         {
             var index: usize = 0;
             _ = &index;
-            const __end_71 = program.modules.items.len;
-            while (index < __end_71) : (index += 1) {
+            const __end_74 = program.modules.items.len;
+            while (index < __end_74) : (index += 1) {
                 if ((program.modules.items[@as(usize, @intCast(index))].body_fn == null)) {
                     var p = std.array_list.Managed(u8).init(allocator);
                     _ = &p;
@@ -1392,8 +1423,8 @@ pub fn describeMissingLibraryModules(allocator: std.mem.Allocator, missing_modul
         {
             var i: usize = 0;
             _ = &i;
-            const __end_72 = missing_module_indices.len;
-            while (i < __end_72) : (i += 1) {
+            const __end_75 = missing_module_indices.len;
+            while (i < __end_75) : (i += 1) {
                 if ((i > 0)) {
                     _ = try out.appendSlice(", ");
                 }
@@ -1423,7 +1454,7 @@ pub fn describeMissingLibraryModules(allocator: std.mem.Allocator, missing_modul
                 } else {
                     var num_buf: [32]u8 = undefined;
                     _ = &num_buf;
-                    const formatted = (blk_catch_63: { break :blk_catch_63 ((std.fmt.bufPrint((&num_buf), "number {d}", .{ missing_module_indices[@as(usize, @intCast(i))] })) catch |__ce_63| { _ = &__ce_63; break :blk_catch_63 ""; }); });
+                    const formatted = (blk_catch_66: { break :blk_catch_66 ((std.fmt.bufPrint((&num_buf), "number {d}", .{ missing_module_indices[@as(usize, @intCast(i))] })) catch |__ce_66| { _ = &__ce_66; break :blk_catch_66 ""; }); });
                     _ = try out.appendSlice(formatted);
                 }
             }
@@ -2270,7 +2301,44 @@ pub fn resolveModulePath(allocator: std.mem.Allocator, base_file: []const u8, sp
         return null;
 }
 
-pub fn discoverModulesDFS(allocator: std.mem.Allocator, entry_paths: []const []const u8, module_resolver: ?ModuleResolver, all_paths: *std.array_list.Managed([]const u8), all_sources: *std.array_list.Managed([]const u8), owned_paths: *std.array_list.Managed([]u8), resolved_deps: *ast_lower.ResolvedDeps) void {
+pub fn isExternalSpec(externals: *const options_mod.Externals, spec: []const u8) bool {
+        const ext = (blk_u_83: {
+        break :blk_u_83 externals;
+
+});
+        if (ext.are_all_packages) {
+            if (((!isRelativeSpec(spec)) and (!std.mem.startsWith(u8, spec, "/")))) {
+                return true;
+            }
+        }
+        for (ext.packages.items) |pkg| {
+            _ = &pkg;
+            const p = pkg.items;
+            if (std.mem.eql(u8, spec, p)) {
+                return true;
+            }
+            if ((((spec.len > p.len) and std.mem.startsWith(u8, spec, p)) and (spec[@as(usize, @intCast(p.len))] == 47))) {
+                return true;
+            }
+        }
+        for (ext.paths.items) |ep| {
+            _ = &ep;
+            if (std.mem.eql(u8, spec, ep.items)) {
+                return true;
+            }
+        }
+        for (ext.patterns.items) |pat| {
+            _ = &pat;
+            const pre = pat.first.items;
+            const suf = pat.second.items;
+            if ((((spec.len >= (pre.len + suf.len)) and std.mem.startsWith(u8, spec, pre)) and std.mem.endsWith(u8, spec, suf))) {
+                return true;
+            }
+        }
+        return false;
+}
+
+pub fn discoverModulesDFS(allocator: std.mem.Allocator, entry_paths: []const []const u8, module_resolver: ?ModuleResolver, all_paths: *std.array_list.Managed([]const u8), all_sources: *std.array_list.Managed([]const u8), owned_paths: *std.array_list.Managed([]u8), resolved_deps: *ast_lower.ResolvedDeps, externals: *const options_mod.Externals, diagnostics: *Diagnostics) void {
         var visited = std.StringHashMap([]const u8).init(allocator);
         _ = &visited;
         defer {
@@ -2282,19 +2350,19 @@ pub fn discoverModulesDFS(allocator: std.mem.Allocator, entry_paths: []const []c
             ei = (ei - 1);
             const ep = entry_paths[@as(usize, @intCast(ei))];
             if ((ep.len == 0)) {
-                _ = (blk_catch_64: { break :blk_catch_64 ((all_paths.append(ep)) catch |__ce_64| { _ = &__ce_64;  }); });
-                _ = (blk_catch_65: { break :blk_catch_65 ((all_sources.append("")) catch |__ce_65| { _ = &__ce_65;  }); });
+                _ = (blk_catch_67: { break :blk_catch_67 ((all_paths.append(ep)) catch |__ce_67| { _ = &__ce_67;  }); });
+                _ = (blk_catch_68: { break :blk_catch_68 ((all_sources.append("")) catch |__ce_68| { _ = &__ce_68;  }); });
                 continue;
             }
-            _ = discoverVisitDFS(allocator, ep, module_resolver, (&visited), all_paths, all_sources, owned_paths, resolved_deps);
+            _ = discoverVisitDFS(allocator, ep, module_resolver, (&visited), all_paths, all_sources, owned_paths, resolved_deps, externals, diagnostics);
         }
 }
 
-pub fn discoverVisitDFS(allocator: std.mem.Allocator, file_path: []const u8, module_resolver: ?ModuleResolver, visited: *std.StringHashMap([]const u8), all_paths: *std.array_list.Managed([]const u8), all_sources: *std.array_list.Managed([]const u8), owned_paths: *std.array_list.Managed([]u8), resolved_deps: *ast_lower.ResolvedDeps) void {
+pub fn discoverVisitDFS(allocator: std.mem.Allocator, file_path: []const u8, module_resolver: ?ModuleResolver, visited: *std.StringHashMap([]const u8), all_paths: *std.array_list.Managed([]const u8), all_sources: *std.array_list.Managed([]const u8), owned_paths: *std.array_list.Managed([]u8), resolved_deps: *ast_lower.ResolvedDeps, externals: *const options_mod.Externals, diagnostics: *Diagnostics) void {
         if (visited.contains(file_path)) {
             return;
         }
-        _ = (blk_catch_66: { break :blk_catch_66 ((visited.put(file_path, file_path)) catch |__ce_66| { _ = &__ce_66; return; }); });
+        _ = (blk_catch_69: { break :blk_catch_69 ((visited.put(file_path, file_path)) catch |__ce_69| { _ = &__ce_69; return; }); });
         const src = ast_lower.readEntrySource(allocator, file_path);
         const is_data_file = ((std.mem.endsWith(u8, file_path, ".json") or std.mem.endsWith(u8, file_path, ".sqlite")) or std.mem.endsWith(u8, file_path, ".db"));
         if (((src.len > 0) and (!is_data_file))) {
@@ -2311,20 +2379,31 @@ pub fn discoverVisitDFS(allocator: std.mem.Allocator, file_path: []const u8, mod
                         _ = &resolved;
                         if (visited.get(resolved)) |existing| {
                             _ = &existing;
-                            _ = (blk_catch_68: { break :blk_catch_68 ((resolved_deps.put(file_path, spec, existing)) catch |__ce_68| { _ = &__ce_68;  }); });
+                            _ = (blk_catch_71: { break :blk_catch_71 ((resolved_deps.put(file_path, spec, existing)) catch |__ce_71| { _ = &__ce_71;  }); });
                             _ = allocator.free(resolved);
                             continue;
                         }
-                        _ = (blk_catch_69: { break :blk_catch_69 ((owned_paths.append(resolved)) catch |__ce_69| { _ = &__ce_69; _ = allocator.free(resolved);
+                        _ = (blk_catch_72: { break :blk_catch_72 ((owned_paths.append(resolved)) catch |__ce_72| { _ = &__ce_72; _ = allocator.free(resolved);
                         continue; }); });
-                        _ = (blk_catch_70: { break :blk_catch_70 ((resolved_deps.put(file_path, spec, resolved)) catch |__ce_70| { _ = &__ce_70;  }); });
-                        _ = discoverVisitDFS(allocator, resolved, module_resolver, visited, all_paths, all_sources, owned_paths, resolved_deps);
+                        _ = (blk_catch_73: { break :blk_catch_73 ((resolved_deps.put(file_path, spec, resolved)) catch |__ce_73| { _ = &__ce_73;  }); });
+                        _ = discoverVisitDFS(allocator, resolved, module_resolver, visited, all_paths, all_sources, owned_paths, resolved_deps, externals, diagnostics);
+                    } else {
+                        if (((isRelativeSpec(spec) or std.mem.startsWith(u8, spec, "/")) and (!isExternalSpec(externals, spec)))) {
+                            var msg_text = std.array_list.Managed(u8).init(allocator);
+                            _ = &msg_text;
+                            _ = (blk_catch_74: { break :blk_catch_74 ((msg_text.appendSlice("Could not resolve: \"")) catch |__ce_74| { _ = &__ce_74;  }); });
+                            _ = (blk_catch_75: { break :blk_catch_75 ((msg_text.appendSlice(spec)) catch |__ce_75| { _ = &__ce_75;  }); });
+                            _ = (blk_catch_76: { break :blk_catch_76 ((msg_text.appendSlice("\" (")) catch |__ce_76| { _ = &__ce_76;  }); });
+                            _ = (blk_catch_77: { break :blk_catch_77 ((msg_text.appendSlice(file_path)) catch |__ce_77| { _ = &__ce_77;  }); });
+                            _ = (blk_catch_78: { break :blk_catch_78 ((msg_text.appendSlice(":1:1)")) catch |__ce_78| { _ = &__ce_78;  }); });
+                            _ = (blk_catch_79: { break :blk_catch_79 ((diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Load), .message = msg_text })) catch |__ce_79| { _ = &__ce_79;  }); });
+                        }
                     }
                 }
             }
         }
-        _ = (blk_catch_71: { break :blk_catch_71 ((all_paths.append(file_path)) catch |__ce_71| { _ = &__ce_71;  }); });
-        _ = (blk_catch_72: { break :blk_catch_72 ((all_sources.append(src)) catch |__ce_72| { _ = &__ce_72; if ((src.len > 0)) {
+        _ = (blk_catch_80: { break :blk_catch_80 ((all_paths.append(file_path)) catch |__ce_80| { _ = &__ce_80;  }); });
+        _ = (blk_catch_81: { break :blk_catch_81 ((all_sources.append(src)) catch |__ce_81| { _ = &__ce_81; if ((src.len > 0)) {
             _ = allocator.free(src);
         } }); });
 }
@@ -2446,7 +2525,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         }
         var cwd_buf: [4096]u8 = undefined;
         _ = &cwd_buf;
-        const cwd_slice: []const u8 = (blk_catch_73: { break :blk_catch_73 ((std.process.getCwd((&cwd_buf))) catch |__ce_73| { _ = &__ce_73; break :blk_catch_73 ""; }); });
+        const cwd_slice: []const u8 = (blk_catch_82: { break :blk_catch_82 ((std.process.getCwd((&cwd_buf))) catch |__ce_82| { _ = &__ce_82; break :blk_catch_82 ""; }); });
         var disp_str_ids = try allocator.alloc(u32, mod_count);
         _ = &disp_str_ids;
         defer {
@@ -3126,7 +3205,6 @@ pub fn linkProgram(allocator: std.mem.Allocator, options: *const Options, log: *
 }
 
 pub fn linkProgramWithResolver(allocator: std.mem.Allocator, options: *const Options, log: *Log, module_resolver: ?ModuleResolver) LinkOutcome {
-        _ = &log;
         var build = Build.init(allocator, options, LimitValues.forHost());
         _ = &build;
         var __build_moved = false; _ = &__build_moved;
@@ -3141,6 +3219,16 @@ pub fn linkProgramWithResolver(allocator: std.mem.Allocator, options: *const Opt
         defer if (!__output_moved) { __output_moved = true; cp_drop(output); };
         if (build.stopIfErrors(.Load)) |stage| {
             _ = &stage;
+            for (build.diagnostics.internal_errors.items) |ie| {
+                _ = &ie;
+                var text_copy = std.array_list.Managed(u8).init(allocator);
+                _ = &text_copy;
+                _ = (blk_catch_83: { break :blk_catch_83 ((text_copy.appendSlice(ie.message.items)) catch |__ce_83| { _ = &__ce_83;  }); });
+                var msg_copy = diag_sink.Msg{ .kind = .Err, .data = diag_sink.MsgData{ .text = text_copy, .location = null }, .notes = std.array_list.Managed(diag_sink.MsgData).init(allocator) };
+                _ = &msg_copy;
+                log.errors = (log.errors + 1);
+                _ = (blk_catch_84: { break :blk_catch_84 ((log.addMsg(msg_copy)) catch |__ce_84| { _ = &__ce_84;  }); });
+            }
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return LinkOutcome{ .Failed = build.failAt(stage) };
         }
@@ -3156,28 +3244,28 @@ pub fn linkProgramWithResolver(allocator: std.mem.Allocator, options: *const Opt
         const prog = output.program;
         output.program = Program.init(allocator);
         _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
-        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_96: { __summary_moved = true; break :blk_mv_96 (blk: { __summary_moved = true; break :blk summary; }); }) } };
+        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_104: { __summary_moved = true; break :blk_mv_104 (blk: { __summary_moved = true; break :blk summary; }); }) } };
 }
 
 pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log) CompileOutcome {
         _ = &log;
-        const request = EngineRequest{ .options = (blk_u_97: {
-        break :blk_u_97 options.aot;
+        const request = EngineRequest{ .options = (blk_u_105: {
+        break :blk_u_105 options.aot;
 
-}), .identity = (blk_u_98: {
-        break :blk_u_98 options.executable_identity;
+}), .identity = (blk_u_106: {
+        break :blk_u_106 options.executable_identity;
 
-}), .image_form = (blk_u_99: {
-        break :blk_u_99 options.image_form;
+}), .image_form = (blk_u_107: {
+        break :blk_u_107 options.image_form;
 
-}), .thread_count = (blk_u_100: {
-        break :blk_u_100 options.threadCount();
+}), .thread_count = (blk_u_108: {
+        break :blk_u_108 options.threadCount();
 
-}), .lists_inlined_strings = (blk_u_101: {
-        break :blk_u_101 options.lists_modules;
+}), .lists_inlined_strings = (blk_u_109: {
+        break :blk_u_109 options.lists_modules;
 
 }) };
-        var engine_options = (blk_catch_74: { break :blk_catch_74 ((EngineOptions.create(allocator, request)) catch |__ce_74| { _ = &__ce_74; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
+        var engine_options = (blk_catch_85: { break :blk_catch_85 ((EngineOptions.create(allocator, request)) catch |__ce_85| { _ = &__ce_85; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
         _ = &engine_options;
         var build = Build.init(allocator, options, engine_options.limitValues());
         _ = &build;
@@ -3186,8 +3274,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__build_moved) { __build_moved = true; build.__cp_deinit(); } break :blk {}; });
         }
-        const aot_ptr = (blk_u_102: {
-        break :blk_u_102 options.aot;
+        const aot_ptr = (blk_u_110: {
+        break :blk_u_110 options.aot;
 
 });
         var hands_beside = true;
@@ -3208,10 +3296,10 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(stage) };
         }
-        var added_names = (blk_catch_75: { break :blk_catch_75 ((collectNamesAddedToBuiltins(allocator, (&output.program))) catch |__ce_75| { _ = &__ce_75; _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
+        var added_names = (blk_catch_86: { break :blk_catch_86 ((collectNamesAddedToBuiltins(allocator, (&output.program))) catch |__ce_86| { _ = &__ce_86; _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
         return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) }; }); });
         _ = &added_names;
-        var bytes = (blk_catch_76: { break :blk_catch_76 ((build.emitProgram((&output))) catch |__ce_76| { _ = &__ce_76; for (added_names.items) |*an| {
+        var bytes = (blk_catch_87: { break :blk_catch_87 ((build.emitProgram((&output))) catch |__ce_87| { _ = &__ce_87; for (added_names.items) |*an| {
             _ = &an;
             _ = (an.*).__cp_deinit();
         }
@@ -3224,8 +3312,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__bytes_moved) { __bytes_moved = true; bytes.__cp_deinit(); } break :blk {}; });
         }
-        if ((blk_u_104: {
-        break :blk_u_104 aot_ptr.checks_only;
+        if ((blk_u_112: {
+        break :blk_u_112 aot_ptr.checks_only;
 
 })) {
             _ = engine_options.checkOnly();
@@ -3246,13 +3334,13 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) };
         }
-        var eng = (blk_catch_77: { break :blk_catch_77 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_106: {
-        break :blk_u_106 (&engine_options.record);
+        var eng = (blk_catch_88: { break :blk_catch_88 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_114: {
+        break :blk_u_114 (&engine_options.record);
 
-}), "")) catch |__ce_77| { _ = &__ce_77; var msg = std.array_list.Managed(u8).init(allocator);
+}), "")) catch |__ce_88| { _ = &__ce_88; var msg = std.array_list.Managed(u8).init(allocator);
         _ = &msg;
-        _ = (blk_catch_78: { break :blk_catch_78 ((msg.appendSlice("engine compilation failed")) catch |__ce_78| { _ = &__ce_78;  }); });
-        _ = (blk_catch_79: { break :blk_catch_79 ((build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) catch |__ce_79| { _ = &__ce_79;  }); });
+        _ = (blk_catch_89: { break :blk_catch_89 ((msg.appendSlice("engine compilation failed")) catch |__ce_89| { _ = &__ce_89;  }); });
+        _ = (blk_catch_90: { break :blk_catch_90 ((build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) catch |__ce_90| { _ = &__ce_90;  }); });
         for (added_names.items) |*an| {
             _ = &an;
             _ = (an.*).__cp_deinit();
@@ -3267,8 +3355,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         if (((engine_options.makesImage() and (eng.image() == null)) and (!build.diagnostics.hasErrors()))) {
             var msg = std.array_list.Managed(u8).init(allocator);
             _ = &msg;
-            _ = (blk_catch_80: { break :blk_catch_80 ((msg.appendSlice("the engine returned neither an image nor an error")) catch |__ce_80| { _ = &__ce_80;  }); });
-            _ = (blk_catch_81: { break :blk_catch_81 ((build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) catch |__ce_81| { _ = &__ce_81;  }); });
+            _ = (blk_catch_91: { break :blk_catch_91 ((msg.appendSlice("the engine returned neither an image nor an error")) catch |__ce_91| { _ = &__ce_91;  }); });
+            _ = (blk_catch_92: { break :blk_catch_92 ((build.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Any), .message = msg })) catch |__ce_92| { _ = &__ce_92;  }); });
         }
         const has_errors = build.diagnostics.hasErrors();
         const is_internal = build.diagnostics.hasInternalErrors();
@@ -3296,10 +3384,10 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         _ = &imps;
         for (build.importers.items) |imp| {
             _ = &imp;
-            _ = (blk_catch_82: { break :blk_catch_82 ((imps.append(imp)) catch |__ce_82| { _ = &__ce_82;  }); });
+            _ = (blk_catch_93: { break :blk_catch_93 ((imps.append(imp)) catch |__ce_93| { _ = &__ce_93;  }); });
         }
         _ = build.importers.clearRetainingCapacity();
-        var comp = Compilation{ .engine = (blk_mv_109: { __eng_moved = true; break :blk_mv_109 (blk: { __eng_moved = true; break :blk eng; }); }), .summary = (blk_mv_110: { __summary_moved = true; break :blk_mv_110 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_111: { __workers_moved = true; break :blk_mv_111 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
+        var comp = Compilation{ .engine = (blk_mv_117: { __eng_moved = true; break :blk_mv_117 (blk: { __eng_moved = true; break :blk eng; }); }), .summary = (blk_mv_118: { __summary_moved = true; break :blk_mv_118 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_119: { __workers_moved = true; break :blk_mv_119 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
         _ = &comp;
         var __comp_moved = false; _ = &__comp_moved;
         defer if (!__comp_moved) { __comp_moved = true; cp_drop(comp); };
@@ -3307,5 +3395,5 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__comp_moved) { __comp_moved = true; comp.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = is_internal, .statistics = stats_copy, .has_compilation = true } };
         }
-        return CompileOutcome{ .Ok = (blk_mv_112: { __comp_moved = true; break :blk_mv_112 (blk: { __comp_moved = true; break :blk comp; }); }) };
+        return CompileOutcome{ .Ok = (blk_mv_120: { __comp_moved = true; break :blk_mv_120 (blk: { __comp_moved = true; break :blk comp; }); }) };
 }

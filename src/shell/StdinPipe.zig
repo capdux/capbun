@@ -78,7 +78,7 @@ pub const StdinPipe = @This();
 sink: *jsc.WebCore.FileSink,
 done: jsc.Strong.Optional = .empty,
 
-pub fn open(interp: *Interpreter, global: *jsc.JSGlobalObject, body: *jsc.WebCore.Body.Value, streams_files: bool) bun.JSError!?OpenResult {
+pub fn open(interp: *Interpreter, global: *jsc.JSGlobalObject, body: *jsc.WebCore.Body.Value, existing_stream: ?jsc.WebCore.ReadableStream, streams_files: bool) bun.JSError!?OpenResult {
         var stream_opt: ?jsc.WebCore.ReadableStream = null;
         _ = &stream_opt;
         switch (body.*) {
@@ -92,7 +92,8 @@ return global.throwValue(body.Error.toJS(global));
 if ((((body.Locked.promise != null) or body.Locked.is_being_cloned) or (body.Locked.action != .none))) {
             return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
         }
-        if (body.Locked.readable.get(global)) |existing| {
+        const found_existing = ((existing_stream) orelse (body.Locked.readable.get(global)));
+        if (found_existing) |existing| {
             _ = &existing;
             if (existing.isDisturbed(global)) {
                 return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
@@ -104,7 +105,18 @@ if ((((body.Locked.promise != null) or body.Locked.is_being_cloned) or (body.Loc
             stream_opt = existing;
         } else {
             const stream_val = try body.toReadableStream(global);
-            stream_opt = try jsc.WebCore.ReadableStream.fromJS(stream_val, global);
+            const created_opt = try jsc.WebCore.ReadableStream.fromJS(stream_val, global);
+            if (created_opt) |created| {
+                _ = &created;
+                if (created.isDisturbed(global)) {
+                    return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
+                }
+                const isLockedFn = jsc.WebCore.ReadableStream.isLocked;
+                if (isLockedFn(created, global)) {
+                    return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
+                }
+                stream_opt = created;
+            }
         }
 },
 .Blob => {

@@ -39,7 +39,7 @@ extern "C" const char* Bun__removableFeatureName(uint16_t index)
 {
     for (const auto& entry : Bun::removableFeatureTexts) {
         if (entry.index == index)
-            return entry.text.characters();
+            return entry.name.characters();
     }
     return nullptr;
 }

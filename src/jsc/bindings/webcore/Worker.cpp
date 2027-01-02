@@ -41,6 +41,8 @@
 #include <JavaScriptCore/IteratorOperations.h>
 #include <JavaScriptCore/JSArrayBuffer.h>
 #include <JavaScriptCore/ScriptCallStack.h>
+#include <JavaScriptCore/Weak.h>
+#include <JavaScriptCore/WeakInlines.h>
 #include <wtf/TZoneMallocInlines.h>
 #include <wtf/Scope.h>
 #include "SerializedScriptValue.h"
@@ -720,6 +722,46 @@ JSC_DEFINE_HOST_FUNCTION(jsFunctionIsMarkedAsUntransferable,
     return JSValue::encode(jsBoolean(false));
 }
 
+static thread_local JSC::JSGlobalObject* s_nodeWorkerStdioGlobalObject = nullptr;
+static thread_local JSC::Weak<JSC::JSObject> s_nodeWorkerStdioPorts;
+static thread_local JSC::Weak<JSC::JSObject> s_nodeWorkerStdioFactory;
+
+extern "C" JSC::EncodedJSValue Bun__NodeWorker__stdioPorts(JSC::JSGlobalObject* globalObject)
+{
+    if (globalObject && s_nodeWorkerStdioGlobalObject == globalObject) {
+        if (auto* ports = s_nodeWorkerStdioPorts.get())
+            return JSValue::encode(ports);
+    }
+    return JSValue::encode(jsUndefined());
+}
+
+extern "C" JSC::EncodedJSValue Bun__NodeWorker__stdioStreamFactory(JSC::JSGlobalObject* globalObject)
+{
+    if (globalObject && s_nodeWorkerStdioGlobalObject == globalObject) {
+        if (auto* factory = s_nodeWorkerStdioFactory.get())
+            return JSValue::encode(factory);
+    }
+    return JSValue::encode(jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsSetStdioPorts,
+    (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))
+{
+    auto* globalObject = dynamicDowncast<Zig::GlobalObject>(lexicalGlobalObject);
+    if (!globalObject) [[unlikely]]
+        return JSValue::encode(jsUndefined());
+    auto* ports = callFrame->argument(0).getObject();
+    if (!ports)
+        return JSValue::encode(jsUndefined());
+    s_nodeWorkerStdioGlobalObject = globalObject;
+    s_nodeWorkerStdioPorts = JSC::Weak<JSC::JSObject>(ports);
+    if (auto* factory = callFrame->argument(1).getObject())
+        s_nodeWorkerStdioFactory = JSC::Weak<JSC::JSObject>(factory);
+    else
+        s_nodeWorkerStdioFactory.clear();
+    return JSValue::encode(jsUndefined());
+}
+
 JSValue createNodeWorkerThreadsBinding(Zig::GlobalObject* globalObject)
 {
     VM& vm = globalObject->vm();
@@ -757,7 +799,7 @@ JSValue createNodeWorkerThreadsBinding(Zig::GlobalObject* globalObject)
     ASSERT(environmentData);
     globalObject->setNodeWorkerEnvironmentData(environmentData);
 
-    JSObject* array = constructEmptyArray(globalObject, nullptr, 11);
+    JSObject* array = constructEmptyArray(globalObject, nullptr, 12);
     RETURN_IF_EXCEPTION(scope, {});
     array->putDirectIndex(globalObject, 0, workerData);
     array->putDirectIndex(globalObject, 1, threadId);
@@ -770,6 +812,7 @@ JSValue createNodeWorkerThreadsBinding(Zig::GlobalObject* globalObject)
     array->putDirectIndex(globalObject, 8, JSFunction::create(vm, globalObject, 1, "markAsUntransferable"_s, jsFunctionMarkAsUntransferable, ImplementationVisibility::Public, NoIntrinsic));
     array->putDirectIndex(globalObject, 9, JSFunction::create(vm, globalObject, 1, "isMarkedAsUntransferable"_s, jsFunctionIsMarkedAsUntransferable, ImplementationVisibility::Public, NoIntrinsic));
     array->putDirectIndex(globalObject, 10, JSFunction::create(vm, globalObject, 1, "markAsUncloneable"_s, jsFunctionMarkAsUncloneable, ImplementationVisibility::Public, NoIntrinsic));
+    array->putDirectIndex(globalObject, 11, JSFunction::create(vm, globalObject, 1, "setStdioPorts"_s, jsSetStdioPorts, ImplementationVisibility::Public, NoIntrinsic));
     return array;
 }
 

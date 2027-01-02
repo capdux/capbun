@@ -8,6 +8,7 @@ import lower_stage from "./compile/lower_stage.cp";
 import link_stage from "./compile/link_stage.cp";
 import diag_codes from "./diagnostic_codes.cp";
 import diagnostics_mod from "./diagnostics.cp";
+import diag_sink from "./diagnostics/sink.cp";
 import emit_layout from "./emit/layout.cp";
 import emit_tables from "./emit/tables.cp";
 import wire_records from "./emit/wire_records.cp";
@@ -772,7 +773,10 @@ pub struct Build {
                 all_sources.append(if (ep.len > 0) ast_lower.readEntrySource(_.allocator, ep) else "") catch {};
             }
         } else {
-            discoverModulesDFS(_.allocator, entry_paths.items, _.module_resolver, *all_paths, *all_sources, *owned_paths, *resolved_deps);
+            discoverModulesDFS(_.allocator, entry_paths.items, _.module_resolver, *all_paths, *all_sources, *owned_paths, *resolved_deps, unsafe { &_.options.load.externals }, *_.diagnostics);
+        }
+        if (_.diagnostics.hasErrors()) {
+            return FrontEndOutput.init(_.allocator);
         }
         const raw_exts = unsafe { _.options.load.externals.packages.items };
         let ex_i: usize = 0;
@@ -1021,7 +1025,7 @@ pub struct Build {
             runs_in_place: runs_in_place,
             admits_inspector: unsafe { aot_ptr.admits_inspector },
             isolates_code_from_disk: unsafe { aot_ptr.isolates_code_from_disk },
-            counts_executions: false,
+            counts_executions: unsafe { aot_ptr.counts_executions },
             output: bind_output,
             explain: explains,
             project_root: proj_root,
@@ -1110,7 +1114,7 @@ pub struct Build {
             minifies_whitespace: unsafe { _.options.minifies_whitespace },
             hides_names: hides_names,
             obfuscates: obfuscates,
-            counts_executions: false,
+            counts_executions: unsafe { aot_ptr.counts_executions },
             lowers_small_files_in_parts: false,
             explains_causes: explains != 0,
             has_explicit_thread_count: (unsafe { aot_ptr.thread_count } ?? 0) > 0,
@@ -1318,6 +1322,26 @@ pub struct Build {
                 function_source: move fn_src_buf,
                 lowered: move lowered_mod,
             });
+            const is_runtime_mod = if (mod_i < lowered_units.items.len) lowered_units.items[mod_i].project == .Runtime else false;
+            let texts_ok = true;
+            output.texts.modules.ensureUnusedCapacity(1) catch {
+                texts_ok = false;
+            };
+            if (texts_ok) {
+                let txt_path = std.array_list.Managed(u8).init(_.allocator);
+                if (path_slice.len > 0) {
+                    txt_path.appendSlice(path_slice) catch {};
+                }
+                let txt_src = std.array_list.Managed(u8).init(_.allocator);
+                if (unit_file_idx < all_sources.items.len) {
+                    txt_src.appendSlice(all_sources.items[unit_file_idx]) catch {};
+                }
+                output.texts.modules.appendAssumeCapacity(SourceTextEntry{
+                    path: move txt_path,
+                    function_source: move txt_src,
+                    is_runtime: is_runtime_mod,
+                });
+            }
             mod_i += 1;
         }
         for (on of link_program.opened_names.items) {
@@ -2041,6 +2065,31 @@ fn resolveModulePath(
     return null;
 }
 
+fn isExternalSpec(externals: *const options_mod.Externals!, spec: []const u8): bool {
+    const ext = unsafe { externals };
+    if (ext.are_all_packages) {
+        if (!isRelativeSpec(spec) && !std.mem.startsWith(u8, spec, "/")) {
+            return true;
+        }
+    }
+    for (pkg of ext.packages.items) {
+        const p = pkg.items;
+        if (std.mem.eql(u8, spec, p)) return true;
+        if (spec.len > p.len && std.mem.startsWith(u8, spec, p) && spec[p.len] == '/') return true;
+    }
+    for (ep of ext.paths.items) {
+        if (std.mem.eql(u8, spec, ep.items)) return true;
+    }
+    for (pat of ext.patterns.items) {
+        const pre = pat.first.items;
+        const suf = pat.second.items;
+        if (spec.len >= pre.len + suf.len && std.mem.startsWith(u8, spec, pre) && std.mem.endsWith(u8, spec, suf)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 fn discoverModulesDFS(
     allocator: std.mem.Allocator,
     entry_paths: []const []const u8,
@@ -2049,6 +2098,8 @@ fn discoverModulesDFS(
     all_sources: *std.array_list.Managed([]const u8),
     owned_paths: *std.array_list.Managed([]u8),
     resolved_deps: *ast_lower.ResolvedDeps,
+    externals: *const options_mod.Externals!,
+    diagnostics: *Diagnostics,
 ) {
     let visited = std.StringHashMap([]const u8).init(allocator);
     defer visited.deinit();
@@ -2062,7 +2113,7 @@ fn discoverModulesDFS(
             all_sources.append("") catch {};
             continue;
         }
-        discoverVisitDFS(allocator, ep, module_resolver, *visited, all_paths, all_sources, owned_paths, resolved_deps);
+        discoverVisitDFS(allocator, ep, module_resolver, *visited, all_paths, all_sources, owned_paths, resolved_deps, externals, diagnostics);
     }
 }
 
@@ -2075,6 +2126,8 @@ fn discoverVisitDFS(
     all_sources: *std.array_list.Managed([]const u8),
     owned_paths: *std.array_list.Managed([]u8),
     resolved_deps: *ast_lower.ResolvedDeps,
+    externals: *const options_mod.Externals!,
+    diagnostics: *Diagnostics,
 ) {
     if (visited.contains(file_path)) return;
     visited.put(file_path, file_path) catch return;
@@ -2100,7 +2153,15 @@ fn discoverVisitDFS(
                         continue;
                     };
                     resolved_deps.put(file_path, spec, resolved) catch {};
-                    discoverVisitDFS(allocator, resolved, module_resolver, visited, all_paths, all_sources, owned_paths, resolved_deps);
+                    discoverVisitDFS(allocator, resolved, module_resolver, visited, all_paths, all_sources, owned_paths, resolved_deps, externals, diagnostics);
+                } else if ((isRelativeSpec(spec) || std.mem.startsWith(u8, spec, "/")) && !isExternalSpec(externals, spec)) {
+                    let msg_text = std.array_list.Managed(u8).init(allocator);
+                    msg_text.appendSlice("Could not resolve: \"") catch {};
+                    msg_text.appendSlice(spec) catch {};
+                    msg_text.appendSlice("\" (") catch {};
+                    msg_text.appendSlice(file_path) catch {};
+                    msg_text.appendSlice(":1:1)") catch {};
+                    diagnostics.addInternalError(InternalError{ stage: @intFromEnum(Stage.Load), message: move msg_text }) catch {};
                 }
             }
         }
@@ -2885,12 +2946,25 @@ pub fn linkProgramWithResolver(
     log: *Log,
     module_resolver: ModuleResolver?,
 ): LinkOutcome {
-    * = log;
     let build = Build.init(allocator, options, LimitValues.forHost());
     defer build.~init();
     build.module_resolver = module_resolver;
     let output = build.runFrontEnd();
     if (stage := build.stopIfErrors(.Load)) {
+        for (ie of build.diagnostics.internal_errors.items) {
+            let text_copy = std.array_list.Managed(u8).init(allocator);
+            text_copy.appendSlice(ie.message.items) catch {};
+            let msg_copy = diag_sink.Msg{
+                kind: .Err,
+                data: diag_sink.MsgData{
+                    text: move text_copy,
+                    location: null,
+                },
+                notes: std.array_list.Managed(diag_sink.MsgData).init(allocator),
+            };
+            log.errors += 1;
+            log.addMsg(move msg_copy) catch {};
+        }
         output.~init();
         return LinkOutcome{ Failed: build.failAt(stage) };
     }

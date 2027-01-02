@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 comptime {
@@ -1011,7 +1011,8 @@ pub fn getALPNExDataIndex() c_int {
 }
 
 pub fn attachALPN(ssl_ptr: *BoringSSL.SSL, tls: *TLSSocket, is_server: bool) void {
-        if (((tls.protos == null) and (!tls.alpn_callback.has()))) {
+        const has_handler_alpn = (if (tls.handlers) |h| (h.onAlpnCallback != .zero) else false);
+        if ((((tls.protos == null) and (!tls.alpn_callback.has())) and (!has_handler_alpn))) {
             return;
         }
         if (is_server) {
@@ -1044,30 +1045,120 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
         _ = &_keepalive;
         var ___keepalive_moved = false; _ = &___keepalive_moved;
         defer if (!___keepalive_moved) { ___keepalive_moved = true; cp_drop(_keepalive); };
+        if (this_ptr.handlers) |h| {
+            _ = &h;
+            const on_alpn = h.onAlpnCallback;
+            if ((((on_alpn != .zero) and (blk_u_4: {
+            break :blk_u_4 (@intFromPtr(in_buf) != 0);
+
+})) and (inlen > 0))) {
+                var _scope_guard = HandlersScopeGuard(TLSSocket, @TypeOf(h.enter())){ .socket = this_ptr, .scope = h.enter() };
+                _ = &_scope_guard;
+                var ___scope_guard_moved = false; _ = &___scope_guard_moved;
+                defer if (!___scope_guard_moved) { ___scope_guard_moved = true; cp_drop(_scope_guard); };
+                const g = h.globalObject;
+                const this_value = this_ptr.getThisValue(g);
+                const in_slice: []const u8 = (blk_u_5: {
+                break :blk_u_5 in_buf[0..inlen];
+
+});
+                const buffer = (blk_catch_11: { break :blk_catch_11 ((JSValue.createBufferFromLength(g, in_slice.len)) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!g.vm().hasTerminationRequest()))) {
+                    this_ptr.alpn_error_dispatched = true;
+                    _ = h.callErrorHandler(this_value, (&.{ this_value, g.takeError(e) }));
+                }
+                return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+                if (buffer.asArrayBuffer(g)) |ab| {
+                    _ = &ab;
+                    _ = @memcpy(ab.byteSlice()[0..in_slice.len], in_slice);
+                }
+                var js_sn = jsc.JSValue.js_undefined;
+                _ = &js_sn;
+                if (BoringSSL.SSL_get_servername(ssl, BoringSSL.TLSEXT_NAMETYPE_host_name)) |sn| {
+                    _ = &sn;
+                    js_sn = (blk_catch_12: { break :blk_catch_12 ((bun.String.createUTF8ForJS(g, std.mem.span(sn))) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!g.vm().hasTerminationRequest()))) {
+                        this_ptr.alpn_error_dispatched = true;
+                        _ = h.callErrorHandler(this_value, (&.{ this_value, g.takeError(e) }));
+                    }
+                    return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+                }
+                const result = (blk_catch_13: { break :blk_catch_13 ((on_alpn.call(g, this_value, (&.{ this_value, js_sn, buffer }))) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!g.vm().hasTerminationRequest()))) {
+                    this_ptr.alpn_error_dispatched = true;
+                    _ = h.callErrorHandler(this_value, (&.{ this_value, g.takeError(e) }));
+                }
+                return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+                if ((this_ptr.socket.isDetached() or this_ptr.socket.isClosed())) {
+                    return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+                }
+                if (result.toError()) |err_val| {
+                    _ = &err_val;
+                    this_ptr.alpn_error_dispatched = true;
+                    _ = h.callErrorHandler(this_value, (&.{ this_value, err_val }));
+                    return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+                }
+                if ((!(result.isBoolean() and (!result.toBoolean())))) {
+                    var sel = (blk_catch_14: { break :blk_catch_14 ((result.toSlice(g, bun.default_allocator)) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!g.vm().hasTerminationRequest()))) {
+                        this_ptr.alpn_error_dispatched = true;
+                        _ = h.callErrorHandler(this_value, (&.{ this_value, g.takeError(e) }));
+                    }
+                    return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+                    _ = &sel;
+                    var _guard_sel = DeinitGuard(@TypeOf(sel)){ .ptr = (blk_u_6: {
+                    break :blk_u_6 (&sel);
+
+}) };
+                    _ = &_guard_sel;
+                    var ___guard_sel_moved = false; _ = &___guard_sel_moved;
+                    defer if (!___guard_sel_moved) { ___guard_sel_moved = true; cp_drop(_guard_sel); };
+                    const sel_bytes = sel.slice();
+                    if ((((!result.isString()) or (sel_bytes.len == 0)) or (sel_bytes.len > 255))) {
+                        return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+                    }
+                    var m_off: usize = 0;
+                    _ = &m_off;
+                    while ((m_off < in_slice.len)) {
+                        const plen: usize = cp_cast_int(usize, in_slice[@as(usize, @intCast(m_off))]);
+                        m_off = (m_off + 1);
+                        if (((m_off + plen) > in_slice.len)) {
+                            break;
+                        }
+                        const cand = in_slice[m_off..(m_off + plen)];
+                        if (std.mem.eql(u8, cand, sel_bytes)) {
+                            {
+                                out[0] = bun.cast([*c]const u8, cand.ptr);
+                                outlen[0] = @as(u8, @intCast(plen));
+                            }
+                            return BoringSSL.SSL_TLSEXT_ERR_OK;
+                        }
+                        m_off = (m_off + plen);
+                    }
+                    return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
+                }
+            }
+        }
         if (this_ptr.alpn_callback.get()) |cb| {
             _ = &cb;
             const h = ((this_ptr.handlers) orelse { return BoringSSL.SSL_TLSEXT_ERR_NOACK; });
             const g = h.globalObject;
-            const in_slice: []const u8 = (if (((blk_u_4: {
-            break :blk_u_4 (@intFromPtr(in_buf) != 0);
+            const in_slice: []const u8 = (if (((blk_u_7: {
+            break :blk_u_7 (@intFromPtr(in_buf) != 0);
 
-}) and (inlen > 0))) (blk_u_5: {
-            break :blk_u_5 in_buf[0..inlen];
+}) and (inlen > 0))) (blk_u_8: {
+            break :blk_u_8 in_buf[0..inlen];
 
 }) else "");
-            const proto_array = (blk_catch_11: { break :blk_catch_11 ((jsc.JSValue.createEmptyArray(g, 0)) catch |__ce_11| { _ = &__ce_11; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+            const proto_array = (blk_catch_15: { break :blk_catch_15 ((jsc.JSValue.createEmptyArray(g, 0)) catch |__ce_15| { _ = &__ce_15; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
             var off: usize = 0;
             _ = &off;
             var idx: u32 = 0;
             _ = &idx;
             while ((off < in_slice.len)) {
-                const plen: usize = (if (comptime @typeInfo(@TypeOf(in_slice[@as(usize, @intCast(off))])) == .@"enum") cp_cast_int(usize, @intFromEnum(in_slice[@as(usize, @intCast(off))])) else if (comptime @typeInfo(@TypeOf(in_slice[@as(usize, @intCast(off))])) == .pointer and @typeInfo(@TypeOf(in_slice[@as(usize, @intCast(off))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_slice[@as(usize, @intCast(off))])) else cp_cast_int(usize, in_slice[@as(usize, @intCast(off))]));
+                const plen: usize = cp_cast_int(usize, in_slice[@as(usize, @intCast(off))]);
                 off = (off + 1);
                 if (((off + plen) > in_slice.len)) {
                     break;
                 }
-                const p_js = (blk_catch_12: { break :blk_catch_12 ((bun.String.createUTF8ForJS(g, in_slice[off..(off + plen)])) catch |__ce_12| { _ = &__ce_12; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
-                _ = (blk_catch_13: { break :blk_catch_13 ((proto_array.putIndex(g, idx, p_js)) catch |__ce_13| { _ = &__ce_13; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+                const p_js = (blk_catch_16: { break :blk_catch_16 ((bun.String.createUTF8ForJS(g, in_slice[off..(off + plen)])) catch |__ce_16| { _ = &__ce_16; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+                _ = (blk_catch_17: { break :blk_catch_17 ((proto_array.putIndex(g, idx, p_js)) catch |__ce_17| { _ = &__ce_17; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
                 idx = (idx + 1);
                 off = (off + plen);
             }
@@ -1075,7 +1166,7 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
             _ = &js_sn;
             if (BoringSSL.SSL_get_servername(ssl, BoringSSL.TLSEXT_NAMETYPE_host_name)) |sn| {
                 _ = &sn;
-                js_sn = (blk_catch_14: { break :blk_catch_14 ((bun.String.createUTF8ForJS(g, std.mem.span(sn))) catch |__ce_14| { _ = &__ce_14; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+                js_sn = (blk_catch_18: { break :blk_catch_18 ((bun.String.createUTF8ForJS(g, std.mem.span(sn))) catch |__ce_18| { _ = &__ce_18; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
             }
             const arg_obj = jsc.JSValue.createEmptyObject(g, 2);
             _ = arg_obj.put(g, ZigString.static("servername"), js_sn);
@@ -1114,7 +1205,7 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
                     this_arg = js_val;
                 }
             }
-            const result = (blk_catch_18: { break :blk_catch_18 ((cb.call(g, this_arg, (&args))) catch |e| { _ = &e; if ((!(((e == error.JSTerminated) or h.vm.isShuttingDown()) or g.vm().hasTerminationRequest()))) {
+            const result = (blk_catch_22: { break :blk_catch_22 ((cb.call(g, this_arg, (&args))) catch |e| { _ = &e; if ((!(((e == error.JSTerminated) or h.vm.isShuttingDown()) or g.vm().hasTerminationRequest()))) {
                 _ = g.reportActiveExceptionAsUnhandled(e);
             }
             return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
@@ -1127,10 +1218,10 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
             if ((!result.isString())) {
                 return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL;
             }
-            var sel = (blk_catch_19: { break :blk_catch_19 ((result.toSlice(g, bun.default_allocator)) catch |__ce_19| { _ = &__ce_19; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
+            var sel = (blk_catch_23: { break :blk_catch_23 ((result.toSlice(g, bun.default_allocator)) catch |__ce_23| { _ = &__ce_23; return BoringSSL.SSL_TLSEXT_ERR_ALERT_FATAL; }); });
             _ = &sel;
-            var _guard_sel = DeinitGuard(@TypeOf(sel)){ .ptr = (blk_u_6: {
-            break :blk_u_6 (&sel);
+            var _guard_sel = DeinitGuard(@TypeOf(sel)){ .ptr = (blk_u_9: {
+            break :blk_u_9 (&sel);
 
 }) };
             _ = &_guard_sel;
@@ -1140,7 +1231,7 @@ pub fn selectALPNCallback(ssl: ?*BoringSSL.SSL, out: [*c][*c]const u8, outlen: [
             var m_off: usize = 0;
             _ = &m_off;
             while ((m_off < in_slice.len)) {
-                const plen: usize = (if (comptime @typeInfo(@TypeOf(in_slice[@as(usize, @intCast(m_off))])) == .@"enum") cp_cast_int(usize, @intFromEnum(in_slice[@as(usize, @intCast(m_off))])) else if (comptime @typeInfo(@TypeOf(in_slice[@as(usize, @intCast(m_off))])) == .pointer and @typeInfo(@TypeOf(in_slice[@as(usize, @intCast(m_off))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(in_slice[@as(usize, @intCast(m_off))])) else cp_cast_int(usize, in_slice[@as(usize, @intCast(m_off))]));
+                const plen: usize = cp_cast_int(usize, in_slice[@as(usize, @intCast(m_off))]);
                 m_off = (m_off + 1);
                 if (((m_off + plen) > in_slice.len)) {
                     break;
@@ -1227,6 +1318,7 @@ pub fn NewSocket(comptime ssl: bool) type {
     connection: ?Listener.UnixOrHost = null,
     protos: ?[]const u8,
     alpn_callback: jsc.Strong.Optional = .empty,
+    alpn_error_dispatched: bool = false,
     sni_callback: jsc.Strong.Optional = .empty,
     sni_state: SNIState = .none,
     sni_contexts: std.ArrayListUnmanaged(SNIContextEntry) = .{},
@@ -1446,6 +1538,9 @@ pub fn handleError(self: *@This(), err_value: jsc.JSValue) void {
     
 pub fn handleSSLError(self: *@This(), code: [*:0]const u8, message: [*:0]const u8) void {
         _ = code;
+            if (self.alpn_error_dispatched) {
+                return;
+            }
             const h = self.getHandlers();
             if (((h.vm.scriptExecutionStatus() != .running) or (h.vm.test_isolation_enabled and (self.test_isolation_generation != h.vm.test_isolation_generation)))) {
                 if ((!self.socket.isClosed())) {
@@ -1459,7 +1554,7 @@ pub fn handleSSLError(self: *@This(), code: [*:0]const u8, message: [*:0]const u
             }
             self.flags.authorized = false;
             const globalObject = h.globalObject;
-            const sys_err = jsc.SystemError{ .errno = (-(if (comptime @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))) == .@"enum") cp_cast_int(i32, @intFromEnum(@intFromEnum(bun.sys.SystemErrno.EPROTO))) else if (comptime @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))) == .pointer and @typeInfo(@TypeOf(@intFromEnum(bun.sys.SystemErrno.EPROTO))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@intFromEnum(bun.sys.SystemErrno.EPROTO))) else cp_cast_int(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO)))), .code = bun.String.static("EPROTO"), .message = bun.String.cloneUTF8(std.mem.span(message)), .syscall = bun.String.static("ssl") };
+            const sys_err = jsc.SystemError{ .errno = (-cp_cast_int(i32, @intFromEnum(bun.sys.SystemErrno.EPROTO))), .code = bun.String.static("EPROTO"), .message = bun.String.cloneUTF8(std.mem.span(message)), .syscall = bun.String.static("ssl") };
             if ((h.onError != .zero)) {
                 _ = self.handleError(sys_err.toErrorInstance(globalObject));
             }
@@ -1503,7 +1598,7 @@ pub fn onWritable(self: *@This(), _: Socket) void {
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; cp_drop(_scope_guard); };
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
-            _ = (blk_catch_20: { break :blk_catch_20 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+            _ = (blk_catch_24: { break :blk_catch_24 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
                 return;
             }
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }); });
@@ -1529,7 +1624,7 @@ pub fn onTimeout(self: *@This(), _: Socket) void {
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; cp_drop(_scope_guard); };
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
-            _ = (blk_catch_21: { break :blk_catch_21 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+            _ = (blk_catch_25: { break :blk_catch_25 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
                 return;
             }
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }); });
@@ -1620,10 +1715,10 @@ else => @intFromEnum(bun.sys.SystemErrno.UV_ECONNREFUSED),
             _ = this_value.ensureStillAlive();
             _ = self.this_value.downgrade();
             const err_value = sys_err.toErrorInstance(globalObject);
-            const result = (blk_catch_22: { break :blk_catch_22 ((callback.call(globalObject, this_value, (&.{ this_value, err_value }))) catch |e| { _ = &e; break :blk_catch_22 globalObject.takeException(e); }); });
+            const result = (blk_catch_26: { break :blk_catch_26 ((callback.call(globalObject, this_value, (&.{ this_value, err_value }))) catch |e| { _ = &e; break :blk_catch_26 globalObject.takeException(e); }); });
             if (result.toError()) |err_val| {
                 _ = &err_val;
-                if ((blk_catch_23: { break :blk_catch_23 ((h.rejectPromise(err_val)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 true; }); })) {
+                if ((blk_catch_27: { break :blk_catch_27 ((h.rejectPromise(err_val)) catch |__ce_27| { _ = &__ce_27; break :blk_catch_27 true; }); })) {
                     return;
                 }
                 _ = h.callErrorHandler(this_value, (&.{ this_value, err_val }));
@@ -1739,7 +1834,7 @@ else => {
                             const this_value = self.getThisValue(globalObject);
                             if (((bun.sys.Error.fromCode(.CANCELED, .write).toJS(globalObject)) catch null)) |js_err| {
                                 _ = &js_err;
-                                _ = (blk_catch_25: { break :blk_catch_25 ((callback.call(globalObject, this_value, (&.{ this_value, js_err }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+                                _ = (blk_catch_29: { break :blk_catch_29 ((callback.call(globalObject, this_value, (&.{ this_value, js_err }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
                                     return;
                                 }
                                 _ = handlers.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }); });
@@ -1801,8 +1896,8 @@ pub fn onNewSessionCallback(owner: ?*anyopaque, session_opt: SessionOpt) callcon
             _ = BoringSSL.SSL_SESSION_free(session);
             return;
 });
-            var self_ptr: *This = (blk_u_7: {
-            break :blk_u_7 @ptrCast(@alignCast(owner_ptr));
+            var self_ptr: *This = (blk_u_10: {
+            break :blk_u_10 @ptrCast(@alignCast(owner_ptr));
 
 });
             _ = &self_ptr;
@@ -1811,8 +1906,8 @@ pub fn onNewSessionCallback(owner: ?*anyopaque, session_opt: SessionOpt) callcon
     
 pub fn onFreeSessionSink(owner: ?*anyopaque) callconv(.c) void {
             const owner_ptr = ((owner) orelse { return; });
-            var self_ptr: *This = (blk_u_8: {
-            break :blk_u_8 @ptrCast(@alignCast(owner_ptr));
+            var self_ptr: *This = (blk_u_11: {
+            break :blk_u_11 @ptrCast(@alignCast(owner_ptr));
 
 });
             _ = &self_ptr;
@@ -1845,10 +1940,10 @@ pub fn handleNewSession(self: *@This(), session: *BoringSSL.SSL_SESSION) void {
                 return;
             }
             const buffer_size = @as(usize, @intCast(size));
-            const buffer = (blk_catch_26: { break :blk_catch_26 ((JSValue.createBufferFromLength(globalObject, buffer_size)) catch |__ce_26| { _ = &__ce_26; _ = globalObject.clearException();
+            const buffer = (blk_catch_30: { break :blk_catch_30 ((JSValue.createBufferFromLength(globalObject, buffer_size)) catch |__ce_30| { _ = &__ce_30; _ = globalObject.clearException();
             return; }); });
-            var buffer_ptr = (blk_u_9: {
-            break :blk_u_9 @as([*c]u8, @alignCast(@ptrCast((buffer.asArrayBuffer(globalObject)).?.ptr)));
+            var buffer_ptr = (blk_u_12: {
+            break :blk_u_12 @as([*c]u8, @alignCast(@ptrCast((buffer.asArrayBuffer(globalObject)).?.ptr)));
 
 });
             _ = &buffer_ptr;
@@ -1859,7 +1954,7 @@ pub fn handleNewSession(self: *@This(), session: *BoringSSL.SSL_SESSION) void {
             _ = &_scope_guard;
             var ___scope_guard_moved = false; _ = &___scope_guard_moved;
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; cp_drop(_scope_guard); };
-            _ = (blk_catch_27: { break :blk_catch_27 ((callback.call(globalObject, this_value, (&.{ this_value, buffer }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+            _ = (blk_catch_31: { break :blk_catch_31 ((callback.call(globalObject, this_value, (&.{ this_value, buffer }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
                 return;
             }
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }); });
@@ -1990,7 +2085,7 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
             _ = self.markActive();
-            _ = (blk_catch_28: { break :blk_catch_28 ((h.resolvePromise(this_value)) catch |__ce_28| { _ = &__ce_28;  }); });
+            _ = (blk_catch_32: { break :blk_catch_32 ((h.resolvePromise(this_value)) catch |__ce_32| { _ = &__ce_32;  }); });
             if (globalObject.hasException()) {
                 return;
             }
@@ -2007,7 +2102,7 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
             _ = &_scope_guard;
             var ___scope_guard_moved = false; _ = &___scope_guard_moved;
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; cp_drop(_scope_guard); };
-            const result = (blk_catch_29: { break :blk_catch_29 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; break :blk_catch_29 globalObject.takeException(e); }); });
+            const result = (blk_catch_33: { break :blk_catch_33 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; break :blk_catch_33 globalObject.takeException(e); }); });
             if (result.toError()) |e| {
                 _ = &e;
                 var _inactive_guard = MarkInactiveGuard(This){ .ptr = self };
@@ -2019,7 +2114,7 @@ pub fn onOpen(self: *@This(), socket: Socket) void {
                 } else {
                     _ = log("Already closed", .{});
                 }
-                if ((blk_catch_30: { break :blk_catch_30 ((h.rejectPromise(e)) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 true; }); })) {
+                if ((blk_catch_34: { break :blk_catch_34 ((h.rejectPromise(e)) catch |__ce_34| { _ = &__ce_34; break :blk_catch_34 true; }); })) {
                     return;
                 }
                 _ = h.callErrorHandler(this_value, (&.{ this_value, e }));
@@ -2079,7 +2174,7 @@ pub fn onEnd(self: *@This(), _: Socket) void {
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; cp_drop(_scope_guard); };
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
-            _ = (blk_catch_31: { break :blk_catch_31 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+            _ = (blk_catch_35: { break :blk_catch_35 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
                 return;
             }
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }); });
@@ -2249,14 +2344,14 @@ pub fn onHandshake(self: *@This(), s: Socket, success: i32, ssl_error: uws.us_bu
             var result: jsc.JSValue = jsc.JSValue.zero;
             _ = &result;
             if (is_open) {
-                result = (blk_catch_32: { break :blk_catch_32 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; break :blk_catch_32 globalObject.takeException(e); }); });
+                result = (blk_catch_36: { break :blk_catch_36 ((callback.call(globalObject, this_value, (&.{ this_value }))) catch |e| { _ = &e; break :blk_catch_36 globalObject.takeException(e); }); });
                 if ((h.mode != .server)) {
                     _ = h.onOpen.unprotect();
                     h.onOpen = .zero;
                 }
             } else {
                 const authorization_error: JSValue = (if ((is_altname_err or (((ssl_error.error_no == 0) and hostname_mismatch) and (!self.flags.defers_server_identity)))) ((self.storedVerifyErrorToJS(globalObject)) orelse (JSValue.jsNull())) else (if ((ssl_error.error_no != 0)) try ssl_error.toJS(globalObject) else JSValue.jsNull()));
-                result = (blk_catch_33: { break :blk_catch_33 ((callback.call(globalObject, this_value, (&.{ this_value, JSValue.jsBoolean(authorized), authorization_error }))) catch |e| { _ = &e; break :blk_catch_33 globalObject.takeException(e); }); });
+                result = (blk_catch_37: { break :blk_catch_37 ((callback.call(globalObject, this_value, (&.{ this_value, JSValue.jsBoolean(authorized), authorization_error }))) catch |e| { _ = &e; break :blk_catch_37 globalObject.takeException(e); }); });
             }
             if (result.toError()) |err_value| {
                 _ = &err_value;
@@ -2280,7 +2375,7 @@ pub fn onClose(self: *@This(), socket: Socket, code: c_int, reason: ?*anyopaque)
                 _ = &raw;
                 self.twin = null;
                 raw.poll_ref_owner = null;
-                _ = (blk_catch_34: { break :blk_catch_34 ((raw.onClose(socket, code, reason)) catch |__ce_34| { _ = &__ce_34;  }); });
+                _ = (blk_catch_38: { break :blk_catch_38 ((raw.onClose(socket, code, reason)) catch |__ce_38| { _ = &__ce_38;  }); });
             }
             var _deref_guard = DerefGuard(This){ .ptr = self };
             _ = &_deref_guard;
@@ -2318,7 +2413,7 @@ pub fn onClose(self: *@This(), socket: Socket, code: c_int, reason: ?*anyopaque)
             if ((code > 2)) {
                 js_error = try readErrorFromCloseCode(code).toJS(globalObject);
             }
-            _ = (blk_catch_35: { break :blk_catch_35 ((callback.call(globalObject, this_value, (&.{ this_value, js_error }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+            _ = (blk_catch_39: { break :blk_catch_39 ((callback.call(globalObject, this_value, (&.{ this_value, js_error }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
                 return;
             }
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }); });
@@ -2344,7 +2439,7 @@ pub fn onData(self: *@This(), s: Socket, data: []const u8) void {
             }
             const globalObject = h.globalObject;
             const this_value = self.getThisValue(globalObject);
-            const output_value = (blk_catch_36: { break :blk_catch_36 ((h.binary_type.toJS(data, globalObject)) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+            const output_value = (blk_catch_40: { break :blk_catch_40 ((h.binary_type.toJS(data, globalObject)) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
                 return;
             }
             _ = self.handleError(globalObject.takeError(e));
@@ -2353,7 +2448,7 @@ pub fn onData(self: *@This(), s: Socket, data: []const u8) void {
             _ = &_scope_guard;
             var ___scope_guard_moved = false; _ = &___scope_guard_moved;
             defer if (!___scope_guard_moved) { ___scope_guard_moved = true; cp_drop(_scope_guard); };
-            _ = (blk_catch_37: { break :blk_catch_37 ((callback.call(globalObject, this_value, (&.{ this_value, output_value }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
+            _ = (blk_catch_41: { break :blk_catch_41 ((callback.call(globalObject, this_value, (&.{ this_value, output_value }))) catch |e| { _ = &e; if ((((e == error.JSTerminated) or h.vm.isShuttingDown()) or globalObject.vm().hasTerminationRequest())) {
                 return;
             }
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) })); }); });
@@ -2381,18 +2476,18 @@ pub fn getListener(self: *@This(), _: *jsc.JSGlobalObject) JSValue {
     
 pub fn getReadyState(self: *@This(), _: *jsc.JSGlobalObject) JSValue {
             if ((self.socket.isDetached() or self.flags.bypass_tls)) {
-                return JSValue.jsNumber((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-1)) else cp_cast_int(i32, -1)));
+                return JSValue.jsNumber(cp_cast_int(i32, -1));
             } else {
                 if (self.socket.isClosed()) {
-                    return JSValue.jsNumber((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(i32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(0)) else cp_cast_int(i32, 0)));
+                    return JSValue.jsNumber(cp_cast_int(i32, 0));
                 } else {
                     if (self.socket.isEstablished()) {
-                        return JSValue.jsNumber((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(i32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(1)) else cp_cast_int(i32, 1)));
+                        return JSValue.jsNumber(cp_cast_int(i32, 1));
                     } else {
                         if (self.socket.isShutdown()) {
-                            return JSValue.jsNumber((if (comptime @typeInfo(@TypeOf(-2)) == .@"enum") cp_cast_int(i32, @intFromEnum(-2)) else if (comptime @typeInfo(@TypeOf(-2)) == .pointer and @typeInfo(@TypeOf(-2)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-2)) else cp_cast_int(i32, -2)));
+                            return JSValue.jsNumber(cp_cast_int(i32, -2));
                         } else {
-                            return JSValue.jsNumber((if (comptime @typeInfo(@TypeOf(2)) == .@"enum") cp_cast_int(i32, @intFromEnum(2)) else if (comptime @typeInfo(@TypeOf(2)) == .pointer and @typeInfo(@TypeOf(2)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(2)) else cp_cast_int(i32, 2)));
+                            return JSValue.jsNumber(cp_cast_int(i32, 2));
                         }
                     }
                 }
@@ -2444,7 +2539,7 @@ pub fn getAuthorizationError(self: *@This(), globalObject: *jsc.JSGlobalObject, 
 pub fn write(self: *@This(), globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
             _ = jsc.markBinding(@src());
             if (self.socket.isDetached()) {
-                return JSValue.jsNumber((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-1)) else cp_cast_int(i32, -1)));
+                return JSValue.jsNumber(cp_cast_int(i32, -1));
             }
             var args = callframe.argumentsUndef(5);
             _ = &args;
@@ -2524,7 +2619,7 @@ error.SystemResources => @intFromEnum((if (Environment.isWindows) SE.UV_ENOBUFS 
 error.FileNotFound => @intFromEnum((if (Environment.isWindows) SE.UV_ENOENT else SE.ENOENT)),
 else => @intFromEnum((if (Environment.isWindows) SE.UV_EINVAL else SE.EINVAL)),
 });
-            return (-(if (comptime @typeInfo(@TypeOf(p)) == .@"enum") cp_cast_int(c_int, @intFromEnum(p)) else if (comptime @typeInfo(@TypeOf(p)) == .pointer and @typeInfo(@TypeOf(p)).pointer.size != .slice) cp_cast_int(c_int, @intFromPtr(p)) else cp_cast_int(c_int, p)));
+            return (-cp_cast_int(c_int, p));
     }
     
 pub fn bindImpl(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame, comptime is_v6: bool) bun.JSError!JSValue {
@@ -2543,21 +2638,21 @@ pub fn bindImpl(self: *@This(), globalThis: *jsc.JSGlobalObject, callframe: *jsc
                     return JSValue.jsNumber(negBindErrno(error.InvalidArgument));
                 }
             }
-            const addr_utf8 = ((blk_catch_39: { break :blk_catch_39 ((args.ptr[0].toBunString(globalThis)) catch |__ce_39| { _ = &__ce_39; return JSValue.jsNumber(negBindErrno(error.InvalidArgument)); }); })).toUTF8(default_allocator);
+            const addr_utf8 = ((blk_catch_43: { break :blk_catch_43 ((args.ptr[0].toBunString(globalThis)) catch |__ce_43| { _ = &__ce_43; return JSValue.jsNumber(negBindErrno(error.InvalidArgument)); }); })).toUTF8(default_allocator);
             defer {
             _ = addr_utf8.deinit();
             }
-            const addr = (blk_catch_40: { break :blk_catch_40 (((if (is_v6) std.net.Address.parseIp6(addr_utf8.slice(), @intCast(port_i32)) else std.net.Address.parseIp4(addr_utf8.slice(), @intCast(port_i32)))) catch |__ce_40| { _ = &__ce_40; return JSValue.jsNumber(negBindErrno(error.InvalidArgument)); }); });
-            const sock = (blk_catch_41: { break :blk_catch_41 ((std.posix.socket(addr.any.family, ((std.posix.SOCK.STREAM | std.posix.SOCK.NONBLOCK) | std.posix.SOCK.CLOEXEC), 0)) catch |e| { _ = &e; return JSValue.jsNumber(negBindErrno(e)); }); });
-            const fd = bun.FD.fromNative((if (Environment.isWindows) (blk_u_10: {
-            break :blk_u_10 @ptrCast(sock);
+            const addr = (blk_catch_44: { break :blk_catch_44 (((if (is_v6) std.net.Address.parseIp6(addr_utf8.slice(), @intCast(port_i32)) else std.net.Address.parseIp4(addr_utf8.slice(), @intCast(port_i32)))) catch |__ce_44| { _ = &__ce_44; return JSValue.jsNumber(negBindErrno(error.InvalidArgument)); }); });
+            const sock = (blk_catch_45: { break :blk_catch_45 ((std.posix.socket(addr.any.family, ((std.posix.SOCK.STREAM | std.posix.SOCK.NONBLOCK) | std.posix.SOCK.CLOEXEC), 0)) catch |e| { _ = &e; return JSValue.jsNumber(negBindErrno(e)); }); });
+            const fd = bun.FD.fromNative((if (Environment.isWindows) (blk_u_13: {
+            break :blk_u_13 @ptrCast(sock);
 
 }) else sock));
             if ((!Environment.isWindows)) {
                 const one: i32 = 1;
-                _ = (blk_catch_42: { break :blk_catch_42 ((std.posix.setsockopt(sock, std.posix.SOL.SOCKET, std.posix.SO.REUSEADDR, std.mem.asBytes((&one)))) catch |__ce_42| { _ = &__ce_42;  }); });
+                _ = (blk_catch_46: { break :blk_catch_46 ((std.posix.setsockopt(sock, std.posix.SOL.SOCKET, std.posix.SO.REUSEADDR, std.mem.asBytes((&one)))) catch |__ce_46| { _ = &__ce_46;  }); });
             }
-            _ = (blk_catch_43: { break :blk_catch_43 ((std.posix.bind(sock, (&addr.any), addr.getOsSockLen())) catch |e| { _ = &e; _ = fd.close();
+            _ = (blk_catch_47: { break :blk_catch_47 ((std.posix.bind(sock, (&addr.any), addr.getOsSockLen())) catch |e| { _ = &e; _ = fd.close();
             return JSValue.jsNumber(negBindErrno(e)); }); });
             _ = self.closeBoundFd();
             self.bound_fd = fd;
@@ -2675,7 +2770,7 @@ return JSValue.zero;
 if ((result.wrote == result.total)) {
                 _ = self.internalFlush();
             }
-            return JSValue.jsBoolean(((if (comptime @typeInfo(@TypeOf(@max(result.wrote, 0))) == .@"enum") cp_cast_int(usize, @intFromEnum(@max(result.wrote, 0))) else if (comptime @typeInfo(@TypeOf(@max(result.wrote, 0))) == .pointer and @typeInfo(@TypeOf(@max(result.wrote, 0))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@max(result.wrote, 0))) else cp_cast_int(usize, @max(result.wrote, 0))) == result.total));
+            return JSValue.jsBoolean((cp_cast_int(usize, @max(result.wrote, 0)) == result.total));
 },
 }
     }
@@ -2689,7 +2784,7 @@ pub fn writeOrEndBuffered(self: *@This(), globalObject: *jsc.JSGlobalObject, dat
             var stack_fallback = std.heap.stackFallback((16 * 1024), bun.default_allocator);
             _ = &stack_fallback;
             const allow_string_object = true;
-            var buffer: jsc.Node.StringOrBuffer = (if (data_value.isUndefined()) jsc.Node.StringOrBuffer.empty else (((blk_catch_45: { break :blk_catch_45 ((jsc.Node.StringOrBuffer.fromJSWithEncodingValueAllowStringObject(globalObject, stack_fallback.get(), data_value, encoding_value, allow_string_object)) catch |__ce_45| { _ = &__ce_45; return .fail; }); })) orelse {
+            var buffer: jsc.Node.StringOrBuffer = (if (data_value.isUndefined()) jsc.Node.StringOrBuffer.empty else (((blk_catch_49: { break :blk_catch_49 ((jsc.Node.StringOrBuffer.fromJSWithEncodingValueAllowStringObject(globalObject, stack_fallback.get(), data_value, encoding_value, allow_string_object)) catch |__ce_49| { _ = &__ce_49; return .fail; }); })) orelse {
             if ((!globalObject.hasException())) {
                 const inv_err = globalObject.throwInvalidArgumentTypeValue("data", "string, buffer, or blob", data_value);
                 if ((inv_err == error.JSError)) {
@@ -2700,8 +2795,8 @@ pub fn writeOrEndBuffered(self: *@This(), globalObject: *jsc.JSGlobalObject, dat
             return .fail;
 }));
             _ = &buffer;
-            var _buf_guard = DeinitGuard(jsc.Node.StringOrBuffer){ .ptr = (blk_u_11: {
-            break :blk_u_11 (&buffer);
+            var _buf_guard = DeinitGuard(jsc.Node.StringOrBuffer){ .ptr = (blk_u_14: {
+            break :blk_u_14 (&buffer);
 
 }) };
             _ = &_buf_guard;
@@ -2713,7 +2808,7 @@ pub fn writeOrEndBuffered(self: *@This(), globalObject: *jsc.JSGlobalObject, dat
             if ((self.socket.isShutdown() or self.socket.isClosed())) {
                 return .{ .success = .{ .wrote = -1, .total = (buffer.slice().len + self.buffered_data_for_node_net.len) } };
             }
-            const total_to_write: usize = (buffer.slice().len + (if (comptime @typeInfo(@TypeOf(self.buffered_data_for_node_net.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(self.buffered_data_for_node_net.len)) else if (comptime @typeInfo(@TypeOf(self.buffered_data_for_node_net.len)) == .pointer and @typeInfo(@TypeOf(self.buffered_data_for_node_net.len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.buffered_data_for_node_net.len)) else cp_cast_int(usize, self.buffered_data_for_node_net.len)));
+            const total_to_write: usize = (buffer.slice().len + cp_cast_int(usize, self.buffered_data_for_node_net.len));
             if ((total_to_write == 0)) {
                 if (ssl) {
                     _ = log("total_to_write == 0", .{});
@@ -2814,7 +2909,7 @@ pub fn writeOrEnd(self: *@This(), globalObject: *jsc.JSGlobalObject, args: []jsc
             }
             var stack_fallback = std.heap.stackFallback((16 * 1024), bun.default_allocator);
             _ = &stack_fallback;
-            var buffer: jsc.Node.BlobOrStringOrBuffer = (if (args[0].isUndefined()) jsc.Node.BlobOrStringOrBuffer{ .string_or_buffer = jsc.Node.StringOrBuffer.empty } else (((blk_catch_46: { break :blk_catch_46 ((jsc.Node.BlobOrStringOrBuffer.fromJSWithEncodingValueAllowRequestResponse(globalObject, stack_fallback.get(), args[0], encoding_value, true)) catch |__ce_46| { _ = &__ce_46; return .fail; }); })) orelse {
+            var buffer: jsc.Node.BlobOrStringOrBuffer = (if (args[0].isUndefined()) jsc.Node.BlobOrStringOrBuffer{ .string_or_buffer = jsc.Node.StringOrBuffer.empty } else (((blk_catch_50: { break :blk_catch_50 ((jsc.Node.BlobOrStringOrBuffer.fromJSWithEncodingValueAllowRequestResponse(globalObject, stack_fallback.get(), args[0], encoding_value, true)) catch |__ce_50| { _ = &__ce_50; return .fail; }); })) orelse {
             if ((!globalObject.hasException())) {
                 const inv_err = globalObject.throwInvalidArgumentTypeValue("data", "string, buffer, or blob", args[0]);
                 if ((inv_err == error.JSError)) {
@@ -2825,8 +2920,8 @@ pub fn writeOrEnd(self: *@This(), globalObject: *jsc.JSGlobalObject, args: []jsc
             return .fail;
 }));
             _ = &buffer;
-            var _buf_guard = DeinitGuard(jsc.Node.BlobOrStringOrBuffer){ .ptr = (blk_u_12: {
-            break :blk_u_12 (&buffer);
+            var _buf_guard = DeinitGuard(jsc.Node.BlobOrStringOrBuffer){ .ptr = (blk_u_15: {
+            break :blk_u_15 (&buffer);
 
 }) };
             _ = &_buf_guard;
@@ -3100,7 +3195,7 @@ pub fn end(self: *@This(), globalObject: *jsc.JSGlobalObject, callframe: *jsc.Ca
             _ = &args;
             _ = log("end({d} args)", .{ args.len });
             if (self.socket.isDetached()) {
-                return JSValue.jsNumber((if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(i32, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(-1)) else cp_cast_int(i32, -1)));
+                return JSValue.jsNumber(cp_cast_int(i32, -1));
             }
             _ = self.ref();
             var _deref_guard = DerefGuard(This){ .ptr = self };
@@ -3331,8 +3426,8 @@ pub fn upgradeTLSImpl(self: *@This(), globalObject: *jsc.JSGlobalObject, opts: J
             if (globalObject.hasException()) {
                 return JSValue.zero;
             }
-            var _h_guard = CondDeinitGuard(Handlers){ .ptr = (blk_u_14: {
-            break :blk_u_14 (&h);
+            var _h_guard = CondDeinitGuard(Handlers){ .ptr = (blk_u_17: {
+            break :blk_u_17 (&h);
 
 }), .active = true };
             _ = &_h_guard;
@@ -3449,8 +3544,8 @@ pub fn upgradeTLSImpl(self: *@This(), globalObject: *jsc.JSGlobalObject, opts: J
             var cfg_opt: OptSSLConfig = null;
             _ = &cfg_opt;
             if ((_ssl_opts_guard.val != null)) {
-                cfg_opt = bun.cast(OptSSLConfig, (blk_u_15: {
-                break :blk_u_15 (&_ssl_opts_guard.val.?);
+                cfg_opt = bun.cast(OptSSLConfig, (blk_u_18: {
+                break :blk_u_18 (&_ssl_opts_guard.val.?);
 
 }));
             }
@@ -3656,11 +3751,11 @@ pub fn hasCustomCheckServerIdentity(globalObject: *jsc.JSGlobalObject, opts: JSV
         if ((!opts.isObject())) {
             return false;
         }
-        const tls_val = (((blk_catch_48: { break :blk_catch_48 ((opts.getTruthy(globalObject, "tls")) catch |__ce_48| { _ = &__ce_48; return false; }); })) orelse { return false; });
+        const tls_val = (((blk_catch_52: { break :blk_catch_52 ((opts.getTruthy(globalObject, "tls")) catch |__ce_52| { _ = &__ce_52; return false; }); })) orelse { return false; });
         if ((!tls_val.isObject())) {
             return false;
         }
-        const csi = (((blk_catch_49: { break :blk_catch_49 ((tls_val.getTruthy(globalObject, "checkServerIdentity")) catch |__ce_49| { _ = &__ce_49; return false; }); })) orelse { return false; });
+        const csi = (((blk_catch_53: { break :blk_catch_53 ((tls_val.getTruthy(globalObject, "checkServerIdentity")) catch |__ce_53| { _ = &__ce_53; return false; }); })) orelse { return false; });
         return csi.isCallable();
 }
 
@@ -3708,8 +3803,8 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
         }
         var handlers = try Handlers.fromJS(globalObject, socket_obj, false);
         _ = &handlers;
-        var _handlers_guard = CondDeinitGuard(Handlers){ .ptr = (blk_u_16: {
-        break :blk_u_16 (&handlers);
+        var _handlers_guard = CondDeinitGuard(Handlers){ .ptr = (blk_u_19: {
+        break :blk_u_19 (&handlers);
 
 }), .active = true };
         _ = &_handlers_guard;
@@ -3766,8 +3861,8 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
         var socket_config: ?*jsc.API.ServerConfig.SSLConfig = null;
         _ = &socket_config;
         if ((_ssl_opts_guard.val != null)) {
-            socket_config = bun.cast(OptSSLConfig, (blk_u_17: {
-            break :blk_u_17 (&_ssl_opts_guard.val.?);
+            socket_config = bun.cast(OptSSLConfig, (blk_u_20: {
+            break :blk_u_20 (&_ssl_opts_guard.val.?);
 
 }));
         }
@@ -3830,8 +3925,8 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
                             const ctx_val = try entry.getIndex(globalObject, 1);
                             var name_slice = try name_val.toSlice(globalObject, bun.default_allocator);
                             _ = &name_slice;
-                            var _guard_name = DeinitGuard(@TypeOf(name_slice)){ .ptr = (blk_u_18: {
-                            break :blk_u_18 (&name_slice);
+                            var _guard_name = DeinitGuard(@TypeOf(name_slice)){ .ptr = (blk_u_21: {
+                            break :blk_u_21 (&name_slice);
 
 }) };
                             _ = &_guard_name;
@@ -3872,8 +3967,8 @@ pub fn jsUpgradeDuplexToTLS(globalObject: *jsc.JSGlobalObject, callframe: *jsc.C
         _ssl_opts_guard.val = null;
         _ = tls.ref();
         duplexContext.task = jsc.AnyTask.New(DuplexUpgradeContext, DuplexUpgradeContext.runEvent).init(duplexContext);
-        duplexContext.upgrade = (blk_u_19: {
-        break :blk_u_19 uws.UpgradedDuplex.from(globalObject, .{ .onOpen = @ptrCast((&DuplexUpgradeContext.onOpen)), .onData = @ptrCast((&DuplexUpgradeContext.onData)), .onHandshake = @ptrCast((&DuplexUpgradeContext.onHandshake)), .onClose = @ptrCast((&DuplexUpgradeContext.onClose)), .onEnd = @ptrCast((&DuplexUpgradeContext.onEnd)), .onWritable = @ptrCast((&DuplexUpgradeContext.onWritable)), .onError = @ptrCast((&DuplexUpgradeContext.onError)), .onTimeout = @ptrCast((&DuplexUpgradeContext.onTimeout)), .getOrigin = @ptrCast((&DuplexUpgradeContext.getOrigin)), .ctx = @ptrCast(duplexContext) });
+        duplexContext.upgrade = (blk_u_22: {
+        break :blk_u_22 uws.UpgradedDuplex.from(globalObject, .{ .onOpen = @ptrCast((&DuplexUpgradeContext.onOpen)), .onData = @ptrCast((&DuplexUpgradeContext.onData)), .onHandshake = @ptrCast((&DuplexUpgradeContext.onHandshake)), .onClose = @ptrCast((&DuplexUpgradeContext.onClose)), .onEnd = @ptrCast((&DuplexUpgradeContext.onEnd)), .onWritable = @ptrCast((&DuplexUpgradeContext.onWritable)), .onError = @ptrCast((&DuplexUpgradeContext.onError)), .onTimeout = @ptrCast((&DuplexUpgradeContext.onTimeout)), .getOrigin = @ptrCast((&DuplexUpgradeContext.getOrigin)), .ctx = @ptrCast(duplexContext) });
 
 });
         tls.socket = TLSSocket.Socket.fromDuplex((&duplexContext.upgrade));
@@ -3949,8 +4044,8 @@ pub fn jsCreateSocketPair(global: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JS
         }
         var fds_: [2]std.c.fd_t = undefined;
         _ = &fds_;
-        fds_[0] = (if (comptime @typeInfo(std.c.fd_t) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(std.c.fd_t, @enumFromInt(0)) else if (comptime @typeInfo(std.c.fd_t) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(std.c.fd_t, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(std.c.fd_t, @intFromPtr(0)) else cp_cast_int(std.c.fd_t, 0)) else if (comptime @typeInfo(std.c.fd_t) == .float) cp_cast_float(std.c.fd_t, 0) else @as(std.c.fd_t, 0));
-        fds_[1] = (if (comptime @typeInfo(std.c.fd_t) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(std.c.fd_t, @enumFromInt(0)) else if (comptime @typeInfo(std.c.fd_t) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(std.c.fd_t, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(std.c.fd_t, @intFromPtr(0)) else cp_cast_int(std.c.fd_t, 0)) else if (comptime @typeInfo(std.c.fd_t) == .float) cp_cast_float(std.c.fd_t, 0) else @as(std.c.fd_t, 0));
+        fds_[0] = (blk_as_23: { const __cp_cv_23 = 0; break :blk_as_23 (if (comptime @typeInfo(std.c.fd_t) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_23)) == .int or @typeInfo(@TypeOf(__cp_cv_23)) == .comptime_int)) @as(std.c.fd_t, @enumFromInt(__cp_cv_23)) else if (comptime @typeInfo(std.c.fd_t) == .int) cp_cast_int(std.c.fd_t, __cp_cv_23) else if (comptime @typeInfo(std.c.fd_t) == .float) cp_cast_float(std.c.fd_t, __cp_cv_23) else @as(std.c.fd_t, __cp_cv_23)); });
+        fds_[1] = (blk_as_24: { const __cp_cv_24 = 0; break :blk_as_24 (if (comptime @typeInfo(std.c.fd_t) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_24)) == .int or @typeInfo(@TypeOf(__cp_cv_24)) == .comptime_int)) @as(std.c.fd_t, @enumFromInt(__cp_cv_24)) else if (comptime @typeInfo(std.c.fd_t) == .int) cp_cast_int(std.c.fd_t, __cp_cv_24) else if (comptime @typeInfo(std.c.fd_t) == .float) cp_cast_float(std.c.fd_t, __cp_cv_24) else @as(std.c.fd_t, __cp_cv_24)); });
         const rc = std.c.socketpair(std.posix.AF.UNIX, std.posix.SOCK.STREAM, 0, (&fds_));
         if ((rc != 0)) {
             const err = bun.sys.Error.fromCode(bun.sys.getErrno(rc), .socketpair);
@@ -3973,8 +4068,8 @@ pub fn unwrapNodeHTTPResponseFD(resp: *jsc.API.NodeHTTPResponse) ?bun.FD {
         if (resp.raw_response) |raw_response| {
             _ = &raw_response;
             if (((raw_response == .TCP) or (raw_response == .SSL))) {
-                const sock: *uws.us_socket_t = (blk_u_20: {
-                break :blk_u_20 @ptrCast(raw_response.socket());
+                const sock: *uws.us_socket_t = (blk_u_25: {
+                break :blk_u_25 @ptrCast(raw_response.socket());
 
 });
                 return sock.getFd();
@@ -4167,8 +4262,8 @@ pub export fn us_dispatch_psk(ssl: ?*BoringSSL.SSL, peer_name: ?[*:0]const u8, i
         if (((callback == .zero) or (h.vm.scriptExecutionStatus() != .running))) {
             return 0;
         }
-        const is_server = (blk_u_21: {
-        break :blk_u_21 (@intFromPtr(identity) == 0);
+        const is_server = (blk_u_26: {
+        break :blk_u_26 (@intFromPtr(identity) == 0);
 
 });
         const peer_name_slice: ?[]const u8 = (if (peer_name) |pn| std.mem.span(pn) else null);
@@ -4193,11 +4288,11 @@ pub export fn us_dispatch_psk(ssl: ?*BoringSSL.SSL, peer_name: ?[*:0]const u8, i
         defer if (!___scope_guard_moved) { ___scope_guard_moved = true; cp_drop(_scope_guard); };
         const globalObject = h.globalObject;
         const this_value = this_ptr.getThisValue(globalObject);
-        const peer_name_js: JSValue = (if (peer_name_slice) |pn| (blk_catch_61: { break :blk_catch_61 ((bun.String.createUTF8ForJS(globalObject, pn)) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+        const peer_name_js: JSValue = (if (peer_name_slice) |pn| (blk_catch_65: { break :blk_catch_65 ((bun.String.createUTF8ForJS(globalObject, pn)) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
         }
         return 0; }); }) else JSValue.@"null");
-        const answer = (blk_catch_62: { break :blk_catch_62 ((callback.call(globalObject, this_value, (&.{ this_value, peer_name_js }))) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+        const answer = (blk_catch_66: { break :blk_catch_66 ((callback.call(globalObject, this_value, (&.{ this_value, peer_name_js }))) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
         }
         return 0; }); });
@@ -4205,7 +4300,7 @@ pub export fn us_dispatch_psk(ssl: ?*BoringSSL.SSL, peer_name: ?[*:0]const u8, i
             return 0;
         }
         if ((!is_server)) {
-            const name_val_opt = (blk_catch_63: { break :blk_catch_63 ((answer.get(globalObject, "identity")) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+            const name_val_opt = (blk_catch_67: { break :blk_catch_67 ((answer.get(globalObject, "identity")) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
                 _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
             }
             return 0; }); });
@@ -4213,20 +4308,20 @@ pub export fn us_dispatch_psk(ssl: ?*BoringSSL.SSL, peer_name: ?[*:0]const u8, i
             if ((!name_val.isString())) {
                 return 0;
             }
-            var name_slice_owned = (blk_catch_64: { break :blk_catch_64 ((name_val.toSlice(globalObject, default_allocator)) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+            var name_slice_owned = (blk_catch_68: { break :blk_catch_68 ((name_val.toSlice(globalObject, default_allocator)) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
                 _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
             }
             return 0; }); });
             _ = &name_slice_owned;
-            var _name_guard = DeinitGuard(@TypeOf(name_slice_owned)){ .ptr = (blk_u_22: {
-            break :blk_u_22 (&name_slice_owned);
+            var _name_guard = DeinitGuard(@TypeOf(name_slice_owned)){ .ptr = (blk_u_27: {
+            break :blk_u_27 (&name_slice_owned);
 
 }) };
             _ = &_name_guard;
             var ___name_guard_moved = false; _ = &___name_guard_moved;
             defer if (!___name_guard_moved) { ___name_guard_moved = true; cp_drop(_name_guard); };
             const name_bytes = name_slice_owned.slice();
-            if (((name_bytes.len >= (if (comptime @typeInfo(@TypeOf(identity_size)) == .@"enum") cp_cast_int(usize, @intFromEnum(identity_size)) else if (comptime @typeInfo(@TypeOf(identity_size)) == .pointer and @typeInfo(@TypeOf(identity_size)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(identity_size)) else cp_cast_int(usize, identity_size))) or (std.mem.indexOfScalar(u8, name_bytes, 0) != null))) {
+            if (((name_bytes.len >= cp_cast_int(usize, identity_size)) or (std.mem.indexOfScalar(u8, name_bytes, 0) != null))) {
                 return 0;
             }
             {
@@ -4234,14 +4329,14 @@ pub export fn us_dispatch_psk(ssl: ?*BoringSSL.SSL, peer_name: ?[*:0]const u8, i
                 identity[@as(usize, @intCast(name_bytes.len))] = 0;
             }
         }
-        const key_val_opt = (blk_catch_65: { break :blk_catch_65 ((answer.get(globalObject, "psk")) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
+        const key_val_opt = (blk_catch_69: { break :blk_catch_69 ((answer.get(globalObject, "psk")) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
         }
         return 0; }); });
         const key_val = ((key_val_opt) orelse { return 0; });
         const ab = ((key_val.asArrayBuffer(globalObject)) orelse { return 0; });
         const key_bytes = ab.byteSlice();
-        if ((key_bytes.len > (if (comptime @typeInfo(@TypeOf(psk_size)) == .@"enum") cp_cast_int(usize, @intFromEnum(psk_size)) else if (comptime @typeInfo(@TypeOf(psk_size)) == .pointer and @typeInfo(@TypeOf(psk_size)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(psk_size)) else cp_cast_int(usize, psk_size)))) {
+        if ((key_bytes.len > cp_cast_int(usize, psk_size))) {
             return 0;
         }
         {
@@ -4260,8 +4355,8 @@ pub fn jsUsePsk(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSEr
         const ssl_ptr = ((this_sock.socket.ssl()) orelse { return JSValue.jsBoolean(true); });
         var hint_slice = try arguments.ptr[1].toSlice(global, default_allocator);
         _ = &hint_slice;
-        var _hint_guard = DeinitGuard(@TypeOf(hint_slice)){ .ptr = (blk_u_23: {
-        break :blk_u_23 (&hint_slice);
+        var _hint_guard = DeinitGuard(@TypeOf(hint_slice)){ .ptr = (blk_u_28: {
+        break :blk_u_28 (&hint_slice);
 
 }) };
         _ = &_hint_guard;

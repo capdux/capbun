@@ -1075,11 +1075,12 @@ pub fn loadFromBytes(client: *Lockfile, pm: ?*PackageManager, buf: []u8, allocat
         return LoadResult{ .ok = .{ .lockfile = client, .serializer_result = load_result, .loaded_from_binary_lockfile = true, .format = .binary } };
 }
 
-pub fn isResolvedDependencyDisabled(lockfile: *const Lockfile, dep_id: DependencyID, features: Features, pkg_meta: *const Package.Meta, cpu: Npm.Architecture, os: Npm.OperatingSystem) bool {
-        if (pkg_meta.isDisabled(cpu, os)) {
+pub fn isResolvedDependencyDisabled(lockfile: *const Lockfile, dep_id: DependencyID, features: Features, pkg_meta: *const Package.Meta, cpu: Npm.Architecture, os: Npm.OperatingSystem, libc: Npm.Libc) bool {
+        const dep = lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
+        const target_libc: Npm.Libc = (if (dep.behavior.isOptional()) libc else .all);
+        if (pkg_meta.isDisabled(cpu, os, target_libc)) {
             return true;
         }
-        const dep = lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
         return (!dep.behavior.isPlaced(features));
 }
 

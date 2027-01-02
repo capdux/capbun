@@ -434,7 +434,7 @@ fn selectorRangeString(
     if (range.len == 0) {
         return String{};
     }
-    return builder.append(String, range);
+    return builder.append(String, stripNpmRangeProtocol(range));
 }
 
 fn warnSelectorError(
@@ -580,13 +580,14 @@ fn warnSelectorError(
             parent_hash = String.Builder.stringHash(parent.name);
             parent_name = builder.appendWithHash(String, parent.name, parent_hash.?);
             parent_range = selectorRangeString(parent.range, builder);
-            parent_range_raw = parent.range;
+            parent_range_raw = stripNpmRangeProtocol(parent.range);
         }
+        const target_range_raw = stripNpmRangeProtocol(selector.target.range);
         for (*existing of _.scoped.items) {
             if (existing.target_name_hash == target_hash &&
                 existing.parent_name_hash == parent_hash &&
                 strings.eqlLong(existing.parent_range.slice(buf), parent_range_raw, true) &&
-                strings.eqlLong(existing.target_range.slice(buf), selector.target.range, true))
+                strings.eqlLong(existing.target_range.slice(buf), target_range_raw, true))
             {
                 existing.dep = dep;
                 return;

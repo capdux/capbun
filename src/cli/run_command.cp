@@ -2130,6 +2130,11 @@ pub struct RunCommand {
             if (package_json := root_dir_info.enclosing_package_json) {
                 if (scripts := package_json.scripts) {
                     if (script_content := scripts.get(target_name)) {
+                    if (ctx.bundler_options.aot && !ctx.bundler_options.compile) {
+                        Output.prettyErrorln("<r><red>error<r><d>:<r> --aot does not apply to a package.json script ({s}). It compiles a file: put --aot on the bun command inside the script", .{target_name});
+                        Output.flush();
+                        Global.exit(1);
+                    }
                     log("Found matching script `{s}`", .{script_content});
                     Global.configureAllocator({ long_running: false });
                     this_transpiler.env.map.put("npm_lifecycle_event", target_name) catch unreachable;

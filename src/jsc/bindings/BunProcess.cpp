@@ -3085,9 +3085,37 @@ JSC_DEFINE_HOST_FUNCTION(jsStdioHandleSetBlocking, (JSC::JSGlobalObject * global
     return JSValue::encode(jsNumber(0));
 }
 
+extern "C" JSC::EncodedJSValue Bun__NodeWorker__stdioPorts(JSC::JSGlobalObject*);
+extern "C" JSC::EncodedJSValue Bun__NodeWorker__stdioStreamFactory(JSC::JSGlobalObject*);
+
+// node:worker_threads worker: process.stdout/stderr forward to the parent Worker's
+// worker.stdout/stderr over a MessagePort; process.stdin is port-fed for { stdin: true }
+// and otherwise an already-ended Readable (never the process-wide fd 0). fd 0/1/2 selects the port.
+static JSValue constructNodeWorkerStdioStream(JSC::JSGlobalObject* globalObject, JSC::JSObject* processObject, JSObject* ports, int fd)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+    JSValue factory = JSValue::decode(Bun__NodeWorker__stdioStreamFactory(globalObject));
+    if (!factory.isObject())
+        return jsUndefined();
+    JSC::MarkedArgumentBuffer args;
+    args.append(processObject);
+    args.append(JSC::jsNumber(fd));
+    args.append(ports);
+    auto result = JSC::profiledCall(globalObject, ProfilingReason::API, factory, JSC::getCallData(factory), globalObject->globalThis(), args);
+    if (auto* exception = scope.exception()) {
+        (void)scope.tryClearException();
+        Zig::GlobalObject::reportUncaughtExceptionAtEventLoop(globalObject, exception);
+        return jsUndefined();
+    }
+    return result;
+}
+
 extern "C" void Bun__ForceFileSinkToBeSynchronousForProcessObjectStdio(JSC::JSGlobalObject*, JSC::EncodedJSValue);
 static JSValue constructStdioWriteStream(JSC::JSGlobalObject* globalObject, JSC::JSObject* processObject, int fd)
 {
+    if (auto* ports = JSValue::decode(Bun__NodeWorker__stdioPorts(globalObject)).getObject())
+        return constructNodeWorkerStdioStream(globalObject, processObject, ports, fd);
     auto& vm = JSC::getVM(globalObject);
     auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
 
@@ -3166,6 +3194,8 @@ static JSValue constructStderr(VM& vm, JSObject* processObject)
 static JSValue constructStdin(VM& vm, JSObject* processObject)
 {
     auto* globalObject = processObject->globalObject();
+    if (auto* ports = JSValue::decode(Bun__NodeWorker__stdioPorts(globalObject)).getObject())
+        return constructNodeWorkerStdioStream(globalObject, processObject, ports, 0);
     auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
     JSC::JSFunction* getStdinStream = JSC::JSFunction::create(vm, globalObject, processObjectInternalsGetStdinStreamCodeGenerator(vm), globalObject);
     JSC::MarkedArgumentBuffer args;

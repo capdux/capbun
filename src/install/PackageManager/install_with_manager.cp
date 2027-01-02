@@ -309,11 +309,15 @@ pub fn installWithManager(
                 }
             }
             if (load_result == .ok && load_result.ok.migrated == .yarn) {
+                const top_dir_clean = strings.withoutTrailingSlash(FileSystem.instance.top_level_dir);
                 for (pw of manager.lockfile.pending_package_json_writes.items) {
                     if (std.mem.eql(u8, pw.rel_path, "package.json")) {
                         const rw_source = bun.logger.Source.initPathString(root_package_json_path, pw.bytes);
-                        * = manager.workspace_package_json_cache.getWithSource(manager.allocator, manager.log, &rw_source, {});
-                        break;
+                        * = manager.workspace_package_json_cache.replaceWithSource(manager.allocator, manager.log, &rw_source, {});
+                    } else {
+                        const ws_abs_path = bun.handleOom(std.fmt.allocPrint(manager.allocator, "{s}/{s}", .{ top_dir_clean, pw.rel_path }));
+                        const rw_source = bun.logger.Source.initPathString(ws_abs_path, pw.bytes);
+                        * = manager.workspace_package_json_cache.replaceWithSource(manager.allocator, manager.log, &rw_source, {});
                     }
                 }
             }
@@ -392,6 +396,7 @@ pub fn installWithManager(
                     if (manager.to_update) manager.update_requests else null,
                     mapping,
                 )?;
+                manager.lockfile.overrides.from_resolutions = lockfile.overrides.from_resolutions;
 
                 // Swap package_extensions entries AFTER Package.Diff.generate so `applied` is preserved for diffing.
                 let ext_removed_name_hashes = std.ArrayListUnmanaged(PackageNameHash){};
@@ -836,9 +841,24 @@ pub fn installWithManager(
                         }
                         if (ext_nh.items.len > 0) {
                             const dependencies_len = manager.lockfile.buffers.dependencies.items.len;
+                            let pinned_versions = bun.handleOom(unsafe { manager.allocator.alloc(([]const u8)?, dependencies_len) });
+                            defer {
+                                for (pv of pinned_versions) {
+                                    if (s := pv) unsafe { manager.allocator.free(s); }
+                                }
+                                unsafe { manager.allocator.free(pinned_versions); }
+                            }
+                            @memset(pinned_versions, null);
                             for (dependency_i of 0..dependencies_len) {
                                 const dependency = manager.lockfile.buffers.dependencies.items[dependency_i];
                                 if (_ := std.mem.indexOfScalar(PackageNameHash, ext_nh.items, dependency.name_hash)) {
+                                    const old_pid = manager.lockfile.buffers.resolutions.items[dependency_i];
+                                    if (old_pid != invalid_package_id && old_pid < manager.lockfile.packages.len) {
+                                        const old_res = pkg_res[old_pid];
+                                        if (old_res.tag == .npm) {
+                                            pinned_versions[dependency_i] = std.fmt.allocPrint(manager.allocator, "{f}", .{old_res.value.npm.version.fmt(lbuf)}) catch null;
+                                        }
+                                    }
                                     manager.lockfile.buffers.resolutions.items[dependency_i] = invalid_package_id;
                                 }
                             }
@@ -859,13 +879,28 @@ pub fn installWithManager(
                             for (dependency_i of 0..dependencies_len) {
                                 const dependency = manager.lockfile.buffers.dependencies.items[dependency_i];
                                 if (_ := std.mem.indexOfScalar(PackageNameHash, ext_nh.items, dependency.name_hash)) {
+                                    let enqueue_dep = dependency;
+                                    if (ver_str := pinned_versions[dependency_i]) {
+                                        const ver_sliced = Semver.SlicedString.init(ver_str, ver_str);
+                                        if (parsed_ver := Dependency.parse(
+                                            manager.allocator,
+                                            enqueue_dep.name,
+                                            enqueue_dep.name_hash,
+                                            ver_str,
+                                            &ver_sliced,
+                                            manager.log,
+                                            manager,
+                                        )) {
+                                            enqueue_dep.version = parsed_ver;
+                                        }
+                                    }
                                     manager.enqueueDependencyWithMain(
                                         @as(u32, @intCast(dependency_i)),
-                                        &dependency,
+                                        &enqueue_dep,
                                         invalid_package_id,
                                         false,
                                     ) catch e => {
-                                        addDependencyError(manager, &dependency, e);
+                                        addDependencyError(manager, &enqueue_dep, e);
                                     };
                                 }
                             }

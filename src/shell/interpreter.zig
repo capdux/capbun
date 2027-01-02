@@ -81,6 +81,7 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start: usize, comptime __c
 
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else { return @typeName(__cp_T); } }
 pub const Braces = @import("../shell_parser/braces.zig");
+pub const StdinPipe = @import("./StdinPipe.zig");
 pub const RefCountedStr = @import("./RefCountedStr.zig");
 pub const _EnvStrMod = @import("./EnvStr.zig");
 pub const EnvMap = @import("./EnvMap.zig");
@@ -1332,6 +1333,12 @@ pub fn rejectWithPendingException(self: *Interpreter) void {
                 return;
             }
             self.flags.failed = true;
+            const err_raw: ?JSValue = (if ((self.event_loop == .js)) self.globalThis.tryTakeException() else null);
+            var pipes_to_cancel: std.ArrayListUnmanaged(StdinPipe) = .{};
+            _ = &pipes_to_cancel;
+            defer {
+            _ = pipes_to_cancel.deinit(bun.default_allocator);
+            }
             for (cp_iter_slice(self.active_cmds.keys())) |cmd| {
                 _ = &cmd;
                 if ((cmd.exec == .subproc)) {
@@ -1343,12 +1350,14 @@ pub fn rejectWithPendingException(self: *Interpreter) void {
                 }
                 if (cmd.stdin_pipe) |pipe_val| {
                     _ = &pipe_val;
-                    var pipe = pipe_val;
-                    _ = &pipe;
                     cmd.stdin_pipe = null;
-                    _ = pipe.cancel();
-                    _ = pipe.deinit();
+                    _ = bun.handleOom(pipes_to_cancel.append(bun.default_allocator, pipe_val));
                 }
+            }
+            for (pipes_to_cancel.items) |*pipe| {
+                _ = &pipe;
+                _ = (pipe.*).cancel();
+                _ = (pipe.*).deinit();
             }
             if ((self.event_loop != .js)) {
                 return;
@@ -1364,8 +1373,11 @@ pub fn rejectWithPendingException(self: *Interpreter) void {
             _ = &empty_jsvals;
             self.jsobjs = empty_jsvals[0..0];
             const globalThis = self.globalThis;
-            const err_raw = ((globalThis.tryTakeException()) orelse { return; });
-            const err = (if (err_raw.asException(globalThis.vm())) |exc| JSC__Exception__getValue(exc) else err_raw);
+            if ((err_raw == null)) {
+                return;
+            }
+            const err_val = err_raw.?;
+            const err = (if (err_val.asException(globalThis.vm())) |exc| JSC__Exception__getValue(exc) else err_val);
             const this_jsvalue = self.this_jsvalue;
             if ((this_jsvalue != .zero)) {
                 if (jsc.Codegen.JSShellInterpreter.rejectGetCached(this_jsvalue)) |reject| {
@@ -1405,8 +1417,8 @@ pub fn #derefRootShellAndIOIfNeeded(self: *Interpreter, free_buffered_io: bool) 
     }
     
 pub fn deinitFromFinalizer(self: *Interpreter) void {
-            _ = log("Interpreter(0x{x}) deinitFromFinalizer (cleanup_state={s})", .{ (blk_u_13: {
-            break :blk_u_13 @intFromPtr(self);
+            _ = log("Interpreter(0x{x}) deinitFromFinalizer (cleanup_state={s})", .{ (blk_u_14: {
+            break :blk_u_14 @intFromPtr(self);
 
 }), @tagName(if (comptime @typeInfo(@TypeOf(self.cleanup_state)) == .pointer) self.cleanup_state.* else self.cleanup_state) });
             if (comptime (!bun.Environment.isWindows)) {
@@ -1450,8 +1462,8 @@ pub fn deinitFromExec(self: *Interpreter) void {
     }
     
 pub fn setQuiet(self: *Interpreter, _: *JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
-            _ = log("Interpreter(0x{x}) setQuiet()", .{ (blk_u_16: {
-            break :blk_u_16 @intFromPtr(self);
+            _ = log("Interpreter(0x{x}) setQuiet()", .{ (blk_u_17: {
+            break :blk_u_17 @intFromPtr(self);
 
 }) });
             self.flags.quiet = true;
@@ -1538,8 +1550,8 @@ pub fn getBufferedStderr(self: *Interpreter, globalThis: *JSGlobalObject) jsc.JS
     }
     
 pub fn finalize(self: *Interpreter) void {
-            _ = log("Interpreter(0x{x}) finalize", .{ (blk_u_17: {
-            break :blk_u_17 @intFromPtr(self);
+            _ = log("Interpreter(0x{x}) finalize", .{ (blk_u_18: {
+            break :blk_u_18 @intFromPtr(self);
 
 }) });
             _ = self.deinitFromFinalizer();

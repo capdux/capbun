@@ -908,7 +908,7 @@ pub enum Libc: u8 {
     }
 
     fn isMatch(target: Libc): bool {
-        return (@intFromEnum(_) & @intFromEnum(target)) != 0;
+        return @intFromEnum(_) == 0 || (@intFromEnum(_) & @intFromEnum(target)) != 0;
     }
 
     fn negatable(): Negatable(Libc) {

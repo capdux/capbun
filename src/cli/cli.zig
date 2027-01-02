@@ -880,6 +880,7 @@ const intro_text: []const u8 = "<b>Usage<r>: <b><green>bun test<r> <cyan>[flags]
             _ = Output.pretty("\n\n<b>Flags:<r>", .{});
             _ = Output.flush();
             _ = clap.simpleHelp((&Arguments.test_only_params));
+            _ = Output.pretty("      <cyan>--aot<r>                            Compile test files to machine code before running them\n", .{});
             _ = Output.pretty("\n\n", .{});
             _ = Output.pretty(outro_text, .{});
             _ = Output.flush();

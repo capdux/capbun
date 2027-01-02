@@ -7,6 +7,210 @@ const PropIter = jsc.JSPropertyIterator(.{
     include_value: true,
 });
 
+const COMPILE_AOT_KEYS: [11]string = [
+    "aot",
+    "aotAllowCodeFromDisk",
+    "aotHarden",
+    "aotOrder",
+    "aotRecordOrder",
+    "explain",
+    "functionSource",
+    "inspector",
+    "obfuscate",
+    "runtime",
+    "trim",
+];
+
+const UNLISTED_AOT_KEYS: [5]string = [
+    "allowCodeFromDisk",
+    "aotCheck",
+    "aotExplain",
+    "aotOut",
+    "aotTesting",
+];
+
+const OTHER_COMPILE_KEYS: [13]string = [
+    "assets",
+    "autoloadBunfig",
+    "autoloadDotenv",
+    "autoloadPackageJson",
+    "autoloadTsconfig",
+    "bytecodeOrder",
+    "disallowCodeGenerationFromStrings",
+    "execArgv",
+    "executablePath",
+    "jitPolicy",
+    "outfile",
+    "target",
+    "windows",
+];
+
+fn compileKeyNormalize(input: []const u8, buf: []u8): []const u8 {
+    let n: usize = 0;
+    let i: usize = 0;
+    while (i < input.len && n < buf.len) : (i += 1) {
+        const c = input[i];
+        if (c == '-' || c == '_') continue;
+        buf[n] = std.ascii.toLower(c);
+        n += 1;
+    }
+    return buf[0..n];
+}
+
+fn compileKeyEditDistance(a: []const u8, b: []const u8): usize {
+    if (a.len >= 256 || b.len >= 256) return 999;
+    let prev: [256]usize = undefined;
+    let curr: [256]usize = undefined;
+    let j: usize = 0;
+    while (j <= b.len) : (j += 1) {
+        prev[j] = j;
+    }
+    let i: usize = 0;
+    while (i < a.len) : (i += 1) {
+        curr[0] = i + 1;
+        j = 0;
+        while (j < b.len) : (j += 1) {
+            const cost: usize = if (a[i] == b[j]) 0 else 1;
+            const del = prev[j + 1] + 1;
+            const ins = curr[j] + 1;
+            const sub = prev[j] + cost;
+            let best = del;
+            if (ins < best) best = ins;
+            if (sub < best) best = sub;
+            curr[j + 1] = best;
+        }
+        j = 0;
+        while (j <= b.len) : (j += 1) {
+            prev[j] = curr[j];
+        }
+    }
+    return prev[b.len];
+}
+
+fn isKnownCompileKey(key: []const u8): bool {
+    let i: usize = 0;
+    while (i < COMPILE_AOT_KEYS.len) : (i += 1) {
+        if (strings.eql(COMPILE_AOT_KEYS[i], key)) return true;
+    }
+    i = 0;
+    while (i < OTHER_COMPILE_KEYS.len) : (i += 1) {
+        if (strings.eql(OTHER_COMPILE_KEYS[i], key)) return true;
+    }
+    i = 0;
+    while (i < UNLISTED_AOT_KEYS.len) : (i += 1) {
+        if (strings.eql(UNLISTED_AOT_KEYS[i], key)) return true;
+    }
+    return false;
+}
+
+fn suggestCompileKey(written: []const u8): string? {
+    let w_buf: [256]u8 = undefined;
+    const w = compileKeyNormalize(written, &w_buf);
+    const raw_furthest = w.len / 3;
+    const furthest: usize = if (raw_furthest < 1) 1 else if (raw_furthest > 3) 3 else raw_furthest;
+    let best: string? = null;
+    let best_dist: usize = 999;
+    let i: usize = 0;
+    while (i < COMPILE_AOT_KEYS.len) : (i += 1) {
+        let c_buf: [256]u8 = undefined;
+        const c = compileKeyNormalize(COMPILE_AOT_KEYS[i], &c_buf);
+        const dist = compileKeyEditDistance(w, c);
+        if (dist <= furthest && dist < best_dist) {
+            best = COMPILE_AOT_KEYS[i];
+            best_dist = dist;
+        }
+    }
+    i = 0;
+    while (i < OTHER_COMPILE_KEYS.len) : (i += 1) {
+        let c_buf: [256]u8 = undefined;
+        const c = compileKeyNormalize(OTHER_COMPILE_KEYS[i], &c_buf);
+        const dist = compileKeyEditDistance(w, c);
+        if (dist <= furthest && dist < best_dist) {
+            best = OTHER_COMPILE_KEYS[i];
+            best_dist = dist;
+        }
+    }
+    return best;
+}
+
+fn asksForAot(globalThis: *jsc.JSGlobalObject, config: JSValue): bun.JSError!bool {
+    if (compile_val := config.getTruthy(globalThis, "compile")?) {
+        if (compile_val.isObject()) {
+            return (compile_val.getBooleanLoose(globalThis, "aot")?) ?? false;
+        }
+    }
+    return false;
+}
+
+fn checkKeysRefusedBesideCompile(globalThis: *jsc.JSGlobalObject, config: JSValue, is_aot: bool): bun.JSError!void {
+    let i: usize = 0;
+    while (i < COMPILE_AOT_KEYS.len) : (i += 1) {
+        const key = COMPILE_AOT_KEYS[i];
+        if (is_aot || strings.hasPrefixComptime(key, "aot")) {
+            if (val := config.get(globalThis, key)?) {
+                if (!val.isUndefined()) {
+                    return globalThis.throwInvalidArguments("\"{s}\" goes inside compile. Write compile: {{ {s}: ... }}", .{ key, key });
+                }
+            }
+        }
+    }
+    i = 0;
+    while (i < UNLISTED_AOT_KEYS.len) : (i += 1) {
+        const key = UNLISTED_AOT_KEYS[i];
+        if (is_aot || strings.hasPrefixComptime(key, "aot")) {
+            if (val := config.get(globalThis, key)?) {
+                if (!val.isUndefined()) {
+                    return globalThis.throwInvalidArguments("\"{s}\" goes inside compile. Write compile: {{ {s}: ... }}", .{ key, key });
+                }
+            }
+        }
+    }
+    if (is_aot) {
+        i = 0;
+        while (i < OTHER_COMPILE_KEYS.len) : (i += 1) {
+            const key = OTHER_COMPILE_KEYS[i];
+            if (strings.eqlComptime(key, "target")) continue;
+            if (val := config.get(globalThis, key)?) {
+                if (!val.isUndefined()) {
+                    return globalThis.throwInvalidArguments("\"{s}\" goes inside compile. Write compile: {{ {s}: ... }}", .{ key, key });
+                }
+            }
+        }
+    }
+}
+
+struct OwnedBytesGuard {
+    slice: []u8,
+    ~init() { bun.default_allocator.free(_.slice); }
+}
+
+fn checkCompileKeys(globalThis: *jsc.JSGlobalObject, compile_obj: JSValue, is_aot: bool): bun.JSError!void {
+    const obj = compile_obj.getObject() ?? return;
+    let iter_guard = PropIterGuard{ iter: PropIter.init(globalThis, obj)? };
+    while (prop := iter_guard.iter.next()?) {
+        const val = iter_guard.iter.value;
+        if (!val.toBoolean()) continue;
+        const key_guard = OwnedBytesGuard{ slice: prop.toOwnedSlice(bun.default_allocator)? };
+        const key = key_guard.slice;
+        if (!(is_aot || strings.hasPrefixComptime(key, "aot"))) continue;
+        if (isKnownCompileKey(key)) continue;
+
+        const sugg = suggestCompileKey(key);
+        const starts_aot = strings.hasPrefixComptime(key, "aot");
+        const aot_suffix: string = " Options that start with \"aot\": aot, aotAllowCodeFromDisk, aotHarden, aotOrder, aotRecordOrder";
+        if (s := sugg) {
+            if (starts_aot) {
+                return globalThis.throwInvalidArguments("compile.{s} is not a valid option. Did you mean compile.{s}?{s}", .{ key, s, aot_suffix });
+            }
+            return globalThis.throwInvalidArguments("compile.{s} is not a valid option. Did you mean compile.{s}?", .{ key, s });
+        }
+        if (starts_aot) {
+            return globalThis.throwInvalidArguments("compile.{s} is not a valid option.{s}", .{ key, aot_suffix });
+        }
+        return globalThis.throwInvalidArguments("compile.{s} is not a valid option.", .{key});
+    }
+}
+
 struct PathBufferGuard {
     buf: *bun.PathBuffer!,
     ~init() { bun.path_buffer_pool.put(_.buf); }
@@ -343,6 +547,7 @@ struct IndentGuard {
             aot_testing: OwnedString = OwnedString.initEmpty(bun.default_allocator),
             aot_out: OwnedString = OwnedString.initEmpty(bun.default_allocator),
             aot_order: OwnedString = OwnedString.initEmpty(bun.default_allocator),
+            bytecode_order: OwnedString = OwnedString.initEmpty(bun.default_allocator),
             aot_record_order: bool = false,
             explain: OwnedString = OwnedString.initEmpty(bun.default_allocator),
             obfuscate: bool = false,
@@ -422,6 +627,9 @@ struct IndentGuard {
                         return globalThis.throwInvalidArguments("Expected compile to be a boolean or string or options object", .{});
                     }
                 };
+
+                const is_aot = (object.getBooleanLoose(globalThis, "aot")?) ?? false;
+                checkCompileKeys(globalThis, object, is_aot)?;
 
                 if (target := object.getOwn(globalThis, "target")?) {
                     opts_guard.opts.compile_target = CompileTarget.fromJS(globalThis, target)?;
@@ -604,6 +812,33 @@ struct IndentGuard {
                         BundlerCompileOptions.appendStringOrArray(globalThis, v, &opts_guard.opts.aot_order, "aotOrder")?;
                     }
                 }
+                if (v := object.getOwn(globalThis, "bytecodeOrder")?) {
+                    if (!v.isUndefinedOrNull() && v != .false) {
+                        if (v.isString()) {
+                            const s = ZigSliceGuard{ slice: v.toSlice(globalThis, bun.default_allocator)? };
+                            if (s.slice.slice().len == 0) {
+                                return globalThis.throwInvalidArguments("compile.bytecodeOrder must not contain an empty path", .{});
+                            }
+                            if (!opts_guard.opts.bytecode_order.isEmpty()) opts_guard.opts.bytecode_order.appendChar(',')?;
+                            opts_guard.opts.bytecode_order.appendSlice(s.slice.slice())?;
+                        } else if (v.isArray()) {
+                            let iter = v.arrayIterator(globalThis)?;
+                            while (item := iter.next()?) {
+                                if (!item.isString()) {
+                                    return globalThis.throwInvalidArguments("compile.bytecodeOrder must be a string or array of strings", .{});
+                                }
+                                const s = ZigSliceGuard{ slice: item.toSlice(globalThis, bun.default_allocator)? };
+                                if (s.slice.slice().len == 0) {
+                                    return globalThis.throwInvalidArguments("compile.bytecodeOrder must not contain an empty path", .{});
+                                }
+                                if (!opts_guard.opts.bytecode_order.isEmpty()) opts_guard.opts.bytecode_order.appendChar(',')?;
+                                opts_guard.opts.bytecode_order.appendSlice(s.slice.slice())?;
+                            }
+                        } else {
+                            return globalThis.throwInvalidArguments("compile.bytecodeOrder must be a string or array of strings", .{});
+                        }
+                    }
+                }
                 if (rec := object.getBooleanLoose(globalThis, "aotRecordOrder")?) {
                     opts_guard.opts.aot_record_order = rec;
                 }
@@ -659,6 +894,7 @@ struct IndentGuard {
                 _.aot_testing.deinit();
                 _.aot_out.deinit();
                 _.aot_order.deinit();
+                _.bytecode_order.deinit();
                 _.explain.deinit();
             }
         }
@@ -1484,6 +1720,9 @@ struct IndentGuard {
                 }
             }
 
+            const is_aot = asksForAot(globalThis, config)?;
+            checkKeysRefusedBesideCompile(globalThis, config, is_aot)?;
+
             if (compile := (CompileOptions.fromJS(
                 globalThis,
                 config,
@@ -1509,11 +1748,14 @@ struct IndentGuard {
                         return globalThis.throwInvalidArguments("Cannot use compile.assets with target 'browser' for standalone HTML", .{});
                     }
                 } else {
+                    if (!cfg_guard.cfg.bytecode && !compile.aot && !compile.bytecode_order.isEmpty()) {
+                        return globalThis.throwInvalidArguments("compile.bytecodeOrder requires bytecode: true", .{});
+                    }
                     cfg_guard.cfg.target = .bun;
 
                     if (compile.aot) {
                         if (cfg_guard.cfg.bytecode) {
-                            return globalThis.throwInvalidArguments("Cannot use bytecode with compile.aot", .{});
+                            return globalThis.throwInvalidArguments("compile.aot cannot be used with bytecode. Choose compile.aot for machine code or bytecode for bytecode", .{});
                         }
                         cfg_guard.cfg.format = .esm;
                         if (!compile.compile_runtime) {
@@ -1554,12 +1796,34 @@ struct IndentGuard {
                             }
                         }
                     } else {
-                        if (compile.aot_allow_code_from_disk || !compile.aot_harden.isEmpty() || !compile.aot_check.isEmpty() ||
-                            !compile.aot_testing.isEmpty() || !compile.aot_out.isEmpty() || !compile.aot_order.isEmpty() ||
-                            compile.aot_record_order || !compile.explain.isEmpty() || compile.obfuscate ||
-                            !compile.compile_function_source || !compile.compile_runtime || compile.compile_inspector)
-                        {
-                            return globalThis.throwInvalidArguments("AOT compile options require compile.aot: true", .{});
+                        const aot_only_opt: ([]const u8)? = if (!compile.explain.isEmpty())
+                            "compile.explain"
+                        else if (!compile.compile_function_source)
+                            "compile.functionSource: false"
+                        else if (!compile.compile_runtime)
+                            "compile.runtime: false"
+                        else if (compile.obfuscate)
+                            "compile.obfuscate"
+                        else if (compile.compile_inspector)
+                            "compile.inspector"
+                        else if (compile.aot_allow_code_from_disk)
+                            "compile.aotAllowCodeFromDisk"
+                        else if (!compile.aot_harden.isEmpty())
+                            "compile.aotHarden"
+                        else if (!compile.aot_check.isEmpty())
+                            "compile.aotCheck"
+                        else if (!compile.aot_testing.isEmpty())
+                            "compile.aotTesting"
+                        else if (!compile.aot_out.isEmpty())
+                            "compile.aotOut"
+                        else if (!compile.aot_order.isEmpty())
+                            "compile.aotOrder"
+                        else if (compile.aot_record_order)
+                            "compile.aotRecordOrder"
+                        else
+                            null;
+                        if (opt_name := aot_only_opt) {
+                            return globalThis.throwInvalidArguments("{s} requires compile.aot: true", .{opt_name});
                         }
                     }
 

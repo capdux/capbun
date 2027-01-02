@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -80,6 +80,7 @@ pub const webcore = @import("./runtime/webcore.zig");
 pub const api = @import("./runtime/api.zig");
 pub const bindgen = @import("./jsc/bindgen.zig");
 pub const build_command = @import("./cli/build_command.zig");
+pub const aot_compile = @import("./aot/compile.zig");
 pub const aot_engine = @import("./aot/engine.zig");
 pub const aot_embed = @import("./aot/embed.zig");
 pub const unsettled_tla = @import("./jsc/unsettled_top_level_await.zig");
@@ -858,8 +859,22 @@ pub fn unsettledTlaWriteError(bytes: []const u8) void {
 }
 
 pub fn compileAndExecAotRun(ctx: Command.Context, entry_path: []const u8) noreturn {
-        if (((((ctx.debug.hot_reload != .none) or (ctx.runtime_options.debugger != .unspecified)) or (ctx.runtime_options.eval.script.len > 0)) or (bun.getenvZ("BUN_INSPECT") != null))) {
-            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot / --debug-aot cannot be used with --watch, --hot, --inspect, -e, or -p", .{});
+        if ((ctx.debug.hot_reload != .none)) {
+            if ((ctx.debug.hot_reload == .watch)) {
+                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot does not support --watch: the program is compiled once, before it starts. Watch without --aot, or run the command again after a change", .{});
+            } else {
+                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot does not support --hot: the program is compiled once, before it starts. Use --hot without --aot, or run the command again after a change", .{});
+            }
+            _ = Output.flush();
+            _ = Global.exit(1);
+        }
+        if (((ctx.runtime_options.debugger != .unspecified) or (bun.getenvZ("BUN_INSPECT") != null))) {
+            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot does not support the debugger (--inspect, BUN_INSPECT) for a program that is compiled. Debug it without --aot", .{});
+            _ = Output.flush();
+            _ = Global.exit(1);
+        }
+        if ((ctx.runtime_options.eval.script.len > 0)) {
+            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot can't compile code passed with -e, -p or --interactive. Pass a file instead", .{});
             _ = Output.flush();
             _ = Global.exit(1);
         }
@@ -886,7 +901,12 @@ pub fn compileAndExecAotRun(ctx: Command.Context, entry_path: []const u8) noretu
         }
         const fwd = build_command.AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = false, .compile_in_place = true, .aot_allow_code_from_disk = (!ctx.bundler_options.aot_refuse_code_from_disk), .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .cwd = aot_cwd, .preloads = ctx.preloads, .runs_tests = false };
         const debug_aot = (bun.getenvZ("BUN_DEBUG_AOT") != null);
-        var wire = (blk_catch_16: { break :blk_catch_16 ((build_command.emitProgramVia4Stage(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd)) catch |__ce_16| { _ = &__ce_16; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT run wire program build failed", .{});
+        var aot_texts = aot_compile.SourceTexts.init(ctx.allocator);
+        _ = &aot_texts;
+        defer {
+        _ = aot_texts.__cp_deinit();
+        }
+        var wire = (blk_catch_16: { break :blk_catch_16 ((build_command.emitProgramVia4StageWithTexts(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd, (&aot_texts))) catch |__ce_16| { _ = &__ce_16; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT run wire program build failed", .{});
         _ = Output.flush();
         Global.exit(1); }); });
         _ = &wire;
@@ -903,9 +923,7 @@ pub fn compileAndExecAotRun(ctx: Command.Context, entry_path: []const u8) noretu
 .PositionIndependent => .PositionIndependent,
 });
         }
-        if (ctx.bundler_options.aot_huge_heap) {
-            opts.target.reference_width = .Wide;
-        }
+        opts.target.reference_width = (if (ctx.bundler_options.aot_huge_heap) .Wide else .Narrow);
         if ((!ctx.bundler_options.compile_function_source)) {
             opts.excluded_code = (opts.excluded_code | aot_engine.EXCLUDED_FUNCTION_SOURCE);
         }
@@ -921,6 +939,7 @@ pub fn compileAndExecAotRun(ctx: Command.Context, entry_path: []const u8) noretu
         defer {
         _ = (blk: { if (!__res_moved) { __res_moved = true; res.__cp_deinit(); } break :blk {}; });
         }
+        _ = build_command.printAotUserDiagnostics((&res), (&aot_texts), aot_cwd, false);
         const img_opt = res.image();
         const internal_err = res.internalErrorsBytes();
         if ((((img_opt == null) or (img_opt.?.len == 0)) or (internal_err.len > 0))) {

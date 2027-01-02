@@ -3997,3 +3997,12 @@
 - **`test/aot/engine/native-{2,4,7,8,10}` (+5 FULL PASS)**：利用缓存 `libtestaot-objects.a` 链接的 `build/debug/testaot` + `jsc` 一次性跑通 5 个 `native` 分片（各 16p/0f），其余 4 个分片 15/16 零失败正以 480s 复核。
 - **`coverage.test.ts` (55p/0f FULL PASS)**：`lowerDecorators.cp` 为 `#private` 装饰器合成 getter/setter/accessor 清除 `key_expr.loc` 及内部表达式 `loc`，彻底消除多余未调用函数计数。
 - **AOT 模块解析与运行期导出升级**：`compile.cp` + `ast_lower.cp` + `build_command.cp` 接入真实 `Resolver.resolve()` 并移除 `./`/`../` 限制；`run_compiled.cp` 8 个导出 + `compiled_program.cp` `Bun__AOT__computeFileStamp` 接入 `bun.cp` 替换 `BunAOTCompatStubs.cpp` 9 处桩函数，`compile-command.test.ts` 跃升至 `28p/23f`（12s）。
+
+## Wave 21–22 (2027-01-02)
+- **AOT 命令行闭环**: 补齐 `--bytecode-order`/`--no-optimize-bytecode` 与 `--aot` 冲突/提示、隐藏 `--aot-huge-heap`/`--aot-graph-fd` 帮助泄露、显式设置默认 `reference_width = .Narrow`、完整 `readCarrierIdentity` 运行时校验、`printAotUserDiagnostics` 补齐 `UserDiagnosticKind::MESSAGE` 模板、`args.cp` 移除遮蔽的 `lastIsFromBunOptions` 重复桩、`compile.cp` 对未解析相对/绝对路径立即 `addInternalError`。
+- **AOT 覆盖率与运行时**: `CodeCoverage.cp` 移植 `CompiledCounts` + `addCompiledFile`；`test_command.cp` 接入 `forEachCountedFile` 与 `setTestFilesRunAgain`；`node_process.cp` 映射 `execArgv` 中的 `--aot-graph-fd=`/`--aot-checked=`。
+- **`run_compiled.cp`**: 用 `bun.fs.FileSystem.instance.top_level_dir` 与 `OwnedByteBuffer.fromSlice` 替代缺失的两个 `Bun__RunCompiled__*` 链接符号。
+- **`worker_threads` stdio**: 移植 `src/js/internal/worker/stdio.ts`，在 `Worker.cpp` 暴露 `setStdioPorts`（slot 11），在 `BunProcess.cpp` 接入 `constructNodeWorkerStdioStream`，在 `worker_threads.ts` 中将 `#onExitPromise = e.code` 移至 `endFromOwner!()` 之后。
+- **`yarn-berry` 与 `libc` 禁用过滤**: 恢复 `Output.err` 与 `stripNpmProtocol`，修复 `override_selector.cp` 对 `npm:>=1.0.1` 的切分，并在 `npm.cp`/`Meta.cp`/`Tree.cp` 及全部 9 处调用点补齐 `libc` 过滤。
+- **trim**: `generate-removable-features.ts` 与 `RemovedFeature.cpp` 补齐 `name` 字段使 `Bun__removableFeatureName` 返回特性标识符；`bundle-modules.ts` 补齐 `BUILTINS_HEADER_SIZE = 48`；`create-hash-table.ts` 移植 `createHashTables`。
+- **测试环境**: `systemd-run --scope --slice=agy.slice` 中 `TasksMax=128` 不足以支撑多线程 Bun 测试，后续统一提升至 `TasksMax=1024`。

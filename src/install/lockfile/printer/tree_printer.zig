@@ -317,7 +317,7 @@ pub fn shouldPrintPackageInstall(printer: *const Printer, manager: *PackageManag
         if (((!is_installed) and (manager.subcommand != .update))) {
             return .no;
         }
-        if (printer.lockfile.isResolvedDependencyDisabled(dep_id, printer.options.local_package_features, (&pkg_metas[@as(usize, @intCast(package_id))]), printer.options.cpu, printer.options.os)) {
+        if (printer.lockfile.isResolvedDependencyDisabled(dep_id, printer.options.local_package_features, (&pkg_metas[@as(usize, @intCast(package_id))]), printer.options.cpu, printer.options.os, printer.options.libc)) {
             return .no;
         }
         const resolution = printer.lockfile.packages.items(.resolution)[@as(usize, @intCast(package_id))];

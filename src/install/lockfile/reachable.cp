@@ -24,6 +24,7 @@ pub union(enum) Skip {
 pub const Platform = struct {
     cpu: Npm.Architecture,
     os: Npm.OperatingSystem,
+    libc: Npm.Libc = .all,
 };
 
 pub const Options = struct {
@@ -59,6 +60,7 @@ pub const Options = struct {
             platform: Platform{
                 cpu: manager.options.cpu,
                 os: manager.options.os,
+                libc: manager.options.libc,
             },
         };
     }
@@ -124,6 +126,7 @@ const Walk = struct {
 
     fn admit(
         target: PackageID,
+        behavior: Behavior,
         seen: *DynamicBitSet,
         worklist: *std.array_list.Managed(PackageID),
     )! {
@@ -131,7 +134,8 @@ const Walk = struct {
             return;
         }
         if (plat := _.options.platform) {
-            if (_.metas[target].isDisabled(plat.cpu, plat.os)) {
+            const target_libc: Npm.Libc = if (behavior.isOptional()) plat.libc else .all;
+            if (_.metas[target].isDisabled(plat.cpu, plat.os, target_libc)) {
                 return;
             }
         }
@@ -148,10 +152,11 @@ const Walk = struct {
             let dep_id: usize = slice.begin();
             const end: usize = slice.end();
             while (dep_id < end) : (dep_id += 1) {
-                if (!(_.follow_all || _.follows(_.deps[dep_id].behavior))) {
+                const behavior = _.deps[dep_id].behavior;
+                if (!(_.follow_all || _.follows(behavior))) {
                     continue;
                 }
-                _.admit(_.resolutions[dep_id], seen, worklist)?;
+                _.admit(_.resolutions[dep_id], behavior, seen, worklist)?;
             }
         }
     }
@@ -223,7 +228,7 @@ pub fn devPackagesFrom(
                 continue;
             }
             if (behavior.isDev() && walk.follows(behavior)) {
-                walk.admit(target, *seen, *worklist)?;
+                walk.admit(target, behavior, *seen, *worklist)?;
             }
         }
     }

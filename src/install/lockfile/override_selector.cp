@@ -70,7 +70,7 @@ fn pnpmDelimiter(key: string): usize? {
         const rel = strings.indexOfCharUsize(key[pos..], '>') ?? return null;
         const i = pos + rel;
         const prev = key[i - 1];
-        if (prev == ' ' || prev == '|' || prev == '@') {
+        if (prev == ' ' || prev == '|' || prev == '@' || prev == ':') {
             pos = i + 1;
         } else {
             return i;

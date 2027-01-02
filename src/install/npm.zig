@@ -181,7 +181,7 @@ pub inline fn has(self: Libc, other: u8) bool {
     }
     
 pub fn isMatch(self: Libc, target: Libc) bool {
-            return ((@intFromEnum(self) & @intFromEnum(target)) != 0);
+            return ((@intFromEnum(self) == 0) or ((@intFromEnum(self) & @intFromEnum(target)) != 0));
     }
     
 pub fn negatable(self: Libc) Negatable(Libc) {

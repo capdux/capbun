@@ -676,7 +676,29 @@ const globalObject = interpreter.event_loop.js.global;
                         return null;
                     }
                     if (node.redirect.stdin) {
-                        _ = body.toBlobIfPossible();
+                        var existing_stream: ?jsc.WebCore.ReadableStream = null;
+                        _ = &existing_stream;
+                        const was_locked = (body.* == .Locked);
+                        _ = &was_locked;
+                        if (interpreter.jsobjs[@as(usize, @intCast(file.jsbuf.idx))].@"as"(jsc.WebCore.Response)) |resp| {
+                            _ = &resp;
+                            existing_stream = resp.getBodyReadableStream(globalObject);
+                            _ = body.toBlobIfPossibleWithStream(existing_stream, globalObject);
+                            if ((was_locked and (body.* != .Locked))) {
+                                _ = resp.detachReadableStream(globalObject);
+                            }
+                        } else {
+                            if (interpreter.jsobjs[@as(usize, @intCast(file.jsbuf.idx))].@"as"(jsc.WebCore.Request)) |req| {
+                                _ = &req;
+                                existing_stream = req.getBodyReadableStream(globalObject);
+                                _ = body.toBlobIfPossibleWithStream(existing_stream, globalObject);
+                                if ((was_locked and (body.* != .Locked))) {
+                                    _ = req.detachReadableStream(globalObject);
+                                }
+                            } else {
+                                _ = body.toBlobIfPossible();
+                            }
+                        }
                         var file_store: ?*jsc.WebCore.Blob.Store = null;
                         _ = &file_store;
                         if ((body.* == .Blob)) {
@@ -694,7 +716,31 @@ const globalObject = interpreter.event_loop.js.global;
                             }
                         }
                         }
-                        const piped_opt = (blk_catch_1: { break :blk_catch_1 ((StdinPipe.open(interpreter, globalObject, body, true)) catch |e| { _ = &e; if (file_store) |s| {
+                        if (file_store) |s| {
+                            _ = &s;
+                            if (((s.data == .file) and (s.data.file.pathlike == .path))) {
+                                var file_buf: bun.PathBuffer = undefined;
+                                _ = &file_buf;
+                                const open_res = bun.sys.open(s.data.file.pathlike.path.sliceZ((&file_buf)), ((bun.O.RDONLY | bun.O.NONBLOCK) | bun.O.CLOEXEC), 0);
+                                _ = &open_res;
+                                if ((open_res == .result)) {
+                                    _ = open_res.result.close();
+                                } else {
+                                    var sys_err = open_res.err.toShellSystemError();
+                                    _ = &sys_err;
+                                    var _err_guard = DerefGuard(@TypeOf(sys_err)){ .ptr = (blk_u_3: {
+                                    break :blk_u_3 (&sys_err);
+
+}) };
+                                    _ = &_err_guard;
+                                    var ___err_guard_moved = false; _ = &___err_guard_moved;
+                                    defer if (!___err_guard_moved) { ___err_guard_moved = true; cp_drop(_err_guard); };
+                                    _ = &_err_guard;
+                                    return cmd.writeFailingError("bun: {f}: {s}", .{ sys_err.message, s.data.file.pathlike.path.slice() });
+                                }
+                            }
+                        }
+                        const piped_opt = (blk_catch_1: { break :blk_catch_1 ((StdinPipe.open(interpreter, globalObject, body, existing_stream, true)) catch |e| { _ = &e; if (file_store) |s| {
                             _ = &s;
                             if (((s.data == .file) and (s.data.file.pathlike == .path))) {
                                 var file_buf: bun.PathBuffer = undefined;
@@ -707,8 +753,8 @@ const globalObject = interpreter.event_loop.js.global;
                                     if (((e == error.JSError) and globalObject.clearExceptionExceptTermination())) {
                                         var sys_err = open_res.err.toShellSystemError();
                                         _ = &sys_err;
-                                        var _err_guard = DerefGuard(@TypeOf(sys_err)){ .ptr = (blk_u_3: {
-                                        break :blk_u_3 (&sys_err);
+                                        var _err_guard = DerefGuard(@TypeOf(sys_err)){ .ptr = (blk_u_4: {
+                                        break :blk_u_4 (&sys_err);
 
 }) };
                                         _ = &_err_guard;
@@ -848,8 +894,8 @@ pub fn done(self: *Builtin, exit_code: anytype) Yield {
         self.exit_code = code;
         var cmd = self.parentCmdMut();
         _ = &cmd;
-        _ = log("builtin done ({s}: exit={d}) cmd to free: ({x})", .{ @tagName(if (comptime @typeInfo(@TypeOf(self.kind)) == .pointer) self.kind.* else self.kind), code, (blk_u_4: {
-        break :blk_u_4 @intFromPtr(cmd);
+        _ = log("builtin done ({s}: exit={d}) cmd to free: ({x})", .{ @tagName(if (comptime @typeInfo(@TypeOf(self.kind)) == .pointer) self.kind.* else self.kind), code, (blk_u_5: {
+        break :blk_u_5 @intFromPtr(cmd);
 
 }) });
         cmd.exit_code = self.exit_code.?;

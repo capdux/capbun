@@ -149,7 +149,7 @@ pub struct TestingAPIs {
         _.clearKeepAliveRef();
     }
 
-    fn readerClosed(): bool {
+    fn readerClosed(*_): bool {
         return _.reader_closed;
     }
 
@@ -573,6 +573,10 @@ pub struct TestingAPIs {
             _.updateRef(false);
         }
         if (rc != .done && rc != .pending && rc != .wrote) {
+            const errno_val = rc.err.getErrno();
+            if (errno_val == .PIPE || errno_val == .CONNRESET) {
+                _.reader_closed = true;
+            }
             return .{ .err = rc.err };
         }
         if (rc == .done) {
@@ -759,6 +763,10 @@ pub struct TestingAPIs {
             }
             return .{ .result = JSValue.jsNumber(flush_result.done) };
         } else if (flush_result == .err) {
+            const errno_val = flush_result.err.getErrno();
+            if (errno_val == .PIPE || errno_val == .CONNRESET) {
+                _.reader_closed = true;
+            }
             _.done = true;
             if (has_pending) {
                 _.pending.result = .{ .err = flush_result.err };
