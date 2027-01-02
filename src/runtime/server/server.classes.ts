@@ -139,6 +139,10 @@ export default [
         fn: "activatePipeline",
         length: 0,
       },
+      start: {
+        fn: "start",
+        length: 0,
+      },
       setCloseDelimited: {
         fn: "setCloseDelimited",
         length: 3,

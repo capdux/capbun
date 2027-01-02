@@ -1761,6 +1761,10 @@ pub fn activatePipeline(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *j
         return .js_undefined;
 }
 
+pub fn start(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
+        return jsc.JSValue.jsBoolean(Bun__NodeHTTPResponse_activatePipeline(client, false, false));
+}
+
 pub fn setClosed(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {
         if (((!client.flags.socket_closed) and (!client.flags.upgraded))) {
             if (client.raw_response) |raw_response| {

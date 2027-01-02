@@ -1542,10 +1542,6 @@ namespace uWS
                     consumedTotal += length;
                     break;
                 }
-                if (isHandoffRequest) {
-                    consumedTotal += length;
-                    break;
-                }
             }
 
             /* Consume minimally should break as easrly as possible */

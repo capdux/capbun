@@ -1339,6 +1339,9 @@ static fn activatePipeline(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _:
     * = Bun__NodeHTTPResponse_activatePipeline(client, false, false);
     return .js_undefined;
 }
+static fn start(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
+    return jsc.JSValue.jsBoolean(Bun__NodeHTTPResponse_activatePipeline(client, false, false));
+}
 static fn setClosed(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
     if (!client.flags.socket_closed && !client.flags.upgraded) {
         if (raw_response := client.raw_response) raw_response.clearOnWritable();
