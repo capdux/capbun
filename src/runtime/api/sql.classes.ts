@@ -70,7 +70,10 @@ for (const type of types) {
           this: true,
         },
       },
-      values: type === "PostgresSQL" ? ["onconnect", "onclose", "queries", "onready", "onnotify"] : ["onconnect", "onclose", "queries"],
+      values:
+        type === "PostgresSQL"
+          ? ["onconnect", "onclose", "queries", "onready", "onnotify"]
+          : ["onconnect", "onclose", "queries"],
     }),
   );
 
@@ -109,10 +112,33 @@ for (const type of types) {
                 fn: "describeResult",
                 length: 1,
               },
+              setCopy: {
+                fn: "setCopy",
+                length: 2,
+              },
+              copyWrite: {
+                fn: "copyWrite",
+                length: 1,
+              },
+              copyDone: {
+                fn: "copyDone",
+                length: 0,
+              },
+              copyFail: {
+                fn: "copyFail",
+                length: 1,
+              },
+              copyResume: {
+                fn: "copyResume",
+                length: 0,
+              },
             }
           : {}),
       },
-      values: ["pendingValue", "target", "columns", "binding"],
+      values:
+        type === "PostgresSQL"
+          ? ["pendingValue", "target", "columns", "binding", "copy"]
+          : ["pendingValue", "target", "columns", "binding"],
       estimatedSize: true,
     }),
   );

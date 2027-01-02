@@ -10,7 +10,7 @@ const {
 } = require("internal/sql/shared") as typeof import("./shared").default;
 const {
   SQLQueryFlags,
-  symbols: { _results, _handle },
+  symbols: { _results, _handle, _copy },
 } = require("internal/sql/query");
 function runWithAsyncContext(
   asyncContext: any,
@@ -1328,6 +1328,12 @@ class PostgresAdapter
   #tries = 0;
   public readonly callbackAsyncContext: any;
 
+  copyStream(query: Query<any, any>, writable: boolean) {
+    return writable
+      ? new WritableStream(new CopySink(query))
+      : new ReadableStream(new CopySource(query), new ByteLengthQueuingStrategy({ highWaterMark: 64 * 1024 }));
+  }
+
   constructor(connectionInfo: Bun.SQL.__internal.DefinedPostgresOrMySQLOptions) {
     super();
     this.connectionInfo = connectionInfo;
@@ -2040,6 +2046,174 @@ class PostgresAdapter
     }
   }
 
+}
+
+type CopyHandle = $ZigGeneratedClasses.PostgresSQLQuery;
+
+function noop() {}
+
+function notACopyError(method: string, direction: string) {
+  return new PostgresError(`${method} needs a COPY ... ${direction} statement`, {
+    code: "ERR_POSTGRES_COPY_NOT_SUPPORTED",
+  });
+}
+
+class CopySource {
+  query: Query<any, any>;
+  handle: CopyHandle | null = null;
+  started = false;
+  controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+
+  constructor(query: Query<any, any>) {
+    this.query = query;
+    query[_copy] = this;
+  }
+
+  attach(handle: CopyHandle) {
+    this.handle = handle;
+    handle.setCopy(onCopyOut.bind(this), false);
+  }
+
+  start(controller: ReadableStreamDefaultController<Uint8Array>) {
+    this.controller = controller;
+    const query = this.query;
+    query.$then(onCopyOutEnd.bind(this), onCopyOutError.bind(this));
+    query.execute();
+  }
+
+  pull() {
+    this.handle?.copyResume();
+  }
+
+  cancel() {
+    this.controller = null;
+    this.query.cancel();
+  }
+
+  abandon(why: string) {
+    this.query.reject(new PostgresError("COPY to stdout failed: " + why, { code: "ERR_POSTGRES_QUERY_CANCELLED" }));
+    this.query.cancel();
+  }
+}
+
+function onCopyOut(this: CopySource, chunk: Uint8Array | undefined) {
+  if (chunk === undefined) {
+    return (this.started = true);
+  }
+  const controller = this.controller;
+  if (controller === null) {
+    return true;
+  }
+  controller.enqueue(chunk);
+  return controller.desiredSize! > 0;
+}
+
+function onCopyOutEnd(this: CopySource) {
+  const controller = this.controller;
+  if (controller === null) {
+    return;
+  }
+  if (this.started) {
+    controller.close();
+  } else {
+    controller.error(notACopyError("readable()", "TO STDOUT"));
+  }
+}
+
+function onCopyOutError(this: CopySource, err: unknown) {
+  const controller = this.controller;
+  if (controller !== null) {
+    this.controller = null;
+    controller.error(err);
+  }
+}
+
+class CopySink {
+  query: Query<any, any>;
+  handle: CopyHandle | null = null;
+  controller: WritableStreamDefaultController | null = null;
+  waiting: Promise<void> | null = null;
+  failure: string | null = null;
+
+  constructor(query: Query<any, any>) {
+    this.query = query;
+    query[_copy] = this;
+  }
+
+  attach(handle: CopyHandle) {
+    this.handle = handle;
+    handle.setCopy(onCopyIn.bind(this), true);
+  }
+
+  abandon(why: string) {
+    this.failure ??= why;
+    this.handle?.copyFail(why);
+  }
+
+  start(controller: WritableStreamDefaultController) {
+    this.controller = controller;
+    const query = this.query;
+    query.$then(onCopyInEnd.bind(this), onCopyInError.bind(this));
+    const waiting = (this.waiting = $newPromise<void>());
+    query.execute();
+    return waiting;
+  }
+
+  write(chunk: string | ArrayBufferView | ArrayBufferLike) {
+    try {
+      if (this.handle!.copyWrite(chunk)) {
+        return;
+      }
+    } catch (err) {
+      this.abort(err);
+      throw err;
+    }
+    return (this.waiting = $newPromise<void>());
+  }
+
+  close() {
+    this.handle!.copyDone();
+    return this.query;
+  }
+
+  abort(reason: unknown) {
+    let message = "aborted";
+    try {
+      if (reason !== undefined) message = String(reason);
+    } catch {}
+    this.abandon(message);
+    return this.query.$then(noop, noop);
+  }
+}
+
+function onCopyIn(this: CopySink) {
+  const failure = this.failure;
+  if (failure !== null) {
+    return this.handle!.copyFail(failure);
+  }
+  const waiting = this.waiting;
+  if (waiting !== null) {
+    this.waiting = null;
+    $resolvePromise(waiting, undefined);
+  }
+}
+
+function onCopyInEnd(this: CopySink) {
+  const waiting = this.waiting;
+  if (waiting !== null) {
+    this.waiting = null;
+    $rejectPromise(waiting, notACopyError("writable()", "FROM STDIN"));
+  }
+}
+
+function onCopyInError(this: CopySink, err: unknown) {
+  const waiting = this.waiting;
+  if (waiting !== null) {
+    this.waiting = null;
+    $rejectPromise(waiting, err);
+  } else {
+    this.controller!.error(err);
+  }
 }
 
 export default {

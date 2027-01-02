@@ -47,6 +47,7 @@ pub struct DowngradeGuard<T> {
 pub enum CopyStream: u8 {
     none,
     readable,
+    readable_open,
     writable,
     writable_open,
 }
@@ -762,6 +763,17 @@ pub struct ResultDescription {
         const is_head = conn.current() == _;
         const has_key = conn.backend_key_data.process_id != 0 || conn.backend_key_data.secret_key != 0;
 
+        if (_.copy == .readable_open && is_head) {
+            conn.setCopyReading(true);
+            const js_err = createPostgresError(globalObject, "Query cancelled", .{
+                code: "ERR_POSTGRES_QUERY_CANCELLED",
+            }) catch e => globalObject.takeException(e);
+            _.onJSError(js_err, globalObject);
+            conn.finishRequest(_);
+            conn.updateRef();
+            return JSValue.js_undefined;
+        }
+
         if (prev_status == .pending) {
             if (triggered_parsing) {
                 _.flags.awaiting_ready_for_query = true;
@@ -811,6 +823,96 @@ pub struct ResultDescription {
         conn.updateRef();
         return JSValue.js_undefined;
     }
+
+    pub fn copyCallback(*_): JSValue? {
+        const this_val = _.thisValue.tryGet() ?? return null;
+        const cb = PostgresSQLQuery.js.copyGetCached(this_val) ?? return null;
+        if (cb == .zero || cb.isEmptyOrUndefinedOrNull() || !cb.isCallable()) return null;
+        return cb;
+    }
+
+    pub fn setCopy(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
+        const args = callframe.arguments();
+        const cb: JSValue = if (args.len > 0) args[0] else .js_undefined;
+        const writable = args.len > 1 && args[1].toBoolean();
+        if (cb.isEmptyOrUndefinedOrNull()) {
+            if (this_val := _.thisValue.tryGet()) {
+                PostgresSQLQuery.js.copySetCached(this_val, globalObject, .zero);
+            }
+            _.copy = .none;
+        } else {
+            if (this_val := _.thisValue.tryGet()) {
+                PostgresSQLQuery.js.copySetCached(this_val, globalObject, cb);
+            }
+            _.copy = if (writable) .writable else .readable;
+        }
+        return JSValue.js_undefined;
+    }
+
+    pub fn copyWrite(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
+        const args = callframe.arguments();
+        if (args.len < 1) return globalObject.throwNotEnoughArguments("copyWrite", 1, args.len);
+        if (_.copy != .writable_open || _.status == .fail) return JSValue.false;
+        const conn = _.connection ?? return JSValue.false;
+        const chunk_val = args[0];
+        if (chunk_val.isString()) {
+            let sliced = chunk_val.toSlice(globalObject, bun.default_allocator)?;
+            defer sliced.deinit();
+            return JSValue.jsBoolean(conn.writeCopyChunk(sliced.slice()));
+        }
+        if (ab := chunk_val.asArrayBuffer(globalObject)) {
+            return JSValue.jsBoolean(conn.writeCopyChunk(ab.byteSlice()));
+        }
+        return globalObject.throwInvalidArguments("copyWrite expects a string or Buffer/TypedArray", .{});
+    }
+
+    pub fn copyDone(*_, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
+        if (_.copy == .writable_open) {
+            _.copy = .none;
+            if (conn := _.connection) {
+                conn.writeCopyEnd(null);
+            }
+        }
+        return JSValue.js_undefined;
+    }
+
+    pub fn copyFail(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
+        const args = callframe.arguments();
+        if (_.copy == .writable_open) {
+            _.copy = .none;
+            if (conn := _.connection) {
+                if (args.len > 0 && !args[0].isEmptyOrUndefinedOrNull()) {
+                    let sliced = args[0].toSlice(globalObject, bun.default_allocator)?;
+                    defer sliced.deinit();
+                    let msg = sliced.slice();
+                    const max_len: usize = 10000 - 4 - 1;
+                    if (msg.len > max_len) {
+                        msg = msg[0..max_len];
+                        while (msg.len > 0 && (msg[msg.len - 1] & 0xC0) == 0x80) {
+                            msg = msg[0 .. msg.len - 1];
+                        }
+                        if (msg.len > 0 && (msg[msg.len - 1] & 0x80) != 0) {
+                            msg = msg[0 .. msg.len - 1];
+                        }
+                    }
+                    conn.writeCopyEnd(msg);
+                } else {
+                    conn.writeCopyEnd("aborted");
+                }
+            }
+        }
+        return JSValue.js_undefined;
+    }
+
+    pub fn copyResume(*_, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!JSValue {
+        if (_.copy == .readable_open) {
+            if (conn := _.connection) {
+                conn.setCopyReading(true);
+            }
+        }
+        return JSValue.js_undefined;
+    }
+
     pub const js = jsc.Codegen.JSPostgresSQLQuery;
     pub const fromJS = js.fromJS;
     pub const fromJSDirect = js.fromJSDirect;

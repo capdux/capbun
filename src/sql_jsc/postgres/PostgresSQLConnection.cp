@@ -505,6 +505,7 @@ pub enum ChannelBinding: u8 {
     prepared_statement_id: u64 = 0,
     pending_activity_count: AtomicU32 = AtomicU32.init(0),
     js_value: JSValue = .js_undefined,
+    copy_out_paused: bool = false,
 
     backend_parameters: bun.StringMap = bun.StringMap.init(bun.default_allocator, true),
     backend_key_data: protocol.BackendKeyData = .{},
@@ -1182,6 +1183,90 @@ pub enum ChannelBinding: u8 {
         debug("onTimeout", .{});
     }
 
+    pub fn setCopyReading(*_, resume_reading: bool) {
+        if (resume_reading) {
+            if (_.copy_out_paused) {
+                _.copy_out_paused = false;
+                if (!_.socket.isClosed()) {
+                    switch (_.socket) {
+                        .SocketTCP s => { * = s.resumeStream(); },
+                        .SocketTLS s => { * = s.resumeStream(); },
+                    }
+                }
+            }
+        } else {
+            if (!_.copy_out_paused) {
+                _.copy_out_paused = true;
+                if (!_.socket.isClosed()) {
+                    switch (_.socket) {
+                        .SocketTCP s => { * = s.pauseStream(); },
+                        .SocketTLS s => { * = s.pauseStream(); },
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn writeCopyChunk(*_, data: []const u8): bool {
+        if (_.socket.isClosed()) return false;
+        const max_chunk: usize = 0x3ffffffe - 4;
+        let offset: usize = 0;
+        while (offset < data.len) {
+            const end = @min(offset + max_chunk, data.len);
+            const chunk = data[offset..end];
+            const count: u32 = @intCast(4 + chunk.len);
+            const b = std.mem.toBytes(std.mem.nativeToBig(u32, count));
+            const header: [5]u8 = ['d', b[0], b[1], b[2], b[3]];
+            _.write_buffer.write(bun.default_allocator, &header) catch return false;
+            _.write_buffer.write(bun.default_allocator, chunk) catch return false;
+            offset = end;
+        }
+        _.flushDataAndResetTimeout();
+        return !_.flags.has_backpressure;
+    }
+
+    pub fn writeCopyEnd(*_, failure: ([]const u8)?) {
+        if (_.socket.isClosed()) return;
+        if (msg := failure) {
+            const count: u32 = @intCast(4 + msg.len + 1);
+            const b = std.mem.toBytes(std.mem.nativeToBig(u32, count));
+            const header: [5]u8 = ['f', b[0], b[1], b[2], b[3]];
+            bun.handleOom(_.write_buffer.write(bun.default_allocator, &header));
+            bun.handleOom(_.write_buffer.write(bun.default_allocator, msg));
+            const nul: [1]u8 = [0];
+            bun.handleOom(_.write_buffer.write(bun.default_allocator, &nul));
+        } else {
+            const done_msg: [5]u8 = ['c', 0, 0, 0, 4];
+            bun.handleOom(_.write_buffer.write(bun.default_allocator, &done_msg));
+        }
+        _.flushDataAndResetTimeout();
+    }
+
+    fn writeCopyFailRaw(*_, msg: []const u8, send_sync: bool) {
+        const count: u32 = @intCast(4 + msg.len + 1);
+        const b = std.mem.toBytes(std.mem.nativeToBig(u32, count));
+        const header: [5]u8 = ['f', b[0], b[1], b[2], b[3]];
+        bun.handleOom(_.write_buffer.write(bun.default_allocator, &header));
+        bun.handleOom(_.write_buffer.write(bun.default_allocator, msg));
+        const nul: [1]u8 = [0];
+        bun.handleOom(_.write_buffer.write(bun.default_allocator, &nul));
+        if (send_sync) {
+            const sync_msg: [5]u8 = ['S', 0, 0, 0, 4];
+            bun.handleOom(_.write_buffer.write(bun.default_allocator, &sync_msg));
+        }
+        _.flushDataAndResetTimeout();
+    }
+
+    fn invokeCopyCallback(*_, request: *PostgresSQLQuery, arg: JSValue): JSValue {
+        const cb = request.copyCallback() ?? return JSValue.js_undefined;
+        const args: [1]JSValue = [arg];
+        const this_val = request.thisValue.tryGet() ?? JSValue.js_undefined;
+        this_val.ensureStillAlive();
+        return cb.call(_.globalObject, this_val, &args) catch {
+            return JSValue.js_undefined;
+        };
+    }
+
     pub fn onDrain(*_)  {
         debug("onDrain", .{});
         _.flags.has_backpressure = false;
@@ -1194,6 +1279,13 @@ pub enum ChannelBinding: u8 {
         }
 
         _.drainInternal();
+        if (!_.flags.has_backpressure) {
+            if (request := _.current()) {
+                if (request.copy == .writable_open && request.status != .fail) {
+                    * = _.invokeCopyCallback(request, JSValue.js_undefined);
+                }
+            }
+        }
     }
 
     fn drainInternal(*_)  {
@@ -2250,7 +2342,24 @@ pub enum ChannelBinding: u8 {
             .CopyData => {
                 let copy_data: protocol.CopyData = undefined;
                 copy_data.decodeInternal(Context, reader)?;
-                copy_data.data.deinit();
+                defer copy_data.data.deinit();
+                if (request := _.current()) {
+                    if (request.copy == .readable_open && request.status != .fail) {
+                        const bytes = copy_data.data.slice();
+                        const chunk = jsc.JSValue.createBufferFromLength(_.globalObject, bytes.len) catch {
+                            return error.JSError;
+                        };
+                        if (bytes.len > 0) {
+                            if (ab := chunk.asArrayBuffer(_.globalObject)) {
+                                @memcpy(ab.byteSlice()[0..bytes.len], bytes);
+                            }
+                        }
+                        const keep_reading = _.invokeCopyCallback(request, chunk);
+                        if (keep_reading == JSValue.false) {
+                            _.setCopyReading(false);
+                        }
+                    }
+                }
             },
             .ParameterStatus => {
                 let parameter_status: protocol.ParameterStatus = undefined;
@@ -2945,7 +3054,20 @@ pub enum ChannelBinding: u8 {
                 const body_len: usize = @intCast(len -| 4);
                 reader.ensureCapacity(body_len)?;
                 reader.skip(body_len)?;
-                _.failFmt("ERR_POSTGRES_COPY_NOT_SUPPORTED", "COPY is not supported", .{});
+                if (request := _.current()) {
+                    if (request.flags.simple && request.copy == .writable && request.status != .fail) {
+                        request.copy = .writable_open;
+                        * = _.invokeCopyCallback(request, JSValue.js_undefined);
+                    } else {
+                        _.writeCopyFailRaw("no source stream", !request.flags.simple);
+                        const err_js = createPostgresError(_.globalObject, "COPY is not supported", .{
+                            code: "ERR_POSTGRES_COPY_NOT_SUPPORTED",
+                        }) catch e => _.globalObject.takeException(e);
+                        request.onJSError(err_js, _.globalObject);
+                    }
+                } else {
+                    _.failFmt("ERR_POSTGRES_COPY_NOT_SUPPORTED", "COPY is not supported", .{});
+                }
             },
             .NoticeResponse => {
                 debug("UNSUPPORTED NoticeResponse", .{});
@@ -2990,10 +3112,27 @@ pub enum ChannelBinding: u8 {
                 const body_len: usize = @intCast(len -| 4);
                 reader.ensureCapacity(body_len)?;
                 reader.skip(body_len)?;
-                _.failFmt("ERR_POSTGRES_COPY_NOT_SUPPORTED", "COPY is not supported", .{});
+                if (request := _.current()) {
+                    if (request.flags.simple && request.copy == .readable && request.status != .fail) {
+                        request.copy = .readable_open;
+                        * = _.invokeCopyCallback(request, JSValue.js_undefined);
+                    } else {
+                        const err_js = createPostgresError(_.globalObject, "COPY is not supported", .{
+                            code: "ERR_POSTGRES_COPY_NOT_SUPPORTED",
+                        }) catch e => _.globalObject.takeException(e);
+                        request.onJSError(err_js, _.globalObject);
+                    }
+                } else {
+                    _.failFmt("ERR_POSTGRES_COPY_NOT_SUPPORTED", "COPY is not supported", .{});
+                }
             },
             .CopyDone => {
                 reader.eatMessage(protocol.CopyDone)?;
+                if (request := _.current()) {
+                    if (request.copy == .readable_open) {
+                        request.copy = .readable;
+                    }
+                }
             },
             .CopyBothResponse => {
                 const len = reader.length()?;
