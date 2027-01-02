@@ -4681,3 +4681,8 @@
   - `test/js/first_party/ws/ws-client-compat-send.test.ts` (**97p/0f/21s**)
   - 回归验证：`test/js/first_party/ws/ws-server-compat-handshake.test.ts` (**179p/0f/5s**)
 - **同步合入**：`TestEnvironment.{h,cpp}` 与 `src/js/internal/test/{environment,saved_properties,globals}.ts`（174 internal modules 编译打包 0 报错通过，待 `8d54c310` 接线 `--environment`）。
+
+### Wave 12 批量验收里程碑（+1 FULL PASS：`3,033 → 3,034 / 4,833`，`62.78%`）
+- **新增 +1 PASS**：
+  - `test/js/bun/test/import-meta-env.test.ts` (**211p/0f/0s**，729 expect()，exitCode=0；从 `0p/211f` 彻底打穿！注：4 个子快照需后续复核)
+- **新解锁**：`test/cli/test/test-environment.test.ts` 首次接线即跑出 **24p/124f**（148 tests）。

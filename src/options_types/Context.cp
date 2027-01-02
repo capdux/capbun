@@ -187,6 +187,27 @@ pub struct TestReporters_ {
     junit: bool = false,
 }
 
+pub enum TestEnvironment: u8 {
+    node,
+    jsdom,
+    happy_dom,
+
+    static fn fromName(env_name: string): TestEnvironment? {
+        if (std.mem.eql(u8, env_name, "node")) return .node;
+        if (std.mem.eql(u8, env_name, "jsdom")) return .jsdom;
+        if (std.mem.eql(u8, env_name, "happy-dom")) return .happy_dom;
+        return null;
+    }
+
+    fn nameStr(): string {
+        switch (_) {
+            .node => return "node",
+            .jsdom => return "jsdom",
+            .happy_dom => return "happy-dom",
+        }
+    }
+}
+
 export struct TestOptions {
     default_timeout_ms: u32 = 5 * std.time.ms_per_s;
     update_snapshots: bool = false;
@@ -236,8 +257,9 @@ export struct TestOptions {
     files_from: []const string = [];
     aot_graph_fd: i32? = null;
 
-    reporters: TestReporters = .{};
-    reporter_outfile: string? = null;
+    reporters: TestReporters = .{},
+    reporter_outfile: string? = null,
+    environment: TestEnvironment? = null,
 
     const ShardOptions = ShardOptions_;
     const TestReporters = TestReporters_;

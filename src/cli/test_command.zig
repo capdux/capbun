@@ -2794,6 +2794,20 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
             _ = &repeat_index;
             vm.onUnhandledRejectionCtx = null;
             vm.onUnhandledRejection = jest.on_unhandled_rejection.onUnhandledRejection;
+            var env_pragma_buf: [16384]u8 = undefined;
+            _ = &env_pragma_buf;
+            const env_pragma = tcEnvReadFilePragmas(file_path, env_pragma_buf[0..]);
+            var resolved_env_name: []const u8 = (if (reporter.jest.test_options.environment) |default_env| default_env.nameStr() else "node");
+            _ = &resolved_env_name;
+            var env_is_from_comment = false;
+            _ = &env_is_from_comment;
+            if (env_pragma.has_name) {
+                if (((strings.eqlComptime(env_pragma.name, "node") or strings.eqlComptime(env_pragma.name, "jsdom")) or strings.eqlComptime(env_pragma.name, "happy-dom"))) {
+                    resolved_env_name = env_pragma.name;
+                    env_is_from_comment = true;
+                }
+            }
+            const env_is_node = strings.eqlComptime(resolved_env_name, "node");
             while ((repeat_index < repeat_count)) : (repeat_index = (repeat_index + 1)) {
                 if ((repeat_index > 0)) {
                     _ = try vm.clearEntryPoint();
@@ -2819,6 +2833,22 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
                 }
                 _ = vm.wakeup();
                 _ = vm.global.clearPendingModuleMocks();
+                var env_teardown: jsc.Strong.Optional = .empty;
+                _ = &env_teardown;
+                defer {
+                _ = env_teardown.deinit();
+                }
+                if (((!env_is_node) or tc_env_active)) {
+                    const td = tcEnvSetup(vm, file_path, resolved_env_name, env_pragma.has_options, env_pragma.options, env_is_from_comment);
+                    if (td.isCallable()) {
+                        env_teardown = jsc.Strong.Optional.create(td, vm.global);
+                        tc_env_active = true;
+                    } else {
+                        if (env_is_node) {
+                            tc_env_active = false;
+                        }
+                    }
+                }
                 _ = JSMock__didBeginTestFile(vm.global);
                 var promise = try vm.loadEntryPointForTestRunner(file_path);
                 _ = &promise;
@@ -2963,6 +2993,10 @@ else => "A test or hook with no timeout",
                     }
                 }
                 _ = JSMock__undoModuleMocksOfTestFile(vm.global, true);
+                if (env_teardown.get()) |td_val| {
+                    _ = &td_val;
+                    _ = tcEnvTeardown(vm, td_val, ((repeat_index + 1) < repeat_count));
+                }
                 if (Output.is_github_action) {
                     _ = Output.prettyErrorln("<r>\n::endgroup::\n", .{});
                     _ = Output.flush();
@@ -3004,10 +3038,18 @@ else => "A test or hook with no timeout",
     const Reporters = CodeCoverageOptionsMod.Reporters;
 };
 
+pub const TestEnvPragma = struct {
+    name: []const u8 = "",
+    has_name: bool = false,
+    options: []const u8 = "",
+    has_options: bool = false,
+};
+
 const string = []const u8;
 var path_buf: bun.PathBuffer = undefined;
 var path_buf2: bun.PathBuffer = undefined;
 pub var bunfig_junit_suites: ?JunitSuites = null;
+threadlocal var tc_env_active: bool = false;
 const Command = cli_mod.Command;
 const FileSystem = fs_mod.FileSystem;
 const which = which_mod.which;
@@ -3359,6 +3401,144 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         _ = Global.exit(1);
 }
 
+pub fn tcEnvIsSpace(c: u8) bool {
+        return ((((c == 32) or (c == 9)) or (c == 13)) or (c == 10));
+}
+
+pub fn tcEnvIsNameByte(c: u8) bool {
+        return ((((((c >= 97) and (c <= 122)) or ((c >= 65) and (c <= 90))) or ((c >= 48) and (c <= 57))) or (c == 95)) or (c == 45));
+}
+
+pub fn tcEnvEndOfLeadingDocblock(source: []const u8) usize {
+        var i: usize = 0;
+        _ = &i;
+        if ((((source.len >= 2) and (source[0] == 35)) and (source[1] == 33))) {
+            while (((i < source.len) and (source[@as(usize, @intCast(i))] != 10))) : (i = (i + 1)) {
+            }
+        }
+        while ((i < source.len)) {
+            while (((i < source.len) and tcEnvIsSpace(source[@as(usize, @intCast(i))]))) : (i = (i + 1)) {
+            }
+            if (((((i + 1) < source.len) and (source[@as(usize, @intCast(i))] == 47)) and (source[@as(usize, @intCast((i + 1)))] == 47))) {
+                while (((i < source.len) and (source[@as(usize, @intCast(i))] != 10))) : (i = (i + 1)) {
+                }
+                continue;
+            }
+            if (((((i + 1) < source.len) and (source[@as(usize, @intCast(i))] == 47)) and (source[@as(usize, @intCast((i + 1)))] == 42))) {
+                i = (i + 2);
+                while ((((i + 1) < source.len) and (!((source[@as(usize, @intCast(i))] == 42) and (source[@as(usize, @intCast((i + 1)))] == 47))))) : (i = (i + 1)) {
+                }
+                if (((i + 1) < source.len)) {
+                    return (i + 2);
+                }
+                return source.len;
+            }
+            break;
+        }
+        return 0;
+}
+
+pub fn tcEnvParsePragmas(source: []const u8) TestEnvPragma {
+        const env_tag: []const u8 = "-environment";
+        const opt_tag: []const u8 = "-options";
+        const docblock_end = tcEnvEndOfLeadingDocblock(source);
+        var found: TestEnvPragma = .{};
+        _ = &found;
+        var at: usize = 0;
+        _ = &at;
+        while ((at < source.len)) {
+            const off = ((std.mem.indexOf(u8, source[at..], env_tag)) orelse break);
+            const pos = (at + off);
+            const prefix = source[0..pos];
+            at = (pos + env_tag.len);
+            const is_vitest = std.mem.endsWith(u8, prefix, "@vitest");
+            const is_jest = (std.mem.endsWith(u8, prefix, "@jest") and (at < docblock_end));
+            if (((!is_vitest) and (!is_jest))) {
+                continue;
+            }
+            const is_options = std.mem.startsWith(u8, source[at..], opt_tag);
+            if (is_options) {
+                if (found.has_options) {
+                    continue;
+                }
+            } else {
+                if (found.has_name) {
+                    continue;
+                }
+            }
+            const spaces = (if (is_options) (at + opt_tag.len) else at);
+            var start = spaces;
+            _ = &start;
+            while (((start < source.len) and ((source[@as(usize, @intCast(start))] == 32) or (source[@as(usize, @intCast(start))] == 9)))) : (start = (start + 1)) {
+            }
+            if ((start == spaces)) {
+                continue;
+            }
+            if (is_options) {
+                var line_end = start;
+                _ = &line_end;
+                while ((((line_end < source.len) and (source[@as(usize, @intCast(line_end))] != 10)) and (source[@as(usize, @intCast(line_end))] != 13))) : (line_end = (line_end + 1)) {
+                }
+                var line = source[start..line_end];
+                _ = &line;
+                if (std.mem.endsWith(u8, line, "*/")) {
+                    line = line[0..(line.len - 2)];
+                }
+                if ((line.len > 0)) {
+                    found.has_options = true;
+                    found.options = line;
+                }
+            } else {
+                var end = start;
+                _ = &end;
+                while (((end < source.len) and tcEnvIsNameByte(source[@as(usize, @intCast(end))]))) : (end = (end + 1)) {
+                }
+                var name = source[start..end];
+                _ = &name;
+                while (((name.len > 0) and (name[@as(usize, @intCast((name.len - 1)))] == 45))) {
+                    name = name[0..(name.len - 1)];
+                }
+                if ((name.len > 0)) {
+                    found.has_name = true;
+                    found.name = name;
+                }
+            }
+            if ((found.has_name and found.has_options)) {
+                break;
+            }
+        }
+        return found;
+}
+
+pub fn tcEnvReadFilePragmas(file_path: []const u8, buf: []u8) TestEnvPragma {
+        const file = (blk_catch_77: { break :blk_catch_77 ((std.fs.openFileAbsolute(file_path, .{})) catch |__ce_77| { _ = &__ce_77; return .{}; }); });
+        defer {
+        _ = file.close();
+        }
+        const n = (blk_catch_78: { break :blk_catch_78 ((file.read(buf)) catch |__ce_78| { _ = &__ce_78; return .{}; }); });
+        if ((n == 0)) {
+            return .{};
+        }
+        return tcEnvParsePragmas(buf[0..n]);
+}
+
+pub fn tcEnvSetup(vm: *jsc.VirtualMachine, file_path: []const u8, env_name: []const u8, has_options: bool, options_text: []const u8, is_from_comment: bool) jsc.JSValue {
+        const setup_fn = Bun__TestEnvironment__setupFunction(vm.global);
+        if (((setup_fn == .zero) or (!setup_fn.isCallable()))) {
+            return .js_undefined;
+        }
+        const opt_val: jsc.JSValue = (if (has_options) jsc.ZigString.fromUTF8(options_text).toJS(vm.global) else .js_undefined);
+        var args: [6]jsc.JSValue = [6]jsc.JSValue{ jsc.ZigString.fromUTF8(env_name).toJS(vm.global), opt_val, jsc.ZigString.fromUTF8(file_path).toJS(vm.global), jsc.JSValue.jsBoolean((!vm.test_isolation_enabled)), jsc.JSValue.jsBoolean(is_from_comment), jsc.JSValue.jsBoolean((vm.test_isolation_enabled and vm.test_isolation_shares_global)) };
+        _ = &args;
+        return (blk_catch_79: { break :blk_catch_79 ((setup_fn.call(vm.global, .js_undefined, args[0..6])) catch |__ce_79| { _ = &__ce_79; break :blk_catch_79 .js_undefined; }); });
+}
+
+pub fn tcEnvTeardown(vm: *jsc.VirtualMachine, teardown_val: jsc.JSValue, is_loading_again: bool) void {
+        var args: [1]jsc.JSValue = [1]jsc.JSValue{ jsc.JSValue.jsBoolean(is_loading_again) };
+        _ = &args;
+        _ = (blk_catch_80: { break :blk_catch_80 ((teardown_val.call(vm.global, .js_undefined, args[0..1])) catch |__ce_80| { _ = &__ce_80; break :blk_catch_80 .js_undefined; }); });
+}
+
 extern "c" fn JSMock__didFinishTestFile(global: *jsc.JSGlobalObject) callconv(.c) void;
 
 extern "c" fn ViUtils__unstubAllEnvs(global: *jsc.JSGlobalObject) callconv(.c) void;
@@ -3368,6 +3548,8 @@ extern "c" fn ViUtils__unstubAllGlobals(global: *jsc.JSGlobalObject) callconv(.c
 extern "c" fn ViUtils__stubWhatPreloadStubbed(global: *jsc.JSGlobalObject) callconv(.c) void;
 
 extern "c" fn ViUtils__forgetDynamicImports(global: *jsc.JSGlobalObject) callconv(.c) void;
+
+extern "c" fn Bun__TestEnvironment__setupFunction(globalObject: *jsc.JSGlobalObject) callconv(.c) jsc.JSValue;
 
 extern "c" fn JSMock__didBeginTestFile(globalObject: *jsc.JSGlobalObject) callconv(.c) void;
 

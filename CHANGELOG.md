@@ -5320,3 +5320,6 @@
 ## 2027-01-02 Wave 11 (+2 FULL PASS: 3,031 → 3,033 / 4,833)
 - 新增：`src/jsc/bindings/TestEnvironment.{h,cpp}`、`src/js/internal/test/{environment,saved_properties,globals}.ts`。
 - 修改：`src/js/node/_http_server.ts`、`src/js/thirdparty/ws.ts`、`src/jsc/bindings/{BunClientData.h,BunProcess.h}`、`test/stats.db`。
+
+## 2027-01-02 Wave 12 (+1 FULL PASS: 3,033 → 3,034 / 4,833)
+- 修改：`src/options_types/Context.{cp,zig}`、`src/cli/Arguments.{cp,zig}`、`src/cli/test_command.{cp,zig}`、`test/stats.db`。

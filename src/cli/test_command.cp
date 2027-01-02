@@ -2946,6 +2946,18 @@ pub struct TestCommand {
         vm.onUnhandledRejectionCtx = null;
         vm.onUnhandledRejection = jest.on_unhandled_rejection.onUnhandledRejection;
 
+        let env_pragma_buf: [16384]u8 = undefined;
+        const env_pragma = tcEnvReadFilePragmas(file_path, env_pragma_buf[0..]);
+        let resolved_env_name: string = if (default_env := reporter.jest.test_options.environment) default_env.nameStr() else "node";
+        let env_is_from_comment = false;
+        if (env_pragma.has_name) {
+            if (strings.eqlComptime(env_pragma.name, "node") || strings.eqlComptime(env_pragma.name, "jsdom") || strings.eqlComptime(env_pragma.name, "happy-dom")) {
+                resolved_env_name = env_pragma.name;
+                env_is_from_comment = true;
+            }
+        }
+        const env_is_node = strings.eqlComptime(resolved_env_name, "node");
+
         while (repeat_index < repeat_count) : (repeat_index += 1) {
             // Clear the module cache before re-running (except for the first run)
             if (repeat_index > 0) {
@@ -2974,6 +2986,17 @@ pub struct TestCommand {
             }
             vm.wakeup();
             vm.global.clearPendingModuleMocks();
+            let env_teardown: jsc.Strong.Optional = .empty;
+            defer env_teardown.deinit();
+            if (!env_is_node || tc_env_active) {
+                const td = tcEnvSetup(vm, file_path, resolved_env_name, env_pragma.has_options, env_pragma.options, env_is_from_comment);
+                if (td.isCallable()) {
+                    env_teardown = jsc.Strong.Optional.create(td, vm.global);
+                    tc_env_active = true;
+                } else if (env_is_node) {
+                    tc_env_active = false;
+                }
+            }
             JSMock__didBeginTestFile(vm.global);
             let promise = vm.loadEntryPointForTestRunner(file_path)?;
             // Only count the file once, not once per repeat
@@ -3113,6 +3136,9 @@ pub struct TestCommand {
                 }
             }
             JSMock__undoModuleMocksOfTestFile(vm.global, true);
+            if (td_val := env_teardown.get()) {
+                tcEnvTeardown(vm, td_val, repeat_index + 1 < repeat_count);
+            }
 
             if (Output.is_github_action) {
                 Output.prettyErrorln("<r>\n::endgroup::\n", {});
@@ -3303,6 +3329,127 @@ import ParallelRunner from "./test/ParallelRunner.zig";
 import Scanner from "./test/Scanner.zig";
 import Timings from "./test/Timings.zig";
 import bun_test from "../test_runner/bun_test.zig";
+@tls let tc_env_active: bool = false;
+
+struct TestEnvPragma {
+    name: string = "",
+    has_name: bool = false,
+    options: string = "",
+    has_options: bool = false,
+}
+
+fn tcEnvIsSpace(c: u8): bool {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+}
+
+fn tcEnvIsNameByte(c: u8): bool {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
+}
+
+fn tcEnvEndOfLeadingDocblock(source: string): usize {
+    let i: usize = 0;
+    if (source.len >= 2 && source[0] == '#' && source[1] == '!') {
+        while (i < source.len && source[i] != '\n') : (i += 1) {}
+    }
+    while (i < source.len) {
+        while (i < source.len && tcEnvIsSpace(source[i])) : (i += 1) {}
+        if (i + 1 < source.len && source[i] == '/' && source[i + 1] == '/') {
+            while (i < source.len && source[i] != '\n') : (i += 1) {}
+            continue;
+        }
+        if (i + 1 < source.len && source[i] == '/' && source[i + 1] == '*') {
+            i += 2;
+            while (i + 1 < source.len && !(source[i] == '*' && source[i + 1] == '/')) : (i += 1) {}
+            if (i + 1 < source.len) return i + 2;
+            return source.len;
+        }
+        break;
+    }
+    return 0;
+}
+
+fn tcEnvParsePragmas(source: string): TestEnvPragma {
+    const env_tag: string = "-environment";
+    const opt_tag: string = "-options";
+    const docblock_end = tcEnvEndOfLeadingDocblock(source);
+    let found: TestEnvPragma = .{};
+    let at: usize = 0;
+    while (at < source.len) {
+        const off = std.mem.indexOf(u8, source[at..], env_tag) ?? break;
+        const pos = at + off;
+        const prefix = source[0..pos];
+        at = pos + env_tag.len;
+        const is_vitest = std.mem.endsWith(u8, prefix, "@vitest");
+        const is_jest = std.mem.endsWith(u8, prefix, "@jest") && at < docblock_end;
+        if (!is_vitest && !is_jest) continue;
+
+        const is_options = std.mem.startsWith(u8, source[at..], opt_tag);
+        if (is_options) {
+            if (found.has_options) continue;
+        } else {
+            if (found.has_name) continue;
+        }
+        const spaces = if (is_options) at + opt_tag.len else at;
+        let start = spaces;
+        while (start < source.len && (source[start] == ' ' || source[start] == '\t')) : (start += 1) {}
+        if (start == spaces) continue;
+
+        if (is_options) {
+            let line_end = start;
+            while (line_end < source.len && source[line_end] != '\n' && source[line_end] != '\r') : (line_end += 1) {}
+            let line = source[start..line_end];
+            if (std.mem.endsWith(u8, line, "*/")) {
+                line = line[0..line.len - 2];
+            }
+            if (line.len > 0) {
+                found.has_options = true;
+                found.options = line;
+            }
+        } else {
+            let end = start;
+            while (end < source.len && tcEnvIsNameByte(source[end])) : (end += 1) {}
+            let name = source[start..end];
+            while (name.len > 0 && name[name.len - 1] == '-') {
+                name = name[0..name.len - 1];
+            }
+            if (name.len > 0) {
+                found.has_name = true;
+                found.name = name;
+            }
+        }
+        if (found.has_name && found.has_options) break;
+    }
+    return found;
+}
+
+fn tcEnvReadFilePragmas(file_path: string, buf: []u8): TestEnvPragma {
+    const file = std.fs.openFileAbsolute(file_path, .{}) catch return .{};
+    defer file.close();
+    const n = file.read(buf) catch return .{};
+    if (n == 0) return .{};
+    return tcEnvParsePragmas(buf[0..n]);
+}
+
+fn tcEnvSetup(vm: *jsc.VirtualMachine, file_path: string, env_name: string, has_options: bool, options_text: string, is_from_comment: bool): jsc.JSValue {
+    const setup_fn = Bun__TestEnvironment__setupFunction(vm.global);
+    if (setup_fn == .zero || !setup_fn.isCallable()) return .js_undefined;
+    const opt_val: jsc.JSValue = if (has_options) jsc.ZigString.fromUTF8(options_text).toJS(vm.global) else .js_undefined;
+    let args: [6]jsc.JSValue = [
+        jsc.ZigString.fromUTF8(env_name).toJS(vm.global),
+        opt_val,
+        jsc.ZigString.fromUTF8(file_path).toJS(vm.global),
+        jsc.JSValue.jsBoolean(!vm.test_isolation_enabled),
+        jsc.JSValue.jsBoolean(is_from_comment),
+        jsc.JSValue.jsBoolean(vm.test_isolation_enabled && vm.test_isolation_shares_global),
+    ];
+    return setup_fn.call(vm.global, .js_undefined, args[0..6]) catch .js_undefined;
+}
+
+fn tcEnvTeardown(vm: *jsc.VirtualMachine, teardown_val: jsc.JSValue, is_loading_again: bool) {
+    let args: [1]jsc.JSValue = [jsc.JSValue.jsBoolean(is_loading_again)];
+    * = teardown_val.call(vm.global, .js_undefined, args[0..1]) catch .js_undefined;
+}
+
 extern fn JSMock__didFinishTestFile(global: *jsc.JSGlobalObject);
 extern fn ViUtils__unstubAllEnvs(global: *jsc.JSGlobalObject);
 extern fn ViUtils__unstubAllGlobals(global: *jsc.JSGlobalObject);
@@ -3337,6 +3484,7 @@ const jest = jsc.Jest;
 const Snapshots = jsc.Snapshot.Snapshots;
 
 @c {
+    fn Bun__TestEnvironment__setupFunction(globalObject: *jsc.JSGlobalObject): jsc.JSValue;
     fn JSMock__didBeginTestFile(globalObject: *jsc.JSGlobalObject);
     fn JSMock__clearPendingVitestPatches(globalObject: *jsc.JSGlobalObject);
     fn JSMock__hasHeldImports(globalObject: *jsc.JSGlobalObject): bool;

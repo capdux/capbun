@@ -3959,3 +3959,6 @@
 - **`ws-server-compat-transports.test.ts` (112/0)**：`_http_server.ts` 在 `isUpgrade` 分支返回 `2`（`AFTER_HEAD_UPGRADE`），并在 `onData` emit `"upgrade"` 前移除 `boundOnData` 且校验 `ret` 切片 `head`。
 - **`ws-client-compat-send.test.ts` (97/0)**：`ws.ts` 对 `STREAM` 传输层抛错后延迟到 `close` 的已写入回调新增 `written` 标记（正常 close 1000 传 `null`，中止 close 1006 传 `ERR_STREAM_DESTROYED`）。
 - **`TestEnvironment.{h,cpp}` & `internal/test/*`**：1:1 移植并自动收录为 174 个 internal modules，0 报错通过编译与打包。
+
+## 2027-01-02 Wave 12 关键技术总结
+- **`--environment` 全链路 Phase 1 接线**：`Context.cp` 新增 `TestEnvironment` 枚举，`Arguments.cp` 注册 `--environment`，`test_command.cp` 解析 `@vitest-environment` / `@jest-environment` pragma 并直调 `Bun__TestEnvironment__setupFunction` 与 teardown；`import-meta-env.test.ts` 达成 **211p/0f**（rc=0），`test-environment.test.ts` 首次跑出 **24p/124f**。
