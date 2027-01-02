@@ -2092,7 +2092,7 @@ pub fn toThreadSafe(self: *_ArgumentsSymlink) void {
     }
     
 pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!_ArgumentsSymlink {
-            const old_path = ((try PathLike.fromJS(ctx, arguments)) orelse {
+            const old_path = ((try PathLike.fromJSWithoutExecutableCwd(ctx, arguments)) orelse {
             return ctx.throwInvalidArguments("target must be a string or TypedArray", .{});
 });
             var _old_path_guard = PathLikeGuard{ .path = old_path };

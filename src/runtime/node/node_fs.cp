@@ -2242,7 +2242,7 @@ pub struct _ArgumentsSymlink {
     }
 
     static fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice): bun.JSError!_ArgumentsSymlink {
-        const old_path = PathLike.fromJS(ctx, arguments)? ?? {
+        const old_path = PathLike.fromJSWithoutExecutableCwd(ctx, arguments)? ?? {
             return ctx.throwInvalidArguments("target must be a string or TypedArray", {});
         };
         let _old_path_guard = PathLikeGuard{ path: old_path };

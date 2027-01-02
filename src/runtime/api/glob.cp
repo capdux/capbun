@@ -7,6 +7,168 @@ const Allocator = std.mem.Allocator;
 const Arena = std.heap.ArenaAllocator;
 const BunString = bun.String;
 const GlobWalker = bun.glob.BunGlobWalker;
+const StandaloneGlobWalker = bun.glob.GlobWalker(null, StandaloneAccessor, false);
+
+pub struct StandaloneHandle {
+    dir: []const u8,
+
+    fn isEmpty(): bool {
+        return _.dir.len == 0;
+    }
+
+    fn eql(other: StandaloneHandle): bool {
+        return std.mem.eql(u8, _.dir, other.dir);
+    }
+
+    pub const empty = StandaloneHandle{ dir: "" };
+}
+
+pub struct StandaloneNameWrapper {
+    value: []const u8,
+
+    fn slice(): []const u8 {
+        return _.value;
+    }
+}
+
+pub struct StandaloneIterResult {
+    name: StandaloneNameWrapper,
+    kind: std.fs.File.Kind,
+
+    pub const NameWrapper = StandaloneNameWrapper;
+}
+
+const OptStandaloneIterResult = StandaloneIterResult?;
+let empty_standalone_entries: [0]bun.StandaloneModuleGraph.VirtualDirEntry = undefined;
+
+pub struct StandaloneDirIter {
+    entries: []bun.StandaloneModuleGraph.VirtualDirEntry,
+    index: usize = 0,
+
+    static inline fn iterate(dir: StandaloneHandle): StandaloneDirIter {
+        if (graph := bun.StandaloneModuleGraph.get()) {
+            const list_opt = graph.readdir(bun.default_allocator, dir.dir, false) catch return StandaloneDirIter{ entries: empty_standalone_entries[0..0] };
+            if (list := list_opt) {
+                return StandaloneDirIter{ entries: list };
+            }
+        }
+        return StandaloneDirIter{ entries: empty_standalone_entries[0..0] };
+    }
+
+    inline fn next(*_): Syscall.Maybe(OptStandaloneIterResult) {
+        if (_.index >= _.entries.len) {
+            if (_.entries.len > 0) {
+                unsafe { bun.default_allocator.free(_.entries); }
+                _.entries = empty_standalone_entries[0..0];
+            }
+            return .{ result: null };
+        }
+        const entry = _.entries[_.index];
+        _.index += 1;
+        return .{ result: StandaloneIterResult{
+            name: StandaloneNameWrapper{ value: entry.name },
+            kind: if (entry.is_dir) .directory else .file,
+        } };
+    }
+
+    inline fn setNameFilter(*_, _: ([]const u16)?) {}
+}
+
+fn standaloneOpenResolved(path: []const u8): Syscall.Maybe(StandaloneHandle) {
+    if (graph := bun.StandaloneModuleGraph.get()) {
+        const key = graph.dirKey(path) catch (e) {
+            const code: bun.sys.E = if (e == error.ENOTDIR) .NOTDIR else .NOENT;
+            return .{ err: bun.sys.Error.fromCode(code, .open).withPath(path) };
+        };
+        return .{ result: StandaloneHandle{ dir: key } };
+    }
+    return .{ err: bun.sys.Error.fromCode(.NOENT, .open).withPath(path) };
+}
+
+pub struct StandaloneAccessor {
+    static fn open(path: [:0]const u8): !Syscall.Maybe(StandaloneHandle) {
+        return standaloneOpenResolved(path);
+    }
+
+    static fn openat(handle: StandaloneHandle, path: [:0]const u8): !Syscall.Maybe(StandaloneHandle) {
+        if (ResolvePath.Platform.auto.isAbsolute(path)) {
+            return standaloneOpenResolved(path);
+        }
+        let buf: bun.PathBuffer = undefined;
+        const parts: [2][]const u8 = [ handle.dir, path ];
+        const joined = ResolvePath.joinStringBuf(&buf, &parts, .auto);
+        return standaloneOpenResolved(joined);
+    }
+
+    static fn statat(handle: StandaloneHandle, path: [:0]const u8): Syscall.Maybe(bun.Stat) {
+        let buf: bun.PathBuffer = undefined;
+        let resolved: []const u8 = path;
+        if (!ResolvePath.Platform.auto.isAbsolute(path)) {
+            const parts: [2][]const u8 = [ handle.dir, path ];
+            resolved = ResolvePath.joinStringBuf(&buf, &parts, .auto);
+        }
+        if (graph := bun.StandaloneModuleGraph.get()) {
+            if (st := graph.stat(resolved)) {
+                return .{ result: st };
+            }
+        }
+        return .{ err: bun.sys.Error.fromCode(.NOENT, .fstatat).withPath(resolved) };
+    }
+
+    static fn lstatat(handle: StandaloneHandle, path: [:0]const u8): Syscall.Maybe(bun.Stat) {
+        return statat(handle, path);
+    }
+
+    static fn close(_: StandaloneHandle): (Syscall.Error)? {
+        return null;
+    }
+
+    static fn getcwd(path_buf: *bun.PathBuffer): Syscall.Maybe([]const u8) {
+        if (dir := bun.Global.workingDirectoryInExecutable()) {
+            if (dir.len <= path_buf.len) {
+                @memcpy(path_buf[0..dir.len], dir);
+                return .{ result: path_buf[0..dir.len] };
+            }
+        }
+        return .{ err: bun.sys.Error.fromCode(.NOENT, .getcwd) };
+    }
+
+    pub const count_fds = false;
+    pub const Handle = StandaloneHandle;
+    pub const DirIter = StandaloneDirIter;
+}
+
+pub union(enum) AnyGlobWalker {
+    fs: *GlobWalker,
+    standalone: *StandaloneGlobWalker,
+
+    fn walk(*_): !Syscall.Maybe(void) {
+        return switch (_) {
+            .fs w => w.walk(),
+            .standalone w => w.walk(),
+        };
+    }
+
+    fn matchedPathsKeys(*_): []const BunString {
+        return switch (_) {
+            .fs w => w.matchedPaths.keys(),
+            .standalone w => w.matchedPaths.keys(),
+        };
+    }
+
+    fn deinit(*_, alloc: Allocator) {
+        switch (_) {
+            .fs w => {
+                w.deinit(true);
+                unsafe { alloc.destroy(w); }
+            },
+            .standalone w => {
+                w.deinit(true);
+                unsafe { alloc.destroy(w); }
+            },
+        }
+    }
+}
 const jsc = bun.jsc;
 const JSGlobalObject = jsc.JSGlobalObject;
 const JSValue = jsc.JSValue;
@@ -45,11 +207,10 @@ pub struct DestroyGuard<T> {
 
 pub struct GlobWalkerGuard {
     alloc: Allocator,
-    walker: (*GlobWalker)?,
+    walker: AnyGlobWalker?,
     ~init() {
-        if (w := _.walker) {
-            w.deinit(true);
-            unsafe { _.alloc.destroy(w); }
+        if (*w := _.walker) {
+            w.deinit(_.alloc);
         }
     }
 }
@@ -210,7 +371,7 @@ pub union(enum) WalkTaskErr {
 
 
 pub struct WalkTask {
-    walker: *GlobWalker,
+    walker: AnyGlobWalker,
     alloc: Allocator,
     e: WalkTaskErr? = null,
     global: *jsc.JSGlobalObject,
@@ -219,18 +380,19 @@ pub struct WalkTask {
     pub const Err = WalkTaskErr;
     pub const AsyncGlobWalkTask = jsc.ConcurrentPromiseTask(WalkTask);
 
-    static fn globWalkResultToJS(globWalk: *GlobWalker, globalThis: *JSGlobalObject): bun.JSError!JSValue {
-        if (globWalk.matchedPaths.keys().len == 0) {
+    static fn globWalkResultToJS(globWalk: *AnyGlobWalker, globalThis: *JSGlobalObject): bun.JSError!JSValue {
+        const keys = globWalk.matchedPathsKeys();
+        if (keys.len == 0) {
             return jsc.JSValue.createEmptyArray(globalThis, 0);
         }
 
-        return BunString.toJSArray(globalThis, globWalk.matchedPaths.keys());
+        return BunString.toJSArray(globalThis, keys);
     }
 
     static fn create(
         globalThis: *jsc.JSGlobalObject,
         alloc: Allocator,
-        globWalker: *GlobWalker,
+        globWalker: AnyGlobWalker,
         has_pending_activity: *std.atomic.Value(usize),
     ): !*AsyncGlobWalkTask {
         const walkTask = unsafe { alloc.create(WalkTask)? };
@@ -266,16 +428,15 @@ pub struct WalkTask {
             return;
         }
 
-        const jsStrings = (WalkTask.globWalkResultToJS(_.walker, _.global)) catch {
+        const jsStrings = (WalkTask.globWalkResultToJS(&_.walker, _.global)) catch {
             return promise.reject(_.global, error.JSError);
         };
         promise.resolve(_.global, jsStrings)?;
     }
 
     fn deinit(*_) {
-        _.walker.deinit(true);
+        _.walker.deinit(_.alloc);
         unsafe {
-            _.alloc.destroy(_.walker);
             _.alloc.destroy(_);
         }
     }
@@ -307,7 +468,7 @@ fn decrPendingActivityFlag(has_pending_activity: *std.atomic.Value(usize)) {
         comptime fnName: []const u8,
         alloc: Allocator,
         arena_alloc: *Arena,
-    ): bun.JSError!(*GlobWalker)? {
+    ): bun.JSError!AnyGlobWalker? {
         if (std.mem.indexOfScalar(u8, _.pattern, 0) != null) {
             return globalThis.ERR(.INVALID_ARG_VALUE, "The argument 'pattern' must be a string without null bytes. Received {f}", [ bun.fmt.quote(_.pattern) ]).throw();
         }
@@ -320,6 +481,59 @@ fn decrPendingActivityFlag(has_pending_activity: *std.atomic.Value(usize)) {
         const follow_symlinks = matchOpts.follow_symlinks;
         const error_on_broken_symlinks = matchOpts.error_on_broken_symlinks;
         const only_files = matchOpts.only_files;
+
+        const pattern_is_absolute = ResolvePath.Platform.auto.isAbsolute(_.pattern);
+        let in_standalone_graph = false;
+        if (graph := bun.StandaloneModuleGraph.get()) {
+            if (pattern_is_absolute) {
+                const literal = std.mem.indexOfAny(u8, _.pattern, "*?[{") ?? _.pattern.len;
+                const folder = std.mem.lastIndexOfAny(u8, _.pattern[0..literal], "/\\") ?? 0;
+                in_standalone_graph = bun.StandaloneModuleGraph.isBunStandaloneFilePath(_.pattern) || graph.findDir(_.pattern[0..folder]);
+            } else if (c := cwd) {
+                in_standalone_graph = bun.StandaloneModuleGraph.isBunStandaloneFilePath(c) || graph.findDir(c);
+            }
+        }
+
+        if (in_standalone_graph) {
+            let sw = unsafe { alloc.create(StandaloneGlobWalker)? };
+            let _sw_guard = DestroyGuard<StandaloneGlobWalker>{ alloc: alloc, ptr: sw };
+            sw.* = StandaloneGlobWalker{};
+            if (cwd_ := cwd) {
+                switch ((sw.initWithCwd(
+                    arena_alloc,
+                    _.pattern,
+                    cwd_,
+                    dot,
+                    absolute,
+                    follow_symlinks,
+                    error_on_broken_symlinks,
+                    only_files,
+                ))?) {
+                    .err e => {
+                        return globalThis.throwValue((e.toJS(globalThis))?);
+                    },
+                    else => {},
+                }
+                _sw_guard.ptr = null;
+                return AnyGlobWalker{ standalone: sw };
+            }
+            switch ((sw.init(
+                arena_alloc,
+                _.pattern,
+                dot,
+                absolute,
+                follow_symlinks,
+                error_on_broken_symlinks,
+                only_files,
+            ))?) {
+                .err e => {
+                    return globalThis.throwValue((e.toJS(globalThis))?);
+                },
+                else => {},
+            }
+            _sw_guard.ptr = null;
+            return AnyGlobWalker{ standalone: sw };
+        }
 
         let globWalker = unsafe { alloc.create(GlobWalker)? };
         let _walker_guard = DestroyGuard<GlobWalker>{ alloc: alloc, ptr: globWalker };
@@ -342,7 +556,7 @@ fn decrPendingActivityFlag(has_pending_activity: *std.atomic.Value(usize)) {
                 else => {},
             }
             _walker_guard.ptr = null;
-            return globWalker;
+            return AnyGlobWalker{ fs: globWalker };
         }
 
         switch ((globWalker.init(
@@ -360,7 +574,7 @@ fn decrPendingActivityFlag(has_pending_activity: *std.atomic.Value(usize)) {
             else => {},
         }
         _walker_guard.ptr = null;
-        return globWalker;
+        return AnyGlobWalker{ fs: globWalker };
     }
 
     static fn constructor(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!*Glob {
@@ -410,13 +624,12 @@ fn decrPendingActivityFlag(has_pending_activity: *std.atomic.Value(usize)) {
             arena_alloc.deinit();
             return jsc.JSValue.js_undefined;
         }
-        const globWalker = globWalkerOpt.?;
+        let globWalker = globWalkerOpt.?;
 
         incrPendingActivityFlag(&client.has_pending_activity);
         let task = WalkTask.create(globalThis, alloc, globWalker, &client.has_pending_activity) catch {
             decrPendingActivityFlag(&client.has_pending_activity);
-            globWalker.deinit(true);
-            unsafe { alloc.destroy(globWalker); }
+            globWalker.deinit(alloc);
             return globalThis.throwOutOfMemory();
         };
         task.schedule();
@@ -450,7 +663,7 @@ fn decrPendingActivityFlag(has_pending_activity: *std.atomic.Value(usize)) {
             .result => {},
         }
 
-        const matchedPaths = WalkTask.globWalkResultToJS(globWalker, globalThis);
+        const matchedPaths = WalkTask.globWalkResultToJS(&globWalker, globalThis);
 
         return matchedPaths;
     }

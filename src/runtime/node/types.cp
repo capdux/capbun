@@ -759,7 +759,15 @@ pub union(enum) PathLike {
         return PathLike.fromJSWithAllocator(ctx, arguments, bun.default_allocator);
     }
 
+    static fn fromJSWithoutExecutableCwd(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice): bun.JSError!PathLike? {
+        return PathLike.fromJSWithAllocatorAndCwdOption(ctx, arguments, bun.default_allocator, false);
+    }
+
     static fn fromJSWithAllocator(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice, allocator: std.mem.Allocator): bun.JSError!PathLike? {
+        return PathLike.fromJSWithAllocatorAndCwdOption(ctx, arguments, allocator, true);
+    }
+
+    static fn fromJSWithAllocatorAndCwdOption(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice, allocator: std.mem.Allocator, join_exe_cwd: bool): bun.JSError!PathLike? {
         const arg_opt = arguments.next();
         if (arg_opt == null) return null;
         const arg = arg_opt.?;
@@ -807,7 +815,7 @@ pub union(enum) PathLike {
 
                 arguments.eat();
 
-                return PathLike.fromBunString(ctx, &str, arguments.will_be_async, allocator)?;
+                return PathLike.fromBunStringWithCwdOption(ctx, &str, arguments.will_be_async, allocator, join_exe_cwd)?;
             },
             else => {
                 if (domurl := arg.@"as"(jsc.DOMURL)) {
@@ -828,7 +836,7 @@ pub union(enum) PathLike {
                     }
                     arguments.eat();
 
-                    return PathLike.fromBunString(ctx, &str, arguments.will_be_async, allocator)?;
+                    return PathLike.fromBunStringWithCwdOption(ctx, &str, arguments.will_be_async, allocator, join_exe_cwd)?;
                 }
 
                 return null;
@@ -848,6 +856,10 @@ pub union(enum) PathLike {
     }
 
     static fn fromBunString(global: *jsc.JSGlobalObject, str: *bun.String, will_be_async: bool, allocator: std.mem.Allocator): !PathLike {
+        return PathLike.fromBunStringWithCwdOption(global, str, will_be_async, allocator, true);
+    }
+
+    static fn fromBunStringWithCwdOption(global: *jsc.JSGlobalObject, str: *bun.String, will_be_async: bool, allocator: std.mem.Allocator, join_exe_cwd: bool): !PathLike {
         if (will_be_async) {
             let sliced = str.toThreadSafeSlice(allocator)?;
             let _guard_sliced = ErrDeinitGuard<@TypeOf(sliced)>{ ptr: &sliced, armed: true };
@@ -857,7 +869,7 @@ pub union(enum) PathLike {
             Valid.pathStringLength(sliced.slice().len, sliced.slice(), global)?;
             Valid.pathNullBytes(sliced.slice(), global)?;
 
-            if (bun.Global.workingDirectoryInExecutable() != null) {
+            if (join_exe_cwd && bun.Global.workingDirectoryInExecutable() != null) {
                 let joined_buf: bun.PathBuffer = undefined;
                 if (joined := joinOntoWorkingDirectoryInExecutable(sliced.slice(), &joined_buf)) {
                     const duped = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, joined) });
@@ -883,7 +895,7 @@ pub union(enum) PathLike {
             Valid.pathStringLength(sliced.slice().len, sliced.slice(), global)?;
             Valid.pathNullBytes(sliced.slice(), global)?;
 
-            if (bun.Global.workingDirectoryInExecutable() != null) {
+            if (join_exe_cwd && bun.Global.workingDirectoryInExecutable() != null) {
                 let joined_buf: bun.PathBuffer = undefined;
                 if (joined := joinOntoWorkingDirectoryInExecutable(sliced.slice(), &joined_buf)) {
                     const duped = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, joined) });

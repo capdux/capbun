@@ -1002,7 +1002,15 @@ pub fn fromJS(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!
             return PathLike.fromJSWithAllocator(ctx, arguments, bun.default_allocator);
     }
     
+pub fn fromJSWithoutExecutableCwd(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice) bun.JSError!?PathLike {
+            return PathLike.fromJSWithAllocatorAndCwdOption(ctx, arguments, bun.default_allocator, false);
+    }
+    
 pub fn fromJSWithAllocator(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice, allocator: std.mem.Allocator) bun.JSError!?PathLike {
+            return PathLike.fromJSWithAllocatorAndCwdOption(ctx, arguments, allocator, true);
+    }
+    
+pub fn fromJSWithAllocatorAndCwdOption(ctx: *jsc.JSGlobalObject, arguments: *ArgumentsSlice, allocator: std.mem.Allocator, join_exe_cwd: bool) bun.JSError!?PathLike {
             const arg_opt = arguments.next();
             if ((arg_opt == null)) {
                 return null;
@@ -1047,7 +1055,7 @@ var str = try arg.toBunString(ctx);
             var ___guard_str_moved = false; _ = &___guard_str_moved;
             defer if (!___guard_str_moved) { ___guard_str_moved = true; cp_drop(_guard_str); };
             _ = arguments.eat();
-            return try PathLike.fromBunString(ctx, (&str), arguments.will_be_async, allocator);
+            return try PathLike.fromBunStringWithCwdOption(ctx, (&str), arguments.will_be_async, allocator, join_exe_cwd);
 },
 else => {
 if (arg.@"as"(jsc.DOMURL)) |domurl| {
@@ -1074,7 +1082,7 @@ if (arg.@"as"(jsc.DOMURL)) |domurl| {
                     return ctx.ERR(.INVALID_ARG_VALUE, "URL must be a non-empty \"file:\" path", .{}).throw();
                 }
                 _ = arguments.eat();
-                return try PathLike.fromBunString(ctx, (&str), arguments.will_be_async, allocator);
+                return try PathLike.fromBunStringWithCwdOption(ctx, (&str), arguments.will_be_async, allocator, join_exe_cwd);
             }
             return null;
 },
@@ -1095,6 +1103,10 @@ pub fn joinOntoWorkingDirectoryInExecutable(path: []const u8, buf: *bun.PathBuff
     }
     
 pub fn fromBunString(global: *jsc.JSGlobalObject, str: *bun.String, will_be_async: bool, allocator: std.mem.Allocator) !PathLike {
+            return PathLike.fromBunStringWithCwdOption(global, str, will_be_async, allocator, true);
+    }
+    
+pub fn fromBunStringWithCwdOption(global: *jsc.JSGlobalObject, str: *bun.String, will_be_async: bool, allocator: std.mem.Allocator, join_exe_cwd: bool) !PathLike {
             if (will_be_async) {
                 var sliced = try str.toThreadSafeSlice(allocator);
                 _ = &sliced;
@@ -1104,7 +1116,7 @@ pub fn fromBunString(global: *jsc.JSGlobalObject, str: *bun.String, will_be_asyn
                 defer if (!___guard_sliced_moved) { ___guard_sliced_moved = true; cp_drop(_guard_sliced); };
                 _ = try Valid.pathStringLength(sliced.slice().len, sliced.slice(), global);
                 _ = try Valid.pathNullBytes(sliced.slice(), global);
-                if ((bun.Global.workingDirectoryInExecutable() != null)) {
+                if ((join_exe_cwd and (bun.Global.workingDirectoryInExecutable() != null))) {
                     var joined_buf: bun.PathBuffer = undefined;
                     _ = &joined_buf;
                     if (joinOntoWorkingDirectoryInExecutable(sliced.slice(), (&joined_buf))) |joined| {
@@ -1133,7 +1145,7 @@ pub fn fromBunString(global: *jsc.JSGlobalObject, str: *bun.String, will_be_asyn
                 defer if (!___guard_sliced_moved) { ___guard_sliced_moved = true; cp_drop(_guard_sliced); };
                 _ = try Valid.pathStringLength(sliced.slice().len, sliced.slice(), global);
                 _ = try Valid.pathNullBytes(sliced.slice(), global);
-                if ((bun.Global.workingDirectoryInExecutable() != null)) {
+                if ((join_exe_cwd and (bun.Global.workingDirectoryInExecutable() != null))) {
                     var joined_buf: bun.PathBuffer = undefined;
                     _ = &joined_buf;
                     if (joinOntoWorkingDirectoryInExecutable(sliced.slice(), (&joined_buf))) |joined| {
