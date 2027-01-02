@@ -12,6 +12,7 @@ import runtime_transpiler_store_mod from "./RuntimeTranspilerStore.zig";
 import hardcoded_module_mod from "../resolve_builtins/HardcodedModule.zig";
 import package_json_mod from "../resolver/package_json.zig";
 import data_url_mod from "../resolver/data_url.zig";
+import NodeCompileCache from "./NodeCompileCache.cp";
 
 pub const AsyncModule = async_module_mod.AsyncModule;
 pub const RuntimeTranspilerStore = runtime_transpiler_store_mod.RuntimeTranspilerStore;
@@ -553,7 +554,8 @@ pub fn transpileSourceCode(
                     jsc_vm.has_loaded = true;
                 }
                 const bytecode_slice = parse_result.already_bundled.bytecodeSlice();
-                return ResolvedSource{
+                const is_cjs = parse_result.already_bundled.isCommonJS();
+                let resolved = ResolvedSource{
                     allocator: null,
                     source_code: bun.String.cloneLatin1(source.contents),
                     specifier: input_specifier,
@@ -561,8 +563,10 @@ pub fn transpileSourceCode(
                     already_bundled: true,
                     bytecode_cache: if (bytecode_slice.len > 0) bytecode_slice.ptr else null,
                     bytecode_cache_size: bytecode_slice.len,
-                    is_commonjs_module: parse_result.already_bundled.isCommonJS(),
+                    is_commonjs_module: is_cjs,
                 };
+                applyNodeCompileCache(&resolved, path.text, source.contents, is_cjs);
+                return resolved;
             }
 
             if (parse_result.empty) {
@@ -606,20 +610,41 @@ pub fn transpileSourceCode(
                     jsc_vm.has_loaded = true;
                 }
 
+                const is_entry_cjs = entry.metadata.module_type == .cjs;
+                let entry_bc_ptr: ([*]u8)? = null;
+                let entry_bc_len: usize = 0;
+                const entry_source_code = switch (entry.output_code) {
+                    .string => brk: {
+                        if (NodeCompileCache.isEnabled()) {
+                            let s_utf8 = entry.output_code.string.toUTF8(bun.default_allocator);
+                            const _guard_s = DeinitGuard<@TypeOf(s_utf8)>{ ptr: &s_utf8 };
+                            if (cached := lookupNodeCompileCache(path.text, s_utf8.slice(), is_entry_cjs)) {
+                                entry_bc_ptr = cached.ptr;
+                                entry_bc_len = cached.len;
+                            }
+                        }
+                        break :brk entry.output_code.string;
+                    },
+                    .utf8 => brk: {
+                        const result = bun.String.cloneUTF8(entry.output_code.utf8);
+                        if (cached := lookupNodeCompileCache(path.text, entry.output_code.utf8, is_entry_cjs)) {
+                            entry_bc_ptr = cached.ptr;
+                            entry_bc_len = cached.len;
+                        }
+                        unsafe { cache.output_code_allocator.free(entry.output_code.utf8); }
+                        entry.output_code.utf8 = "";
+                        break :brk result;
+                    },
+                };
+
                 return ResolvedSource{
                     allocator: null,
-                    source_code: switch (entry.output_code) {
-                        .string => entry.output_code.string,
-                        .utf8 => brk: {
-                            const result = bun.String.cloneUTF8(entry.output_code.utf8);
-                            unsafe { cache.output_code_allocator.free(entry.output_code.utf8); }
-                            entry.output_code.utf8 = "";
-                            break :brk result;
-                        },
-                    },
+                    source_code: entry_source_code,
                     specifier: input_specifier,
                     source_url: input_specifier.createIfDifferent(path.text),
-                    is_commonjs_module: entry.metadata.module_type == .cjs,
+                    is_commonjs_module: is_entry_cjs,
+                    bytecode_cache: entry_bc_ptr,
+                    bytecode_cache_size: entry_bc_len,
                     module_info: module_info,
                     tag: brk: {
                         if (entry.metadata.module_type == .cjs && source.path.isFile()) {
@@ -738,6 +763,7 @@ pub fn transpileSourceCode(
                 _guard_mi.armed = false;
                 resolved_source.is_commonjs_module = is_commonjs_module;
                 resolved_source.module_info = module_info_deserialized;
+                applyNodeCompileCache(&resolved_source, path.text, printer.ctx.written, is_commonjs_module);
                 return resolved_source;
             }
             _guard_mi.armed = false;
@@ -762,24 +788,26 @@ pub fn transpileSourceCode(
                 else => .javascript,
             };
 
-            return ResolvedSource{
+            const written = printer.ctx.getWritten();
+            let resolved = ResolvedSource{
                 allocator: null,
                 source_code: brk: {
-                    const written = printer.ctx.getWritten();
                     const result = cache.output_code ?? bun.String.cloneLatin1(written);
-
-                    if (written.len > 1024 * 1024 * 2 || jsc_vm.smol) {
-                        printer.ctx.buffer.deinit();
-                    }
-
                     break :brk result;
                 },
                 specifier: input_specifier,
                 source_url: input_specifier.createIfDifferent(path.text),
                 is_commonjs_module: is_commonjs_module,
+                bytecode_cache: null,
+                bytecode_cache_size: 0,
                 module_info: module_info_deserialized,
                 tag: tag,
             };
+            applyNodeCompileCache(&resolved, path.text, written, is_commonjs_module);
+            if (written.len > 1024 * 1024 * 2 || jsc_vm.smol) {
+                printer.ctx.buffer.deinit();
+            }
+            return resolved;
         },
         // The `.node` fast-paths only match module keys that literally end in
         // `.node`, so `?query` suffixes and `--loader <ext>:napi` mappings
@@ -1676,6 +1704,25 @@ pub fn fetchBuiltinModule(jsc_vm: *VirtualMachine, specifier: bun.String): !Reso
     );
     analytics.Features.virtual_modules += 1;
     return true;
+}
+
+fn lookupNodeCompileCache(path: []const u8, source: []const u8, is_cjs: bool): ([]u8)? {
+    if (!NodeCompileCache.isEnabled()) return null;
+    if (path.len == 0 || source.len == 0) return null;
+    if (strings.hasPrefixComptime(path, "node:") || strings.hasPrefixComptime(path, "bun:")) return null;
+    if (cached := NodeCompileCache.maybeLoad(path, source, is_cjs)) {
+        return cached;
+    }
+    NodeCompileCache.generateAndQueue(path, source, is_cjs);
+    return null;
+}
+
+fn applyNodeCompileCache(resolved: *ResolvedSource, path: []const u8, source: []const u8, is_cjs: bool) {
+    if (resolved.bytecode_cache != null) return;
+    if (cached := lookupNodeCompileCache(path, source, is_cjs)) {
+        resolved.bytecode_cache = cached.ptr;
+        resolved.bytecode_cache_size = cached.len;
+    }
 }
 
 inline fn jsSyntheticModule(name: ResolvedSource.Tag, specifier: String): ResolvedSource {

@@ -106,6 +106,7 @@ pub const Runtime = @import("../js_parser/runtime.zig");
 pub const node_module_module = @import("./NodeModuleModule.zig");
 pub const CPUProfiler = @import("./BunCPUProfiler.zig");
 pub const HeapProfiler = @import("./BunHeapProfiler.zig");
+pub const NodeCompileCache = @import("./NodeCompileCache.zig");
 pub const bun = @import("bun");
 pub const install_mod = @import("../install/install.zig");
 pub const url_mod = @import("../url/url.zig");
@@ -1651,6 +1652,7 @@ if ((client.pending_internal_promise_reported_at != client.hot_reload_counter)) 
         if ((client.hot_reload == .watch)) {
             _ = jsc.PosixSignalHandle.emitWatchKillSignalBeforeReload(client.global);
             _ = Output.flush();
+            _ = NodeCompileCache.flush();
             _ = bun.reloadProcess(bun.default_allocator, should_clear_terminal, false);
         }
         if (should_clear_terminal) {
@@ -1832,6 +1834,7 @@ pub fn onExit(client: *VirtualMachine) void {
 }
 
 pub fn onExitWithOptions(client: *VirtualMachine, run_cleanup_hooks: bool) void {
+        _ = NodeCompileCache.flush();
         if (client.cpu_profiler_config) |config| {
             _ = &config;
             client.cpu_profiler_config = null;

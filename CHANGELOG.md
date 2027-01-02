@@ -5369,3 +5369,9 @@
 
 ## Wave 29 (2027-01-02)
 - `src/js/internal/streams/legacy.ts`, `src/js/node/diagnostics_channel.ts`（对齐 `bun-ref`）
+
+## Wave 30–31 (2027-01-02) — `3,066 → 3,067 PASS` (+1 FULL PASS)
+- 新增纯 CP 模块 `src/jsc/NodeCompileCache.{cp,zig}`（`BUNJSC01` 24B 尾标 + FNV-1a 校验 + `mi_malloc`/`mi_free` + 原子落盘）
+- `src/bun_core/env_var.{cp,zig}`（新增 `NODE_COMPILE_CACHE` / `NODE_COMPILE_CACHE_PORTABLE`）
+- `src/jsc/VirtualMachine.{cp,zig}`, `src/jsc/hot_reloader.{cp,zig}`, `src/jsc/ModuleLoader.{cp,zig}`（接入 `NodeCompileCache` 与 `watch` reload / exit flush，关闭 `watch.test.ts` **26p/0f/1s**）
+- `test/stats.db`（WAL truncated，新增 +1 `PASS`）

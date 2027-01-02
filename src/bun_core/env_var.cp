@@ -141,6 +141,8 @@ pub const LOCALDOMAIN = New(kind.string, "LOCALDOMAIN", StringCtorOptions{});
 pub const MI_VERBOSE = New(kind.boolean, "MI_VERBOSE", BoolCtorOptions{ default: false });
 pub const NO_COLOR = New(kind.boolean, "NO_COLOR", BoolCtorOptions{ default: false });
 pub const NODE_CHANNEL_FD = New(kind.string, "NODE_CHANNEL_FD", StringCtorOptions{});
+pub const NODE_COMPILE_CACHE = New(kind.string, "NODE_COMPILE_CACHE", StringCtorOptions{});
+pub const NODE_COMPILE_CACHE_PORTABLE = New(kind.boolean, "NODE_COMPILE_CACHE_PORTABLE", BoolCtorOptions{ default: false });
 /// Set by HostProcess.zig when spawning the WebView host subprocess. The
 /// child's cli.zig checks this before anything else and hands off to C++
 /// Bun__WebView__hostMain. Never returns — no JSC, no VM.

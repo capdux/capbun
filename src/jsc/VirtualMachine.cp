@@ -9,6 +9,7 @@ import Runtime from "../js_parser/runtime.zig";
 import node_module_module from "./NodeModuleModule.zig";
 import CPUProfiler from "./BunCPUProfiler.zig";
 import HeapProfiler from "./BunHeapProfiler.zig";
+import NodeCompileCache from "./NodeCompileCache.cp";
 import bun from "bun";
 import install_mod from "../install/install.zig";
 import url_mod from "../url/url.zig";
@@ -1169,6 +1170,7 @@ pub fn reload(client: *VirtualMachine, _: (*HotReloader.Task)?) {
     if (client.hot_reload == .watch) {
         jsc.PosixSignalHandle.emitWatchKillSignalBeforeReload(client.global);
         Output.flush();
+        NodeCompileCache.flush();
         bun.reloadProcess(
             bun.default_allocator,
             should_clear_terminal,
@@ -1355,6 +1357,7 @@ pub fn onExit(client: *VirtualMachine) {
 }
 
 pub fn onExitWithOptions(client: *VirtualMachine, run_cleanup_hooks: bool) {
+    NodeCompileCache.flush();
     // Write CPU profile if profiling was enabled - do this FIRST before any shutdown begins
     // Grab the config and null it out to make this idempotent
     if (config := client.cpu_profiler_config) {

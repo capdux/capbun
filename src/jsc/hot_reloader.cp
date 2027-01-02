@@ -13,10 +13,13 @@ struct FlushEvictionsGuard<T> {
     }
 }
 
+import NodeCompileCache from "./NodeCompileCache.cp";
+
 pub let clear_screen: bool = false;
 let watch_reload_grace_armed: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
 
 fn forceWatchReload(clear_screen_flag: bool): noreturn {
+    NodeCompileCache.flush();
     Output.flush();
     bun.reloadProcess(bun.default_allocator, clear_screen_flag, false);
     unreachable;
@@ -310,6 +313,7 @@ pub fn NewTask(comptime Ctx: type, comptime Reloader: type, comptime reload_imme
                             rare.closeAllListenSocketsForWatchMode();
                     }
                     flushChangedPathsForReload();
+                    NodeCompileCache.flush();
                     bun.reloadProcess(bun.default_allocator, clear_screen, false);
                     unreachable;
                 }

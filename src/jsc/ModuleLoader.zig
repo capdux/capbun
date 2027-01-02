@@ -104,6 +104,7 @@ pub const runtime_transpiler_store_mod = @import("./RuntimeTranspilerStore.zig")
 pub const hardcoded_module_mod = @import("../resolve_builtins/HardcodedModule.zig");
 pub const package_json_mod = @import("../resolver/package_json.zig");
 pub const data_url_mod = @import("../resolver/data_url.zig");
+pub const NodeCompileCache = @import("./NodeCompileCache.zig");
 pub const FetchFlags = enum {
     transpile,
     print_source,
@@ -749,7 +750,11 @@ else => @compileError("unreachable"),
                 jsc_vm.has_loaded = true;
             }
             const bytecode_slice = parse_result.already_bundled.bytecodeSlice();
-            return ResolvedSource{ .allocator = null, .source_code = bun.String.cloneLatin1(source.contents), .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .already_bundled = true, .bytecode_cache = (if ((bytecode_slice.len > 0)) bytecode_slice.ptr else null), .bytecode_cache_size = bytecode_slice.len, .is_commonjs_module = parse_result.already_bundled.isCommonJS() };
+            const is_cjs = parse_result.already_bundled.isCommonJS();
+            var resolved = ResolvedSource{ .allocator = null, .source_code = bun.String.cloneLatin1(source.contents), .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .already_bundled = true, .bytecode_cache = (if ((bytecode_slice.len > 0)) bytecode_slice.ptr else null), .bytecode_cache_size = bytecode_slice.len, .is_commonjs_module = is_cjs };
+            _ = &resolved;
+            _ = applyNodeCompileCache((&resolved), path.text, source.contents, is_cjs);
+            return resolved;
         }
         if (parse_result.empty) {
             var was_cjs = false;
@@ -778,17 +783,43 @@ else => @compileError("unreachable"),
             if (is_main) {
                 jsc_vm.has_loaded = true;
             }
-            return ResolvedSource{ .allocator = null, .source_code = (switch ((entry.*).output_code) {
-.string => (entry.*).output_code.string,
+            const is_entry_cjs = ((entry.*).metadata.module_type == .cjs);
+            var entry_bc_ptr: ?[*]u8 = null;
+            _ = &entry_bc_ptr;
+            var entry_bc_len: usize = 0;
+            _ = &entry_bc_len;
+            const entry_source_code = (switch ((entry.*).output_code) {
+.string => brk: {
+            if (NodeCompileCache.isEnabled()) {
+                var s_utf8 = (entry.*).output_code.string.toUTF8(bun.default_allocator);
+                _ = &s_utf8;
+                var _guard_s = DeinitGuard(@TypeOf(s_utf8)){ .ptr = (&s_utf8) };
+                _ = &_guard_s;
+                var ___guard_s_moved = false; _ = &___guard_s_moved;
+                defer if (!___guard_s_moved) { ___guard_s_moved = true; cp_drop(_guard_s); };
+                if (lookupNodeCompileCache(path.text, s_utf8.slice(), is_entry_cjs)) |cached| {
+                    _ = &cached;
+                    entry_bc_ptr = cached.ptr;
+                    entry_bc_len = cached.len;
+                }
+            }
+            break :brk (entry.*).output_code.string;
+},
 .utf8 => brk: {
             const result = bun.String.cloneUTF8((entry.*).output_code.utf8);
+            if (lookupNodeCompileCache(path.text, (entry.*).output_code.utf8, is_entry_cjs)) |cached| {
+                _ = &cached;
+                entry_bc_ptr = cached.ptr;
+                entry_bc_len = cached.len;
+            }
             {
                 _ = cache.output_code_allocator.free((entry.*).output_code.utf8);
             }
             (entry.*).output_code.utf8 = "";
             break :brk result;
 },
-}), .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .is_commonjs_module = ((entry.*).metadata.module_type == .cjs), .module_info = module_info, .tag = brk: {
+});
+            return ResolvedSource{ .allocator = null, .source_code = entry_source_code, .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .is_commonjs_module = is_entry_cjs, .bytecode_cache = entry_bc_ptr, .bytecode_cache_size = entry_bc_len, .module_info = module_info, .tag = brk: {
             if ((((entry.*).metadata.module_type == .cjs) and source.path.isFile())) {
                 var actual_package_json: ?*PackageJSON = package_json;
                 _ = &actual_package_json;
@@ -873,6 +904,7 @@ else => @compileError("unreachable"),
             _guard_mi.armed = false;
             resolved_source.is_commonjs_module = is_commonjs_module;
             resolved_source.module_info = module_info_deserialized;
+            _ = applyNodeCompileCache((&resolved_source), path.text, printer.ctx.written, is_commonjs_module);
             return resolved_source;
         }
         _guard_mi.armed = false;
@@ -895,14 +927,17 @@ else => .javascript,
 },
 else => .javascript,
 });
-        return ResolvedSource{ .allocator = null, .source_code = brk: {
         const written = printer.ctx.getWritten();
+        var resolved = ResolvedSource{ .allocator = null, .source_code = brk: {
         const result = ((cache.output_code) orelse (bun.String.cloneLatin1(written)));
+        break :brk result;
+}, .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .is_commonjs_module = is_commonjs_module, .bytecode_cache = null, .bytecode_cache_size = 0, .module_info = module_info_deserialized, .tag = tag };
+        _ = &resolved;
+        _ = applyNodeCompileCache((&resolved), path.text, written, is_commonjs_module);
         if (((written.len > ((1024 * 1024) * 2)) or jsc_vm.smol)) {
             _ = printer.ctx.buffer.deinit();
         }
-        break :brk result;
-}, .specifier = input_specifier, .source_url = input_specifier.createIfDifferent(path.text), .is_commonjs_module = is_commonjs_module, .module_info = module_info_deserialized, .tag = tag };
+        return resolved;
 },
 .napi => {
 if (globalObject) |global| {
@@ -1521,6 +1556,35 @@ pub export fn Bun__transpileVirtualModule(globalObject: *JSGlobalObject, specifi
         } }); }));
         analytics.Features.virtual_modules = (analytics.Features.virtual_modules + 1);
         return true;
+}
+
+pub fn lookupNodeCompileCache(path: []const u8, source: []const u8, is_cjs: bool) ?[]u8 {
+        if ((!NodeCompileCache.isEnabled())) {
+            return null;
+        }
+        if (((path.len == 0) or (source.len == 0))) {
+            return null;
+        }
+        if ((strings.hasPrefixComptime(path, "node:") or strings.hasPrefixComptime(path, "bun:"))) {
+            return null;
+        }
+        if (NodeCompileCache.maybeLoad(path, source, is_cjs)) |cached| {
+            _ = &cached;
+            return cached;
+        }
+        _ = NodeCompileCache.generateAndQueue(path, source, is_cjs);
+        return null;
+}
+
+pub fn applyNodeCompileCache(resolved: *ResolvedSource, path: []const u8, source: []const u8, is_cjs: bool) void {
+        if ((resolved.bytecode_cache != null)) {
+            return;
+        }
+        if (lookupNodeCompileCache(path, source, is_cjs)) |cached| {
+            _ = &cached;
+            resolved.bytecode_cache = cached.ptr;
+            resolved.bytecode_cache_size = cached.len;
+        }
 }
 
 pub inline fn jsSyntheticModule(name: ResolvedSource.Tag, specifier: String) ResolvedSource {
