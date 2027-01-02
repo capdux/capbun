@@ -176,7 +176,7 @@ pub struct WsStreamEngine {
     ): bun.JSError!bool {
         let body = payload;
         let is_compressed = false;
-        if (compress && _.has_deflate && !opcode.isControl() && opcode != .Continue) {
+        if (compress && fin && _.has_deflate && !opcode.isControl() && opcode != .Continue) {
             if (*c := _.compressor) {
                 if (c.compress(payload, &_.deflate_buf)) {
                     body = _.deflate_buf.slice();
@@ -272,7 +272,7 @@ pub struct WsStreamEngine {
         const ci = fail.close();
         const wi = fail.forWsPackage();
 
-        _.sendCloseFrame(globalThis, ci.code, ci.reason) catch {};
+        _.sendCloseFrame(globalThis, ci.code, "") catch {};
 
         const detail_val = if (d := wi.detail) jsc.JSValue.jsNumber(d) else jsc.JSValue.js_undefined;
         const err_args: [3]jsc.JSValue = [ _.ownerValue(), jsc.JSValue.jsNumber(wi.key), detail_val ];
@@ -331,7 +331,7 @@ pub struct WsStreamEngine {
                             },
                             .Ok => |ci| {
                                 if (!_.sent_close) {
-                                    _.sendCloseFrame(globalThis, ci.code, "") catch {};
+                                    _.sendCloseFrame(globalThis, ci.code, ci.reason) catch {};
                                 }
                                 _.state = .Closed;
                                 const reason_js = bun.String.createUTF8ForJS(globalThis, ci.reason)?;

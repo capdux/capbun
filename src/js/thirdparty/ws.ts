@@ -1266,10 +1266,8 @@ class WebSocket extends EventEmitter {
   emitClose(): void {
     this._readyState = CLOSED;
     // In npm ws the callbacks and 'close' come from separate events of the socket, so a callback that throws doesn't
-    // skip 'close'.
-    try {
-      settleCallbacks(this, !wroteEverything(this));
-    } finally {
+    // skip 'close'. Wait until any callbacks deferred via nextTick after a throw have also run.
+    const finish = () => {
       finishStream(this);
       const asyncContext = this[kAsyncContext];
       if (asyncContext === $getInternalField($asyncContext, 0)) {
@@ -1284,7 +1282,8 @@ class WebSocket extends EventEmitter {
           this._closeMessage,
         );
       }
-    }
+    };
+    settleCallbacks(this, !wroteEverything(this), finish);
   }
 
   close(code?: number, data?: string | Uint8Array): void {
@@ -1616,12 +1615,15 @@ function flushUnusedWriteCallback(websocket: WebSocket): void {
   process.nextTick(runWaitingCallback, entry, $ERR_STREAM_DESTROYED("write"));
 }
 
-function settleCallbacks(websocket: WebSocket, failed: boolean): void {
+function settleCallbacks(websocket: WebSocket, failed: boolean, onDone?: () => void): void {
   const callbacks = websocket[kCallbacks];
-  if (callbacks === null) return;
+  if (callbacks === null) {
+    onDone?.();
+    return;
+  }
 
   websocket[kCallbacks] = null;
-  runCallbacks(callbacks, 0, failed ? $ERR_STREAM_DESTROYED("write") : null);
+  runCallbacks(callbacks, 0, failed ? $ERR_STREAM_DESTROYED("write") : null, onDone);
 }
 
 // Once the closing handshake is done, uWS keeps writing what is queued but no longer reports a drain. So when the socket
@@ -1630,13 +1632,21 @@ function wroteEverything(websocket: WebSocket): boolean {
   return websocket[kTransport] === NATIVE_SERVER && closedWithAllDataSent(websocket[kSocketHandle]);
 }
 
-function runCallbacks(callbacks: WaitingCallback[], start: number, err: Error | null): void {
+function runCallbacks(callbacks: WaitingCallback[], start: number, err: Error | null, onDone?: () => void): void {
   let i = start;
+  let threw = false;
   try {
     for (; i < callbacks.length; i++) runWaitingCallback(callbacks[i], err);
+  } catch (e) {
+    threw = true;
+    throw e;
   } finally {
     // One of them threw. In node:stream each write has its own callback, so the rest still run.
-    if (++i < callbacks.length) process.nextTick(runCallbacks, callbacks, i, err);
+    if (threw && ++i < callbacks.length) {
+      process.nextTick(runCallbacks, callbacks, i, err, onDone);
+    } else if (onDone) {
+      onDone();
+    }
   }
 }
 
@@ -1832,6 +1842,62 @@ function resumeSocket(websocket: WebSocket): void {
   websocket[kNative]?.resume?.();
 }
 
+const pendingStreamWrites = new WeakMap<WebSocket, { entry: WaitingCallback; err: Error | null | undefined }[]>();
+const flushingStreamWrites = new WeakSet<WebSocket>();
+
+function runStreamWrites(
+  websocket: WebSocket,
+  writes: { entry: WaitingCallback; err: Error | null | undefined }[],
+  start: number,
+): void {
+  let i = start;
+  let threw = false;
+  try {
+    for (; i < writes.length; i++) {
+      const { entry, err } = writes[i];
+      if (entry.callback === undefined) continue;
+      // If a previous callback called terminate()/destroy(), report the stream error instead of null.
+      const socket = websocket._socket as ServerSocket | null;
+      const effectiveErr =
+        err == null && (socket === null || socket.destroyed || websocket._readyState >= CLOSING)
+          ? $ERR_STREAM_DESTROYED("write")
+          : err;
+      runWaitingCallback(entry, effectiveErr);
+    }
+  } catch (e) {
+    threw = true;
+    throw e;
+  } finally {
+    // Isolate exceptions from node:net's write callback loop.
+    if (threw && ++i < writes.length) {
+      const socket = websocket._socket as ServerSocket | null;
+      const isClosing = socket === null || socket.destroyed || websocket._readyState >= CLOSING;
+      if (isClosing) {
+        process.nextTick(runStreamWrites, websocket, writes, i);
+      } else {
+        // Defer remaining callbacks back onto kCallbacks so they settle on close
+        // (and don't interleave ahead of a send() queued by an earlier callback).
+        const cbs = websocket[kCallbacks];
+        for (let j = writes.length - 1; j >= i; j--) {
+          const w = writes[j];
+          if (w.entry.callback !== undefined) cbs.unshift(w.entry);
+        }
+        flushingStreamWrites.delete(websocket);
+      }
+    } else {
+      flushingStreamWrites.delete(websocket);
+    }
+  }
+}
+
+function flushStreamWrites(websocket: WebSocket): void {
+  const writes = pendingStreamWrites.get(websocket);
+  if (writes === undefined) return;
+  pendingStreamWrites.delete(websocket);
+  flushingStreamWrites.add(websocket);
+  runStreamWrites(websocket, writes, 0);
+}
+
 // Handlers invoked by the pure CP WsStreamEngine (`for_ws.cp`), which passes `owner` as the first argument.
 const streamHandlers: any = {
   message(this: WebSocket, _ws: WebSocket, data: any, isBinary: boolean) {
@@ -1880,7 +1946,18 @@ const streamHandlers: any = {
       }
 
       callbacks.splice(callbacks.indexOf(entry), 1);
-      process.nextTick(runWaitingCallback, entry, err);
+      if (flushingStreamWrites.has(this)) {
+        process.nextTick(runWaitingCallback, entry, err);
+        return;
+      }
+
+      let writes = pendingStreamWrites.get(this);
+      if (writes === undefined) {
+        writes = [];
+        pendingStreamWrites.set(this, writes);
+        process.nextTick(flushStreamWrites, this);
+      }
+      writes.push({ entry, err });
     });
   },
   end(this: WebSocket, _ws: WebSocket) {

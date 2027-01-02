@@ -3948,3 +3948,9 @@
 - **`ImportMetaEnv.cpp` & `ViUtils.cpp`**：1:1 移植并接线 `vi.stubEnv`/`stubGlobal`/`unstubAllEnvs`/`unstubAllGlobals`，`import-meta-env.test.ts` 从 `0p/211f` 跃升至 `203p/8f`。
 - **`InternalSourceMap.cp` / `ParsedSourceMap.cp` / `CodeCoverage.cp`**：去 `@alignCast` 改为 `[]align(1)` 并加同行校验；上报并立即闭环 `cpc` 缺陷 `task-bun-20270102-ref-receiver-const-ptr`。
 - **`import.meta.glob()` Phase 1**：完成 `Parser.cp`/`P.cp`/`ParseTask.cp`/`visitExpr.cp` 接线（膨胀率 ≤ 1.193x，0 违例）。
+
+## 2027-01-02 Wave 6–10 关键技术总结
+- **`junit.test.js` 全目录收口 (39/0)**：修复 `U+FFFF` (`0xbf`)、`test.fails` 独立模式（`ScopeFunctions`/`Execution`/`ModuleLoader`/`jest.classes.ts`）、重试前结算 `expect.assertions`、以及 `bun_test.cp:1036` 嵌套 `cause` getter 独立记录逻辑。
+- **`ws-server-compat-handshake.test.ts` (179/0) & `ws-server-compat-transports.test.ts` (108p/4f)**：`_http_server.ts` 区分 `kRawUpgraded` 与 `'request'` 监听器 `handleUpgrade()` socket、`attachExternalSocket` 透传同包 `head`、upgrade `req` 关闭 `autoDestroy`；`for_ws.cp` Close 回显携带 `ci.reason` 而协议失败不带 reason。
+- **`renegotiation.test.ts` (68/0)**：对齐 BoringSSL `PSK_MAX_IDENTITY_LEN=256` / `PSK_MAX_PSK_LEN=512`（与 `src/js/internal/tls.ts:563-565` 一致），66 个 C/C++ 对象增量重编仅耗时 11s。
+- **`test_command.cp:3105`**：直连 5 个已链接的 `ViUtils__*` / `JSMock__didFinishTestFile` 函数替代未链接的 `vi_utils.cp`。

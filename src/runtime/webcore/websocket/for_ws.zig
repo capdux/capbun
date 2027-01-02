@@ -182,7 +182,7 @@ pub fn encodeAndWriteFrame(self: *WsStreamEngine, globalThis: *jsc.JSGlobalObjec
             _ = &body;
             var is_compressed = false;
             _ = &is_compressed;
-            if ((((compress and self.has_deflate) and (!opcode.isControl())) and (opcode != .Continue))) {
+            if (((((compress and fin) and self.has_deflate) and (!opcode.isControl())) and (opcode != .Continue))) {
                 if (self.compressor) |*c| {
                     _ = &c;
                     if ((c.*).compress(payload, (&self.deflate_buf))) {
@@ -272,7 +272,7 @@ pub fn handleFailure(self: *WsStreamEngine, globalThis: *jsc.JSGlobalObject, fai
             self.state = .Closed;
             const ci = fail.close();
             const wi = fail.forWsPackage();
-            _ = (blk_catch_0: { break :blk_catch_0 ((self.sendCloseFrame(globalThis, ci.code, ci.reason)) catch |__ce_0| { _ = &__ce_0;  }); });
+            _ = (blk_catch_0: { break :blk_catch_0 ((self.sendCloseFrame(globalThis, ci.code, "")) catch |__ce_0| { _ = &__ce_0;  }); });
             const detail_val = (if (wi.detail) |d| jsc.JSValue.jsNumber(d) else jsc.JSValue.js_undefined);
             const err_args: [3]jsc.JSValue = [3]jsc.JSValue{ self.ownerValue(), jsc.JSValue.jsNumber(wi.key), detail_val };
             _ = try self.invokeHandler(globalThis, "error", err_args[0..3]);
@@ -339,7 +339,7 @@ _ = try self.handleFailure(globalThis, fail);
 },
 .Ok => |ci| {
 if ((!self.sent_close)) {
-                                _ = (blk_catch_1: { break :blk_catch_1 ((self.sendCloseFrame(globalThis, ci.code, "")) catch |__ce_1| { _ = &__ce_1;  }); });
+                                _ = (blk_catch_1: { break :blk_catch_1 ((self.sendCloseFrame(globalThis, ci.code, ci.reason)) catch |__ce_1| { _ = &__ce_1;  }); });
                             }
                             self.state = .Closed;
                             const reason_js = try bun.String.createUTF8ForJS(globalThis, ci.reason);

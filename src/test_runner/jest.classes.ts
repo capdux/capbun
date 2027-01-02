@@ -303,6 +303,14 @@ export default [
         fn: "doUnreachable",
         length: 1,
       },
+      soft: {
+        fn: "soft",
+        length: 1,
+      },
+      poll: {
+        fn: "poll",
+        length: 1,
+      },
     },
     proto: {
       pass: {
@@ -887,6 +895,10 @@ export default [
       },
       failing: {
         getter: "getFailing",
+        cache: true,
+      },
+      fails: {
+        getter: "getFails",
         cache: true,
       },
       concurrent: {

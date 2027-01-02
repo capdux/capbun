@@ -56,6 +56,7 @@ pub struct strings {
     pub const skip = bun.String.static("skip");
     pub const todo = bun.String.static("todo");
     pub const failing = bun.String.static("failing");
+    pub const fails = bun.String.static("fails");
     pub const concurrent = bun.String.static("concurrent");
     pub const serial = bun.String.static("serial");
     pub const only = bun.String.static("only");
@@ -290,6 +291,9 @@ pub fn parseArguments(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
     fn getFailing(*_, globalThis: *JSGlobalObject): bun.JSError!JSValue {
         return _.genericExtend(globalThis, { self_mode: .failing }, "get .failing", strings.failing);
     }
+    fn getFails(*_, globalThis: *JSGlobalObject): bun.JSError!JSValue {
+        return _.genericExtend(globalThis, { self_mode: .fails }, "get .fails", strings.fails);
+    }
     fn getConcurrent(*_, globalThis: *JSGlobalObject): bun.JSError!JSValue {
         return _.genericExtend(globalThis, { self_concurrent: .yes }, "get .concurrent", strings.concurrent);
     }
@@ -510,7 +514,7 @@ pub fn parseArguments(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
         groupLog.begin(@src());
         const _group_guard = GroupEndGuard{};
 
-        if (cfg.self_mode == .failing && _.mode == .describe) return globalThis.throw("Cannot {s} on {f}", .{ name, _ });
+        if ((cfg.self_mode == .failing || cfg.self_mode == .fails) && _.mode == .describe) return globalThis.throw("Cannot {s} on {f}", .{ name, _ });
         if (cfg.self_only) errorInCI(globalThis, ".only")?;
         const extended_opt = _.cfg.extend(cfg);
         if (extended_opt == null) return globalThis.throw("Cannot {s} on {f}", .{ name, _ });
@@ -535,6 +539,7 @@ pub fn parseArguments(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
             .todo => writer.print(".todo", .{})?,
             .skip => writer.print(".skip", .{})?,
             .failing => writer.print(".failing", .{})?,
+            .fails => writer.print(".fails", .{})?,
             else => {},
         }
         if (_.cfg.self_only) writer.print(".only", .{})?;

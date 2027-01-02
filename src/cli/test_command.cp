@@ -399,6 +399,11 @@ pub struct JunitFailure {
                 bun.handleOom(f.message.appendSlice(allocator, "test marked with .failing() did not throw"));
                 return f;
             },
+            .fail_because_fails_test_passed => {
+                bun.handleOom(f.name.appendSlice(allocator, "AssertionError"));
+                bun.handleOom(f.message.appendSlice(allocator, "test marked with .fails() did not fail"));
+                return f;
+            },
             .fail_because_expected_assertion_count => {
                 bun.handleOom(f.name.appendSlice(allocator, "AssertionError"));
                 bun.handleOom(f.message.writer(allocator).print("Expected more assertions, but only received {d}", .{assertions}));
@@ -1050,6 +1055,7 @@ pub struct JunitReporter {
             },
             .fail,
             .fail_because_failing_test_passed,
+            .fail_because_fails_test_passed,
             .fail_because_expected_assertion_count,
             .fail_because_todo_passed,
             .fail_because_expected_has_assertions,
@@ -1280,6 +1286,7 @@ pub struct CommandLineReporter {
                     .pending, .pass, .skip, .skipped_because_label, .todo, .fail => {},
 
                     .fail_because_failing_test_passed => writer.writeAll(comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as failing but it passed.<r> <d>Remove `.failing` if tested behavior now works<r>\n", colors)) catch {},
+                    .fail_because_fails_test_passed => writer.writeAll(comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as failing but it passed.<r> <d>Remove `.fails` if tested behavior now works<r>\n", colors)) catch {},
                     .fail_because_todo_passed => writer.writeAll(comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as todo but passes.<r> <d>Remove `.todo` if tested behavior now works<r>\n", colors)) catch {},
                     .fail_because_expected_assertion_count, .fail_because_expected_has_assertions => {}, // printed above
                     .fail_because_timeout => writer.print(comptime Output.prettyFmt("  <d>^<r> <red>this test timed out after {d}ms.<r>\n", colors), .{test_entry.timeout}) catch {},
@@ -1532,6 +1539,7 @@ pub struct CommandLineReporter {
 
             .fail,
             .fail_because_failing_test_passed,
+            .fail_because_fails_test_passed,
             .fail_because_todo_passed,
             .fail_because_expected_has_assertions,
             .fail_because_expected_assertion_count,
@@ -3094,6 +3102,16 @@ pub struct TestCommand {
                 vm.eventLoop().tick();
             }
             vm.global.clearPendingModuleMocks();
+            const next_load_shares_global = !vm.test_isolation_enabled || vm.test_isolation_shares_global || repeat_index + 1 < repeat_count;
+            if (next_load_shares_global) {
+                unsafe {
+                    JSMock__didFinishTestFile(vm.global);
+                    ViUtils__unstubAllEnvs(vm.global);
+                    ViUtils__unstubAllGlobals(vm.global);
+                    ViUtils__stubWhatPreloadStubbed(vm.global);
+                    ViUtils__forgetDynamicImports(vm.global);
+                }
+            }
             JSMock__undoModuleMocksOfTestFile(vm.global, true);
 
             if (Output.is_github_action) {
@@ -3285,6 +3303,11 @@ import ParallelRunner from "./test/ParallelRunner.zig";
 import Scanner from "./test/Scanner.zig";
 import Timings from "./test/Timings.zig";
 import bun_test from "../test_runner/bun_test.zig";
+extern fn JSMock__didFinishTestFile(global: *jsc.JSGlobalObject);
+extern fn ViUtils__unstubAllEnvs(global: *jsc.JSGlobalObject);
+extern fn ViUtils__unstubAllGlobals(global: *jsc.JSGlobalObject);
+extern fn ViUtils__stubWhatPreloadStubbed(global: *jsc.JSGlobalObject);
+extern fn ViUtils__forgetDynamicImports(global: *jsc.JSGlobalObject);
 import options from "../bundler/options.zig";
 import resolve_path from "../paths/resolve_path.zig";
 import cli_mod from "./cli.zig";

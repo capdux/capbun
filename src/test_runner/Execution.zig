@@ -106,6 +106,7 @@ pub const Result = enum {
     fail_because_hook_timeout,
     fail_because_hook_timeout_with_done_callback,
     fail_because_failing_test_passed,
+    fail_because_fails_test_passed,
     fail_because_todo_passed,
     fail_because_expected_has_assertions,
     fail_because_expected_assertion_count,
@@ -118,7 +119,7 @@ pub fn basicResult(self: Result) Basic {
             return (switch (self) {
 .pending => .pending,
 .pass => .pass,
-.fail, .fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback, .fail_because_failing_test_passed, .fail_because_todo_passed, .fail_because_expected_has_assertions, .fail_because_expected_assertion_count => .fail,
+.fail, .fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback, .fail_because_failing_test_passed, .fail_because_fails_test_passed, .fail_because_todo_passed, .fail_because_expected_has_assertions, .fail_because_expected_assertion_count => .fail,
 .skip, .skipped_because_label => .skip,
 .todo => .todo,
 });
@@ -437,6 +438,29 @@ pub fn advanceSequence(self: *Execution, sequence: *ExecutionSequence, group: *C
             }
         }
         if ((sequence.active_entry == null)) {
+            switch (sequence.expect_assertions) {
+.not_set => {
+
+},
+.at_least_one => {
+if (((sequence.expect_call_count == 0) and sequence.result.isPass(.pending_is_pass))) {
+                sequence.result = .fail_because_expected_has_assertions;
+            }
+},
+.exact => |expected| {
+if (((sequence.expect_call_count != expected) and sequence.result.isPass(.pending_is_pass))) {
+                sequence.result = .fail_because_expected_assertion_count;
+            }
+},
+}
+            if ((sequence.result == .pending)) {
+                sequence.result = (switch (sequence.entryMode()) {
+.failing => .fail_because_failing_test_passed,
+.fails => .fail_because_fails_test_passed,
+.todo => .fail_because_todo_passed,
+else => .pass,
+});
+            }
             const test_failed = sequence.result.isFail();
             const test_passed = sequence.result.isPass(.pending_is_pass);
             if ((test_failed and (sequence.remaining_retry_count > 0))) {
@@ -548,6 +572,7 @@ if (((sequence.expect_call_count != expected) and sequence.result.isPass(.pendin
         if ((sequence.result == .pending)) {
             sequence.result = (switch (sequence.entryMode()) {
 .failing => .fail_because_failing_test_passed,
+.fails => .fail_because_fails_test_passed,
 .todo => .fail_because_todo_passed,
 else => .pass,
 });
@@ -594,6 +619,7 @@ else => .pass,
 .todo => .todo,
 .skipped_because_label => .skipped_because_label,
 .fail_because_failing_test_passed => .fail,
+.fail_because_fails_test_passed => .fail,
 .fail_because_todo_passed => .fail,
 .fail_because_expected_has_assertions => .fail,
 .fail_because_expected_assertion_count => .fail,
@@ -686,7 +712,7 @@ pub fn handleUncaughtException(self: *Execution, user_data: bun_test.BunTest.Ref
             return .show_handled_error;
         }
         return (switch (sequence.entryMode()) {
-.failing => {
+.failing, .fails => {
 if ((sequence.result == .pending)) {
             sequence.result = .pass;
         }

@@ -5631,7 +5631,12 @@ pub fn imgStringFromExpr(p: *P, e: Expr) ?[]const u8 {
             if (e.data.@"as"(.e_template)) |tpl| {
                 _ = &tpl;
                 if ((tpl.parts.len == 0)) {
-                    return tpl.head.slice(p.allocator);
+                    if ((tpl.head == .cooked)) {
+                        return tpl.head.cooked.slice(p.allocator);
+                    }
+                    if ((tpl.head == .raw)) {
+                        return tpl.head.raw;
+                    }
                 }
             }
             return null;
@@ -5762,7 +5767,8 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
                     if ((prop.kind != .normal)) {
                         return null;
                     }
-                    const k = ((p.imgStringFromExpr(prop.key)) orelse { return null; });
+                    const prop_key = ((prop.key) orelse { return null; });
+                    const k = ((p.imgStringFromExpr(prop_key)) orelse { return null; });
                     const v = (((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value)) orelse { return null; });
                     if (strings.eqlComptime(k, "eager")) {
                         eager = ((imgBoolFromExpr(v)) orelse { return null; });
@@ -5911,13 +5917,13 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
                             m_args[0] = G.Arg{ .binding = p.b(B.Identifier{ .@"ref" = m_ref }, loc) };
                             var then_args = bun.handleOom(p.allocator.alloc(Expr, 1));
                             _ = &then_args;
-                            then_args[0] = p.newExpr(E.Arrow{ .args = m_args, .body = .{ .loc = loc, .stmts = r_stmts }, .is_single_line = true }, loc);
+                            then_args[0] = p.newExpr(E.Arrow{ .args = m_args, .body = .{ .loc = loc, .stmts = r_stmts } }, loc);
                             imp_call = p.newExpr(E.Call{ .target = p.newExpr(E.Dot{ .target = imp_call, .name = "then", .name_loc = loc }, loc), .args = ExprNodeList.fromOwnedSlice(then_args) }, loc);
                         }
                         var a_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
                         _ = &a_stmts;
                         a_stmts[0] = p.s(S.Return{ .value = imp_call }, loc);
-                        val_expr = p.newExpr(E.Arrow{ .args = &.{}, .body = .{ .loc = loc, .stmts = a_stmts }, .is_single_line = true }, loc);
+                        val_expr = p.newExpr(E.Arrow{ .args = &.{}, .body = .{ .loc = loc, .stmts = a_stmts } }, loc);
                     }
                 }
                 props[@as(usize, @intCast(pi))] = G.Property{ .key = key_expr, .value = val_expr, .flags = Flags.Property.init(.{}) };
@@ -6170,7 +6176,7 @@ else => {
                 const glob_stmts = ((p.import_meta_glob_imports.toOwnedSlice(allocator)) catch unreachable);
                 var glob_records = List(u32){  };
                 _ = &glob_records;
-                var glob_decls = List(js_ast.DeclaredSymbol){  };
+                var glob_decls = js_ast.DeclaredSymbol.List{  };
                 _ = &glob_decls;
                 for (cp_iter_slice(glob_stmts)) |gs| {
                     _ = &gs;
@@ -6178,18 +6184,18 @@ else => {
                         const imp = gs.data.s_import;
                         _ = ((glob_records.append(allocator, imp.import_record_index)) catch unreachable);
                         if (imp.namespace_ref.isValid()) {
-                            _ = ((glob_decls.append(allocator, js_ast.DeclaredSymbol{ .@"ref" = imp.namespace_ref, .is_top_level = true })) catch unreachable);
+                            _ = ((glob_decls.entries.append(allocator, js_ast.DeclaredSymbol{ .@"ref" = imp.namespace_ref, .is_top_level = true })) catch unreachable);
                         }
                         for (imp.items) |item| {
                             _ = &item;
                             if ((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name).@"ref") |item_ref| {
                                 _ = &item_ref;
-                                _ = ((glob_decls.append(allocator, js_ast.DeclaredSymbol{ .@"ref" = item_ref, .is_top_level = true })) catch unreachable);
+                                _ = ((glob_decls.entries.append(allocator, js_ast.DeclaredSymbol{ .@"ref" = item_ref, .is_top_level = true })) catch unreachable);
                             }
                         }
                     }
                 }
-                _ = ((parts.insert(0, js_ast.Part{ .stmts = glob_stmts, .declared_symbols = js_ast.DeclaredSymbol.List.fromOwnedSlice(((glob_decls.toOwnedSlice(allocator)) catch unreachable)), .import_record_indices = bun.BabyList(u32).fromOwnedSlice(((glob_records.toOwnedSlice(allocator)) catch unreachable)) })) catch unreachable);
+                _ = ((parts.insert(0, js_ast.Part{ .stmts = glob_stmts, .declared_symbols = glob_decls, .import_record_indices = bun.BabyList(u32).fromOwnedSlice(((glob_records.toOwnedSlice(allocator)) catch unreachable)) })) catch unreachable);
                 p.has_es_module_syntax = true;
             }
             if ((p.import_meta_glob_eager_calls.items.len > 0)) {
@@ -6272,7 +6278,7 @@ else => {
                 break :brk p.hmr_api_ref;
             }
             if ((p.options.bundle and (p.options.code_splitting or p.needsWrapperRef(parts.items)))) {
-                break :brk (blk_catch_225: { break :blk_catch_225 ((p.newSymbol(.other, (blk_catch_224: { break :blk_catch_224 ((std.fmt.allocPrint(p.allocator, "require_{f}", .{ p.source.fmtIdentifier() })) catch |e| { _ = &e; break :blk_catch_224 bun.handleOom(e); }); }))) catch |e| { _ = &e; break :blk_catch_225 bun.handleOom(e); }); });
+                break :brk (blk_catch_224: { break :blk_catch_224 ((p.newSymbol(.other, (blk_catch_223: { break :blk_catch_223 ((std.fmt.allocPrint(p.allocator, "require_{f}", .{ p.source.fmtIdentifier() })) catch |e| { _ = &e; break :blk_catch_223 bun.handleOom(e); }); }))) catch |e| { _ = &e; break :blk_catch_224 bun.handleOom(e); }); });
             }
             break :brk Ref.None;
 };

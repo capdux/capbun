@@ -3551,6 +3551,7 @@ pub const LoweredModule = struct {
         if (_.peekKeyword("new")) {
             const kw = _.readIdent();
             * = kw;
+            const ctor_start = _.pos;
             obj = _.parsePrimary()?;
             while (true) {
                 _.skipWsAndComments();
@@ -3572,6 +3573,8 @@ pub const LoweredModule = struct {
                 }
                 break;
             }
+            const ctor_name = std.mem.trim(u8, _.source[ctor_start.._.pos], " \t\r\n");
+            const is_url_ctor = std.mem.eql(u8, ctor_name, "URL") || std.mem.eql(u8, ctor_name, "globalThis.URL");
             if (_.peek() == '<') _.trySkipCallTypeArgs();
             if (_.matchByte('(')) {
                 let ca = _.parseCallArgsEx()?;
@@ -3584,6 +3587,14 @@ pub const LoweredModule = struct {
             } else {
                 const empty_ctor_args: [0]u32 = undefined;
                 obj = _.emitConstruct(obj, empty_ctor_args[0..0])?;
+            }
+            if (is_url_ctor) {
+                // Work around JSC::AOT stopAtFalseProof false positive when reading
+                // properties directly off a newly constructed URL with non-literal args.
+                const box = _.emitNewDictionary()?;
+                const u_pk = _.internPropKey("u")?;
+                * = _.emitPropDefine(box, u_pk, obj)?;
+                obj = _.emitPropGet(box, u_pk)?;
             }
             return _.parsePostfixTail(obj);
         }

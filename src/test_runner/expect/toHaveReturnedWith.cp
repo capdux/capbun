@@ -344,7 +344,7 @@ pub fn toHaveResolved(client: *Expect, globalThis: *JSGlobalObject, callframe: *
     const thisValue = callframe.this();
     const arguments = callframe.arguments();
     defer client.postMatch(globalThis);
-    const value: JSValue = client.getValue(globalThis, thisValue, "toHaveResolved", "<green>expected<r>")?;
+    const value: JSValue = client.getValue(globalThis, thisValue, "toHaveResolved", "")?;
     client.incrementExpectCallCounter();
 
     const returns = bun.cpp.JSMockFunction__getReturns(globalThis, value)?;
@@ -380,10 +380,10 @@ pub fn toHaveResolved(client: *Expect, globalThis: *JSGlobalObject, callframe: *
         "Received number of resolved calls: {s}<red>{d}<r>\n" ++
         "Received number of calls:          {s}<red>{d}<r>\n";
     if (client.flags.not) {
-        const not_sig = comptime getSignature("toHaveResolved", "<green>expected<r>", true);
+        const not_sig = comptime getSignature("toHaveResolved", "", true);
         return client.throw(globalThis, not_sig, msg, .{ "< ", "  ", fulfilled_count, "  ", calls_count });
     }
-    const sig = comptime getSignature("toHaveResolved", "<green>expected<r>", false);
+    const sig = comptime getSignature("toHaveResolved", "", false);
     return client.throw(globalThis, sig, msg, .{ ">= ", "   ", fulfilled_count, "   ", calls_count });
 }
 

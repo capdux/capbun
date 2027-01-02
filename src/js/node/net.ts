@@ -242,6 +242,24 @@ const kUpgradeClientTLS = Symbol.for("::bunUpgradeClientTLS::");
 const kStandaloneWrap = Symbol.for("::bunStandaloneWrap::");
 const kVerifyError = Symbol.for("::bunTLSVerifyError::");
 let netClientSocketChannel;
+let listenStartChannel;
+let listenEndChannel;
+let listenErrorChannel;
+function ensureListenChannels() {
+  if (!listenStartChannel) {
+    const dc = require("node:diagnostics_channel");
+    listenStartChannel = dc.channel("tracing:net.server.listen:asyncStart");
+    listenEndChannel = dc.channel("tracing:net.server.listen:asyncEnd");
+    listenErrorChannel = dc.channel("tracing:net.server.listen:error");
+  }
+}
+function publishListenError(server, error) {
+  if (listenErrorChannel?.hasSubscribers) listenErrorChannel.publish({ server, error });
+}
+function announceListening(server) {
+  if (listenEndChannel?.hasSubscribers) listenEndChannel.publish({ server });
+  process.nextTick(emitListeningNextTick, server);
+}
 const kHasHTTP2 = Symbol.for("::bunhttp2socketbound::");
 const kIsNodeHTTPServerSocket = Symbol.for("bun.kIsNodeHTTPServerSocket");
 
@@ -3501,83 +3519,122 @@ Server.prototype.listen = function listen(port, hostname, onListen) {
     if (Number.isSafeInteger(hostname) && hostname > 0) {
       backlog = hostname;
     }
-    path = port;
-    hostname = undefined;
-    port = undefined;
+  } else if (typeof hostname === "number") {
+    backlog = hostname;
+  } else if (typeof hostname === "string" && typeof arguments[2] === "number") {
+    backlog = arguments[2];
+  }
+
+  let listenOptions;
+  const hasNoAddress = argsLength === 0 || typeof port === "function";
+  if (hasNoAddress) {
+    listenOptions = {};
+  } else if (port !== null && typeof port === "object") {
+    listenOptions = port;
+  } else if (isPipeName(port)) {
+    listenOptions = { path: port };
   } else {
-    if (typeof hostname === "number") {
-      backlog = hostname;
+    listenOptions = typeof hostname === "string" ? { port, host: hostname } : { port };
+  }
+
+  ensureListenChannels();
+  // A subscriber can change the options.
+  if (listenStartChannel.hasSubscribers) listenStartChannel.publish({ server: this, options: listenOptions });
+  if (listenOptions !== port) listenOptions = { __proto__: null, ...listenOptions };
+  if (hasNoAddress) listenOptions.port ??= 0;
+  if (
+    listenOptions !== port &&
+    listenOptions.port === undefined &&
+    !listenOptions.path &&
+    listenOptions.fd === undefined &&
+    (port === undefined || port === null)
+  ) {
+    listenOptions.port = 0;
+  }
+
+  try {
+    if (listenOptions !== port) {
+      port = listenOptions;
       hostname = undefined;
-    } else if (typeof hostname === "function") {
-      hostname = undefined;
-    } else if (typeof hostname === "string" && typeof arguments[2] === "number") {
-      backlog = arguments[2];
     }
 
-    if (typeof port === "function" || port === undefined || port === null) {
-      port = 0;
-    } else if (typeof port === "object") {
-      const options = port;
-      addServerAbortSignalOption(this, options);
+    if (isPipeName(port)) {
+      path = port;
+      hostname = undefined;
+      port = undefined;
+    } else {
+      if (typeof hostname === "number" || typeof hostname === "function") {
+        hostname = undefined;
+      }
 
-      hostname = options.host;
-      exclusive = options.exclusive;
-      path = options.path;
-      port = options.port;
-      ipv6Only = options.ipv6Only;
-      allowHalfOpen = options.allowHalfOpen;
-      reusePort = options.reusePort;
-      backlog = options.backlog;
-      readableAll = Boolean(options.readableAll);
-      writableAll = Boolean(options.writableAll);
-
-      if (typeof options.fd === "number" && options.fd >= 0) {
-        fd = options.fd;
+      if (typeof port === "function" || port === undefined || port === null) {
         port = 0;
-      }
+      } else if (typeof port === "object") {
+        const options = port;
+        addServerAbortSignalOption(this, options);
 
-      const isLinux = process.platform === "linux" || process.platform === "android";
+        hostname = options.host;
+        exclusive = options.exclusive;
+        path = options.path;
+        port = options.port;
+        ipv6Only = options.ipv6Only;
+        allowHalfOpen = options.allowHalfOpen;
+        reusePort = options.reusePort;
+        backlog = options.backlog ?? backlog;
+        readableAll = Boolean(options.readableAll);
+        writableAll = Boolean(options.writableAll);
 
-      if (port != null && (typeof port === "number" || typeof port === "string")) {
-        validatePort(port, "options.port");
-        port = +port | 0;
-      }
+        if (typeof options.fd === "number" && options.fd >= 0) {
+          fd = options.fd;
+          port = 0;
+        }
 
-      if (!Number.isSafeInteger(port) || port < 0) {
-        if (path) {
-          const isAbstractPath = path.startsWith("\0");
-          if (isLinux && isAbstractPath && (options.writableAll || options.readableAll)) {
-            const message = `The argument 'options' can not set readableAll or writableAll to true when path is abstract unix socket. Received ${JSON.stringify(options)}`;
+        const isLinux = process.platform === "linux" || process.platform === "android";
+
+        if (port != null && (typeof port === "number" || typeof port === "string")) {
+          validatePort(port, "options.port");
+          port = +port | 0;
+        }
+
+        if (!Number.isSafeInteger(port) || port < 0) {
+          if (path) {
+            const isAbstractPath = path.startsWith("\0");
+            if (isLinux && isAbstractPath && (options.writableAll || options.readableAll)) {
+              const message = `The argument 'options' can not set readableAll or writableAll to true when path is abstract unix socket. Received ${JSON.stringify(options)}`;
+              const error = new TypeError(message);
+              error.code = "ERR_INVALID_ARG_VALUE";
+              throw error;
+            }
+            hostname = path;
+            port = undefined;
+          } else {
+            let message = 'The argument \'options\' must have the property "port" or "path"';
+            try {
+              message = `${message}. Received ${JSON.stringify(options)}`;
+            } catch {}
             const error = new TypeError(message);
             error.code = "ERR_INVALID_ARG_VALUE";
             throw error;
           }
-          hostname = path;
-          port = undefined;
-        } else {
-          let message = 'The argument \'options\' must have the property "port" or "path"';
-          try {
-            message = `${message}. Received ${JSON.stringify(options)}`;
-          } catch {}
-          const error = new TypeError(message);
-          error.code = "ERR_INVALID_ARG_VALUE";
-          throw error;
+        } else if (port === undefined) {
+          port = 0;
         }
-      } else if (port === undefined) {
-        port = 0;
+
+        if (typeof options.callback === "function") onListen = options.callback;
+      } else {
+        validatePort(port, "options.port");
+        port = +port | 0;
       }
-
-      if (typeof options.callback === "function") onListen = options.callback;
-    } else {
-      validatePort(port, "options.port");
-      port = +port | 0;
+      hostDefaulted = !hostname && fd === undefined && !path;
+      hostname = hostname || "::";
     }
-    hostDefaulted = !hostname && fd === undefined && !path;
-    hostname = hostname || "::";
-  }
 
-  if (typeof port === "number" && (port < 0 || port >= 65536)) {
-    throw $ERR_SOCKET_BAD_PORT(`options.port should be >= 0 and < 65536. Received type number: (${port})`);
+    if (typeof port === "number" && (port < 0 || port >= 65536)) {
+      throw $ERR_SOCKET_BAD_PORT(`options.port should be >= 0 and < 65536. Received type number: (${port})`);
+    }
+  } catch (error) {
+    publishListenError(this, error);
+    throw error;
   }
 
   if (onListen != null) {
@@ -3633,11 +3690,9 @@ Server.prototype.listen = function listen(port, hostname, onListen) {
       }
     }
   } catch (err) {
-    process.nextTick(
-      emitErrorNextTick,
-      this,
-      listenException(err, path ?? (fd === undefined ? hostname : null), path != null ? -1 : port),
-    );
+    const ex = listenException(err, path ?? (fd === undefined ? hostname : null), path != null ? -1 : port);
+    publishListenError(this, ex);
+    process.nextTick(emitErrorNextTick, this, ex);
   }
   return this;
 };
@@ -3725,7 +3780,7 @@ Server.prototype[kRealListen] = function (
   // That leads to all sorts of confusion.
   //
   // process.nextTick() is not sufficient because it will run before the IO queue.
-  process.nextTick(emitListeningNextTick, this);
+  announceListening(this);
 };
 
 Server.prototype[EventEmitter.captureRejectionSymbol] = function (err, event, sock) {
@@ -3836,6 +3891,7 @@ function listenInCluster(
         if (errorMessage) {
           ex.message = `${ex.message}: ${errorMessage}`;
         }
+        publishListenError(server, ex);
         return process.nextTick(emitErrorNextTick, server, ex);
       }
       if (handle) {
@@ -3879,7 +3935,7 @@ function listenInCluster(
         };
         server._handle = handle;
         if (server._unref) server.unref();
-        process.nextTick(emitListeningNextTick, server);
+        announceListening(server);
         return;
       }
       server[kRealListen](
@@ -3904,6 +3960,7 @@ function listenInCluster(
     if (dns === undefined) dns = require("node:dns");
     dns.lookup(address, (err, ip, family) => {
       if (err) {
+        publishListenError(server, err);
         return process.nextTick(emitErrorNextTick, server, err);
       }
       queryServer(ip, family || isIP(ip) || 4);

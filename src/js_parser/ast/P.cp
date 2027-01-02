@@ -7260,7 +7260,12 @@ pub fn NewParser_(
 
         static fn imgStringFromExpr(p: *P, e: Expr): ([]const u8)? {
             if (str := e.data.@"as"(.e_string)) return str.slice(p.allocator);
-            if (tpl := e.data.@"as"(.e_template)) { if (tpl.parts.len == 0) return tpl.head.slice(p.allocator); }
+            if (tpl := e.data.@"as"(.e_template)) {
+                if (tpl.parts.len == 0) {
+                    if (tpl.head == .cooked) return tpl.head.cooked.slice(p.allocator);
+                    if (tpl.head == .raw) return tpl.head.raw;
+                }
+            }
             return null;
         }
 
@@ -7313,7 +7318,8 @@ pub fn NewParser_(
                 const obj = e_.args.slice()[1].data.@"as"(.e_object) ?? return null;
                 for (prop of obj.properties.slice()) {
                     if (prop.kind != .normal) return null;
-                    const k = p.imgStringFromExpr(prop.key) ?? return null;
+                    const prop_key = prop.key orelse return null;
+                    const k = p.imgStringFromExpr(prop_key) ?? return null;
                     const v = prop.value orelse return null;
                     if (strings.eqlComptime(k, "eager")) { eager = imgBoolFromExpr(v) ?? return null; }
                     else if (strings.eqlComptime(k, "exhaustive")) { exhaustive = imgBoolFromExpr(v) ?? return null; }
@@ -7402,11 +7408,11 @@ pub fn NewParser_(
                             const access = p.newExpr(E.Index{ target: p.newExpr(E.Identifier{ @"ref": m_ref }, loc), index: p.newExpr(E.String{ data: import_name }, loc) }, loc);
                             let r_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1)); r_stmts[0] = p.s(S.Return{ value: access }, loc);
                             let m_args = bun.handleOom(p.allocator.alloc(G.Arg, 1)); m_args[0] = G.Arg{ binding: p.b(B.Identifier{ @"ref": m_ref }, loc) };
-                            let then_args = bun.handleOom(p.allocator.alloc(Expr, 1)); then_args[0] = p.newExpr(E.Arrow{ args: m_args, body: { loc: loc, stmts: r_stmts }, is_single_line: true }, loc);
+                            let then_args = bun.handleOom(p.allocator.alloc(Expr, 1)); then_args[0] = p.newExpr(E.Arrow{ args: m_args, body: { loc: loc, stmts: r_stmts } }, loc);
                             imp_call = p.newExpr(E.Call{ target: p.newExpr(E.Dot{ target: imp_call, name: "then", name_loc: loc }, loc), args: ExprNodeList.fromOwnedSlice(then_args) }, loc);
                         }
                         let a_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1)); a_stmts[0] = p.s(S.Return{ value: imp_call }, loc);
-                        val_expr = p.newExpr(E.Arrow{ args: [], body: { loc: loc, stmts: a_stmts }, is_single_line: true }, loc);
+                        val_expr = p.newExpr(E.Arrow{ args: [], body: { loc: loc, stmts: a_stmts } }, loc);
                     }
                 }
                 props[pi] = G.Property{ key: key_expr, value: val_expr, flags: Flags.Property.init({}) };
@@ -7780,24 +7786,24 @@ pub fn NewParser_(
             if (p.import_meta_glob_imports.items.len > 0) {
                 const glob_stmts = p.import_meta_glob_imports.toOwnedSlice(allocator) catch unreachable;
                 let glob_records = List(u32){};
-                let glob_decls = List(js_ast.DeclaredSymbol){};
+                let glob_decls = js_ast.DeclaredSymbol.List{};
                 for (gs of glob_stmts) {
                     if (gs.data == .s_import) {
                         const imp = gs.data.s_import;
                         glob_records.append(allocator, imp.import_record_index) catch unreachable;
                         if (imp.namespace_ref.isValid()) {
-                            glob_decls.append(allocator, js_ast.DeclaredSymbol{ @"ref": imp.namespace_ref, is_top_level: true }) catch unreachable;
+                            glob_decls.entries.append(allocator, js_ast.DeclaredSymbol{ @"ref": imp.namespace_ref, is_top_level: true }) catch unreachable;
                         }
                         for (item of imp.items) {
                             if (item_ref := item.name.@"ref") {
-                                glob_decls.append(allocator, js_ast.DeclaredSymbol{ @"ref": item_ref, is_top_level: true }) catch unreachable;
+                                glob_decls.entries.append(allocator, js_ast.DeclaredSymbol{ @"ref": item_ref, is_top_level: true }) catch unreachable;
                             }
                         }
                     }
                 }
                 parts.insert(0, js_ast.Part{
                     stmts: glob_stmts,
-                    declared_symbols: js_ast.DeclaredSymbol.List.fromOwnedSlice(glob_decls.toOwnedSlice(allocator) catch unreachable),
+                    declared_symbols: glob_decls,
                     import_record_indices: bun.BabyList(u32).fromOwnedSlice(glob_records.toOwnedSlice(allocator) catch unreachable),
                 }) catch unreachable;
                 p.has_es_module_syntax = true;

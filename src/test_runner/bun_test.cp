@@ -1028,10 +1028,19 @@ pub struct BunTest {
         }
 
         const vm = globalThis.bunVM();
+        const prev_cb = vm.on_print_error_zig_exception;
+        const prev_ctx = vm.on_print_error_zig_exception_ctx;
         let unhandled_failure: test_command.JunitFailure = {};
         defer unhandled_failure.deinit(bun.default_allocator);
         let record_unhandled_junit = false;
-        if (junit_ctx == null && (handle_status == .show_unhandled_error_between_tests || handle_status == .show_unhandled_error_in_describe) && vm.on_print_error_zig_exception == null) {
+        let is_nested_in_started_failure = false;
+        if (prev_cb != null && prev_ctx != null) {
+            if (prev_cb.? == test_command.JunitReporter.recordIntoFailureCb) {
+                const prev_failure: *test_command.JunitFailure = unsafe { @ptrCast(@alignCast(prev_ctx.?)) };
+                is_nested_in_started_failure = prev_failure.name.items.len > 0 || prev_failure.message.items.len > 0 || prev_failure.body.items.len > 0;
+            }
+        }
+        if (junit_ctx == null && (handle_status == .show_unhandled_error_between_tests || handle_status == .show_unhandled_error_in_describe) && (vm.on_print_error_zig_exception == null || is_nested_in_started_failure)) {
             if (reporter := _.reporter) {
                 if (reporter.reporters.junit != null) {
                     junit_cb = test_command.JunitReporter.recordIntoFailureCb;
@@ -1046,8 +1055,8 @@ pub struct BunTest {
         }
         vm.runErrorHandler(exception.?, null);
         if (junit_ctx != null) {
-            vm.on_print_error_zig_exception = null;
-            vm.on_print_error_zig_exception_ctx = null;
+            vm.on_print_error_zig_exception = prev_cb;
+            vm.on_print_error_zig_exception_ctx = prev_ctx;
         }
         if (record_unhandled_junit) {
             if (reporter := _.reporter) {
@@ -1115,6 +1124,7 @@ pub enum ScopeMode {
     skip,
     todo,
     failing,
+    fails,
     filtered_out,
 }
 

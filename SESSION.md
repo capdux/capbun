@@ -4667,3 +4667,10 @@
 - **Wave 4 新增 +5 PASS**：`fs.watch.test.ts` (76/0/60)、`compile-asset-bunfs.test.ts` (12/0/1)、`test/aot/builtins/exports.test.ts` (1/0)、`test/aot/builtins/classes-with-inspect-method.test.ts` (1/0)、`test/aot/load/unsupported-options.test.ts` (11/0)。
 - **Wave 5 新增 +5 PASS**：`mock-fn.test.js` (854/0)、`uncaught-error-trace.test.ts` (37/0)、`bake/dev/css.test.ts` (25/0)、`dom-nodes.test.ts` (79/0)、`test/aot/load/native-plugins.test.ts` (1/0)。
 - **大幅收敛（Wave 6 待收尾）**：`import-meta-env.test.ts` (`0p/211f → 203p/8f`，`ViUtils.cpp` 已就位)、`standalone.test.ts` (`28p/11f → 38p/1f` 逻辑全绿，仅 5s debug 超时)、`junit.test.js` (10 个失败聚类已全部修完)、`expect-deferred.test.ts` (`6p/54f → 11p/49f`)。
+
+### Wave 6–10 批量验收里程碑（+3 FULL PASS：`3,028 → 3,031 / 4,833`，`62.71%`）
+- **新增 +3 PASS**：
+  - `test/js/first_party/ws/ws-server-compat-handshake.test.ts` (**179p/0f/5s**)
+  - `test/js/junit-reporter/junit.test.js` (**39p/0f/0s**，闭合整个 `test/js/junit-reporter/` 目录！)
+  - `test/js/node/tls/renegotiation.test.ts` (**68p/0f/0s**，BoringSSL `PSK_MAX_IDENTITY_LEN=256` / `PSK_MAX_PSK_LEN=512`)
+- **大幅收敛**：`ws-compat-shape.test.ts` (`96p/0f/2s`)、`ws-server-compat-transports.test.ts` (`100p/12f → 108p/4f`)、`ws-client-compat-send.test.ts` (`94p/3f → 95p/2f`)、`import-meta-env.test.ts` (`207p/4f`)、`standalone.test.ts` (`38p/1f` 逻辑全绿)。

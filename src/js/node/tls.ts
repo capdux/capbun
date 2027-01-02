@@ -1293,8 +1293,9 @@ function Server(options, secureConnectionListener): void {
   this.secureOptions = undefined;
   this.minVersion = undefined;
   this.maxVersion = undefined;
-  this._rejectUnauthorized = true;
-  this._requestCert = undefined;
+  const serverOptions = options instanceof InternalSecureContext ? undefined : options;
+  this._requestCert = serverOptions?.requestCert === true ? true : undefined;
+  this._rejectUnauthorized = serverOptions?.rejectUnauthorized !== false;
   this.servername = undefined;
   this.ALPNProtocols = undefined;
   this.ALPNCallback = undefined;
@@ -1441,17 +1442,7 @@ function Server(options, secureConnectionListener): void {
       }
       this.secureOptions = secureOptions;
 
-      const requestCert = options.requestCert || false;
-
-      if (requestCert) this._requestCert = requestCert;
-      else this._requestCert = undefined;
       this.allowPartialTrustChain = options.allowPartialTrustChain ? true : undefined;
-
-      const rejectUnauthorized = options.rejectUnauthorized;
-
-      if (typeof rejectUnauthorized !== "undefined") {
-        this._rejectUnauthorized = rejectUnauthorized;
-      } else this._rejectUnauthorized = true;
 
       if (typeof options.ciphers !== "undefined") {
         if (typeof options.ciphers !== "string") {

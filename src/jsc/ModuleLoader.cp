@@ -1504,6 +1504,7 @@ fn getHardcodedModule(jsc_vm: *VirtualMachine, specifier: bun.String, hardcoded:
                 "test.skip = _makeFn(_bt.test.skip);\n" ++
                 "test.todo = _bt.test.todo;\n" ++
                 "test.failing = _makeFn(_bt.test.failing);\n" ++
+                "test.fails = _makeFn(_bt.test.fails);\n" ++
                 "test.concurrent = test;\n" ++
                 "test.sequential = test;\n" ++
                 "test.each = (cases) => (name, fn, opts) => _bt.test.each(cases)(name, fn, opts);\n" ++

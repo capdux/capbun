@@ -102,6 +102,7 @@ const kKeepAliveTimerArmed = Symbol("keepAliveTimeoutSet");
 const kClosingServers = Symbol("kClosingServers");
 const kCloseGeneration = Symbol("kCloseGeneration");
 const kUpgraded = Symbol("kUpgraded");
+const kRawUpgraded = Symbol("kRawUpgraded");
 const kSocket = Symbol("kSocket");
 const GlobalPromise = globalThis.Promise;
 const kEmptyBuffer = Buffer.alloc(0);
@@ -737,7 +738,7 @@ Server.prototype.unref = function () {
 
 Server.prototype.getConnections = function getConnections(callback) {
   if (typeof callback === "function") {
-    callback(null, this[serverSymbol] ? (this[kConnections]?.size ?? 0) : 0);
+    callback(null, this[serverSymbol] || this[kClosingServers]?.size > 0 ? (this[kConnections]?.size ?? 0) : 0);
   }
   return this;
 };
@@ -1207,10 +1208,10 @@ function attachExternalSocketParser(
 
     const isUpgrade = Boolean(upgrade) && server.listenerCount("upgrade") > 0;
     if (isUpgrade) {
-      socket[kUpgraded] = true;
+      pendingUpgradeReq = req;
+      if (req._readableState) req._readableState.autoDestroy = false;
       req.push(null);
       req.complete = true;
-      server.emit("upgrade", req, socket, kEmptyBuffer);
       return 1;
     }
 
@@ -1409,12 +1410,22 @@ function attachExternalSocketParser(
   };
 
   let handledClientError: any = undefined;
+  let pendingUpgradeReq: any = null;
 
   const boundOnData = AsyncLocalStorage.bind(onData);
   function onData(chunk) {
     if (closed || socket[kUpgraded]) return;
     const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
     const ret = parser.execute(buf);
+    if (pendingUpgradeReq && !(ret instanceof Error)) {
+      const req = pendingUpgradeReq;
+      pendingUpgradeReq = null;
+      const head = ret < buf.length ? buf.subarray(ret) : kEmptyBuffer;
+      socket[kUpgraded] = true;
+      socket[kRawUpgraded] = true;
+      server.emit("upgrade", req, socket, head);
+      return;
+    }
     if (ret instanceof Error) {
       const failedReq = activeReq || parser.incoming;
       pendingIncoming = null;
@@ -1588,9 +1599,10 @@ Server.prototype.closeAllConnections = function () {
         connections.delete(socket);
         continue;
       }
-      if (isUpgradedSocket(socket)) {
+      if (socket[kRawUpgraded]) {
         continue;
       }
+      // Close upgraded sockets created via 'request' listeners too on closeAllConnections()
       connections.delete(socket);
       socket.destroy();
     }
@@ -3065,6 +3077,22 @@ const NodeHTTPServerSocket = class Socket extends Duplex {
     return this;
   }
 
+  _writev(data, callback) {
+    let only;
+    let count = 0;
+    for (let i = 0; i < data.length; i++) {
+      if (data[i].chunk.length !== 0 && ++count === 1) only = data[i];
+    }
+    if (count === 1 && typeof only.chunk === "string") {
+      return this._write(only.chunk, only.encoding, callback);
+    }
+    for (let i = 0; i < data.length; i++) {
+      const { chunk, encoding } = data[i];
+      data[i] = typeof chunk === "string" ? Buffer.from(chunk, encoding) : chunk;
+    }
+    return this._write(Buffer.concat(data), "buffer", callback);
+  }
+
   _write(_chunk, _encoding, _callback) {
     this._unrefTimer();
     const doWrite = () => {
@@ -3675,7 +3703,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
         !r.socket?.[kUpgraded] &&
         !r.socket?.[kHandle]?.upgraded
       ) {
-        r._dump();
+        if (typeof r._dump === "function") r._dump();
       }
       return;
     }
@@ -3706,7 +3734,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
             !req.socket?.[kUpgraded] &&
             !req.socket?.[kHandle]?.upgraded
           ) {
-            req._dump();
+            if (typeof req._dump === "function") req._dump();
           }
         },
         cb,
@@ -3725,7 +3753,7 @@ ServerResponse.prototype.end = function (chunk, encoding, callback) {
           !req.socket?.[kUpgraded] &&
           !req.socket?.[kHandle]?.upgraded
         ) {
-          req._dump();
+          if (typeof req._dump === "function") req._dump();
         }
       }, self);
     }
@@ -3963,6 +3991,7 @@ function detachSocketOnFinish() {
   if (this[kHandle]?.bufferedAmount > 0) return;
   const socket = this.socket;
   if (!socket || socket._httpMessage !== this) return;
+  if (socket[kUpgraded] || socket[kHandle]?.upgraded) return;
   this.detachSocket(socket);
 }
 
@@ -4169,10 +4198,12 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
       http_req[noBodySymbol] = true;
     }
     if (http_req[noBodySymbol]) {
+      if (http_req._readableState) http_req._readableState.autoDestroy = false;
       http_req.push(null);
       http_req.complete = true;
     }
     socket[kUpgraded] = true;
+    socket[kRawUpgraded] = true;
     socket[kEnableStreaming](true);
     if ((http_req[noBodySymbol] || http_req.complete) && socket.readableLength < socket.readableHighWaterMark) {
       socket[kHandle]?.resume?.();
@@ -4196,6 +4227,7 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
     ) {
       http_req[kHandle].ondata = undefined;
       http_req[kHandle].dumpRequestBody?.();
+      if (http_req._readableState) http_req._readableState.autoDestroy = false;
       http_req.push(null);
       http_req.complete = true;
       socket[kHandle]?.resume?.();
@@ -4244,7 +4276,8 @@ function dispatchNodeHTTPRequest(server, socket, http_req, http_res, handle, isS
     socket.cork();
     try {
       if ((handle.finished || didFinish) && handle.bufferedAmount === 0) {
-        const shouldDetach = !http_res.destroyed && !handle.aborted;
+        const shouldDetach =
+          !http_res.destroyed && !handle.aborted && !socket[kUpgraded] && !socket[kHandle]?.upgraded;
         handle = undefined;
         http_res[kCloseCallback] = undefined;
         if (shouldDetach) {

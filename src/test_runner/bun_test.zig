@@ -139,6 +139,7 @@ pub const ScopeMode = enum {
     skip,
     todo,
     failing,
+    fails,
     filtered_out,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
@@ -1281,6 +1282,8 @@ pub fn onUncaughtException(self: *BunTest, globalThis: *jsc.JSGlobalObject, exce
                 _ = bun.Output.flush();
             }
             const vm = globalThis.bunVM();
+            const prev_cb = vm.on_print_error_zig_exception;
+            const prev_ctx = vm.on_print_error_zig_exception_ctx;
             var unhandled_failure: test_command.JunitFailure = .{};
             _ = &unhandled_failure;
             defer {
@@ -1288,13 +1291,24 @@ pub fn onUncaughtException(self: *BunTest, globalThis: *jsc.JSGlobalObject, exce
             }
             var record_unhandled_junit = false;
             _ = &record_unhandled_junit;
-            if ((((junit_ctx == null) and ((handle_status == .show_unhandled_error_between_tests) or (handle_status == .show_unhandled_error_in_describe))) and (vm.on_print_error_zig_exception == null))) {
+            var is_nested_in_started_failure = false;
+            _ = &is_nested_in_started_failure;
+            if (((prev_cb != null) and (prev_ctx != null))) {
+                if ((prev_cb.? == test_command.JunitReporter.recordIntoFailureCb)) {
+                    const prev_failure: *test_command.JunitFailure = (blk_u_4: {
+                    break :blk_u_4 @ptrCast(@alignCast(prev_ctx.?));
+
+});
+                    is_nested_in_started_failure = ((((if (@typeInfo(@TypeOf(prev_failure)) == .@"enum" or @typeInfo(@TypeOf(prev_failure)) == .@"union") @tagName(prev_failure) else if (@typeInfo(@TypeOf(prev_failure)) == .pointer and @typeInfo(@TypeOf(prev_failure)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(prev_failure)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(prev_failure)).pointer.child) == .@"union")) @tagName(prev_failure.*) else prev_failure.name).items.len > 0) or (prev_failure.message.items.len > 0)) or (prev_failure.body.items.len > 0));
+                }
+            }
+            if ((((junit_ctx == null) and ((handle_status == .show_unhandled_error_between_tests) or (handle_status == .show_unhandled_error_in_describe))) and ((vm.on_print_error_zig_exception == null) or is_nested_in_started_failure))) {
                 if (self.reporter) |reporter| {
                     _ = &reporter;
                     if ((reporter.reporters.junit != null)) {
                         junit_cb = test_command.JunitReporter.recordIntoFailureCb;
-                        junit_ctx = (blk_u_4: {
-                        break :blk_u_4 @ptrCast((&unhandled_failure));
+                        junit_ctx = (blk_u_5: {
+                        break :blk_u_5 @ptrCast((&unhandled_failure));
 
 });
                         record_unhandled_junit = true;
@@ -1307,8 +1321,8 @@ pub fn onUncaughtException(self: *BunTest, globalThis: *jsc.JSGlobalObject, exce
             }
             _ = vm.runErrorHandler(exception.?, null);
             if ((junit_ctx != null)) {
-                vm.on_print_error_zig_exception = null;
-                vm.on_print_error_zig_exception_ctx = null;
+                vm.on_print_error_zig_exception = prev_cb;
+                vm.on_print_error_zig_exception_ctx = prev_ctx;
             }
             if (record_unhandled_junit) {
                 if (self.reporter) |reporter| {

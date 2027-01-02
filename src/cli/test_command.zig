@@ -436,6 +436,11 @@ _ = bun.handleOom(f.name.appendSlice(allocator, "AssertionError"));
             _ = bun.handleOom(f.message.appendSlice(allocator, "test marked with .failing() did not throw"));
             return f;
 },
+.fail_because_fails_test_passed => {
+_ = bun.handleOom(f.name.appendSlice(allocator, "AssertionError"));
+            _ = bun.handleOom(f.message.appendSlice(allocator, "test marked with .fails() did not fail"));
+            return f;
+},
 .fail_because_expected_assertion_count => {
 _ = bun.handleOom(f.name.appendSlice(allocator, "AssertionError"));
             _ = bun.handleOom(f.message.writer(allocator).print("Expected more assertions, but only received {d}", .{ assertions }));
@@ -1054,7 +1059,7 @@ if ((self.suite_stack.items.len > 0)) {
             _ = try self.contents.appendSlice(bun.default_allocator, indent);
             _ = try self.contents.appendSlice(bun.default_allocator, "</testcase>\n");
 },
-.fail, .fail_because_failing_test_passed, .fail_because_expected_assertion_count, .fail_because_todo_passed, .fail_because_expected_has_assertions, .fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback => {
+.fail, .fail_because_failing_test_passed, .fail_because_fails_test_passed, .fail_because_expected_assertion_count, .fail_because_todo_passed, .fail_because_expected_has_assertions, .fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback => {
 if ((self.suite_stack.items.len > 0)) {
                 self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures = (self.suite_stack.items[@as(usize, @intCast((self.suite_stack.items.len - 1)))].metrics.failures + 1);
             }
@@ -1272,23 +1277,26 @@ switch (status) {
 .fail_because_failing_test_passed => {
 _ = (blk_catch_23: { break :blk_catch_23 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as failing but it passed.<r> <d>Remove `.failing` if tested behavior now works<r>\n", colors)))) catch |__ce_23| { _ = &__ce_23;  }); });
 },
+.fail_because_fails_test_passed => {
+_ = (blk_catch_24: { break :blk_catch_24 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as failing but it passed.<r> <d>Remove `.fails` if tested behavior now works<r>\n", colors)))) catch |__ce_24| { _ = &__ce_24;  }); });
+},
 .fail_because_todo_passed => {
-_ = (blk_catch_24: { break :blk_catch_24 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as todo but passes.<r> <d>Remove `.todo` if tested behavior now works<r>\n", colors)))) catch |__ce_24| { _ = &__ce_24;  }); });
+_ = (blk_catch_25: { break :blk_catch_25 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>this test is marked as todo but passes.<r> <d>Remove `.todo` if tested behavior now works<r>\n", colors)))) catch |__ce_25| { _ = &__ce_25;  }); });
 },
 .fail_because_expected_assertion_count, .fail_because_expected_has_assertions => {
 
 },
 .fail_because_timeout => {
-_ = (blk_catch_25: { break :blk_catch_25 ((writer.print((comptime Output.prettyFmt("  <d>^<r> <red>this test timed out after {d}ms.<r>\n", colors)), .{ test_entry.timeout })) catch |__ce_25| { _ = &__ce_25;  }); });
+_ = (blk_catch_26: { break :blk_catch_26 ((writer.print((comptime Output.prettyFmt("  <d>^<r> <red>this test timed out after {d}ms.<r>\n", colors)), .{ test_entry.timeout })) catch |__ce_26| { _ = &__ce_26;  }); });
 },
 .fail_because_hook_timeout => {
-_ = (blk_catch_26: { break :blk_catch_26 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>a beforeEach/afterEach hook timed out for this test.<r>\n", colors)))) catch |__ce_26| { _ = &__ce_26;  }); });
+_ = (blk_catch_27: { break :blk_catch_27 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>a beforeEach/afterEach hook timed out for this test.<r>\n", colors)))) catch |__ce_27| { _ = &__ce_27;  }); });
 },
 .fail_because_timeout_with_done_callback => {
-_ = (blk_catch_27: { break :blk_catch_27 ((writer.print((comptime Output.prettyFmt("  <d>^<r> <red>this test timed out after {d}ms, before its done callback was called.<r> <d>If a done callback was not intended, remove the last parameter from the test callback function<r>\n", colors)), .{ test_entry.timeout })) catch |__ce_27| { _ = &__ce_27;  }); });
+_ = (blk_catch_28: { break :blk_catch_28 ((writer.print((comptime Output.prettyFmt("  <d>^<r> <red>this test timed out after {d}ms, before its done callback was called.<r> <d>If a done callback was not intended, remove the last parameter from the test callback function<r>\n", colors)), .{ test_entry.timeout })) catch |__ce_28| { _ = &__ce_28;  }); });
 },
 .fail_because_hook_timeout_with_done_callback => {
-_ = (blk_catch_28: { break :blk_catch_28 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>a beforeEach/afterEach hook timed out before its done callback was called.<r> <d>If a done callback was not intended, remove the last parameter from the hook callback function<r>\n", colors)))) catch |__ce_28| { _ = &__ce_28;  }); });
+_ = (blk_catch_29: { break :blk_catch_29 ((writer.writeAll((comptime Output.prettyFmt("  <d>^<r> <red>a beforeEach/afterEach hook timed out before its done callback was called.<r> <d>If a done callback was not intended, remove the last parameter from the hook callback function<r>\n", colors)))) catch |__ce_29| { _ = &__ce_29;  }); });
 },
 }
 },
@@ -1315,7 +1323,7 @@ pub fn maybePrintJunitLine(comptime status: bun_test.Execution.Result, buntest: 
                     }
                     while (parent_) |scope| {
                         _ = &scope;
-                        _ = (blk_catch_30: { break :blk_catch_30 ((scopes_stack.append(scope)) catch |__ce_30| { _ = &__ce_30; break; }); });
+                        _ = (blk_catch_31: { break :blk_catch_31 ((scopes_stack.append(scope)) catch |__ce_31| { _ = &__ce_31; break; }); });
                         parent_ = scope.base.parent;
                     }
                     const scopes: []*bun_test.DescribeScope = scopes_stack.slice();
@@ -1490,19 +1498,19 @@ if ((result != .skipped_because_label)) {
 inline else => |enable_ansi_colors_stderr| {
 switch ((comptime result.basicResult())) {
 .pass => {
-_ = (blk_catch_31: { break :blk_catch_31 ((writer.print((comptime Output.prettyFmt("<r><green>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_31| { _ = &__ce_31;  }); });
+_ = (blk_catch_32: { break :blk_catch_32 ((writer.print((comptime Output.prettyFmt("<r><green>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_32| { _ = &__ce_32;  }); });
 },
 .skip => {
-_ = (blk_catch_32: { break :blk_catch_32 ((writer.print((comptime Output.prettyFmt("<r><yellow>.<d>", enable_ansi_colors_stderr)), .{})) catch |__ce_32| { _ = &__ce_32;  }); });
+_ = (blk_catch_33: { break :blk_catch_33 ((writer.print((comptime Output.prettyFmt("<r><yellow>.<d>", enable_ansi_colors_stderr)), .{})) catch |__ce_33| { _ = &__ce_33;  }); });
 },
 .todo => {
-_ = (blk_catch_33: { break :blk_catch_33 ((writer.print((comptime Output.prettyFmt("<r><magenta>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_33| { _ = &__ce_33;  }); });
+_ = (blk_catch_34: { break :blk_catch_34 ((writer.print((comptime Output.prettyFmt("<r><magenta>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_34| { _ = &__ce_34;  }); });
 },
 .pending => {
-_ = (blk_catch_34: { break :blk_catch_34 ((writer.print((comptime Output.prettyFmt("<r><d>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_34| { _ = &__ce_34;  }); });
+_ = (blk_catch_35: { break :blk_catch_35 ((writer.print((comptime Output.prettyFmt("<r><d>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_35| { _ = &__ce_35;  }); });
 },
 .fail => {
-_ = (blk_catch_35: { break :blk_catch_35 ((writer.print((comptime Output.prettyFmt("<r><red>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_35| { _ = &__ce_35;  }); });
+_ = (blk_catch_36: { break :blk_catch_36 ((writer.print((comptime Output.prettyFmt("<r><red>.<r>", enable_ansi_colors_stderr)), .{})) catch |__ce_36| { _ = &__ce_36;  }); });
 },
 }
 },
@@ -1539,7 +1547,7 @@ _ = (blk_catch_35: { break :blk_catch_35 ((writer.print((comptime Output.prettyF
             if (((buntest.reporter != null) and (buntest.reporter.?.worker_ipc_file_idx != null))) {
                 _ = ParallelRunner.workerEmitTestDone(buntest.reporter.?.worker_ipc_file_idx.?, formatted_line);
             } else {
-                _ = (blk_catch_36: { break :blk_catch_36 ((Output.errorWriter().writeAll(formatted_line)) catch |__ce_36| { _ = &__ce_36;  }); });
+                _ = (blk_catch_37: { break :blk_catch_37 ((Output.errorWriter().writeAll(formatted_line)) catch |__ce_37| { _ = &__ce_37;  }); });
             }
             if ((buntest.reporter == null)) {
                 return;
@@ -1578,7 +1586,7 @@ this_reporter.summary().todo = (this_reporter.summary().todo + 1);
 .skipped_because_label => {
 this_reporter.summary().skipped_because_label = (this_reporter.summary().skipped_because_label + 1);
 },
-.fail, .fail_because_failing_test_passed, .fail_because_todo_passed, .fail_because_expected_has_assertions, .fail_because_expected_assertion_count, .fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback => {
+.fail, .fail_because_failing_test_passed, .fail_because_fails_test_passed, .fail_because_todo_passed, .fail_because_expected_has_assertions, .fail_because_expected_assertion_count, .fail_because_timeout, .fail_because_timeout_with_done_callback, .fail_because_hook_timeout, .fail_because_hook_timeout_with_done_callback => {
 this_reporter.summary().fail = (this_reporter.summary().fail + 1);
             if ((this_reporter.summary().fail == this_reporter.jest.bail)) {
                 _ = this_reporter.printSummary();
@@ -1614,9 +1622,9 @@ pub fn writeJUnitReportIfNeeded(self: *CommandLineReporter) void {
                 if (self.jest.test_options.reporter_outfile) |outfile| {
                     _ = &outfile;
                     if ((junit.current_file.len > 0)) {
-                        _ = (blk_catch_37: { break :blk_catch_37 ((junit.endTestSuite()) catch |__ce_37| { _ = &__ce_37;  }); });
+                        _ = (blk_catch_38: { break :blk_catch_38 ((junit.endTestSuite()) catch |__ce_38| { _ = &__ce_38;  }); });
                     }
-                    _ = (blk_catch_38: { break :blk_catch_38 ((junit.writeToFile(outfile)) catch |__ce_38| { _ = &__ce_38;  }); });
+                    _ = (blk_catch_39: { break :blk_catch_39 ((junit.writeToFile(outfile)) catch |__ce_39| { _ = &__ce_39;  }); });
                 }
             }
     }
@@ -1727,12 +1735,12 @@ pub fn writeLcovOnly(self: *CommandLineReporter, vm: *jsc.VirtualMachine, opts: 
                 _ = &_guard_report;
                 var ___guard_report_moved = false; _ = &___guard_report_moved;
                 defer if (!___guard_report_moved) { ___guard_report_moved = true; cp_drop(_guard_report); };
-                _ = (blk_catch_39: { break :blk_catch_39 ((CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, writer)) catch |__ce_39| { _ = &__ce_39; continue; }); });
+                _ = (blk_catch_40: { break :blk_catch_40 ((CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, writer)) catch |__ce_40| { _ = &__ce_40; continue; }); });
                 var fn_i: usize = 0;
                 _ = &fn_i;
                 while ((fn_i < report.functions.items.len)) : (fn_i = (fn_i + 1)) {
                     const hit: u8 = (if (report.functions_which_have_executed.isSet(fn_i)) @as(u8, 1) else 0);
-                    _ = (blk_catch_40: { break :blk_catch_40 ((writer.print("#FN:{d},{d}\n", .{ fn_i, hit })) catch |__ce_40| { _ = &__ce_40; break; }); });
+                    _ = (blk_catch_41: { break :blk_catch_41 ((writer.print("#FN:{d},{d}\n", .{ fn_i, hit })) catch |__ce_41| { _ = &__ce_41; break; }); });
                 }
             }
             _ = try writer.flush();
@@ -1782,15 +1790,15 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
             var failing = false;
             _ = &failing;
             if (comptime reporters.text) {
-                _ = (blk_catch_41: { break :blk_catch_41 ((console.writeAll(Output.prettyFmt("<r><d>", enable_ansi_colors))) catch |__ce_41| { _ = &__ce_41; return; }); });
-                _ = (blk_catch_42: { break :blk_catch_42 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_42| { _ = &__ce_42; return; }); });
-                _ = (blk_catch_43: { break :blk_catch_43 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_43| { _ = &__ce_43; return; }); });
-                _ = (blk_catch_44: { break :blk_catch_44 ((console.writeAll("File")) catch |__ce_44| { _ = &__ce_44; return; }); });
-                _ = (blk_catch_45: { break :blk_catch_45 ((console.splatByteAll(32, ((max_filepath_length - "File".len) + 1))) catch |__ce_45| { _ = &__ce_45; return; }); });
-                _ = (blk_catch_46: { break :blk_catch_46 ((console.writeAll(Output.prettyFmt(" <d>|<r> % Funcs <d>|<r> % Lines <d>|<r> Uncovered Line #s\n", enable_ansi_colors))) catch |__ce_46| { _ = &__ce_46; return; }); });
-                _ = (blk_catch_47: { break :blk_catch_47 ((console.writeAll(Output.prettyFmt("<d>", enable_ansi_colors))) catch |__ce_47| { _ = &__ce_47; return; }); });
-                _ = (blk_catch_48: { break :blk_catch_48 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_48| { _ = &__ce_48; return; }); });
-                _ = (blk_catch_49: { break :blk_catch_49 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_49| { _ = &__ce_49; return; }); });
+                _ = (blk_catch_42: { break :blk_catch_42 ((console.writeAll(Output.prettyFmt("<r><d>", enable_ansi_colors))) catch |__ce_42| { _ = &__ce_42; return; }); });
+                _ = (blk_catch_43: { break :blk_catch_43 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_43| { _ = &__ce_43; return; }); });
+                _ = (blk_catch_44: { break :blk_catch_44 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_44| { _ = &__ce_44; return; }); });
+                _ = (blk_catch_45: { break :blk_catch_45 ((console.writeAll("File")) catch |__ce_45| { _ = &__ce_45; return; }); });
+                _ = (blk_catch_46: { break :blk_catch_46 ((console.splatByteAll(32, ((max_filepath_length - "File".len) + 1))) catch |__ce_46| { _ = &__ce_46; return; }); });
+                _ = (blk_catch_47: { break :blk_catch_47 ((console.writeAll(Output.prettyFmt(" <d>|<r> % Funcs <d>|<r> % Lines <d>|<r> Uncovered Line #s\n", enable_ansi_colors))) catch |__ce_47| { _ = &__ce_47; return; }); });
+                _ = (blk_catch_48: { break :blk_catch_48 ((console.writeAll(Output.prettyFmt("<d>", enable_ansi_colors))) catch |__ce_48| { _ = &__ce_48; return; }); });
+                _ = (blk_catch_49: { break :blk_catch_49 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_49| { _ = &__ce_49; return; }); });
+                _ = (blk_catch_50: { break :blk_catch_50 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_50| { _ = &__ce_50; return; }); });
             }
             var console_buffer = std.Io.Writer.Allocating.init(bun.default_allocator);
             _ = &console_buffer;
@@ -1888,7 +1896,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                 if (comptime reporters.text) {
                     var fraction = base_fraction;
                     _ = &fraction;
-                    _ = (blk_catch_51: { break :blk_catch_51 ((CodeCoverageReport.Text.writeFormat((&report), max_filepath_length, (&fraction), relative_dir, console_writer, enable_ansi_colors)) catch |__ce_51| { _ = &__ce_51; continue; }); });
+                    _ = (blk_catch_52: { break :blk_catch_52 ((CodeCoverageReport.Text.writeFormat((&report), max_filepath_length, (&fraction), relative_dir, console_writer, enable_ansi_colors)) catch |__ce_52| { _ = &__ce_52; continue; }); });
                     avg.functions = (avg.functions + fraction.functions);
                     avg.lines = (avg.lines + fraction.lines);
                     avg.stmts = (avg.stmts + fraction.stmts);
@@ -1896,7 +1904,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                     if (fraction.failing) {
                         failing = true;
                     }
-                    _ = (blk_catch_52: { break :blk_catch_52 ((console_writer.writeAll("\n")) catch |__ce_52| { _ = &__ce_52; continue; }); });
+                    _ = (blk_catch_53: { break :blk_catch_53 ((console_writer.writeAll("\n")) catch |__ce_53| { _ = &__ce_53; continue; }); });
                 } else {
                     var fraction = base_fraction;
                     _ = &fraction;
@@ -1904,13 +1912,13 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                     _ = &discard_buf;
                     var discard = std.Io.Writer.Discarding.init((&discard_buf));
                     _ = &discard;
-                    _ = (blk_catch_53: { break :blk_catch_53 ((CodeCoverageReport.Text.writeFormat((&report), max_filepath_length, (&fraction), relative_dir, (&discard.writer), false)) catch |__ce_53| { _ = &__ce_53; continue; }); });
+                    _ = (blk_catch_54: { break :blk_catch_54 ((CodeCoverageReport.Text.writeFormat((&report), max_filepath_length, (&fraction), relative_dir, (&discard.writer), false)) catch |__ce_54| { _ = &__ce_54; continue; }); });
                     if (fraction.failing) {
                         failing = true;
                     }
                 }
                 if (comptime reporters.lcov) {
-                    _ = (blk_catch_54: { break :blk_catch_54 ((CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, lcov_writer)) catch |__ce_54| { _ = &__ce_54; continue; }); });
+                    _ = (blk_catch_55: { break :blk_catch_55 ((CodeCoverageReport.Lcov.writeFormat((&report), relative_dir, lcov_writer)) catch |__ce_55| { _ = &__ce_55; continue; }); });
                 }
             }
             if (comptime reporters.text) {
@@ -1928,11 +1936,11 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                     _ = try CodeCoverageReport.Text.writeFormatWithValues("All files", max_filepath_length, avg, failed, failing, console, false, enable_ansi_colors);
                     _ = try console.writeAll(Output.prettyFmt("<r><d> |<r>\n", enable_ansi_colors));
                 }
-                _ = (blk_catch_55: { break :blk_catch_55 ((console_writer.flush()) catch |__ce_55| { _ = &__ce_55; return; }); });
+                _ = (blk_catch_56: { break :blk_catch_56 ((console_writer.flush()) catch |__ce_56| { _ = &__ce_56; return; }); });
                 _ = try console.writeAll(console_buffer.written());
                 _ = try console.writeAll(Output.prettyFmt("<r><d>", enable_ansi_colors));
-                _ = (blk_catch_56: { break :blk_catch_56 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_56| { _ = &__ce_56; return; }); });
-                _ = (blk_catch_57: { break :blk_catch_57 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_57| { _ = &__ce_57; return; }); });
+                _ = (blk_catch_57: { break :blk_catch_57 ((console.splatByteAll(45, (max_filepath_length + 2))) catch |__ce_57| { _ = &__ce_57; return; }); });
+                _ = (blk_catch_58: { break :blk_catch_58 ((console.writeAll(Output.prettyFmt("|---------|---------|-------------------<r>\n", enable_ansi_colors))) catch |__ce_58| { _ = &__ce_58; return; }); });
                 _ = Output.flush();
             }
             opts.fractions.failing = failing;
@@ -1946,7 +1954,7 @@ pub fn printCodeCoverage(_: *CommandLineReporter, vm: *jsc.VirtualMachine, opts:
                 break :err_blk Global.exit(1);
 }));
                 final_lcov_buf[@as(usize, @intCast(final_lcov.len))] = 0;
-                _ = (blk_catch_58: { break :blk_catch_58 ((bun.sys.moveFileZWithHandle(lcov_file.handle, cwd, lcov_name, cwd, final_lcov_buf[0..final_lcov.len :0])) catch |e| { _ = &e; _ = Output.err(e, "Failed to save lcov.info file", .{});
+                _ = (blk_catch_59: { break :blk_catch_59 ((bun.sys.moveFileZWithHandle(lcov_file.handle, cwd, lcov_name, cwd, final_lcov_buf[0..final_lcov.len :0])) catch |e| { _ = &e; _ = Output.err(e, "Failed to save lcov.info file", .{});
                 Global.exit(1); }); });
                 _guard_lcov.armed = false;
                 _ = lcov_file.close();
@@ -1971,15 +1979,15 @@ pub fn exec(ctx: Command.Context) !void {
             if (((!ctx.test_options.test_worker) and (!is_aot_second_process))) {
                 const w = Output.writer();
                 const colors = Output.enable_ansi_colors_stdout;
-                _ = (blk_catch_59: { break :blk_catch_59 ((w.writeAll((if (colors) Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), true) else Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), false)))) catch |__ce_59| { _ = &__ce_59;  }); });
+                _ = (blk_catch_60: { break :blk_catch_60 ((w.writeAll((if (colors) Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), true) else Output.prettyFmt((("<r><b>bun test <r><d>v" ++ Global.package_json_version_with_sha) ++ "<r>"), false)))) catch |__ce_60| { _ = &__ce_60;  }); });
                 if ((ctx.test_options.parallel > 0)) {
                     if (colors) {
-                        _ = (blk_catch_60: { break :blk_catch_60 ((w.print(" \x1b[1;2m{d}\u{00d7} PARALLEL\x1b[0m", .{ ctx.test_options.parallel })) catch |__ce_60| { _ = &__ce_60;  }); });
+                        _ = (blk_catch_61: { break :blk_catch_61 ((w.print(" \x1b[1;2m{d}\u{00d7} PARALLEL\x1b[0m", .{ ctx.test_options.parallel })) catch |__ce_61| { _ = &__ce_61;  }); });
                     } else {
-                        _ = (blk_catch_61: { break :blk_catch_61 ((w.print(" {d}x PARALLEL", .{ ctx.test_options.parallel })) catch |__ce_61| { _ = &__ce_61;  }); });
+                        _ = (blk_catch_62: { break :blk_catch_62 ((w.print(" {d}x PARALLEL", .{ ctx.test_options.parallel })) catch |__ce_62| { _ = &__ce_62;  }); });
                     }
                 }
-                _ = (blk_catch_62: { break :blk_catch_62 ((w.writeAll("\n")) catch |__ce_62| { _ = &__ce_62;  }); });
+                _ = (blk_catch_63: { break :blk_catch_63 ((w.writeAll("\n")) catch |__ce_63| { _ = &__ce_63;  }); });
                 _ = Output.flush();
             }
             var env_loader = brk: {
@@ -2241,7 +2249,7 @@ _ = Output.prettyErrorln("<r><red>error<r>: failed to read --files-from file <b>
                 scanner.filter_names = filter_names_normalized;
                 for (paths_to_scan.items) |arg| {
                     _ = &arg;
-                    _ = (blk_catch_63: { break :blk_catch_63 ((scanner.scan(arg)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                    _ = (blk_catch_64: { break :blk_catch_64 ((scanner.scan(arg)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
                         _ = bun.outOfMemory();
                     } else {
                         if ((e == error.DoesNotExist)) {
@@ -2293,7 +2301,7 @@ _ = Output.prettyErrorln("<r><red>error<r>: failed to read --files-from file <b>
                 }
                 break :brk scanner.fs.top_level_dir;
 };
-                _ = (blk_catch_64: { break :blk_catch_64 ((scanner.scan(dir_to_scan)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+                _ = (blk_catch_65: { break :blk_catch_65 ((scanner.scan(dir_to_scan)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
                     _ = bun.outOfMemory();
                 } else {
                     if ((e == error.DoesNotExist)) {
@@ -2383,7 +2391,7 @@ pub fn lessThan(_: void, a: @This(), b: @This()) bool {
             if (ctx.test_options.changed) |changed_since| {
                 _ = &changed_since;
                 if ((all_test_files.len > 0)) {
-                    const result = (blk_catch_65: { break :blk_catch_65 ((ChangedFilesFilter.filter(ctx, vm, all_test_files, changed_since)) catch |e| { _ = &e; _ = Output.err(e, "--changed: unable to determine affected tests", .{});
+                    const result = (blk_catch_66: { break :blk_catch_66 ((ChangedFilesFilter.filter(ctx, vm, all_test_files, changed_since)) catch |e| { _ = &e; _ = Output.err(e, "--changed: unable to determine affected tests", .{});
                     Global.exit(1); }); });
                     _ = &result;
                     changed_module_graph_files = result.module_graph_files;
@@ -2497,7 +2505,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    _ = (blk_catch_66: { break :blk_catch_66 ((error_writer.writeAll(reporter.skips_to_repeat_buf.items)) catch |__ce_66| { _ = &__ce_66;  }); });
+                    _ = (blk_catch_67: { break :blk_catch_67 ((error_writer.writeAll(reporter.skips_to_repeat_buf.items)) catch |__ce_67| { _ = &__ce_67;  }); });
                 }
                 if ((reporter.summary().todo > 0)) {
                     if ((reporter.summary().skip > 0)) {
@@ -2507,7 +2515,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    _ = (blk_catch_67: { break :blk_catch_67 ((error_writer.writeAll(reporter.todos_to_repeat_buf.items)) catch |__ce_67| { _ = &__ce_67;  }); });
+                    _ = (blk_catch_68: { break :blk_catch_68 ((error_writer.writeAll(reporter.todos_to_repeat_buf.items)) catch |__ce_68| { _ = &__ce_68;  }); });
                 }
                 if ((reporter.summary().fail > 0)) {
                     if (((reporter.summary().skip > 0) or (reporter.summary().todo > 0))) {
@@ -2517,7 +2525,7 @@ else => {
                     _ = Output.flush();
                     var error_writer = Output.errorWriter();
                     _ = &error_writer;
-                    _ = (blk_catch_68: { break :blk_catch_68 ((error_writer.writeAll(reporter.failures_to_repeat_buf.items)) catch |__ce_68| { _ = &__ce_68;  }); });
+                    _ = (blk_catch_69: { break :blk_catch_69 ((error_writer.writeAll(reporter.failures_to_repeat_buf.items)) catch |__ce_69| { _ = &__ce_69;  }); });
                 }
             }
             _ = Output.flush();
@@ -2714,7 +2722,7 @@ pub fn flushCPUProfilerIfNeeded(vm: *jsc.VirtualMachine) void {
             if (vm.cpu_profiler_config) |config| {
                 _ = &config;
                 vm.cpu_profiler_config = null;
-                _ = (blk_catch_69: { break :blk_catch_69 ((CPUProfiler.stopAndWriteProfile(vm.jsc_vm, config)) catch |e| { _ = &e; break :blk_catch_69 @as(void, Output.err(e, "Failed to write CPU profile", .{})); }); });
+                _ = (blk_catch_70: { break :blk_catch_70 ((CPUProfiler.stopAndWriteProfile(vm.jsc_vm, config)) catch |e| { _ = &e; break :blk_catch_70 @as(void, Output.err(e, "Failed to write CPU profile", .{})); }); });
             }
     }
     
@@ -2944,6 +2952,16 @@ else => "A test or hook with no timeout",
                     _ = vm.eventLoop().tick();
                 }
                 _ = vm.global.clearPendingModuleMocks();
+                const next_load_shares_global = (((!vm.test_isolation_enabled) or vm.test_isolation_shares_global) or ((repeat_index + 1) < repeat_count));
+                if (next_load_shares_global) {
+                    {
+                        _ = JSMock__didFinishTestFile(vm.global);
+                        _ = ViUtils__unstubAllEnvs(vm.global);
+                        _ = ViUtils__unstubAllGlobals(vm.global);
+                        _ = ViUtils__stubWhatPreloadStubbed(vm.global);
+                        _ = ViUtils__forgetDynamicImports(vm.global);
+                    }
+                }
                 _ = JSMock__undoModuleMocksOfTestFile(vm.global, true);
                 if (Output.is_github_action) {
                     _ = Output.prettyErrorln("<r>\n::endgroup::\n", .{});
@@ -2956,7 +2974,7 @@ else => "A test or hook with no timeout",
                 if (failed_to_load) {
                     if (reporter.reporters.junit) |junit| {
                         _ = &junit;
-                        _ = (blk_catch_70: { break :blk_catch_70 ((junit.endFile(junitFileName(file_path))) catch |__ce_70| { _ = &__ce_70;  }); });
+                        _ = (blk_catch_71: { break :blk_catch_71 ((junit.endFile(junitFileName(file_path))) catch |__ce_71| { _ = &__ce_71;  }); });
                     }
                     if ((reporter.jest.bail == reporter.summary().fail)) {
                         _ = reporter.printSummary();
@@ -2977,7 +2995,7 @@ else => "A test or hook with no timeout",
             }
             if (reporter.reporters.junit) |junit| {
                 _ = &junit;
-                _ = (blk_catch_71: { break :blk_catch_71 ((junit.endFile(junitFileName(file_path))) catch |__ce_71| { _ = &__ce_71;  }); });
+                _ = (blk_catch_72: { break :blk_catch_72 ((junit.endFile(junitFileName(file_path))) catch |__ce_72| { _ = &__ce_72;  }); });
             }
     }
     pub const name = "test";
@@ -3248,7 +3266,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         const aot_cwd: []const u8 = (if ((FileSystem.instance.top_level_dir.len > 0)) FileSystem.instance.top_level_dir else ".");
         const fwd = build_command.AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = false, .compile_in_place = true, .aot_allow_code_from_disk = ctx.bundler_options.aot_allow_code_from_disk, .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .cwd = aot_cwd, .preloads = ctx.preloads, .runs_tests = true, .entry_points_run_again = (ctx.test_options.repeat_count > 1), .runs_in_several_realms = ctx.test_options.isolate, .test_files = tf_slices.items };
         const debug_aot = (bun.getenvZ("BUN_DEBUG_AOT") != null);
-        var wire = (blk_catch_73: { break :blk_catch_73 ((build_command.emitProgramVia4Stage(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd)) catch |__ce_73| { _ = &__ce_73; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test wire program build failed", .{});
+        var wire = (blk_catch_74: { break :blk_catch_74 ((build_command.emitProgramVia4Stage(ctx.allocator, ep_slices.items, debug_aot, carrier.id, fwd)) catch |__ce_74| { _ = &__ce_74; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test wire program build failed", .{});
         _ = Output.flush();
         Global.exit(1); }); });
         _ = &wire;
@@ -3278,7 +3296,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         if (ctx.test_options.isolate) {
             opts.output = (opts.output | aot_engine.OUTPUT_RUNS_IN_SEVERAL_REALMS);
         }
-        var res = (blk_catch_74: { break :blk_catch_74 ((aot_engine.compileProgram(ctx.allocator, wire.asSlice(), (&opts), "")) catch |__ce_74| { _ = &__ce_74; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test engine compilation failed", .{});
+        var res = (blk_catch_75: { break :blk_catch_75 ((aot_engine.compileProgram(ctx.allocator, wire.asSlice(), (&opts), "")) catch |__ce_75| { _ = &__ce_75; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> AOT test engine compilation failed", .{});
         _ = Output.flush();
         Global.exit(1); }); });
         _ = &res;
@@ -3306,7 +3324,7 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
             _ = Global.exit(1);
         }
         const fd = fd_opt.?;
-        const self_exe = (blk_catch_75: { break :blk_catch_75 ((bun.selfExePath()) catch |__ce_75| { _ = &__ce_75; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable for AOT test run", .{});
+        const self_exe = (blk_catch_76: { break :blk_catch_76 ((bun.selfExePath()) catch |__ce_76| { _ = &__ce_76; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable for AOT test run", .{});
         _ = Output.flush();
         Global.exit(1); }); });
         const fd_arg = bun.handleOom(std.fmt.allocPrintSentinel(ctx.allocator, "--aot-graph-fd={d}", .{ fd }, 0));
@@ -3340,6 +3358,16 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         _ = Output.flush();
         _ = Global.exit(1);
 }
+
+extern "c" fn JSMock__didFinishTestFile(global: *jsc.JSGlobalObject) callconv(.c) void;
+
+extern "c" fn ViUtils__unstubAllEnvs(global: *jsc.JSGlobalObject) callconv(.c) void;
+
+extern "c" fn ViUtils__unstubAllGlobals(global: *jsc.JSGlobalObject) callconv(.c) void;
+
+extern "c" fn ViUtils__stubWhatPreloadStubbed(global: *jsc.JSGlobalObject) callconv(.c) void;
+
+extern "c" fn ViUtils__forgetDynamicImports(global: *jsc.JSGlobalObject) callconv(.c) void;
 
 extern "c" fn JSMock__didBeginTestFile(globalObject: *jsc.JSGlobalObject) callconv(.c) void;
 

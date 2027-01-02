@@ -3825,6 +3825,7 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
             if (self.peekKeyword("new")) {
                 const kw = self.readIdent();
                 _ = &kw;
+                const ctor_start = self.pos;
                 obj = try self.parsePrimary();
                 while (true) {
                     _ = self.skipWsAndComments();
@@ -3847,6 +3848,8 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                     }
                     break;
                 }
+                const ctor_name = std.mem.trim(u8, self.source[ctor_start..self.pos], " \t\r\n");
+                const is_url_ctor = (std.mem.eql(u8, ctor_name, "URL") or std.mem.eql(u8, ctor_name, "globalThis.URL"));
                 if ((self.peek() == 60)) {
                     _ = self.trySkipCallTypeArgs();
                 }
@@ -3864,6 +3867,12 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                 } else {
                     const empty_ctor_args: [0]u32 = undefined;
                     obj = try self.emitConstruct(obj, empty_ctor_args[0..0]);
+                }
+                if (is_url_ctor) {
+                    const box = try self.emitNewDictionary();
+                    const u_pk = try self.internPropKey("u");
+                    _ = try self.emitPropDefine(box, u_pk, obj);
+                    obj = try self.emitPropGet(box, u_pk);
                 }
                 return self.parsePostfixTail(obj);
             }
