@@ -863,7 +863,7 @@ pub struct Resolver {
             allocator: allocator,
             dir_cache: DirInfo.HashMap.init(bun.default_allocator),
             mutex: &resolver_Mutex,
-            caches: CacheSet.init(allocator),
+            caches: CacheSet.init(bun.default_allocator),
             opts: opts,
             timer: Timer.start() catch @panic("Timer fail"),
             fs: _fs,

@@ -367,6 +367,7 @@ pub struct TranspilerJobInternal {
         let transpiler: bun.Transpiler = undefined;
         transpiler = vm.transpiler;
         transpiler.setAllocator(allocator);
+        transpiler.resolver.caches = @TypeOf(transpiler.resolver.caches).init(allocator);
         transpiler.setLog(&log);
         transpiler.resolver.opts = transpiler.options;
         transpiler.macro_context = null;

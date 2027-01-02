@@ -1748,7 +1748,7 @@ std::optional<JSC::SourceCode> createCommonJSModule(
         curGraph ? JSC::Strong<Bun::JSModuleGraph>(vm, curGraph) : JSC::Strong<Bun::JSModuleGraph>());
 }
 
-JSObject* JSCommonJSModule::createBoundRequireFunction(VM& vm, JSGlobalObject* lexicalGlobalObject, const WTF::String& pathString, Bun::JSModuleGraph*)
+JSObject* JSCommonJSModule::createBoundRequireFunction(VM& vm, JSGlobalObject* lexicalGlobalObject, const WTF::String& pathString, Bun::JSModuleGraph*, JSCommonJSModule* requestingModule)
 {
     ASSERT(!pathString.startsWith("file://"_s));
 
@@ -1765,7 +1765,7 @@ JSObject* JSCommonJSModule::createBoundRequireFunction(VM& vm, JSGlobalObject* l
         dirname = jsEmptyString(vm);
     }
 
-    auto moduleObject = Bun::JSCommonJSModule::create(
+    auto moduleObject = requestingModule ? requestingModule : Bun::JSCommonJSModule::create(
         vm,
         globalObject->CommonJSModuleObjectStructure(),
         filename, filename, dirname, SourceCode());

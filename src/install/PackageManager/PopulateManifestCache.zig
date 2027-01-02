@@ -125,7 +125,7 @@ const StartManifestTaskError = (bun.OOM || error{InvalidURL});
 
 pub fn startManifestTask(manager: *PackageManager, pkg_name: []const u8, is_optional: bool, needs_extended_manifest: bool) StartManifestTaskError!void {
         const task_id = Task.Id.forManifest(pkg_name);
-        if (manager.hasCreatedNetworkTask(task_id, is_optional)) {
+        if (manager.hasCreatedNetworkTask(task_id, (!is_optional))) {
             return;
         }
         _ = manager.startProgressBarIfNone();

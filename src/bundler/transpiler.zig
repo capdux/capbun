@@ -895,7 +895,7 @@ if (source.isWebAssembly()) {
             opts.filepath_hash_for_hmr = h;
             opts.features.auto_import_jsx = transpiler.options.auto_import_jsx;
             opts.warn_about_unbundled_modules = (!target.isBun());
-            opts.features.lower_using = (!target.isBun());
+            opts.features.lower_using = true;
             opts.features.inject_jest_globals = this_parse.inject_jest_globals;
             opts.features.vitest_globals = this_parse.vitest_globals;
             opts.features.preload_jest_globals_mask = this_parse.preload_jest_globals_mask;

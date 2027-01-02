@@ -7468,6 +7468,7 @@ pub fn NewParser_(
                 for (entry_key of walker.matchedPaths.keys()) {
                     const rel_match = entry_key.toUTF8(p.allocator).slice();
                     const abs_match = imgNormalizeAbs(p.allocator, walk_root, rel_match);
+                    if (!p.options.bundle && std.mem.indexOfScalar(u8, abs_match, '?') != null) continue;
                     if (source_abs.len > 0 && bun.strings.eql(abs_match, source_abs)) continue;
                     if (!allow_nm && imgHasNodeModules(abs_match)) continue;
                     let excluded = false;

@@ -13,6 +13,10 @@
 #include "wtf/Forward.h"
 
 #include "NativeModuleImpl.h"
+#include "ErrorCode.h"
+#if ENABLE(AOT)
+#include <JavaScriptCore/AOTHost.h>
+#endif
 namespace Bun {
 
 extern "C" bool BunTest__shouldGenerateCodeCoverage(BunString sourceURL);
@@ -97,6 +101,26 @@ ALWAYS_INLINE JSC::JSValue generateNativeModule(
     return defaultValue;
 }
 
+#if ENABLE(AOT)
+static std::optional<JSC::JSValue> tryGenerateAOTInternalModule(JSC::JSGlobalObject* globalObject, JSC::VM& vm, uint32_t id, const WTF::String& moduleName)
+{
+    if (vm.hasCompiledCode() && JSC::AOT::hasBuiltinModule(globalObject, id))
+        return JSC::AOT::evaluateBuiltinModule(globalObject, id);
+    if (vm.hasCompiledCode() && JSC::AOT::rejectsLibrarySource(globalObject)) [[unlikely]] {
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        auto message = WTF::makeString("Cannot load '"_s, moduleName, "': it isn't in this executable. Import it by name somewhere in your program to keep it."_s);
+        JSC::throwException(globalObject, scope, Bun::createError(globalObject, Bun::ErrorCode::ERR_MODULE_NOT_FOUND, JSC::withAOTErrorNote(message)));
+        return JSC::JSValue {};
+    }
+    return std::nullopt;
+}
+#define INTERNAL_MODULE_REGISTRY_TRY_AOT(globalObject, vm, id, moduleId)                                   \
+    if (auto aotResult = tryGenerateAOTInternalModule(globalObject, vm, static_cast<uint32_t>(id), moduleId)) \
+        return *aotResult;
+#else
+#define INTERNAL_MODULE_REGISTRY_TRY_AOT(globalObject, vm, id, moduleId)
+#endif
+
 #ifdef BUN_DYNAMIC_JS_LOAD_PATH
 JSValue initializeInternalModuleFromDisk(JSGlobalObject* globalObject, VM& vm, const WTF::String& moduleName, WTF::String fileBase, const WTF::String& urlString)
 {
@@ -112,10 +136,12 @@ JSValue initializeInternalModuleFromDisk(JSGlobalObject* globalObject, VM& vm, c
     }
 }
 #define INTERNAL_MODULE_REGISTRY_GENERATE(globalObject, vm, moduleId, filename, SOURCE, urlString) \
+    INTERNAL_MODULE_REGISTRY_TRY_AOT(globalObject, vm, id, moduleId)                             \
     return initializeInternalModuleFromDisk(globalObject, vm, moduleId, filename, urlString)
 #else
 
 #define INTERNAL_MODULE_REGISTRY_GENERATE(globalObject, vm, moduleId, filename, SOURCE, urlString) \
+    INTERNAL_MODULE_REGISTRY_TRY_AOT(globalObject, vm, id, moduleId)                             \
     return generateModule(globalObject, vm, SOURCE, moduleId, urlString)
 #endif
 
@@ -168,6 +194,10 @@ JSValue InternalModuleRegistry::requireId(JSGlobalObject* globalObject, VM& vm, 
         value = createInternalModuleById(globalObject, vm, id);
         RETURN_IF_EXCEPTION(throwScope, {});
         internalField(id).set(vm, this, value);
+#if ENABLE(AOT)
+        if (vm.hasCompiledCode()) [[unlikely]]
+            JSC::AOT::hostDidLoadBuiltinModule(globalObject, id, value);
+#endif
     }
     return value;
 }
@@ -181,6 +211,7 @@ JSC_DEFINE_HOST_FUNCTION(InternalModuleRegistry::jsCreateInternalModuleById, (JS
     auto& vm = JSC::getVM(lexicalGlobalObject);
     auto throwScope = DECLARE_THROW_SCOPE(vm);
     auto id = callframe->argument(0).toUInt32(lexicalGlobalObject);
+    RETURN_IF_EXCEPTION(throwScope, {});
 
     auto registry = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject)->internalModuleRegistry();
     auto mod = registry->createInternalModuleById(lexicalGlobalObject, vm, static_cast<Field>(id));
@@ -192,3 +223,4 @@ JSC_DEFINE_HOST_FUNCTION(InternalModuleRegistry::jsCreateInternalModuleById, (JS
 } // namespace Bun
 
 #undef INTERNAL_MODULE_REGISTRY_GENERATE
+#undef INTERNAL_MODULE_REGISTRY_TRY_AOT

@@ -4742,3 +4742,19 @@
   6. `test/aot/engine/a-native-test-that-starts-many-processes-is-not-taken-for-hung.test.ts`（**1p/0f**）
   7. `test/aot/engine/native-test-files-share-the-processors.test.ts`（**3p/0f**）
 - **其他进展**：`test/internal/trim/link-arguments.test.ts` 消除 `ThreadLock` 崩溃跃升至 **41p/1f**；`bun-workspaces.test.ts` → **363p/20f**；`bun-update-lockfile-sync.test.ts` → **80p/98f**；`build/debug/testaot` + `jsc` 11s 链接完成并已开启 `native-1..10`、`ir-1..12` 与顶层 `test/aot/*.test.ts` 40 套件批扫。
+
+### 跨 AGY 工单结单验收（2027-01-02）
+- **用户/系统通知**：`收到新的工单结单验收通知(1条: task-bun-20270102-opt-type-call-arg)`
+- **结单详情**：`cp_agy` 在纯 CP 自举 `cpc`（commit `a642fb781`）中根治多级命名空间/泛型类型后缀 `T?` 在函数实参内误 lowering 为 `try T` 的缺陷（升级 `isTypeExpr`、`local_type_namespace_vars` 及 `call.cp` `in_type_expr_ctx`）。
+- **本地验收**：`/data/dev/cp/cap/bin/cpc --lib /data/dev/cp/temp/repro_opt_type_in_call_arg.cp` + `zig ast-check` 0 报错，精确生成 `alloc.alloc(?Outer.Inner, n)`；已完成 `ack`。
+
+## 2027-01-02 Wave 19 进展（+4 FULL PASS：3,044 → 3,048 / 4,833 = 63.07%）
+- **本批新增 4 个 FULL PASS**：
+  1. `test/internal/trim/link-macho-layout.test.ts`（**44p/0f** — `FROZEN_UNIMPLEMENTED` 解冻晋升！）
+  2. `test/internal/trim/link-macho.test.ts`（**163p/0f/3s** — `FROZEN_UNIMPLEMENTED` 解冻晋升！）
+  3. `test/internal/trim/link-coff-freestanding.test.ts`（**150p/0f** — `FROZEN_UNIMPLEMENTED` 解冻晋升！）
+  4. `test/cli/install/migration/yarn-lock-migration.test.ts`（**73p/0f** — 从 `18p/55f` 彻底清零，`PopulateManifestCache.cp:51` 1 字符 `!is_optional` 闭环！）
+- **临门一脚与 AOT 关键进展**：
+  - `test/cli/test/coverage.test.ts`：`51p/4f` → **`54p/1f`**（仅剩 1f！）
+  - AOT #1（`bundle-functions.ts` + `InternalModuleRegistry.cpp` + `JSCommonJSModule` + `BunCompiledModules.cpp`）与 AOT #4（`--explain`/glob/`--aot-program-file`）全部编通合入；
+  - 查明 `test/aot/engine/answers-1..16` 与 `from-source-1..64`（~81 套件）`AOTStringTable.cpp:522` 断言源于旧 `build/release/bun`（5,270 表）与新 `testaot`（5,354 表）不一致，已用新 5,354 表二进制开展复核。

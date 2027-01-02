@@ -96,6 +96,7 @@ pub enum WebWorkerStatus: u8 {
     fn WebWorker__dispatchOnline(cpp_worker: *!, global: *jsc.JSGlobalObject);
     fn WebWorker__fireEarlyMessages(cpp_worker: *!, global: *jsc.JSGlobalObject);
     fn WebWorker__dispatchError(global: *jsc.JSGlobalObject, worker: *!, msg: bun.String, val: JSValue);
+    fn Bun__isCompiledProgramFile(path: *const bun.String!): bool;
 }
 
 /// Process-global registry of worker threads that have been spawned and
@@ -1058,6 +1059,35 @@ pub struct LiveWorkers {
             } else {
                 error_message.* = bun.String.static("Blob URL is missing");
                 return null;
+            }
+        }
+
+        // Compiled AOT modules (e.g. `bun build --compile --aot`) live in the AOT image
+        // rather than on disk; return them directly before falling through to disk resolution.
+        {
+            const aot_full = bun.String.fromBytes(str);
+            if (unsafe { Bun__isCompiledProgramFile(&aot_full) }) {
+                return str;
+            }
+            const stripped_scheme = if (bun.strings.hasPrefixComptime(str, "file://")) blk_s: {
+                const after = str["file://".len..];
+                if (Environment.isWindows && after.len >= 3 && after[0] == '/' && after[2] == ':') {
+                    break :blk_s after[1..];
+                }
+                break :blk_s after;
+            } else str;
+            if (stripped_scheme.len != str.len) {
+                const aot_path = bun.String.fromBytes(stripped_scheme);
+                if (unsafe { Bun__isCompiledProgramFile(&aot_path) }) {
+                    return stripped_scheme;
+                }
+            }
+            if (q_idx := std.mem.indexOfScalar(u8, stripped_scheme, '?')) {
+                const without_query = stripped_scheme[0..q_idx];
+                const aot_no_query = bun.String.fromBytes(without_query);
+                if (unsafe { Bun__isCompiledProgramFile(&aot_no_query) }) {
+                    return without_query;
+                }
             }
         }
 

@@ -215,6 +215,7 @@ pub const BundlerOptions_ = struct {
     trim: bool = false,
     trim_locales: ?[]const u8 = null,
     explain: ?[]const u8 = null,
+    explain_mask: u16 = 0,
     development: bool = false,
     builtin_modules: bool = true,
     compile_target: CompileTarget = .{},

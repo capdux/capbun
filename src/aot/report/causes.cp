@@ -1546,24 +1546,24 @@ fn paceAndShare(operation: *const SlowOperation, cause: *const Cause, names: *co
     const depth = operation.record.loop_depth;
     if (cb := reading.in_callback) {
         if (has_unseen_caller && nearby != null && nearby.? == cb.call_at) {
-            return PaceShare{ pace: cb.paces.atDepth(depth), share: Share{ .All = {} } };
+            return PaceShare{ pace: cb.paces.atDepth(depth), share: .All };
         }
     }
     if (nl := reading.in_new_list) {
         if (off := nearby) {
             if (nl.call_range.contains(off) && (reading.source_kind == .Argument || !reading.source.contains(off))) {
-                return PaceShare{ pace: nl.paces.atDepth(depth), share: Share{ .ManyAmongOthers = {} } };
+                return PaceShare{ pace: nl.paces.atDepth(depth), share: .ManyAmongOthers };
             }
         }
     }
     const ol_opt = names.outline(pos.module);
     if (ol_opt == null) return null;
     const outline = ol_opt.?;
-    let share: Share = Share{ .Unknown = {} };
+    let share: Share = .Unknown;
     if (reading.source_kind == .Import && cause.topic.eql(Topic{ .DataFile = {} })) {
-        share = Share{ .All = {} };
+        share = .All;
     } else if (reading.source_kind == .ArgumentOfCallback && (has_unseen_caller || place == null)) {
-        share = Share{ .All = {} };
+        share = .All;
     } else if (reading.source_kind == .Argument && has_unseen_caller) {
         let in_exposed = if (off := nearby) reading.source.contains(off) else false;
         if (!in_exposed) {
@@ -1574,15 +1574,15 @@ fn paceAndShare(operation: *const SlowOperation, cause: *const Cause, names: *co
                 }
             }
         }
-        share = if (in_exposed) Share{ .All = {} } else Share{ .Unknown = {} };
+        share = if (in_exposed) .All else .Unknown;
     } else if (reading.source_kind == .Argument || reading.source_kind == .Import || reading.source_kind == .Unknown || nearby == null) {
-        share = Share{ .Unknown = {} };
+        share = .Unknown;
     } else {
         const off = nearby.?;
         if (outline.loopHeadAt(off) != null) {
             let is_from_step = false;
             if (r2 := outline.readingAt(off)) is_from_step = r2.source.eql(reading.source);
-            share = if (is_from_step && !outline.fillsSourceOf(&reading)) Share{ .All = {} } else Share{ .Unknown = {} };
+            share = if (is_from_step && !outline.fillsSourceOf(&reading)) .All else .Unknown;
         } else { share = outline.shareOf(off, &reading); }
     }
     return PaceShare{ pace: reading.paces.atDepth(depth), share: share };
@@ -1664,7 +1664,7 @@ fn countVisits(allocator: std.mem.Allocator, cause: *Cause, names: *const NamesV
     let idx: usize = 0;
     while (idx < cause.affected.items.len) : (idx += 1) {
         const op = cause.affected.items[idx];
-        const ps = paceAndShare(&op, cause, names) ?? PaceShare{ pace: .Unknown, share: Share{ .Unknown = {} } };
+        const ps = paceAndShare(&op, cause, names) ?? PaceShare{ pace: .Unknown, share: .Unknown };
         const stays = switch (ps.pace) {
             .EachPass => is_data,
             .EachPassAmongCalls => is_data && isPlainData(&op, cause, names),
@@ -2086,7 +2086,7 @@ pub fn causeOf(
             finds_method: false,
             may_remain: false,
             visits: .Unknown,
-            share: Share{ .Unknown = {} },
+            share: .Unknown,
         })?;
     }
     sortAndDedupU32(*cause.layouts);
@@ -2280,7 +2280,7 @@ fn messageOf(allocator: std.mem.Allocator, cause: *const Cause, names: *const Na
     let name_buf = std.array_list.Managed(u8).init(allocator);
     defer name_buf.deinit();
     if (orig := cause.origin) {
-        if (cause.topic.eql(Topic{ .Origin = orig.reason })) { name_buf.~init(); name_buf = originName(allocator, &orig, names)?; }
+        if (cause.topic.eql(Topic{ .Origin = orig.reason })) { name_buf.deinit(); name_buf = originName(allocator, &orig, names)?; }
     }
     return wordingOf(cause, names).formatMessage(allocator, name_buf.items);
 }

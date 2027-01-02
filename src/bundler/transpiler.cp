@@ -1183,7 +1183,7 @@ pub struct Transpiler {
                 opts.warn_about_unbundled_modules = !target.isBun();
                 // JavaScriptCore implements `using` / `await using` natively, so
                 // when targeting Bun there is no need to lower them.
-                opts.features.lower_using = !target.isBun();
+                opts.features.lower_using = true;
 
                 opts.features.inject_jest_globals = this_parse.inject_jest_globals;
                 opts.features.vitest_globals = this_parse.vitest_globals;

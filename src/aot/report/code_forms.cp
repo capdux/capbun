@@ -157,9 +157,10 @@ pub fn collect(
         out.append(move entry)?;
     }
     const totals = sizesByForm(records);
+    const all_forms = CodeForm.ALL;
     let idx: usize = 0;
     while (idx < CodeForm.COUNT) : (idx += 1) {
-        let entry = formEntry(allocator, "total", CodeForm.ALL[idx], totals[idx])?;
+        let entry = formEntry(allocator, "total", all_forms[idx], totals[idx])?;
         out.append(move entry)?;
     }
 }

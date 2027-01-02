@@ -69,6 +69,9 @@ fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) { const __T = @TypeOf(val); if (comptime @typeInfo(__T) == .comptime_int) { if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift; const u_s: usize = @intCast(shift); return @as(i64, val) << @as(u6, @truncate(u_s)); } if (comptime @typeInfo(__T) == .int) { const ST = std.math.Log2Int(__T); const u_s: usize = @intCast(shift); return val << @as(ST, @truncate(u_s)); } return val << shift; }
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) { const __T = @TypeOf(val); if (comptime @typeInfo(__T) == .comptime_int) { if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift; const u_s: usize = @intCast(shift); return @as(i64, val) >> @as(u6, @truncate(u_s)); } if (comptime @typeInfo(__T) == .int) { const ST = std.math.Log2Int(__T); const u_s: usize = @intCast(shift); return val >> @as(ST, @truncate(u_s)); } return val >> shift; }
+
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else { return @typeName(__cp_T); } }
 pub const builtin = @import("builtin");
 pub const bun = @import("bun");
@@ -1836,16 +1839,50 @@ else => 0,
                     _ = Output.errGeneric("--explain requires --aot", .{});
                     _ = Global.exit(1);
                 }
-                if ((ev.len > 0)) {
-                    const valid = (((((((strings.eqlComptime(ev, "text") or strings.eqlComptime(ev, "json")) or strings.eqlComptime(ev, "guards")) or strings.eqlComptime(ev, "guards-json")) or strings.eqlComptime(ev, "trim")) or strings.eqlComptime(ev, "allocations")) or strings.eqlComptime(ev, "forms")) or strings.eqlComptime(ev, "statistics"));
-                    if ((!valid)) {
-                        _ = Output.errGeneric("Invalid value for --explain: \"{s}\". Must be one of text, json, guards, guards-json, trim, allocations, forms, statistics", .{ ev });
-                        _ = Global.exit(1);
+                var mask: u16 = 0;
+                _ = &mask;
+                var last_val: []const u8 = "text";
+                _ = &last_val;
+                var seen_any = false;
+                _ = &seen_any;
+                for (cp_iter_slice(bun.argv)) |raw_arg| {
+                    _ = &raw_arg;
+                    const arg: []const u8 = raw_arg;
+                    if (strings.eqlComptime(arg, "--")) {
+                        break;
                     }
-                    ctx.bundler_options.explain = ev;
-                } else {
-                    ctx.bundler_options.explain = "text";
+                    var has_item = false;
+                    _ = &has_item;
+                    var val: []const u8 = "";
+                    _ = &val;
+                    if (strings.eqlComptime(arg, "--explain")) {
+                        has_item = true;
+                    } else {
+                        if (strings.hasPrefixComptime(arg, "--explain=")) {
+                            has_item = true;
+                            val = arg["--explain=".len..];
+                        }
+                    }
+                    if (has_item) {
+                        seen_any = true;
+                        const bit: u16 = (if (((val.len == 0) or strings.eqlComptime(val, "text"))) cp_shl(cp_cast_int(u16, 1), 0) else (if (strings.eqlComptime(val, "json")) cp_shl(cp_cast_int(u16, 1), 1) else (if (strings.eqlComptime(val, "guards")) cp_shl(cp_cast_int(u16, 1), 2) else (if (strings.eqlComptime(val, "guards-json")) cp_shl(cp_cast_int(u16, 1), 3) else (if (strings.eqlComptime(val, "trim")) cp_shl(cp_cast_int(u16, 1), 4) else (if (strings.eqlComptime(val, "allocations")) cp_shl(cp_cast_int(u16, 1), 5) else (if (strings.eqlComptime(val, "forms")) cp_shl(cp_cast_int(u16, 1), 6) else (if (strings.eqlComptime(val, "statistics")) cp_shl(cp_cast_int(u16, 1), 7) else blk: {
+                        _ = Output.errGeneric("Invalid value for --explain: \"{s}\". Must be one of text, json, guards, guards-json, trim, allocations, forms, statistics", .{ val });
+                        break :blk Global.exit(1);
+}))))))));
+                        mask = (mask | bit);
+                        last_val = (if ((val.len > 0)) val else "text");
+                    }
                 }
+                if ((!seen_any)) {
+                    const bit: u16 = (if (((ev.len == 0) or strings.eqlComptime(ev, "text"))) cp_shl(cp_cast_int(u16, 1), 0) else (if (strings.eqlComptime(ev, "json")) cp_shl(cp_cast_int(u16, 1), 1) else (if (strings.eqlComptime(ev, "guards")) cp_shl(cp_cast_int(u16, 1), 2) else (if (strings.eqlComptime(ev, "guards-json")) cp_shl(cp_cast_int(u16, 1), 3) else (if (strings.eqlComptime(ev, "trim")) cp_shl(cp_cast_int(u16, 1), 4) else (if (strings.eqlComptime(ev, "allocations")) cp_shl(cp_cast_int(u16, 1), 5) else (if (strings.eqlComptime(ev, "forms")) cp_shl(cp_cast_int(u16, 1), 6) else (if (strings.eqlComptime(ev, "statistics")) cp_shl(cp_cast_int(u16, 1), 7) else blk: {
+                    _ = Output.errGeneric("Invalid value for --explain: \"{s}\". Must be one of text, json, guards, guards-json, trim, allocations, forms, statistics", .{ ev });
+                    break :blk Global.exit(1);
+}))))))));
+                    mask = (mask | bit);
+                    last_val = (if ((ev.len > 0)) ev else "text");
+                }
+                ctx.bundler_options.explain_mask = mask;
+                ctx.bundler_options.explain = last_val;
             }
             if ((!ctx.bundler_options.compile_runtime)) {
                 if ((ctx.bundler_options.trim_locales != null)) {
@@ -2439,12 +2476,12 @@ pub export fn Bun__Node__isWarningDisabled(name_ptr: [*]const u8, name_len: usiz
         if ((disabled_warnings.items.len == 0)) {
             return false;
         }
-        const name = (if ((name_len > 0)) (blk_u_9: {
-        break :blk_u_9 name_ptr[0..name_len];
+        const name = (if ((name_len > 0)) (blk_u_10: {
+        break :blk_u_10 name_ptr[0..name_len];
 
 }) else "");
-        const code = (if ((code_len > 0)) (blk_u_10: {
-        break :blk_u_10 code_ptr[0..code_len];
+        const code = (if ((code_len > 0)) (blk_u_11: {
+        break :blk_u_11 code_ptr[0..code_len];
 
 }) else "");
         for (disabled_warnings.items) |item| {

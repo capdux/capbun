@@ -1,6 +1,7 @@
 import bun from "bun";
 import exe_identity from "../exe_format/identity.cp";
 import exe_file from "../standalone_graph/executable_file.cp";
+import program_file from "../standalone_graph/program_file.cp";
 
 struct SelfIdentityCtx {
     id: [16]u8 = std.mem.zeroes([16]u8),
@@ -13,7 +14,7 @@ fn readSelfIdentityCb(ctx_ptr: *!?, reader: *exe_file.ImageReader): bool {
     return true;
 }
 
-fn readSelfIdentity(): [16]u8 {
+pub fn readSelfIdentity(): [16]u8 {
     const path = bun.selfExePath() catch return std.mem.zeroes([16]u8);
     let ic = SelfIdentityCtx{};
     const ok = exe_file.withExecutableImage(path, unsafe { @ptrCast(&ic) }, readSelfIdentityCb) catch return std.mem.zeroes([16]u8);
@@ -129,6 +130,142 @@ fn resolveOutfile(raw_outfile: []const u8, entry_path: []const u8): []const u8 {
     const stem = if (ext.len > 0) base[0 .. base.len - ext.len] else base;
     if (stem.len == 0) return "aot-out";
     return stem;
+}
+
+pub fn writesProgramAlone(): bool {
+    const raw = bun.getenvZ("BUN_AOT_WRITES_PROGRAM_ALONE") ?? return false;
+    if (raw.len == 0) return false;
+    if (std.mem.eql(u8, raw, "0") || std.ascii.eqlIgnoreCase(raw, "false")) return false;
+    return true;
+}
+
+pub fn launcherOfProgramFile(allocator: std.mem.Allocator): ([]u8)! {
+    const exe_path = bun.selfExePath()?;
+    let out = std.array_list.Managed(u8).init(allocator);
+    errdefer out.deinit();
+    out.appendSlice("#!/bin/sh\nexec '")?;
+    for (b of exe_path) {
+        if (b == '\'') {
+            out.appendSlice("'\\''")?;
+        } else {
+            out.append(b)?;
+        }
+    }
+    out.appendSlice("' --aot-program-file \"$0\" --aot-program-argv0 \"$0\" \"$@\"\n")?;
+    return out.toOwnedSlice();
+}
+
+fn writeProgramFilePartsCb(_ctx: *!?, _root_dir: std.posix.fd_t, outfile: []const u8, parts: []const []const u8, mode: u32): bool {
+    * = _ctx;
+    * = _root_dir;
+    const trimmed = brk: {
+        let end = outfile.len;
+        while (end > 1 && (outfile[end - 1] == '/' || (comptime Environment.isWindows && outfile[end - 1] == '\\'))) {
+            end -= 1;
+        }
+        break :brk outfile[0..end];
+    };
+    if (st := std.fs.cwd().statFile(trimmed) catch null) {
+        if (st.kind == .directory) {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> {s} is a directory.", .{trimmed});
+            return false;
+        }
+    }
+
+    const dir_name = std.fs.path.dirname(trimmed);
+    const dest_dir = if (d := dir_name)
+        std.fs.cwd().makeOpenPath(d, {}) catch e => {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> failed to open output directory {s}: {s}", .{ d, @errorName(e) });
+            return false;
+        }
+    else
+        std.fs.cwd();
+
+    const base_name = std.fs.path.basename(trimmed);
+    let tmp_name_buf: [512]u8 = undefined;
+    const rand_tag = @as(u64, @truncate(@as(u128, @bitCast(std.time.nanoTimestamp()))));
+    const tmp_name = std.fmt.bufPrint(&tmp_name_buf, ".{s}.{x}.tmp", .{ base_name, rand_tag }) catch {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> outfile name too long: {s}", .{trimmed});
+        return false;
+    };
+
+    const tmp_file = dest_dir.createFile(tmp_name, .{ .truncate = true }) catch e => {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create program file \"{s}\": {s}", .{ trimmed, @errorName(e) });
+        return false;
+    };
+    let write_ok = true;
+    for (p of parts) {
+        if (p.len == 0) continue;
+        tmp_file.writeAll(p) catch e => {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> failed to write program file \"{s}\": {s}", .{ trimmed, @errorName(e) });
+            write_ok = false;
+            break;
+        };
+    }
+    if (write_ok && (comptime Environment.isPosix) && mode == 0o755) {
+        * = Syscall.fchmod(bun.FD.fromStdFile(tmp_file), 0o755);
+    }
+    tmp_file.close();
+    if (!write_ok) {
+        dest_dir.deleteFile(tmp_name) catch {};
+        return false;
+    }
+
+    dest_dir.rename(tmp_name, base_name) catch e => {
+        dest_dir.deleteFile(tmp_name) catch {};
+        if (e == error.IsDir || e == error.NotDir) {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> {s} is a directory.", .{trimmed});
+        } else {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> failed to write program file \"{s}\": {s}", .{ trimmed, @errorName(e) });
+        }
+        return false;
+    };
+    return true;
+}
+
+pub fn writeProgramFile(
+    allocator: std.mem.Allocator,
+    image: []const u8,
+    raw_outfile: []const u8,
+    entry_path: []const u8,
+    has_launcher: bool,
+): bool {
+    if (image.len == 0 || image.len > std.math.maxInt(u32)) {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> invalid AOT image size: {d}", .{image.len});
+        return false;
+    }
+    const outfile = resolveOutfile(raw_outfile, entry_path);
+    const payload = buildPayload(allocator, image) catch e => {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> failed to build AOT payload: {s}", .{@errorName(e)});
+        return false;
+    };
+    defer allocator.free(payload);
+
+    let launcher_owned: ([]u8)? = null;
+    defer if (l := launcher_owned) allocator.free(l);
+    if (has_launcher) {
+        launcher_owned = launcherOfProgramFile(allocator) catch e => {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> failed to build program file launcher: {s}", .{@errorName(e)});
+            return false;
+        };
+    }
+
+    const req = program_file.ProgramFileRequest{
+        root_dir: std.fs.cwd().fd,
+        outfile: outfile,
+        identity_of_bun: readSelfIdentity(),
+        launcher: if (l := launcher_owned) @as([]const u8, l) else null,
+        write_fn: &writeProgramFilePartsCb,
+        write_ctx: null,
+    };
+    const graph_parts: [1][]const u8 = [payload];
+    const details = program_file.write(req, graph_parts[0..1]) catch {
+        return false;
+    };
+    if (bun.getenvZ("BUN_DEBUG_AOT") != null) {
+        Output.prettyErrorln("aot program file written: {s} (size={d}B launcher={})", .{ outfile, details.size, has_launcher });
+    }
+    return true;
 }
 
 /// Embed the compiled AOT image into a standalone executable at `raw_outfile`.

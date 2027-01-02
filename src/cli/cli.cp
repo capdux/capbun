@@ -52,6 +52,233 @@ struct AotEventLoopRunner {
     }
 }
 
+fn formatIdPrefixHex(id: [16]u8, out: *[8]u8): []const u8 {
+    const hex = "0123456789abcdef";
+    let i: usize = 0;
+    while (i < 4) : (i += 1) {
+        out[i * 2] = hex[id[i] >> 4];
+        out[i * 2 + 1] = hex[id[i] & 0x0F];
+    }
+    return out[0..8];
+}
+
+fn failMisplacedProgramFile(): noreturn {
+    Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-program-file has to be the first argument: bun --aot-program-file \\<path\\> [arguments of the program]", {});
+    Output.prettyErrorln("<r><cyan>note<r><d>:<r> other flags of Bun go in BUN_OPTIONS, or in --compile-exec-argv when you compile", {});
+    Output.flush();
+    Global.exit(1);
+}
+
+fn failNotAProgramFile(prog_path: []const u8): noreturn {
+    Output.prettyErrorln("<r><red>error<r><d>:<r> \"{s}\" is not a program file, or a part of it is missing", .{prog_path});
+    Output.prettyErrorln("<r><cyan>note<r><d>:<r> bun compile --no-compile-runtime writes program files", {});
+    Output.flush();
+    Global.exit(1);
+}
+
+fn tryRunAotProgramFile(allocator: std.mem.Allocator, log: *logger.Log): bool! {
+    if (bun_opts := bun.getenvZ("BUN_OPTIONS")) {
+        if (std.mem.indexOf(u8, bun_opts, "--aot-program-file") != null) {
+            failMisplacedProgramFile();
+        }
+    }
+    if (bun.argv.len < 2) return false;
+
+    const first: []const u8 = bun.argv[1];
+    const is_first_flag = strings.eqlComptime(first, "--aot-program-file");
+    const is_first_eq = strings.hasPrefixComptime(first, "--aot-program-file=");
+    if (!is_first_flag && !is_first_eq) {
+        let idx: usize = 2;
+        while (idx < bun.argv.len) : (idx += 1) {
+            const a: []const u8 = bun.argv[idx];
+            if (strings.eqlComptime(a, "--")) break;
+            if (strings.eqlComptime(a, "--aot-program-file") || strings.hasPrefixComptime(a, "--aot-program-file=")) {
+                failMisplacedProgramFile();
+            }
+        }
+        return false;
+    }
+
+    let prog_path: []const u8 = "";
+    let next_idx: usize = 2;
+    if (is_first_flag) {
+        if (bun.argv.len < 3 || bun.argv[2].len == 0) {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-program-file requires a path", {});
+            Output.flush();
+            Global.exit(1);
+        }
+        prog_path = bun.argv[2];
+        next_idx = 3;
+    } else {
+        prog_path = first["--aot-program-file=".len..];
+        if (prog_path.len == 0) {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-program-file requires a path", {});
+            Output.flush();
+            Global.exit(1);
+        }
+        next_idx = 2;
+    }
+
+    const file = std.fs.cwd().openFile(prog_path, .{}) catch e => {
+        if (e == error.FileNotFound) {
+            Output.prettyErrorln("ENOENT: No such file or directory: could not read the program file \"{s}\" (open)", .{prog_path});
+        } else if (e == error.IsDir) {
+            Output.prettyErrorln("EISDIR: Is a directory: could not read the program file \"{s}\" (open)", .{prog_path});
+        } else {
+            Output.prettyErrorln("EIO: {s}: could not read the program file \"{s}\" (open)", .{ @errorName(e), prog_path });
+        }
+        Output.flush();
+        Global.exit(1);
+    };
+    defer file.close();
+
+    const st = file.stat() catch e => {
+        Output.prettyErrorln("EIO: {s}: could not read the program file \"{s}\" (stat)", .{ @errorName(e), prog_path });
+        Output.flush();
+        Global.exit(1);
+    };
+    if (st.kind == .directory) {
+        Output.prettyErrorln("EISDIR: Is a directory: could not read the program file \"{s}\" (open)", .{prog_path});
+        Output.flush();
+        Global.exit(1);
+    }
+
+    const trailer_opt = program_file.Trailer.read(file.handle) catch failNotAProgramFile(prog_path);
+    const trailer = trailer_opt ?? failNotAProgramFile(prog_path);
+    const start_kind = trailer.startKind() ?? failNotAProgramFile(prog_path);
+
+    const self_id = aot_embed.readSelfIdentity();
+    if (!std.mem.eql(u8, trailer.identity_of_bun[0..16], self_id[0..16])) {
+        let compiled_hex_buf: [8]u8 = undefined;
+        let self_hex_buf: [8]u8 = undefined;
+        const compiled_hex = formatIdPrefixHex(trailer.identity_of_bun, &compiled_hex_buf);
+        const self_hex = formatIdPrefixHex(self_id, &self_hex_buf);
+        Output.prettyErrorln("<r><red>error<r><d>:<r> \"{s}\" was compiled by another build of Bun", .{prog_path});
+        Output.prettyErrorln("  compiled by  {s} [{s}]", .{ trailer.nameOfBun(), compiled_hex });
+        Output.prettyErrorln("  started by   {s} [{s}]", .{ program_file.NAME_OF_THIS_BUN, self_hex });
+        Output.prettyErrorln("<r><cyan>note<r><d>:<r> run it with the bun that compiled it, or compile it again", {});
+        Output.flush();
+        Global.exit(1);
+    }
+
+    let effective_argv0: []const u8 = prog_path;
+    if (start_kind == .ByLauncher && next_idx < bun.argv.len) {
+        const maybe_argv0: []const u8 = bun.argv[next_idx];
+        if (strings.eqlComptime(maybe_argv0, "--aot-program-argv0") && next_idx + 1 < bun.argv.len) {
+            effective_argv0 = bun.argv[next_idx + 1];
+            next_idx += 2;
+        } else if (strings.hasPrefixComptime(maybe_argv0, "--aot-program-argv0=")) {
+            effective_argv0 = maybe_argv0["--aot-program-argv0=".len..];
+            next_idx += 1;
+        }
+    }
+
+    if (start_kind == .ByLauncher && bun.feature_flag.BUN_BE_BUN.get()) {
+        const rest_len = bun.argv.len - next_idx;
+        let new_argv = bun.default_allocator.alloc([:0]const u8, 1 + rest_len)?;
+        new_argv[0] = bun.argv[0];
+        let k: usize = 0;
+        while (k < rest_len) : (k += 1) {
+            new_argv[1 + k] = bun.argv[next_idx + k];
+        }
+        bun.argv = new_argv;
+        return false;
+    }
+
+    const file_size: usize = @intCast(st.size);
+    const graph_off = program_file.offsetOfGraph(start_kind);
+    const offsets_size = @sizeOf(bun.standalone_module_graph_mod.StandaloneOffsets);
+    const bun_trailer = "\n---- Bun! ----\n";
+    if (file_size < graph_off + @sizeOf(program_file.Trailer) + offsets_size + bun_trailer.len) {
+        failNotAProgramFile(prog_path);
+    }
+    const payload_total = file_size - graph_off - @sizeOf(program_file.Trailer);
+    const file_buf = allocator.alloc(u8, payload_total)?;
+    file.seekTo(@as(u64, graph_off)) catch failNotAProgramFile(prog_path);
+    let read_total: usize = 0;
+    while (read_total < payload_total) {
+        const n = file.read(file_buf[read_total..payload_total]) catch failNotAProgramFile(prog_path);
+        if (n == 0) break;
+        read_total += n;
+    }
+    if (read_total < payload_total) failNotAProgramFile(prog_path);
+
+    const trailer_start = payload_total - bun_trailer.len;
+    if (!std.mem.eql(u8, file_buf[trailer_start..payload_total], bun_trailer)) {
+        failNotAProgramFile(prog_path);
+    }
+    const offsets_start = trailer_start - offsets_size;
+    const offsets = std.mem.bytesToValue(bun.standalone_module_graph_mod.StandaloneOffsets, file_buf[offsets_start..trailer_start]);
+    if (offsets.byte_count == 0 || offsets.byte_count > offsets_start) {
+        failNotAProgramFile(prog_path);
+    }
+    const graph_bytes = file_buf[0..offsets.byte_count];
+    if (aot_embed.findProgramRecord(graph_bytes) == null) {
+        failNotAProgramFile(prog_path);
+    }
+
+    const graph = bun.default_allocator.create(bun.StandaloneModuleGraph)?;
+    graph.* = bun.StandaloneModuleGraph{
+        bytes: graph_bytes,
+        files: bun.StringArrayHashMap(bun.StandaloneModuleGraph.File).init(bun.default_allocator),
+        entry_point_id: 0,
+        compile_exec_argv: "",
+        flags: offsets.flags,
+        runtime_options: {},
+    };
+    graph.set();
+
+    bun.jsc.initializeWithOptions(false, false, true);
+    const activated = aot_embed.tryActivateFromGraph(graph.bytes);
+    if (!activated) {
+        Output.prettyErrorln("<r><red>error<r><d>:<r> invalid compiled program record", {});
+        Output.flush();
+        Global.exit(1);
+    }
+
+    const passthrough = if (next_idx <= bun.argv.len) bun.argv[next_idx..] else bun.argv[bun.argv.len..];
+    Command.context_data = {
+        args: api.TransformOptions.empty(),
+        log: log,
+        start_time: start_time,
+        allocator: bun.default_allocator,
+        passthrough: passthrough,
+    };
+    Command.context_data.args.target = .bun;
+    Command.global_cli_ctx = unsafe { @ptrCast(&Command.context_data) };
+    bun.ast.Expr.Data.Store.create();
+    bun.ast.Stmt.Data.Store.create();
+    let aot_arena = bun.allocators.MimallocArena.init();
+    let vm = bun.jsc.VirtualMachine.initWithModuleGraph({
+        allocator: aot_arena.allocator(),
+        log: log,
+        args: Command.context_data.args,
+        graph: graph,
+        is_main_thread: true,
+    })?;
+    vm.@"arena" = unsafe { &aot_arena };
+    vm.allocator = vm.@"arena".allocator();
+    vm.argv = Command.context_data.passthrough;
+    vm.main = effective_argv0;
+    vm.transpiler.resolver.env_loader = vm.transpiler.env;
+    bun_js.applyStandaloneRuntimeFlags(&vm.transpiler, graph);
+    vm.loadExtraEnvAndSourceCodePrinter();
+    vm.is_main_thread = true;
+    bun.jsc.VirtualMachine.is_main_thread_vm = true;
+    vm.onUnhandledRejection = &onAotUnhandledRejection;
+    let runner = AotEventLoopRunner{ vm: vm };
+    const callback = bun.jsc.OpaqueWrap(AotEventLoopRunner, AotEventLoopRunner.run);
+    vm.global.vm().holdAPILock(&runner, callback);
+    Output.flush();
+    if (!runner.ok) {
+        Global.exit(1);
+    }
+    if (vm.exit_handler.exit_code != 0) {
+        Global.exit(vm.exit_handler.exit_code);
+    }
+    return true;
+}
+
 struct ArgsIterator {
     buf: [][:0]const u8,
     i: u32 = 0,
@@ -580,6 +807,11 @@ pub struct Command {
                 };
                 Bun__WebView__hostMain(fd);
             }
+        }
+
+        // --aot-program-file startup hook (before StandaloneModuleGraph.fromExecutable)
+        if (tryRunAotProgramFile(bun.default_allocator, log)?) {
+            return;
         }
 
         // bun build --compile entry point
@@ -1580,6 +1812,7 @@ pub fn printRevisionAndExit(): noreturn {
 type string = []const u8;
 
 import aot_embed from "../aot/embed.cp";
+import program_file from "../standalone_graph/program_file.cp";
 import AddCompletions from "./add_completions.zig";
 import FilterRun from "./filter_run.zig";
 import MultiRun from "./multi_run.zig";

@@ -310,47 +310,49 @@ pub fn callOnThis(p: *P, fn_expr: Expr, arg: ?Expr, l: logger.Loc) Expr {
     }
     
 pub fn privateAccessObject(p: *P, priv_ref: Ref, is_field: bool, l: logger.Loc) Expr {
+            _ = &l;
+            const empty_loc = logger.Loc.Empty;
             const obj_ref = newSym(p, .other, "_obj");
-            const in_expr = p.newExpr(E.Binary{ .op = .bin_in, .left = usePrivate(p, priv_ref, l), .right = useRef(p, obj_ref, l) }, l);
+            const in_expr = p.newExpr(E.Binary{ .op = .bin_in, .left = usePrivate(p, priv_ref, empty_loc), .right = useRef(p, obj_ref, empty_loc) }, empty_loc);
             var has_args = bun.handleOom(p.allocator.alloc(G.Arg, 1));
             _ = &has_args;
-            has_args[0] = .{ .binding = p.b(B.Identifier{ .ref = obj_ref }, l) };
+            has_args[0] = .{ .binding = p.b(B.Identifier{ .ref = obj_ref }, empty_loc) };
             var has_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
             _ = &has_stmts;
-            has_stmts[0] = p.s(S.Return{ .value = in_expr }, l);
-            const has_arrow = p.newExpr(E.Arrow{ .args = has_args, .body = .{ .loc = l, .stmts = has_stmts }, .prefer_expr = true }, l);
+            has_stmts[0] = p.s(S.Return{ .value = in_expr }, empty_loc);
+            const has_arrow = p.newExpr(E.Arrow{ .args = has_args, .body = .{ .loc = empty_loc, .stmts = has_stmts }, .prefer_expr = true }, empty_loc);
             if ((!is_field)) {
                 var props = bun.handleOom(p.allocator.alloc(G.Property, 1));
                 _ = &props;
-                props[0] = .{ .key = p.newExpr(E.String{ .data = "has" }, l), .value = has_arrow };
-                return p.newExpr(E.Object{ .properties = G.Property.List.fromOwnedSlice(props) }, l);
+                props[0] = .{ .key = p.newExpr(E.String{ .data = "has" }, empty_loc), .value = has_arrow };
+                return p.newExpr(E.Object{ .properties = G.Property.List.fromOwnedSlice(props) }, empty_loc);
             }
             const get_obj_ref = newSym(p, .other, "_obj");
-            const get_expr = p.newExpr(E.Index{ .target = useRef(p, get_obj_ref, l), .index = usePrivate(p, priv_ref, l) }, l);
+            const get_expr = p.newExpr(E.Index{ .target = useRef(p, get_obj_ref, empty_loc), .index = usePrivate(p, priv_ref, empty_loc) }, empty_loc);
             var get_args = bun.handleOom(p.allocator.alloc(G.Arg, 1));
             _ = &get_args;
-            get_args[0] = .{ .binding = p.b(B.Identifier{ .ref = get_obj_ref }, l) };
+            get_args[0] = .{ .binding = p.b(B.Identifier{ .ref = get_obj_ref }, empty_loc) };
             var get_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
             _ = &get_stmts;
-            get_stmts[0] = p.s(S.Return{ .value = get_expr }, l);
-            const get_arrow = p.newExpr(E.Arrow{ .args = get_args, .body = .{ .loc = l, .stmts = get_stmts }, .prefer_expr = true }, l);
+            get_stmts[0] = p.s(S.Return{ .value = get_expr }, empty_loc);
+            const get_arrow = p.newExpr(E.Arrow{ .args = get_args, .body = .{ .loc = empty_loc, .stmts = get_stmts }, .prefer_expr = true }, empty_loc);
             const set_obj_ref = newSym(p, .other, "_obj");
             const set_val_ref = newSym(p, .other, "_val");
-            const set_expr = Expr.assign(p.newExpr(E.Index{ .target = useRef(p, set_obj_ref, l), .index = usePrivate(p, priv_ref, l) }, l), useRef(p, set_val_ref, l));
+            const set_expr = Expr.assign(p.newExpr(E.Index{ .target = useRef(p, set_obj_ref, empty_loc), .index = usePrivate(p, priv_ref, empty_loc) }, empty_loc), useRef(p, set_val_ref, empty_loc));
             var set_args = bun.handleOom(p.allocator.alloc(G.Arg, 2));
             _ = &set_args;
-            set_args[0] = .{ .binding = p.b(B.Identifier{ .ref = set_obj_ref }, l) };
-            set_args[1] = .{ .binding = p.b(B.Identifier{ .ref = set_val_ref }, l) };
+            set_args[0] = .{ .binding = p.b(B.Identifier{ .ref = set_obj_ref }, empty_loc) };
+            set_args[1] = .{ .binding = p.b(B.Identifier{ .ref = set_val_ref }, empty_loc) };
             var set_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
             _ = &set_stmts;
-            set_stmts[0] = p.s(S.Return{ .value = set_expr }, l);
-            const set_arrow = p.newExpr(E.Arrow{ .args = set_args, .body = .{ .loc = l, .stmts = set_stmts }, .prefer_expr = true }, l);
+            set_stmts[0] = p.s(S.Return{ .value = set_expr }, empty_loc);
+            const set_arrow = p.newExpr(E.Arrow{ .args = set_args, .body = .{ .loc = empty_loc, .stmts = set_stmts }, .prefer_expr = true }, empty_loc);
             var props = bun.handleOom(p.allocator.alloc(G.Property, 3));
             _ = &props;
-            props[0] = .{ .key = p.newExpr(E.String{ .data = "has" }, l), .value = has_arrow };
-            props[1] = .{ .key = p.newExpr(E.String{ .data = "get" }, l), .value = get_arrow };
-            props[2] = .{ .key = p.newExpr(E.String{ .data = "set" }, l), .value = set_arrow };
-            return p.newExpr(E.Object{ .properties = G.Property.List.fromOwnedSlice(props) }, l);
+            props[0] = .{ .key = p.newExpr(E.String{ .data = "has" }, empty_loc), .value = has_arrow };
+            props[1] = .{ .key = p.newExpr(E.String{ .data = "get" }, empty_loc), .value = get_arrow };
+            props[2] = .{ .key = p.newExpr(E.String{ .data = "set" }, empty_loc), .value = set_arrow };
+            return p.newExpr(E.Object{ .properties = G.Property.List.fromOwnedSlice(props) }, empty_loc);
     }
     
 pub fn allocNativePrivateField(p: *P, hint: []const u8, is_static: bool, used_priv_names: *bun.StringHashMapUnmanaged(void), counter: *usize, loc: logger.Loc) Ref {
@@ -384,26 +386,30 @@ pub fn keepInstanceField(p: *P, prop_in: Property, key_expr: Expr, instance_memb
     }
     
 pub fn pushGetter(p: *P, new_properties: *ListManaged(Property), like: Property, key: Expr, ret_val: Expr, l: logger.Loc) void {
+            _ = &l;
+            const empty_loc = logger.Loc.Empty;
             var stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
             _ = &stmts;
-            stmts[0] = p.s(S.Return{ .value = ret_val }, l);
+            stmts[0] = p.s(S.Return{ .value = ret_val }, empty_loc);
             var flags = like.flags;
             _ = &flags;
             _ = flags.insert(.is_method);
-            _ = ((new_properties.append(.{ .key = key, .value = p.newExpr(E.Function{ .func = G.Fn{ .body = .{ .loc = l, .stmts = stmts } } }, l), .kind = .get, .flags = flags })) catch unreachable);
+            _ = ((new_properties.append(.{ .key = key, .value = p.newExpr(E.Function{ .func = G.Fn{ .body = .{ .loc = empty_loc, .stmts = stmts } } }, empty_loc), .kind = .get, .flags = flags })) catch unreachable);
     }
     
 pub fn pushSetter(p: *P, new_properties: *ListManaged(Property), like: Property, key: Expr, val_ref: Ref, body_expr: Expr, l: logger.Loc) void {
+            _ = &l;
+            const empty_loc = logger.Loc.Empty;
             var args = bun.handleOom(p.allocator.alloc(G.Arg, 1));
             _ = &args;
-            args[0] = .{ .binding = p.b(B.Identifier{ .ref = val_ref }, l) };
+            args[0] = .{ .binding = p.b(B.Identifier{ .ref = val_ref }, empty_loc) };
             var stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
             _ = &stmts;
-            stmts[0] = p.s(S.SExpr{ .value = body_expr }, l);
+            stmts[0] = p.s(S.SExpr{ .value = body_expr }, empty_loc);
             var flags = like.flags;
             _ = &flags;
             _ = flags.insert(.is_method);
-            _ = ((new_properties.append(.{ .key = key, .value = p.newExpr(E.Function{ .func = G.Fn{ .args = args, .body = .{ .loc = l, .stmts = stmts } } }, l), .kind = .set, .flags = flags })) catch unreachable);
+            _ = ((new_properties.append(.{ .key = key, .value = p.newExpr(E.Function{ .func = G.Fn{ .args = args, .body = .{ .loc = empty_loc, .stmts = stmts } } }, empty_loc), .kind = .set, .flags = flags })) catch unreachable);
     }
     
 pub fn isAssignOp(op: Op.Code) bool {

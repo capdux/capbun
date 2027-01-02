@@ -119,7 +119,7 @@ public:
         const WTF::String& key,
         ResolvedSource resolvedSource);
 
-    static JSObject* createBoundRequireFunction(VM& vm, JSGlobalObject* lexicalGlobalObject, const WTF::String& pathString, Bun::JSModuleGraph* = nullptr);
+    static JSObject* createBoundRequireFunction(VM& vm, JSGlobalObject* lexicalGlobalObject, const WTF::String& pathString, Bun::JSModuleGraph* = nullptr, JSCommonJSModule* requestingModule = nullptr);
 
     void toSyntheticSource(JSC::JSGlobalObject* globalObject,
         const JSC::Identifier& moduleKey,

@@ -91,6 +91,7 @@ struct BundlerOptions_ {
     trim: bool = false;
     trim_locales: string? = null;
     explain: string? = null;
+    explain_mask: u16 = 0;
     development: bool = false;
     builtin_modules: bool = true;
     compile_target: CompileTarget = .{};

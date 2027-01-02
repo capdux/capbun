@@ -5980,6 +5980,9 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
                     _ = &entry_key;
                     const rel_match = entry_key.toUTF8(p.allocator).slice();
                     const abs_match = imgNormalizeAbs(p.allocator, walk_root, rel_match);
+                    if (((!p.options.bundle) and (std.mem.indexOfScalar(u8, abs_match, 63) != null))) {
+                        continue;
+                    }
                     if (((source_abs.len > 0) and bun.strings.eql(abs_match, source_abs))) {
                         continue;
                     }

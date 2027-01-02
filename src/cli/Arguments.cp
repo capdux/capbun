@@ -2029,26 +2029,78 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                 Output.errGeneric("--explain requires --aot", {});
                 Global.exit(1);
             }
-            if (ev.len > 0) {
-                const valid = strings.eqlComptime(ev, "text") ||
-                    strings.eqlComptime(ev, "json") ||
-                    strings.eqlComptime(ev, "guards") ||
-                    strings.eqlComptime(ev, "guards-json") ||
-                    strings.eqlComptime(ev, "trim") ||
-                    strings.eqlComptime(ev, "allocations") ||
-                    strings.eqlComptime(ev, "forms") ||
-                    strings.eqlComptime(ev, "statistics");
-                if (!valid) {
+            let mask: u16 = 0;
+            let last_val: []const u8 = "text";
+            let seen_any = false;
+            for (raw_arg of bun.argv) {
+                const arg: []const u8 = raw_arg;
+                if (strings.eqlComptime(arg, "--")) break;
+                let has_item = false;
+                let val: []const u8 = "";
+                if (strings.eqlComptime(arg, "--explain")) {
+                    has_item = true;
+                } else if (strings.hasPrefixComptime(arg, "--explain=")) {
+                    has_item = true;
+                    val = arg["--explain=".len..];
+                }
+                if (has_item) {
+                    seen_any = true;
+                    const bit: u16 = if (val.len == 0 || strings.eqlComptime(val, "text"))
+                        @as(u16, 1) << 0
+                    else if (strings.eqlComptime(val, "json"))
+                        @as(u16, 1) << 1
+                    else if (strings.eqlComptime(val, "guards"))
+                        @as(u16, 1) << 2
+                    else if (strings.eqlComptime(val, "guards-json"))
+                        @as(u16, 1) << 3
+                    else if (strings.eqlComptime(val, "trim"))
+                        @as(u16, 1) << 4
+                    else if (strings.eqlComptime(val, "allocations"))
+                        @as(u16, 1) << 5
+                    else if (strings.eqlComptime(val, "forms"))
+                        @as(u16, 1) << 6
+                    else if (strings.eqlComptime(val, "statistics"))
+                        @as(u16, 1) << 7
+                    else {
+                        Output.errGeneric(
+                            "Invalid value for --explain: \"{s}\". Must be one of text, json, guards, guards-json, trim, allocations, forms, statistics",
+                            .{val},
+                        );
+                        Global.exit(1);
+                    };
+                    mask |= bit;
+                    last_val = if (val.len > 0) val else "text";
+                }
+            }
+            if (!seen_any) {
+                const bit: u16 = if (ev.len == 0 || strings.eqlComptime(ev, "text"))
+                    @as(u16, 1) << 0
+                else if (strings.eqlComptime(ev, "json"))
+                    @as(u16, 1) << 1
+                else if (strings.eqlComptime(ev, "guards"))
+                    @as(u16, 1) << 2
+                else if (strings.eqlComptime(ev, "guards-json"))
+                    @as(u16, 1) << 3
+                else if (strings.eqlComptime(ev, "trim"))
+                    @as(u16, 1) << 4
+                else if (strings.eqlComptime(ev, "allocations"))
+                    @as(u16, 1) << 5
+                else if (strings.eqlComptime(ev, "forms"))
+                    @as(u16, 1) << 6
+                else if (strings.eqlComptime(ev, "statistics"))
+                    @as(u16, 1) << 7
+                else {
                     Output.errGeneric(
                         "Invalid value for --explain: \"{s}\". Must be one of text, json, guards, guards-json, trim, allocations, forms, statistics",
                         .{ev},
                     );
                     Global.exit(1);
-                }
-                ctx.bundler_options.explain = ev;
-            } else {
-                ctx.bundler_options.explain = "text";
+                };
+                mask |= bit;
+                last_val = if (ev.len > 0) ev else "text";
             }
+            ctx.bundler_options.explain_mask = mask;
+            ctx.bundler_options.explain = last_val;
         }
 
         if (!ctx.bundler_options.compile_runtime) {

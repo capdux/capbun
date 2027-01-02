@@ -69,6 +69,9 @@ fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
+fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) { const __T = @TypeOf(val); if (comptime @typeInfo(__T) == .comptime_int) { if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift; const u_s: usize = @intCast(shift); return @as(i64, val) << @as(u6, @truncate(u_s)); } if (comptime @typeInfo(__T) == .int) { const ST = std.math.Log2Int(__T); const u_s: usize = @intCast(shift); return val << @as(ST, @truncate(u_s)); } return val << shift; }
+fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) { const __T = @TypeOf(val); if (comptime @typeInfo(__T) == .comptime_int) { if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift; const u_s: usize = @intCast(shift); return @as(i64, val) >> @as(u6, @truncate(u_s)); } if (comptime @typeInfo(__T) == .int) { const ST = std.math.Log2Int(__T); const u_s: usize = @intCast(shift); return val >> @as(ST, @truncate(u_s)); } return val >> shift; }
+
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else { return @typeName(__cp_T); } }
 pub const build_command_mod = @import("./build_command.zig");
 pub const add_command_mod = @import("./add_command.zig");
@@ -102,6 +105,7 @@ pub const repl_command_mod = @import("./repl_command.zig");
 pub const Arguments = @import("./Arguments.zig");
 pub const script_or_command = @import("./script_or_command.zig");
 pub const aot_embed = @import("../aot/embed.zig");
+pub const program_file = @import("../standalone_graph/program_file.zig");
 pub const AddCompletions = @import("./add_completions.zig");
 pub const FilterRun = @import("./filter_run.zig");
 pub const MultiRun = @import("./multi_run.zig");
@@ -463,6 +467,9 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                     const fd = (blk_catch_2: { break :blk_catch_2 ((std.fmt.parseInt(u31, fd_str, 10)) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 Output.panic("Invalid BUN_INTERNAL_WEBVIEW_HOST fd: {s}", .{ fd_str }); }); });
                     _ = Bun__WebView__hostMain(fd);
                 }
+            }
+            if (try tryRunAotProgramFile(bun.default_allocator, log)) {
+                return;
             }
             if ((!bun.feature_flag.BUN_BE_BUN.get())) {
                 if (try bun.StandaloneModuleGraph.fromExecutable(bun.default_allocator)) |graph| {
@@ -1313,22 +1320,247 @@ pub fn onAotUnhandledRejection(vm: *bun.jsc.VirtualMachine, _: *bun.jsc.JSGlobal
         _ = vm.runErrorHandler(value, vm.onUnhandledRejectionExceptionList);
 }
 
+pub fn formatIdPrefixHex(id: [16]u8, out: *[8]u8) []const u8 {
+        const hex: []const u8 = "0123456789abcdef";
+        var i: usize = 0;
+        _ = &i;
+        while ((i < 4)) : (i = (i + 1)) {
+            out[@as(usize, @intCast((i * 2)))] = hex[@as(usize, @intCast(cp_shr(id[@as(usize, @intCast(i))], 4)))];
+            out[@as(usize, @intCast(((i * 2) + 1)))] = hex[@as(usize, @intCast((id[@as(usize, @intCast(i))] & 15)))];
+        }
+        return out[0..8];
+}
+
+pub fn failMisplacedProgramFile() noreturn {
+        _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-program-file has to be the first argument: bun --aot-program-file \\<path\\> [arguments of the program]", .{});
+        _ = Output.prettyErrorln("<r><cyan>note<r><d>:<r> other flags of Bun go in BUN_OPTIONS, or in --compile-exec-argv when you compile", .{});
+        _ = Output.flush();
+        _ = Global.exit(1);
+}
+
+pub fn failNotAProgramFile(prog_path: []const u8) noreturn {
+        _ = Output.prettyErrorln("<r><red>error<r><d>:<r> \"{s}\" is not a program file, or a part of it is missing", .{ prog_path });
+        _ = Output.prettyErrorln("<r><cyan>note<r><d>:<r> bun compile --no-compile-runtime writes program files", .{});
+        _ = Output.flush();
+        _ = Global.exit(1);
+}
+
+pub fn tryRunAotProgramFile(allocator: std.mem.Allocator, log: *logger.Log) !bool {
+        if (bun.getenvZ("BUN_OPTIONS")) |bun_opts| {
+            _ = &bun_opts;
+            if ((std.mem.indexOf(u8, bun_opts, "--aot-program-file") != null)) {
+                _ = failMisplacedProgramFile();
+            }
+        }
+        if ((bun.argv.len < 2)) {
+            return false;
+        }
+        const first: []const u8 = bun.argv[1];
+        const is_first_flag = strings.eqlComptime(first, "--aot-program-file");
+        const is_first_eq = strings.hasPrefixComptime(first, "--aot-program-file=");
+        if (((!is_first_flag) and (!is_first_eq))) {
+            var idx: usize = 2;
+            _ = &idx;
+            while ((idx < bun.argv.len)) : (idx = (idx + 1)) {
+                const a: []const u8 = bun.argv[@as(usize, @intCast(idx))];
+                if (strings.eqlComptime(a, "--")) {
+                    break;
+                }
+                if ((strings.eqlComptime(a, "--aot-program-file") or strings.hasPrefixComptime(a, "--aot-program-file="))) {
+                    _ = failMisplacedProgramFile();
+                }
+            }
+            return false;
+        }
+        var prog_path: []const u8 = "";
+        _ = &prog_path;
+        var next_idx: usize = 2;
+        _ = &next_idx;
+        if (is_first_flag) {
+            if (((bun.argv.len < 3) or (bun.argv[2].len == 0))) {
+                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-program-file requires a path", .{});
+                _ = Output.flush();
+                _ = Global.exit(1);
+            }
+            prog_path = bun.argv[2];
+            next_idx = 3;
+        } else {
+            prog_path = first["--aot-program-file=".len..];
+            if ((prog_path.len == 0)) {
+                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> --aot-program-file requires a path", .{});
+                _ = Output.flush();
+                _ = Global.exit(1);
+            }
+            next_idx = 2;
+        }
+        const file = (blk_catch_9: { break :blk_catch_9 ((std.fs.cwd().openFile(prog_path, .{})) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
+            _ = Output.prettyErrorln("ENOENT: No such file or directory: could not read the program file \"{s}\" (open)", .{ prog_path });
+        } else {
+            if ((e == error.IsDir)) {
+                _ = Output.prettyErrorln("EISDIR: Is a directory: could not read the program file \"{s}\" (open)", .{ prog_path });
+            } else {
+                _ = Output.prettyErrorln("EIO: {s}: could not read the program file \"{s}\" (open)", .{ @errorName(e), prog_path });
+            }
+        }
+        _ = Output.flush();
+        Global.exit(1); }); });
+        defer {
+        _ = file.close();
+        }
+        const st = (blk_catch_10: { break :blk_catch_10 ((file.stat()) catch |e| { _ = &e; _ = Output.prettyErrorln("EIO: {s}: could not read the program file \"{s}\" (stat)", .{ @errorName(e), prog_path });
+        _ = Output.flush();
+        Global.exit(1); }); });
+        if ((st.kind == .directory)) {
+            _ = Output.prettyErrorln("EISDIR: Is a directory: could not read the program file \"{s}\" (open)", .{ prog_path });
+            _ = Output.flush();
+            _ = Global.exit(1);
+        }
+        const trailer_opt = (blk_catch_11: { break :blk_catch_11 ((program_file.Trailer.read(file.handle)) catch |__ce_11| { _ = &__ce_11; failNotAProgramFile(prog_path); }); });
+        const trailer = ((trailer_opt) orelse (failNotAProgramFile(prog_path)));
+        const start_kind = ((trailer.startKind()) orelse (failNotAProgramFile(prog_path)));
+        const self_id = aot_embed.readSelfIdentity();
+        if ((!std.mem.eql(u8, trailer.identity_of_bun[0..16], self_id[0..16]))) {
+            var compiled_hex_buf: [8]u8 = undefined;
+            _ = &compiled_hex_buf;
+            var self_hex_buf: [8]u8 = undefined;
+            _ = &self_hex_buf;
+            const compiled_hex = formatIdPrefixHex(trailer.identity_of_bun, (&compiled_hex_buf));
+            const self_hex = formatIdPrefixHex(self_id, (&self_hex_buf));
+            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> \"{s}\" was compiled by another build of Bun", .{ prog_path });
+            _ = Output.prettyErrorln("  compiled by  {s} [{s}]", .{ trailer.nameOfBun(), compiled_hex });
+            _ = Output.prettyErrorln("  started by   {s} [{s}]", .{ program_file.NAME_OF_THIS_BUN, self_hex });
+            _ = Output.prettyErrorln("<r><cyan>note<r><d>:<r> run it with the bun that compiled it, or compile it again", .{});
+            _ = Output.flush();
+            _ = Global.exit(1);
+        }
+        var effective_argv0: []const u8 = prog_path;
+        _ = &effective_argv0;
+        if (((start_kind == .ByLauncher) and (next_idx < bun.argv.len))) {
+            const maybe_argv0: []const u8 = bun.argv[@as(usize, @intCast(next_idx))];
+            if ((strings.eqlComptime(maybe_argv0, "--aot-program-argv0") and ((next_idx + 1) < bun.argv.len))) {
+                effective_argv0 = bun.argv[@as(usize, @intCast((next_idx + 1)))];
+                next_idx = (next_idx + 2);
+            } else {
+                if (strings.hasPrefixComptime(maybe_argv0, "--aot-program-argv0=")) {
+                    effective_argv0 = maybe_argv0["--aot-program-argv0=".len..];
+                    next_idx = (next_idx + 1);
+                }
+            }
+        }
+        if (((start_kind == .ByLauncher) and bun.feature_flag.BUN_BE_BUN.get())) {
+            const rest_len = (bun.argv.len - next_idx);
+            var new_argv = try bun.default_allocator.alloc([:0]const u8, (1 + rest_len));
+            _ = &new_argv;
+            new_argv[0] = bun.argv[0];
+            var k: usize = 0;
+            _ = &k;
+            while ((k < rest_len)) : (k = (k + 1)) {
+                new_argv[@as(usize, @intCast((1 + k)))] = bun.argv[@as(usize, @intCast((next_idx + k)))];
+            }
+            bun.argv = new_argv;
+            return false;
+        }
+        const file_size: usize = @intCast(st.size);
+        const graph_off = program_file.offsetOfGraph(start_kind);
+        const offsets_size = @sizeOf(bun.standalone_module_graph_mod.StandaloneOffsets);
+        const bun_trailer: []const u8 = "\n---- Bun! ----\n";
+        if ((file_size < (((graph_off + @sizeOf(program_file.Trailer)) + offsets_size) + bun_trailer.len))) {
+            _ = failNotAProgramFile(prog_path);
+        }
+        const payload_total = ((file_size - graph_off) - @sizeOf(program_file.Trailer));
+        const file_buf = try allocator.alloc(u8, payload_total);
+        _ = (blk_catch_12: { break :blk_catch_12 ((file.seekTo(cp_cast_int(u64, graph_off))) catch |__ce_12| { _ = &__ce_12; failNotAProgramFile(prog_path); }); });
+        var read_total: usize = 0;
+        _ = &read_total;
+        while ((read_total < payload_total)) {
+            const n = (blk_catch_13: { break :blk_catch_13 ((file.read(file_buf[read_total..payload_total])) catch |__ce_13| { _ = &__ce_13; failNotAProgramFile(prog_path); }); });
+            if ((n == 0)) {
+                break;
+            }
+            read_total = (read_total + n);
+        }
+        if ((read_total < payload_total)) {
+            _ = failNotAProgramFile(prog_path);
+        }
+        const trailer_start = (payload_total - bun_trailer.len);
+        if ((!std.mem.eql(u8, file_buf[trailer_start..payload_total], bun_trailer))) {
+            _ = failNotAProgramFile(prog_path);
+        }
+        const offsets_start = (trailer_start - offsets_size);
+        const offsets = std.mem.bytesToValue(bun.standalone_module_graph_mod.StandaloneOffsets, file_buf[offsets_start..trailer_start]);
+        if (((offsets.byte_count == 0) or (offsets.byte_count > offsets_start))) {
+            _ = failNotAProgramFile(prog_path);
+        }
+        const graph_bytes = file_buf[0..offsets.byte_count];
+        if ((aot_embed.findProgramRecord(graph_bytes) == null)) {
+            _ = failNotAProgramFile(prog_path);
+        }
+        const graph = try bun.default_allocator.create(bun.StandaloneModuleGraph);
+        graph.* = bun.StandaloneModuleGraph{ .bytes = graph_bytes, .files = bun.StringArrayHashMap(bun.StandaloneModuleGraph.File).init(bun.default_allocator), .entry_point_id = 0, .compile_exec_argv = "", .flags = offsets.flags, .runtime_options = .{} };
+        _ = graph.set();
+        _ = bun.jsc.initializeWithOptions(false, false, true);
+        const activated = aot_embed.tryActivateFromGraph(graph.bytes);
+        if ((!activated)) {
+            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> invalid compiled program record", .{});
+            _ = Output.flush();
+            _ = Global.exit(1);
+        }
+        const passthrough = (if ((next_idx <= bun.argv.len)) bun.argv[next_idx..] else bun.argv[bun.argv.len..]);
+        Command.context_data = .{ .args = api.TransformOptions.empty(), .log = log, .start_time = start_time, .allocator = bun.default_allocator, .passthrough = passthrough };
+        Command.context_data.args.target = .bun;
+        Command.global_cli_ctx = (blk_u_12: {
+        break :blk_u_12 @ptrCast((&Command.context_data));
+
+});
+        _ = bun.ast.Expr.Data.Store.create();
+        _ = bun.ast.Stmt.Data.Store.create();
+        var aot_arena = bun.allocators.MimallocArena.init();
+        _ = &aot_arena;
+        var vm = try bun.jsc.VirtualMachine.initWithModuleGraph(.{ .allocator = aot_arena.allocator(), .log = log, .args = Command.context_data.args, .graph = graph, .is_main_thread = true });
+        _ = &vm;
+        vm.@"arena" = (blk_u_13: {
+        break :blk_u_13 (&aot_arena);
+
+});
+        vm.allocator = vm.@"arena".allocator();
+        vm.argv = Command.context_data.passthrough;
+        vm.main = effective_argv0;
+        vm.transpiler.resolver.env_loader = vm.transpiler.env;
+        _ = bun_js.applyStandaloneRuntimeFlags((&vm.transpiler), graph);
+        _ = vm.loadExtraEnvAndSourceCodePrinter();
+        vm.is_main_thread = true;
+        bun.jsc.VirtualMachine.is_main_thread_vm = true;
+        vm.onUnhandledRejection = (&onAotUnhandledRejection);
+        var runner = AotEventLoopRunner{ .vm = vm };
+        _ = &runner;
+        const callback = bun.jsc.OpaqueWrap(AotEventLoopRunner, AotEventLoopRunner.run);
+        _ = vm.global.vm().holdAPILock((&runner), callback);
+        _ = Output.flush();
+        if ((!runner.ok)) {
+            _ = Global.exit(1);
+        }
+        if ((vm.exit_handler.exit_code != 0)) {
+            _ = Global.exit(vm.exit_handler.exit_code);
+        }
+        return true;
+}
+
 pub fn invalidTarget(diag: *clap.Diagnostic, _target: []const u8) noreturn {
         @branchHint(.cold);
         diag.name.long = "target";
         diag.arg = _target;
-        _ = (blk_catch_9: { break :blk_catch_9 ((diag.report(Output.errorWriter(), error.InvalidTarget)) catch |__ce_9| { _ = &__ce_9;  }); });
+        _ = (blk_catch_14: { break :blk_catch_14 ((diag.report(Output.errorWriter(), error.InvalidTarget)) catch |__ce_14| { _ = &__ce_14;  }); });
         _ = std.process.exit(1);
 }
 
 pub fn printVersionAndExit() noreturn {
         @branchHint(.cold);
-        _ = (blk_catch_10: { break :blk_catch_10 ((Output.writer().writeAll((Global.package_json_version ++ "\n"))) catch |__ce_10| { _ = &__ce_10;  }); });
+        _ = (blk_catch_15: { break :blk_catch_15 ((Output.writer().writeAll((Global.package_json_version ++ "\n"))) catch |__ce_15| { _ = &__ce_15;  }); });
         _ = Global.exit(0);
 }
 
 pub fn printRevisionAndExit() noreturn {
         @branchHint(.cold);
-        _ = (blk_catch_11: { break :blk_catch_11 ((Output.writer().writeAll((Global.package_json_version_with_revision ++ "\n"))) catch |__ce_11| { _ = &__ce_11;  }); });
+        _ = (blk_catch_16: { break :blk_catch_16 ((Output.writer().writeAll((Global.package_json_version_with_revision ++ "\n"))) catch |__ce_16| { _ = &__ce_16;  }); });
         _ = Global.exit(0);
 }

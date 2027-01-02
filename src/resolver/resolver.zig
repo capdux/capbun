@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 // --- Multithreading Synchronization Primitives (cap:sync) ---
@@ -205,8 +205,8 @@ pub const ProbedDirs = struct {
     count: usize = 0,
     
 pub fn at(self: *const ProbedDirs, i: usize) []const u8 {
-            const off = (if (comptime @typeInfo(@TypeOf(self.offsets[@as(usize, @intCast(i))])) == .@"enum") cp_cast_int(usize, @intFromEnum(self.offsets[@as(usize, @intCast(i))])) else if (comptime @typeInfo(@TypeOf(self.offsets[@as(usize, @intCast(i))])) == .pointer and @typeInfo(@TypeOf(self.offsets[@as(usize, @intCast(i))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.offsets[@as(usize, @intCast(i))])) else cp_cast_int(usize, self.offsets[@as(usize, @intCast(i))]));
-            const len = (if (comptime @typeInfo(@TypeOf(self.lens[@as(usize, @intCast(i))])) == .@"enum") cp_cast_int(usize, @intFromEnum(self.lens[@as(usize, @intCast(i))])) else if (comptime @typeInfo(@TypeOf(self.lens[@as(usize, @intCast(i))])) == .pointer and @typeInfo(@TypeOf(self.lens[@as(usize, @intCast(i))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(self.lens[@as(usize, @intCast(i))])) else cp_cast_int(usize, self.lens[@as(usize, @intCast(i))]));
+            const off = cp_cast_int(usize, self.offsets[@as(usize, @intCast(i))]);
+            const len = cp_cast_int(usize, self.lens[@as(usize, @intCast(i))]);
             return self.bytes[off..(off + len)];
     }
     
@@ -885,7 +885,7 @@ pub fn init1(allocator: std.mem.Allocator, log: *logger.Log, _fs: *Fs.FileSystem
                 resolver_Mutex = .{};
                 resolver_Mutex_loaded = true;
             }
-            return ThisResolver{ .allocator = allocator, .dir_cache = DirInfo.HashMap.init(bun.default_allocator), .mutex = (&resolver_Mutex), .caches = CacheSet.init(allocator), .opts = opts, .timer = (blk_catch_8: { break :blk_catch_8 ((Timer.start()) catch |__ce_8| { _ = &__ce_8; @panic("Timer fail"); }); }), .fs = _fs, .log = log, .extension_order = opts.extension_order.default.default, .care_about_browser_field = (opts.target == .browser) };
+            return ThisResolver{ .allocator = allocator, .dir_cache = DirInfo.HashMap.init(bun.default_allocator), .mutex = (&resolver_Mutex), .caches = CacheSet.init(bun.default_allocator), .opts = opts, .timer = (blk_catch_8: { break :blk_catch_8 ((Timer.start()) catch |__ce_8| { _ = &__ce_8; @panic("Timer fail"); }); }), .fs = _fs, .log = log, .extension_order = opts.extension_order.default.default, .care_about_browser_field = (opts.target == .browser) };
     }
     
 pub fn deinit(r: *ThisResolver) void {
@@ -3708,7 +3708,7 @@ _ = debuglog("Failed to load DirEntry {s}  {s} - {s}", .{ top, @errorName(e.orig
                 break :open_req res;
 } else @as(void, undefined)));
                 _ = bun.fs.debug("open({s})", .{ sentinel });
-                break :open_dir (blk_catch_84: { break :blk_catch_84 ((open_req) catch |e| { _ = &e; break :blk_catch_84 (switch ((if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(e)) == .int or @typeInfo(@TypeOf(e)) == .comptime_int)) @as(anyerror, @enumFromInt(e)) else if (comptime @typeInfo(anyerror) == .int) (if (comptime @typeInfo(@TypeOf(e)) == .@"enum") cp_cast_int(anyerror, @intFromEnum(e)) else if (comptime @typeInfo(@TypeOf(e)) == .pointer and @typeInfo(@TypeOf(e)).pointer.size != .slice) cp_cast_int(anyerror, @intFromPtr(e)) else cp_cast_int(anyerror, e)) else if (comptime @typeInfo(anyerror) == .float) cp_cast_float(anyerror, e) else @as(anyerror, e))) {
+                break :open_dir (blk_catch_84: { break :blk_catch_84 ((open_req) catch |e| { _ = &e; break :blk_catch_84 (switch ((blk_as_19: { const __cp_cv_19 = e; break :blk_as_19 (if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_19)) == .int or @typeInfo(@TypeOf(__cp_cv_19)) == .comptime_int)) @as(anyerror, @enumFromInt(__cp_cv_19)) else if (comptime @typeInfo(anyerror) == .int) cp_cast_int(anyerror, __cp_cv_19) else if (comptime @typeInfo(anyerror) == .float) cp_cast_float(anyerror, __cp_cv_19) else @as(anyerror, __cp_cv_19)); })) {
 error.ENOTDIR, error.IsDir, error.NotDir => {
 return null;
 },
@@ -3716,7 +3716,7 @@ else => {
 const cached_dir_entry_result = ((rfs.entries.getOrPut(queue_top.unsafe_path)) catch unreachable);
                 _ = r.dir_cache.markNotFound(queue_top.result);
                 _ = rfs.entries.markNotFound(cached_dir_entry_result);
-                switch ((if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(e)) == .int or @typeInfo(@TypeOf(e)) == .comptime_int)) @as(anyerror, @enumFromInt(e)) else if (comptime @typeInfo(anyerror) == .int) (if (comptime @typeInfo(@TypeOf(e)) == .@"enum") cp_cast_int(anyerror, @intFromEnum(e)) else if (comptime @typeInfo(@TypeOf(e)) == .pointer and @typeInfo(@TypeOf(e)).pointer.size != .slice) cp_cast_int(anyerror, @intFromPtr(e)) else cp_cast_int(anyerror, e)) else if (comptime @typeInfo(anyerror) == .float) cp_cast_float(anyerror, e) else @as(anyerror, e))) {
+                switch ((blk_as_20: { const __cp_cv_20 = e; break :blk_as_20 (if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_20)) == .int or @typeInfo(@TypeOf(__cp_cv_20)) == .comptime_int)) @as(anyerror, @enumFromInt(__cp_cv_20)) else if (comptime @typeInfo(anyerror) == .int) cp_cast_int(anyerror, __cp_cv_20) else if (comptime @typeInfo(anyerror) == .float) cp_cast_float(anyerror, __cp_cv_20) else @as(anyerror, __cp_cv_20)); })) {
 error.ENOENT, error.FileNotFound => {
 
 },
@@ -3807,8 +3807,8 @@ if (comptime enable_logging) {
                             dir_entries_option = try rfs.entries.put((&cached_dir_entry_result), .{ .entries = dir_entries_ptr });
                         }
                     } else {
-                        dir_entries_ptr = (((blk_u_19: {
-                        break :blk_u_19 allocator.create(Fs.FileSystem.DirEntry);
+                        dir_entries_ptr = (((blk_u_21: {
+                        break :blk_u_21 allocator.create(Fs.FileSystem.DirEntry);
 
 })) catch unreachable);
                         dir_entries_ptr.* = new_entry;
@@ -4108,8 +4108,8 @@ pub fn loadFromMainField(r: *ThisResolver, path: []const u8, dir_info: *DirInfo,
                         if (r.checkBrowserMap(browser_scope, field_abs_path, .AbsolutePath)) |remap| {
                             _ = &remap;
                             if ((remap.len == 0)) {
-                                const new_path = (((blk_u_22: {
-                                break :blk_u_22 r.allocator.dupe(u8, field_abs_path);
+                                const new_path = (((blk_u_24: {
+                                break :blk_u_24 r.allocator.dupe(u8, field_abs_path);
 
 })) catch unreachable);
                                 var _path = Path.init(new_path);

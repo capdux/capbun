@@ -309,7 +309,7 @@ pub fn terminateChildrenAndWait(parent_vm: *jsc.VirtualMachine, timeout_ms: u64)
         }
 }
 
-pub fn hasRequestedTerminate(self: WebWorker) bool {
+pub fn hasRequestedTerminate(self: *const WebWorker) bool {
         return self.requested_terminate.load(.acquire);
 }
 
@@ -916,6 +916,42 @@ pub fn resolveEntryPointSpecifier(parent: *jsc.VirtualMachine, str: []const u8, 
                 return null;
             }
         }
+        {
+            const aot_full = bun.String.fromBytes(str);
+            if ((blk_u_8: {
+            break :blk_u_8 Bun__isCompiledProgramFile((&aot_full));
+
+})) {
+                return str;
+            }
+            const stripped_scheme = (if (bun.strings.hasPrefixComptime(str, "file://")) blk_s: {
+            const after = str["file://".len..];
+            if ((((Environment.isWindows and (after.len >= 3)) and (after[0] == 47)) and (after[2] == 58))) {
+                break :blk_s after[1..];
+            }
+            break :blk_s after;
+} else str);
+            if ((stripped_scheme.len != str.len)) {
+                const aot_path = bun.String.fromBytes(stripped_scheme);
+                if ((blk_u_9: {
+                break :blk_u_9 Bun__isCompiledProgramFile((&aot_path));
+
+})) {
+                    return stripped_scheme;
+                }
+            }
+            if (std.mem.indexOfScalar(u8, stripped_scheme, 63)) |q_idx| {
+                _ = &q_idx;
+                const without_query = stripped_scheme[0..q_idx];
+                const aot_no_query = bun.String.fromBytes(without_query);
+                if ((blk_u_10: {
+                break :blk_u_10 Bun__isCompiledProgramFile((&aot_no_query));
+
+})) {
+                    return without_query;
+                }
+            }
+        }
         var resolved_entry_point: bun.resolver.Result = (blk_catch_17: { break :blk_catch_17 ((parent.transpiler.resolveEntryPoint(str)) catch |__ce_17| { _ = &__ce_17; const out = (blk_catch_19: { break :blk_catch_19 ((blk: {
         const out = (blk_catch_18: { break :blk_catch_18 ((logger.toJS(parent.global, bun.default_allocator, "Error resolving Worker entry point")) catch |e| { _ = &e; break :blk e; }); });
         break :blk out.toBunString(parent.global);
@@ -960,8 +996,8 @@ pub fn dupeBytes(allocator: std.mem.Allocator, src: []const u8) []u8 {
 }
 
 pub fn freeBytes(allocator: std.mem.Allocator, slice: []const u8) void {
-        var tmp = std.array_list.Managed(u8).fromOwnedSlice(allocator, (blk_u_8: {
-        break :blk_u_8 @constCast(slice);
+        var tmp = std.array_list.Managed(u8).fromOwnedSlice(allocator, (blk_u_11: {
+        break :blk_u_11 @constCast(slice);
 
 }));
         _ = &tmp;
@@ -969,8 +1005,8 @@ pub fn freeBytes(allocator: std.mem.Allocator, slice: []const u8) void {
 }
 
 pub fn freeStrSlice(allocator: std.mem.Allocator, slice: []const str_slice) void {
-        var tmp = std.array_list.Managed(str_slice).fromOwnedSlice(allocator, (blk_u_9: {
-        break :blk_u_9 @constCast(slice);
+        var tmp = std.array_list.Managed(str_slice).fromOwnedSlice(allocator, (blk_u_12: {
+        break :blk_u_12 @constCast(slice);
 
 }));
         _ = &tmp;
@@ -990,6 +1026,8 @@ extern "c" fn WebWorker__dispatchOnline(cpp_worker: *anyopaque, global: *jsc.JSG
 extern "c" fn WebWorker__fireEarlyMessages(cpp_worker: *anyopaque, global: *jsc.JSGlobalObject) callconv(.c) void;
 
 extern "c" fn WebWorker__dispatchError(global: *jsc.JSGlobalObject, worker: *anyopaque, msg: bun.String, val: JSValue) callconv(.c) void;
+
+extern "c" fn Bun__isCompiledProgramFile(path: *const bun.String) callconv(.c) bool;
 
 pub fn WebWorker__getParentWorker(vm: *jsc.VirtualMachine) callconv(.c) ?*anyopaque {
         if (vm.worker) |worker| {

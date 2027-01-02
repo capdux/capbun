@@ -41,15 +41,15 @@ pub enum CompiledOutput: u8 {
 pub struct ExplainSet {
     bits_val: u16 = 0,
 
-    static const TEXT: u16 = 1 << 0;
-    static const JSON: u16 = 1 << 1;
-    static const CHECKS: u16 = 1 << 2;
-    static const CHECKS_JSON: u16 = 1 << 3;
-    static const RUNTIME_USE: u16 = 1 << 4;
-    static const ALLOCATIONS: u16 = 1 << 5;
-    static const FORMS: u16 = 1 << 6;
-    static const STATISTICS: u16 = 1 << 7;
-    static const ALL_BITS: u16 = 0b1111_1111;
+    pub const TEXT: u16 = 1 << 0;
+    pub const JSON: u16 = 1 << 1;
+    pub const CHECKS: u16 = 1 << 2;
+    pub const CHECKS_JSON: u16 = 1 << 3;
+    pub const RUNTIME_USE: u16 = 1 << 4;
+    pub const ALLOCATIONS: u16 = 1 << 5;
+    pub const FORMS: u16 = 1 << 6;
+    pub const STATISTICS: u16 = 1 << 7;
+    pub const ALL_BITS: u16 = 0b1111_1111;
 
     static fn empty(): ExplainSet { return ExplainSet{ bits_val: 0 } }
     static fn all(): ExplainSet { return ExplainSet{ bits_val: ExplainSet.ALL_BITS } }

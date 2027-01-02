@@ -3986,3 +3986,9 @@
   - `bundler_directive.test.ts` (47/0)：`lowerDecorators.cp` 统一复用 `insertStmtsAfterSuperCall`，`sourcemap/Chunk.cp` + `js_printer.cp` + `LinkerContext.cp` 实现第 5 段 VLQ `names` 编码与合并；
   - `ts-use-define-for-class-fields.test.ts` (34/0)：`lower_class.cp` 暴露 `newTempRef` 消除 `_key`/`_dec` 冲突，`visit.cp` + `lowerDecorators.cp` 传递 `decorator_class_name_expr` 闭环匿名类命名。
 - **Worker `ThreadLock` 修复**：`VirtualMachine.cp:3201` 在 `JSMock__isInPreload` 增加 `if (!vm.is_main_thread) return false;`，彻底解除 WebWorker 下 `test/internal/trim/` 与 `test/aot/` 的 `SIGILL` 崩溃。
+
+## 2027-01-02 Wave 19 关键技术总结
+- **`yarn-lock-migration.test.ts` (73/0 FULL PASS)**：`PopulateManifestCache.cp:51` 将 `hasCreatedNetworkTask(task_id, is_optional)` 修正为 `!is_optional`，一次性消除 404 误报 error 及 `reportMigrated` 吞掉 `$missing` 告警的双重失败。
+- **`coverage.test.ts` (51p/4f → 54p/1f)**：`P.cp:7471` 过滤非 bundle 模式 `?` 路径、`lowerDecorators.cp` 合成 `#private` 节点改用 `logger.Loc.Empty`、`resolver.cp`+`RuntimeTranspilerStore.cp` 消除 Worker 宏解析 `ThreadLock` 崩溃、`transpiler.cp:1186` 统一 `lower_using = true`。
+- **AOT #1 & #4 合入**：`bundle-functions.ts` 补齐 `JSC::AOT::hasBuiltinFunction` 分发、`InternalModuleRegistry.cpp` 补齐 `evaluateBuiltinModule`/`rejectsLibrarySource`；`cli.cp`/`Arguments.cp`/`embed.cp`/`build_command.cp` 接通 `--explain` 全 8 报告、glob/bin 入口与 `--aot-program-file`。
+- **`test/internal/trim/` 解冻 +3 FULL PASS**：`VirtualMachine.cp:3201` `ThreadLock` 修复后，`link-macho-layout` (44/0)、`link-macho` (163/0/3s)、`link-coff-freestanding` (150/0) 全部一次全绿。
