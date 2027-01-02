@@ -4791,3 +4791,10 @@
   - `test/js/node/worker_threads/what-a-worker-wrote-before-it-exits-is-read.test.ts` (**4p/0f**, `FROZEN_UNIMPLEMENTED` → `PASS` — `worker_threads` 2 个冻结套件全部清零！)
 - **显著收敛**: `yarn-berry.test.ts` **114p/3f → 115p/2f**。
 - **最新统计 (`test/stats.db`, `version='1.5.0'`)**: `PASS 3,064` / `FAIL 174` / `TIMEOUT 24` / `FROZEN_WEBKIT 1,144` / `FROZEN_UNIMPLEMENTED 410` / `FROZEN_DEP 14` / `FROZEN_ENV 3`（合计 `4,833`，通过率 **63.40%**）。
+
+### Wave 24 阶段性提交 (`3,064 → 3,065 PASS`, **+1 FULL PASS**)
+- **时间**: `2027-01-02T21:43:35+11:00`
+- **新增通过 (1)**:
+  - `test/cli/install/migration/yarn-berry.test.ts` (**117p/0f/0s**, `10.2s` — `FAIL` → `PASS`，从 105p/12f 彻底清零！)
+- **AOT 诊断改进**: `compile.cp` 单/多模块路径均接入真实 ECMA-262 `appendEcmaLineStarts` 行号表；`build_command.cp` 修复两处 `Output.prettyErrorln` 未渲染 ANSI 标签问题。
+- **最新统计 (`test/stats.db`, `version='1.5.0'`)**: `PASS 3,065` / `FAIL 173` / `TIMEOUT 24` / `FROZEN_WEBKIT 1,144` / `FROZEN_UNIMPLEMENTED 410` / `FROZEN_DEP 14` / `FROZEN_ENV 3`（合计 `4,833`，通过率 **63.42%**）。

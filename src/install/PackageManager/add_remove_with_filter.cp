@@ -351,7 +351,7 @@ pub fn writeTarget(manager: *PackageManager, target: *const WorkspaceTarget): bo
     switch (File.writeFile(bun.FD.cwd(), path_z, entry.source.contents)) {
         .result => return true,
         .err => |e| {
-            Output.errGeneric("failed to write package.json for workspace '{s}': {s}", .{ target.name, @tagName(e.getErrno()) });
+            Output.errGeneric("failed to write package.json for workspace '{s}': {s}", .{ target.name, e.name() });
             return false;
         },
     }

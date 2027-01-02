@@ -1377,7 +1377,11 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
     if (mod_count == 1) {
         const m0 = &output.program.modules.items[0];
         if (m0.lowered != null) {
-            return encodeLoweredModuleWithSource(allocator, &m0.lowered.?, m0.function_source.items, output.hides_names);
+            const mod_src: []const u8 = if (output.texts.modules.items.len > 0 && output.texts.modules.items[0].function_source.items.len > 0)
+                output.texts.modules.items[0].function_source.items
+            else
+                m0.function_source.items;
+            return encodeLoweredModuleWithSource(allocator, &m0.lowered.?, mod_src, output.hides_names);
         }
     }
     if (mod_count == 0) {
@@ -2193,6 +2197,31 @@ struct StrDedupCtx {
     }
 }
 
+fn appendEcmaLineStarts(out: *std.array_list.Managed(u32), source: []const u8)! {
+    out.append(0)?;
+    let i: usize = 0;
+    while (i < source.len) {
+        const b = source[i];
+        if (b == '\n') {
+            out.append(@as(u32, @intCast(i + 1)))?;
+            i += 1;
+        } else if (b == '\r') {
+            if (i + 1 < source.len && source[i + 1] == '\n') {
+                out.append(@as(u32, @intCast(i + 2)))?;
+                i += 2;
+            } else {
+                out.append(@as(u32, @intCast(i + 1)))?;
+                i += 1;
+            }
+        } else if (b == 0xE2 && i + 2 < source.len && source[i + 1] == 0x80 && (source[i + 2] == 0xA8 || source[i + 2] == 0xA9)) {
+            out.append(@as(u32, @intCast(i + 3)))?;
+            i += 3;
+        } else {
+            i += 1;
+        }
+    }
+}
+
 pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEndOutput): ProgramBytes! {
     const mod_count = output.program.modules.items.len;
     let string_map = std.HashMap(StrDedupKey, u32, StrDedupCtx, std.hash_map.default_max_load_percentage).init(allocator);
@@ -2364,9 +2393,35 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
     }
     const entry_count: u64 = @as(u64, @intCast(if (output.entry_points.items.len > 0) output.entry_points.items.len else mod_count));
 
+    // Build per-module line_starts table (appended to Words after base_words[0..2]).
+    let all_line_starts = std.array_list.Managed(u32).init(allocator);
+    defer all_line_starts.deinit();
+    let ls_firsts = allocator.alloc(u32, mod_count)?;
+    defer allocator.free(ls_firsts);
+    let ls_counts = allocator.alloc(u32, mod_count)?;
+    defer allocator.free(ls_counts);
+    {
+        let lsi: usize = 0;
+        while (lsi < mod_count) : (lsi += 1) {
+            const mod_src: []const u8 = if (lsi < output.texts.modules.items.len && output.texts.modules.items[lsi].function_source.items.len > 0)
+                output.texts.modules.items[lsi].function_source.items
+            else
+                output.program.modules.items[lsi].function_source.items;
+            if (mod_src.len > 0) {
+                const start_idx = all_line_starts.items.len;
+                ls_firsts[lsi] = @as(u32, @intCast(2 + start_idx));
+                appendEcmaLineStarts(*all_line_starts, mod_src)?;
+                ls_counts[lsi] = @as(u32, @intCast(all_line_starts.items.len - start_idx));
+            } else {
+                ls_firsts[lsi] = 0;
+                ls_counts[lsi] = 1;
+            }
+        }
+    }
+
     let totals: emit_layout.ListCounts = @splat(@as(u64, 0));
     totals[@intFromEnum(emit_layout.ProgramList.Bytes)] = @as(u64, @intCast(bytes_total));
-    totals[@intFromEnum(emit_layout.ProgramList.Words)] = 2;
+    totals[@intFromEnum(emit_layout.ProgramList.Words)] = 2 + @as(u64, @intCast(all_line_starts.items.len));
     totals[@intFromEnum(emit_layout.ProgramList.Strings)] = @as(u64, @intCast(str_count));
     totals[@intFromEnum(emit_layout.ProgramList.PropertyKeys)] = @as(u64, @intCast(pk_count));
     totals[@intFromEnum(emit_layout.ProgramList.Types)] = @as(u64, @intCast(wire_records.WELL_KNOWN_TYPE_COUNT));
@@ -2388,6 +2443,9 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
 
     const base_words: [2]u32 = [ 0, wire_records.TYPE_ANYTHING ];
     sections.pushRecords(.Words, base_words[0..2], 2)?;
+    if (all_line_starts.items.len > 0) {
+        sections.pushRecords(.Words, all_line_starts.items, all_line_starts.items.len)?;
+    }
     wire_records.writeWellKnownTypes(*sections)?;
 
     for (srec of dedup_strings.items) {
@@ -2451,7 +2509,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         const disp_str_id: u32 = disp_str_ids[mi];
         const has_req_cache = lowered.uses_require_cache;
         const per_mod_flags: u32 = (if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (has_req_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0);
-        let mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(mod_str_id, disp_str_id, fn_base, 0, 1, lowered.module_is_async, per_mod_flags);
+        let mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(mod_str_id, disp_str_id, fn_base, ls_firsts[mi], ls_counts[mi], lowered.module_is_async, per_mod_flags);
         if (fn_src_lens[mi] > 0) {
             mod_rec.setFunctionSource(fn_src_offsets[mi], fn_src_lens[mi]);
         }
@@ -2751,9 +2809,19 @@ pub fn encodeLoweredModuleWithSource(
     }
     const export_total: u64 = @as(u64, @intCast(lowered.exports.items.len));
 
+    let mod_line_starts = std.array_list.Managed(u32).init(allocator);
+    defer mod_line_starts.deinit();
+    let ls_first: u32 = 0;
+    let ls_count: u32 = 1;
+    if (function_source.len > 0) {
+        ls_first = 2;
+        appendEcmaLineStarts(*mod_line_starts, function_source)?;
+        ls_count = @as(u32, @intCast(mod_line_starts.items.len));
+    }
+
     let totals: emit_layout.ListCounts = @splat(@as(u64, 0));
     totals[@intFromEnum(emit_layout.ProgramList.Bytes)] = @as(u64, @intCast(bytes_total));
-    totals[@intFromEnum(emit_layout.ProgramList.Words)] = 2;
+    totals[@intFromEnum(emit_layout.ProgramList.Words)] = 2 + @as(u64, @intCast(mod_line_starts.items.len));
     totals[@intFromEnum(emit_layout.ProgramList.Strings)] = @as(u64, @intCast(str_count));
     totals[@intFromEnum(emit_layout.ProgramList.PropertyKeys)] = @as(u64, @intCast(pk_count));
     totals[@intFromEnum(emit_layout.ProgramList.Types)] = @as(u64, @intCast(wire_records.WELL_KNOWN_TYPE_COUNT));
@@ -2774,6 +2842,9 @@ pub fn encodeLoweredModuleWithSource(
 
     const base_words: [2]u32 = [ 0, wire_records.TYPE_ANYTHING ];
     sections.pushRecords(.Words, base_words[0..2], 2)?;
+    if (mod_line_starts.items.len > 0) {
+        sections.pushRecords(.Words, mod_line_starts.items, mod_line_starts.items.len)?;
+    }
     wire_records.writeWellKnownTypes(*sections)?;
 
     const untyped_dt = wire_records.DeclaredTypeRecord.untyped();
@@ -2801,7 +2872,7 @@ pub fn encodeLoweredModuleWithSource(
 
     // Module[0], Function[0] (module body), Function[1..] (user functions), Code, Entry[0]
     const single_extra_flags: u32 = (if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (lowered.uses_require_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0);
-    let mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(0, 0, 0, 0, 1, lowered.module_is_async, single_extra_flags);
+    let mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(0, 0, 0, ls_first, ls_count, lowered.module_is_async, single_extra_flags);
     if (has_fn_src) {
         mod_rec.setFunctionSource(@as(u32, @intCast(lowered.bytes.items.len)), @as(u32, @intCast(fn_src_bytes.len)));
     }

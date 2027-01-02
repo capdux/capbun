@@ -4011,3 +4011,8 @@
 - `build_command.cp` 新增 `emitProgramVia4StageWithError` / `emitProgramVia4StageWithTextsAndError`；`JSBundleCompletionTask.cp` 在 `runAotOnBundleThread` 中剥离尾部 ` (<file>:<line>:<col>)` 后将精确错误文案写入 `_.log`，使 `aot-unknown-flags.test.ts` 达到 **57p/0f**。
 - 重编嵌入 `worker_threads.ts` 的 `#onExitPromise = e.code` 顺序修复，使 `what-a-worker-wrote-before-it-exits-is-read.test.ts` 达到 **4p/0f**。
 - `Package.cp` 将 `scoped` overrides 比较改为顺序无关，修复 `a resolution keyed on an npm: alias, and on a range after npm:`。
+
+## Wave 24 (2027-01-02)
+- `yarn-berry.test.ts` **117p/0f** 闭环：`package_manager_command.cp`/`PackageManagerDirectories.cp`/`add_remove_with_filter.cp` 统一使用 `e.name()` 输出 `EACCES`；`Package.cp:2834` 校验 `packageExtensions` key 前剥离 `"npm:"` 前缀。
+- `compile.cp` 新增 `appendEcmaLineStarts` 并将真实行号表写入 `Words` 段与 `ModuleRecord.sourceTextWithFlags`（单/多模块统一支持 `output.texts.modules` 回退）。
+- `build_command.cp` 将 `sev_tag` 的 `<r><red>` / `<r><yellow>` 颜色标签直接写入 `Output.prettyErrorln` 格式串字面量。

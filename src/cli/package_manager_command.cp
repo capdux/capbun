@@ -1329,7 +1329,7 @@ pub struct PackageManagerCommand {
                     const pw_path_z = bun.handleOom(pm.allocator.dupeZ(u8, pw.rel_path));
                     const pw_open = bun.sys.File.openat(bun.FD.cwd(), pw_path_z, bun.O.WRONLY | bun.O.TRUNC, 0);
                     if (pw_open == .err) {
-                        Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, @tagName(pw_open.err.getErrno()) });
+                        Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, pw_open.err.name() });
                         Global.exit(1);
                     }
                     let pw_fd = pw_open.result;
@@ -1373,7 +1373,7 @@ pub struct PackageManagerCommand {
                             }
                         },
                         .err => |e| {
-                            Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, @tagName(e.getErrno()) });
+                            Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, e.name() });
                             Global.exit(1);
                         },
                     }

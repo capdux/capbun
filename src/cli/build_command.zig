@@ -606,19 +606,34 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                         const msg_len = std.mem.readInt(u32, diag_bytes[(doff + 40)..][0..4], .little);
                         const msg_end = (cp_cast_int(usize, msg_off) +| cp_cast_int(usize, msg_len));
                         const msg_text = (if ((msg_end <= text_bytes.len)) text_bytes[cp_cast_int(usize, msg_off)..msg_end] else "");
-                        const sev_tag: []const u8 = (if (aotUserDiagIsError(kind)) "<r><red>error<r><d>:<r>" else "<r><yellow>warn<r><d>:<r>");
                         const kname = aotUserDiagName(kind);
                         if ((msg_text.len > 0)) {
                             if ((loc_mod != std.math.maxInt(u32))) {
-                                _ = Output.prettyErrorln("{s} [{s}] {s} (mod={d} pos={d})", .{ sev_tag, kname, msg_text, loc_mod, loc_pos });
+                                if (aotUserDiagIsError(kind)) {
+                                    _ = Output.prettyErrorln("<r><red>error<r><d>:<r> [{s}] {s} (mod={d} pos={d})", .{ kname, msg_text, loc_mod, loc_pos });
+                                } else {
+                                    _ = Output.prettyErrorln("<r><yellow>warn<r><d>:<r> [{s}] {s} (mod={d} pos={d})", .{ kname, msg_text, loc_mod, loc_pos });
+                                }
                             } else {
-                                _ = Output.prettyErrorln("{s} [{s}] {s}", .{ sev_tag, kname, msg_text });
+                                if (aotUserDiagIsError(kind)) {
+                                    _ = Output.prettyErrorln("<r><red>error<r><d>:<r> [{s}] {s}", .{ kname, msg_text });
+                                } else {
+                                    _ = Output.prettyErrorln("<r><yellow>warn<r><d>:<r> [{s}] {s}", .{ kname, msg_text });
+                                }
                             }
                         } else {
                             if ((loc_mod != std.math.maxInt(u32))) {
-                                _ = Output.prettyErrorln("{s} [{s}] count={d} (mod={d} pos={d})", .{ sev_tag, kname, count, loc_mod, loc_pos });
+                                if (aotUserDiagIsError(kind)) {
+                                    _ = Output.prettyErrorln("<r><red>error<r><d>:<r> [{s}] count={d} (mod={d} pos={d})", .{ kname, count, loc_mod, loc_pos });
+                                } else {
+                                    _ = Output.prettyErrorln("<r><yellow>warn<r><d>:<r> [{s}] count={d} (mod={d} pos={d})", .{ kname, count, loc_mod, loc_pos });
+                                }
                             } else {
-                                _ = Output.prettyErrorln("{s} [{s}] count={d}", .{ sev_tag, kname, count });
+                                if (aotUserDiagIsError(kind)) {
+                                    _ = Output.prettyErrorln("<r><red>error<r><d>:<r> [{s}] count={d}", .{ kname, count });
+                                } else {
+                                    _ = Output.prettyErrorln("<r><yellow>warn<r><d>:<r> [{s}] count={d}", .{ kname, count });
+                                }
                             }
                         }
                     }
@@ -1742,10 +1757,13 @@ pub fn printAotUserDiagnostics(res: anytype, texts: *const aot_compile.SourceTex
             const msg_len = std.mem.readInt(u32, diag_bytes[(doff + 40)..][0..4], .little);
             const msg_end = (cp_cast_int(usize, msg_off) +| cp_cast_int(usize, msg_len));
             const msg_text = (if ((msg_end <= text_bytes.len)) text_bytes[cp_cast_int(usize, msg_off)..msg_end] else "");
-            const sev_tag: []const u8 = (if (aotUserDiagIsError(kind)) "<r><red>error<r><d>:<r>" else "<r><yellow>warn<r><d>:<r>");
             const code = aotUserDiagCode(kind);
             const body: []const u8 = (if ((msg_text.len > 0)) msg_text else aotUserDiagMessage(kind));
-            _ = Output.prettyErrorln("{s} TS{d}: {s}", .{ sev_tag, code, body });
+            if (aotUserDiagIsError(kind)) {
+                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> TS{d}: {s}", .{ code, body });
+            } else {
+                _ = Output.prettyErrorln("<r><yellow>warn<r><d>:<r> TS{d}: {s}", .{ code, body });
+            }
             if ((loc_mod != std.math.maxInt(u32))) {
                 if (resolveSourcePosFromTexts(texts, cwd, loc_mod, loc_pos)) |pos| {
                     _ = &pos;

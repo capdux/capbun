@@ -2477,7 +2477,12 @@ _ = unreachable;
                                     _ = try log.addWarningFmt(source, ext_key_expr.loc, allocator, "Ignored \"{s}\" in \"packageExtensions\": expected \"name\" or \"name@range\"", .{ ext_key_raw });
                                     continue;
                                 }
-                                const range_str = ext_key_raw[(at_pos + 1)..];
+                                const raw_range_str = ext_key_raw[(at_pos + 1)..];
+                                const range_str = (if (strings.hasPrefixComptime(raw_range_str, "npm:")) raw_range_str["npm:".len..] else raw_range_str);
+                                if ((range_str.len == 0)) {
+                                    _ = try log.addWarningFmt(source, ext_key_expr.loc, allocator, "Ignored \"{s}\" in \"packageExtensions\": expected \"name\" or \"name@range\"", .{ ext_key_raw });
+                                    continue;
+                                }
                                 const range_sliced = Semver.SlicedString.init(range_str, range_str);
                                 var valid_range = true;
                                 _ = &valid_range;

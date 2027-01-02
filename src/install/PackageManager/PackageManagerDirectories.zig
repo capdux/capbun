@@ -756,7 +756,7 @@ _ = Output.prettyErrorln("No packages! Deleted empty lockfile", .{});
                 const pw_path_z = bun.handleOom(manager.allocator.dupeZ(u8, pw.rel_path));
                 const pw_open = bun.sys.File.openat(FD.cwd(), pw_path_z, (bun.O.WRONLY | bun.O.TRUNC), 0);
                 if ((pw_open == .err)) {
-                    _ = Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, @tagName(if (comptime @typeInfo(@TypeOf(pw_open.err.getErrno())) == .pointer) pw_open.err.getErrno().* else pw_open.err.getErrno()) });
+                    _ = Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, pw_open.err.name() });
                     _ = Global.exit(1);
                 }
                 var pw_fd = pw_open.result;
@@ -808,7 +808,7 @@ if ((log_level != .silent)) {
                 }
 },
 .err => |e| {
-_ = Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, @tagName(if (comptime @typeInfo(@TypeOf(e.getErrno())) == .pointer) e.getErrno().* else e.getErrno()) });
+_ = Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, e.name() });
                 _ = Global.exit(1);
 },
 }

@@ -5352,3 +5352,9 @@
 - `src/cli/build_command.{cp,zig}`, `src/bundler_jsc/JSBundleCompletionTask.{cp,zig}`（透传 `Could not resolve: "./missing"` 至 `Bun.build` 日志）
 - `src/cli/package_manager_command.{cp,zig}`, `src/install/yarn_berry.{cp,zig}`, `src/install/lockfile/Package.{cp,zig}`（`yarn-berry` 114p/3f → 115p/2f）
 - `test/stats.db`（WAL truncated，新增 +2 `PASS`）
+
+## Wave 24 (2027-01-02) — `3,064 → 3,065 PASS` (+1 FULL PASS)
+- `src/cli/package_manager_command.{cp,zig}`, `src/install/PackageManager/{PackageManagerDirectories,add_remove_with_filter}.{cp,zig}`, `src/install/lockfile/Package.{cp,zig}`（`yarn-berry.test.ts` **117p/0f**）
+- `src/aot/compile.{cp,zig}`（真实 `appendEcmaLineStarts` 行号表 + 单模块 `function_source` 回退）
+- `src/cli/build_command.{cp,zig}`（修复两处 `Output.prettyErrorln` ANSI 标签字面量）
+- `test/stats.db`（WAL truncated，新增 +1 `PASS`）
