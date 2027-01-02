@@ -338,15 +338,13 @@ pub fn LowerDecorators(
 
         /// Emit `get key() { return value; }` with the flags of `like`.
         static fn pushGetter(p: *P, new_properties: *ListManaged(Property), like: Property, key: Expr, ret_val: Expr, l: logger.Loc) {
-            * = l;
-            const empty_loc = logger.Loc.Empty;
             let stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
-            stmts[0] = p.s(S.Return{ value: ret_val }, empty_loc);
+            stmts[0] = p.s(S.Return{ value: ret_val }, l);
             let flags = like.flags;
             flags.insert(.is_method);
             new_properties.append({
                 key: key,
-                value: p.newExpr(E.Function{ func: G.Fn{ body: { loc: empty_loc, stmts: stmts } } }, empty_loc),
+                value: p.newExpr(E.Function{ func: G.Fn{ body: { loc: l, stmts: stmts } } }, l),
                 kind: .get,
                 flags: flags,
             }) catch unreachable;
@@ -354,17 +352,15 @@ pub fn LowerDecorators(
 
         /// Emit `set key(_val) { body_expr; }` with the flags of `like`.
         static fn pushSetter(p: *P, new_properties: *ListManaged(Property), like: Property, key: Expr, val_ref: Ref, body_expr: Expr, l: logger.Loc) {
-            * = l;
-            const empty_loc = logger.Loc.Empty;
             let args = bun.handleOom(p.allocator.alloc(G.Arg, 1));
-            args[0] = { binding: p.b(B.Identifier{ ref: val_ref }, empty_loc) };
+            args[0] = { binding: p.b(B.Identifier{ ref: val_ref }, l) };
             let stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
-            stmts[0] = p.s(S.SExpr{ value: body_expr }, empty_loc);
+            stmts[0] = p.s(S.SExpr{ value: body_expr }, l);
             let flags = like.flags;
             flags.insert(.is_method);
             new_properties.append({
                 key: key,
-                value: p.newExpr(E.Function{ func: G.Fn{ args: args, body: { loc: empty_loc, stmts: stmts } } }, empty_loc),
+                value: p.newExpr(E.Function{ func: G.Fn{ args: args, body: { loc: l, stmts: stmts } } }, l),
                 kind: .set,
                 flags: flags,
             }) catch unreachable;
@@ -1579,16 +1575,19 @@ pub fn LowerDecorators(
                             flags: { was_originally_delete_of_identifier_or_property_access: true },
                         }, loc)) catch unreachable;
 
-                        // Native private getter/setter delegating to fn_ref
+                        // Native private getter/setter delegating to fn_ref (unmapped so coverage ignores synthetic wrapper)
+                        const empty_loc = logger.Loc.Empty;
+                        let unmapped_key = key_expr;
+                        unmapped_key.loc = empty_loc;
                         let priv_prop_like = prop;
                         priv_prop_like.ts_decorators = {};
                         if (k == 1) {
-                            pushGetter(p, &new_properties, priv_prop_like, key_expr, useRef(p, fn_ref, loc), loc);
+                            pushGetter(p, &new_properties, priv_prop_like, unmapped_key, useRef(p, fn_ref, empty_loc), empty_loc);
                         } else if (k == 2) {
-                            pushGetter(p, &new_properties, priv_prop_like, key_expr, callOnThis(p, useRef(p, fn_ref, loc), null, loc), loc);
+                            pushGetter(p, &new_properties, priv_prop_like, unmapped_key, callOnThis(p, useRef(p, fn_ref, empty_loc), null, empty_loc), empty_loc);
                         } else {
                             const val_ref = newSym(p, .other, "_val");
-                            pushSetter(p, &new_properties, priv_prop_like, key_expr, val_ref, callOnThis(p, useRef(p, fn_ref, loc), useRef(p, val_ref, loc), loc), loc);
+                            pushSetter(p, &new_properties, priv_prop_like, unmapped_key, val_ref, callOnThis(p, useRef(p, fn_ref, empty_loc), useRef(p, val_ref, empty_loc), empty_loc), empty_loc);
                         }
 
                         const access_obj = privateAccessObject(p, priv_ref, false, loc);
@@ -1729,13 +1728,16 @@ pub fn LowerDecorators(
                     ]);
                     elem = assignTo(p, acc_ref, raw_elem, loc);
 
+                    const empty_loc = logger.Loc.Empty;
+                    let unmapped_key = key_expr;
+                    unmapped_key.loc = empty_loc;
                     let like_prop = prop;
                     like_prop.ts_decorators = {};
-                    const get_fn = p.newExpr(E.Dot{ target: useRef(p, acc_ref, loc), name: "get", name_loc: loc }, loc);
-                    pushGetter(p, &new_properties, like_prop, key_expr, callOnThis(p, get_fn, null, loc), loc);
+                    const get_fn = p.newExpr(E.Dot{ target: useRef(p, acc_ref, empty_loc), name: "get", name_loc: empty_loc }, empty_loc);
+                    pushGetter(p, &new_properties, like_prop, unmapped_key, callOnThis(p, get_fn, null, empty_loc), empty_loc);
                     const val_ref = newSym(p, .other, "_val");
-                    const set_fn = p.newExpr(E.Dot{ target: useRef(p, acc_ref, loc), name: "set", name_loc: loc }, loc);
-                    pushSetter(p, &new_properties, like_prop, key_expr, val_ref, callOnThis(p, set_fn, useRef(p, val_ref, loc), loc), loc);
+                    const set_fn = p.newExpr(E.Dot{ target: useRef(p, acc_ref, empty_loc), name: "set", name_loc: empty_loc }, empty_loc);
+                    pushSetter(p, &new_properties, like_prop, unmapped_key, val_ref, callOnThis(p, set_fn, useRef(p, val_ref, empty_loc), empty_loc), empty_loc);
                 }
 
                 if (is_st) {

@@ -5335,3 +5335,7 @@
 
 ## 2027-01-02 Wave 19 (+4 FULL PASS: 3,044 → 3,048 / 4,833)
 - 修改：`src/install/PackageManager/PopulateManifestCache.{cp,zig}`、`src/codegen/bundle-functions.ts`、`src/jsc/bindings/{InternalModuleRegistry,JSCommonJSModule,BunCompiledModules}.cpp`、`src/jsc/bindings/JSCommonJSModule.h`、`src/jsc/{web_worker,RuntimeTranspilerStore}.{cp,zig}`、`src/js_parser/ast/{P,lowerDecorators}.{cp,zig}`、`src/resolver/resolver.{cp,zig}`、`src/bundler/transpiler.{cp,zig}`、`src/options_types/{Context,aot_options}.{cp,zig}`、`src/cli/{Arguments,cli}.{cp,zig}`、`src/aot/{embed,report/code_forms,report/causes}.{cp,zig}`、`test/stats.db`。
+
+## 2027-01-02 Wave 20 (+7 FULL PASS: 3,049 → 3,056 / 4,833)
+- 新增：`src/shell/StdinPipe.{cp,zig}`。
+- 修改：`src/aot/{compile,emit/ast_lower}.{cp,zig}`、`src/cli/build_command.{cp,zig}`、`src/bun.{cp,zig}`、`src/runtime/cli/run_compiled.{cp,zig}`、`src/jsc/compiled_program.{cp,zig}`、`src/jsc/bindings/BunAOTCompatStubs.cpp`、`src/js_parser/ast/lowerDecorators.{cp,zig}`、`src/runtime/webcore/FileSink.{cp,zig}`、`src/shell/{Builtin,interpreter,states/Cmd}.{cp,zig}`、`test/stats.db`。

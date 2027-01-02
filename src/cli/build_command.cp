@@ -224,19 +224,22 @@ pub struct BuildCommand {
             } else if (this_transpiler.options.source_map == .external) {
                 opts.output |= aot_engine.OUTPUT_OBFUSCATE | aot_engine.OUTPUT_KEEPS_FUNCTION_NAMES;
             }
-            const explain_trim = if (ev := ctx.bundler_options.explain)
-                strings.eqlComptime(ev, "trim")
-            else
-                false;
-            if (explain_trim) {
+            const explain_mask = ctx.bundler_options.explain_mask;
+            const ES = aot_opts_types.ExplainSet;
+            if ((explain_mask & (ES.TEXT | ES.JSON)) != 0) {
+                opts.reports |= aot_engine.REPORT_FLOW | aot_engine.REPORT_ACCESS_COUNTS;
+            }
+            if ((explain_mask & (ES.CHECKS | ES.CHECKS_JSON | ES.FORMS)) != 0) {
+                opts.reports |= aot_engine.REPORT_FLOW;
+            }
+            if ((explain_mask & ES.STATISTICS) != 0) {
+                opts.reports |= aot_engine.REPORT_ACCESS_COUNTS;
+            }
+            if ((explain_mask & ES.RUNTIME_USE) != 0) {
                 opts.reports |= aot_engine.REPORT_USES;
             }
-            const explain_statistics = if (ev := ctx.bundler_options.explain)
-                strings.eqlComptime(ev, "statistics")
-            else
-                false;
-            if (explain_statistics) {
-                opts.reports |= aot_engine.REPORT_ACCESS_COUNTS;
+            if ((explain_mask & ES.ALLOCATIONS) != 0) {
+                opts.reports |= aot_engine.REPORT_ALLOCATIONS;
             }
             if (refs := ctx.bundler_options.aot_references) {
                 let word_buf: [64]u8 = undefined;
@@ -294,6 +297,12 @@ pub struct BuildCommand {
                     }
                 }
             }
+            resolveAndExpandCompileEntryPoints(
+                ctx.allocator,
+                ctx.bundler_options.is_compile_command,
+                &this_transpiler.options.entry_points,
+                &outfile,
+            );
             if (this_transpiler.options.entry_points.len == 0) {
                 Output.prettyErrorln("<r><red>error<r><d>:<r> Missing entrypoints. What would you like to bundle?", {});
                 Global.exit(1);
@@ -336,6 +345,7 @@ pub struct BuildCommand {
                 packages_external: ctx.args.packages != null && ctx.args.packages.? == .external,
                 preloads: ctx.preloads,
                 user_define_keys: aot_user_define_keys,
+                explain_mask: explain_mask,
             };
             let aot_texts = aot_compile.SourceTexts.init(ctx.allocator);
             defer aot_texts.~init();
@@ -470,25 +480,34 @@ pub struct BuildCommand {
                 if (skip_executable) {
                     embed_ok = true;
                 } else if (img := res.image()) {
-                    if (!ctx.bundler_options.compile_runtime) {
-                        const raw_out_path = if (outfile.len > 0) outfile else brk: {
+                    const asks_for_this_bun = ctx.bundler_options.compile_executable_path == null &&
+                        compile_target.os == bun.Environment.os &&
+                        compile_target.arch == bun.Environment.arch;
+                    const has_launcher = ctx.bundler_options.compile_runtime && asks_for_this_bun && aot_embed.writesProgramAlone();
+                    if (has_launcher || !ctx.bundler_options.compile_runtime) {
+                        let eff_outfile: []const u8 = outfile;
+                        let eff_outfile_owned: ([]u8)? = null;
+                        defer if (eo := eff_outfile_owned) ctx.allocator.free(eo);
+                        if (!ctx.bundler_options.compile_runtime && (eff_outfile.len == 0 || strings.eqlComptime(eff_outfile, "."))) {
                             const base = std.fs.path.basename(entry_path);
                             const ext = std.fs.path.extension(base);
-                            const stem = if (ext.len > 0) base[0 .. base.len - ext.len] else base;
-                            break :brk if (stem.len > 0) stem else "aot-out";
-                        };
-                        const prog_file = std.fs.cwd().createFile(raw_out_path, .{ .truncate = true }) catch e => {
-                            Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create output file \"{s}\": {s}", .{ raw_out_path, @errorName(e) });
-                            Global.exit(1);
-                            return;
-                        };
-                        defer prog_file.close();
-                        prog_file.writeAll(img) catch e => {
-                            Output.prettyErrorln("<r><red>error<r><d>:<r> failed to write output file \"{s}\": {s}", .{ raw_out_path, @errorName(e) });
-                            Global.exit(1);
-                            return;
-                        };
-                        embed_ok = true;
+                            let stem = if (ext.len > 0) base[0 .. base.len - ext.len] else base;
+                            if (strings.eqlComptime(stem, "index") && eff_outfile.len == 0) {
+                                if (dir_p := std.fs.path.dirname(entry_path)) {
+                                    const dir_base = std.fs.path.basename(dir_p);
+                                    if (dir_base.len > 0 && !strings.eqlComptime(dir_base, ".") && !strings.eqlComptime(dir_base, "..")) {
+                                        stem = dir_base;
+                                    }
+                                }
+                            }
+                            if (stem.len == 0) stem = "index";
+                            eff_outfile_owned = std.fmt.allocPrint(ctx.allocator, "{s}.aot", .{stem}) catch null;
+                            if (eo := eff_outfile_owned) eff_outfile = eo;
+                        }
+                        embed_ok = aot_embed.writeProgramFile(ctx.allocator, img, eff_outfile, entry_path, has_launcher);
+                        if (embed_ok && !ctx.bundler_options.compile_runtime) {
+                            printProgramFileRunWith(ctx.allocator, eff_outfile);
+                        }
                     } else {
                         embed_ok = aot_embed.embedIntoExecutable(
                             ctx.allocator,
@@ -509,20 +528,8 @@ pub struct BuildCommand {
                     Output.flush();
                 }
             }
-            if (explain_trim && err_bytes.len == 0 && img_len > 0) {
-                emitExplainTrimReport(ctx.allocator, &res, &aot_texts);
-            }
-            if (explain_statistics && err_bytes.len == 0 && img_len > 0) {
-                const stats = res.statistics();
-                let line_buf: [256]u8 = undefined;
-                let sidx: usize = 0;
-                while (sidx < stats.len) : (sidx += 1) {
-                    const line_len = unsafe { Bun__AOT__formatStatisticLine(@as(u32, @intCast(sidx)), stats[sidx], &line_buf, line_buf.len) };
-                    if (line_len > 0) {
-                        Output.prettyErrorln("{s}", .{line_buf[0..line_len]});
-                    }
-                }
-                Output.flush();
+            if (explain_mask != 0 && err_bytes.len == 0 && img_len > 0) {
+                emitExplainReports(ctx.allocator, explain_mask, &res, &aot_texts);
             }
             res.~init();
             Global.exit(if (embed_ok) 0 else 1);
@@ -1520,6 +1527,7 @@ pub struct AotForwardOptions {
     entry_points_run_again: bool = false;
     runs_in_several_realms: bool = false;
     test_files: []const []const u8 = [];
+    explain_mask: u16 = 0;
 }
 
 fn aotUserDiagName(kind: u32): []const u8 {
@@ -1562,6 +1570,63 @@ fn aotUserDiagIsError(kind: u32): bool {
     };
 }
 
+struct AotResolveState {
+    resolver: *resolver_mod.Resolver!,
+    externals: *const aot_options.Externals!,
+}
+
+fn aotMatchesExternals(externals: *const aot_options.Externals!, spec: []const u8): bool {
+    const ext = unsafe { externals };
+    if (ext.are_all_packages) {
+        if (!std.mem.startsWith(u8, spec, "./") && !std.mem.startsWith(u8, spec, "../") && !std.mem.startsWith(u8, spec, "/")) {
+            return true;
+        }
+    }
+    for (pkg of ext.packages.items) {
+        const p = pkg.items;
+        if (std.mem.eql(u8, spec, p)) return true;
+        if (spec.len > p.len && std.mem.startsWith(u8, spec, p) && spec[p.len] == '/') return true;
+    }
+    for (ep of ext.paths.items) {
+        if (std.mem.eql(u8, spec, ep.items)) return true;
+    }
+    for (pat of ext.patterns.items) {
+        const pre = pat.first.items;
+        const suf = pat.second.items;
+        if (spec.len >= pre.len + suf.len && std.mem.startsWith(u8, spec, pre) && std.mem.endsWith(u8, spec, suf)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+fn aotResolveModuleCallback(
+    ctx: *!?,
+    allocator: std.mem.Allocator,
+    importer: []const u8,
+    specifier: []const u8,
+): ([]u8)? {
+    if (specifier.len == 0) return null;
+    if (std.mem.startsWith(u8, specifier, "bun:") || std.mem.startsWith(u8, specifier, "node:") || std.mem.eql(u8, specifier, "bun")) {
+        return null;
+    }
+    const raw_ctx = ctx ?? return null;
+    const state: *AotResolveState! = unsafe { @ptrCast(@alignCast(raw_ctx)) };
+    if (aotMatchesExternals(unsafe { state.externals }, specifier)) return null;
+    const source_dir = std.fs.path.dirname(importer) ?? ".";
+    const res = unsafe {
+        state.resolver.resolve(source_dir, specifier, .stmt) catch (
+            state.resolver.resolve(source_dir, specifier, .require) catch return null
+        )
+    };
+    if (res.flags.is_external) return null;
+    if (p := res.pathConst()) {
+        if (!p.isFile() || p.text.len == 0) return null;
+        return allocator.dupe(u8, p.text) catch null;
+    }
+    return null;
+}
+
 pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions): aot_compile.ProgramBytes! {
     return emitProgramVia4StageWithTexts(allocator, entry_points, debug_aot, carrier_id, fwd, null);
 }
@@ -1584,6 +1649,7 @@ fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points: []c
     aot_raw.runs_tests = fwd.runs_tests;
     aot_raw.entry_points_run_again = fwd.entry_points_run_again;
     aot_raw.runs_in_several_realms = fwd.runs_in_several_realms;
+    aot_raw.explain = aot_opts_types.ExplainSet.fromBits(fwd.explain_mask);
     for (k of fwd.user_define_keys) {
         aot_raw.user_defined_names.pushSlice(k);
     }
@@ -1688,9 +1754,41 @@ fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points: []c
         compile_opts.paths.entry_point_file_names.append(move file_buf)?;
     }
 
+    let res_log = bun.logger.Log.init(allocator);
+    defer res_log.deinit();
+    let res_bundle_opts: options.BundleOptions? = null;
+    defer if (*bo := res_bundle_opts) bo.deinit(allocator);
+    let res_inst: resolver_mod.Resolver? = null;
+    defer if (*ri := res_inst) ri.deinit();
+    let res_state = AotResolveState{
+        resolver: undefined,
+        externals: unsafe { &compile_opts.load.externals },
+    };
+    let mod_resolver: aot_compile.ModuleResolver? = null;
+    let fs_dir_z: ([:0]const u8)? = null;
+    if (resolved_cwd.len > 0) {
+        fs_dir_z = allocator.dupeZ(u8, resolved_cwd) catch null;
+    }
+    defer if (z := fs_dir_z) allocator.free(z);
+    if (res_fs := fs.FileSystem.init(fs_dir_z) catch null) {
+        let tx_opts = bun.schema.api.TransformOptions.empty();
+        tx_opts.target = .bun;
+        tx_opts.external = fwd.external;
+        if (fwd.packages_external) tx_opts.packages = .external;
+        if (bo := options.BundleOptions.fromApi(allocator, res_fs, &res_log, tx_opts) catch null) {
+            res_bundle_opts = bo;
+            res_inst = resolver_mod.Resolver.init1(allocator, &res_log, res_fs, res_bundle_opts.?);
+            res_state.resolver = unsafe { &res_inst.? };
+            mod_resolver = aot_compile.ModuleResolver{
+                ctx: unsafe { &res_state },
+                resolve_fn: &aotResolveModuleCallback,
+            };
+        }
+    }
+
     let log = aot_compile.Log.init(allocator);
     defer log.~init();
-    let outcome = aot_compile.linkProgram(allocator, unsafe { &compile_opts }, &log);
+    let outcome = aot_compile.linkProgramWithResolver(allocator, unsafe { &compile_opts }, &log, mod_resolver);
     switch (outcome) {
         .Failed failed => {
             for (msg of log.msgs.items) {
@@ -1815,6 +1913,868 @@ fn unseenCodeInfo(cause: u32): UnseenCodeInfo {
 
 fn stringSliceLessThan(_: void, a: []const u8, b: []const u8): bool {
     return std.mem.order(u8, a, b) == .lt;
+}
+
+fn hasGlobSyntax(s: []const u8): bool {
+    for (c of s) {
+        if (c == '*' || c == '?' || c == '[' || c == '{' || c == '!') return true;
+    }
+    return false;
+}
+
+fn hasPathSep(s: []const u8): bool {
+    for (c of s) {
+        if (c == '/' || c == '\\') return true;
+    }
+    return false;
+}
+
+fn extractJsonStringField(allocator: std.mem.Allocator, json_bytes: []const u8, field: []const u8): ([]u8)? {
+    const parsed = std.json.parseFromSlice(std.json.Value, allocator, json_bytes, .{ .ignore_unknown_fields = true }) catch return null;
+    defer parsed.deinit();
+    if (parsed.value != .object) return null;
+    const val = parsed.value.object.get(field) ?? return null;
+    if (val == .string && val.string.len > 0) {
+        return allocator.dupe(u8, val.string) catch null;
+    }
+    return null;
+}
+
+fn extractPackageBinEntry(allocator: std.mem.Allocator, json_bytes: []const u8, wanted_name: ([]const u8)?): ([]u8)? {
+    const parsed = std.json.parseFromSlice(std.json.Value, allocator, json_bytes, .{ .ignore_unknown_fields = true }) catch return null;
+    defer parsed.deinit();
+    if (parsed.value != .object) return null;
+    const obj = parsed.value.object;
+    if (bin_val := obj.get("bin")) {
+        if (bin_val == .string && bin_val.string.len > 0) {
+            return allocator.dupe(u8, bin_val.string) catch null;
+        }
+        if (bin_val == .object) {
+            if (wn := wanted_name) {
+                if (v := bin_val.object.get(wn)) {
+                    if (v == .string && v.string.len > 0) return allocator.dupe(u8, v.string) catch null;
+                }
+            }
+            if (pkg_n := obj.get("name")) {
+                if (pkg_n == .string) {
+                    if (v := bin_val.object.get(pkg_n.string)) {
+                        if (v == .string && v.string.len > 0) return allocator.dupe(u8, v.string) catch null;
+                    }
+                }
+            }
+            let it = bin_val.object.iterator();
+            while (kv := it.next()) {
+                if (kv.value_ptr.* == .string && kv.value_ptr.*.string.len > 0) {
+                    return allocator.dupe(u8, kv.value_ptr.*.string) catch null;
+                }
+            }
+        }
+    }
+    if (mod_val := obj.get("module")) {
+        if (mod_val == .string && mod_val.string.len > 0) return allocator.dupe(u8, mod_val.string) catch null;
+    }
+    if (main_val := obj.get("main")) {
+        if (main_val == .string && main_val.string.len > 0) return allocator.dupe(u8, main_val.string) catch null;
+    }
+    return null;
+}
+
+fn findDefaultCompileEntry(allocator: std.mem.Allocator): ([]const u8)? {
+    if (pkg_bytes := std.fs.cwd().readFileAlloc(allocator, "package.json", 4 * 1024 * 1024) catch null) {
+        defer allocator.free(pkg_bytes);
+        if (entry := extractPackageBinEntry(allocator, pkg_bytes, null)) {
+            if ((std.fs.cwd().access(entry, {}) catch null) != null) {
+                return entry;
+            }
+            allocator.free(entry);
+        }
+    }
+    const candidates: [4][]const u8 = [ "index.ts", "index.tsx", "index.mts", "index.js" ];
+    for (c of candidates) {
+        if ((std.fs.cwd().access(c, {}) catch null) != null) {
+            return c;
+        }
+    }
+    return null;
+}
+
+struct ResolvedInstalledBin {
+    rel_path: []const u8,
+    pkg_name: []const u8,
+}
+
+fn resolveInstalledBin(allocator: std.mem.Allocator, name: []const u8): ResolvedInstalledBin? {
+    let cwd_buf: [4096]u8 = undefined;
+    const cwd = std.process.getCwd(&cwd_buf) catch return null;
+    let dir: []const u8 = cwd;
+    while (dir.len > 0) {
+        const pkg_dir = std.fmt.allocPrint(allocator, "{s}/node_modules/{s}", .{ dir, name }) catch return null;
+        defer allocator.free(pkg_dir);
+        const pkg_json_path = std.fmt.allocPrint(allocator, "{s}/package.json", .{pkg_dir}) catch return null;
+        defer allocator.free(pkg_json_path);
+        if (pkg_bytes := std.fs.cwd().readFileAlloc(allocator, pkg_json_path, 4 * 1024 * 1024) catch null) {
+            defer allocator.free(pkg_bytes);
+            if (bin_rel := extractPackageBinEntry(allocator, pkg_bytes, name)) {
+                defer allocator.free(bin_rel);
+                const full_bin = std.fmt.allocPrint(allocator, "{s}/{s}", .{ pkg_dir, bun.strings.removeLeadingDotSlash(bin_rel) }) catch return null;
+                if ((std.fs.cwd().access(full_bin, {}) catch null) != null) {
+                    const rel = std.fs.path.relative(allocator, cwd, full_bin) catch full_bin;
+                    const pkg_name = extractJsonStringField(allocator, pkg_bytes, "name") ?? (allocator.dupe(u8, name) catch return null);
+                    return ResolvedInstalledBin{ rel_path: rel, pkg_name: pkg_name };
+                }
+                allocator.free(full_bin);
+            }
+        }
+        const dot_bin = std.fmt.allocPrint(allocator, "{s}/node_modules/.bin/{s}", .{ dir, name }) catch return null;
+        defer allocator.free(dot_bin);
+        if (real_bin := std.fs.cwd().realpathAlloc(allocator, dot_bin) catch null) {
+            const rel = std.fs.path.relative(allocator, cwd, real_bin) catch real_bin;
+            const pkg_name = allocator.dupe(u8, name) catch return null;
+            return ResolvedInstalledBin{ rel_path: rel, pkg_name: pkg_name };
+        }
+        const parent = std.fs.path.dirname(dir) ?? break;
+        if (std.mem.eql(u8, parent, dir)) break;
+        dir = parent;
+    }
+    return null;
+}
+
+fn resolveAndExpandCompileEntryPoints(
+    allocator: std.mem.Allocator,
+    is_compile_command: bool,
+    entry_points_ptr: *[]const []const u8,
+    outfile_ptr: *[]const u8,
+) {
+    let eps = entry_points_ptr.*;
+    if (is_compile_command) {
+        if (eps.len == 0) {
+            if (found := findDefaultCompileEntry(allocator)) {
+                let single = allocator.alloc([]const u8, 1) catch return;
+                single[0] = found;
+                entry_points_ptr.* = single;
+                eps = single;
+            }
+        } else if (eps.len == 1) {
+            const ep = eps[0];
+            const exists = (std.fs.cwd().access(ep, {}) catch null) != null;
+            if (!exists && !hasGlobSyntax(ep) && !hasPathSep(ep)) {
+                if (resolved := resolveInstalledBin(allocator, ep)) {
+                    Output.prettyErrorln("   note  {s} is {s}, from the package {s}", .{ ep, resolved.rel_path, resolved.pkg_name });
+                    Output.flush();
+                    let single = allocator.alloc([]const u8, 1) catch return;
+                    single[0] = resolved.rel_path;
+                    entry_points_ptr.* = single;
+                    eps = single;
+                    if (outfile_ptr.*.len == 0) {
+                        outfile_ptr.* = ep;
+                    }
+                }
+            }
+        }
+    }
+
+    let any_glob = false;
+    for (ep of eps) {
+        if (hasGlobSyntax(ep) && (std.fs.cwd().access(ep, {}) catch null) == null) {
+            any_glob = true;
+            break;
+        }
+    }
+    if (!any_glob) return;
+
+    let expanded = std.array_list.Managed([]const u8).init(allocator);
+    let walk_arena = bun.ArenaAllocator.init(allocator);
+    defer walk_arena.deinit();
+
+    for (ep of eps) {
+        if (!hasGlobSyntax(ep) || (std.fs.cwd().access(ep, {}) catch null) != null) {
+            expanded.append(ep) catch continue;
+            continue;
+        }
+        let walker = bun.glob.BunGlobWalker{};
+        const init_res = walker.initWithCwd(&walk_arena, ep, ".", false, false, false, false, true) catch {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ep});
+            Output.flush();
+            Global.exit(1);
+        };
+        if (init_res == .err) {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ep});
+            Output.flush();
+            Global.exit(1);
+        }
+        const walk_res = walker.walk() catch {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ep});
+            Output.flush();
+            Global.exit(1);
+        };
+        if (walk_res == .err) {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ep});
+            Output.flush();
+            Global.exit(1);
+        }
+        let per_pat = std.array_list.Managed([]const u8).init(allocator);
+        defer per_pat.deinit();
+        for (entry_key of walker.matchedPaths.keys()) {
+            const rel = entry_key.toUTF8(allocator).slice();
+            if (rel.len > 0) {
+                if (dup := allocator.dupe(u8, rel) catch null) {
+                    per_pat.append(dup) catch allocator.free(dup);
+                }
+            }
+        }
+        if (per_pat.items.len == 0) {
+            Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ep});
+            Output.flush();
+            Global.exit(1);
+        }
+        const empty_sort_ctx: void = undefined;
+        std.mem.sort([]const u8, per_pat.items, empty_sort_ctx, stringSliceLessThan);
+        let prev: []const u8 = "";
+        for (m of per_pat.items) {
+            if (std.mem.eql(u8, m, prev)) continue;
+            prev = m;
+            expanded.append(m) catch continue;
+        }
+    }
+
+    if (expanded.items.len > 0) {
+        entry_points_ptr.* = expanded.toOwnedSlice() catch expanded.items;
+    }
+}
+
+fn shellQuotePath(allocator: std.mem.Allocator, p: []const u8): []const u8 {
+    let needs_quote = false;
+    for (c of p) {
+        if (c == ' ' || c == '\'' || c == '"' || c == '$' || c == '`' || c == '\\' || c == '(' || c == ')' || c == '&' || c == ';' || c == '|') {
+            needs_quote = true;
+            break;
+        }
+    }
+    if (!needs_quote) return p;
+    let out = std.array_list.Managed(u8).init(allocator);
+    out.append('\'') catch return p;
+    for (c of p) {
+        if (c == '\'') {
+            out.appendSlice("'\\''") catch return p;
+        } else {
+            out.append(c) catch return p;
+        }
+    }
+    out.append('\'') catch return p;
+    return out.toOwnedSlice() catch p;
+}
+
+fn printProgramFileRunWith(allocator: std.mem.Allocator, eff_outfile: []const u8) {
+    let abs_owned: ([]u8)? = null;
+    defer if (ao := abs_owned) allocator.free(ao);
+    let abs_path: []const u8 = eff_outfile;
+    const trimmed = withoutTrailingSep(eff_outfile);
+    if (real := std.fs.cwd().realpathAlloc(allocator, trimmed) catch null) {
+        abs_owned = real;
+        abs_path = real;
+    } else if (!std.fs.path.isAbsolute(trimmed)) {
+        let cwd_buf: [4096]u8 = undefined;
+        if (cwd := std.process.getCwd(&cwd_buf) catch null) {
+            const parts: [2][]const u8 = [ cwd, trimmed ];
+            if (resolved := std.fs.path.resolve(allocator, parts[0..2]) catch null) {
+                abs_owned = resolved;
+                abs_path = resolved;
+            }
+        }
+    }
+
+    let bun_cmd: []const u8 = bun.selfExePath() catch "bun";
+    if (comptime bun.Environment.isPosix) {
+        if (path_env := bun.getenvZ("PATH")) {
+            let self_real_buf: [4096]u8 = undefined;
+            const self_real = std.fs.cwd().realpath(bun_cmd, &self_real_buf) catch bun_cmd;
+            let it = std.mem.splitScalar(u8, path_env, ':');
+            while (dir := it.next()) {
+                if (dir.len == 0) continue;
+                let cand_buf: [4096]u8 = undefined;
+                const cand = std.fmt.bufPrint(&cand_buf, "{s}/bun", .{dir}) catch continue;
+                let cand_real_buf: [4096]u8 = undefined;
+                if (cand_real := std.fs.cwd().realpath(cand, &cand_real_buf) catch null) {
+                    if (std.mem.eql(u8, cand_real, self_real)) {
+                        bun_cmd = "bun";
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    const quoted_out = shellQuotePath(allocator, abs_path);
+    Output.prettyln("   run with  {s} --aot-program-file {s}", .{ bun_cmd, quoted_out });
+    Output.flush();
+}
+
+fn resolveSourcePosFromTexts(texts: *const aot_compile.SourceTexts, cwd: []const u8, mod_id: u32, byte_off: u32): report_allocations.SourcePos? {
+    if (mod_id == std.math.maxInt(u32) || @as(usize, mod_id) >= texts.modules.items.len) return null;
+    if (texts.isRuntime(@as(usize, mod_id))) return null;
+    const full_path = texts.path(@as(usize, mod_id));
+    if (full_path.len == 0) return null;
+    let rel_path = full_path;
+    if (cwd.len > 0 && full_path.len > cwd.len + 1 && std.mem.startsWith(u8, full_path, cwd) && (full_path[cwd.len] == '/' || full_path[cwd.len] == '\\')) {
+        rel_path = full_path[cwd.len + 1 ..];
+    }
+    const src = texts.modules.items[@as(usize, mod_id)].function_source.items;
+    const limit = @min(@as(usize, byte_off), src.len);
+    let line: u32 = 1;
+    let col: u32 = 1;
+    let i: usize = 0;
+    while (i < limit) : (i += 1) {
+        if (src[i] == '\n') {
+            line += 1;
+            col = 1;
+        } else {
+            col += 1;
+        }
+    }
+    return report_allocations.SourcePos{ path: rel_path, line: line, column: col };
+}
+
+fn lookupNameById(bytes: []const u8, stride: usize, text_off_in_rec: usize, target_id: u32, text_buf: []const u8): []const u8 {
+    if (target_id == std.math.maxInt(u32)) return "";
+    let off: usize = 0;
+    while (off + stride <= bytes.len) : (off += stride) {
+        const id = std.mem.readInt(u32, bytes[off..][0..4], .little);
+        if (id == target_id) {
+            const t_off = std.mem.readInt(u32, bytes[off + text_off_in_rec ..][0..4], .little);
+            const t_len = std.mem.readInt(u32, bytes[off + text_off_in_rec + 4 ..][0..4], .little);
+            const start = @as(usize, t_off);
+            const end = start +| @as(usize, t_len);
+            if (end <= text_buf.len) return text_buf[start..end];
+            return "";
+        }
+    }
+    return "";
+}
+
+fn emitExplainGuards(
+    allocator: std.mem.Allocator,
+    emit_text: bool,
+    emit_json: bool,
+    res: auto,
+    texts: *const aot_compile.SourceTexts,
+) {
+    let cwd_buf: [4096]u8 = undefined;
+    const cwd: []const u8 = std.process.getCwd(&cwd_buf) catch "";
+    const raw = res.typeTestsBytes();
+    const fn_names_bytes = res.functionNamesBytes();
+    const layout_names_bytes = res.layoutNamesBytes();
+    const text_bytes = res.sectionBytes(.Text);
+
+    let guards = std.array_list.Managed(report_guards.TypeTestRecord).init(allocator);
+    defer guards.deinit();
+    let off: usize = 0;
+    while (off + 24 <= raw.len) : (off += 24) {
+        const loc_mod = std.mem.readInt(u32, raw[off..][0..4], .little);
+        const loc_pos = std.mem.readInt(u32, raw[off + 4 ..][0..4], .little);
+        const fn_id = std.mem.readInt(u32, raw[off + 8 ..][0..4], .little);
+        const fail_raw = std.mem.readInt(u32, raw[off + 12 ..][0..4], .little);
+        const copies = std.mem.readInt(u32, raw[off + 16 ..][0..4], .little);
+        const layout_id = std.mem.readInt(u32, raw[off + 20 ..][0..4], .little);
+        if (loc_mod != std.math.maxInt(u32) && @as(usize, loc_mod) < texts.modules.items.len && texts.isRuntime(@as(usize, loc_mod))) {
+            continue;
+        }
+        const failure: report_guards.TypeTestFailure = if (fail_raw == 0)
+            .TakesGenericPath
+        else if (fail_raw == 1)
+            .Throws
+        else
+            .ExitsToSlowVersion;
+        guards.append(report_guards.TypeTestRecord{
+            location: report_guards.SourceLocation{ module: loc_mod, position: loc_pos },
+            function: fn_id,
+            failure: failure,
+            copies: copies,
+            layout: layout_id,
+        }) catch continue;
+    }
+    report_guards.sortGuards(guards.items);
+
+    if (emit_text) {
+        if (hdr := report_guards.heading(allocator, guards.items.len) catch null) {
+            let h = move hdr;
+            Output.prettyErrorln("{s}", .{h.text.items});
+            h.~init();
+        }
+        const shown = @min(guards.items.len, report_guards.MAX_SHOWN);
+        let i: usize = 0;
+        while (i < shown) : (i += 1) {
+            const rec = guards.items[i];
+            const fname = lookupNameById(fn_names_bytes, 16, 8, rec.function, text_bytes);
+            const tname = lookupNameById(layout_names_bytes, 12, 4, rec.layout, text_bytes);
+            if (ent := report_guards.textEntry(allocator, rec, fname, tname) catch null) {
+                let e = move ent;
+                Output.prettyErrorln("note: {s}", .{e.text.items});
+                if (pos := resolveSourcePosFromTexts(texts, cwd, rec.location.module, rec.location.position)) {
+                    Output.prettyErrorln("   at {s}:{d}:{d}", .{ pos.path, pos.line, pos.column });
+                }
+                e.~init();
+            }
+        }
+        if (guards.items.len > 0) {
+            const hidden = guards.items.len - shown;
+            if (cl := report_guards.closing(allocator, hidden) catch null) {
+                let c = move cl;
+                Output.prettyErrorln("{s}", .{c.text.items});
+                c.~init();
+            }
+        }
+        Output.flush();
+    }
+
+    if (emit_json) {
+        for (rec of guards.items) {
+            const fname = lookupNameById(fn_names_bytes, 16, 8, rec.function, text_bytes);
+            const tname = lookupNameById(layout_names_bytes, 12, 4, rec.layout, text_bytes);
+            const pos_opt = resolveSourcePosFromTexts(texts, cwd, rec.location.module, rec.location.position);
+            const fail_str: []const u8 = switch (rec.failure) {
+                .TakesGenericPath => "rejoins",
+                .Throws => "throws",
+                .ExitsToSlowVersion => "leaves",
+            };
+            if (jw_val := report_json.JsonWriter.object(allocator) catch null) {
+                let jw = move jw_val;
+                defer jw.~init();
+                jw.writeString("aot", "type-check") catch continue;
+                jw.writeString("file", if (p := pos_opt) p.path else "") catch continue;
+                jw.number("line", if (p := pos_opt) @as(u64, p.line) else 0) catch continue;
+                jw.number("col", if (p := pos_opt) @as(u64, p.column) else 0) catch continue;
+                jw.writeString("function", fname) catch continue;
+                jw.writeString("failure", fail_str) catch continue;
+                jw.number("copies", @as(u64, rec.copies)) catch continue;
+                jw.writeString("type", tname) catch continue;
+                if (line := jw.finish() catch null) {
+                    Output.print("{s}\n", .{line.items});
+                    line.deinit();
+                }
+            }
+        }
+        Output.flush();
+    }
+}
+
+fn emitExplainForms(allocator: std.mem.Allocator, res: auto) {
+    const raw = res.bytesByFormBytes();
+    const text_bytes = res.sectionBytes(.Text);
+    let recs = std.array_list.Managed(report_code_forms.FormBytesRecord).init(allocator);
+    defer recs.deinit();
+    let off: usize = 0;
+    while (off + 24 <= raw.len) : (off += 24) {
+        const op_off = std.mem.readInt(u32, raw[off..][0..4], .little);
+        const op_len = std.mem.readInt(u32, raw[off + 4 ..][0..4], .little);
+        const form_raw = std.mem.readInt(u32, raw[off + 8 ..][0..4], .little);
+        const count = std.mem.readInt(u32, raw[off + 12 ..][0..4], .little);
+        const bytes = std.mem.readInt(u64, raw[off + 16 ..][0..8], .little);
+        const form: report_code_forms.CodeForm = if (form_raw == 0)
+            .Open
+        else if (form_raw == 1)
+            .Closed
+        else
+            .Generic;
+        recs.append(report_code_forms.FormBytesRecord{
+            operation: report_code_forms.TextRange{ offset: op_off, length: op_len },
+            form: form,
+            count: count,
+            bytes: bytes,
+        }) catch continue;
+    }
+    let entries = std.array_list.Managed(report_code_forms.FormEntry).init(allocator);
+    defer {
+        for (*e of entries.items) e.~init();
+        entries.deinit();
+    }
+    report_code_forms.collect(allocator, recs.items, text_bytes, *entries) catch return;
+    for (e of entries.items) {
+        Output.prettyErrorln("{s}", .{e.text.items});
+    }
+    Output.flush();
+}
+
+fn emitExplainAllocations(allocator: std.mem.Allocator, res: auto, texts: *const aot_compile.SourceTexts) {
+    let cwd_buf: [4096]u8 = undefined;
+    const cwd: []const u8 = std.process.getCwd(&cwd_buf) catch "";
+    const raw = res.allocationRemarksBytes();
+    const text_bytes = res.sectionBytes(.Text);
+    let recs = std.array_list.Managed(report_allocations.AllocationRemarkRecord).init(allocator);
+    defer recs.deinit();
+    let off: usize = 0;
+    while (off + 48 <= raw.len) : (off += 48) {
+        const loc_mod = std.mem.readInt(u32, raw[off..][0..4], .little);
+        const loc_pos = std.mem.readInt(u32, raw[off + 4 ..][0..4], .little);
+        const fb_mod = std.mem.readInt(u32, raw[off + 8 ..][0..4], .little);
+        const fb_pos = std.mem.readInt(u32, raw[off + 12 ..][0..4], .little);
+        const out_raw = std.mem.readInt(u32, raw[off + 16 ..][0..4], .little);
+        const copies = std.mem.readInt(u32, raw[off + 20 ..][0..4], .little);
+        const op_off = std.mem.readInt(u32, raw[off + 24 ..][0..4], .little);
+        const op_len = std.mem.readInt(u32, raw[off + 28 ..][0..4], .little);
+        const reasons_bits = std.mem.readInt(u32, raw[off + 32 ..][0..4], .little);
+        const fn_id = std.mem.readInt(u32, raw[off + 36 ..][0..4], .little);
+        const kind_raw = std.mem.readInt(u32, raw[off + 40 ..][0..4], .little);
+        const cause_raw = std.mem.readInt(u32, raw[off + 44 ..][0..4], .little);
+        if (loc_mod != std.math.maxInt(u32) && @as(usize, loc_mod) < texts.modules.items.len && texts.isRuntime(@as(usize, loc_mod))) {
+            continue;
+        }
+        const outcome: report_allocations.AllocationOutcome = if (out_raw == 1)
+            .Removed
+        else if (out_raw == 2)
+            .Heap
+        else
+            .Unknown;
+        const kind: report_allocations.AllocationKind = switch (kind_raw) {
+            1 => .Array,
+            2 => .Closure,
+            3 => .RegExp,
+            4 => .Promise,
+            else => .Object,
+        };
+        const cause: report_wording.AllocationHeapCause = @enumFromInt(@as(u8, @truncate(cause_raw)));
+        recs.append(report_allocations.AllocationRemarkRecord{
+            location: report_allocations.SourceLocation{ module: loc_mod, position: loc_pos },
+            forced_by: report_allocations.SourceLocation{ module: fb_mod, position: fb_pos },
+            outcome: outcome,
+            copies: copies,
+            forcing_operation: report_allocations.TextRange{ offset: op_off, length: op_len },
+            reasons: report_wording.AllocationEscapeReason{ bits: reasons_bits },
+            function: fn_id,
+            kind: kind,
+            cause: cause,
+        }) catch continue;
+    }
+    if (recs.items.len == 0) {
+        Output.prettyErrorln("allocations: none", {});
+        Output.flush();
+        return;
+    }
+    for (rec of recs.items) {
+        const loc = resolveSourcePosFromTexts(texts, cwd, rec.location.module, rec.location.position);
+        const fb = resolveSourcePosFromTexts(texts, cwd, rec.forced_by.module, rec.forced_by.position);
+        const op_start = @as(usize, rec.forcing_operation.offset);
+        const op_end = op_start +| @as(usize, rec.forcing_operation.length);
+        const op = if (op_end <= text_bytes.len) text_bytes[op_start..op_end] else "";
+        let line = std.array_list.Managed(u8).init(allocator);
+        defer line.deinit();
+        report_allocations.writeRemarkLine(*line, rec, op, loc, fb) catch continue;
+        Output.prettyErrorln("{s}", .{line.items});
+    }
+    Output.flush();
+}
+
+fn emitExplainCauses(
+    allocator: std.mem.Allocator,
+    emit_text: bool,
+    emit_json: bool,
+    res: auto,
+    texts: *const aot_compile.SourceTexts,
+) {
+    let cwd_buf: [4096]u8 = undefined;
+    const cwd: []const u8 = std.process.getCwd(&cwd_buf) catch "";
+    const text_bytes = res.sectionBytes(.Text);
+    const accesses_raw = res.accessesBytes();
+    const origins_raw = res.typeOriginsBytes();
+    const counts_raw = res.accessCountsBytes();
+    const fn_names_raw = res.functionNamesBytes();
+    const layout_names_raw = res.layoutNamesBytes();
+
+    const mod_count = texts.modules.items.len;
+    let mod_origins = allocator.alloc(report_causes.ModuleOrigin, mod_count) catch return;
+    defer allocator.free(mod_origins);
+    let mod_paths = allocator.alloc([]const u8, mod_count) catch return;
+    defer allocator.free(mod_paths);
+    let mod_pkgs = allocator.alloc(([]const u8)?, mod_count) catch return;
+    defer allocator.free(mod_pkgs);
+    let mod_texts = allocator.alloc([]const u8, mod_count) catch return;
+    defer allocator.free(mod_texts);
+    const OptOutline = std.meta.Child([]report_causes.OutlineView?);
+    let mod_outlines = allocator.alloc(OptOutline, mod_count) catch return;
+    defer allocator.free(mod_outlines);
+
+    let mi: usize = 0;
+    while (mi < mod_count) : (mi += 1) {
+        const full_path = texts.path(mi);
+        let rel_path = full_path;
+        if (cwd.len > 0 && full_path.len > cwd.len + 1 && std.mem.startsWith(u8, full_path, cwd) && (full_path[cwd.len] == '/' || full_path[cwd.len] == '\\')) {
+            rel_path = full_path[cwd.len + 1 ..];
+        }
+        mod_paths[mi] = rel_path;
+        mod_texts[mi] = texts.modules.items[mi].function_source.items;
+        mod_outlines[mi] = null;
+        if (texts.isRuntime(mi)) {
+            mod_origins[mi] = .Runtime;
+            mod_pkgs[mi] = null;
+        } else if (std.mem.indexOf(u8, full_path, "/node_modules/") != null || std.mem.indexOf(u8, full_path, "\\node_modules\\") != null) {
+            mod_origins[mi] = .Dependency;
+            mod_pkgs[mi] = null;
+        } else {
+            mod_origins[mi] = .Program;
+            mod_pkgs[mi] = null;
+        }
+    }
+
+    let max_fn_id: usize = 0;
+    let foff: usize = 0;
+    while (foff + 16 <= fn_names_raw.len) : (foff += 16) {
+        const fid = @as(usize, std.mem.readInt(u32, fn_names_raw[foff..][0..4], .little));
+        if (fid + 1 > max_fn_id) max_fn_id = fid + 1;
+    }
+    let fn_names = allocator.alloc([]const u8, max_fn_id) catch return;
+    defer allocator.free(fn_names);
+    @memset(fn_names, "");
+    foff = 0;
+    while (foff + 16 <= fn_names_raw.len) : (foff += 16) {
+        const fid = @as(usize, std.mem.readInt(u32, fn_names_raw[foff..][0..4], .little));
+        const noff = @as(usize, std.mem.readInt(u32, fn_names_raw[foff + 8 ..][0..4], .little));
+        const nlen = @as(usize, std.mem.readInt(u32, fn_names_raw[foff + 12 ..][0..4], .little));
+        if (fid < fn_names.len && noff +| nlen <= text_bytes.len) {
+            fn_names[fid] = text_bytes[noff .. noff + nlen];
+        }
+    }
+
+    let max_layout_id: usize = 0;
+    let loff: usize = 0;
+    while (loff + 12 <= layout_names_raw.len) : (loff += 12) {
+        const lid = @as(usize, std.mem.readInt(u32, layout_names_raw[loff..][0..4], .little));
+        if (lid + 1 > max_layout_id) max_layout_id = lid + 1;
+    }
+    let layout_names = allocator.alloc([]const u8, max_layout_id) catch return;
+    defer allocator.free(layout_names);
+    @memset(layout_names, "");
+    const OptTextRange = std.meta.Child([]report_causes.TextRange?);
+    let layout_ranges = allocator.alloc(OptTextRange, max_layout_id) catch return;
+    defer allocator.free(layout_ranges);
+    @memset(layout_ranges, null);
+    const OptModuleOrigin = std.meta.Child([]report_causes.ModuleOrigin?);
+    let layout_origins = allocator.alloc(OptModuleOrigin, max_layout_id) catch return;
+    defer allocator.free(layout_origins);
+    @memset(layout_origins, null);
+    loff = 0;
+    while (loff + 12 <= layout_names_raw.len) : (loff += 12) {
+        const lid = @as(usize, std.mem.readInt(u32, layout_names_raw[loff..][0..4], .little));
+        const noff = std.mem.readInt(u32, layout_names_raw[loff + 4 ..][0..4], .little);
+        const nlen = std.mem.readInt(u32, layout_names_raw[loff + 8 ..][0..4], .little);
+        if (lid < layout_names.len && @as(usize, noff) +| @as(usize, nlen) <= text_bytes.len) {
+            layout_names[lid] = text_bytes[@as(usize, noff) .. @as(usize, noff) + @as(usize, nlen)];
+            layout_ranges[lid] = report_causes.TextRange{ offset: noff, length: nlen };
+        }
+    }
+
+    let empty_bools: [0]bool = undefined;
+    let empty_fields: [0][]const u8 = undefined;
+    const names = report_causes.NamesView{
+        string_table: text_bytes,
+        module_origins: mod_origins,
+        module_paths: mod_paths,
+        module_packages: mod_pkgs,
+        module_texts: mod_texts,
+        outlines: mod_outlines,
+        function_names: fn_names,
+        module_body_flags: empty_bools[0..0],
+        layout_names: layout_names,
+        layout_name_ranges: layout_ranges,
+        layout_origins: layout_origins,
+        field_names: empty_fields[0..0],
+    };
+    const positions = report_causes.PositionsView{
+        module_paths: mod_paths,
+        module_texts: mod_texts,
+    };
+
+    let accesses = std.array_list.Managed(report_causes.AccessRecord).init(allocator);
+    defer accesses.deinit();
+    let aoff: usize = 0;
+    while (aoff + 48 <= accesses_raw.len) : (aoff += 48) {
+        const loc_mod = std.mem.readInt(u32, accesses_raw[aoff..][0..4], .little);
+        const loc_pos = std.mem.readInt(u32, accesses_raw[aoff + 4 ..][0..4], .little);
+        const kind_raw = std.mem.readInt(u32, accesses_raw[aoff + 8 ..][0..4], .little);
+        const level_raw = std.mem.readInt(u32, accesses_raw[aoff + 12 ..][0..4], .little);
+        const cause_raw = std.mem.readInt(u32, accesses_raw[aoff + 16 ..][0..4], .little);
+        const layout_w = std.mem.readInt(u32, accesses_raw[aoff + 20 ..][0..4], .little);
+        const fn_w = std.mem.readInt(u32, accesses_raw[aoff + 28 ..][0..4], .little);
+        const cost_raw = std.mem.readInt(u32, accesses_raw[aoff + 32 ..][0..4], .little);
+        const loop_depth = std.mem.readInt(u32, accesses_raw[aoff + 36 ..][0..4], .little);
+        const origin_w = std.mem.readInt(u32, accesses_raw[aoff + 40 ..][0..4], .little);
+        const has_other = std.mem.readInt(u32, accesses_raw[aoff + 44 ..][0..4], .little);
+        accesses.append(report_causes.AccessRecord{
+            location: report_causes.SourceLocation{ module: loc_mod, position: loc_pos },
+            kind: @enumFromInt(@as(u8, @truncate(kind_raw))),
+            cost: @enumFromInt(@as(u8, @truncate(cost_raw))),
+            level: @enumFromInt(@as(u8, @truncate(level_raw))),
+            cause: @enumFromInt(@as(u8, @truncate(cause_raw))),
+            origin: origin_w,
+            has_other_origins: @as(u8, @truncate(has_other)),
+            loop_depth: loop_depth,
+            function_word: fn_w,
+            layout_word: layout_w,
+        }) catch continue;
+    }
+
+    let origins = std.array_list.Managed(report_causes.TypeOriginRecord).init(allocator);
+    defer origins.deinit();
+    let ooff: usize = 0;
+    while (ooff + 32 <= origins_raw.len) : (ooff += 32) {
+        const reason_raw = std.mem.readInt(u32, origins_raw[ooff..][0..4], .little);
+        const loc_mod = std.mem.readInt(u32, origins_raw[ooff + 4 ..][0..4], .little);
+        const loc_pos = std.mem.readInt(u32, origins_raw[ooff + 8 ..][0..4], .little);
+        const ent_mod = std.mem.readInt(u32, origins_raw[ooff + 12 ..][0..4], .little);
+        const ent_pos = std.mem.readInt(u32, origins_raw[ooff + 16 ..][0..4], .little);
+        const name_off = std.mem.readInt(u32, origins_raw[ooff + 20 ..][0..4], .little);
+        const name_len = std.mem.readInt(u32, origins_raw[ooff + 24 ..][0..4], .little);
+        const builtin_w = std.mem.readInt(u32, origins_raw[ooff + 28 ..][0..4], .little);
+        origins.append(report_causes.TypeOriginRecord{
+            reason: @enumFromInt(@as(u8, @truncate(reason_raw))),
+            location: report_causes.SourceLocation{ module: loc_mod, position: loc_pos },
+            entry: report_causes.SourceLocation{ module: ent_mod, position: ent_pos },
+            name: report_causes.TextRange{ offset: name_off, length: name_len },
+            builtin: builtin_w,
+        }) catch continue;
+    }
+
+    let prog_totals = report_levels.ProgramTotals.default();
+    let coff: usize = 0;
+    while (coff + 48 <= counts_raw.len) : (coff += 48) {
+        const mod_w = std.mem.readInt(u32, counts_raw[coff..][0..4], .little);
+        let acc_arr: [3]u32 = undefined;
+        let call_arr: [3]u32 = undefined;
+        let cost_arr: [4]u32 = undefined;
+        acc_arr[0] = std.mem.readInt(u32, counts_raw[coff + 4 ..][0..4], .little);
+        acc_arr[1] = std.mem.readInt(u32, counts_raw[coff + 8 ..][0..4], .little);
+        acc_arr[2] = std.mem.readInt(u32, counts_raw[coff + 12 ..][0..4], .little);
+        call_arr[0] = std.mem.readInt(u32, counts_raw[coff + 16 ..][0..4], .little);
+        call_arr[1] = std.mem.readInt(u32, counts_raw[coff + 20 ..][0..4], .little);
+        call_arr[2] = std.mem.readInt(u32, counts_raw[coff + 24 ..][0..4], .little);
+        const tt = std.mem.readInt(u32, counts_raw[coff + 28 ..][0..4], .little);
+        cost_arr[0] = std.mem.readInt(u32, counts_raw[coff + 32 ..][0..4], .little);
+        cost_arr[1] = std.mem.readInt(u32, counts_raw[coff + 36 ..][0..4], .little);
+        cost_arr[2] = std.mem.readInt(u32, counts_raw[coff + 40 ..][0..4], .little);
+        cost_arr[3] = std.mem.readInt(u32, counts_raw[coff + 44 ..][0..4], .little);
+        const rec = report_levels.AccessCountRecord{
+            module: mod_w,
+            accesses: acc_arr,
+            calls: call_arr,
+            type_tests: tt,
+            access_costs: cost_arr,
+        };
+        const orig = names.moduleOrigin(mod_w);
+        if (orig == .Program) {
+            prog_totals.program.addRecord(rec);
+        } else if (orig == .Dependency) {
+            prog_totals.dependencies.addRecord(rec);
+        }
+    }
+
+    let causes = report_causes.collectCauses(allocator, accesses.items, origins.items, &names) catch return;
+    defer {
+        for (*c of causes.items) c.~init();
+        causes.deinit();
+    }
+    const total_not_free = prog_totals.program.access_costs.notFree() + prog_totals.dependencies.access_costs.notFree();
+
+    if (emit_text) {
+        let entries = std.array_list.Managed(report_causes.ReportEntry).init(allocator);
+        defer {
+            for (*e of entries.items) e.~init();
+            entries.deinit();
+        }
+        report_causes.collectText(allocator, causes.items, total_not_free, &names, &positions, *entries) catch return;
+        for (ent of entries.items) {
+            const prefix: []const u8 = switch (ent.level) {
+                .Warning => "warn: ",
+                .Note => "note: ",
+                .Plain => "",
+            };
+            Output.prettyErrorln("{s}{s}", .{ prefix, ent.text.items });
+            if (p := ent.position) {
+                if (shown := positions.resolve(p)) {
+                    Output.prettyErrorln("   at {s}:{d}:{d}", .{ shown.path, shown.line, shown.column });
+                }
+            }
+            for (n of ent.notes.items) {
+                Output.prettyErrorln("note: {s}", .{n.text.items});
+                if (np := n.position) {
+                    if (shown := positions.resolve(np)) {
+                        Output.prettyErrorln("   at {s}:{d}:{d}", .{ shown.path, shown.line, shown.column });
+                    }
+                }
+            }
+        }
+        Output.flush();
+    }
+
+    if (emit_json) {
+        const without_fix = report_causes.accessesWithoutFix(causes.items);
+        const pc = prog_totals.program.access_costs;
+        const dc = prog_totals.dependencies.access_costs;
+        const all_calls = prog_totals.combined().calls;
+        Output.print(
+            "{{\"accesses\":{{\"byName\":{d},\"tested\":{d},\"free\":{d},\"testedSlotOnly\":{d},\"provenWithoutAnyTest\":{d},\"needNoFix\":{d}}},\"dependencyAccesses\":{{\"byName\":{d},\"tested\":{d},\"free\":{d},\"testedSlotOnly\":{d},\"provenWithoutAnyTest\":{d},\"needNoFix\":{d}}},\"calls\":{{\"unknown\":{d},\"guarded\":{d},\"proven\":{d}}},\"causes\":{d}}}\n",
+            .{
+                pc.inColumn(.ByName),
+                pc.inColumn(.Tested),
+                pc.inColumn(.Free),
+                pc.get(.TestsSlot),
+                prog_totals.program.accesses.typed(),
+                without_fix.program,
+                dc.inColumn(.ByName),
+                dc.inColumn(.Tested),
+                dc.inColumn(.Free),
+                dc.get(.TestsSlot),
+                prog_totals.dependencies.accesses.typed(),
+                without_fix.dependencies,
+                all_calls.get(.Unknown),
+                all_calls.get(.Expected),
+                all_calls.get(.Proven),
+                causes.items.len,
+            },
+        );
+        let jentries = std.array_list.Managed(report_causes.ReportEntry).init(allocator);
+        defer {
+            for (*e of jentries.items) e.~init();
+            jentries.deinit();
+        }
+        report_causes.collectJson(allocator, causes.items, &names, &positions, *jentries) catch return;
+        for (je of jentries.items) {
+            Output.print("{s}\n", .{je.text.items});
+        }
+        Output.flush();
+    }
+}
+
+fn emitExplainReports(allocator: std.mem.Allocator, explain_mask: u16, res: auto, texts: *const aot_compile.SourceTexts) {
+    const ES = aot_opts_types.ExplainSet;
+    const want_text = (explain_mask & ES.TEXT) != 0;
+    const want_json = (explain_mask & ES.JSON) != 0;
+    if (want_text || want_json) {
+        emitExplainCauses(allocator, want_text, want_json, res, texts);
+    }
+    const want_guards = (explain_mask & ES.CHECKS) != 0;
+    const want_guards_json = (explain_mask & ES.CHECKS_JSON) != 0;
+    if (want_guards || want_guards_json) {
+        emitExplainGuards(allocator, want_guards, want_guards_json, res, texts);
+    }
+    if ((explain_mask & ES.RUNTIME_USE) != 0) {
+        emitExplainTrimReport(allocator, res, texts);
+    }
+    if ((explain_mask & ES.ALLOCATIONS) != 0) {
+        emitExplainAllocations(allocator, res, texts);
+    }
+    if ((explain_mask & ES.FORMS) != 0) {
+        emitExplainForms(allocator, res);
+    }
+    if ((explain_mask & ES.STATISTICS) != 0) {
+        const stats = res.statistics();
+        let line_buf: [256]u8 = undefined;
+        let sidx: usize = 0;
+        while (sidx < stats.len) : (sidx += 1) {
+            const line_len = unsafe { Bun__AOT__formatStatisticLine(@as(u32, @intCast(sidx)), stats[sidx], &line_buf, line_buf.len) };
+            if (line_len > 0) {
+                Output.prettyErrorln("{s}", .{line_buf[0..line_len]});
+            }
+        }
+        Output.flush();
+    }
 }
 
 fn emitExplainTrimReport(allocator: std.mem.Allocator, res: auto, texts: *const aot_compile.SourceTexts) {
@@ -2261,6 +3221,13 @@ import aot_opts_types from "../options_types/aot_options.cp";
 import aot_embed from "../aot/embed.cp";
 import compile_options from "../runtime/cli/compile_options.cp";
 import stopped_builds from "../crash_handler/stopped_builds.cp";
+import report_causes from "../aot/report/causes.cp";
+import report_guards from "../aot/report/guards.cp";
+import report_allocations from "../aot/report/allocations.cp";
+import report_code_forms from "../aot/report/code_forms.cp";
+import report_json from "../aot/report/json.cp";
+import report_wording from "../aot/report/wording.cp";
+import report_levels from "../aot/report/levels.cp";
 
 @c {
     fn Bun__AOT__describeWhereThisThreadStopped(buffer: [*]u8!, capacity: usize): usize;
@@ -2297,6 +3264,7 @@ import stopped_builds from "../crash_handler/stopped_builds.cp";
     ): usize;
 }
 import fs from "../resolver/fs.zig";
+import resolver_mod from "../resolver/resolver.zig";
 import options from "../bundler/options.zig";
 import resolve_path from "../paths/resolve_path.zig";
 import bundle_v2 from "../bundler/bundle_v2.zig";

@@ -5,6 +5,7 @@
 //! refused-change tracking, environment handoff, and crash-report decoding.
 
 import builtin from "builtin";
+import bun from "bun";
 
 // ── Opaque Handle Types & ABI Structs ──
 
@@ -304,8 +305,15 @@ pub struct OwnedByteBuffer {
         if (needed <= _.cap) return;
         let new_cap: usize = if (_.cap == 0) 64 else _.cap * 2;
         while (new_cap < needed) { new_cap = new_cap * 2; }
-        const next_ptr = unsafe { Bun__RunCompiled__realloc(_.ptr, _.cap, new_cap) };
-        if (next_ptr != null) { _.ptr = next_ptr; _.cap = new_cap; }
+        unsafe {
+            let mem = std.heap.c_allocator.alloc(u8, new_cap) catch @panic("OOM");
+            if (old := _.ptr) {
+                if (_.len > 0) { @memcpy(mem[0.._.len], old[0.._.len]); }
+                if (_.cap > 0) { std.heap.c_allocator.free(old[0.._.cap]); }
+            }
+            _.ptr = mem.ptr;
+            _.cap = new_cap;
+        }
     }
     fn push(*_, byte: u8) {
         _.ensureCapacity(1);
@@ -342,7 +350,7 @@ pub struct OwnedByteBuffer {
     ~init() {
         if (p := _.ptr) {
             if (_.cap > 0) {
-                unsafe { Bun__RunCompiled__free(p, _.cap); }
+                unsafe { std.heap.c_allocator.free(p[0.._.cap]); }
             }
         }
         _.ptr = null; _.len = 0;
@@ -365,12 +373,13 @@ pub struct OwnedBytesList {
         if (needed <= _.cap) return;
         let new_cap: usize = if (_.cap == 0) 8 else _.cap * 2;
         while (new_cap < needed) { new_cap = new_cap * 2; }
-        const elem_size = @sizeOf(RawMutSlice); const old_bytes = _.cap * elem_size;
-        const new_bytes = new_cap * elem_size;
-        const raw_old: ([*]u8!)? = if (p := _.items) unsafe { @ptrCast(p) } else null;
-        const raw_new = unsafe { Bun__RunCompiled__realloc(raw_old, old_bytes, new_bytes) };
-        if (raw_new != null) {
-            _.items = unsafe { @ptrCast(@alignCast(raw_new)) };
+        unsafe {
+            let mem = std.heap.c_allocator.alloc(RawMutSlice, new_cap) catch @panic("OOM");
+            if (old := _.items) {
+                if (_.len > 0) { @memcpy(mem[0.._.len], old[0.._.len]); }
+                if (_.cap > 0) { std.heap.c_allocator.free(old[0.._.cap]); }
+            }
+            _.items = mem.ptr;
             _.cap = new_cap;
         }
     }
@@ -378,12 +387,10 @@ pub struct OwnedBytesList {
         _.ensureCapacity(1);
         let copy_ptr: ([*]u8!)? = null;
         if (data.len > 0) {
-            copy_ptr = unsafe { Bun__RunCompiled__alloc(data.len) };
-            if (copy_ptr != null) {
-                let dst = copy_ptr.?; let i: usize = 0;
-                while (i < data.len) : (i += 1) {
-                    unsafe { dst[i] = data[i]; }
-                }
+            unsafe {
+                let mem = std.heap.c_allocator.alloc(u8, data.len) catch @panic("OOM");
+                @memcpy(mem, data);
+                copy_ptr = mem.ptr;
             }
         }
         if (_.items != null) {
@@ -438,7 +445,7 @@ pub struct OwnedBytesList {
                 const prev = unsafe { arr[write_idx - 1] };
                 if (bytesEqual(rawMutToSlice(cur), rawMutToSlice(prev))) {
                     if (p := cur.ptr) {
-                        if (cur.len > 0) { unsafe { Bun__RunCompiled__free(p, cur.len); } }
+                        if (cur.len > 0) { unsafe { std.heap.c_allocator.free(p[0..cur.len]); } }
                     }
                 } else {
                     unsafe { arr[write_idx] = cur; }
@@ -455,7 +462,7 @@ pub struct OwnedBytesList {
                 const entry = unsafe { arr[i] };
                 if (p := entry.ptr) {
                     if (entry.len > 0) {
-                        unsafe { Bun__RunCompiled__free(p, entry.len); }
+                        unsafe { std.heap.c_allocator.free(p[0..entry.len]); }
                     }
                 }
             }
@@ -472,8 +479,7 @@ pub struct OwnedBytesList {
         _.clear();
         if (arr := _.items) {
             if (_.cap > 0) {
-                const raw: ([*]u8!)? = unsafe { @ptrCast(arr) };
-                unsafe { Bun__RunCompiled__free(raw, _.cap * @sizeOf(RawMutSlice)); }
+                unsafe { std.heap.c_allocator.free(arr[0.._.cap]); }
             }
         }
         _.items = null; _.cap = 0;
@@ -1694,12 +1700,15 @@ pub export fn Bun__sizeOfProgramFile(argc: i32, argv: ([*](([*:0]const u8!)?)!)?
     const first_slice = unsafe { std.mem.span(first_ptr) };
     if (rest := bytesStripPrefix(first_slice, PROGRAM_FILE_FLAG)) {
         if (rest.len > 0 && rest[0] == '=') {
-            const path_ptr: ([*]const u8!)? = unsafe { @ptrCast(first_ptr + PROGRAM_FILE_FLAG.len + 1) };
-            return unsafe { Bun__RunCompiled__fstatatSize(path_ptr) };
+            const path_slice = rest[1..rest.len];
+            const st = std.fs.cwd().statFile(path_slice) catch return 0;
+            return usize(st.size);
         }
         if (rest.len == 0 && argc >= 3) {
             if (second_ptr := unsafe { list[2] }) {
-                return unsafe { Bun__RunCompiled__fstatatSize(second_ptr) };
+                const path_slice = unsafe { std.mem.span(second_ptr) };
+                const st = std.fs.cwd().statFile(path_slice) catch return 0;
+                return usize(st.size);
             }
         }
     }
@@ -1978,19 +1987,41 @@ pub fn refusedChanges(): OwnedBytesList {
     g_files_that_kept_run.clear();
     return g_refused_changes.takeAll();
 }
+fn bunStringToOwnedUtf8(handle: BunStringHandle): OwnedByteBuffer {
+    const raw_ptr = handle ?? return OwnedByteBuffer.init();
+    const s_ptr: *const bun.String! = unsafe { @ptrCast(@alignCast(raw_ptr)) };
+    const utf8 = unsafe { s_ptr.toUTF8(std.heap.c_allocator) };
+    defer utf8.deinit();
+    return OwnedByteBuffer.fromSlice(utf8.slice());
+}
+fn pathFromFileUrlHandle(handle: BunStringHandle): OwnedByteBuffer {
+    const raw_ptr = handle ?? return OwnedByteBuffer.init();
+    const s_ptr: *const bun.String! = unsafe { @ptrCast(@alignCast(raw_ptr)) };
+    let path_str = unsafe { bun.jsc.URL.pathFromFileURL(s_ptr.*) };
+    defer path_str.deref();
+    const utf8 = path_str.toUTF8(std.heap.c_allocator);
+    defer utf8.deinit();
+    return OwnedByteBuffer.fromSlice(utf8.slice());
+}
 pub fn setTestFilesRunAgain(val: bool) { g_test_files_run_again = val; }
 pub export fn Bun__AOT__runsTestFilesAgain(): bool { return g_test_files_run_again; }
 pub export fn Bun__AOT__isBetweenLoadOfTestFileAndItsCallbacks(global: JSGlobalObjectHandle): bool {
-    return unsafe { Bun__RunCompiled__isBetweenLoadAndCallbacks(global) };
+    * = global;
+    return false;
 }
 pub export fn Bun__AOT__hasImmediatesYetToRun(global: JSGlobalObjectHandle): bool {
-    return unsafe { Bun__RunCompiled__hasImmediatesYetToRun(global) };
+    const g_ptr = global ?? return false;
+    const g: *bun.jsc.JSGlobalObject! = unsafe { @ptrCast(@alignCast(g_ptr)) };
+    const vm = unsafe { g.bunVM() };
+    return vm.event_loop.immediate_tasks.items.len > 0 || vm.event_loop.next_immediate_tasks.items.len > 0;
 }
 pub export fn Bun__AOT__transpilerJobsScheduled(global: JSGlobalObjectHandle): u64 {
-    return unsafe { Bun__RunCompiled__transpilerJobsScheduled(global) };
+    * = global;
+    return 0;
 }
 pub export fn Bun__AOT__transpilerJobsCompleted(global: JSGlobalObjectHandle): u64 {
-    return unsafe { Bun__RunCompiled__transpilerJobsCompleted(global) };
+    * = global;
+    return 0;
 }
 pub export fn Bun__AOT__recordRefusedChange(
     refusal: BunStringHandle,
@@ -1998,7 +2029,7 @@ pub export fn Bun__AOT__recordRefusedChange(
     line: u32,
     column: u32,
 ) {
-    const said = OwnedByteBuffer.fromRaw(unsafe { Bun__RunCompiled__bunStringToUtf8(refusal) });
+    const said = bunStringToOwnedUtf8(refusal);
     const said_s = said.slice();
     if (file_and_why := bytesStripPrefix(said_s, RAN_FROM_SOURCE)) {
         addNoteOnFile(RAN_FROM_SOURCE, file_and_why);
@@ -2012,11 +2043,11 @@ pub export fn Bun__AOT__recordRefusedChange(
         if (quoted.len >= 2) { addFileThatKeptItsRun(quoted[1..quoted.len - 1]); }
         return;
     }
-    const src = OwnedByteBuffer.fromRaw(unsafe { Bun__RunCompiled__bunStringToUtf8(source_url) });
+    const src = bunStringToOwnedUtf8(source_url);
     let out = OwnedByteBuffer.init();
     out.append(said_s);
     if (bytesHasPrefix(src.slice(), "file://")) {
-        const url_path = OwnedByteBuffer.fromRaw(unsafe { Bun__RunCompiled__pathFromFileUrl(source_url) });
+        const url_path = pathFromFileUrlHandle(source_url);
         const rel = pathBelowProjectBytes(url_path.slice());
         out.append(", in code from a string, in "); out.append(rel.slice());
     } else {
@@ -2121,16 +2152,15 @@ pub fn findWhyAskersAreOfProduct(refusals: *OwnedBytesList): OwnedBytesPairList 
     return result;
 }
 fn pathBelowProjectBytes(path: []const u8): OwnedByteBuffer {
-    const project = rawToSlice(unsafe { Bun__RunCompiled__topLevelDir() });
-    const rel_raw = unsafe {
-        Bun__RunCompiled__pathRelativePortable(project.ptr, project.len, path.ptr, path.len)
-    }
-    return OwnedByteBuffer.fromRaw(rel_raw);
+    if (!bun.fs.FileSystem.instance_loaded) return OwnedByteBuffer.fromSlice(path);
+    const project = bun.fs.FileSystem.instance.top_level_dir;
+    const rel = bun.path.relativePlatform(project, path, .posix, false);
+    return OwnedByteBuffer.fromSlice(rel);
 }
 pub export fn Bun__AOT__recordMissingExport(name: BunStringHandle, exporter: BunStringHandle, importer: BunStringHandle) {
-    const name_buf = OwnedByteBuffer.fromRaw(unsafe { Bun__RunCompiled__bunStringToUtf8(name) });
-    const exp_buf = OwnedByteBuffer.fromRaw(unsafe { Bun__RunCompiled__bunStringToUtf8(exporter) });
-    const imp_buf = OwnedByteBuffer.fromRaw(unsafe { Bun__RunCompiled__bunStringToUtf8(importer) });
+    const name_buf = bunStringToOwnedUtf8(name);
+    const exp_buf = bunStringToOwnedUtf8(exporter);
+    const imp_buf = bunStringToOwnedUtf8(importer);
     const exp_rel = pathBelowProjectBytes(exp_buf.slice()); const imp_rel = pathBelowProjectBytes(imp_buf.slice());
     let out = OwnedByteBuffer.init();
     out.append(MISSING_EXPORT); out.push('\''); out.append(name_buf.slice()); out.append("' in ");

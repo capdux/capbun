@@ -3992,3 +3992,8 @@
 - **`coverage.test.ts` (51p/4f → 54p/1f)**：`P.cp:7471` 过滤非 bundle 模式 `?` 路径、`lowerDecorators.cp` 合成 `#private` 节点改用 `logger.Loc.Empty`、`resolver.cp`+`RuntimeTranspilerStore.cp` 消除 Worker 宏解析 `ThreadLock` 崩溃、`transpiler.cp:1186` 统一 `lower_using = true`。
 - **AOT #1 & #4 合入**：`bundle-functions.ts` 补齐 `JSC::AOT::hasBuiltinFunction` 分发、`InternalModuleRegistry.cpp` 补齐 `evaluateBuiltinModule`/`rejectsLibrarySource`；`cli.cp`/`Arguments.cp`/`embed.cp`/`build_command.cp` 接通 `--explain` 全 8 报告、glob/bin 入口与 `--aot-program-file`。
 - **`test/internal/trim/` 解冻 +3 FULL PASS**：`VirtualMachine.cp:3201` `ThreadLock` 修复后，`link-macho-layout` (44/0)、`link-macho` (163/0/3s)、`link-coff-freestanding` (150/0) 全部一次全绿。
+
+## 2027-01-02 Wave 20 关键技术总结
+- **`test/aot/engine/native-{2,4,7,8,10}` (+5 FULL PASS)**：利用缓存 `libtestaot-objects.a` 链接的 `build/debug/testaot` + `jsc` 一次性跑通 5 个 `native` 分片（各 16p/0f），其余 4 个分片 15/16 零失败正以 480s 复核。
+- **`coverage.test.ts` (55p/0f FULL PASS)**：`lowerDecorators.cp` 为 `#private` 装饰器合成 getter/setter/accessor 清除 `key_expr.loc` 及内部表达式 `loc`，彻底消除多余未调用函数计数。
+- **AOT 模块解析与运行期导出升级**：`compile.cp` + `ast_lower.cp` + `build_command.cp` 接入真实 `Resolver.resolve()` 并移除 `./`/`../` 限制；`run_compiled.cp` 8 个导出 + `compiled_program.cp` `Bun__AOT__computeFileStamp` 接入 `bun.cp` 替换 `BunAOTCompatStubs.cpp` 9 处桩函数，`compile-command.test.ts` 跃升至 `28p/23f`（12s）。

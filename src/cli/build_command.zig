@@ -93,7 +93,15 @@ pub const aot_opts_types = @import("../options_types/aot_options.zig");
 pub const aot_embed = @import("../aot/embed.zig");
 pub const compile_options = @import("../runtime/cli/compile_options.zig");
 pub const stopped_builds = @import("../crash_handler/stopped_builds.zig");
+pub const report_causes = @import("../aot/report/causes.zig");
+pub const report_guards = @import("../aot/report/guards.zig");
+pub const report_allocations = @import("../aot/report/allocations.zig");
+pub const report_code_forms = @import("../aot/report/code_forms.zig");
+pub const report_json = @import("../aot/report/json.zig");
+pub const report_wording = @import("../aot/report/wording.zig");
+pub const report_levels = @import("../aot/report/levels.zig");
 pub const fs = @import("../resolver/fs.zig");
+pub const resolver_mod = @import("../resolver/resolver.zig");
 pub const options = @import("../bundler/options.zig");
 pub const resolve_path = @import("../paths/resolve_path.zig");
 pub const bundle_v2 = @import("../bundler/bundle_v2.zig");
@@ -356,13 +364,22 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                         opts.output = (opts.output | (aot_engine.OUTPUT_OBFUSCATE | aot_engine.OUTPUT_KEEPS_FUNCTION_NAMES));
                     }
                 }
-                const explain_trim = (if (ctx.bundler_options.explain) |ev| strings.eqlComptime(ev, "trim") else false);
-                if (explain_trim) {
+                const explain_mask = ctx.bundler_options.explain_mask;
+                const ES = aot_opts_types.ExplainSet;
+                if (((explain_mask & (ES.TEXT | ES.JSON)) != 0)) {
+                    opts.reports = (opts.reports | (aot_engine.REPORT_FLOW | aot_engine.REPORT_ACCESS_COUNTS));
+                }
+                if (((explain_mask & ((ES.CHECKS | ES.CHECKS_JSON) | ES.FORMS)) != 0)) {
+                    opts.reports = (opts.reports | aot_engine.REPORT_FLOW);
+                }
+                if (((explain_mask & ES.STATISTICS) != 0)) {
+                    opts.reports = (opts.reports | aot_engine.REPORT_ACCESS_COUNTS);
+                }
+                if (((explain_mask & ES.RUNTIME_USE) != 0)) {
                     opts.reports = (opts.reports | aot_engine.REPORT_USES);
                 }
-                const explain_statistics = (if (ctx.bundler_options.explain) |ev| strings.eqlComptime(ev, "statistics") else false);
-                if (explain_statistics) {
-                    opts.reports = (opts.reports | aot_engine.REPORT_ACCESS_COUNTS);
+                if (((explain_mask & ES.ALLOCATIONS) != 0)) {
+                    opts.reports = (opts.reports | aot_engine.REPORT_ALLOCATIONS);
                 }
                 if (ctx.bundler_options.aot_references) |refs| {
                     _ = &refs;
@@ -459,6 +476,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                         }
                     }
                 }
+                _ = resolveAndExpandCompileEntryPoints(ctx.allocator, ctx.bundler_options.is_compile_command, (&this_transpiler.options.entry_points), (&outfile));
                 if ((this_transpiler.options.entry_points.len == 0)) {
                     _ = Output.prettyErrorln("<r><red>error<r><d>:<r> Missing entrypoints. What would you like to bundle?", .{});
                     _ = Global.exit(1);
@@ -476,7 +494,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     use_4stage = (!((pipeline_env.len == 1) and (pipeline_env[0] == 48)));
                 }
                 const aot_cwd: []const u8 = (if ((fs.FileSystem.instance.top_level_dir.len > 0)) fs.FileSystem.instance.top_level_dir else ".");
-                const fwd_opts = AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = ctx.bundler_options.compile_runtime, .compile_inspector = ctx.bundler_options.compile_inspector, .compile_in_place = ctx.bundler_options.compile_in_place, .obfuscate = ctx.bundler_options.obfuscate, .aot_allow_code_from_disk = ctx.bundler_options.aot_allow_code_from_disk, .aot_record_order = ctx.bundler_options.aot_record_order, .aot_symbols = ctx.bundler_options.aot_symbols, .aot_erase_types = ctx.bundler_options.aot_erase_types, .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .builtin_modules = ctx.bundler_options.builtin_modules, .minify_identifiers = this_transpiler.options.minify_identifiers, .minify_whitespace = this_transpiler.options.minify_whitespace, .minify_syntax = this_transpiler.options.minify_syntax, .keep_names = this_transpiler.options.keep_names, .ignore_dce_annotations = this_transpiler.options.ignore_dce_annotations, .cwd = aot_cwd, .external = ctx.args.external, .packages_external = ((ctx.args.packages != null) and (ctx.args.packages.? == .external)), .preloads = ctx.preloads, .user_define_keys = aot_user_define_keys };
+                const fwd_opts = AotForwardOptions{ .compile_function_source = ctx.bundler_options.compile_function_source, .compile_runtime = ctx.bundler_options.compile_runtime, .compile_inspector = ctx.bundler_options.compile_inspector, .compile_in_place = ctx.bundler_options.compile_in_place, .obfuscate = ctx.bundler_options.obfuscate, .aot_allow_code_from_disk = ctx.bundler_options.aot_allow_code_from_disk, .aot_record_order = ctx.bundler_options.aot_record_order, .aot_symbols = ctx.bundler_options.aot_symbols, .aot_erase_types = ctx.bundler_options.aot_erase_types, .aot_huge_heap = ctx.bundler_options.aot_huge_heap, .builtin_modules = ctx.bundler_options.builtin_modules, .minify_identifiers = this_transpiler.options.minify_identifiers, .minify_whitespace = this_transpiler.options.minify_whitespace, .minify_syntax = this_transpiler.options.minify_syntax, .keep_names = this_transpiler.options.keep_names, .ignore_dce_annotations = this_transpiler.options.ignore_dce_annotations, .cwd = aot_cwd, .external = ctx.args.external, .packages_external = ((ctx.args.packages != null) and (ctx.args.packages.? == .external)), .preloads = ctx.preloads, .user_define_keys = aot_user_define_keys, .explain_mask = explain_mask };
                 var aot_texts = aot_compile.SourceTexts.init(ctx.allocator);
                 _ = &aot_texts;
                 defer {
@@ -636,23 +654,46 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     } else {
                         if (res.image()) |img| {
                             _ = &img;
-                            if ((!ctx.bundler_options.compile_runtime)) {
-                                const raw_out_path = (if ((outfile.len > 0)) outfile else brk: {
-                                const base = std.fs.path.basename(entry_path);
-                                const ext = std.fs.path.extension(base);
-                                const stem = (if ((ext.len > 0)) base[0..(base.len - ext.len)] else base);
-                                break :brk (if ((stem.len > 0)) stem else "aot-out");
-});
-                                const prog_file = (blk_catch_15: { break :blk_catch_15 ((std.fs.cwd().createFile(raw_out_path, .{ .truncate = true })) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to create output file \"{s}\": {s}", .{ raw_out_path, @errorName(e) });
-                                _ = Global.exit(1);
-                                return; }); });
+                            const asks_for_this_bun = (((ctx.bundler_options.compile_executable_path == null) and (compile_target.os == bun.Environment.os)) and (compile_target.arch == bun.Environment.arch));
+                            const has_launcher = ((ctx.bundler_options.compile_runtime and asks_for_this_bun) and aot_embed.writesProgramAlone());
+                            if ((has_launcher or (!ctx.bundler_options.compile_runtime))) {
+                                var eff_outfile: []const u8 = outfile;
+                                _ = &eff_outfile;
+                                var eff_outfile_owned: ?[]u8 = null;
+                                _ = &eff_outfile_owned;
                                 defer {
-                                _ = prog_file.close();
+                                if (eff_outfile_owned) |eo| {
+                                    _ = &eo;
+                                    _ = ctx.allocator.free(eo);
                                 }
-                                _ = (blk_catch_16: { break :blk_catch_16 ((prog_file.writeAll(img)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to write output file \"{s}\": {s}", .{ raw_out_path, @errorName(e) });
-                                _ = Global.exit(1);
-                                return; }); });
-                                embed_ok = true;
+                                }
+                                if (((!ctx.bundler_options.compile_runtime) and ((eff_outfile.len == 0) or strings.eqlComptime(eff_outfile, ".")))) {
+                                    const base = std.fs.path.basename(entry_path);
+                                    const ext = std.fs.path.extension(base);
+                                    var stem = (if ((ext.len > 0)) base[0..(base.len - ext.len)] else base);
+                                    _ = &stem;
+                                    if ((strings.eqlComptime(stem, "index") and (eff_outfile.len == 0))) {
+                                        if (std.fs.path.dirname(entry_path)) |dir_p| {
+                                            _ = &dir_p;
+                                            const dir_base = std.fs.path.basename(dir_p);
+                                            if ((((dir_base.len > 0) and (!strings.eqlComptime(dir_base, "."))) and (!strings.eqlComptime(dir_base, "..")))) {
+                                                stem = dir_base;
+                                            }
+                                        }
+                                    }
+                                    if ((stem.len == 0)) {
+                                        stem = "index";
+                                    }
+                                    eff_outfile_owned = ((std.fmt.allocPrint(ctx.allocator, "{s}.aot", .{ stem })) catch null);
+                                    if (eff_outfile_owned) |eo| {
+                                        _ = &eo;
+                                        eff_outfile = eo;
+                                    }
+                                }
+                                embed_ok = aot_embed.writeProgramFile(ctx.allocator, img, eff_outfile, entry_path, has_launcher);
+                                if ((embed_ok and (!ctx.bundler_options.compile_runtime))) {
+                                    _ = printProgramFileRunWith(ctx.allocator, eff_outfile);
+                                }
                             } else {
                                 embed_ok = aot_embed.embedIntoExecutable(ctx.allocator, img, outfile, entry_path, ctx.bundler_options.windows, compile_target, ctx.bundler_options.compile_executable_path, (if (ctx.bundler_options.aot_symbols) res.symbols() else ""));
                             }
@@ -666,25 +707,8 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                         _ = Output.flush();
                     }
                 }
-                if (((explain_trim and (err_bytes.len == 0)) and (img_len > 0))) {
-                    _ = emitExplainTrimReport(ctx.allocator, (&res), (&aot_texts));
-                }
-                if (((explain_statistics and (err_bytes.len == 0)) and (img_len > 0))) {
-                    const stats = res.statistics();
-                    var line_buf: [256]u8 = undefined;
-                    _ = &line_buf;
-                    var sidx: usize = 0;
-                    _ = &sidx;
-                    while ((sidx < stats.len)) : (sidx = (sidx + 1)) {
-                        const line_len = (blk_u_5: {
-                        break :blk_u_5 Bun__AOT__formatStatisticLine(@as(u32, @intCast(sidx)), stats[@as(usize, @intCast(sidx))], (&line_buf), line_buf.len);
-
-});
-                        if ((line_len > 0)) {
-                            _ = Output.prettyErrorln("{s}", .{ line_buf[0..line_len] });
-                        }
-                    }
-                    _ = Output.flush();
+                if ((((explain_mask != 0) and (err_bytes.len == 0)) and (img_len > 0))) {
+                    _ = emitExplainReports(ctx.allocator, explain_mask, (&res), (&aot_texts));
                 }
                 _ = (blk: { if (!__res_moved) { __res_moved = true; res.__cp_deinit(); } break :blk {}; });
                 _ = Global.exit((if (embed_ok) 0 else 1));
@@ -792,7 +816,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
             }
             break :brk2 ((resolve_path.getIfExistsLongestCommonPath(this_transpiler.options.entry_points)) orelse (@as([]const u8, ".")));
 };
-            var dir = bun.FD.fromStdDir((blk_catch_17: { break :blk_catch_17 ((bun.openDirForPath((&try std.posix.toPosixPath(path)))) catch |e| { _ = &e; const err_name = (if ((e == error.FileNotFound)) "ENOENT" else (if ((e == error.NotDir)) "ENOTDIR" else (if ((e == error.AccessDenied)) "EACCES" else @errorName(e))));
+            var dir = bun.FD.fromStdDir((blk_catch_16: { break :blk_catch_16 ((bun.openDirForPath((&try std.posix.toPosixPath(path)))) catch |e| { _ = &e; const err_name = (if ((e == error.FileNotFound)) "ENOENT" else (if ((e == error.NotDir)) "ENOTDIR" else (if ((e == error.AccessDenied)) "EACCES" else @errorName(e))));
             _ = Output.prettyErrorln("<r><red>error<r><d>:<r> could not open the root directory {f}: {s}", .{ bun.fmt.quote(path), err_name });
             Global.exit(1); }); }));
             _ = &dir;
@@ -801,7 +825,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
             var ___dir_guard_moved = false; _ = &___dir_guard_moved;
             defer if (!___dir_guard_moved) { ___dir_guard_moved = true; cp_drop(_dir_guard); };
             _ = &_dir_guard;
-            break :brk1 (blk_catch_18: { break :blk_catch_18 ((dir.getFdPath((&src_root_dir_buf))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>{s}<r> resolving root directory {f}", .{ @errorName(e), bun.fmt.quote(path) });
+            break :brk1 (blk_catch_17: { break :blk_catch_17 ((dir.getFdPath((&src_root_dir_buf))) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>{s}<r> resolving root directory {f}", .{ @errorName(e), bun.fmt.quote(path) });
             Global.exit(1); }); });
 };
             this_transpiler.options.root_dir = src_root_dir;
@@ -811,10 +835,10 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
             this_transpiler.options.env.prefix = ctx.bundler_options.env_prefix;
             const requested_node_env: transpiler.RequestedNodeEnv = (if (ctx.bundler_options.development) .development else (if (ctx.bundler_options.production) .production else .production_by_default));
             _ = try this_transpiler.setNodeEnvOfProcess(requested_node_env);
-            _ = (blk_catch_19: { break :blk_catch_19 ((this_transpiler.configureDefines()) catch |e| { _ = &e; if ((log.msgs.items.len > 0)) {
-                _ = (blk_catch_20: { break :blk_catch_20 ((log.print(Output.errorWriter())) catch |__ce_20| { _ = &__ce_20;  }); });
+            _ = (blk_catch_18: { break :blk_catch_18 ((this_transpiler.configureDefines()) catch |e| { _ = &e; if ((log.msgs.items.len > 0)) {
+                _ = (blk_catch_19: { break :blk_catch_19 ((log.print(Output.errorWriter())) catch |__ce_19| { _ = &__ce_19;  }); });
             } else {
-                _ = (blk_catch_21: { break :blk_catch_21 ((Output.errorWriter().print("error: {s}\n", .{ @errorName(e) })) catch |__ce_21| { _ = &__ce_21;  }); });
+                _ = (blk_catch_20: { break :blk_catch_20 ((Output.errorWriter().print("error: {s}\n", .{ @errorName(e) })) catch |__ce_20| { _ = &__ce_20;  }); });
             }
             _ = Output.flush();
             exitOrWatch(1, (ctx.debug.hot_reload == .watch)); }); });
@@ -903,7 +927,7 @@ this_transpiler.options.macro_remap = macros;
                     const abs_mf = ctx.bundler_options.abs_paths_metafile;
                     var cwd_buf: bun.PathBuffer = undefined;
                     _ = &cwd_buf;
-                    const cwd = (blk_catch_22: { break :blk_catch_22 ((bun.getcwd((&cwd_buf))) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 ""; }); });
+                    const cwd = (blk_catch_21: { break :blk_catch_21 ((bun.getcwd((&cwd_buf))) catch |__ce_21| { _ = &__ce_21; break :blk_catch_21 ""; }); });
                     var src_contents_list = std.array_list.Managed([]const u8).init(allocator);
                     _ = &src_contents_list;
                     defer {
@@ -1106,7 +1130,7 @@ _ = Output.err(e, "could not write metafile {f}", .{ bun.fmt.quote(ctx.bundler_o
 }
                     }
                     if ((ctx.bundler_options.metafile_md.len > 0)) {
-                        const metafile_md = (blk_catch_25: { break :blk_catch_25 ((MetafileBuilder.generateMarkdown(allocator, metafile_json)) catch |e| { _ = &e; break :blk_catch_25 blk: {
+                        const metafile_md = (blk_catch_24: { break :blk_catch_24 ((MetafileBuilder.generateMarkdown(allocator, metafile_json)) catch |e| { _ = &e; break :blk_catch_24 blk: {
                         _ = Output.warn("Failed to generate markdown metafile: {s}", .{ @errorName(e) });
                         break :blk null;
 }; }); });
@@ -1151,7 +1175,7 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
                 }
                 this_transpiler.resolver.opts.entry_naming = this_transpiler.options.entry_naming;
             }
-            const build_result = (blk_catch_26: { break :blk_catch_26 ((BundleV2.generateFromCLI((&this_transpiler), allocator, bun.jsc.AnyEventLoop.init(ctx.allocator), (ctx.debug.hot_reload == .watch), (&reachable_file_count), (&minify_duration), (&input_code_length), fetcher)) catch |e| { _ = &e; if ((log.msgs.items.len > 0)) {
+            const build_result = (blk_catch_25: { break :blk_catch_25 ((BundleV2.generateFromCLI((&this_transpiler), allocator, bun.jsc.AnyEventLoop.init(ctx.allocator), (ctx.debug.hot_reload == .watch), (&reachable_file_count), (&minify_duration), (&input_code_length), fetcher)) catch |e| { _ = &e; if ((log.msgs.items.len > 0)) {
                 _ = try log.print(Output.errorWriter());
             } else {
                 _ = try Output.errorWriter().print("error: {s}", .{ @errorName(e) });
@@ -1184,7 +1208,7 @@ _ = Output.err(e, "could not write metafile {f}", .{ bun.fmt.quote(ctx.bundler_o
 }
                 }
                 if ((ctx.bundler_options.metafile_md.len > 0)) {
-                    const metafile_md = (blk_catch_27: { break :blk_catch_27 ((MetafileBuilder.generateMarkdown(allocator, metafile_json)) catch |e| { _ = &e; break :blk_catch_27 blk: {
+                    const metafile_md = (blk_catch_26: { break :blk_catch_26 ((MetafileBuilder.generateMarkdown(allocator, metafile_json)) catch |e| { _ = &e; break :blk_catch_26 blk: {
                     _ = Output.warn("Failed to generate markdown metafile: {s}", .{ @errorName(e) });
                     break :blk null;
 }; }); });
@@ -1292,7 +1316,7 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
                     root_path = ".";
                 }
             }
-            const root_dir = (if (((root_path.len == 0) or strings.eqlComptime(root_path, "."))) std.fs.cwd() else (blk_catch_28: { break :blk_catch_28 ((std.fs.cwd().makeOpenPath(root_path, .{})) catch |e| { _ = &e; _ = Output.err(e, "could not open output directory {f}", .{ bun.fmt.quote(root_path) });
+            const root_dir = (if (((root_path.len == 0) or strings.eqlComptime(root_path, "."))) std.fs.cwd() else (blk_catch_27: { break :blk_catch_27 ((std.fs.cwd().makeOpenPath(root_path, .{})) catch |e| { _ = &e; _ = Output.err(e, "could not open output directory {f}", .{ bun.fmt.quote(root_path) });
             _ = exitOrWatch(1, (ctx.debug.hot_reload == .watch));
             unreachable; }); }));
             var all_paths = try ctx.allocator.alloc(string, output_files.len);
@@ -1302,8 +1326,8 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_16 = output_files.len;
-                while (i < __end_16) : (i += 1) {
+                const __end_15 = output_files.len;
+                while (i < __end_15) : (i += 1) {
                     all_paths[@as(usize, @intCast(i))] = output_files[@as(usize, @intCast(i))].dest_path;
                 }
             }
@@ -1331,7 +1355,7 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
                         }
                     }
                 }
-                const result = (blk_catch_29: { break :blk_catch_29 ((bun.StandaloneModuleGraph.toExecutable(compile_target, allocator, output_files, root_dir, this_transpiler.options.public_path, outfile, this_transpiler.env, this_transpiler.options.output_format, ctx.bundler_options.windows, ((ctx.bundler_options.compile_exec_argv) orelse (@as([]const u8, ""))), ctx.bundler_options.compile_executable_path, .{ .disable_default_env_files = (!ctx.bundler_options.compile_autoload_dotenv), .disable_autoload_bunfig = (!ctx.bundler_options.compile_autoload_bunfig), .disable_autoload_tsconfig = (!ctx.bundler_options.compile_autoload_tsconfig), .disable_autoload_package_json = (!ctx.bundler_options.compile_autoload_package_json) }, .{ .jit_policy = ctx.bundler_options.compile_jit_policy })) catch |e| { _ = &e; _ = Output.printErrorln("failed to create executable: {s}", .{ @errorName(e) });
+                const result = (blk_catch_28: { break :blk_catch_28 ((bun.StandaloneModuleGraph.toExecutable(compile_target, allocator, output_files, root_dir, this_transpiler.options.public_path, outfile, this_transpiler.env, this_transpiler.options.output_format, ctx.bundler_options.windows, ((ctx.bundler_options.compile_exec_argv) orelse (@as([]const u8, ""))), ctx.bundler_options.compile_executable_path, .{ .disable_default_env_files = (!ctx.bundler_options.compile_autoload_dotenv), .disable_autoload_bunfig = (!ctx.bundler_options.compile_autoload_bunfig), .disable_autoload_tsconfig = (!ctx.bundler_options.compile_autoload_tsconfig), .disable_autoload_package_json = (!ctx.bundler_options.compile_autoload_package_json) }, .{ .jit_policy = ctx.bundler_options.compile_jit_policy })) catch |e| { _ = &e; _ = Output.printErrorln("failed to create executable: {s}", .{ @errorName(e) });
                 Global.exit(1); }); });
                 if ((result != .success)) {
                     _ = Output.printErrorln("{s}", .{ result.err.slice() });
@@ -1351,8 +1375,8 @@ _ = Output.err(e, "could not write metafile-md {f}", .{ bun.fmt.quote(ctx.bundle
 });
                             var pathbuf: bun.PathBuffer = undefined;
                             _ = &pathbuf;
-                            switch (bun.jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&pathbuf), .{ .data = .{ .buffer = .{ .buffer = .{ .ptr = (blk_u_19: {
-                            break :blk_u_19 @constCast(sourcemap_bytes.ptr);
+                            switch (bun.jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&pathbuf), .{ .data = .{ .buffer = .{ .buffer = .{ .ptr = (blk_u_18: {
+                            break :blk_u_18 @constCast(sourcemap_bytes.ptr);
 
 }), .len = @as(u32, @truncate(sourcemap_bytes.len)), .byte_len = @as(u32, @truncate(sourcemap_bytes.len)) } } }, .encoding = .buffer, .dirfd = .fromStdDir(root_dir), .file = .{ .path = .{ .string = bun.PathString.init(map_basename) } } })) {
 .err => |e| {
@@ -1401,7 +1425,7 @@ else => 0,
             }
             for (cp_mut_slice(&output_files)) |*f| {
                 _ = &f;
-                _ = (blk_catch_30: { break :blk_catch_30 (((f.*).writeToDisk(root_dir, from_path)) catch |e| { _ = &e; _ = Output.err(e, "failed to write file '{f}'", .{ bun.fmt.quote((f.*).dest_path) });
+                _ = (blk_catch_29: { break :blk_catch_29 (((f.*).writeToDisk(root_dir, from_path)) catch |e| { _ = &e; _ = Output.err(e, "failed to write file '{f}'", .{ bun.fmt.quote((f.*).dest_path) });
                 had_err = true;
                 continue; }); });
                 _ = bun.debugAssert((!std.fs.path.isAbsolute((f.*).dest_path)));
@@ -1486,6 +1510,12 @@ pub const AotForwardOptions = struct {
     entry_points_run_again: bool = false,
     runs_in_several_realms: bool = false,
     test_files: []const []const u8 = &.{},
+    explain_mask: u16 = 0,
+};
+
+pub const AotResolveState = struct {
+    resolver: *resolver_mod.Resolver,
+    externals: *const aot_options.Externals,
 };
 
 pub const TrimFeatureWitness = struct {
@@ -1498,6 +1528,11 @@ pub const TrimFeatureWitness = struct {
 pub const UnseenCodeInfo = struct {
     code: []const u8,
     sentence: []const u8,
+};
+
+pub const ResolvedInstalledBin = struct {
+    rel_path: []const u8,
+    pkg_name: []const u8,
 };
 
 pub const CarrierInfo = struct {
@@ -1616,6 +1651,79 @@ else => false,
 });
 }
 
+pub fn aotMatchesExternals(externals: *const aot_options.Externals, spec: []const u8) bool {
+        const ext = (blk_u_22: {
+        break :blk_u_22 externals;
+
+});
+        if (ext.are_all_packages) {
+            if ((((!std.mem.startsWith(u8, spec, "./")) and (!std.mem.startsWith(u8, spec, "../"))) and (!std.mem.startsWith(u8, spec, "/")))) {
+                return true;
+            }
+        }
+        for (ext.packages.items) |pkg| {
+            _ = &pkg;
+            const p = pkg.items;
+            if (std.mem.eql(u8, spec, p)) {
+                return true;
+            }
+            if ((((spec.len > p.len) and std.mem.startsWith(u8, spec, p)) and (spec[@as(usize, @intCast(p.len))] == 47))) {
+                return true;
+            }
+        }
+        for (ext.paths.items) |ep| {
+            _ = &ep;
+            if (std.mem.eql(u8, spec, ep.items)) {
+                return true;
+            }
+        }
+        for (ext.patterns.items) |pat| {
+            _ = &pat;
+            const pre = pat.first.items;
+            const suf = pat.second.items;
+            if ((((spec.len >= (pre.len + suf.len)) and std.mem.startsWith(u8, spec, pre)) and std.mem.endsWith(u8, spec, suf))) {
+                return true;
+            }
+        }
+        return false;
+}
+
+pub fn aotResolveModuleCallback(ctx: ?*anyopaque, allocator: std.mem.Allocator, importer: []const u8, specifier: []const u8) ?[]u8 {
+        if ((specifier.len == 0)) {
+            return null;
+        }
+        if (((std.mem.startsWith(u8, specifier, "bun:") or std.mem.startsWith(u8, specifier, "node:")) or std.mem.eql(u8, specifier, "bun"))) {
+            return null;
+        }
+        const raw_ctx = ((ctx) orelse { return null; });
+        const state: *AotResolveState = (blk_u_26: {
+        break :blk_u_26 @ptrCast(@alignCast(raw_ctx));
+
+});
+        if (aotMatchesExternals((blk_u_27: {
+        break :blk_u_27 state.externals;
+
+}), specifier)) {
+            return null;
+        }
+        const source_dir = ((std.fs.path.dirname(importer)) orelse (@as([]const u8, ".")));
+        const res = (blk_u_28: {
+        break :blk_u_28 (blk_catch_30: { break :blk_catch_30 ((state.resolver.resolve(source_dir, specifier, .stmt)) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 (blk_catch_31: { break :blk_catch_31 ((state.resolver.resolve(source_dir, specifier, .require)) catch |__ce_31| { _ = &__ce_31; return null; }); }); }); });
+
+});
+        if (res.flags.is_external) {
+            return null;
+        }
+        if (res.pathConst()) |p| {
+            _ = &p;
+            if (((!p.isFile()) or (p.text.len == 0))) {
+                return null;
+            }
+            return ((allocator.dupe(u8, p.text)) catch null);
+        }
+        return null;
+}
+
 pub fn emitProgramVia4Stage(allocator: std.mem.Allocator, entry_points: []const []const u8, debug_aot: bool, carrier_id: [16]u8, fwd: AotForwardOptions) !aot_compile.ProgramBytes {
         return emitProgramVia4StageWithTexts(allocator, entry_points, debug_aot, carrier_id, fwd, null);
 }
@@ -1641,6 +1749,7 @@ pub fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points:
         aot_raw.runs_tests = fwd.runs_tests;
         aot_raw.entry_points_run_again = fwd.entry_points_run_again;
         aot_raw.runs_in_several_realms = fwd.runs_in_several_realms;
+        aot_raw.explain = aot_opts_types.ExplainSet.fromBits(fwd.explain_mask);
         for (cp_iter_slice(fwd.user_define_keys)) |k| {
             _ = &k;
             _ = aot_raw.user_defined_names.pushSlice(k);
@@ -1722,8 +1831,8 @@ pub fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points:
             _ = try pb.appendSlice(pre);
             _ = try load.paths_of_preloads.append(pb);
         }
-        var compile_opts = aot_options.Options{ .aot = (blk_u_27: {
-        break :blk_u_27 (&aot_raw);
+        var compile_opts = aot_options.Options{ .aot = (blk_u_33: {
+        break :blk_u_33 (&aot_raw);
 
 }), .executable_identity = aot_options.ExecutableIdentity{ .bytes = carrier_id }, .image_form = null, .entry_points = ep_list, .load = load, .paths = paths, .removable = aot_options.RemovableOptions{ .ignores_pure_annotations = fwd.ignore_dce_annotations, .is_told_to_minify_syntax = fwd.minify_syntax, .keeps_names = fwd.keep_names }, .lists_modules = false, .minifies_identifiers = fwd.minify_identifiers, .minifies_whitespace = fwd.minify_whitespace };
         _ = &compile_opts;
@@ -1771,15 +1880,77 @@ pub fn emitProgramVia4StageWithTexts(allocator: std.mem.Allocator, entry_points:
             _ = try file_buf.appendSlice(abs_ep);
             _ = try compile_opts.paths.entry_point_file_names.append(file_buf);
         }
+        var res_log = bun.logger.Log.init(allocator);
+        _ = &res_log;
+        defer {
+        _ = res_log.deinit();
+        }
+        var res_bundle_opts: ?options.BundleOptions = null;
+        _ = &res_bundle_opts;
+        defer {
+        if (res_bundle_opts) |*bo| {
+            _ = &bo;
+            _ = (bo.*).deinit(allocator);
+        }
+        }
+        var res_inst: ?resolver_mod.Resolver = null;
+        _ = &res_inst;
+        defer {
+        if (res_inst) |*ri| {
+            _ = &ri;
+            _ = (ri.*).deinit();
+        }
+        }
+        var res_state = AotResolveState{ .resolver = undefined, .externals = (blk_u_35: {
+        break :blk_u_35 (&compile_opts.load.externals);
+
+}) };
+        _ = &res_state;
+        var mod_resolver: ?aot_compile.ModuleResolver = null;
+        _ = &mod_resolver;
+        var fs_dir_z: ?[:0]const u8 = null;
+        _ = &fs_dir_z;
+        if ((resolved_cwd.len > 0)) {
+            fs_dir_z = ((allocator.dupeZ(u8, resolved_cwd)) catch null);
+        }
+        defer {
+        if (fs_dir_z) |z| {
+            _ = &z;
+            _ = allocator.free(z);
+        }
+        }
+        if (((fs.FileSystem.init(fs_dir_z)) catch null)) |res_fs| {
+            _ = &res_fs;
+            var tx_opts = bun.schema.api.TransformOptions.empty();
+            _ = &tx_opts;
+            tx_opts.target = .bun;
+            tx_opts.external = fwd.external;
+            if (fwd.packages_external) {
+                tx_opts.packages = .external;
+            }
+            if (((options.BundleOptions.fromApi(allocator, res_fs, (&res_log), tx_opts)) catch null)) |bo| {
+                _ = &bo;
+                res_bundle_opts = bo;
+                res_inst = resolver_mod.Resolver.init1(allocator, (&res_log), res_fs, res_bundle_opts.?);
+                res_state.resolver = (blk_u_36: {
+                break :blk_u_36 (&res_inst.?);
+
+});
+                mod_resolver = aot_compile.ModuleResolver{ .ctx = (blk_u_37: {
+                break :blk_u_37 (&res_state);
+
+}), .resolve_fn = (&aotResolveModuleCallback) };
+            }
+        }
         var log = aot_compile.Log.init(allocator);
         _ = &log;
         defer {
         _ = log.__cp_deinit();
         }
-        var outcome = aot_compile.linkProgram(allocator, (blk_u_29: {
-        break :blk_u_29 (&compile_opts);
+        var outcome = aot_compile.linkProgramWithResolver(allocator, (blk_u_38: {
+        break :blk_u_38 (&compile_opts);
 
-}), (&log));
+}), (&log), mod_resolver);
         _ = &outcome;
         switch (outcome) {
 .Failed => |failed| {
@@ -1892,7 +2063,7 @@ pub fn formatWitnessPos(texts: *const aot_compile.SourceTexts, cwd: []const u8, 
                 col = (col + 1);
             }
         }
-        return (blk_catch_34: { break :blk_catch_34 ((std.fmt.bufPrint(buf, " at {s}:{d}:{d}", .{ rel_path, line, col })) catch |__ce_34| { _ = &__ce_34; break :blk_catch_34 ""; }); });
+        return (blk_catch_39: { break :blk_catch_39 ((std.fmt.bufPrint(buf, " at {s}:{d}:{d}", .{ rel_path, line, col })) catch |__ce_39| { _ = &__ce_39; break :blk_catch_39 ""; }); });
 }
 
 pub fn unseenCodeInfo(cause: u32) UnseenCodeInfo {
@@ -1912,10 +2083,998 @@ pub fn stringSliceLessThan(_: void, a: []const u8, b: []const u8) bool {
         return (std.mem.order(u8, a, b) == .lt);
 }
 
+pub fn hasGlobSyntax(s: []const u8) bool {
+        for (cp_iter_slice(s)) |c| {
+            _ = &c;
+            if ((((((c == 42) or (c == 63)) or (c == 91)) or (c == 123)) or (c == 33))) {
+                return true;
+            }
+        }
+        return false;
+}
+
+pub fn hasPathSep(s: []const u8) bool {
+        for (cp_iter_slice(s)) |c| {
+            _ = &c;
+            if (((c == 47) or (c == 92))) {
+                return true;
+            }
+        }
+        return false;
+}
+
+pub fn extractJsonStringField(allocator: std.mem.Allocator, json_bytes: []const u8, field: []const u8) ?[]u8 {
+        const parsed = (blk_catch_40: { break :blk_catch_40 ((std.json.parseFromSlice(std.json.Value, allocator, json_bytes, .{ .ignore_unknown_fields = true })) catch |__ce_40| { _ = &__ce_40; return null; }); });
+        defer {
+        _ = parsed.deinit();
+        }
+        if (((if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value) != .object)) {
+            return null;
+        }
+        const val = (((if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value).object.get(field)) orelse { return null; });
+        if (((val == .string) and (val.string.len > 0))) {
+            return ((allocator.dupe(u8, val.string)) catch null);
+        }
+        return null;
+}
+
+pub fn extractPackageBinEntry(allocator: std.mem.Allocator, json_bytes: []const u8, wanted_name: ?[]const u8) ?[]u8 {
+        const parsed = (blk_catch_42: { break :blk_catch_42 ((std.json.parseFromSlice(std.json.Value, allocator, json_bytes, .{ .ignore_unknown_fields = true })) catch |__ce_42| { _ = &__ce_42; return null; }); });
+        defer {
+        _ = parsed.deinit();
+        }
+        if (((if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value) != .object)) {
+            return null;
+        }
+        const obj = (if (@typeInfo(@TypeOf(parsed)) == .@"enum") @intFromEnum(parsed) else parsed.value).object;
+        if (obj.get("bin")) |bin_val| {
+            _ = &bin_val;
+            if (((bin_val == .string) and (bin_val.string.len > 0))) {
+                return ((allocator.dupe(u8, bin_val.string)) catch null);
+            }
+            if ((bin_val == .object)) {
+                if (wanted_name) |wn| {
+                    _ = &wn;
+                    if (bin_val.object.get(wn)) |v| {
+                        _ = &v;
+                        if (((v == .string) and (v.string.len > 0))) {
+                            return ((allocator.dupe(u8, v.string)) catch null);
+                        }
+                    }
+                }
+                if (obj.get("name")) |pkg_n| {
+                    _ = &pkg_n;
+                    if ((pkg_n == .string)) {
+                        if (bin_val.object.get(pkg_n.string)) |v| {
+                            _ = &v;
+                            if (((v == .string) and (v.string.len > 0))) {
+                                return ((allocator.dupe(u8, v.string)) catch null);
+                            }
+                        }
+                    }
+                }
+                var it = bin_val.object.iterator();
+                _ = &it;
+                while (it.next()) |kv| {
+                    _ = &kv;
+                    if (((kv.value_ptr.* == .string) and (kv.value_ptr.*.string.len > 0))) {
+                        return ((allocator.dupe(u8, kv.value_ptr.*.string)) catch null);
+                    }
+                }
+            }
+        }
+        if (obj.get("module")) |mod_val| {
+            _ = &mod_val;
+            if (((mod_val == .string) and (mod_val.string.len > 0))) {
+                return ((allocator.dupe(u8, mod_val.string)) catch null);
+            }
+        }
+        if (obj.get("main")) |main_val| {
+            _ = &main_val;
+            if (((main_val == .string) and (main_val.string.len > 0))) {
+                return ((allocator.dupe(u8, main_val.string)) catch null);
+            }
+        }
+        return null;
+}
+
+pub fn findDefaultCompileEntry(allocator: std.mem.Allocator) ?[]const u8 {
+        if (((std.fs.cwd().readFileAlloc(allocator, "package.json", ((4 * 1024) * 1024))) catch null)) |pkg_bytes| {
+            _ = &pkg_bytes;
+            defer {
+            _ = allocator.free(pkg_bytes);
+            }
+            if (extractPackageBinEntry(allocator, pkg_bytes, null)) |entry| {
+                _ = &entry;
+                if ((((std.fs.cwd().access(entry, .{})) catch null) != null)) {
+                    return entry;
+                }
+                _ = allocator.free(entry);
+            }
+        }
+        const candidates: [4][]const u8 = [4][]const u8{ "index.ts", "index.tsx", "index.mts", "index.js" };
+        for (cp_iter_slice(candidates)) |c| {
+            _ = &c;
+            if ((((std.fs.cwd().access(c, .{})) catch null) != null)) {
+                return c;
+            }
+        }
+        return null;
+}
+
+pub fn resolveInstalledBin(allocator: std.mem.Allocator, name: []const u8) ?ResolvedInstalledBin {
+        var cwd_buf: [4096]u8 = undefined;
+        _ = &cwd_buf;
+        const cwd = (blk_catch_52: { break :blk_catch_52 ((std.process.getCwd((&cwd_buf))) catch |__ce_52| { _ = &__ce_52; return null; }); });
+        var dir: []const u8 = cwd;
+        _ = &dir;
+        while ((dir.len > 0)) {
+            const pkg_dir = (blk_catch_53: { break :blk_catch_53 ((std.fmt.allocPrint(allocator, "{s}/node_modules/{s}", .{ dir, name })) catch |__ce_53| { _ = &__ce_53; return null; }); });
+            defer {
+            _ = allocator.free(pkg_dir);
+            }
+            const pkg_json_path = (blk_catch_54: { break :blk_catch_54 ((std.fmt.allocPrint(allocator, "{s}/package.json", .{ pkg_dir })) catch |__ce_54| { _ = &__ce_54; return null; }); });
+            defer {
+            _ = allocator.free(pkg_json_path);
+            }
+            if (((std.fs.cwd().readFileAlloc(allocator, pkg_json_path, ((4 * 1024) * 1024))) catch null)) |pkg_bytes| {
+                _ = &pkg_bytes;
+                defer {
+                _ = allocator.free(pkg_bytes);
+                }
+                if (extractPackageBinEntry(allocator, pkg_bytes, name)) |bin_rel| {
+                    _ = &bin_rel;
+                    defer {
+                    _ = allocator.free(bin_rel);
+                    }
+                    const full_bin = (blk_catch_56: { break :blk_catch_56 ((std.fmt.allocPrint(allocator, "{s}/{s}", .{ pkg_dir, bun.strings.removeLeadingDotSlash(bin_rel) })) catch |__ce_56| { _ = &__ce_56; return null; }); });
+                    if ((((std.fs.cwd().access(full_bin, .{})) catch null) != null)) {
+                        const rel = (blk_catch_58: { break :blk_catch_58 ((std.fs.path.relative(allocator, cwd, full_bin)) catch |__ce_58| { _ = &__ce_58; break :blk_catch_58 full_bin; }); });
+                        const pkg_name = ((extractJsonStringField(allocator, pkg_bytes, "name")) orelse ((blk_catch_59: { break :blk_catch_59 ((allocator.dupe(u8, name)) catch |__ce_59| { _ = &__ce_59; return null; }); })));
+                        return ResolvedInstalledBin{ .rel_path = rel, .pkg_name = pkg_name };
+                    }
+                    _ = allocator.free(full_bin);
+                }
+            }
+            const dot_bin = (blk_catch_60: { break :blk_catch_60 ((std.fmt.allocPrint(allocator, "{s}/node_modules/.bin/{s}", .{ dir, name })) catch |__ce_60| { _ = &__ce_60; return null; }); });
+            defer {
+            _ = allocator.free(dot_bin);
+            }
+            if (((std.fs.cwd().realpathAlloc(allocator, dot_bin)) catch null)) |real_bin| {
+                _ = &real_bin;
+                const rel = (blk_catch_62: { break :blk_catch_62 ((std.fs.path.relative(allocator, cwd, real_bin)) catch |__ce_62| { _ = &__ce_62; break :blk_catch_62 real_bin; }); });
+                const pkg_name = (blk_catch_63: { break :blk_catch_63 ((allocator.dupe(u8, name)) catch |__ce_63| { _ = &__ce_63; return null; }); });
+                return ResolvedInstalledBin{ .rel_path = rel, .pkg_name = pkg_name };
+            }
+            const parent = ((std.fs.path.dirname(dir)) orelse break);
+            if (std.mem.eql(u8, parent, dir)) {
+                break;
+            }
+            dir = parent;
+        }
+        return null;
+}
+
+pub fn resolveAndExpandCompileEntryPoints(allocator: std.mem.Allocator, is_compile_command: bool, entry_points_ptr: *[]const []const u8, outfile_ptr: *[]const u8) void {
+        var eps = entry_points_ptr.*;
+        _ = &eps;
+        if (is_compile_command) {
+            if ((eps.len == 0)) {
+                if (findDefaultCompileEntry(allocator)) |found| {
+                    _ = &found;
+                    var single = (blk_catch_64: { break :blk_catch_64 ((allocator.alloc([]const u8, 1)) catch |__ce_64| { _ = &__ce_64; return; }); });
+                    _ = &single;
+                    single[0] = found;
+                    entry_points_ptr.* = single;
+                    eps = single;
+                }
+            } else {
+                if ((eps.len == 1)) {
+                    const ep = eps[0];
+                    const exists = (((std.fs.cwd().access(ep, .{})) catch null) != null);
+                    if ((((!exists) and (!hasGlobSyntax(ep))) and (!hasPathSep(ep)))) {
+                        if (resolveInstalledBin(allocator, ep)) |resolved| {
+                            _ = &resolved;
+                            _ = Output.prettyErrorln("   note  {s} is {s}, from the package {s}", .{ ep, resolved.rel_path, resolved.pkg_name });
+                            _ = Output.flush();
+                            var single = (blk_catch_66: { break :blk_catch_66 ((allocator.alloc([]const u8, 1)) catch |__ce_66| { _ = &__ce_66; return; }); });
+                            _ = &single;
+                            single[0] = resolved.rel_path;
+                            entry_points_ptr.* = single;
+                            eps = single;
+                            if ((outfile_ptr.*.len == 0)) {
+                                outfile_ptr.* = ep;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        var any_glob = false;
+        _ = &any_glob;
+        for (cp_iter_slice(eps)) |ep| {
+            _ = &ep;
+            if ((hasGlobSyntax(ep) and (((std.fs.cwd().access(ep, .{})) catch null) == null))) {
+                any_glob = true;
+                break;
+            }
+        }
+        if ((!any_glob)) {
+            return;
+        }
+        var expanded = std.array_list.Managed([]const u8).init(allocator);
+        _ = &expanded;
+        var walk_arena = bun.ArenaAllocator.init(allocator);
+        _ = &walk_arena;
+        defer {
+        _ = walk_arena.deinit();
+        }
+        for (cp_iter_slice(eps)) |ep| {
+            _ = &ep;
+            if (((!hasGlobSyntax(ep)) or (((std.fs.cwd().access(ep, .{})) catch null) != null))) {
+                _ = (blk_catch_69: { break :blk_catch_69 ((expanded.append(ep)) catch |__ce_69| { _ = &__ce_69; continue; }); });
+                continue;
+            }
+            var walker = bun.glob.BunGlobWalker{  };
+            _ = &walker;
+            const init_res = (blk_catch_70: { break :blk_catch_70 ((walker.initWithCwd((&walk_arena), ep, ".", false, false, false, false, true)) catch |__ce_70| { _ = &__ce_70; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ ep });
+            _ = Output.flush();
+            Global.exit(1); }); });
+            if ((init_res == .err)) {
+                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ ep });
+                _ = Output.flush();
+                _ = Global.exit(1);
+            }
+            const walk_res = (blk_catch_71: { break :blk_catch_71 ((walker.walk()) catch |__ce_71| { _ = &__ce_71; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ ep });
+            _ = Output.flush();
+            Global.exit(1); }); });
+            if ((walk_res == .err)) {
+                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ ep });
+                _ = Output.flush();
+                _ = Global.exit(1);
+            }
+            var per_pat = std.array_list.Managed([]const u8).init(allocator);
+            _ = &per_pat;
+            defer {
+            _ = per_pat.deinit();
+            }
+            for (cp_iter_slice(walker.matchedPaths.keys())) |entry_key| {
+                _ = &entry_key;
+                const rel = entry_key.toUTF8(allocator).slice();
+                if ((rel.len > 0)) {
+                    if (((allocator.dupe(u8, rel)) catch null)) |dup| {
+                        _ = &dup;
+                        _ = (blk_catch_73: { break :blk_catch_73 ((per_pat.append(dup)) catch |__ce_73| { _ = &__ce_73; break :blk_catch_73 allocator.free(dup); }); });
+                    }
+                }
+            }
+            if ((per_pat.items.len == 0)) {
+                _ = Output.prettyErrorln("<r><red>error<r><d>:<r> no file matches the entry point \"{s}\"", .{ ep });
+                _ = Output.flush();
+                _ = Global.exit(1);
+            }
+            const empty_sort_ctx: void = undefined;
+            _ = std.mem.sort([]const u8, per_pat.items, empty_sort_ctx, stringSliceLessThan);
+            var prev: []const u8 = "";
+            _ = &prev;
+            for (per_pat.items) |m| {
+                _ = &m;
+                if (std.mem.eql(u8, m, prev)) {
+                    continue;
+                }
+                prev = m;
+                _ = (blk_catch_74: { break :blk_catch_74 ((expanded.append(m)) catch |__ce_74| { _ = &__ce_74; continue; }); });
+            }
+        }
+        if ((expanded.items.len > 0)) {
+            entry_points_ptr.* = (blk_catch_75: { break :blk_catch_75 ((expanded.toOwnedSlice()) catch |__ce_75| { _ = &__ce_75; break :blk_catch_75 expanded.items; }); });
+        }
+}
+
+pub fn shellQuotePath(allocator: std.mem.Allocator, p: []const u8) []const u8 {
+        var needs_quote = false;
+        _ = &needs_quote;
+        for (cp_iter_slice(p)) |c| {
+            _ = &c;
+            if ((((((((((((c == 32) or (c == 39)) or (c == 34)) or (c == 36)) or (c == 96)) or (c == 92)) or (c == 40)) or (c == 41)) or (c == 38)) or (c == 59)) or (c == 124))) {
+                needs_quote = true;
+                break;
+            }
+        }
+        if ((!needs_quote)) {
+            return p;
+        }
+        var out = std.array_list.Managed(u8).init(allocator);
+        _ = &out;
+        _ = (blk_catch_76: { break :blk_catch_76 ((out.append(39)) catch |__ce_76| { _ = &__ce_76; return p; }); });
+        for (cp_iter_slice(p)) |c| {
+            _ = &c;
+            if ((c == 39)) {
+                _ = (blk_catch_77: { break :blk_catch_77 ((out.appendSlice("'\\''")) catch |__ce_77| { _ = &__ce_77; return p; }); });
+            } else {
+                _ = (blk_catch_78: { break :blk_catch_78 ((out.append(c)) catch |__ce_78| { _ = &__ce_78; return p; }); });
+            }
+        }
+        _ = (blk_catch_79: { break :blk_catch_79 ((out.append(39)) catch |__ce_79| { _ = &__ce_79; return p; }); });
+        return (blk_catch_80: { break :blk_catch_80 ((out.toOwnedSlice()) catch |__ce_80| { _ = &__ce_80; break :blk_catch_80 p; }); });
+}
+
+pub fn printProgramFileRunWith(allocator: std.mem.Allocator, eff_outfile: []const u8) void {
+        var abs_owned: ?[]u8 = null;
+        _ = &abs_owned;
+        defer {
+        if (abs_owned) |ao| {
+            _ = &ao;
+            _ = allocator.free(ao);
+        }
+        }
+        var abs_path: []const u8 = eff_outfile;
+        _ = &abs_path;
+        const trimmed = withoutTrailingSep(eff_outfile);
+        if (((std.fs.cwd().realpathAlloc(allocator, trimmed)) catch null)) |real| {
+            _ = &real;
+            abs_owned = real;
+            abs_path = real;
+        } else {
+            if ((!std.fs.path.isAbsolute(trimmed))) {
+                var cwd_buf: [4096]u8 = undefined;
+                _ = &cwd_buf;
+                if (((std.process.getCwd((&cwd_buf))) catch null)) |cwd| {
+                    _ = &cwd;
+                    const parts: [2][]const u8 = [2][]const u8{ cwd, trimmed };
+                    if (((std.fs.path.resolve(allocator, parts[0..2])) catch null)) |resolved| {
+                        _ = &resolved;
+                        abs_owned = resolved;
+                        abs_path = resolved;
+                    }
+                }
+            }
+        }
+        var bun_cmd: []const u8 = (blk_catch_84: { break :blk_catch_84 ((bun.selfExePath()) catch |__ce_84| { _ = &__ce_84; break :blk_catch_84 "bun"; }); });
+        _ = &bun_cmd;
+        if (comptime bun.Environment.isPosix) {
+            if (bun.getenvZ("PATH")) |path_env| {
+                _ = &path_env;
+                var self_real_buf: [4096]u8 = undefined;
+                _ = &self_real_buf;
+                const self_real = (blk_catch_85: { break :blk_catch_85 ((std.fs.cwd().realpath(bun_cmd, (&self_real_buf))) catch |__ce_85| { _ = &__ce_85; break :blk_catch_85 bun_cmd; }); });
+                var it = std.mem.splitScalar(u8, path_env, 58);
+                _ = &it;
+                while (it.next()) |dir| {
+                    _ = &dir;
+                    if ((dir.len == 0)) {
+                        continue;
+                    }
+                    var cand_buf: [4096]u8 = undefined;
+                    _ = &cand_buf;
+                    const cand = (blk_catch_86: { break :blk_catch_86 ((std.fmt.bufPrint((&cand_buf), "{s}/bun", .{ dir })) catch |__ce_86| { _ = &__ce_86; continue; }); });
+                    var cand_real_buf: [4096]u8 = undefined;
+                    _ = &cand_real_buf;
+                    if (((std.fs.cwd().realpath(cand, (&cand_real_buf))) catch null)) |cand_real| {
+                        _ = &cand_real;
+                        if (std.mem.eql(u8, cand_real, self_real)) {
+                            bun_cmd = "bun";
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        const quoted_out = shellQuotePath(allocator, abs_path);
+        _ = Output.prettyln("   run with  {s} --aot-program-file {s}", .{ bun_cmd, quoted_out });
+        _ = Output.flush();
+}
+
+pub fn resolveSourcePosFromTexts(texts: *const aot_compile.SourceTexts, cwd: []const u8, mod_id: u32, byte_off: u32) ?report_allocations.SourcePos {
+        if (((mod_id == std.math.maxInt(u32)) or (cp_cast_int(usize, mod_id) >= texts.modules.items.len))) {
+            return null;
+        }
+        if (texts.isRuntime(cp_cast_int(usize, mod_id))) {
+            return null;
+        }
+        const full_path = texts.path(cp_cast_int(usize, mod_id));
+        if ((full_path.len == 0)) {
+            return null;
+        }
+        var rel_path = full_path;
+        _ = &rel_path;
+        if (((((cwd.len > 0) and (full_path.len > (cwd.len + 1))) and std.mem.startsWith(u8, full_path, cwd)) and ((full_path[@as(usize, @intCast(cwd.len))] == 47) or (full_path[@as(usize, @intCast(cwd.len))] == 92)))) {
+            rel_path = full_path[(cwd.len + 1)..];
+        }
+        const src = texts.modules.items[@as(usize, @intCast(cp_cast_int(usize, mod_id)))].function_source.items;
+        const limit = @min(cp_cast_int(usize, byte_off), src.len);
+        var line: u32 = 1;
+        _ = &line;
+        var col: u32 = 1;
+        _ = &col;
+        var i: usize = 0;
+        _ = &i;
+        while ((i < limit)) : (i = (i + 1)) {
+            if ((src[@as(usize, @intCast(i))] == 10)) {
+                line = (line + 1);
+                col = 1;
+            } else {
+                col = (col + 1);
+            }
+        }
+        return report_allocations.SourcePos{ .path = rel_path, .line = line, .column = col };
+}
+
+pub fn lookupNameById(bytes: []const u8, stride: usize, text_off_in_rec: usize, target_id: u32, text_buf: []const u8) []const u8 {
+        if ((target_id == std.math.maxInt(u32))) {
+            return "";
+        }
+        var off: usize = 0;
+        _ = &off;
+        while (((off + stride) <= bytes.len)) : (off = (off + stride)) {
+            const id = std.mem.readInt(u32, bytes[off..][0..4], .little);
+            if ((id == target_id)) {
+                const t_off = std.mem.readInt(u32, bytes[(off + text_off_in_rec)..][0..4], .little);
+                const t_len = std.mem.readInt(u32, bytes[((off + text_off_in_rec) + 4)..][0..4], .little);
+                const start = cp_cast_int(usize, t_off);
+                const end = (start +| cp_cast_int(usize, t_len));
+                if ((end <= text_buf.len)) {
+                    return text_buf[start..end];
+                }
+                return "";
+            }
+        }
+        return "";
+}
+
+pub fn emitExplainGuards(allocator: std.mem.Allocator, emit_text: bool, emit_json: bool, res: anytype, texts: *const aot_compile.SourceTexts) void {
+        var cwd_buf: [4096]u8 = undefined;
+        _ = &cwd_buf;
+        const cwd: []const u8 = (blk_catch_88: { break :blk_catch_88 ((std.process.getCwd((&cwd_buf))) catch |__ce_88| { _ = &__ce_88; break :blk_catch_88 ""; }); });
+        const raw = res.typeTestsBytes();
+        const fn_names_bytes = res.functionNamesBytes();
+        const layout_names_bytes = res.layoutNamesBytes();
+        const text_bytes = res.sectionBytes(.Text);
+        var guards = std.array_list.Managed(report_guards.TypeTestRecord).init(allocator);
+        _ = &guards;
+        defer {
+        _ = guards.deinit();
+        }
+        var off: usize = 0;
+        _ = &off;
+        while (((off + 24) <= raw.len)) : (off = (off + 24)) {
+            const loc_mod = std.mem.readInt(u32, raw[off..][0..4], .little);
+            const loc_pos = std.mem.readInt(u32, raw[(off + 4)..][0..4], .little);
+            const fn_id = std.mem.readInt(u32, raw[(off + 8)..][0..4], .little);
+            const fail_raw = std.mem.readInt(u32, raw[(off + 12)..][0..4], .little);
+            const copies = std.mem.readInt(u32, raw[(off + 16)..][0..4], .little);
+            const layout_id = std.mem.readInt(u32, raw[(off + 20)..][0..4], .little);
+            if ((((loc_mod != std.math.maxInt(u32)) and (cp_cast_int(usize, loc_mod) < texts.modules.items.len)) and texts.isRuntime(cp_cast_int(usize, loc_mod)))) {
+                continue;
+            }
+            const failure: report_guards.TypeTestFailure = (if ((fail_raw == 0)) .TakesGenericPath else (if ((fail_raw == 1)) .Throws else .ExitsToSlowVersion));
+            _ = (blk_catch_89: { break :blk_catch_89 ((guards.append(report_guards.TypeTestRecord{ .location = report_guards.SourceLocation{ .module = loc_mod, .position = loc_pos }, .function = fn_id, .failure = failure, .copies = copies, .layout = layout_id })) catch |__ce_89| { _ = &__ce_89; continue; }); });
+        }
+        _ = report_guards.sortGuards(guards.items);
+        if (emit_text) {
+            if (((report_guards.heading(allocator, guards.items.len)) catch null)) |__cp_cap_91| {
+                var hdr = __cp_cap_91;
+                _ = &hdr;
+                var __hdr_moved = false; _ = &__hdr_moved;
+                defer if (!__hdr_moved) { __hdr_moved = true; cp_drop(hdr); };
+                var h = (blk: { __hdr_moved = true; break :blk hdr; });
+                __hdr_moved = true;
+                _ = &h;
+                var __h_moved = false; _ = &__h_moved;
+                defer if (!__h_moved) { __h_moved = true; cp_drop(h); };
+                _ = Output.prettyErrorln("{s}", .{ h.text.items });
+                _ = (blk: { if (!__h_moved) { __h_moved = true; h.__cp_deinit(); } break :blk {}; });
+            }
+            const shown = @min(guards.items.len, report_guards.MAX_SHOWN);
+            var i: usize = 0;
+            _ = &i;
+            while ((i < shown)) : (i = (i + 1)) {
+                const rec = guards.items[@as(usize, @intCast(i))];
+                const fname = lookupNameById(fn_names_bytes, 16, 8, rec.function, text_bytes);
+                const tname = lookupNameById(layout_names_bytes, 12, 4, rec.layout, text_bytes);
+                if (((report_guards.textEntry(allocator, rec, fname, tname)) catch null)) |__cp_cap_93| {
+                    var ent = __cp_cap_93;
+                    _ = &ent;
+                    var __ent_moved = false; _ = &__ent_moved;
+                    defer if (!__ent_moved) { __ent_moved = true; cp_drop(ent); };
+                    var e = (blk: { __ent_moved = true; break :blk ent; });
+                    __ent_moved = true;
+                    _ = &e;
+                    var __e_moved = false; _ = &__e_moved;
+                    defer if (!__e_moved) { __e_moved = true; cp_drop(e); };
+                    _ = Output.prettyErrorln("note: {s}", .{ e.text.items });
+                    if (resolveSourcePosFromTexts(texts, cwd, rec.location.module, rec.location.position)) |pos| {
+                        _ = &pos;
+                        _ = Output.prettyErrorln("   at {s}:{d}:{d}", .{ pos.path, pos.line, pos.column });
+                    }
+                    _ = (blk: { if (!__e_moved) { __e_moved = true; e.__cp_deinit(); } break :blk {}; });
+                }
+            }
+            if ((guards.items.len > 0)) {
+                const hidden = (guards.items.len - shown);
+                if (((report_guards.closing(allocator, hidden)) catch null)) |__cp_cap_95| {
+                    var cl = __cp_cap_95;
+                    _ = &cl;
+                    var __cl_moved = false; _ = &__cl_moved;
+                    defer if (!__cl_moved) { __cl_moved = true; cp_drop(cl); };
+                    var c = (blk: { __cl_moved = true; break :blk cl; });
+                    __cl_moved = true;
+                    _ = &c;
+                    var __c_moved = false; _ = &__c_moved;
+                    defer if (!__c_moved) { __c_moved = true; cp_drop(c); };
+                    _ = Output.prettyErrorln("{s}", .{ c.text.items });
+                    _ = (blk: { if (!__c_moved) { __c_moved = true; c.__cp_deinit(); } break :blk {}; });
+                }
+            }
+            _ = Output.flush();
+        }
+        if (emit_json) {
+            for (guards.items) |rec| {
+                _ = &rec;
+                const fname = lookupNameById(fn_names_bytes, 16, 8, rec.function, text_bytes);
+                const tname = lookupNameById(layout_names_bytes, 12, 4, rec.layout, text_bytes);
+                const pos_opt = resolveSourcePosFromTexts(texts, cwd, rec.location.module, rec.location.position);
+                const fail_str: []const u8 = (switch (rec.failure) {
+.TakesGenericPath => "rejoins",
+.Throws => "throws",
+.ExitsToSlowVersion => "leaves",
+});
+                if (((report_json.JsonWriter.object(allocator)) catch null)) |jw_val| {
+                    _ = &jw_val;
+                    var jw = jw_val;
+                    _ = &jw;
+                    defer {
+                    _ = jw.__cp_deinit();
+                    }
+                    _ = (blk_catch_97: { break :blk_catch_97 ((jw.writeString("aot", "type-check")) catch |__ce_97| { _ = &__ce_97; continue; }); });
+                    _ = (blk_catch_98: { break :blk_catch_98 ((jw.writeString("file", (if (pos_opt) |p| p.path else ""))) catch |__ce_98| { _ = &__ce_98; continue; }); });
+                    _ = (blk_catch_99: { break :blk_catch_99 ((jw.number("line", (if (pos_opt) |p| cp_cast_int(u64, p.line) else 0))) catch |__ce_99| { _ = &__ce_99; continue; }); });
+                    _ = (blk_catch_100: { break :blk_catch_100 ((jw.number("col", (if (pos_opt) |p| cp_cast_int(u64, p.column) else 0))) catch |__ce_100| { _ = &__ce_100; continue; }); });
+                    _ = (blk_catch_101: { break :blk_catch_101 ((jw.writeString("function", fname)) catch |__ce_101| { _ = &__ce_101; continue; }); });
+                    _ = (blk_catch_102: { break :blk_catch_102 ((jw.writeString("failure", fail_str)) catch |__ce_102| { _ = &__ce_102; continue; }); });
+                    _ = (blk_catch_103: { break :blk_catch_103 ((jw.number("copies", cp_cast_int(u64, rec.copies))) catch |__ce_103| { _ = &__ce_103; continue; }); });
+                    _ = (blk_catch_104: { break :blk_catch_104 ((jw.writeString("type", tname)) catch |__ce_104| { _ = &__ce_104; continue; }); });
+                    if (((jw.finish()) catch null)) |line| {
+                        _ = &line;
+                        _ = Output.print("{s}\n", .{ line.items });
+                        _ = line.deinit();
+                    }
+                }
+            }
+            _ = Output.flush();
+        }
+}
+
+pub fn emitExplainForms(allocator: std.mem.Allocator, res: anytype) void {
+        const raw = res.bytesByFormBytes();
+        const text_bytes = res.sectionBytes(.Text);
+        var recs = std.array_list.Managed(report_code_forms.FormBytesRecord).init(allocator);
+        _ = &recs;
+        defer {
+        _ = recs.deinit();
+        }
+        var off: usize = 0;
+        _ = &off;
+        while (((off + 24) <= raw.len)) : (off = (off + 24)) {
+            const op_off = std.mem.readInt(u32, raw[off..][0..4], .little);
+            const op_len = std.mem.readInt(u32, raw[(off + 4)..][0..4], .little);
+            const form_raw = std.mem.readInt(u32, raw[(off + 8)..][0..4], .little);
+            const count = std.mem.readInt(u32, raw[(off + 12)..][0..4], .little);
+            const bytes = std.mem.readInt(u64, raw[(off + 16)..][0..8], .little);
+            const form: report_code_forms.CodeForm = (if ((form_raw == 0)) .Open else (if ((form_raw == 1)) .Closed else .Generic));
+            _ = (blk_catch_106: { break :blk_catch_106 ((recs.append(report_code_forms.FormBytesRecord{ .operation = report_code_forms.TextRange{ .offset = op_off, .length = op_len }, .form = form, .count = count, .bytes = bytes })) catch |__ce_106| { _ = &__ce_106; continue; }); });
+        }
+        var entries = std.array_list.Managed(report_code_forms.FormEntry).init(allocator);
+        _ = &entries;
+        defer {
+        {
+            for (entries.items) |*e| {
+                _ = &e;
+                _ = (e.*).__cp_deinit();
+            }
+            _ = entries.deinit();
+        }
+        }
+        _ = (blk_catch_107: { break :blk_catch_107 ((report_code_forms.collect(allocator, recs.items, text_bytes, (&entries))) catch |__ce_107| { _ = &__ce_107; return; }); });
+        for (entries.items) |e| {
+            _ = &e;
+            _ = Output.prettyErrorln("{s}", .{ e.text.items });
+        }
+        _ = Output.flush();
+}
+
+pub fn emitExplainAllocations(allocator: std.mem.Allocator, res: anytype, texts: *const aot_compile.SourceTexts) void {
+        var cwd_buf: [4096]u8 = undefined;
+        _ = &cwd_buf;
+        const cwd: []const u8 = (blk_catch_108: { break :blk_catch_108 ((std.process.getCwd((&cwd_buf))) catch |__ce_108| { _ = &__ce_108; break :blk_catch_108 ""; }); });
+        const raw = res.allocationRemarksBytes();
+        const text_bytes = res.sectionBytes(.Text);
+        var recs = std.array_list.Managed(report_allocations.AllocationRemarkRecord).init(allocator);
+        _ = &recs;
+        defer {
+        _ = recs.deinit();
+        }
+        var off: usize = 0;
+        _ = &off;
+        while (((off + 48) <= raw.len)) : (off = (off + 48)) {
+            const loc_mod = std.mem.readInt(u32, raw[off..][0..4], .little);
+            const loc_pos = std.mem.readInt(u32, raw[(off + 4)..][0..4], .little);
+            const fb_mod = std.mem.readInt(u32, raw[(off + 8)..][0..4], .little);
+            const fb_pos = std.mem.readInt(u32, raw[(off + 12)..][0..4], .little);
+            const out_raw = std.mem.readInt(u32, raw[(off + 16)..][0..4], .little);
+            const copies = std.mem.readInt(u32, raw[(off + 20)..][0..4], .little);
+            const op_off = std.mem.readInt(u32, raw[(off + 24)..][0..4], .little);
+            const op_len = std.mem.readInt(u32, raw[(off + 28)..][0..4], .little);
+            const reasons_bits = std.mem.readInt(u32, raw[(off + 32)..][0..4], .little);
+            const fn_id = std.mem.readInt(u32, raw[(off + 36)..][0..4], .little);
+            const kind_raw = std.mem.readInt(u32, raw[(off + 40)..][0..4], .little);
+            const cause_raw = std.mem.readInt(u32, raw[(off + 44)..][0..4], .little);
+            if ((((loc_mod != std.math.maxInt(u32)) and (cp_cast_int(usize, loc_mod) < texts.modules.items.len)) and texts.isRuntime(cp_cast_int(usize, loc_mod)))) {
+                continue;
+            }
+            const outcome: report_allocations.AllocationOutcome = (if ((out_raw == 1)) .Removed else (if ((out_raw == 2)) .Heap else .Unknown));
+            const kind: report_allocations.AllocationKind = (switch (kind_raw) {
+1 => .Array,
+2 => .Closure,
+3 => .RegExp,
+4 => .Promise,
+else => .Object,
+});
+            const cause: report_wording.AllocationHeapCause = @enumFromInt(@as(u8, @truncate(cause_raw)));
+            _ = (blk_catch_109: { break :blk_catch_109 ((recs.append(report_allocations.AllocationRemarkRecord{ .location = report_allocations.SourceLocation{ .module = loc_mod, .position = loc_pos }, .forced_by = report_allocations.SourceLocation{ .module = fb_mod, .position = fb_pos }, .outcome = outcome, .copies = copies, .forcing_operation = report_allocations.TextRange{ .offset = op_off, .length = op_len }, .reasons = report_wording.AllocationEscapeReason{ .bits = reasons_bits }, .function = fn_id, .kind = kind, .cause = cause })) catch |__ce_109| { _ = &__ce_109; continue; }); });
+        }
+        if ((recs.items.len == 0)) {
+            _ = Output.prettyErrorln("allocations: none", .{});
+            _ = Output.flush();
+            return;
+        }
+        for (recs.items) |rec| {
+            _ = &rec;
+            const loc = resolveSourcePosFromTexts(texts, cwd, rec.location.module, rec.location.position);
+            const fb = resolveSourcePosFromTexts(texts, cwd, rec.forced_by.module, rec.forced_by.position);
+            const op_start = cp_cast_int(usize, rec.forcing_operation.offset);
+            const op_end = (op_start +| cp_cast_int(usize, rec.forcing_operation.length));
+            const op = (if ((op_end <= text_bytes.len)) text_bytes[op_start..op_end] else "");
+            var line = std.array_list.Managed(u8).init(allocator);
+            _ = &line;
+            defer {
+            _ = line.deinit();
+            }
+            _ = (blk_catch_110: { break :blk_catch_110 ((report_allocations.writeRemarkLine((&line), rec, op, loc, fb)) catch |__ce_110| { _ = &__ce_110; continue; }); });
+            _ = Output.prettyErrorln("{s}", .{ line.items });
+        }
+        _ = Output.flush();
+}
+
+pub fn emitExplainCauses(allocator: std.mem.Allocator, emit_text: bool, emit_json: bool, res: anytype, texts: *const aot_compile.SourceTexts) void {
+        var cwd_buf: [4096]u8 = undefined;
+        _ = &cwd_buf;
+        const cwd: []const u8 = (blk_catch_111: { break :blk_catch_111 ((std.process.getCwd((&cwd_buf))) catch |__ce_111| { _ = &__ce_111; break :blk_catch_111 ""; }); });
+        const text_bytes = res.sectionBytes(.Text);
+        const accesses_raw = res.accessesBytes();
+        const origins_raw = res.typeOriginsBytes();
+        const counts_raw = res.accessCountsBytes();
+        const fn_names_raw = res.functionNamesBytes();
+        const layout_names_raw = res.layoutNamesBytes();
+        const mod_count = texts.modules.items.len;
+        var mod_origins = (blk_catch_112: { break :blk_catch_112 ((allocator.alloc(report_causes.ModuleOrigin, mod_count)) catch |__ce_112| { _ = &__ce_112; return; }); });
+        _ = &mod_origins;
+        defer {
+        _ = allocator.free(mod_origins);
+        }
+        var mod_paths = (blk_catch_113: { break :blk_catch_113 ((allocator.alloc([]const u8, mod_count)) catch |__ce_113| { _ = &__ce_113; return; }); });
+        _ = &mod_paths;
+        defer {
+        _ = allocator.free(mod_paths);
+        }
+        var mod_pkgs = (blk_catch_114: { break :blk_catch_114 ((allocator.alloc(?[]const u8, mod_count)) catch |__ce_114| { _ = &__ce_114; return; }); });
+        _ = &mod_pkgs;
+        defer {
+        _ = allocator.free(mod_pkgs);
+        }
+        var mod_texts = (blk_catch_115: { break :blk_catch_115 ((allocator.alloc([]const u8, mod_count)) catch |__ce_115| { _ = &__ce_115; return; }); });
+        _ = &mod_texts;
+        defer {
+        _ = allocator.free(mod_texts);
+        }
+        const OptOutline = std.meta.Child([]?report_causes.OutlineView);
+        var mod_outlines = (blk_catch_116: { break :blk_catch_116 ((allocator.alloc(OptOutline, mod_count)) catch |__ce_116| { _ = &__ce_116; return; }); });
+        _ = &mod_outlines;
+        defer {
+        _ = allocator.free(mod_outlines);
+        }
+        var mi: usize = 0;
+        _ = &mi;
+        while ((mi < mod_count)) : (mi = (mi + 1)) {
+            const full_path = texts.path(mi);
+            var rel_path = full_path;
+            _ = &rel_path;
+            if (((((cwd.len > 0) and (full_path.len > (cwd.len + 1))) and std.mem.startsWith(u8, full_path, cwd)) and ((full_path[@as(usize, @intCast(cwd.len))] == 47) or (full_path[@as(usize, @intCast(cwd.len))] == 92)))) {
+                rel_path = full_path[(cwd.len + 1)..];
+            }
+            mod_paths[@as(usize, @intCast(mi))] = rel_path;
+            mod_texts[@as(usize, @intCast(mi))] = texts.modules.items[@as(usize, @intCast(mi))].function_source.items;
+            mod_outlines[@as(usize, @intCast(mi))] = null;
+            if (texts.isRuntime(mi)) {
+                mod_origins[@as(usize, @intCast(mi))] = .Runtime;
+                mod_pkgs[@as(usize, @intCast(mi))] = null;
+            } else {
+                if (((std.mem.indexOf(u8, full_path, "/node_modules/") != null) or (std.mem.indexOf(u8, full_path, "\\node_modules\\") != null))) {
+                    mod_origins[@as(usize, @intCast(mi))] = .Dependency;
+                    mod_pkgs[@as(usize, @intCast(mi))] = null;
+                } else {
+                    mod_origins[@as(usize, @intCast(mi))] = .Program;
+                    mod_pkgs[@as(usize, @intCast(mi))] = null;
+                }
+            }
+        }
+        var max_fn_id: usize = 0;
+        _ = &max_fn_id;
+        var foff: usize = 0;
+        _ = &foff;
+        while (((foff + 16) <= fn_names_raw.len)) : (foff = (foff + 16)) {
+            const fid = cp_cast_int(usize, std.mem.readInt(u32, fn_names_raw[foff..][0..4], .little));
+            if (((fid + 1) > max_fn_id)) {
+                max_fn_id = (fid + 1);
+            }
+        }
+        var fn_names = (blk_catch_117: { break :blk_catch_117 ((allocator.alloc([]const u8, max_fn_id)) catch |__ce_117| { _ = &__ce_117; return; }); });
+        _ = &fn_names;
+        defer {
+        _ = allocator.free(fn_names);
+        }
+        _ = @memset(fn_names, "");
+        foff = 0;
+        while (((foff + 16) <= fn_names_raw.len)) : (foff = (foff + 16)) {
+            const fid = cp_cast_int(usize, std.mem.readInt(u32, fn_names_raw[foff..][0..4], .little));
+            const noff = cp_cast_int(usize, std.mem.readInt(u32, fn_names_raw[(foff + 8)..][0..4], .little));
+            const nlen = cp_cast_int(usize, std.mem.readInt(u32, fn_names_raw[(foff + 12)..][0..4], .little));
+            if (((fid < fn_names.len) and ((noff +| nlen) <= text_bytes.len))) {
+                fn_names[@as(usize, @intCast(fid))] = text_bytes[noff..(noff + nlen)];
+            }
+        }
+        var max_layout_id: usize = 0;
+        _ = &max_layout_id;
+        var loff: usize = 0;
+        _ = &loff;
+        while (((loff + 12) <= layout_names_raw.len)) : (loff = (loff + 12)) {
+            const lid = cp_cast_int(usize, std.mem.readInt(u32, layout_names_raw[loff..][0..4], .little));
+            if (((lid + 1) > max_layout_id)) {
+                max_layout_id = (lid + 1);
+            }
+        }
+        var layout_names = (blk_catch_118: { break :blk_catch_118 ((allocator.alloc([]const u8, max_layout_id)) catch |__ce_118| { _ = &__ce_118; return; }); });
+        _ = &layout_names;
+        defer {
+        _ = allocator.free(layout_names);
+        }
+        _ = @memset(layout_names, "");
+        const OptTextRange = std.meta.Child([]?report_causes.TextRange);
+        var layout_ranges = (blk_catch_119: { break :blk_catch_119 ((allocator.alloc(OptTextRange, max_layout_id)) catch |__ce_119| { _ = &__ce_119; return; }); });
+        _ = &layout_ranges;
+        defer {
+        _ = allocator.free(layout_ranges);
+        }
+        _ = @memset(layout_ranges, null);
+        const OptModuleOrigin = std.meta.Child([]?report_causes.ModuleOrigin);
+        var layout_origins = (blk_catch_120: { break :blk_catch_120 ((allocator.alloc(OptModuleOrigin, max_layout_id)) catch |__ce_120| { _ = &__ce_120; return; }); });
+        _ = &layout_origins;
+        defer {
+        _ = allocator.free(layout_origins);
+        }
+        _ = @memset(layout_origins, null);
+        loff = 0;
+        while (((loff + 12) <= layout_names_raw.len)) : (loff = (loff + 12)) {
+            const lid = cp_cast_int(usize, std.mem.readInt(u32, layout_names_raw[loff..][0..4], .little));
+            const noff = std.mem.readInt(u32, layout_names_raw[(loff + 4)..][0..4], .little);
+            const nlen = std.mem.readInt(u32, layout_names_raw[(loff + 8)..][0..4], .little);
+            if (((lid < layout_names.len) and ((cp_cast_int(usize, noff) +| cp_cast_int(usize, nlen)) <= text_bytes.len))) {
+                layout_names[@as(usize, @intCast(lid))] = text_bytes[cp_cast_int(usize, noff)..(cp_cast_int(usize, noff) + cp_cast_int(usize, nlen))];
+                layout_ranges[@as(usize, @intCast(lid))] = report_causes.TextRange{ .offset = noff, .length = nlen };
+            }
+        }
+        var empty_bools: [0]bool = undefined;
+        _ = &empty_bools;
+        var empty_fields: [0][]const u8 = undefined;
+        _ = &empty_fields;
+        const names = report_causes.NamesView{ .string_table = text_bytes, .module_origins = mod_origins, .module_paths = mod_paths, .module_packages = mod_pkgs, .module_texts = mod_texts, .outlines = mod_outlines, .function_names = fn_names, .module_body_flags = empty_bools[0..0], .layout_names = layout_names, .layout_name_ranges = layout_ranges, .layout_origins = layout_origins, .field_names = empty_fields[0..0] };
+        const positions = report_causes.PositionsView{ .module_paths = mod_paths, .module_texts = mod_texts };
+        var accesses = std.array_list.Managed(report_causes.AccessRecord).init(allocator);
+        _ = &accesses;
+        defer {
+        _ = accesses.deinit();
+        }
+        var aoff: usize = 0;
+        _ = &aoff;
+        while (((aoff + 48) <= accesses_raw.len)) : (aoff = (aoff + 48)) {
+            const loc_mod = std.mem.readInt(u32, accesses_raw[aoff..][0..4], .little);
+            const loc_pos = std.mem.readInt(u32, accesses_raw[(aoff + 4)..][0..4], .little);
+            const kind_raw = std.mem.readInt(u32, accesses_raw[(aoff + 8)..][0..4], .little);
+            const level_raw = std.mem.readInt(u32, accesses_raw[(aoff + 12)..][0..4], .little);
+            const cause_raw = std.mem.readInt(u32, accesses_raw[(aoff + 16)..][0..4], .little);
+            const layout_w = std.mem.readInt(u32, accesses_raw[(aoff + 20)..][0..4], .little);
+            const fn_w = std.mem.readInt(u32, accesses_raw[(aoff + 28)..][0..4], .little);
+            const cost_raw = std.mem.readInt(u32, accesses_raw[(aoff + 32)..][0..4], .little);
+            const loop_depth = std.mem.readInt(u32, accesses_raw[(aoff + 36)..][0..4], .little);
+            const origin_w = std.mem.readInt(u32, accesses_raw[(aoff + 40)..][0..4], .little);
+            const has_other = std.mem.readInt(u32, accesses_raw[(aoff + 44)..][0..4], .little);
+            _ = (blk_catch_121: { break :blk_catch_121 ((accesses.append(report_causes.AccessRecord{ .location = report_causes.SourceLocation{ .module = loc_mod, .position = loc_pos }, .kind = @enumFromInt(@as(u8, @truncate(kind_raw))), .cost = @enumFromInt(@as(u8, @truncate(cost_raw))), .level = @enumFromInt(@as(u8, @truncate(level_raw))), .cause = @enumFromInt(@as(u8, @truncate(cause_raw))), .origin = origin_w, .has_other_origins = @as(u8, @truncate(has_other)), .loop_depth = loop_depth, .function_word = fn_w, .layout_word = layout_w })) catch |__ce_121| { _ = &__ce_121; continue; }); });
+        }
+        var origins = std.array_list.Managed(report_causes.TypeOriginRecord).init(allocator);
+        _ = &origins;
+        defer {
+        _ = origins.deinit();
+        }
+        var ooff: usize = 0;
+        _ = &ooff;
+        while (((ooff + 32) <= origins_raw.len)) : (ooff = (ooff + 32)) {
+            const reason_raw = std.mem.readInt(u32, origins_raw[ooff..][0..4], .little);
+            const loc_mod = std.mem.readInt(u32, origins_raw[(ooff + 4)..][0..4], .little);
+            const loc_pos = std.mem.readInt(u32, origins_raw[(ooff + 8)..][0..4], .little);
+            const ent_mod = std.mem.readInt(u32, origins_raw[(ooff + 12)..][0..4], .little);
+            const ent_pos = std.mem.readInt(u32, origins_raw[(ooff + 16)..][0..4], .little);
+            const name_off = std.mem.readInt(u32, origins_raw[(ooff + 20)..][0..4], .little);
+            const name_len = std.mem.readInt(u32, origins_raw[(ooff + 24)..][0..4], .little);
+            const builtin_w = std.mem.readInt(u32, origins_raw[(ooff + 28)..][0..4], .little);
+            _ = (blk_catch_122: { break :blk_catch_122 ((origins.append(report_causes.TypeOriginRecord{ .reason = @enumFromInt(@as(u8, @truncate(reason_raw))), .location = report_causes.SourceLocation{ .module = loc_mod, .position = loc_pos }, .entry = report_causes.SourceLocation{ .module = ent_mod, .position = ent_pos }, .name = report_causes.TextRange{ .offset = name_off, .length = name_len }, .builtin = builtin_w })) catch |__ce_122| { _ = &__ce_122; continue; }); });
+        }
+        var prog_totals = report_levels.ProgramTotals.default();
+        _ = &prog_totals;
+        var coff: usize = 0;
+        _ = &coff;
+        while (((coff + 48) <= counts_raw.len)) : (coff = (coff + 48)) {
+            const mod_w = std.mem.readInt(u32, counts_raw[coff..][0..4], .little);
+            var acc_arr: [3]u32 = undefined;
+            _ = &acc_arr;
+            var call_arr: [3]u32 = undefined;
+            _ = &call_arr;
+            var cost_arr: [4]u32 = undefined;
+            _ = &cost_arr;
+            acc_arr[0] = std.mem.readInt(u32, counts_raw[(coff + 4)..][0..4], .little);
+            acc_arr[1] = std.mem.readInt(u32, counts_raw[(coff + 8)..][0..4], .little);
+            acc_arr[2] = std.mem.readInt(u32, counts_raw[(coff + 12)..][0..4], .little);
+            call_arr[0] = std.mem.readInt(u32, counts_raw[(coff + 16)..][0..4], .little);
+            call_arr[1] = std.mem.readInt(u32, counts_raw[(coff + 20)..][0..4], .little);
+            call_arr[2] = std.mem.readInt(u32, counts_raw[(coff + 24)..][0..4], .little);
+            const tt = std.mem.readInt(u32, counts_raw[(coff + 28)..][0..4], .little);
+            cost_arr[0] = std.mem.readInt(u32, counts_raw[(coff + 32)..][0..4], .little);
+            cost_arr[1] = std.mem.readInt(u32, counts_raw[(coff + 36)..][0..4], .little);
+            cost_arr[2] = std.mem.readInt(u32, counts_raw[(coff + 40)..][0..4], .little);
+            cost_arr[3] = std.mem.readInt(u32, counts_raw[(coff + 44)..][0..4], .little);
+            const rec = report_levels.AccessCountRecord{ .module = mod_w, .accesses = acc_arr, .calls = call_arr, .type_tests = tt, .access_costs = cost_arr };
+            const orig = names.moduleOrigin(mod_w);
+            if ((orig == .Program)) {
+                _ = prog_totals.program.addRecord(rec);
+            } else {
+                if ((orig == .Dependency)) {
+                    _ = prog_totals.dependencies.addRecord(rec);
+                }
+            }
+        }
+        var causes = (blk_catch_123: { break :blk_catch_123 ((report_causes.collectCauses(allocator, accesses.items, origins.items, (&names))) catch |__ce_123| { _ = &__ce_123; return; }); });
+        _ = &causes;
+        defer {
+        {
+            for (causes.items) |*c| {
+                _ = &c;
+                _ = (c.*).__cp_deinit();
+            }
+            _ = causes.deinit();
+        }
+        }
+        const total_not_free = (prog_totals.program.access_costs.notFree() + prog_totals.dependencies.access_costs.notFree());
+        if (emit_text) {
+            var entries = std.array_list.Managed(report_causes.ReportEntry).init(allocator);
+            _ = &entries;
+            defer {
+            {
+                for (entries.items) |*e| {
+                    _ = &e;
+                    _ = (e.*).__cp_deinit();
+                }
+                _ = entries.deinit();
+            }
+            }
+            _ = (blk_catch_124: { break :blk_catch_124 ((report_causes.collectText(allocator, causes.items, total_not_free, (&names), (&positions), (&entries))) catch |__ce_124| { _ = &__ce_124; return; }); });
+            for (entries.items) |ent| {
+                _ = &ent;
+                const prefix: []const u8 = (switch (ent.level) {
+.Warning => "warn: ",
+.Note => "note: ",
+.Plain => "",
+});
+                _ = Output.prettyErrorln("{s}{s}", .{ prefix, ent.text.items });
+                if (ent.position) |p| {
+                    _ = &p;
+                    if (positions.resolve(p)) |shown| {
+                        _ = &shown;
+                        _ = Output.prettyErrorln("   at {s}:{d}:{d}", .{ shown.path, shown.line, shown.column });
+                    }
+                }
+                for (ent.notes.items) |n| {
+                    _ = &n;
+                    _ = Output.prettyErrorln("note: {s}", .{ n.text.items });
+                    if (n.position) |np| {
+                        _ = &np;
+                        if (positions.resolve(np)) |shown| {
+                            _ = &shown;
+                            _ = Output.prettyErrorln("   at {s}:{d}:{d}", .{ shown.path, shown.line, shown.column });
+                        }
+                    }
+                }
+            }
+            _ = Output.flush();
+        }
+        if (emit_json) {
+            const without_fix = report_causes.accessesWithoutFix(causes.items);
+            const pc = prog_totals.program.access_costs;
+            const dc = prog_totals.dependencies.access_costs;
+            const all_calls = prog_totals.combined().calls;
+            _ = Output.print("{{\"accesses\":{{\"byName\":{d},\"tested\":{d},\"free\":{d},\"testedSlotOnly\":{d},\"provenWithoutAnyTest\":{d},\"needNoFix\":{d}}},\"dependencyAccesses\":{{\"byName\":{d},\"tested\":{d},\"free\":{d},\"testedSlotOnly\":{d},\"provenWithoutAnyTest\":{d},\"needNoFix\":{d}}},\"calls\":{{\"unknown\":{d},\"guarded\":{d},\"proven\":{d}}},\"causes\":{d}}}\n", .{ pc.inColumn(.ByName), pc.inColumn(.Tested), pc.inColumn(.Free), pc.get(.TestsSlot), prog_totals.program.accesses.typed(), without_fix.program, dc.inColumn(.ByName), dc.inColumn(.Tested), dc.inColumn(.Free), dc.get(.TestsSlot), prog_totals.dependencies.accesses.typed(), without_fix.dependencies, all_calls.get(.Unknown), all_calls.get(.Expected), all_calls.get(.Proven), causes.items.len });
+            var jentries = std.array_list.Managed(report_causes.ReportEntry).init(allocator);
+            _ = &jentries;
+            defer {
+            {
+                for (jentries.items) |*e| {
+                    _ = &e;
+                    _ = (e.*).__cp_deinit();
+                }
+                _ = jentries.deinit();
+            }
+            }
+            _ = (blk_catch_125: { break :blk_catch_125 ((report_causes.collectJson(allocator, causes.items, (&names), (&positions), (&jentries))) catch |__ce_125| { _ = &__ce_125; return; }); });
+            for (jentries.items) |je| {
+                _ = &je;
+                _ = Output.print("{s}\n", .{ je.text.items });
+            }
+            _ = Output.flush();
+        }
+}
+
+pub fn emitExplainReports(allocator: std.mem.Allocator, explain_mask: u16, res: anytype, texts: *const aot_compile.SourceTexts) void {
+        const ES = aot_opts_types.ExplainSet;
+        const want_text = ((explain_mask & ES.TEXT) != 0);
+        const want_json = ((explain_mask & ES.JSON) != 0);
+        if ((want_text or want_json)) {
+            _ = emitExplainCauses(allocator, want_text, want_json, res, texts);
+        }
+        const want_guards = ((explain_mask & ES.CHECKS) != 0);
+        const want_guards_json = ((explain_mask & ES.CHECKS_JSON) != 0);
+        if ((want_guards or want_guards_json)) {
+            _ = emitExplainGuards(allocator, want_guards, want_guards_json, res, texts);
+        }
+        if (((explain_mask & ES.RUNTIME_USE) != 0)) {
+            _ = emitExplainTrimReport(allocator, res, texts);
+        }
+        if (((explain_mask & ES.ALLOCATIONS) != 0)) {
+            _ = emitExplainAllocations(allocator, res, texts);
+        }
+        if (((explain_mask & ES.FORMS) != 0)) {
+            _ = emitExplainForms(allocator, res);
+        }
+        if (((explain_mask & ES.STATISTICS) != 0)) {
+            const stats = res.statistics();
+            var line_buf: [256]u8 = undefined;
+            _ = &line_buf;
+            var sidx: usize = 0;
+            _ = &sidx;
+            while ((sidx < stats.len)) : (sidx = (sidx + 1)) {
+                const line_len = (blk_u_60: {
+                break :blk_u_60 Bun__AOT__formatStatisticLine(@as(u32, @intCast(sidx)), stats[@as(usize, @intCast(sidx))], (&line_buf), line_buf.len);
+
+});
+                if ((line_len > 0)) {
+                    _ = Output.prettyErrorln("{s}", .{ line_buf[0..line_len] });
+                }
+            }
+            _ = Output.flush();
+        }
+}
+
 pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: *const aot_compile.SourceTexts) void {
         var cwd_buf: [4096]u8 = undefined;
         _ = &cwd_buf;
-        const cwd: []const u8 = (blk_catch_35: { break :blk_catch_35 ((std.process.getCwd((&cwd_buf))) catch |__ce_35| { _ = &__ce_35; break :blk_catch_35 ""; }); });
+        const cwd: []const u8 = (blk_catch_126: { break :blk_catch_126 ((std.process.getCwd((&cwd_buf))) catch |__ce_126| { _ = &__ce_126; break :blk_catch_126 ""; }); });
         const unseen_bytes = res.unseenCodeBytes();
         const builtins_bytes = res.builtinsUsedBytes();
         const features_bytes = res.featuresUsedBytes();
@@ -1955,8 +3114,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                         }
                     }
                 }
-                const bname_len = (if ((builtin_id != std.math.maxInt(u32))) (blk_u_32: {
-                break :blk_u_32 Bun__AOT__formatBuiltinName(builtin_id, (&bname_buf), bname_buf.len);
+                const bname_len = (if ((builtin_id != std.math.maxInt(u32))) (blk_u_61: {
+                break :blk_u_61 Bun__AOT__formatBuiltinName(builtin_id, (&bname_buf), bname_buf.len);
 
 }) else 0);
                 const pos_str = formatWitnessPos(texts, cwd, loc_mod, loc_pos, (&pos_buf));
@@ -1991,41 +3150,41 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                 if ((((uses_mask & cp_shl(1, 7)) != 0) or ((uses_mask & (~cp_cast_int(u32, 1))) == 0))) {
                     continue;
                 }
-                const l1 = (blk_u_34: {
-                break :blk_u_34 Bun__AOT__formatTrimUsesItem(builtin_id, (&line_buf), line_buf.len);
+                const l1 = (blk_u_63: {
+                break :blk_u_63 Bun__AOT__formatTrimUsesItem(builtin_id, (&line_buf), line_buf.len);
 
 });
                 if ((l1 > 0)) {
                     if (((allocator.dupe(u8, line_buf[0..l1])) catch null)) |dup| {
                         _ = &dup;
-                        _ = (blk_catch_37: { break :blk_catch_37 ((use_lines.append(dup)) catch |__ce_37| { _ = &__ce_37; break :blk_catch_37 allocator.free(dup); }); });
+                        _ = (blk_catch_128: { break :blk_catch_128 ((use_lines.append(dup)) catch |__ce_128| { _ = &__ce_128; break :blk_catch_128 allocator.free(dup); }); });
                     }
                 }
-                const root_id = (blk_u_35: {
-                break :blk_u_35 Bun__AOT__builtinRootId(builtin_id);
+                const root_id = (blk_u_64: {
+                break :blk_u_64 Bun__AOT__builtinRootId(builtin_id);
 
 });
                 if (((root_id != std.math.maxInt(u32)) and (root_id != builtin_id))) {
-                    const l2 = (blk_u_36: {
-                    break :blk_u_36 Bun__AOT__formatTrimUsesItem(root_id, (&line_buf), line_buf.len);
+                    const l2 = (blk_u_65: {
+                    break :blk_u_65 Bun__AOT__formatTrimUsesItem(root_id, (&line_buf), line_buf.len);
 
 });
                     if ((l2 > 0)) {
                         if (((allocator.dupe(u8, line_buf[0..l2])) catch null)) |dup| {
                             _ = &dup;
-                            _ = (blk_catch_39: { break :blk_catch_39 ((use_lines.append(dup)) catch |__ce_39| { _ = &__ce_39; break :blk_catch_39 allocator.free(dup); }); });
+                            _ = (blk_catch_130: { break :blk_catch_130 ((use_lines.append(dup)) catch |__ce_130| { _ = &__ce_130; break :blk_catch_130 allocator.free(dup); }); });
                         }
                     }
                 }
                 if (((uses_mask & cp_shl(1, 5)) != 0)) {
-                    const bn = (blk_u_37: {
-                    break :blk_u_37 Bun__AOT__formatBuiltinName(builtin_id, (&bname_buf), bname_buf.len);
+                    const bn = (blk_u_66: {
+                    break :blk_u_66 Bun__AOT__formatBuiltinName(builtin_id, (&bname_buf), bname_buf.len);
 
 });
                     if ((bn > 0)) {
                         if (((std.fmt.allocPrint(allocator, "aot: trim: uses {s} (escapes, so any member may be used)", .{ bname_buf[0..bn] })) catch null)) |esc| {
                             _ = &esc;
-                            _ = (blk_catch_41: { break :blk_catch_41 ((use_lines.append(esc)) catch |__ce_41| { _ = &__ce_41; break :blk_catch_41 allocator.free(esc); }); });
+                            _ = (blk_catch_132: { break :blk_catch_132 ((use_lines.append(esc)) catch |__ce_132| { _ = &__ce_132; break :blk_catch_132 allocator.free(esc); }); });
                         }
                     }
                 }
@@ -2058,8 +3217,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                     const bid = std.mem.readInt(u32, locales_bytes[(loff + 12)..][0..4], .little);
                     const lmod = std.mem.readInt(u32, locales_bytes[(loff + 24)..][0..4], .little);
                     const lpos = std.mem.readInt(u32, locales_bytes[(loff + 28)..][0..4], .little);
-                    const bn = (if ((bid != std.math.maxInt(u32))) (blk_u_39: {
-                    break :blk_u_39 Bun__AOT__formatBuiltinName(bid, (&bname_buf), bname_buf.len);
+                    const bn = (if ((bid != std.math.maxInt(u32))) (blk_u_68: {
+                    break :blk_u_68 Bun__AOT__formatBuiltinName(bid, (&bname_buf), bname_buf.len);
 
 }) else 0);
                     const pstr = formatWitnessPos(texts, cwd, lmod, lpos, (&pos_buf));
@@ -2103,8 +3262,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                 if (((((((feat == 142) or (feat == 184)) or (feat == 135)) or (feat == 136)) and (kind != 0)) and (kind != 3))) {
                     continue;
                 }
-                const bn = (if ((bid != std.math.maxInt(u32))) (blk_u_40: {
-                break :blk_u_40 Bun__AOT__formatBuiltinName(bid, (&bname_buf), bname_buf.len);
+                const bn = (if ((bid != std.math.maxInt(u32))) (blk_u_69: {
+                break :blk_u_69 Bun__AOT__formatBuiltinName(bid, (&bname_buf), bname_buf.len);
 
 }) else 0);
                 const is_internal = ((bn > 0) and (bname_buf[0] == 37));
@@ -2117,8 +3276,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                     used_witness[@as(usize, @intCast(cp_cast_int(usize, feat)))] = TrimFeatureWitness{ .builtin_id = bid, .loc_mod = lmod, .loc_pos = lpos, .is_internal = is_internal };
                 }
             }
-            const fcount = (blk_u_41: {
-            break :blk_u_41 Bun__AOT__removableFeatureCount();
+            const fcount = (blk_u_70: {
+            break :blk_u_70 Bun__AOT__removableFeatureCount();
 
 });
             var disp_buf: [256]u8 = undefined;
@@ -2130,8 +3289,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
             while ((fi < fcount)) : (fi = (fi + 1)) {
                 var feat_idx: u16 = 0;
                 _ = &feat_idx;
-                const dlen = (blk_u_42: {
-                break :blk_u_42 Bun__AOT__formatRemovableFeature(fi, (&feat_idx), (&disp_buf), disp_buf.len);
+                const dlen = (blk_u_71: {
+                break :blk_u_71 Bun__AOT__formatRemovableFeature(fi, (&feat_idx), (&disp_buf), disp_buf.len);
 
 });
                 if (((dlen == 0) or (feat_idx >= 512))) {
@@ -2139,8 +3298,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                 }
                 if (used_witness[@as(usize, @intCast(cp_cast_int(usize, feat_idx)))]) |w| {
                     _ = &w;
-                    const bn = (if ((w.builtin_id != std.math.maxInt(u32))) (blk_u_43: {
-                    break :blk_u_43 Bun__AOT__formatBuiltinName(w.builtin_id, (&bname_buf), bname_buf.len);
+                    const bn = (if ((w.builtin_id != std.math.maxInt(u32))) (blk_u_72: {
+                    break :blk_u_72 Bun__AOT__formatBuiltinName(w.builtin_id, (&bname_buf), bname_buf.len);
 
 }) else 0);
                     const pstr = formatWitnessPos(texts, cwd, w.loc_mod, w.loc_pos, (&pos_buf));
@@ -2160,8 +3319,8 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                 while ((fi < fcount)) : (fi = (fi + 1)) {
                     var feat_idx: u16 = 0;
                     _ = &feat_idx;
-                    const dlen = (blk_u_44: {
-                    break :blk_u_44 Bun__AOT__formatRemovableFeature(fi, (&feat_idx), (&disp_buf), disp_buf.len);
+                    const dlen = (blk_u_73: {
+                    break :blk_u_73 Bun__AOT__formatRemovableFeature(fi, (&feat_idx), (&disp_buf), disp_buf.len);
 
 });
                     if (((dlen == 0) or (feat_idx >= 512))) {
@@ -2177,19 +3336,19 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
 }
 
 pub fn readIdentityCb(ctx_ptr: ?*anyopaque, reader: *exe_file.ImageReader) bool {
-        const c: *IdentityCtx = (blk_u_45: {
-        break :blk_u_45 @ptrCast(@alignCast(ctx_ptr));
+        const c: *IdentityCtx = (blk_u_74: {
+        break :blk_u_74 @ptrCast(@alignCast(ctx_ptr));
 
 });
-        const id = (blk_catch_42: { break :blk_catch_42 ((exe_identity.findFileIdentity(reader)) catch |e| { _ = &e; {
+        const id = (blk_catch_133: { break :blk_catch_133 ((exe_identity.findFileIdentity(reader)) catch |e| { _ = &e; {
             c.err_name = exe_identity.identityErrorName(e);
         }
         return false; }); });
         {
             c.id = id;
         }
-        if (((exe_identity.readRuntimeDescription(reader)) catch null)) |__cp_cap_44| {
-            var desc = __cp_cap_44;
+        if (((exe_identity.readRuntimeDescription(reader)) catch null)) |__cp_cap_135| {
+            var desc = __cp_cap_135;
             _ = &desc;
             var __desc_moved = false; _ = &__desc_moved;
             defer if (!__desc_moved) { __desc_moved = true; cp_drop(desc); };
@@ -2225,14 +3384,14 @@ pub fn readCarrierIdentity(compile_executable_path: ?[]const u8) CarrierInfo {
             }
         }
         if ((path.len == 0)) {
-            path = (blk_catch_45: { break :blk_catch_45 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
+            path = (blk_catch_136: { break :blk_catch_136 ((bun.selfExePath()) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to locate self executable: {s}", .{ @errorName(e) });
             _ = Output.flush();
             Global.exit(1); }); });
         }
         var ic = IdentityCtx{  };
         _ = &ic;
-        const ok = (blk_catch_46: { break :blk_catch_46 ((exe_file.withExecutableImage(path, (blk_u_46: {
-        break :blk_u_46 @ptrCast((&ic));
+        const ok = (blk_catch_137: { break :blk_catch_137 ((exe_file.withExecutableImage(path, (blk_u_75: {
+        break :blk_u_75 @ptrCast((&ic));
 
 }), readIdentityCb)) catch |e| { _ = &e; _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to read executable identity from \"{s}\": {s}", .{ path, @errorName(e) });
         _ = Output.flush();
@@ -2260,7 +3419,7 @@ pub fn toEmbeddedName(allocator: std.mem.Allocator, name: []const u8) []u8 {
                 i = (i + 1);
                 continue;
             }
-            const seq_len: usize = (blk_catch_47: { break :blk_catch_47 ((std.unicode.utf8ByteSequenceLength(b0)) catch |__ce_47| { _ = &__ce_47; break :blk_catch_47 0; }); });
+            const seq_len: usize = (blk_catch_138: { break :blk_catch_138 ((std.unicode.utf8ByteSequenceLength(b0)) catch |__ce_138| { _ = &__ce_138; break :blk_catch_138 0; }); });
             const valid = (if (((seq_len >= 2) and ((i + seq_len) <= name.len))) (((std.unicode.utf8Decode(name[i..(i + seq_len)])) catch null) != null) else false);
             if (valid) {
                 _ = bun.handleOom(out.appendSlice(name[i..(i + seq_len)]));
@@ -2400,7 +3559,7 @@ return failAssetRead(allocator, asset, e);
 });
                     var rel_buf: bun.PathBuffer = undefined;
                     _ = &rel_buf;
-                    const rel: []const u8 = (if (comptime bun.Environment.isWindows) bun.path.platformToPosixBuf(u8, (blk_catch_49: { break :blk_catch_49 ((bun.strings.fromUTF16Alloc(allocator, entry.path)) catch |e| { _ = &e; break :blk_catch_49 bun.handleOom(e); }); }), (&rel_buf)) else entry.path);
+                    const rel: []const u8 = (if (comptime bun.Environment.isWindows) bun.path.platformToPosixBuf(u8, (blk_catch_140: { break :blk_catch_140 ((bun.strings.fromUTF16Alloc(allocator, entry.path)) catch |e| { _ = &e; break :blk_catch_140 bun.handleOom(e); }); }), (&rel_buf)) else entry.path);
                     var dest = bun.handleOom(allocator.alloc(u8, ((base.len + 1) + rel.len)));
                     _ = &dest;
                     defer {

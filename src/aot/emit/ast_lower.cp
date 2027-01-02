@@ -265,6 +265,57 @@ pub const IRBlock = struct {
 
 let empty_u32_buf: [0]u32 = undefined;
 
+pub struct ResolvedDeps {
+    allocator: std.mem.Allocator,
+    map: std.StringHashMap([]const u8),
+
+    static fn init(allocator: std.mem.Allocator): ResolvedDeps {
+        return ResolvedDeps{
+            allocator: allocator,
+            map: std.StringHashMap([]const u8).init(allocator),
+        };
+    }
+
+    ~init() {
+        let it = _.map.keyIterator();
+        while (k := it.next()) {
+            _.allocator.free(k.*);
+        }
+        _.map.deinit();
+    }
+
+    fn put(*_, importer: []const u8, spec: []const u8, resolved: []const u8)! {
+        let key = _.allocator.alloc(u8, importer.len + 1 + spec.len)?;
+        @memcpy(key[0..importer.len], importer);
+        key[importer.len] = 0;
+        @memcpy(key[importer.len + 1 ..], spec);
+        if (_.map.contains(key)) {
+            _.allocator.free(key);
+            return;
+        }
+        errdefer _.allocator.free(key);
+        _.map.put(key, resolved)?;
+    }
+
+    fn lookup(importer: []const u8, spec: []const u8): ([]const u8)? {
+        if (_.map.count() == 0) return null;
+        let stack_buf: [1024]u8 = undefined;
+        const total = importer.len + 1 + spec.len;
+        if (total <= stack_buf.len) {
+            @memcpy(stack_buf[0..importer.len], importer);
+            stack_buf[importer.len] = 0;
+            @memcpy(stack_buf[importer.len + 1 .. total], spec);
+            return _.map.get(stack_buf[0..total]);
+        }
+        let heap_buf = _.allocator.alloc(u8, total) catch return null;
+        defer _.allocator.free(heap_buf);
+        @memcpy(heap_buf[0..importer.len], importer);
+        heap_buf[importer.len] = 0;
+        @memcpy(heap_buf[importer.len + 1 .. total], spec);
+        return _.map.get(heap_buf);
+    }
+}
+
 pub const LoweredModule = struct {
     allocator: std.mem.Allocator,
     bytes: std.array_list.Managed(u8),
@@ -302,6 +353,7 @@ pub const LoweredModule = struct {
     mod_hash: [16]u8,
     dep_paths: std.array_list.Managed([]u8),
     dep_is_static: std.array_list.Managed(bool),
+    resolved_deps: (*const ResolvedDeps)?,
     in_export: bool,
     runs_tests: bool,
     imports_test_module: bool,
@@ -368,6 +420,7 @@ pub const LoweredModule = struct {
             mod_hash: @splat(@as(u8, '0')),
             dep_paths: std.array_list.Managed([]u8).init(allocator),
             dep_is_static: std.array_list.Managed(bool).init(allocator),
+            resolved_deps: null,
             in_export: false,
             runs_tests: false,
             imports_test_module: false,
@@ -1397,8 +1450,21 @@ pub const LoweredModule = struct {
         })?;
     }
 
+    fn resolveDep(*_, spec: []const u8): ([]u8)? {
+        if (rd := _.resolved_deps) {
+            if (found := rd.lookup(_.entry_path, spec)) {
+                return _.allocator.dupe(u8, found) catch null;
+            }
+            return null;
+        }
+        if (std.mem.startsWith(u8, spec, "./") || std.mem.startsWith(u8, spec, "../")) {
+            return resolveRelativePath(_.allocator, _.entry_path, spec);
+        }
+        return null;
+    }
+
     fn ensureDepIdx(*_, spec: []const u8): u32? {
-        if (resolved := resolveRelativePath(_.allocator, _.entry_path, spec)) {
+        if (resolved := _.resolveDep(spec)) {
             let di: usize = 0;
             while (di < _.dep_paths.items.len) : (di += 1) {
                 if (std.mem.eql(u8, _.dep_paths.items[di], resolved)) {
@@ -1476,7 +1542,7 @@ pub const LoweredModule = struct {
     }
 
     fn addDepAndEmitImport(*_, spec: []const u8): u32! {
-        if (resolved := resolveRelativePath(_.allocator, _.entry_path, spec)) {
+        if (resolved := _.resolveDep(spec)) {
             let dep_idx: u32 = 0;
             let found = false;
             let di: usize = 0;
@@ -1501,7 +1567,7 @@ pub const LoweredModule = struct {
     }
 
     fn addDepAndEmitCall(*_, spec: []const u8, is_static: bool): u32! {
-        if (resolved := resolveRelativePath(_.allocator, _.entry_path, spec)) {
+        if (resolved := _.resolveDep(spec)) {
             let dep_idx: u32 = 0;
             let found = false;
             let di: usize = 0;
@@ -1531,7 +1597,7 @@ pub const LoweredModule = struct {
     }
 
     fn addDepAndGetStaticExports(*_, spec: []const u8): u32! {
-        if (resolved := resolveRelativePath(_.allocator, _.entry_path, spec)) {
+        if (resolved := _.resolveDep(spec)) {
             let dep_idx: u32 = 0;
             let found = false;
             let di: usize = 0;
@@ -1586,7 +1652,7 @@ pub const LoweredModule = struct {
         return _.emitRequireDynamic(spec_v);
     }
 
-    fn tryConsumeSingleRelativeStringArg(*_): ([]const u8)? {
+    fn tryConsumeSingleStringArg(*_): ([]const u8)? {
         const saved = _.pos;
         if (!_.matchByte('(')) return null;
         _.skipWsAndComments();
@@ -1615,7 +1681,7 @@ pub const LoweredModule = struct {
             _.pos = saved;
             return null;
         }
-        if (!std.mem.startsWith(u8, spec, "./") && !std.mem.startsWith(u8, spec, "../")) {
+        if (spec.len == 0) {
             _.pos = saved;
             return null;
         }
@@ -3731,8 +3797,8 @@ pub const LoweredModule = struct {
             if (std.mem.eql(u8, ident, "require") && _.findLocal("require") == null && _.findModuleBinding("require") == null) {
                 if (_.peek() == '(') {
                     if (!_.runs_tests) {
-                        if (rel_spec := _.tryConsumeSingleRelativeStringArg()) {
-                            obj = _.addDepAndEmitCall(rel_spec, false)?;
+                        if (str_spec := _.tryConsumeSingleStringArg()) {
+                            obj = _.addDepAndEmitCall(str_spec, false)?;
                             return _.parsePostfixTail(obj);
                         }
                     }
@@ -3766,8 +3832,8 @@ pub const LoweredModule = struct {
             }
             if (std.mem.eql(u8, ident, "import") && _.peek() == '(') {
                 if (!_.runs_tests) {
-                    if (rel_spec := _.tryConsumeSingleRelativeStringArg()) {
-                        obj = _.addDepAndEmitImport(rel_spec)?;
+                    if (str_spec := _.tryConsumeSingleStringArg()) {
+                        obj = _.addDepAndEmitImport(str_spec)?;
                         return _.parsePostfixTail(obj);
                     }
                 }
@@ -3791,6 +3857,12 @@ pub const LoweredModule = struct {
                         const meta_sub = _.readIdent();
                         _.skipWsAndComments();
                         if (std.mem.eql(u8, meta_sub, "require") && _.peek() == '(') {
+                            if (!_.runs_tests) {
+                                if (str_spec := _.tryConsumeSingleStringArg()) {
+                                    obj = _.addDepAndEmitCall(str_spec, false)?;
+                                    return _.parsePostfixTail(obj);
+                                }
+                            }
                             _.pos += 1;
                             let args = _.parseCallArgs()?;
                             defer args.deinit();
@@ -7694,7 +7766,7 @@ pub const LoweredModule = struct {
                         _.emitThrowPageNotNamedAsOne()?;
                         return;
                     }
-                    const src_obj = if (is_rel && !_.runs_tests)
+                    const src_obj = if (!_.runs_tests)
                         _.addDepAndGetStaticExports(re_spec)?
                     else if (is_rel)
                         _.emitAwait(_.emitImportDynamic(_.emitString(re_spec)?, _.emitImportAttrOptions(re_imp_type)?)?)?
@@ -7708,7 +7780,7 @@ pub const LoweredModule = struct {
                             * = _.emitCopyDataProperties(_.mod_exports_val, src_obj, empty_u32[0..0], empty_u32[0..0])?;
                         }
                     } else {
-                        const re_dep_idx = if (is_rel && !_.runs_tests) _.ensureDepIdx(re_spec) else null;
+                        const re_dep_idx = if (!_.runs_tests) _.ensureDepIdx(re_spec) else null;
                         let ei: usize = 0;
                         while (ei < exp_locals.items.len) : (ei += 1) {
                             const pk = _.internPropKey(exp_locals.items[ei])?;
@@ -7841,40 +7913,11 @@ pub const LoweredModule = struct {
                     if (_.pos < _.source.len) _.pos += 1;
                 }
                 const imp_type = _.consumeImportAttributesType();
-                const is_relative = std.mem.startsWith(u8, spec, "./") || std.mem.startsWith(u8, spec, "../");
                 if (_.runs_tests && std.mem.eql(u8, imp_type, "html") && !endsWithHtmlExt(spec)) {
                     _.emitThrowPageNotNamedAsOne()?;
                     return;
                 }
-                if (spec.len > 0 && !is_relative && !_.runs_tests) {
-                    const spec_v = _.emitString(spec)?;
-                    const mod_obj = _.emitRequireDynamic(spec_v)?;
-                    if (def_local.len > 0) {
-                        let ns_key = std.array_list.Managed(u8).init(_.allocator);
-                        defer ns_key.deinit();
-                        ns_key.appendSlice("__bun_aot_imp_")?;
-                        ns_key.appendSlice(_.mod_hash[0..16])?;
-                        ns_key.append('_')?;
-                        let cnt_buf: [16]u8 = undefined;
-                        const cnt_s = std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{_.import_ns_counter}) catch "0";
-                        _.import_ns_counter += 1;
-                        ns_key.appendSlice(cnt_s)?;
-                        const ns_slot_pk = _.internPropKey(ns_key.items)?;
-                        const g_imp = _.emitGlobalThis()?;
-                        * = _.emitPropSet(g_imp, ns_slot_pk, 0, mod_obj)?;
-                        const def_pk = _.internPropKey("default")?;
-                        _.bindImportLive(def_local, ns_slot_pk, def_pk, true)?;
-                    }
-                    if (ns_local.len > 0) {
-                        _.bindModuleVar(ns_local, mod_obj)?;
-                    }
-                    let ni: usize = 0;
-                    while (ni < named_imported.items.len) : (ni += 1) {
-                        const pk = _.internPropKey(named_imported.items[ni])?;
-                        const pv = _.emitPropGet(mod_obj, pk)?;
-                        _.bindModuleVar(named_local.items[ni], pv)?;
-                    }
-                } else if (spec.len > 0) {
+                if (spec.len > 0) {
                     if (!_.runs_tests && def_local.len == 0 && ns_local.len == 0 && named_imported.items.len == 0) {
                         if (_.ensureDepIdx(spec) == null) {
                             * = _.emitRequireDynamic(_.emitString(spec)?)?;
@@ -9190,14 +9233,21 @@ pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, 
     return null;
 }
 
-pub fn lowerSourceWithOptions(allocator: std.mem.Allocator, entry_path: []const u8, source: []const u8, runs_tests: bool): LoweredModule! {
+pub fn lowerSourceWithOptions(
+    allocator: std.mem.Allocator,
+    entry_path: []const u8,
+    source: []const u8,
+    runs_tests: bool,
+    resolved_deps: (*const ResolvedDeps)?,
+): LoweredModule! {
     let mod = LoweredModule.init(allocator, source);
     errdefer mod.~init();
     mod.runs_tests = runs_tests;
+    mod.resolved_deps = resolved_deps;
     mod.lowerAll(entry_path)?;
     return move mod;
 }
 
 pub fn lowerSource(allocator: std.mem.Allocator, entry_path: []const u8, source: []const u8): LoweredModule! {
-    return lowerSourceWithOptions(allocator, entry_path, source, false);
+    return lowerSourceWithOptions(allocator, entry_path, source, false, null);
 }

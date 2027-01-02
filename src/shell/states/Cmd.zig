@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -79,6 +79,7 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start: usize, comptime __c
 
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else { return @typeName(__cp_T); } }
 pub const bun = @import("bun");
+pub const StdinPipe = @import("../StdinPipe.zig");
 pub const IoKind = enum {
     stdout,
     stderr,
@@ -353,6 +354,9 @@ pub fn runFromMainThread(self: *ShellAsyncSubprocessDone) void {
             var ___deinit_guard_moved = false; _ = &___deinit_guard_moved;
             defer if (!___deinit_guard_moved) { ___deinit_guard_moved = true; cp_drop(_deinit_guard); };
             _ = &_deinit_guard;
+            if ((!self.cmd.finishStdinPipe())) {
+                return;
+            }
             var y = self.cmd.parent.childDone(self.cmd, ((self.cmd.exit_code) orelse (0)));
             _ = &y;
             _ = y.run();
@@ -374,6 +378,7 @@ spawn_arena_freed: bool = false,
 args: std.array_list.Managed(ArgStr),
 redirection_file: std.array_list.Managed(u8),
 redirection_fd: ?*CowFd = null,
+stdin_pipe: ?StdinPipe = null,
 exec: Exec = .none,
 exit_code: ?ExitCode = null,
 io: IO,
@@ -396,6 +401,23 @@ pub fn enqueueCb(ctx: *Cmd) void {
 
 pub fn writeFailingError(self: *Cmd, comptime fmt: []const u8, args: anytype) Yield {
         return self.base.shell.writeFailingErrorFmt(self, Cmd.enqueueCb, fmt, args);
+}
+
+pub fn finishStdinPipe(self: *Cmd) bool {
+        if (self.stdin_pipe) |pipe_val| {
+            _ = &pipe_val;
+            var pipe = pipe_val;
+            _ = &pipe;
+            self.stdin_pipe = null;
+            if ((self.base.eventLoop() == .js)) {
+                _ = (blk_catch_0: { break :blk_catch_0 ((pipe.finish(self.base.eventLoop().js.global)) catch |__ce_0| { _ = &__ce_0; _ = self.base.interpreter.rejectWithPendingException();
+                return false; }); });
+            } else {
+                _ = pipe.cancel();
+                _ = pipe.deinit();
+            }
+        }
+        return true;
 }
 
 pub fn isSubproc(self: Cmd) bool {
@@ -477,6 +499,9 @@ _ = unreachable;
 }
         }
         if ((self.state == .done)) {
+            if ((!self.finishStdinPipe())) {
+                return .failed;
+            }
             return self.parent.childDone(self, self.exit_code.?);
         }
         return self.parent.childDone(self, 1);
@@ -657,7 +682,7 @@ pub fn initSubproc(self: *Cmd) Yield {
         defer if (!___sio_guard_moved) { ___sio_guard_moved = true; cp_drop(_sio_guard); };
         _ = &_sio_guard;
         _ = self.io.to_subproc_stdio((&spawn_args.stdio), (&shellio));
-        if ((blk_catch_1: { break :blk_catch_1 ((self.initRedirections((&spawn_args))) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 @as(?Yield, blk: {
+        if ((blk_catch_2: { break :blk_catch_2 ((self.initRedirections((&spawn_args))) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 @as(?Yield, blk: {
         if ((!self.spawn_arena_freed)) {
             self.spawn_arena_freed = true;
             _ = self.spawn_arena.deinit();
@@ -682,10 +707,26 @@ pub fn initSubproc(self: *Cmd) Yield {
             self.redirection_fd = null;
             _ = redirfd.deref();
         }
+        if (self.stdin_pipe) |pipe_val| {
+            _ = &pipe_val;
+            var pipe = pipe_val;
+            _ = &pipe;
+            self.stdin_pipe = null;
+            _ = pipe.cancel();
+            _ = pipe.deinit();
+        }
         const subproc = (switch (spawn_res) {
 .result => self.exec.subproc.child,
 .err => |*e| {
-var _err_guard = DeinitWithAllocGuard(@TypeOf(e)){ .val = e, .alloc = bun.default_allocator };
+if (self.stdin_pipe) |pipe_val| {
+            _ = &pipe_val;
+            var pipe = pipe_val;
+            _ = &pipe;
+            self.stdin_pipe = null;
+            _ = pipe.cancel();
+            _ = pipe.deinit();
+        }
+        var _err_guard = DeinitWithAllocGuard(@TypeOf(e)){ .val = e, .alloc = bun.default_allocator };
         _ = &_err_guard;
         var ___err_guard_moved = false; _ = &___err_guard_moved;
         defer if (!___err_guard_moved) { ___err_guard_moved = true; cp_drop(_err_guard); };
@@ -764,8 +805,24 @@ if ((self.base.eventLoop() != .js)) {
                         }
                         }
                         if (self.node.redirect.stdin) {
-                            _ = try spawn_args.stdio[@as(usize, @intCast(stdin_no))].extractBlob(global, .{ .Blob = blob }, stdin_no, true);
-                            blob_consumed = (spawn_args.stdio[@as(usize, @intCast(stdin_no))] == .blob);
+                            const is_file_slice = (blob.isS3() or (blob.needsToReadFile() and ((blob.offset > 0) or (blob.size != jsc.WebCore.Blob.max_size))));
+                            if (is_file_slice) {
+                                var body_val = jsc.WebCore.Body.Value{ .Blob = blob };
+                                _ = &body_val;
+                                blob_consumed = true;
+                                defer {
+                                _ = body_val.deinit();
+                                }
+                                if (try StdinPipe.open(self.base.interpreter, global, (&body_val), true)) |opened| {
+                                    _ = &opened;
+                                    self.stdin_pipe = opened.pipe;
+                                    self.redirection_fd = CowFd.init(opened.fd);
+                                    spawn_args.stdio[@as(usize, @intCast(stdin_no))] = .{ .fd = opened.fd };
+                                }
+                            } else {
+                                _ = try spawn_args.stdio[@as(usize, @intCast(stdin_no))].extractBlob(global, .{ .Blob = blob }, stdin_no, true);
+                                blob_consumed = (spawn_args.stdio[@as(usize, @intCast(stdin_no))] == .blob);
+                            }
                         } else {
                             if (self.node.redirect.stdout) {
                                 _ = try spawn_args.stdio[@as(usize, @intCast(stdout_no))].extractBlob(global, .{ .Blob = blob }, stdout_no, true);
@@ -787,17 +844,28 @@ if ((self.base.eventLoop() != .js)) {
                                 _ = &req;
                                 var body_value = req.getBodyValue();
                                 _ = &body_value;
-                                if (((body_value.* == .Locked) and (body_value.Locked.promise != null))) {
-                                    return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
-                                }
                                 _ = body_value.toBlobIfPossible();
                                 if (self.node.redirect.stdin) {
-                                    _ = try spawn_args.stdio[@as(usize, @intCast(stdin_no))].extractBlob(global, body_value.useAsAnyBlob(), stdin_no, true);
+                                    const is_file_slice = ((body_value.* == .Blob) and (body_value.Blob.isS3() or (body_value.Blob.needsToReadFile() and ((body_value.Blob.offset > 0) or (body_value.Blob.size != jsc.WebCore.Blob.max_size)))));
+                                    if (try StdinPipe.open(self.base.interpreter, global, body_value, is_file_slice)) |opened| {
+                                        _ = &opened;
+                                        self.stdin_pipe = opened.pipe;
+                                        self.redirection_fd = CowFd.init(opened.fd);
+                                        spawn_args.stdio[@as(usize, @intCast(stdin_no))] = .{ .fd = opened.fd };
+                                    } else {
+                                        _ = try spawn_args.stdio[@as(usize, @intCast(stdin_no))].extractBlob(global, body_value.useAsAnyBlob(), stdin_no, true);
+                                    }
                                 }
                                 if (self.node.redirect.stdout) {
+                                    if (((body_value.* == .Locked) and (body_value.Locked.promise != null))) {
+                                        return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
+                                    }
                                     _ = try spawn_args.stdio[@as(usize, @intCast(stdout_no))].extractBlob(global, body_value.useAsAnyBlob(), stdout_no, true);
                                 }
                                 if (self.node.redirect.stderr) {
+                                    if (((body_value.* == .Locked) and (body_value.Locked.promise != null))) {
+                                        return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
+                                    }
                                     _ = try spawn_args.stdio[@as(usize, @intCast(stderr_no))].extractBlob(global, body_value.useAsAnyBlob(), stderr_no, true);
                                 }
                             } else {
@@ -951,6 +1019,14 @@ pub fn deinit(self: *Cmd) void {
             self.redirection_fd = null;
             _ = redirfd.deref();
         }
+        if (self.stdin_pipe) |pipe_val| {
+            _ = &pipe_val;
+            var pipe = pipe_val;
+            _ = &pipe;
+            self.stdin_pipe = null;
+            _ = pipe.cancel();
+            _ = pipe.deinit();
+        }
         if ((self.exec != .none)) {
             if ((self.exec == .subproc)) {
                 var cmd = self.exec.subproc.child;
@@ -1011,6 +1087,9 @@ pub fn bufferedInputClose(self: *Cmd) void {
                 _ = &async_subprocess_done;
                 _ = async_subprocess_done.enqueue();
             } else {
+                if ((!self.finishStdinPipe())) {
+                    return;
+                }
                 var y = self.parent.childDone(self, ((self.exit_code) orelse (0)));
                 _ = &y;
                 _ = y.run();
@@ -1034,6 +1113,9 @@ _ = self.bufferedOutputCloseStderr(err_opt);
                 _ = async_subprocess_done.enqueue();
                 return .suspended;
             } else {
+                if ((!self.finishStdinPipe())) {
+                    return .failed;
+                }
                 return self.parent.childDone(self, ((self.exit_code) orelse (0)));
             }
         }
@@ -1063,7 +1145,7 @@ pub fn bufferedOutputCloseStdout(self: *Cmd, err_opt: ?jsc.SystemError) void {
             var buf = self.io.stdout.fd.captured.?;
             _ = &buf;
             const the_slice = self.exec.subproc.child.stdout.pipe.slice();
-            if ((the_slice.len > (std.math.maxInt(u32) - (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(buf.len)) else cp_cast_int(usize, buf.len))))) {
+            if ((the_slice.len > (std.math.maxInt(u32) - cp_cast_int(usize, buf.len)))) {
                 _ = buf.clearAndFree(bun.default_allocator);
                 overflowed = true;
             } else {

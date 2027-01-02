@@ -1071,7 +1071,7 @@ pub struct Interpreter {
         // init() consumes export_env_ regardless of outcome; callers must not free it.
         let _guard_export_env = ErrDeinitGuard<EnvMap>{ ptr: &export_env };
 
-        const cwd: [:0]const u8 = sys.try_(Syscall.getcwdZ(pathbuf))?;
+        const cwd = sys.try_(Syscall.getcwdZ(pathbuf))?;
 
         const cwd_fd = sys.try_(Syscall.open(cwd, bun.O.DIRECTORY | bun.O.RDONLY, 0))?;
         let _guard_cwd_fd = ErrCloseGuard{ fd: cwd_fd };
@@ -1448,6 +1448,12 @@ pub struct Interpreter {
                 if (!subproc.hasExited()) {
                     * = subproc.tryKill(9);
                 }
+            }
+            if (pipe_val := cmd.stdin_pipe) {
+                let pipe = pipe_val;
+                cmd.stdin_pipe = null;
+                pipe.cancel();
+                pipe.deinit();
             }
         }
         if (_.event_loop != .js) return;

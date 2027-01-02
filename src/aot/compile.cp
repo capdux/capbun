@@ -529,9 +529,18 @@ pub fn namesOneOf(
     return false;
 }
 
+pub type ResolvedPathOpt = ([]u8)?;
+pub const ResolveModuleFn = *const fn (*!?, std.mem.Allocator, []const u8, []const u8) ResolvedPathOpt;
+
+pub struct ModuleResolver {
+    ctx: *!?,
+    resolve_fn: ResolveModuleFn,
+}
+
 pub struct Build {
     allocator: std.mem.Allocator,
     options: *const Options!,
+    module_resolver: ModuleResolver?,
     threads: usize,
     platform: PlatformMask,
     limits: LimitValues,
@@ -571,6 +580,7 @@ pub struct Build {
         return Build{
             allocator: allocator,
             options: options,
+            module_resolver: null,
             threads: unsafe { options.threadCount() },
             platform: plat,
             limits: limits,
@@ -753,6 +763,8 @@ pub struct Build {
             }
             owned_paths.deinit();
         }
+        let resolved_deps = ast_lower.ResolvedDeps.init(_.allocator);
+        defer resolved_deps.~init();
         const dynamic_test_loads = runs_tests && unsafe { aot_ptr.loads_code_from_disk };
         if (dynamic_test_loads) {
             for (ep of entry_paths.items) {
@@ -760,7 +772,7 @@ pub struct Build {
                 all_sources.append(if (ep.len > 0) ast_lower.readEntrySource(_.allocator, ep) else "") catch {};
             }
         } else {
-            discoverModulesDFS(_.allocator, entry_paths.items, *all_paths, *all_sources, *owned_paths);
+            discoverModulesDFS(_.allocator, entry_paths.items, _.module_resolver, *all_paths, *all_sources, *owned_paths, *resolved_deps);
         }
         const raw_exts = unsafe { _.options.load.externals.packages.items };
         let ex_i: usize = 0;
@@ -1241,7 +1253,7 @@ pub struct Build {
             let body_fn_val: u32? = null;
             let lowered_mod: ast_lower.LoweredModule? = null;
             let fn_src_buf = std.array_list.Managed(u8).init(_.allocator);
-            if (unit_file_idx < all_sources.items.len && all_sources.items[unit_file_idx].len > 0) {
+            if (unit_file_idx < all_sources.items.len && (path_slice.len > 0 || all_sources.items[unit_file_idx].len > 0)) {
                 const resolved_path = if (path_slice.len > 0) path_slice else "main.js";
                 const raw_src = all_sources.items[unit_file_idx];
                 let json_wrapped = std.array_list.Managed(u8).init(_.allocator);
@@ -1268,7 +1280,8 @@ pub struct Build {
                         lower_src = json_wrapped.items;
                     }
                 }
-                let lm = ast_lower.lowerSourceWithOptions(_.allocator, resolved_path, lower_src, dynamic_test_loads) catch e => {
+                const rd_ptr: (*const ast_lower.ResolvedDeps)? = if (dynamic_test_loads) null else &resolved_deps;
+                let lm = ast_lower.lowerSourceWithOptions(_.allocator, resolved_path, lower_src, dynamic_test_loads, rd_ptr) catch e => {
                     let msg = std.array_list.Managed(u8).init(_.allocator);
                     msg.appendSlice("ast_lower failed for ") catch {};
                     msg.appendSlice(resolved_path) catch {};
@@ -1409,7 +1422,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
     while (mi < mod_count) : (mi += 1) {
         const m_path = output.program.modules.items[mi].path.items;
         const path_len = @as(u32, @intCast(m_path.len));
-        const str_words: [4]u32 = [ byte_off, path_len, 0, wire_records.NONE ];
+        const str_words: [4]u32 = [ byte_off, path_len, 0, ast_lower.lookupBuiltinName(m_path) ];
         sections.pushRecords(.Strings, str_words[0..4], 1)?;
         byte_off += path_len;
 
@@ -1798,12 +1811,13 @@ fn scanQuotedString(source: []const u8, quote_pos: usize): usize? {
     return null;
 }
 
-fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.array_list.Managed([]const u8)! {
+fn scanModuleImports(allocator: std.mem.Allocator, source: []const u8): std.array_list.Managed([]const u8)! {
     let specs = std.array_list.Managed([]const u8).init(allocator);
     errdefer specs.deinit();
 
     let i: usize = 0;
     let prev_was_dot = false;
+    let prev_word: []const u8 = "";
     while (i < source.len) {
         const ch = source[i];
         if (isWs(ch)) {
@@ -1825,6 +1839,7 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
         }
         if (ch == '"' || ch == '\'') {
             prev_was_dot = false;
+            prev_word = "";
             if (end_q := scanQuotedString(source, i)) {
                 i = end_q + 1;
             } else {
@@ -1834,6 +1849,7 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
         }
         if (ch == '`') {
             prev_was_dot = false;
+            prev_word = "";
             i += 1;
             while (i < source.len) : (i += 1) {
                 if (source[i] == '\\' && i + 1 < source.len) {
@@ -1850,6 +1866,7 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
         if (ch == '.') {
             if (i + 2 < source.len && source[i + 1] == '.' && source[i + 2] == '.') {
                 prev_was_dot = false;
+                prev_word = "";
                 i += 3;
             } else {
                 prev_was_dot = true;
@@ -1860,37 +1877,80 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
         if (isIdentChar(ch)) {
             const word_start = i;
             const prev_is_dot = prev_was_dot;
+            const last_word = prev_word;
             prev_was_dot = false;
             while (i < source.len && isIdentChar(source[i])) : (i += 1) {}
             const word = source[word_start..i];
-            if (!prev_is_dot && std.mem.eql(u8, word, "require")) {
+            prev_word = word;
+            if ((!prev_is_dot || std.mem.eql(u8, last_word, "meta")) && std.mem.eql(u8, word, "require")) {
                 const j = skipWsAndComments(source, i);
                 if (j < source.len && source[j] == '(') {
                     const q_pos = skipWsAndComments(source, j + 1);
                     if (end_q := scanQuotedString(source, q_pos)) {
                         const spec = source[q_pos + 1 .. end_q];
-                        if (isRelativeSpec(spec)) specs.append(spec)?;
+                        if (spec.len > 0) specs.append(spec)?;
                         i = end_q + 1;
+                        prev_word = "";
                         continue;
+                    }
+                }
+            }
+            if (!prev_is_dot && std.mem.eql(u8, word, "Worker")) {
+                const j = skipWsAndComments(source, i);
+                if (j < source.len && source[j] == '(') {
+                    const arg_pos = skipWsAndComments(source, j + 1);
+                    if (end_q := scanQuotedString(source, arg_pos)) {
+                        const spec = source[arg_pos + 1 .. end_q];
+                        if (spec.len > 0) specs.append(spec)?;
+                        i = end_q + 1;
+                        prev_word = "";
+                        continue;
+                    }
+                    if (arg_pos < source.len && isIdentChar(source[arg_pos])) {
+                        let k = arg_pos;
+                        while (k < source.len && isIdentChar(source[k])) : (k += 1) {}
+                        if (std.mem.eql(u8, source[arg_pos..k], "new")) {
+                            const url_start = skipWsAndComments(source, k);
+                            let k2 = url_start;
+                            while (k2 < source.len && isIdentChar(source[k2])) : (k2 += 1) {}
+                            if (std.mem.eql(u8, source[url_start..k2], "URL")) {
+                                const lp = skipWsAndComments(source, k2);
+                                if (lp < source.len && source[lp] == '(') {
+                                    const q_pos = skipWsAndComments(source, lp + 1);
+                                    if (end_q := scanQuotedString(source, q_pos)) {
+                                        const spec = source[q_pos + 1 .. end_q];
+                                        if (spec.len > 0) specs.append(spec)?;
+                                        i = end_q + 1;
+                                        prev_word = "";
+                                        continue;
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
             if (!prev_is_dot && (std.mem.eql(u8, word, "import") || std.mem.eql(u8, word, "export"))) {
                 let j = skipWsAndComments(source, i);
+                if (std.mem.eql(u8, word, "import") && j < source.len && source[j] == '.') {
+                    continue;
+                }
                 if (std.mem.eql(u8, word, "import") && j < source.len && source[j] == '(') {
                     const q_pos = skipWsAndComments(source, j + 1);
                     if (end_q := scanQuotedString(source, q_pos)) {
                         const spec = source[q_pos + 1 .. end_q];
-                        if (isRelativeSpec(spec)) specs.append(spec)?;
+                        if (spec.len > 0) specs.append(spec)?;
                         i = end_q + 1;
+                        prev_word = "";
                         continue;
                     }
                 }
                 if (std.mem.eql(u8, word, "import") && j < source.len && (source[j] == '"' || source[j] == '\'')) {
                     if (end_q := scanQuotedString(source, j)) {
                         const spec = source[j + 1 .. end_q];
-                        if (isRelativeSpec(spec)) specs.append(spec)?;
+                        if (spec.len > 0) specs.append(spec)?;
                         i = end_q + 1;
+                        prev_word = "";
                         continue;
                     }
                 }
@@ -1934,7 +1994,7 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
                             const q_pos = skipWsAndComments(source, j);
                             if (end_q := scanQuotedString(source, q_pos)) {
                                 const spec = source[q_pos + 1 .. end_q];
-                                if (isRelativeSpec(spec)) specs.append(spec)?;
+                                if (spec.len > 0) specs.append(spec)?;
                                 i = end_q + 1;
                                 break;
                             }
@@ -1950,10 +2010,12 @@ fn scanRelativeImports(allocator: std.mem.Allocator, source: []const u8): std.ar
                     j += 1;
                 }
                 if (j >= source.len) i = j;
+                prev_word = "";
             }
             continue;
         }
         prev_was_dot = false;
+        prev_word = "";
         i += 1;
     }
 
@@ -1964,14 +2026,31 @@ fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, spec
     return ast_lower.resolveRelativePath(allocator, base_file, spec);
 }
 
+fn resolveModulePath(
+    allocator: std.mem.Allocator,
+    base_file: []const u8,
+    spec: []const u8,
+    module_resolver: ModuleResolver?,
+): ([]u8)? {
+    if (mr := module_resolver) {
+        return mr.resolve_fn(mr.ctx, allocator, base_file, spec);
+    }
+    if (isRelativeSpec(spec)) {
+        return resolveRelativePath(allocator, base_file, spec);
+    }
+    return null;
+}
+
 fn discoverModulesDFS(
     allocator: std.mem.Allocator,
     entry_paths: []const []const u8,
+    module_resolver: ModuleResolver?,
     all_paths: *std.array_list.Managed([]const u8),
     all_sources: *std.array_list.Managed([]const u8),
     owned_paths: *std.array_list.Managed([]u8),
+    resolved_deps: *ast_lower.ResolvedDeps,
 ) {
-    let visited = std.StringHashMap(void).init(allocator);
+    let visited = std.StringHashMap([]const u8).init(allocator);
     defer visited.deinit();
 
     let ei: usize = entry_paths.len;
@@ -1983,31 +2062,36 @@ fn discoverModulesDFS(
             all_sources.append("") catch {};
             continue;
         }
-        discoverVisitDFS(allocator, ep, *visited, all_paths, all_sources, owned_paths);
+        discoverVisitDFS(allocator, ep, module_resolver, *visited, all_paths, all_sources, owned_paths, resolved_deps);
     }
 }
 
 fn discoverVisitDFS(
     allocator: std.mem.Allocator,
     file_path: []const u8,
-    visited: *std.StringHashMap(void),
+    module_resolver: ModuleResolver?,
+    visited: *std.StringHashMap([]const u8),
     all_paths: *std.array_list.Managed([]const u8),
     all_sources: *std.array_list.Managed([]const u8),
     owned_paths: *std.array_list.Managed([]u8),
+    resolved_deps: *ast_lower.ResolvedDeps,
 ) {
     if (visited.contains(file_path)) return;
-    const empty_void: void = undefined;
-    visited.put(file_path, empty_void) catch return;
+    visited.put(file_path, file_path) catch return;
 
     const src = ast_lower.readEntrySource(allocator, file_path);
-    if (src.len > 0) {
-        if (specs_res := scanRelativeImports(allocator, src) catch null) {
+    const is_data_file = std.mem.endsWith(u8, file_path, ".json")
+        || std.mem.endsWith(u8, file_path, ".sqlite")
+        || std.mem.endsWith(u8, file_path, ".db");
+    if (src.len > 0 && !is_data_file) {
+        if (specs_res := scanModuleImports(allocator, src) catch null) {
             let specs = move specs_res;
             defer specs.deinit();
 
             for (spec of specs.items) {
-                if (resolved := resolveRelativePath(allocator, file_path, spec)) {
-                    if (visited.contains(resolved)) {
+                if (resolved := resolveModulePath(allocator, file_path, spec, module_resolver)) {
+                    if (existing := visited.get(resolved)) {
+                        resolved_deps.put(file_path, spec, existing) catch {};
                         allocator.free(resolved);
                         continue;
                     }
@@ -2015,7 +2099,8 @@ fn discoverVisitDFS(
                         allocator.free(resolved);
                         continue;
                     };
-                    discoverVisitDFS(allocator, resolved, visited, all_paths, all_sources, owned_paths);
+                    resolved_deps.put(file_path, spec, resolved) catch {};
+                    discoverVisitDFS(allocator, resolved, module_resolver, visited, all_paths, all_sources, owned_paths, resolved_deps);
                 }
             }
         }
@@ -2151,7 +2236,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 disp_path = full_path[cwd_slice.len + 1 ..];
             }
             const path_nc: u32 = if (lowered.strings.items.len > 0) lowered.strings.items[0].name_class else 0;
-            const path_bn: u32 = if (lowered.strings.items.len > 0) lowered.strings.items[0].builtin_name else 0;
+            const path_bn: u32 = ast_lower.lookupBuiltinName(disp_path);
             const dsk = StrDedupKey{ bytes: disp_path, name_class: path_nc, builtin_name: path_bn };
             if (existing_d := string_map.get(dsk)) {
                 disp_str_ids[di] = existing_d;
@@ -2791,9 +2876,19 @@ pub fn linkProgram(
     options: *const Options!,
     log: *Log,
 ): LinkOutcome {
+    return linkProgramWithResolver(allocator, options, log, null);
+}
+
+pub fn linkProgramWithResolver(
+    allocator: std.mem.Allocator,
+    options: *const Options!,
+    log: *Log,
+    module_resolver: ModuleResolver?,
+): LinkOutcome {
     * = log;
     let build = Build.init(allocator, options, LimitValues.forHost());
     defer build.~init();
+    build.module_resolver = module_resolver;
     let output = build.runFrontEnd();
     if (stage := build.stopIfErrors(.Load)) {
         output.~init();

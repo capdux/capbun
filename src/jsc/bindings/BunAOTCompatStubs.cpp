@@ -565,19 +565,6 @@ extern "C" void mi_let_exclusive_arenas_fail()
 {
 }
 
-extern "C" size_t Bun__sizeOfProgramFile(int, char**)
-{
-    return 0;
-}
-
-extern "C" void Bun__AOT__recordRefusedChange(const BunString*, const BunString*, unsigned, unsigned)
-{
-}
-
-extern "C" void Bun__AOT__recordMissingExport(const BunString*, const BunString*, const BunString*)
-{
-}
-
 // ============================================================================
 // 10. Runtime hooks & link-phase stubs for BunCompiledModules.cpp
 // ============================================================================
@@ -684,12 +671,6 @@ extern "C" bool Bun__AOT__isMainModule(JSC::JSGlobalObject* globalObject, const 
 }
 
 extern "C" bool Bun__AOT__isLoadedSynchronously(JSC::JSGlobalObject*, const BunString*) { return false; }
-extern "C" bool Bun__AOT__isBetweenLoadOfTestFileAndItsCallbacks(JSC::JSGlobalObject*) { return false; }
-extern "C" bool Bun__AOT__runsTestFilesAgain() { return false; }
-extern "C" bool Bun__AOT__hasImmediatesYetToRun(JSC::JSGlobalObject*) { return false; }
-extern "C" uint64_t Bun__AOT__transpilerJobsScheduled(JSC::JSGlobalObject*) { return 0; }
-extern "C" uint64_t Bun__AOT__transpilerJobsCompleted(JSC::JSGlobalObject*) { return 0; }
-extern "C" uint64_t Bun__AOT__computeFileStamp(const char*, size_t) { return 0; }
 extern "C" void Bun__AOT__setAllowsCodeFromDisk(bool v)
 {
     g_aotAllowsCodeFromDisk.store(v, std::memory_order_relaxed);

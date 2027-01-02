@@ -8,6 +8,7 @@
 //! - subprocesses: commands which run in a new process
 
 import bun from "bun";
+import StdinPipe from "../StdinPipe.zig";
 const assert = bun.assert;
 const jsc = bun.jsc;
 const which = bun.which;
@@ -274,6 +275,7 @@ pub struct ShellAsyncSubprocessDone {
         log("{f} runFromMainThread", .{_});
         const _deinit_guard = DeinitGuard<ShellAsyncSubprocessDone>{ ptr: _ };
         * = _deinit_guard;
+        if (!_.cmd.finishStdinPipe()) return;
         let y = _.cmd.parent.childDone(_.cmd, _.cmd.exit_code ?? 0);
         y.run();
     }
@@ -296,6 +298,7 @@ pub struct ShellAsyncSubprocessDone {
 
     redirection_file: std.array_list.Managed(u8),
     redirection_fd: (*CowFd)? = null,
+    stdin_pipe: StdinPipe? = null,
 
     exec: Exec = .none,
     exit_code: ExitCode? = null,
@@ -338,6 +341,23 @@ pub struct ShellAsyncSubprocessDone {
 
     fn writeFailingError(*_, comptime fmt: []const u8, args: auto): Yield {
         return _.base.shell.writeFailingErrorFmt(_, Cmd.enqueueCb, fmt, args);
+    }
+
+    fn finishStdinPipe(*_): bool {
+        if (pipe_val := _.stdin_pipe) {
+            let pipe = pipe_val;
+            _.stdin_pipe = null;
+            if (_.base.eventLoop() == .js) {
+                pipe.finish(_.base.eventLoop().js.global) catch {
+                    _.base.interpreter.rejectWithPendingException();
+                    return false;
+                };
+            } else {
+                pipe.cancel();
+                pipe.deinit();
+            }
+        }
+        return true;
     }
 
     fn isSubproc(): bool {
@@ -452,6 +472,7 @@ pub struct ShellAsyncSubprocessDone {
         }
 
         if (_.state == .done) {
+            if (!_.finishStdinPipe()) return .failed;
             return _.parent.childDone(_, _.exit_code.?);
         }
 
@@ -664,9 +685,21 @@ pub struct ShellAsyncSubprocessDone {
             _.redirection_fd = null;
             redirfd.deref();
         }
+        if (pipe_val := _.stdin_pipe) {
+            let pipe = pipe_val;
+            _.stdin_pipe = null;
+            pipe.cancel();
+            pipe.deinit();
+        }
         const subproc = switch (spawn_res) {
             .result => _.exec.subproc.child,
             .err *e => {
+                if (pipe_val := _.stdin_pipe) {
+                    let pipe = pipe_val;
+                    _.stdin_pipe = null;
+                    pipe.cancel();
+                    pipe.deinit();
+                }
                 const _err_guard = DeinitWithAllocGuard<@TypeOf(e)>{ val: e, alloc: bun.default_allocator };
                 * = _err_guard;
                 _.exec = .none;
@@ -741,8 +774,20 @@ pub struct ShellAsyncSubprocessDone {
                         let blob_consumed = false;
                         defer if (!blob_consumed) blob.deinit();
                         if (_.node.redirect.stdin) {
-                            spawn_args.stdio[stdin_no].extractBlob(global, .{ .Blob = blob }, stdin_no, true)?;
-                            blob_consumed = spawn_args.stdio[stdin_no] == .blob;
+                            const is_file_slice = blob.isS3() || (blob.needsToReadFile() && (blob.offset > 0 || blob.size != jsc.WebCore.Blob.max_size));
+                            if (is_file_slice) {
+                                let body_val = jsc.WebCore.Body.Value{ .Blob = blob };
+                                blob_consumed = true;
+                                defer body_val.deinit();
+                                if (opened := StdinPipe.open(_.base.interpreter, global, &body_val, true)?) {
+                                    _.stdin_pipe = opened.pipe;
+                                    _.redirection_fd = CowFd.init(opened.fd);
+                                    spawn_args.stdio[stdin_no] = .{ .fd = opened.fd };
+                                }
+                            } else {
+                                spawn_args.stdio[stdin_no].extractBlob(global, .{ .Blob = blob }, stdin_no, true)?;
+                                blob_consumed = spawn_args.stdio[stdin_no] == .blob;
+                            }
                         } else if (_.node.redirect.stdout) {
                             spawn_args.stdio[stdout_no].extractBlob(global, .{ .Blob = blob }, stdout_no, true)?;
                             blob_consumed = spawn_args.stdio[stdout_no] == .blob;
@@ -755,17 +800,27 @@ pub struct ShellAsyncSubprocessDone {
                         return global.throw("ReadableStream is not supported as a shell redirect yet", .{});
                     } else if (req := _.base.interpreter.jsobjs[val.idx].as(jsc.WebCore.Response)) {
                         let body_value = req.getBodyValue();
-                        if (body_value.* == .Locked && body_value.Locked.promise != null) {
-                            return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
-                        }
                         body_value.toBlobIfPossible();
                         if (_.node.redirect.stdin) {
-                            spawn_args.stdio[stdin_no].extractBlob(global, body_value.useAsAnyBlob(), stdin_no, true)?;
+                            const is_file_slice = body_value.* == .Blob && (body_value.Blob.isS3() || (body_value.Blob.needsToReadFile() && (body_value.Blob.offset > 0 || body_value.Blob.size != jsc.WebCore.Blob.max_size)));
+                            if (opened := StdinPipe.open(_.base.interpreter, global, body_value, is_file_slice)?) {
+                                _.stdin_pipe = opened.pipe;
+                                _.redirection_fd = CowFd.init(opened.fd);
+                                spawn_args.stdio[stdin_no] = .{ .fd = opened.fd };
+                            } else {
+                                spawn_args.stdio[stdin_no].extractBlob(global, body_value.useAsAnyBlob(), stdin_no, true)?;
+                            }
                         }
                         if (_.node.redirect.stdout) {
+                            if (body_value.* == .Locked && body_value.Locked.promise != null) {
+                                return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
+                            }
                             spawn_args.stdio[stdout_no].extractBlob(global, body_value.useAsAnyBlob(), stdout_no, true)?;
                         }
                         if (_.node.redirect.stderr) {
+                            if (body_value.* == .Locked && body_value.Locked.promise != null) {
+                                return global.ERR(.BODY_ALREADY_USED, "Body already used", .{}).throw();
+                            }
                             spawn_args.stdio[stderr_no].extractBlob(global, body_value.useAsAnyBlob(), stderr_no, true)?;
                         }
                     } else {
@@ -900,6 +955,12 @@ pub struct ShellAsyncSubprocessDone {
             _.redirection_fd = null;
             redirfd.deref();
         }
+        if (pipe_val := _.stdin_pipe) {
+            let pipe = pipe_val;
+            _.stdin_pipe = null;
+            pipe.cancel();
+            pipe.deinit();
+        }
 
         if (_.exec != .none) {
             if (_.exec == .subproc) {
@@ -957,6 +1018,7 @@ pub struct ShellAsyncSubprocessDone {
                 });
                 async_subprocess_done.enqueue();
             } else {
+                if (!_.finishStdinPipe()) return;
                 let y = _.parent.childDone(_, _.exit_code ?? 0);
                 y.run();
             }
@@ -977,6 +1039,7 @@ pub struct ShellAsyncSubprocessDone {
                 async_subprocess_done.enqueue();
                 return .suspended;
             } else {
+                if (!_.finishStdinPipe()) return .failed;
                 return _.parent.childDone(_, _.exit_code ?? 0);
             }
         }

@@ -86,6 +86,7 @@ pub struct TestingAPIs {
     started: bool = false,
     must_be_kept_alive_until_eof: bool = false,
     has_stream_promise_ref: bool = false,
+    reader_closed: bool = false,
 
     pollable: bool = false,
     nonblocking: bool = false,
@@ -137,6 +138,36 @@ pub struct TestingAPIs {
                     } else {
                         stream.done(global);
                     }
+                }
+            }
+            readable_stream.deinit();
+        }
+
+        _.writer.close();
+        _.pending.result = .{ .err = sys.Error.fromCode(.PIPE, .write) };
+        _.runPending();
+        _.clearKeepAliveRef();
+    }
+
+    fn readerClosed(): bool {
+        return _.reader_closed;
+    }
+
+    fn cancelPipe(*_) {
+        log("cancelPipe()", .{});
+        _.ref();
+        const _deref_guard = DerefGuard<FileSink>{ ptr: unsafe { _ } };
+
+        _.done = true;
+        let readable_stream = _.readable_stream;
+        _.readable_stream = .{};
+        if (readable_stream.has()) {
+            if (global := _.event_loop_handle.globalObject()) {
+                if (*stream := readable_stream.get(global)) {
+                    let event_loop = global.bunVM().eventLoop();
+                    event_loop.enter();
+                    defer event_loop.exit();
+                    stream.cancel(global);
                 }
             }
             readable_stream.deinit();
@@ -217,6 +248,10 @@ pub struct TestingAPIs {
 
     fn onError(*_, e: sys.Error) {
         log("onError({f})", .{e});
+        const errno_val = e.getErrno();
+        if (errno_val == .PIPE || errno_val == .CONNRESET) {
+            _.reader_closed = true;
+        }
         if (_.pending.state == .pending) {
             _.pending.result = .{ .err = e };
             if (vm := _.eventLoop().bunVM()) {
@@ -476,6 +511,10 @@ pub struct TestingAPIs {
 
         const flush_res = _.writer.flush();
         if (flush_res == .err) {
+            const errno_val = flush_res.err.getErrno();
+            if (errno_val == .PIPE || errno_val == .CONNRESET) {
+                _.reader_closed = true;
+            }
             _.updateRef(false);
             _.done = true;
             if (_.pending.state == .pending) {
@@ -638,6 +677,10 @@ pub struct TestingAPIs {
             }
             return .success;
         } else if (flush_res == .err) {
+            const errno_val = flush_res.err.getErrno();
+            if (errno_val == .PIPE || errno_val == .CONNRESET) {
+                _.reader_closed = true;
+            }
             _.done = true;
             if (has_pending) {
                 _.pending.result = .{ .err = flush_res.err };
@@ -785,6 +828,10 @@ pub struct TestingAPIs {
             if (amt > 0) return .{ .owned = @as(Blob.SizeType, @truncate(amt)) };
             return .{ .temporary = @as(Blob.SizeType, @truncate(amt)) };
         } else if (write_result == .err) {
+            const errno_val = write_result.err.getErrno();
+            if (errno_val == .PIPE || errno_val == .CONNRESET) {
+                _.reader_closed = true;
+            }
             if (_.pending.state == .pending) {
                 _.updateRef(false);
                 _.done = true;

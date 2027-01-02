@@ -51,6 +51,68 @@ fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime
 
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else { return @typeName(__cp_T); } }
 pub const wire_records = @import("./wire_records.zig");
+pub const ResolvedDeps = struct {
+    allocator: std.mem.Allocator,
+    map: std.StringHashMap([]const u8),
+    __cp_dropped: bool = false,
+    
+pub fn init(allocator: std.mem.Allocator) ResolvedDeps {
+            return ResolvedDeps{ .allocator = allocator, .map = std.StringHashMap([]const u8).init(allocator) };
+    }
+    
+pub fn __cp_deinit(self: *ResolvedDeps) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            var it = self.map.keyIterator();
+            _ = &it;
+            while (it.next()) |k| {
+                _ = &k;
+                _ = self.allocator.free(k.*);
+            }
+            _ = self.map.deinit();
+    }
+    
+pub fn put(self: *ResolvedDeps, importer: []const u8, spec: []const u8, resolved: []const u8) !void {
+            var key = try self.allocator.alloc(u8, ((importer.len + 1) + spec.len));
+            _ = &key;
+            _ = @memcpy(key[0..importer.len], importer);
+            key[@as(usize, @intCast(importer.len))] = 0;
+            _ = @memcpy(key[(importer.len + 1)..], spec);
+            if (self.map.contains(key)) {
+                _ = self.allocator.free(key);
+                return;
+            }
+            errdefer {
+            _ = self.allocator.free(key);
+            }
+            _ = try self.map.put(key, resolved);
+    }
+    
+pub fn lookup(self: *const ResolvedDeps, importer: []const u8, spec: []const u8) ?[]const u8 {
+            if ((self.map.count() == 0)) {
+                return null;
+            }
+            var stack_buf: [1024]u8 = undefined;
+            _ = &stack_buf;
+            const total = ((importer.len + 1) + spec.len);
+            if ((total <= stack_buf.len)) {
+                _ = @memcpy(stack_buf[0..importer.len], importer);
+                stack_buf[@as(usize, @intCast(importer.len))] = 0;
+                _ = @memcpy(stack_buf[(importer.len + 1)..total], spec);
+                return self.map.get(stack_buf[0..total]);
+            }
+            var heap_buf = (blk_catch_0: { break :blk_catch_0 ((self.allocator.alloc(u8, total)) catch |__ce_0| { _ = &__ce_0; return null; }); });
+            _ = &heap_buf;
+            defer {
+            _ = self.allocator.free(heap_buf);
+            }
+            _ = @memcpy(heap_buf[0..importer.len], importer);
+            heap_buf[@as(usize, @intCast(importer.len))] = 0;
+            _ = @memcpy(heap_buf[(importer.len + 1)..total], spec);
+            return self.map.get(heap_buf);
+    }
+};
+
 pub const StringEntry = struct {
     offset: u32,
     len: u32,
@@ -266,6 +328,7 @@ pub const LoweredModule = struct {
     mod_hash: [16]u8,
     dep_paths: std.array_list.Managed([]u8),
     dep_is_static: std.array_list.Managed(bool),
+    resolved_deps: ?*const ResolvedDeps,
     in_export: bool,
     runs_tests: bool,
     imports_test_module: bool,
@@ -296,7 +359,7 @@ pub const LoweredModule = struct {
     __cp_dropped: bool = false,
     
 pub fn init(allocator: std.mem.Allocator, source: []const u8) LoweredModule {
-            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .string_map = .empty, .prop_keys = std.array_list.Managed(u32).init(allocator), .prop_key_map = .empty, .function_map = .empty, .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .exports = std.array_list.Managed(ModuleExportEntry).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .class_private_members = std.array_list.Managed(ClassPrivateMember).init(allocator), .class_private_scopes = std.array_list.Managed(ClassPrivateScope).init(allocator), .capture_names = std.array_list.Managed([]const u8).init(allocator), .capture_boxed = std.array_list.Managed(bool).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .cur_gen_buf = wire_records.NONE, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat(cp_cast_int(u8, 48)), .dep_paths = std.array_list.Managed([]u8).init(allocator), .dep_is_static = std.array_list.Managed(bool).init(allocator), .in_export = false, .runs_tests = false, .imports_test_module = false, .uses_require_cache = false, .mod_exports_val = wire_records.NONE, .mod_exports_slot_pk = wire_records.NONE, .test_globals_slot_pk = wire_records.NONE, .import_ns_counter = 0, .pending_label = "", .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .cur_class_id = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
+            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .string_map = .empty, .prop_keys = std.array_list.Managed(u32).init(allocator), .prop_key_map = .empty, .function_map = .empty, .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .exports = std.array_list.Managed(ModuleExportEntry).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .class_private_members = std.array_list.Managed(ClassPrivateMember).init(allocator), .class_private_scopes = std.array_list.Managed(ClassPrivateScope).init(allocator), .capture_names = std.array_list.Managed([]const u8).init(allocator), .capture_boxed = std.array_list.Managed(bool).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .cur_gen_buf = wire_records.NONE, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat(cp_cast_int(u8, 48)), .dep_paths = std.array_list.Managed([]u8).init(allocator), .dep_is_static = std.array_list.Managed(bool).init(allocator), .resolved_deps = null, .in_export = false, .runs_tests = false, .imports_test_module = false, .uses_require_cache = false, .mod_exports_val = wire_records.NONE, .mod_exports_slot_pk = wire_records.NONE, .test_globals_slot_pk = wire_records.NONE, .import_ns_counter = 0, .pending_label = "", .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .cur_class_id = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
     }
     
 pub fn __cp_deinit(self: *@This()) void {
@@ -480,7 +543,7 @@ pub fn internPrivateStringId(self: *@This(), class_id: u32, raw_name: []const u8
             _ = try buf.append(95);
             var id_buf: [16]u8 = undefined;
             _ = &id_buf;
-            const id_str = (blk_catch_2: { break :blk_catch_2 ((std.fmt.bufPrint(id_buf[0..], "{d}", .{ class_id })) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 "0"; }); });
+            const id_str = (blk_catch_3: { break :blk_catch_3 ((std.fmt.bufPrint(id_buf[0..], "{d}", .{ class_id })) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 "0"; }); });
             _ = try buf.appendSlice(id_str);
             _ = try buf.append(95);
             _ = try buf.appendSlice(raw_name);
@@ -1375,8 +1438,23 @@ pub fn ensureReexport(self: *@This(), name: []const u8, dep_idx: u32, imported_n
             _ = try self.exports.append(ModuleExportEntry{ .name = name, .name_str_id = name_sid, .var_id = wire_records.NONE, .reexport_dep_idx = dep_idx, .reexport_name = imported_name, .reexport_name_str_id = imp_sid });
     }
     
+pub fn resolveDep(self: *@This(), spec: []const u8) ?[]u8 {
+            if (self.resolved_deps) |rd| {
+                _ = &rd;
+                if (rd.lookup(self.entry_path, spec)) |found| {
+                    _ = &found;
+                    return ((self.allocator.dupe(u8, found)) catch null);
+                }
+                return null;
+            }
+            if ((std.mem.startsWith(u8, spec, "./") or std.mem.startsWith(u8, spec, "../"))) {
+                return resolveRelativePath(self.allocator, self.entry_path, spec);
+            }
+            return null;
+    }
+    
 pub fn ensureDepIdx(self: *@This(), spec: []const u8) ?u32 {
-            if (resolveRelativePath(self.allocator, self.entry_path, spec)) |resolved| {
+            if (self.resolveDep(spec)) |resolved| {
                 _ = &resolved;
                 var di: usize = 0;
                 _ = &di;
@@ -1390,8 +1468,8 @@ pub fn ensureDepIdx(self: *@This(), spec: []const u8) ?u32 {
                     }
                 }
                 const dep_idx = @as(u32, @intCast(self.dep_paths.items.len));
-                _ = (blk_catch_4: { break :blk_catch_4 ((self.dep_paths.append(resolved)) catch |__ce_4| { _ = &__ce_4; return null; }); });
-                _ = (blk_catch_5: { break :blk_catch_5 ((self.dep_is_static.append(true)) catch |__ce_5| { _ = &__ce_5; return null; }); });
+                _ = (blk_catch_6: { break :blk_catch_6 ((self.dep_paths.append(resolved)) catch |__ce_6| { _ = &__ce_6; return null; }); });
+                _ = (blk_catch_7: { break :blk_catch_7 ((self.dep_is_static.append(true)) catch |__ce_7| { _ = &__ce_7; return null; }); });
                 return dep_idx;
             }
             return null;
@@ -1453,7 +1531,7 @@ pub fn bindImportLive(self: *@This(), local_name: []const u8, ns_slot_pk: u32, p
     }
     
 pub fn addDepAndEmitImport(self: *@This(), spec: []const u8) !u32 {
-            if (resolveRelativePath(self.allocator, self.entry_path, spec)) |resolved| {
+            if (self.resolveDep(spec)) |resolved| {
                 _ = &resolved;
                 var dep_idx: u32 = 0;
                 _ = &dep_idx;
@@ -1482,7 +1560,7 @@ pub fn addDepAndEmitImport(self: *@This(), spec: []const u8) !u32 {
     }
     
 pub fn addDepAndEmitCall(self: *@This(), spec: []const u8, is_static: bool) !u32 {
-            if (resolveRelativePath(self.allocator, self.entry_path, spec)) |resolved| {
+            if (self.resolveDep(spec)) |resolved| {
                 _ = &resolved;
                 var dep_idx: u32 = 0;
                 _ = &dep_idx;
@@ -1516,7 +1594,7 @@ pub fn addDepAndEmitCall(self: *@This(), spec: []const u8, is_static: bool) !u32
     }
     
 pub fn addDepAndGetStaticExports(self: *@This(), spec: []const u8) !u32 {
-            if (resolveRelativePath(self.allocator, self.entry_path, spec)) |resolved| {
+            if (self.resolveDep(spec)) |resolved| {
                 _ = &resolved;
                 var dep_idx: u32 = 0;
                 _ = &dep_idx;
@@ -1577,7 +1655,7 @@ pub fn addDepAndGetStaticExports(self: *@This(), spec: []const u8) !u32 {
             return self.emitRequireDynamic(spec_v);
     }
     
-pub fn tryConsumeSingleRelativeStringArg(self: *@This()) ?[]const u8 {
+pub fn tryConsumeSingleStringArg(self: *@This()) ?[]const u8 {
             const saved = self.pos;
             if ((!self.matchByte(40))) {
                 return null;
@@ -1608,7 +1686,7 @@ pub fn tryConsumeSingleRelativeStringArg(self: *@This()) ?[]const u8 {
                 self.pos = saved;
                 return null;
             }
-            if (((!std.mem.startsWith(u8, spec, "./")) and (!std.mem.startsWith(u8, spec, "../")))) {
+            if ((spec.len == 0)) {
                 self.pos = saved;
                 return null;
             }
@@ -2302,7 +2380,7 @@ pub fn parseNumberLiteral(self: *@This()) !u32 {
                     const args: [1]u32 = [1]u32{ arg_s };
                     return self.emitCall(bi_fn, try self.emitUndefined(), args[0..1], bi_pk);
                 }
-                const parsed = (blk_catch_6: { break :blk_catch_6 ((std.fmt.parseInt(i64, buf.items, 0)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 0; }); });
+                const parsed = (blk_catch_8: { break :blk_catch_8 ((std.fmt.parseInt(i64, buf.items, 0)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 0; }); });
                 return self.emitInteger(parsed);
             }
             while ((self.pos < self.source.len)) {
@@ -2345,10 +2423,10 @@ pub fn parseNumberLiteral(self: *@This()) !u32 {
                 return self.emitCall(bi_fn, try self.emitUndefined(), args[0..1], bi_pk);
             }
             if (is_float) {
-                const fval = (blk_catch_7: { break :blk_catch_7 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 0.0; }); });
+                const fval = (blk_catch_9: { break :blk_catch_9 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 0.0; }); });
                 return self.emitDouble(fval);
             }
-            const ival = (blk_catch_8: { break :blk_catch_8 ((std.fmt.parseInt(i64, buf.items, 10)) catch |__ce_8| { _ = &__ce_8; const fval = (blk_catch_9: { break :blk_catch_9 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 0.0; }); });
+            const ival = (blk_catch_10: { break :blk_catch_10 ((std.fmt.parseInt(i64, buf.items, 10)) catch |__ce_10| { _ = &__ce_10; const fval = (blk_catch_11: { break :blk_catch_11 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 0.0; }); });
             return self.emitDouble(fval); }); });
             if (((ival >= -2147483648) and (ival <= 2147483647))) {
                 return self.emitInteger(ival);
@@ -4019,9 +4097,9 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                 if (((std.mem.eql(u8, ident, "require") and (self.findLocal("require") == null)) and (self.findModuleBinding("require") == null))) {
                     if ((self.peek() == 40)) {
                         if ((!self.runs_tests)) {
-                            if (self.tryConsumeSingleRelativeStringArg()) |rel_spec| {
-                                _ = &rel_spec;
-                                obj = try self.addDepAndEmitCall(rel_spec, false);
+                            if (self.tryConsumeSingleStringArg()) |str_spec| {
+                                _ = &str_spec;
+                                obj = try self.addDepAndEmitCall(str_spec, false);
                                 return self.parsePostfixTail(obj);
                             }
                         }
@@ -4061,9 +4139,9 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                 }
                 if ((std.mem.eql(u8, ident, "import") and (self.peek() == 40))) {
                     if ((!self.runs_tests)) {
-                        if (self.tryConsumeSingleRelativeStringArg()) |rel_spec| {
-                            _ = &rel_spec;
-                            obj = try self.addDepAndEmitImport(rel_spec);
+                        if (self.tryConsumeSingleStringArg()) |str_spec| {
+                            _ = &str_spec;
+                            obj = try self.addDepAndEmitImport(str_spec);
                             return self.parsePostfixTail(obj);
                         }
                     }
@@ -4090,6 +4168,13 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                             const meta_sub = self.readIdent();
                             _ = self.skipWsAndComments();
                             if ((std.mem.eql(u8, meta_sub, "require") and (self.peek() == 40))) {
+                                if ((!self.runs_tests)) {
+                                    if (self.tryConsumeSingleStringArg()) |str_spec| {
+                                        _ = &str_spec;
+                                        obj = try self.addDepAndEmitCall(str_spec, false);
+                                        return self.parsePostfixTail(obj);
+                                    }
+                                }
                                 self.pos = (self.pos + 1);
                                 var args = try self.parseCallArgs();
                                 _ = &args;
@@ -8490,7 +8575,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                             _ = try self.emitThrowPageNotNamedAsOne();
                             return;
                         }
-                        const src_obj = (if ((is_rel and (!self.runs_tests))) try self.addDepAndGetStaticExports(re_spec) else (if (is_rel) try self.emitAwait(try self.emitImportDynamic(try self.emitString(re_spec), try self.emitImportAttrOptions(re_imp_type))) else try self.emitRequireDynamic(try self.emitString(re_spec))));
+                        const src_obj = (if ((!self.runs_tests)) try self.addDepAndGetStaticExports(re_spec) else (if (is_rel) try self.emitAwait(try self.emitImportDynamic(try self.emitString(re_spec), try self.emitImportAttrOptions(re_imp_type))) else try self.emitRequireDynamic(try self.emitString(re_spec))));
                         if (is_star) {
                             if ((star_alias.len > 0)) {
                                 _ = try self.emitExportProp(star_alias, src_obj);
@@ -8501,7 +8586,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                                 }
                             }
                         } else {
-                            const re_dep_idx = (if ((is_rel and (!self.runs_tests))) self.ensureDepIdx(re_spec) else null);
+                            const re_dep_idx = (if ((!self.runs_tests)) self.ensureDepIdx(re_spec) else null);
                             var ei: usize = 0;
                             _ = &ei;
                             while ((ei < exp_locals.items.len)) : (ei = (ei + 1)) {
@@ -8645,82 +8730,46 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                         }
                     }
                     const imp_type = self.consumeImportAttributesType();
-                    const is_relative = (std.mem.startsWith(u8, spec, "./") or std.mem.startsWith(u8, spec, "../"));
                     if (((self.runs_tests and std.mem.eql(u8, imp_type, "html")) and (!endsWithHtmlExt(spec)))) {
                         _ = try self.emitThrowPageNotNamedAsOne();
                         return;
                     }
-                    if ((((spec.len > 0) and (!is_relative)) and (!self.runs_tests))) {
-                        const spec_v = try self.emitString(spec);
-                        const mod_obj = try self.emitRequireDynamic(spec_v);
-                        if ((def_local.len > 0)) {
-                            var ns_key = std.array_list.Managed(u8).init(self.allocator);
-                            _ = &ns_key;
-                            defer {
-                            _ = ns_key.deinit();
+                    if ((spec.len > 0)) {
+                        if (((((!self.runs_tests) and (def_local.len == 0)) and (ns_local.len == 0)) and (named_imported.items.len == 0))) {
+                            if ((self.ensureDepIdx(spec) == null)) {
+                                _ = try self.emitRequireDynamic(try self.emitString(spec));
                             }
-                            _ = try ns_key.appendSlice("__bun_aot_imp_");
-                            _ = try ns_key.appendSlice(self.mod_hash[0..16]);
-                            _ = try ns_key.append(95);
-                            var cnt_buf: [16]u8 = undefined;
-                            _ = &cnt_buf;
-                            const cnt_s = (blk_catch_10: { break :blk_catch_10 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 "0"; }); });
-                            self.import_ns_counter = (self.import_ns_counter + 1);
-                            _ = try ns_key.appendSlice(cnt_s);
-                            const ns_slot_pk = try self.internPropKey(ns_key.items);
-                            const g_imp = try self.emitGlobalThis();
-                            _ = try self.emitPropSet(g_imp, ns_slot_pk, 0, mod_obj);
-                            const def_pk = try self.internPropKey("default");
-                            _ = try self.bindImportLive(def_local, ns_slot_pk, def_pk, true);
+                            return;
                         }
+                        const mod_obj = (if (self.runs_tests) try self.emitAwait(try self.emitImportDynamic(try self.emitString(spec), try self.emitImportAttrOptions(imp_type))) else try self.addDepAndGetStaticExports(spec));
+                        var ns_key = std.array_list.Managed(u8).init(self.allocator);
+                        _ = &ns_key;
+                        defer {
+                        _ = ns_key.deinit();
+                        }
+                        _ = try ns_key.appendSlice("__bun_aot_imp_");
+                        _ = try ns_key.appendSlice(self.mod_hash[0..16]);
+                        _ = try ns_key.append(95);
+                        var cnt_buf: [16]u8 = undefined;
+                        _ = &cnt_buf;
+                        const cnt_s = (blk_catch_12: { break :blk_catch_12 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 "0"; }); });
+                        self.import_ns_counter = (self.import_ns_counter + 1);
+                        _ = try ns_key.appendSlice(cnt_s);
+                        const ns_slot_pk = try self.internPropKey(ns_key.items);
+                        const g_imp = try self.emitGlobalThis();
+                        _ = try self.emitPropSet(g_imp, ns_slot_pk, 0, mod_obj);
                         if ((ns_local.len > 0)) {
                             _ = try self.bindModuleVar(ns_local, mod_obj);
+                        }
+                        if ((def_local.len > 0)) {
+                            const def_pk = try self.internPropKey("default");
+                            _ = try self.bindImportLive(def_local, ns_slot_pk, def_pk, (!self.runs_tests));
                         }
                         var ni: usize = 0;
                         _ = &ni;
                         while ((ni < named_imported.items.len)) : (ni = (ni + 1)) {
                             const pk = try self.internPropKey(named_imported.items[@as(usize, @intCast(ni))]);
-                            const pv = try self.emitPropGet(mod_obj, pk);
-                            _ = try self.bindModuleVar(named_local.items[@as(usize, @intCast(ni))], pv);
-                        }
-                    } else {
-                        if ((spec.len > 0)) {
-                            if (((((!self.runs_tests) and (def_local.len == 0)) and (ns_local.len == 0)) and (named_imported.items.len == 0))) {
-                                if ((self.ensureDepIdx(spec) == null)) {
-                                    _ = try self.emitRequireDynamic(try self.emitString(spec));
-                                }
-                                return;
-                            }
-                            const mod_obj = (if (self.runs_tests) try self.emitAwait(try self.emitImportDynamic(try self.emitString(spec), try self.emitImportAttrOptions(imp_type))) else try self.addDepAndGetStaticExports(spec));
-                            var ns_key = std.array_list.Managed(u8).init(self.allocator);
-                            _ = &ns_key;
-                            defer {
-                            _ = ns_key.deinit();
-                            }
-                            _ = try ns_key.appendSlice("__bun_aot_imp_");
-                            _ = try ns_key.appendSlice(self.mod_hash[0..16]);
-                            _ = try ns_key.append(95);
-                            var cnt_buf: [16]u8 = undefined;
-                            _ = &cnt_buf;
-                            const cnt_s = (blk_catch_11: { break :blk_catch_11 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 "0"; }); });
-                            self.import_ns_counter = (self.import_ns_counter + 1);
-                            _ = try ns_key.appendSlice(cnt_s);
-                            const ns_slot_pk = try self.internPropKey(ns_key.items);
-                            const g_imp = try self.emitGlobalThis();
-                            _ = try self.emitPropSet(g_imp, ns_slot_pk, 0, mod_obj);
-                            if ((ns_local.len > 0)) {
-                                _ = try self.bindModuleVar(ns_local, mod_obj);
-                            }
-                            if ((def_local.len > 0)) {
-                                const def_pk = try self.internPropKey("default");
-                                _ = try self.bindImportLive(def_local, ns_slot_pk, def_pk, (!self.runs_tests));
-                            }
-                            var ni: usize = 0;
-                            _ = &ni;
-                            while ((ni < named_imported.items.len)) : (ni = (ni + 1)) {
-                                const pk = try self.internPropKey(named_imported.items[@as(usize, @intCast(ni))]);
-                                _ = try self.bindImportLive(named_local.items[@as(usize, @intCast(ni))], ns_slot_pk, pk, false);
-                            }
+                            _ = try self.bindImportLive(named_local.items[@as(usize, @intCast(ni))], ns_slot_pk, pk, false);
                         }
                     }
                     return;
@@ -9431,7 +9480,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 const tg_mod_obj = try self.emitAwait(try self.emitImportDynamic(try self.emitString("bun:test"), wire_records.NONE));
                 var tg_slot_buf: [64]u8 = undefined;
                 _ = &tg_slot_buf;
-                const tg_slot_name = (blk_catch_12: { break :blk_catch_12 ((std.fmt.bufPrint(tg_slot_buf[0..], "__bun_aot_tg_{s}", .{ self.mod_hash[0..] })) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 "__bun_aot_tg"; }); });
+                const tg_slot_name = (blk_catch_13: { break :blk_catch_13 ((std.fmt.bufPrint(tg_slot_buf[0..], "__bun_aot_tg_{s}", .{ self.mod_hash[0..] })) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 "__bun_aot_tg"; }); });
                 const tg_slot_pk = try self.internPropKey(tg_slot_name);
                 self.test_globals_slot_pk = tg_slot_pk;
                 _ = try self.emitPropSet(g_init, tg_slot_pk, 0, tg_mod_obj);
@@ -9444,7 +9493,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 }
                 var fn_slot_buf: [64]u8 = undefined;
                 _ = &fn_slot_buf;
-                const fn_slot_name = (blk_catch_13: { break :blk_catch_13 ((std.fmt.bufPrint(fn_slot_buf[0..], "__bun_aot_fn_{s}_{d}", .{ self.mod_hash[0..], self.functions.items[@as(usize, @intCast(hfi))].fn_id })) catch |__ce_13| { _ = &__ce_13; continue; }); });
+                const fn_slot_name = (blk_catch_14: { break :blk_catch_14 ((std.fmt.bufPrint(fn_slot_buf[0..], "__bun_aot_fn_{s}_{d}", .{ self.mod_hash[0..], self.functions.items[@as(usize, @intCast(hfi))].fn_id })) catch |__ce_14| { _ = &__ce_14; continue; }); });
                 const fn_slot_pk = try self.internPropKey(fn_slot_name);
                 self.functions.items[@as(usize, @intCast(hfi))].slot_pk = fn_slot_pk;
                 const cls_val = try self.emitClosureForFn(self.functions.items[@as(usize, @intCast(hfi))].fn_id, false);
@@ -10051,13 +10100,13 @@ pub fn readEntrySource(allocator: std.mem.Allocator, entry_path: []const u8) []u
         if ((entry_path.len == 0)) {
             return empty_source_buf[0..0];
         }
-        return (blk_catch_14: { break :blk_catch_14 ((std.fs.cwd().readFileAlloc(allocator, entry_path, ((128 * 1024) * 1024))) catch |__ce_14| { _ = &__ce_14; return empty_source_buf[0..0]; }); });
+        return (blk_catch_15: { break :blk_catch_15 ((std.fs.cwd().readFileAlloc(allocator, entry_path, ((128 * 1024) * 1024))) catch |__ce_15| { _ = &__ce_15; return empty_source_buf[0..0]; }); });
 }
 
 pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, spec: []const u8) ?[]u8 {
         const base_dir = ((std.fs.path.dirname(base_file)) orelse (@as([]const u8, ".")));
         const parts: [2][]const u8 = [2][]const u8{ base_dir, spec };
-        const resolved = (blk_catch_15: { break :blk_catch_15 ((std.fs.path.resolve(allocator, parts[0..2])) catch |__ce_15| { _ = &__ce_15; return null; }); });
+        const resolved = (blk_catch_16: { break :blk_catch_16 ((std.fs.path.resolve(allocator, parts[0..2])) catch |__ce_16| { _ = &__ce_16; return null; }); });
         const direct_src = readEntrySource(allocator, resolved);
         if ((direct_src.len > 0)) {
             _ = allocator.free(direct_src);
@@ -10069,7 +10118,7 @@ pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, 
             for (cp_iter_slice(exts)) |ext| {
                 _ = &ext;
                 const cand_parts: [2][]const u8 = [2][]const u8{ resolved, ext };
-                const candidate = (blk_catch_16: { break :blk_catch_16 ((std.mem.concat(allocator, u8, cand_parts[0..2])) catch |__ce_16| { _ = &__ce_16; continue; }); });
+                const candidate = (blk_catch_17: { break :blk_catch_17 ((std.mem.concat(allocator, u8, cand_parts[0..2])) catch |__ce_17| { _ = &__ce_17; continue; }); });
                 const cand_src = readEntrySource(allocator, candidate);
                 if ((cand_src.len > 0)) {
                     _ = allocator.free(cand_src);
@@ -10099,17 +10148,18 @@ pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, 
         return null;
 }
 
-pub fn lowerSourceWithOptions(allocator: std.mem.Allocator, entry_path: []const u8, source: []const u8, runs_tests: bool) !LoweredModule {
+pub fn lowerSourceWithOptions(allocator: std.mem.Allocator, entry_path: []const u8, source: []const u8, runs_tests: bool, resolved_deps: ?*const ResolvedDeps) !LoweredModule {
         var mod = LoweredModule.init(allocator, source);
         _ = &mod;
         errdefer {
         _ = mod.__cp_deinit();
         }
         mod.runs_tests = runs_tests;
+        mod.resolved_deps = resolved_deps;
         _ = try mod.lowerAll(entry_path);
         return mod;
 }
 
 pub fn lowerSource(allocator: std.mem.Allocator, entry_path: []const u8, source: []const u8) !LoweredModule {
-        return lowerSourceWithOptions(allocator, entry_path, source, false);
+        return lowerSourceWithOptions(allocator, entry_path, source, false, null);
 }

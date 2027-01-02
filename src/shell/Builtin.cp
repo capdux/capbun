@@ -19,6 +19,7 @@ import Dirname from "./builtin/dirname.zig";
 import Basename from "./builtin/basename.zig";
 import Cp from "./builtin/cp.zig";
 import result_mod from "../bun_core/result.zig";
+import StdinPipe from "./StdinPipe.zig";
 
 const Allocator = std.mem.Allocator;
 const jsc = bun.jsc;
@@ -615,12 +616,53 @@ static fn initRedirections(
                         return .failed;
                     }
 
-                    let original_blob = body.use();
-                    const _orig_blob_guard = PtrDeinitGuard<@TypeOf(original_blob)>{ ptr: *original_blob };
-
                     if (!node.redirect.stdin && !node.redirect.stdout && !node.redirect.stderr) {
                         return null;
                     }
+
+                    if (node.redirect.stdin) {
+                        body.toBlobIfPossible();
+                        let file_store: (*jsc.WebCore.Blob.Store)? = null;
+                        if (body.* == .Blob) {
+                            if (s := body.Blob.store) {
+                                s.ref();
+                                file_store = s;
+                            }
+                        }
+                        defer {
+                            if (s := file_store) {
+                                s.deref();
+                            }
+                        }
+
+                        const piped_opt = StdinPipe.open(interpreter, globalObject, body, true) catch e => {
+                            if (s := file_store) {
+                                if (s.data == .file && s.data.file.pathlike == .path) {
+                                    let file_buf: bun.PathBuffer = undefined;
+                                    const open_res = bun.sys.open(s.data.file.pathlike.path.sliceZ(&file_buf), bun.O.RDONLY | bun.O.NONBLOCK | bun.O.CLOEXEC, 0);
+                                    if (open_res == .result) {
+                                        open_res.result.close();
+                                    } else if (e == error.JSError && globalObject.clearExceptionExceptTermination()) {
+                                        let sys_err = open_res.err.toShellSystemError();
+                                        const _err_guard = DerefGuard<@TypeOf(sys_err)>{ ptr: unsafe { &sys_err } };
+                                        * = _err_guard;
+                                        return cmd.writeFailingError("bun: {f}: {s}", .{ sys_err.message, s.data.file.pathlike.path.slice() });
+                                    }
+                                }
+                            }
+                            cmd.base.interpreter.rejectWithPendingException();
+                            return .failed;
+                        };
+                        if (opened := piped_opt) {
+                            cmd.exec.bltn.stdin.deref();
+                            cmd.exec.bltn.stdin = { fd: IOReader.init(opened.fd, cmd.base.eventLoop()) };
+                            cmd.stdin_pipe = opened.pipe;
+                            return null;
+                        }
+                    }
+
+                    let original_blob = body.use();
+                    const _orig_blob_guard = PtrDeinitGuard<@TypeOf(original_blob)>{ ptr: *original_blob };
 
                     const blob: *Blob = bun.new(Blob, {
                         ref_count: .init(),
@@ -748,6 +790,7 @@ fn done(*_, exit_code: auto): Yield {
         ));
     }
 
+    if (!cmd.finishStdinPipe()) return .failed;
     return cmd.parent.childDone(cmd, _.exit_code.?);
 }
 

@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 comptime {
@@ -150,6 +150,7 @@ done: bool = false,
 started: bool = false,
 must_be_kept_alive_until_eof: bool = false,
 has_stream_promise_ref: bool = false,
+reader_closed: bool = false,
 pollable: bool = false,
 nonblocking: bool = false,
 force_sync: bool = false,
@@ -206,10 +207,50 @@ pub fn onAttachedProcessExit(self: *FileSink, status: *const spawn.Status) void 
         _ = self.clearKeepAliveRef();
 }
 
-pub fn runPending(self: *FileSink) void {
+pub fn readerClosed(self: FileSink) bool {
+        return self.reader_closed;
+}
+
+pub fn cancelPipe(self: *FileSink) void {
+        _ = log("cancelPipe()", .{});
         _ = self.ref();
         var _deref_guard = DerefGuard(FileSink){ .ptr = (blk_u_3: {
         break :blk_u_3 self;
+
+}) };
+        _ = &_deref_guard;
+        var ___deref_guard_moved = false; _ = &___deref_guard_moved;
+        defer if (!___deref_guard_moved) { ___deref_guard_moved = true; cp_drop(_deref_guard); };
+        self.done = true;
+        var readable_stream = self.readable_stream;
+        _ = &readable_stream;
+        self.readable_stream = .{};
+        if (readable_stream.has()) {
+            if (self.event_loop_handle.globalObject()) |global| {
+                _ = &global;
+                if (readable_stream.get(global)) |*stream| {
+                    _ = &stream;
+                    var event_loop = global.bunVM().eventLoop();
+                    _ = &event_loop;
+                    _ = event_loop.enter();
+                    defer {
+                    _ = event_loop.exit();
+                    }
+                    _ = (stream.*).cancel(global);
+                }
+            }
+            _ = readable_stream.deinit();
+        }
+        _ = self.writer.close();
+        self.pending.result = .{ .err = sys.Error.fromCode(.PIPE, .write) };
+        _ = self.runPending();
+        _ = self.clearKeepAliveRef();
+}
+
+pub fn runPending(self: *FileSink) void {
+        _ = self.ref();
+        var _deref_guard = DerefGuard(FileSink){ .ptr = (blk_u_4: {
+        break :blk_u_4 self;
 
 }) };
         _ = &_deref_guard;
@@ -230,8 +271,8 @@ pub fn runPending(self: *FileSink) void {
 pub fn onWrite(self: *FileSink, amount: usize, status: io.WriteStatus) void {
         _ = log("onWrite({d}, {any})", .{ amount, status });
         _ = self.ref();
-        var _deref_guard = DerefGuard(FileSink){ .ptr = (blk_u_4: {
-        break :blk_u_4 self;
+        var _deref_guard = DerefGuard(FileSink){ .ptr = (blk_u_5: {
+        break :blk_u_5 self;
 
 }) };
         _ = &_deref_guard;
@@ -283,6 +324,10 @@ pub fn onWrite(self: *FileSink, amount: usize, status: io.WriteStatus) void {
 
 pub fn onError(self: *FileSink, e: sys.Error) void {
         _ = log("onError({f})", .{ e });
+        const errno_val = e.getErrno();
+        if (((errno_val == .PIPE) or (errno_val == .CONNRESET))) {
+            self.reader_closed = true;
+        }
         if ((self.pending.state == .pending)) {
             self.pending.result = .{ .err = e };
             if (self.eventLoop().bunVM()) |vm| {
@@ -538,8 +583,8 @@ pub fn onAutoFlush(self: *FileSink) bool {
             return false;
         }
         _ = self.ref();
-        var _deref_guard = DerefGuard(FileSink){ .ptr = (blk_u_5: {
-        break :blk_u_5 self;
+        var _deref_guard = DerefGuard(FileSink){ .ptr = (blk_u_6: {
+        break :blk_u_6 self;
 
 }) };
         _ = &_deref_guard;
@@ -548,6 +593,10 @@ pub fn onAutoFlush(self: *FileSink) bool {
         const amount_buffered = self.writer.outgoing.size();
         const flush_res = self.writer.flush();
         if ((flush_res == .err)) {
+            const errno_val = flush_res.err.getErrno();
+            if (((errno_val == .PIPE) or (errno_val == .CONNRESET))) {
+                self.reader_closed = true;
+            }
             _ = self.updateRef(false);
             self.done = true;
             if ((self.pending.state == .pending)) {
@@ -720,6 +769,10 @@ pub fn end(self: *FileSink, _: ?sys.Error) sys.Maybe(void) {
             return .success;
         } else {
             if ((flush_res == .err)) {
+                const errno_val = flush_res.err.getErrno();
+                if (((errno_val == .PIPE) or (errno_val == .CONNRESET))) {
+                    self.reader_closed = true;
+                }
                 self.done = true;
                 if (has_pending) {
                     self.pending.result = .{ .err = flush_res.err };
@@ -775,8 +828,8 @@ pub fn toJS(self: *FileSink, globalThis: *JSGlobalObject) JSValue {
 }
 
 pub fn toJSWithDestructor(self: *FileSink, globalThis: *JSGlobalObject, destructor: ?Sink.DestructorPtr) JSValue {
-        const dest_ptr: usize = (if ((destructor != null)) (blk_u_6: {
-        break :blk_u_6 @intFromPtr(destructor.?.ptr());
+        const dest_ptr: usize = (if ((destructor != null)) (blk_u_7: {
+        break :blk_u_7 @intFromPtr(destructor.?.ptr());
 
 }) else 0);
         return JSSink.createObject(globalThis, self, dest_ptr);
@@ -885,6 +938,10 @@ pub fn toResult(self: *FileSink, write_result: io.WriteResult) streams.Result.Wr
                 return .{ .temporary = @as(Blob.SizeType, @truncate(amt)) };
             } else {
                 if ((write_result == .err)) {
+                    const errno_val = write_result.err.getErrno();
+                    if (((errno_val == .PIPE) or (errno_val == .CONNRESET))) {
+                        self.reader_closed = true;
+                    }
                     if ((self.pending.state == .pending)) {
                         _ = self.updateRef(false);
                         self.done = true;
@@ -933,8 +990,8 @@ pub fn handleRejectStream(self: *FileSink, globalThis: *JSGlobalObject, _: JSVal
 pub fn assignToStream(self: *FileSink, stream: *WebCore.ReadableStream, globalThis: *JSGlobalObject) bun.JSError!JSValue {
         self.signal = JSSink.SinkSignal.init(JSValue.zero);
         _ = self.ref();
-        var _deref_guard = DerefGuard(FileSink){ .ptr = (blk_u_7: {
-        break :blk_u_7 self;
+        var _deref_guard = DerefGuard(FileSink){ .ptr = (blk_u_8: {
+        break :blk_u_8 self;
 
 }) };
         _ = &_deref_guard;
@@ -943,15 +1000,15 @@ pub fn assignToStream(self: *FileSink, stream: *WebCore.ReadableStream, globalTh
         _ = self.signal.clear();
         self.readable_stream = .init(stream.*, globalThis);
         const VoidPtr = *void;
-        const sig_ptr = (blk_u_8: {
-        break :blk_u_8 @as(*VoidPtr, @ptrCast(@alignCast(&(self.signal.ptr))));
+        const sig_ptr = (blk_u_9: {
+        break :blk_u_9 @as(*VoidPtr, @ptrCast(@alignCast(&(self.signal.ptr))));
 
 });
         const promise_result = JSSink.assignToStream(globalThis, (if (@typeInfo(@TypeOf(stream)) == .@"enum") @intFromEnum(stream) else stream.value), self, sig_ptr);
         if (promise_result.toError()) |e| {
             _ = &e;
-            var js_sink: *FileSink.JSSink = (blk_u_9: {
-            break :blk_u_9 @ptrCast(self);
+            var js_sink: *FileSink.JSSink = (blk_u_10: {
+            break :blk_u_10 @ptrCast(self);
 
 });
             _ = &js_sink;
@@ -976,8 +1033,8 @@ _ = self.handleResolveStream(globalThis);
 .rejected => {
 const reason = promise.result(globalThis.vm());
                 _ = self.handleRejectStream(globalThis, reason);
-                var js_sink: *FileSink.JSSink = (blk_u_10: {
-                break :blk_u_10 @ptrCast(self);
+                var js_sink: *FileSink.JSSink = (blk_u_11: {
+                break :blk_u_11 @ptrCast(self);
 
 });
                 _ = &js_sink;
@@ -1066,8 +1123,8 @@ pub fn onResolveStream(globalThis: *JSGlobalObject, callframe: *CallFrame) JSErr
         const args = callframe.arguments();
         const this_sink: *FileSink = args[@as(usize, @intCast((args.len - 1)))].asPromisePtr(FileSink);
         this_sink.has_stream_promise_ref = false;
-        var _deref_guard = DerefGuard(FileSink){ .ptr = (blk_u_11: {
-        break :blk_u_11 this_sink;
+        var _deref_guard = DerefGuard(FileSink){ .ptr = (blk_u_12: {
+        break :blk_u_12 this_sink;
 
 }) };
         _ = &_deref_guard;
@@ -1086,8 +1143,8 @@ pub fn onRejectStream(globalThis: *JSGlobalObject, callframe: *CallFrame) JSErro
         const this_sink: *FileSink = args[@as(usize, @intCast((args.len - 1)))].asPromisePtr(FileSink);
         this_sink.has_stream_promise_ref = false;
         const e = args[0];
-        var _deref_guard = DerefGuard(FileSink){ .ptr = (blk_u_12: {
-        break :blk_u_12 this_sink;
+        var _deref_guard = DerefGuard(FileSink){ .ptr = (blk_u_13: {
+        break :blk_u_13 this_sink;
 
 }) };
         _ = &_deref_guard;

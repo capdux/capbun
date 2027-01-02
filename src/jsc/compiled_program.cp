@@ -527,9 +527,9 @@ pub fn runsInPlace(): bool {
 }
 
 /// `BunCompiledModules.cpp`
-pub export fn Bun__compiledProgramRunsInPlace(): bool { return runsInPlace(); }
+pub fn Bun__compiledProgramRunsInPlace(): bool { return runsInPlace(); }
 
-pub export fn Bun__compiledProgramNamesPlugin(): bool {
+pub fn Bun__compiledProgramNamesPlugin(): bool {
     if (program := compiledProgram()) return unsafe { program.names_plugin };
     return false;
 }
@@ -579,7 +579,7 @@ const RESOLVE_DECLINED: u8 = 0;
 const RESOLVE_ANSWERED: u8 = 1;
 const RESOLVE_THROWN: u8 = 2;
 
-pub export fn Bun__AOT__resolveWithPlugins(
+pub fn Bun__AOT__resolveWithPlugins(
     global: JSGlobalObject,
     name: *const BunString!,
     importer: *const BunString!,
@@ -622,7 +622,7 @@ fn findWithoutPlugins(
     return null;
 }
 
-pub export fn Bun__AOT__resolveWithoutPlugins(
+pub fn Bun__AOT__resolveWithoutPlugins(
     global: JSGlobalObject,
     name: *const BunString!,
     importer: *const BunString!,
@@ -692,7 +692,7 @@ pub fn pathWithoutForm(path: []const u8): ([]const u8)? {
 }
 
 /// `BunCompiledModules.cpp`. `Dead`: the image is not asked.
-pub export fn Bun__AOT__pathOfForm(
+pub fn Bun__AOT__pathOfForm(
     path: *const BunString!,
     type_attribute: *const BunString!,
     is_form_without_attributes: *bool!,
@@ -711,7 +711,7 @@ pub export fn Bun__AOT__pathOfForm(
 }
 
 /// `BunCompiledModules.cpp`. `Dead`: the default loader for the path does not parse data.
-pub export fn Bun__AOT__pathOfDefaultForm(path: *const BunString!): BunString {
+pub fn Bun__AOT__pathOfDefaultForm(path: *const BunString!): BunString {
     const path_slice = unsafe { path.asSlice() };
     if (form := pathOfDefaultForm(path_slice)) {
         g_paths_mutex.lock();
@@ -776,7 +776,7 @@ fn isUnprefixedNodeBuiltin(name: []const u8): bool {
 }
 
 /// `BunCompiledModules.cpp`. `require` looks in `require.cache` for a Node.js module named without `node:`.
-pub export fn Bun__AOT__nodeModuleNamedWithoutPrefix(name: *const BunString!): BunString {
+pub fn Bun__AOT__nodeModuleNamedWithoutPrefix(name: *const BunString!): BunString {
     const slice = unsafe { name.asSlice() };
     if (std.mem.startsWith(u8, slice, "node:") || !isUnprefixedNodeBuiltin(slice)) {
         return BunString.dead();
@@ -800,7 +800,7 @@ fn findPathInExecutable(path: []const u8): OwnedBytes? {
 }
 
 /// `BunCompiledModules.cpp`. `find_path_in_executable`. `Dead`: it is no such path.
-pub export fn Bun__AOT__pathInExecutable(path: *const BunString!): BunString {
+pub fn Bun__AOT__pathInExecutable(path: *const BunString!): BunString {
     const slice = unsafe { path.asSlice() };
     if (found := findPathInExecutable(slice)) {
         g_paths_mutex.lock();
@@ -1029,7 +1029,7 @@ pub fn hasWebAssemblyFile(path: *const BunString!): bool {
     return isCompiledModule(with_type.slice()) || (std.mem.endsWith(u8, slice, ".wasm") && isCompiledModule(slice));
 }
 
-pub export fn Bun__AOT__isFileInExecutable(path: *const BunString!): bool { return isFileInExecutable(path); }
+pub fn Bun__AOT__isFileInExecutable(path: *const BunString!): bool { return isFileInExecutable(path); }
 pub fn refusesCodeAt(global: JSGlobalObject, path: []const u8): bool { const sv = BunString.fromBytes(path); return errorIfCodeOutsideImageIsRefused(global, ERR_MODULE_NOT_FOUND, &sv) != null; }
 
 pub fn errorIfHostObjectOutsideImageIsRefused(global: JSGlobalObject, code: ErrCode, path: *const BunString!): JSValue? {
@@ -1290,7 +1290,7 @@ pub fn runsWorkerFromDiskApart(): bool {
     return false;
 }
 
-pub export fn Bun__AOT__isWorkerTextRefusedByTrimming(
+pub fn Bun__AOT__isWorkerTextRefusedByTrimming(
     global: JSGlobalObject,
     path: *const BunString!,
 ): bool {
@@ -1305,7 +1305,7 @@ pub export fn Bun__AOT__isWorkerTextRefusedByTrimming(
     return false;
 }
 
-pub export fn Bun__AOT__isMainModule(global: JSGlobalObject, path: *const BunString!): bool {
+pub fn Bun__AOT__isMainModule(global: JSGlobalObject, path: *const BunString!): bool {
     let main_opt: ([]const u8)? = null;
     if (main_fn := g_hooks.vm_main) main_opt = unsafe { main_fn(global) };
     if (main_path := main_opt) {
@@ -1318,19 +1318,19 @@ pub export fn Bun__AOT__isMainModule(global: JSGlobalObject, path: *const BunStr
     return false;
 }
 
-pub export fn Bun__AOT__isLoadedSynchronously(global: JSGlobalObject, path: *const BunString!): bool {
+pub fn Bun__AOT__isLoadedSynchronously(global: JSGlobalObject, path: *const BunString!): bool {
     if (f := g_hooks.vm_is_test_entry_point) { if (unsafe { f(global, path) }) return true; }
     if (f := g_hooks.vm_transpiler_store_enabled) { if (!unsafe { f(global) }) return true; }
     if (f := g_hooks.node_compile_cache_enabled) { if (unsafe { f() }) return true; }
     return false;
 }
 
-pub export fn Bun__AOT__setResolvesForCodeFromDisk(global: JSGlobalObject, value: bool): bool {
+pub fn Bun__AOT__setResolvesForCodeFromDisk(global: JSGlobalObject, value: bool): bool {
     if (f := g_hooks.vm_set_resolves_for_disk) return unsafe { f(global, value) };
     return false;
 }
 
-pub export fn Bun__AOT__allowsCodeFromDisk(): bool {
+pub fn Bun__AOT__allowsCodeFromDisk(): bool {
     if (program := programOfExecutable()) return unsafe { program.allows_code_from_disk };
     return false;
 }

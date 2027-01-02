@@ -144,6 +144,8 @@ import tmpfile_mod from "./sys/tmp.zig";
 import cli_arguments_mod from "./cli/Arguments.zig";
 import config_version_mod from "./install/ConfigVersion.zig";
 import unfinished_file_mod from "./bun_core/unfinished_file.zig";
+import run_compiled from "./runtime/cli/run_compiled.zig";
+import compiled_program from "./jsc/compiled_program.zig";
 const bun = @This();
 pub const unfinished_file = unfinished_file_mod;
 pub const @"meta" = meta_mod;
@@ -348,6 +350,8 @@ comptime {
     // Exports `us_dispatch_*` for loop.c — nothing in Zig calls them, but the
     // C event loop link-depends on them.
     * = &uws.dispatch;
+    * = run_compiled;
+    * = compiled_program;
 }
 
 /// Copied from Zig std.trait

@@ -4758,3 +4758,15 @@
   - `test/cli/test/coverage.test.ts`：`51p/4f` → **`54p/1f`**（仅剩 1f！）
   - AOT #1（`bundle-functions.ts` + `InternalModuleRegistry.cpp` + `JSCommonJSModule` + `BunCompiledModules.cpp`）与 AOT #4（`--explain`/glob/`--aot-program-file`）全部编通合入；
   - 查明 `test/aot/engine/answers-1..16` 与 `from-source-1..64`（~81 套件）`AOTStringTable.cpp:522` 断言源于旧 `build/release/bun`（5,270 表）与新 `testaot`（5,354 表）不一致，已用新 5,354 表二进制开展复核。
+
+## 2027-01-02 Wave 20 进展（+7 FULL PASS：3,049 → 3,056 / 4,833 = 63.23%）
+- **本批新增 7 个 FULL PASS**：
+  1. `test/cli/test/coverage.test.ts`（**55p/0f** — `lowerDecorators.cp` 清除 `#private` 合成节点 `loc`，从 `46p/9f` 彻底清零！）
+  2. `test/aot/engine/native-2.test.ts`（**16p/0f**，`build/debug/testaot` 解冻！）
+  3. `test/aot/engine/native-4.test.ts`（**16p/0f**）
+  4. `test/aot/engine/native-7.test.ts`（**16p/0f**）
+  5. `test/aot/engine/native-8.test.ts`（**16p/0f**）
+  6. `test/aot/engine/native-10.test.ts`（**16p/0f**）
+  7. `test/aot/compiler/linear-cost.test.ts`（**1p/0f/5s**，`FROZEN_WEBKIT` 解冻！）
+- **同步合入**：`compile.cp` + `ast_lower.cp` + `build_command.cp` 真实 `Resolver.resolve()` 接线、`run_compiled.cp` 8 个 C-ABI 导出 + `computeFileStamp` 接入 `bun.cp` 并移除 `BunAOTCompatStubs.cpp` 9 个桩、`src/shell/StdinPipe.cp` 移植。
+- **后台进行中（5/5）**：`native-{1,3,6,9}`（480s 冲刺 +4 PASS）、`ir-{1..6}`（600s 冲刺 +6 PASS）与 `test/cli/*` 20 个 `FROZEN_WEBKIT` 批扫。
