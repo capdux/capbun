@@ -409,6 +409,7 @@ pub struct DataReadGuard {
     conn: *PostgresSQLConnection,
     vm: *jsc.VirtualMachine,
     ~init() {
+        _.conn.flushCopyOut();
         if (_.conn.status == .connected && !_.conn.vm.isShuttingDown()) {
             if (on_connect := _.conn.consumeOnConnectCallback(_.conn.globalObject)) {
                 const js_value = _.conn.js_value;
@@ -506,6 +507,7 @@ pub enum ChannelBinding: u8 {
     pending_activity_count: AtomicU32 = AtomicU32.init(0),
     js_value: JSValue = .js_undefined,
     copy_out_paused: bool = false,
+    copy_out: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
 
     backend_parameters: bun.StringMap = bun.StringMap.init(bun.default_allocator, true),
     backend_key_data: protocol.BackendKeyData = .{},
@@ -1288,6 +1290,30 @@ pub enum ChannelBinding: u8 {
         }
     }
 
+    pub fn flushCopyOut(*_) {
+        if (_.copy_out.items.len == 0) return;
+        const len = _.copy_out.items.len;
+        const bytes = _.copy_out.items;
+        if (request := _.current()) {
+            if (request.copy == .readable_open && request.status != .fail) {
+                const chunk = jsc.JSValue.createBufferFromLength(_.globalObject, len) catch {
+                    _.copy_out.clearRetainingCapacity();
+                    return;
+                };
+                if (ab := chunk.asArrayBuffer(_.globalObject)) {
+                    @memcpy(ab.byteSlice()[0..len], bytes);
+                }
+                _.copy_out.clearRetainingCapacity();
+                const keep_reading = _.invokeCopyCallback(request, chunk);
+                if (keep_reading == JSValue.false) {
+                    _.setCopyReading(false);
+                }
+                return;
+            }
+        }
+        _.copy_out.clearRetainingCapacity();
+    }
+
     fn drainInternal(*_)  {
         debug("drainInternal", .{});
         if (_.vm.isShuttingDown()) return _.close();
@@ -1301,6 +1327,9 @@ pub enum ChannelBinding: u8 {
         if (!_.flags.has_backpressure && _.flags.is_ready_for_query) {
             _.advance();
             _.flushData();
+        }
+        if (_.status == .connected && !_.hasQueryRunning() && _.write_buffer.remaining().len == 0 && !_.is_externally_refd) {
+            _.poll_ref.unref(_.vm);
         }
     }
 
@@ -1676,6 +1705,7 @@ pub enum ChannelBinding: u8 {
         _.requests.deinit();
         _.write_buffer.deinit(bun.default_allocator);
         _.read_buffer.deinit(bun.default_allocator);
+        _.copy_out.deinit();
         _.backend_parameters.deinit();
 
         bun.freeSensitive(bun.default_allocator, _.options_buf);
@@ -2345,19 +2375,7 @@ pub enum ChannelBinding: u8 {
                 defer copy_data.data.deinit();
                 if (request := _.current()) {
                     if (request.copy == .readable_open && request.status != .fail) {
-                        const bytes = copy_data.data.slice();
-                        const chunk = jsc.JSValue.createBufferFromLength(_.globalObject, bytes.len) catch {
-                            return error.JSError;
-                        };
-                        if (bytes.len > 0) {
-                            if (ab := chunk.asArrayBuffer(_.globalObject)) {
-                                @memcpy(ab.byteSlice()[0..bytes.len], bytes);
-                            }
-                        }
-                        const keep_reading = _.invokeCopyCallback(request, chunk);
-                        if (keep_reading == JSValue.false) {
-                            _.setCopyReading(false);
-                        }
+                        bun.handleOom(_.copy_out.appendSlice(copy_data.data.slice()));
                     }
                 }
             },
@@ -2954,6 +2972,7 @@ pub enum ChannelBinding: u8 {
                 _.backend_key_data.decodeInternal(Context, reader)?;
             },
             .ErrorResponse => {
+                _.copy_out.clearRetainingCapacity();
                 let err_resp = protocol.ErrorResponse{};
                 err_resp.decodeInternal(Context, reader)?;
 
@@ -3128,6 +3147,7 @@ pub enum ChannelBinding: u8 {
             },
             .CopyDone => {
                 reader.eatMessage(protocol.CopyDone)?;
+                _.flushCopyOut();
                 if (request := _.current()) {
                     if (request.copy == .readable_open) {
                         request.copy = .readable;

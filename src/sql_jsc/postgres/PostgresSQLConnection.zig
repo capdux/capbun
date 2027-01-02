@@ -524,6 +524,7 @@ pub const DataReadGuard = struct {
 pub fn __cp_deinit(self: *DataReadGuard) void {
         if (self.__cp_dropped) return;
         self.__cp_dropped = true;
+            _ = self.conn.flushCopyOut();
             if (((self.conn.status == .connected) and (!self.conn.vm.isShuttingDown()))) {
                 if (self.conn.consumeOnConnectCallback(self.conn.globalObject)) |on_connect| {
                     _ = &on_connect;
@@ -647,6 +648,7 @@ prepared_statement_id: u64 = 0,
 pending_activity_count: AtomicU32 = AtomicU32.init(0),
 js_value: JSValue = .js_undefined,
 copy_out_paused: bool = false,
+copy_out: std.array_list.Managed(u8) = std.array_list.Managed(u8).init(bun.default_allocator),
 backend_parameters: bun.StringMap = bun.StringMap.init(bun.default_allocator, true),
 backend_key_data: protocol.BackendKeyData = .{},
 database: []const u8 = "",
@@ -1464,6 +1466,32 @@ pub fn onDrain(self: *PostgresSQLConnection) void {
         }
 }
 
+pub fn flushCopyOut(self: *PostgresSQLConnection) void {
+        if ((self.copy_out.items.len == 0)) {
+            return;
+        }
+        const len = self.copy_out.items.len;
+        const bytes = self.copy_out.items;
+        if (self.current()) |request| {
+            _ = &request;
+            if (((request.copy == .readable_open) and (request.status != .fail))) {
+                const chunk = (blk_catch_17: { break :blk_catch_17 ((jsc.JSValue.createBufferFromLength(self.globalObject, len)) catch |__ce_17| { _ = &__ce_17; _ = self.copy_out.clearRetainingCapacity();
+                return; }); });
+                if (chunk.asArrayBuffer(self.globalObject)) |ab| {
+                    _ = &ab;
+                    _ = @memcpy(ab.byteSlice()[0..len], bytes);
+                }
+                _ = self.copy_out.clearRetainingCapacity();
+                const keep_reading = self.invokeCopyCallback(request, chunk);
+                if ((keep_reading == JSValue.@"false")) {
+                    _ = self.setCopyReading(false);
+                }
+                return;
+            }
+        }
+        _ = self.copy_out.clearRetainingCapacity();
+}
+
 pub fn drainInternal(self: *PostgresSQLConnection) void {
         _ = debug("drainInternal", .{});
         if (self.vm.isShuttingDown()) {
@@ -1479,6 +1507,9 @@ pub fn drainInternal(self: *PostgresSQLConnection) void {
         if (((!self.flags.has_backpressure) and self.flags.is_ready_for_query)) {
             _ = self.advance();
             _ = self.flushData();
+        }
+        if (((((self.status == .connected) and (!self.hasQueryRunning())) and (self.write_buffer.remaining().len == 0)) and (!self.is_externally_refd))) {
+            _ = self.poll_ref.unref(self.vm);
         }
 }
 
@@ -1507,22 +1538,22 @@ pub fn onData(self: *PostgresSQLConnection, data: []const u8) void {
             var offset: usize = 0;
             _ = &offset;
             const reader = protocol.StackReader.init(data, (&consumed), (&offset));
-            _ = (blk_catch_17: { break :blk_catch_17 ((PostgresRequest.onData(self, protocol.StackReader, reader)) catch |e| { _ = &e; if ((e == error.ShortRead)) {
+            _ = (blk_catch_18: { break :blk_catch_18 ((PostgresRequest.onData(self, protocol.StackReader, reader)) catch |e| { _ = &e; if ((e == error.ShortRead)) {
                 if (comptime bun.Environment.allow_assert) {
                     _ = debug("read_buffer: empty and received short read: last_message_start: {d}, head: {d}, len: {d}", .{ offset, consumed, data.len });
                 }
                 self.read_buffer.head = 0;
                 self.last_message_start = 0;
                 self.read_buffer.byte_list.len = 0;
-                _ = (blk_catch_18: { break :blk_catch_18 ((self.read_buffer.write(bun.default_allocator, data[offset..])) catch |__ce_18| { _ = &__ce_18; @panic("failed to write to read buffer"); }); });
+                _ = (blk_catch_19: { break :blk_catch_19 ((self.read_buffer.write(bun.default_allocator, data[offset..])) catch |__ce_19| { _ = &__ce_19; @panic("failed to write to read buffer"); }); });
             } else {
                 _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
                 _ = self.fail("Failed to read data", e);
             } }); });
             return;
         }
-        _ = (blk_catch_19: { break :blk_catch_19 ((self.read_buffer.write(bun.default_allocator, data)) catch |__ce_19| { _ = &__ce_19; @panic("failed to write to read buffer"); }); });
-        _ = (blk_catch_20: { break :blk_catch_20 ((PostgresRequest.onData(self, Reader, self.bufferedReader())) catch |e| { _ = &e; if ((e != error.ShortRead)) {
+        _ = (blk_catch_20: { break :blk_catch_20 ((self.read_buffer.write(bun.default_allocator, data)) catch |__ce_20| { _ = &__ce_20; @panic("failed to write to read buffer"); }); });
+        _ = (blk_catch_21: { break :blk_catch_21 ((PostgresRequest.onData(self, Reader, self.bufferedReader())) catch |e| { _ = &e; if ((e != error.ShortRead)) {
             _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
             _ = self.fail("Failed to read data", e);
             return;
@@ -1592,7 +1623,7 @@ else => .disable,
                 tls_config = .{};
             } else {
                 if (tls_object.isObject()) {
-                    const maybe_tls = (blk_catch_21: { break :blk_catch_21 ((jsc.API.ServerConfig.SSLConfig.fromJS(vm, globalObject, tls_object)) catch |__ce_21| { _ = &__ce_21; return JSValue.zero; }); });
+                    const maybe_tls = (blk_catch_22: { break :blk_catch_22 ((jsc.API.ServerConfig.SSLConfig.fromJS(vm, globalObject, tls_object)) catch |__ce_22| { _ = &__ce_22; return JSValue.zero; }); });
                     if (maybe_tls) |cfg| {
                         _ = &cfg;
                         tls_config = cfg;
@@ -1673,7 +1704,7 @@ else => .disable,
         var b = bun.StringBuilder{  };
         _ = &b;
         b.cap = (b.cap + (((((((((((((username_str.utf8ByteLength() + 1) + password_str.utf8ByteLength()) + 1) + scram_password_str.utf8ByteLength()) + 1) + database_str.utf8ByteLength()) + 1) + options_str.utf8ByteLength()) + 1) + path_str.utf8ByteLength()) + 1) + hostname_str.utf8ByteLength()) + 1));
-        _ = (blk_catch_23: { break :blk_catch_23 ((b.allocate(bun.default_allocator)) catch |__ce_23| { _ = &__ce_23;  }); });
+        _ = (blk_catch_24: { break :blk_catch_24 ((b.allocate(bun.default_allocator)) catch |__ce_24| { _ = &__ce_24;  }); });
         {
             var u = username_str.toUTF8WithoutRef(bun.default_allocator);
             _ = &u;
@@ -1764,7 +1795,7 @@ else => .disable,
             defer if (!___hostname_deinit_guard_moved) { ___hostname_deinit_guard_moved = true; cp_drop(_hostname_deinit_guard); };
             const group = vm.rareData().postgresGroup(vm, false);
             const result = (if ((path.len > 0)) uws.SocketTCP.connectUnixGroup(group, .postgres, null, path, ptr, false) else uws.SocketTCP.connectGroup(group, .postgres, null, hostname.slice(), port, ptr, false));
-            const tcp_sock = (blk_catch_24: { break :blk_catch_24 ((result) catch |e| { _ = &e; if ((path.len > 0)) {
+            const tcp_sock = (blk_catch_25: { break :blk_catch_25 ((result) catch |e| { _ = &e; if ((path.len > 0)) {
                 const msg = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to connect to {s}", .{ path }));
                 defer {
                 _ = bun.default_allocator.free(msg);
@@ -1870,6 +1901,7 @@ pub fn deinit(self: *PostgresSQLConnection) void {
         _ = self.requests.deinit();
         _ = self.write_buffer.deinit(bun.default_allocator);
         _ = self.read_buffer.deinit(bun.default_allocator);
+        _ = self.copy_out.deinit();
         _ = self.backend_parameters.deinit();
         _ = bun.freeSensitive(bun.default_allocator, self.options_buf);
         _ = self.tls_config.deinit();
@@ -2065,7 +2097,7 @@ if (req.flags.simple) {
                 var ___query_str_deinit_guard_moved = false; _ = &___query_str_deinit_guard_moved;
                 defer if (!___query_str_deinit_guard_moved) { ___query_str_deinit_guard_moved = true; cp_drop(_query_str_deinit_guard); };
                 _ = debug("execute simple query: {s}", .{ query_str.slice() });
-                _ = (blk_catch_25: { break :blk_catch_25 ((PostgresRequest.executeQuery(query_str.slice(), Writer, self.writer())) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
+                _ = (blk_catch_26: { break :blk_catch_26 ((PostgresRequest.executeQuery(query_str.slice(), Writer, self.writer())) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
                     _ = &err_;
                     _ = req.onJSError(err_, self.globalObject);
                 } else {
@@ -2137,7 +2169,7 @@ const thisValue_opt = req.thisValue.tryGet();
                             _ = &_query_str_deinit_guard;
                             var ___query_str_deinit_guard_moved = false; _ = &___query_str_deinit_guard_moved;
                             defer if (!___query_str_deinit_guard_moved) { ___query_str_deinit_guard_moved = true; cp_drop(_query_str_deinit_guard); };
-                            _ = (blk_catch_26: { break :blk_catch_26 ((PostgresRequest.parseAndBindAndExecute(self.globalObject, query_str.slice(), statement, binding_value, columns_value, false, (req.flags.result_mode == .raw), StagingWriter, .{ .wrapped = .{ .byte_list = (&staging) } })) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
+                            _ = (blk_catch_27: { break :blk_catch_27 ((PostgresRequest.parseAndBindAndExecute(self.globalObject, query_str.slice(), statement, binding_value, columns_value, false, (req.flags.result_mode == .raw), StagingWriter, .{ .wrapped = .{ .byte_list = (&staging) } })) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
                                 _ = &err_;
                                 _ = req.onJSError(err_, self.globalObject);
                             } else {
@@ -2149,7 +2181,7 @@ const thisValue_opt = req.thisValue.tryGet();
                             continue; }); });
                         } else {
                             _ = debug("binding and executing stmt", .{});
-                            _ = (blk_catch_27: { break :blk_catch_27 ((PostgresRequest.bindAndExecute(self.globalObject, statement, binding_value, columns_value, (req.flags.result_mode == .raw), StagingWriter, .{ .wrapped = .{ .byte_list = (&staging) } })) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
+                            _ = (blk_catch_28: { break :blk_catch_28 ((PostgresRequest.bindAndExecute(self.globalObject, statement, binding_value, columns_value, (req.flags.result_mode == .raw), StagingWriter, .{ .wrapped = .{ .byte_list = (&staging) } })) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
                                 _ = &err_;
                                 _ = req.onJSError(err_, self.globalObject);
                             } else {
@@ -2173,7 +2205,7 @@ const thisValue_opt = req.thisValue.tryGet();
                         }
                         continue;
                     }
-                    _ = (blk_catch_28: { break :blk_catch_28 ((self.write_buffer.write(bun.default_allocator, staging.byte_list.slice())) catch |e| { _ = &e; _ = req.onWriteFail(e, self.globalObject, self.getQueriesArray());
+                    _ = (blk_catch_29: { break :blk_catch_29 ((self.write_buffer.write(bun.default_allocator, staging.byte_list.slice())) catch |e| { _ = &e; _ = req.onWriteFail(e, self.globalObject, self.getQueriesArray());
                     req.status = .fail;
                     offset = 0;
                     continue; }); });
@@ -2229,7 +2261,7 @@ if ((!self.canPrepareQuery())) {
                                 self.flags.is_writing = false;
                             }
                             }
-                            _ = (blk_catch_29: { break :blk_catch_29 ((PostgresRequest.prepareAndQueryWithSignature(self.globalObject, query_str.slice(), binding_value, StagingWriter, .{ .wrapped = .{ .byte_list = (&staging) } }, (&statement.signature))) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
+                            _ = (blk_catch_30: { break :blk_catch_30 ((PostgresRequest.prepareAndQueryWithSignature(self.globalObject, query_str.slice(), binding_value, StagingWriter, .{ .wrapped = .{ .byte_list = (&staging) } }, (&statement.signature))) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
                                 _ = &err_;
                                 _ = req.onJSError(err_, self.globalObject);
                             } else {
@@ -2254,7 +2286,7 @@ if ((!self.canPrepareQuery())) {
                             }
                             continue;
                         }
-                        _ = (blk_catch_30: { break :blk_catch_30 ((self.write_buffer.write(bun.default_allocator, staging.byte_list.slice())) catch |e| { _ = &e; _ = req.onWriteFail(e, self.globalObject, self.getQueriesArray());
+                        _ = (blk_catch_31: { break :blk_catch_31 ((self.write_buffer.write(bun.default_allocator, staging.byte_list.slice())) catch |e| { _ = &e; _ = req.onWriteFail(e, self.globalObject, self.getQueriesArray());
                         req.status = .fail;
                         offset = 0;
                         continue; }); });
@@ -2279,7 +2311,7 @@ if ((!self.canPrepareQuery())) {
                         const thisValue = thisValue_opt.?;
                         const binding_value = ((PostgresSQLQuery.js.bindingGetCached(thisValue)) orelse (.zero));
                         const columns_value = ((PostgresSQLQuery.js.columnsGetCached(thisValue)) orelse (.zero));
-                        const needs_param_types = (if ((statement.parameters.len == 0)) (blk_catch_31: { break :blk_catch_31 ((PostgresRequest.needsParameterTypes(self.globalObject, binding_value)) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
+                        const needs_param_types = (if ((statement.parameters.len == 0)) (blk_catch_32: { break :blk_catch_32 ((PostgresRequest.needsParameterTypes(self.globalObject, binding_value)) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
                             _ = &err_;
                             _ = req.onJSError(err_, self.globalObject);
                         } else {
@@ -2295,7 +2327,7 @@ if ((!self.canPrepareQuery())) {
                         if ((!needs_param_types)) {
                             _ = debug("parseAndBindAndExecute (unnamed, first execution)", .{});
                             const saved_write_len = self.write_buffer.byte_list.len;
-                            _ = (blk_catch_32: { break :blk_catch_32 ((PostgresRequest.parseAndBindAndExecute(self.globalObject, query_str.slice(), statement, binding_value, columns_value, true, (req.flags.result_mode == .raw), Writer, self.writer())) catch |e| { _ = &e; self.write_buffer.byte_list.len = saved_write_len;
+                            _ = (blk_catch_33: { break :blk_catch_33 ((PostgresRequest.parseAndBindAndExecute(self.globalObject, query_str.slice(), statement, binding_value, columns_value, true, (req.flags.result_mode == .raw), Writer, self.writer())) catch |e| { _ = &e; self.write_buffer.byte_list.len = saved_write_len;
                             if (self.globalObject.tryTakeException()) |err_| {
                                 _ = &err_;
                                 _ = req.onJSError(err_, self.globalObject);
@@ -2321,7 +2353,7 @@ if ((!self.canPrepareQuery())) {
                     }
                     const connection_writer = self.writer();
                     _ = debug("writing query", .{});
-                    _ = (blk_catch_33: { break :blk_catch_33 ((PostgresRequest.writeQuery(query_str.slice(), statement.signature.prepared_statement_name, statement.signature.fields, Writer, connection_writer)) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
+                    _ = (blk_catch_34: { break :blk_catch_34 ((PostgresRequest.writeQuery(query_str.slice(), statement.signature.prepared_statement_name, statement.signature.fields, Writer, connection_writer)) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
                         _ = &err_;
                         _ = req.onJSError(err_, self.globalObject);
                     } else {
@@ -2335,7 +2367,7 @@ if ((!self.canPrepareQuery())) {
                     _ = debug("write query failed: {s}", .{ @errorName(e) });
                     continue; }); });
                     const sync_val = protocol.Sync;
-                    _ = (blk_catch_34: { break :blk_catch_34 ((connection_writer.write((&sync_val))) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
+                    _ = (blk_catch_35: { break :blk_catch_35 ((connection_writer.write((&sync_val))) catch |e| { _ = &e; if (self.globalObject.tryTakeException()) |err_| {
                         _ = &err_;
                         _ = req.onJSError(err_, self.globalObject);
                     } else {
@@ -2505,7 +2537,7 @@ cached_structure = statement.structure(self.js_value, self.globalObject);
         } else {
             var decode_ctx = DataRowDecodeContext{ .putter = _putter_ptr };
             _ = &decode_ctx;
-            _ = (blk_catch_35: { break :blk_catch_35 ((protocol.DataRow.decode((&decode_ctx), Context, reader, DataRowDecodeContext.put)) catch |e| { _ = &e; if ((!decode_ctx.cell_failed)) {
+            _ = (blk_catch_36: { break :blk_catch_36 ((protocol.DataRow.decode((&decode_ctx), Context, reader, DataRowDecodeContext.put)) catch |e| { _ = &e; if ((!decode_ctx.cell_failed)) {
                 return e;
             }
             if (msg_len_opt) |msg_len| {
@@ -2526,7 +2558,7 @@ cached_structure = statement.structure(self.js_value, self.globalObject);
         const thisValue = thisValue_opt.?;
         const pending_value = ((PostgresSQLQuery.js.pendingValueGetCached(thisValue)) orelse (.zero));
         _ = pending_value.ensureStillAlive();
-        const result = (blk_catch_36: { break :blk_catch_36 ((putter.toJS(self.globalObject, pending_value, structure, statement.fields_flags, request.flags.result_mode, cached_structure)) catch |e| { _ = &e; _ = self.rejectInFlightDecodeError(request, e);
+        const result = (blk_catch_37: { break :blk_catch_37 ((putter.toJS(self.globalObject, pending_value, structure, statement.fields_flags, request.flags.result_mode, cached_structure)) catch |e| { _ = &e; _ = self.rejectInFlightDecodeError(request, e);
         return; }); });
         if ((pending_value == .zero)) {
             _ = PostgresSQLQuery.js.pendingValueSetCached(thisValue, self.globalObject, result);
@@ -2542,18 +2574,7 @@ var copy_data: protocol.CopyData = undefined;
         if (self.current()) |request| {
             _ = &request;
             if (((request.copy == .readable_open) and (request.status != .fail))) {
-                const bytes = copy_data.data.slice();
-                const chunk = (blk_catch_37: { break :blk_catch_37 ((jsc.JSValue.createBufferFromLength(self.globalObject, bytes.len)) catch |__ce_37| { _ = &__ce_37; return error.JSError; }); });
-                if ((bytes.len > 0)) {
-                    if (chunk.asArrayBuffer(self.globalObject)) |ab| {
-                        _ = &ab;
-                        _ = @memcpy(ab.byteSlice()[0..bytes.len], bytes);
-                    }
-                }
-                const keep_reading = self.invokeCopyCallback(request, chunk);
-                if ((keep_reading == JSValue.@"false")) {
-                    _ = self.setCopyReading(false);
-                }
+                _ = bun.handleOom(self.copy_out.appendSlice(copy_data.data.slice()));
             }
         }
 },
@@ -3231,7 +3252,8 @@ _ = try reader.eatMessage(protocol.NoData);
 _ = try self.backend_key_data.decodeInternal(Context, reader);
 },
 .ErrorResponse => {
-var err_resp = protocol.ErrorResponse{  };
+_ = self.copy_out.clearRetainingCapacity();
+        var err_resp = protocol.ErrorResponse{  };
         _ = &err_resp;
         _ = try err_resp.decodeInternal(Context, reader);
         if (((self.status == .connecting) or (self.status == .sent_startup_message))) {
@@ -3441,6 +3463,7 @@ const len = try reader.length();
 },
 .CopyDone => {
 _ = try reader.eatMessage(protocol.CopyDone);
+        _ = self.flushCopyOut();
         if (self.current()) |request| {
             _ = &request;
             if ((request.copy == .readable_open)) {
