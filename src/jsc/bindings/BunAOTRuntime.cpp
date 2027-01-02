@@ -301,7 +301,6 @@ extern "C" JSC::EncodedJSValue Bun__AOT__evaluateEntryModulePromise(JSC::JSGloba
             for (uint32_t i = 0; i < tableModules.size(); ++i) {
                 if (tableModules[i].isEntryPoint()) {
                     entryIdx = i;
-                    break;
                 }
             }
             if (entryIdx)

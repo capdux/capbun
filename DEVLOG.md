@@ -4034,3 +4034,6 @@
 
 ## Wave 32 (2027-01-02)
 - 在 `RuntimeTranspilerStore.cp` 异步转译输出路径（使用 `_.path.text` 与 `printer.ctx.getWritten()`）接入 `NodeCompileCache`，使 `NODE_COMPILE_CACHE` 同时缓存导入的 ESM `.ts` 模块，`compile-bytecode-tooling.test.ts` 达到 **5p/0f**。
+
+## Wave 33 (2027-01-02)
+- `discoverModulesDFS` 反向后序压入导致 `entry_paths[0]` 位于 `tableModules` 最后一个 `isEntryPoint()` 槽位；移除 `BunAOTRuntime.cpp:304` 的 `break;` 后，所有多入口 `--compile --aot` 可执行文件正确执行首个入口模块。

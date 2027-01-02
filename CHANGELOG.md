@@ -5379,3 +5379,6 @@
 ## Wave 32 (2027-01-02) — `3,067 → 3,068 PASS` (+1 FULL PASS)
 - `src/jsc/RuntimeTranspilerStore.{cp,zig}`（接入 `NodeCompileCache.maybeLoad` / `generateAndQueue`，关闭 `compile-bytecode-tooling.test.ts` **5p/0f**）
 - `test/stats.db`（WAL truncated，新增 +1 `PASS`）
+
+## Wave 33 (2027-01-02)
+- `src/jsc/bindings/BunAOTRuntime.cpp`（修复多入口 `--compile --aot` 入口模块选择）
