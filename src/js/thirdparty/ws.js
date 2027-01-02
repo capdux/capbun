@@ -160,6 +160,9 @@ class BunWebSocket extends EventEmitter {
       headers = options?.headers;
       proxy = options?.proxy;
       tlsOptions = options?.tls;
+      if (!tlsOptions && options.rejectUnauthorized !== undefined) {
+        tlsOptions = { rejectUnauthorized: options.rejectUnauthorized };
+      }
       if ("perMessageDeflate" in options && !options.perMessageDeflate) {
         disableDeflate = true;
       }
