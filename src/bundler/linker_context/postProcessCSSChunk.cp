@@ -97,10 +97,45 @@ pub fn postProcessCSSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, ch
 
     // Make sure the file ends with a newline
     j.ensureNewlineAtEnd();
-    // if c.options.UnsupportedCSSFeatures.Has(compat.InlineStyle) {
-    //    slashTag = ""
-    // }
-    // c.maybeAppendLegalComments(c.options.LegalComments, legalCommentList, chunk, &j, slashTag)
+    if (c.options.legal_comments.isExtracted()) {
+        let legal_comment_list = legal_comments_mod.LegalCommentList.init();
+        defer legal_comment_list.~init();
+        const css_asts = c.graph.ast.items(.css);
+        for (compile_result of compile_results) {
+            const source_index = Index.init(compile_result.sourceIndex());
+            if (source_index.isValid()) {
+                if (sheet := css_asts[source_index.get()]) {
+                    if (sheet.legal_comments.items.len > 0) {
+                        let texts = std.ArrayListUnmanaged([]const u8){};
+                        bun.handleOom(texts.ensureTotalCapacity(worker.allocator, sheet.legal_comments.items.len));
+                        for (lc of sheet.legal_comments.items) {
+                            texts.appendAssumeCapacity(lc.text);
+                        }
+                        const p = &sources[source_index.get()].path;
+                        legal_comment_list.add(p.text, bun.strings.eqlComptime(p.namespace, "dataurl"), texts.items);
+                    }
+                }
+            }
+        }
+        const lc_mode: legal_comments_mod.LegalComments = switch (c.options.legal_comments) {
+            .eof => .Eof,
+            .linked => .LinkedWithComment,
+            .external => .External,
+            else => .None,
+        };
+        let extracted = legal_comment_list.extract(lc_mode, chunk.closingTagForContent());
+        defer extracted.~init();
+        const eof_slice = extracted.end_of_file.slice();
+        if (eof_slice.len > 0) {
+            const duped_eof = bun.handleOom(worker.allocator.dupe(u8, eof_slice));
+            j.pushStatic(duped_eof);
+        }
+        const ext_slice = extracted.external.slice();
+        if (ext_slice.len > 0) {
+            chunk.external_legal_comments = bun.handleOom(bun.default_allocator.dupe(u8, ext_slice));
+            chunk.link_legal_comments = c.options.legal_comments == .linked;
+        }
+    }
 
     // if len(c.options.CSSFooter) > 0 {
     //     j.AddString(c.options.CSSFooter)
@@ -131,6 +166,7 @@ pub fn postProcessCSSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, ch
 
 
 import bun from "bun";
+import legal_comments_mod from "../legal_comments.zig";
 const Logger = bun.logger;
 const StringJoiner = bun.StringJoiner;
 const options = bun.options;

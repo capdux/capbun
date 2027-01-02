@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -182,7 +182,7 @@ pub fn generateCompileResultForCssChunkImpl(worker: *ThreadPool.Worker, c: *Link
         const symbols = (&c.graph.symbols);
         switch (css_import.kind) {
 .layers => {
-const printer_options = bun.css.PrinterOptions{ .minify = c.options.minify_whitespace, .targets = bun.css.Targets.forBundler((if ((c.dev_server != null)) .browser else c.options.target), c.options.css_target) };
+const printer_options = bun.css.PrinterOptions{ .minify = c.options.minify_whitespace, .targets = bun.css.Targets.forBundler((if ((c.dev_server != null)) .browser else c.options.target), c.options.css_target), .legal_comments = c.options.legal_comments };
         _ = (switch (css.toCssWithWriter(worker.allocator, (&allocating_writer.writer), printer_options, .{ .import_records = (&css_import.condition_import_records), .ast_urls_for_css = c.parse_graph.ast.items(.url_for_css), .ast_unique_key_for_additional_file = c.parse_graph.input_files.items(.unique_key_for_additional_file) }, (&c.mangled_props), symbols)) {
 .result => {
 
@@ -196,7 +196,7 @@ return CompileResult{ .css = .{ .result = .{ .err = error.PrintError }, .source_
 .external_path => {
 var import_records = BabyList(ImportRecord).fromBorrowedSliceDangerous(css_import.condition_import_records.sliceConst());
         _ = &import_records;
-        const printer_options = bun.css.PrinterOptions{ .minify = c.options.minify_whitespace, .targets = bun.css.Targets.forBundler((if ((c.dev_server != null)) .browser else c.options.target), c.options.css_target) };
+        const printer_options = bun.css.PrinterOptions{ .minify = c.options.minify_whitespace, .targets = bun.css.Targets.forBundler((if ((c.dev_server != null)) .browser else c.options.target), c.options.css_target), .legal_comments = c.options.legal_comments };
         _ = (switch (css.toCssWithWriter(worker.allocator, (&allocating_writer.writer), printer_options, .{ .import_records = (&import_records), .ast_urls_for_css = c.parse_graph.ast.items(.url_for_css), .ast_unique_key_for_additional_file = c.parse_graph.input_files.items(.unique_key_for_additional_file) }, (&c.mangled_props), symbols)) {
 .result => {
 
@@ -208,7 +208,7 @@ return CompileResult{ .css = .{ .result = .{ .err = error.PrintError }, .source_
         return CompileResult{ .css = .{ .result = .{ .result = allocating_writer.written() }, .source_index = Index.invalid.get() } };
 },
 .source_index => |idx| {
-const printer_options = bun.css.PrinterOptions{ .targets = bun.css.Targets.forBundler((if ((c.dev_server != null)) .browser else c.options.target), c.options.css_target), .minify = ((c.options.minify_whitespace or c.options.minify_syntax) or c.options.minify_identifiers) };
+const printer_options = bun.css.PrinterOptions{ .targets = bun.css.Targets.forBundler((if ((c.dev_server != null)) .browser else c.options.target), c.options.css_target), .minify = ((c.options.minify_whitespace or c.options.minify_syntax) or c.options.minify_identifiers), .legal_comments = c.options.legal_comments };
         _ = (switch (css.toCssWithWriter(worker.allocator, (&allocating_writer.writer), printer_options, .{ .import_records = (&c.graph.ast.items(.import_records)[@as(usize, @intCast(idx.get()))]), .ast_urls_for_css = c.parse_graph.ast.items(.url_for_css), .ast_unique_key_for_additional_file = c.parse_graph.input_files.items(.unique_key_for_additional_file) }, (&c.mangled_props), symbols)) {
 .result => {
 

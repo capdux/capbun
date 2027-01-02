@@ -426,6 +426,26 @@ pub struct BunfigParser {
                         }
                     }
 
+                    // Vitest's `globals` is a boolean, and Bun always defines the globals.
+                    if (expr := test_.get("globals")) {
+                        if (expr.data != .e_boolean) {
+                            _.expectString(expr)?;
+                            const globals_name = expr.data.e_string.string(allocator)?;
+                            if (strings.eqlComptime(globals_name, "bun")) {
+                                if (_.ctx.test_options.globals == null) {
+                                    _.ctx.test_options.globals = .bun;
+                                }
+                            } else if (strings.eqlComptime(globals_name, "vitest")) {
+                                if (_.ctx.test_options.globals == null) {
+                                    _.ctx.test_options.globals = .vitest;
+                                }
+                            } else {
+                                _.addErrorFormat(expr.loc, allocator, "expected \"globals\" to be \"bun\" or \"vitest\" but received \"{s}\"", .{globals_name})?;
+                                return;
+                            }
+                        }
+                    }
+
                     let randomize_from_config: bool? = null;
 
                     if (expr := test_.get("randomize")) {

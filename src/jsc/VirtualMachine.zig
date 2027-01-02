@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 comptime {
@@ -165,6 +165,7 @@ pub const GCLevel = enum(u3) {
 pub const AfterPreloads = enum(u8) {
     entry_point = 0,
     test_runner = 1,
+    nothing = 2,
     pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
@@ -682,6 +683,7 @@ initial_script_execution_context_identifier: i32,
 test_isolation_generation: u32 = 0,
 test_isolation_enabled: bool = false,
 test_isolation_shares_global: bool = false,
+test_isolation_file_context: u32 = 0,
 test_isolation_saved_cwd: ?[:0]const u8 = null,
 test_isolation_time_zone: ?[]const u8 = null,
 test_isolation_proxy_env: ?jsc.RareData.ProxyEnvSnapshot = null,
@@ -1227,6 +1229,7 @@ pub fn hasRunCleanupHooks(client: *const VirtualMachine) bool {
 
 pub fn countUnhandledError(client: *VirtualMachine) void {
         client.unhandled_error_counter = (client.unhandled_error_counter + 1);
+        _ = client.wakeup();
 }
 
 pub fn leaveEnteredContexts(client: *VirtualMachine) JSValue {
@@ -1280,11 +1283,11 @@ pub inline fn sourceMapHandler(client: *VirtualMachine, printer: *js_printer.Buf
 }
 
 pub fn onQuietUnhandledRejectionHandler(client: *VirtualMachine, _: *JSGlobalObject, _: JSValue) void {
-        client.unhandled_error_counter = (client.unhandled_error_counter + 1);
+        _ = client.countUnhandledError();
 }
 
 pub fn onQuietUnhandledRejectionHandlerCaptureValue(client: *VirtualMachine, _: *JSGlobalObject, value: JSValue) void {
-        client.unhandled_error_counter = (client.unhandled_error_counter + 1);
+        _ = client.countUnhandledError();
         _ = value.ensureStillAlive();
         if (client.unhandled_pending_rejection_to_capture) |ptr| {
             _ = &ptr;
@@ -1423,7 +1426,7 @@ pub fn unhandledRejection(client: *jsc.VirtualMachine, globalObject: *JSGlobalOb
             return;
         }
         if (isBunTest) {
-            client.unhandled_error_counter = (client.unhandled_error_counter + 1);
+            _ = client.countUnhandledError();
             _ = client.onUnhandledRejection(client, globalObject, reason);
             return;
         }
@@ -1490,7 +1493,7 @@ if ((Bun__handleUnhandledRejection(globalObject, reason, promise) > 0)) {
         _ = (blk_catch_17: { break :blk_catch_17 ((client.eventLoop().drainMicrotasks()) catch |__ce_17| { _ = &__ce_17; return; }); });
 },
 }
-        client.unhandled_error_counter = (client.unhandled_error_counter + 1);
+        _ = client.countUnhandledError();
         _ = client.onUnhandledRejection(client, globalObject, reason);
         return;
 }
@@ -1507,7 +1510,7 @@ pub fn uncaughtException(client: *jsc.VirtualMachine, globalObject: *JSGlobalObj
             return true;
         }
         if (isBunTest) {
-            client.unhandled_error_counter = (client.unhandled_error_counter + 1);
+            _ = client.countUnhandledError();
             _ = client.onUnhandledRejection(client, globalObject, e);
             return true;
         }
@@ -1531,7 +1534,7 @@ pub fn uncaughtException(client: *jsc.VirtualMachine, globalObject: *JSGlobalObj
         defer if (!___handling_guard_moved) { ___handling_guard_moved = true; cp_drop(_handling_guard); };
         const handled = (Bun__handleUncaughtException(globalObject, ((e.toError()) orelse (e)), (if (is_rejection) 1 else 0)) > 0);
         if ((!handled)) {
-            client.unhandled_error_counter = (client.unhandled_error_counter + 1);
+            _ = client.countUnhandledError();
             client.exit_handler.exit_code = 1;
             _ = client.onUnhandledRejection(client, globalObject, e);
         }
@@ -3015,6 +3018,11 @@ _ = ((client.log.addErrorFmt(null, logger.Loc.Empty, client.allocator, "preload 
 }
 
 pub fn loadAfterPreloads(client: *VirtualMachine, then: AfterPreloads, entry_file_name: []const u8) !*JSInternalPromise {
+        if ((then == .nothing)) {
+            const promise = JSInternalPromise.resolvedPromise(client.global, .js_undefined);
+            _ = client.setPendingInternalPromise(promise);
+            return promise;
+        }
         if ((then == .test_runner)) {
             var own_mask: u32 = 0;
             _ = &own_mask;
@@ -3026,7 +3034,7 @@ pub fn loadAfterPreloads(client: *VirtualMachine, then: AfterPreloads, entry_fil
                 if (((String.static(jest_name).toJS(client.global)) catch null)) |key_js| {
                     _ = &key_js;
                     if ((blk_catch_57: { break :blk_catch_57 ((global_obj.hasOwnPropertyValue(client.global, key_js)) catch |__ce_57| { _ = &__ce_57; break :blk_catch_57 false; }); })) {
-                        own_mask = (own_mask | cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), jest_idx));
+                        own_mask = (own_mask | cp_shl(cp_cast_int(u32, 1), jest_idx));
                     }
                 }
                 jest_idx = (jest_idx + 1);
@@ -3216,6 +3224,42 @@ extern "c" fn Zig__GlobalObject__retireForTestIsolation(global: *JSGlobalObject)
 
 extern "c" fn Zig__GlobalObject__retireDerivedRealmsForTestIsolation(global: *JSGlobalObject) callconv(.c) void;
 
+extern "c" fn Bun__TestFile__enterModuleGraph(global: *JSGlobalObject) callconv(.c) u32;
+
+extern "c" fn Bun__TestFile__leaveModuleGraph(global: *JSGlobalObject) callconv(.c) void;
+
+extern "c" fn Bun__TestGlobals__getRestoreFunction(global: *JSGlobalObject) callconv(.c) JSValue;
+
+pub export fn JSMock__isInPreload(global: *JSGlobalObject) callconv(.c) bool {
+        const vm = global.bunVM();
+        if (vm.is_in_preload) {
+            return true;
+        }
+        if ((!vm.is_main_thread)) {
+            return false;
+        }
+        const runner = ((jsc.Jest.Jest.runner) orelse { return false; });
+        const active_opt = runner.bun_test_root.cloneActiveFile();
+        if ((active_opt == null)) {
+            return false;
+        }
+        var active_strong = active_opt.?;
+        _ = &active_strong;
+        defer {
+        _ = active_strong.deinit();
+        }
+        const buntest = active_strong.get();
+        if (((buntest.phase != .execution) or (buntest.execution.activeGroup() == null))) {
+            return false;
+        }
+        const state = buntest.getCurrentStateData();
+        if (state.entry(buntest)) |entry| {
+            _ = &entry;
+            return (entry.added_in_phase == .preload);
+        }
+        return false;
+}
+
 pub export fn Bun__VM__useIsolationSourceProviderCache(vm: *VirtualMachine) callconv(.c) bool {
         return vm.useIsolationSourceProviderCache();
 }
@@ -3286,6 +3330,34 @@ pub fn loadEntryPointForWebWorker(client: *VirtualMachine, entry_path: []const u
             }
         }
         return (client.pendingInternalPromise()).?;
+}
+
+pub fn loadPreloadsForTestEnvironment(client: *VirtualMachine, entry_path: []const u8) anyerror!*JSInternalPromise {
+        client.has_loaded = false;
+        client.main = entry_path;
+        _ = client.main_resolved_path.deref();
+        client.main_resolved_path = .empty;
+        client.main_hash = Watcher.getHash(entry_path);
+        _ = client.overridden_main.deinit();
+        _ = client.eventLoop().ensureWaker();
+        _ = try client.ensureDebugger(true);
+        const load = try client.loadPreloads(.nothing, client.main);
+        if (client.isWatcherEnabled()) {
+            _ = client.eventLoop().performGC();
+            while (((client.pendingInternalPromise()).?.status() == .pending)) {
+                _ = client.eventLoop().tick();
+                if (((client.pendingInternalPromise()).?.status() == .pending)) {
+                    _ = client.eventLoop().autoTick();
+                }
+            }
+        } else {
+            if ((load.status() != .rejected)) {
+                _ = client.eventLoop().performGC();
+                _ = client.eventLoop().waitForEntryPoint(.{ .internal = load });
+            }
+        }
+        _ = client.eventLoop().tick();
+        return ((client.pendingInternalPromise()) orelse (load));
 }
 
 pub fn loadEntryPointForTestRunner(client: *VirtualMachine, entry_path: []const u8) anyerror!*JSInternalPromise {
@@ -3502,6 +3574,8 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) void {
         _ = client.timer.event_loop_delay.disable();
         if (shares_global) {
             _ = Zig__GlobalObject__retireDerivedRealmsForTestIsolation(client.global);
+            _ = Bun__TestFile__leaveModuleGraph(client.global);
+            client.test_isolation_file_context = 0;
         } else {
             _ = Zig__GlobalObject__retireForTestIsolation(client.global);
         }
@@ -3539,6 +3613,8 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) void {
         _ = client.commonjs_custom_extensions.clearRetainingCapacity();
         client.has_mutated_built_in_extensions = 0;
         if (shares_global) {
+            _ = client.undoProcessEnvSideEffects();
+            _ = client.undoSyntheticAllocationLimit();
             return;
         }
         const old_global = client.global;
@@ -3565,6 +3641,21 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) void {
         }
         _ = client.undoProcessEnvSideEffects();
         _ = client.undoSyntheticAllocationLimit();
+}
+
+pub fn enterModuleGraphForTestIsolation(client: *VirtualMachine) !void {
+        if ((client.test_isolation_shares_global and (client.test_isolation_file_context == 0))) {
+            const global = client.global;
+            const restore_globals = Bun__TestGlobals__getRestoreFunction(global);
+            if ((restore_globals == .zero)) {
+                return error.JSError;
+            }
+            var empty_args: [0]JSValue = undefined;
+            _ = &empty_args;
+            _ = try restore_globals.call(global, .js_undefined, empty_args[0..0]);
+            const id = Bun__TestFile__enterModuleGraph(global);
+            client.test_isolation_file_context = id;
+        }
 }
 
 pub fn loadMacroEntryPoint(client: *VirtualMachine, entry_path: []const u8, function_name: []const u8, specifier: []const u8, hash: i32) !*JSInternalPromise {
@@ -4071,8 +4162,8 @@ pub fn remapZigException(client: *VirtualMachine, exception: *ZigException, erro
                 _ = &source_line_numbers;
                 _ = @memset(source_lines, String.empty);
                 _ = @memset(source_line_numbers, 0);
-                lines = lines[0..@min((if (comptime @typeInfo(@TypeOf(lines.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(lines.len)) else if (comptime @typeInfo(@TypeOf(lines.len)) == .pointer and @typeInfo(@TypeOf(lines.len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lines.len)) else cp_cast_int(usize, lines.len)), source_lines.len)];
-                var current_line_number: i32 = (if (comptime @typeInfo(@TypeOf(last_line)) == .@"enum") cp_cast_int(i32, @intFromEnum(last_line)) else if (comptime @typeInfo(@TypeOf(last_line)) == .pointer and @typeInfo(@TypeOf(last_line)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(last_line)) else cp_cast_int(i32, last_line));
+                lines = lines[0..@min(cp_cast_int(usize, lines.len), source_lines.len)];
+                var current_line_number: i32 = cp_cast_int(i32, last_line);
                 _ = &current_line_number;
                 var line_idx: usize = 0;
                 _ = &line_idx;
@@ -4351,7 +4442,7 @@ pub fn printErrorInstance(client: *VirtualMachine, comptime mode: PrintErrorMode
                 } else {
                     _ = try writer.print((comptime Output.prettyFmt("<r><b>{d} |<r> {f}\n", allow_ansi_color)), .{ display_line, bun.fmt.fmtJavaScript(clamped, .{ .enable_colors = allow_ansi_color }) });
                     if (((clamped.len < max_line_length_with_divot) or (top.position.column.zeroBased() > max_line_length_with_divot))) {
-                        const indent = ((max_line_number_pad + " | ".len) + (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(top.position.column.zeroBased())) == .@"enum") cp_cast_int(i32, @intFromEnum(top.position.column.zeroBased())) else if (comptime @typeInfo(@TypeOf(top.position.column.zeroBased())) == .pointer and @typeInfo(@TypeOf(top.position.column.zeroBased())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(top.position.column.zeroBased())) else cp_cast_int(i32, top.position.column.zeroBased())))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (comptime @typeInfo(@TypeOf(top.position.column.zeroBased())) == .@"enum") cp_cast_int(i32, @intFromEnum(top.position.column.zeroBased())) else if (comptime @typeInfo(@TypeOf(top.position.column.zeroBased())) == .pointer and @typeInfo(@TypeOf(top.position.column.zeroBased())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(top.position.column.zeroBased())) else cp_cast_int(i32, top.position.column.zeroBased())))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(top.position.column.zeroBased())) == .@"enum") cp_cast_int(i32, @intFromEnum(top.position.column.zeroBased())) else if (comptime @typeInfo(@TypeOf(top.position.column.zeroBased())) == .pointer and @typeInfo(@TypeOf(top.position.column.zeroBased())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(top.position.column.zeroBased())) else cp_cast_int(i32, top.position.column.zeroBased())))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(top.position.column.zeroBased())) == .@"enum") cp_cast_int(i32, @intFromEnum(top.position.column.zeroBased())) else if (comptime @typeInfo(@TypeOf(top.position.column.zeroBased())) == .pointer and @typeInfo(@TypeOf(top.position.column.zeroBased())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(top.position.column.zeroBased())) else cp_cast_int(i32, top.position.column.zeroBased())))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (comptime @typeInfo(@TypeOf(top.position.column.zeroBased())) == .@"enum") cp_cast_int(i32, @intFromEnum(top.position.column.zeroBased())) else if (comptime @typeInfo(@TypeOf(top.position.column.zeroBased())) == .pointer and @typeInfo(@TypeOf(top.position.column.zeroBased())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(top.position.column.zeroBased())) else cp_cast_int(i32, top.position.column.zeroBased())))) else cp_cast_int(u64, (if (comptime @typeInfo(@TypeOf(top.position.column.zeroBased())) == .@"enum") cp_cast_int(i32, @intFromEnum(top.position.column.zeroBased())) else if (comptime @typeInfo(@TypeOf(top.position.column.zeroBased())) == .pointer and @typeInfo(@TypeOf(top.position.column.zeroBased())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(top.position.column.zeroBased())) else cp_cast_int(i32, top.position.column.zeroBased())))));
+                        const indent = ((max_line_number_pad + " | ".len) + cp_cast_int(u64, cp_cast_int(i32, top.position.column.zeroBased())));
                         _ = try writer.splatByteAll(32, indent);
                         _ = try writer.print((comptime Output.prettyFmt("<red><b>^<r>\n", allow_ansi_color)), .{});
                     } else {
@@ -4687,7 +4778,7 @@ _ = (blk_catch_98: { break :blk_catch_98 ((writer.writeByte(c)) catch |__ce_98| 
             var i: i16 = 0;
             _ = &i;
             while ((i < frames.len)) : (i = (i + 1)) {
-                const frame = frames[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(i32, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(i)) else cp_cast_int(i32, i)))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(i32, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(i)) else cp_cast_int(i32, i)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(i32, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(i)) else cp_cast_int(i32, i)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(i32, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(i)) else cp_cast_int(i32, i)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(i32, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(i)) else cp_cast_int(i32, i)))) else cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(i32, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(i)) else cp_cast_int(i32, i))))))];
+                const frame = frames[@as(usize, @intCast(cp_cast_int(usize, cp_cast_int(i32, i))))];
                 const source_url = frame.source_url.toUTF8(allocator);
                 var _src_url_guard = DeinitGuard(@TypeOf(source_url)){ .val = source_url };
                 _ = &_src_url_guard;

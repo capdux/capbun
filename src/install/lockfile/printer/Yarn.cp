@@ -9,6 +9,7 @@ const String = bun.Semver.String;
 const sliceFn = String.slice;
 
 const PackageID = bun.install.PackageID;
+const DependencyID = bun.install.DependencyID;
 const Resolution = bun.install.Resolution;
 
 const Dependency = bun.install.Dependency;
@@ -17,7 +18,50 @@ const Behavior = Dependency.Behavior;
 const Lockfile = bun.install.Lockfile;
 const Printer = bun.install.Lockfile.Printer;
 
-type DependencyVersions = []Dependency.Version;
+fn requestedAs(dependencies_buffer: []const Dependency, string_buf: []const u8, dependency_id: DependencyID): []const u8 {
+    const version = &dependencies_buffer[dependency_id].version;
+    if (version.literal.isEmpty() && version.tag == .workspace) {
+        return sliceFn(&version.value.workspace, string_buf);
+    }
+    return sliceFn(&version.literal, string_buf);
+}
+
+fn requestedName(
+    names: []const String,
+    dependencies_buffer: []const Dependency,
+    string_buf: []const u8,
+    package_id: PackageID,
+    dependency_id: DependencyID,
+): []const u8 {
+    const spec = requestedAs(dependencies_buffer, string_buf, dependency_id);
+    if (strings.hasPrefixComptime(spec, "npm:")) {
+        return sliceFn(&dependencies_buffer[dependency_id].name, string_buf);
+    }
+    return sliceFn(&names[package_id], string_buf);
+}
+
+struct RequestedDepSorter {
+    package_id: PackageID,
+    names: []const String,
+    dependencies_buffer: []const Dependency,
+    string_buf: []const u8,
+
+    static fn isLessThan(ctx: RequestedDepSorter, a: DependencyID, b: DependencyID): bool {
+        const name_a = requestedName(ctx.names, ctx.dependencies_buffer, ctx.string_buf, ctx.package_id, a);
+        const name_b = requestedName(ctx.names, ctx.dependencies_buffer, ctx.string_buf, ctx.package_id, b);
+        const name_ord = strings.order(name_a, name_b);
+        if (name_ord != .eq) return name_ord == .lt;
+
+        const tag_a = ctx.dependencies_buffer[a].version.tag;
+        const tag_b = ctx.dependencies_buffer[b].version.tag;
+        const tag_ord = tag_a.cmp(tag_b);
+        if (tag_ord != .eq) return tag_ord == .lt;
+
+        const spec_a = requestedAs(ctx.dependencies_buffer, ctx.string_buf, a);
+        const spec_b = requestedAs(ctx.dependencies_buffer, ctx.string_buf, b);
+        return strings.order(spec_a, spec_b) == .lt;
+    }
+}
 
 struct FreeGuard<T> {
     slice: []const T,
@@ -77,42 +121,58 @@ fn packages(
     const dependency_lists = slice.items(.dependencies);
     const resolutions_buffer = printer.lockfile.buffers.resolutions.items;
     const dependencies_buffer = printer.lockfile.buffers.dependencies.items;
-    const RequestedVersion = std.HashMap(PackageID, DependencyVersions, IdentityContext(PackageID), 80);
-    let requested_versions = RequestedVersion.init(printer.lockfile.allocator);
-    const all_requested_versions_buf = (unsafe { printer.lockfile.allocator.alloc(Dependency.Version, resolutions_buffer.len) })?;
-    let all_requested_versions = all_requested_versions_buf;
-    const _all_requested_versions_guard = FreeGuard<Dependency.Version>{ slice: all_requested_versions_buf, alloc: printer.lockfile.allocator };
     const package_count = @as(PackageID, @truncate(names.len));
     let alphabetized_names = (unsafe { printer.lockfile.allocator.alloc(PackageID, package_count - 1) })?;
     const _alphabetized_names_guard = FreeGuard<PackageID>{ slice: alphabetized_names, alloc: printer.lockfile.allocator };
 
     const string_buf = printer.lockfile.buffers.string_bytes.items;
 
-    // First, we need to build a map of all requested versions
-    // This is so we can print requested versions
+    // The dependencies that resolved to package `i` are `requested[starts[i]..starts[i + 1]]`.
+    let starts = (unsafe { printer.lockfile.allocator.alloc(usize, @as(usize, package_count) + 1) })?;
+    const _starts_guard = FreeGuard<usize>{ slice: starts, alloc: printer.lockfile.allocator };
+    @memset(starts, 0);
+    for (pkg_id of resolutions_buffer) {
+        if (pkg_id < package_count) {
+            starts[@as(usize, pkg_id) + 1] += 1;
+        }
+    }
+    let si: usize = 1;
+    while (si <= @as(usize, package_count)) : (si += 1) {
+        starts[si] += starts[si - 1];
+    }
+    let requested = (unsafe { printer.lockfile.allocator.alloc(DependencyID, starts[@as(usize, package_count)]) })?;
+    const _requested_guard = FreeGuard<DependencyID>{ slice: requested, alloc: printer.lockfile.allocator };
+    let cursors = (unsafe { printer.lockfile.allocator.alloc(usize, @as(usize, package_count) + 1) })?;
+    const _cursors_guard = FreeGuard<usize>{ slice: cursors, alloc: printer.lockfile.allocator };
+    @memcpy(cursors, starts);
+    let dep_idx: usize = 0;
+    while (dep_idx < resolutions_buffer.len) : (dep_idx += 1) {
+        const pkg_id = resolutions_buffer[dep_idx];
+        if (pkg_id < package_count) {
+            const p = @as(usize, pkg_id);
+            requested[cursors[p]] = @as(DependencyID, @intCast(dep_idx));
+            cursors[p] += 1;
+        }
+    }
+
     {
         let i: PackageID = @as(PackageID, 1);
         while (i < package_count) : (i += @as(PackageID, 1)) {
             alphabetized_names[i - 1] = i;
-
-            let resolutions = resolutions_buffer;
-            let dependencies = dependencies_buffer;
-
-            let j: PackageID = @as(PackageID, 0);
-            let requested_version_start = all_requested_versions;
-            while (k := std.mem.indexOfScalar(PackageID, resolutions, i)) {
-                j += @as(PackageID, 1);
-
-                all_requested_versions[0] = dependencies[k].version;
-                all_requested_versions = all_requested_versions[1..];
-
-                dependencies = dependencies[k + 1..];
-                resolutions = resolutions[k + 1..];
+            const reqs = requested[starts[@as(usize, i)]..starts[@as(usize, i) + 1]];
+            if (reqs.len > 1) {
+                std.sort.insertion(
+                    DependencyID,
+                    reqs,
+                    RequestedDepSorter{
+                        package_id: i,
+                        names: names,
+                        dependencies_buffer: dependencies_buffer,
+                        string_buf: string_buf,
+                    },
+                    RequestedDepSorter.isLessThan,
+                );
             }
-
-            const dependency_versions = requested_version_start[0..j];
-            if (dependency_versions.len > 1) std.sort.insertion(Dependency.Version, dependency_versions, string_buf, Dependency.Version.isLessThanWithTag);
-            requested_versions.put(i, dependency_versions)?;
         }
     }
 
@@ -129,7 +189,6 @@ fn packages(
 
     // When printing, we start at 1
     for (i of alphabetized_names) {
-        const name = sliceFn(&names[i], string_buf);
         const resolution = resolved[i];
         const meta = metas[i];
         const dependencies: []const Dependency = dependency_lists[i].get(dependencies_buffer);
@@ -139,25 +198,36 @@ fn packages(
         // "@babel/core@7.9.0":
         {
             writer.writeAll("\n")?;
-            const dependency_versions = requested_versions.get(i).?;
+            const requests = requested[starts[@as(usize, i)]..starts[@as(usize, i) + 1]];
 
-            // https://github.com/yarnpkg/yarn/blob/158d96dce95313d9a00218302631cd263877d164/src/lockfile/stringify.js#L9
-            const always_needs_quote = strings.mustEscapeYAMLString(name);
-
-            let prev_dependency_version: Dependency.Version? = null;
             let needs_comma = false;
-            for (dependency_version of dependency_versions) {
-                if (needs_comma) {
-                    if (prev := prev_dependency_version) {
-                        if (prev.eql(&dependency_version, string_buf, string_buf)) {
-                            continue;
-                        }
+            let nth: usize = 0;
+            while (nth < requests.len) : (nth += 1) {
+                const request = requests[nth];
+                const name = requestedName(names, dependencies_buffer, string_buf, i, request);
+                const version_name = requestedAs(dependencies_buffer, string_buf, request);
+
+                // one key per requested spec as written
+                let is_dup = false;
+                let prev_i: usize = 0;
+                while (prev_i < nth) : (prev_i += 1) {
+                    const earlier = requests[prev_i];
+                    if (strings.eql(requestedName(names, dependencies_buffer, string_buf, i, earlier), name) &&
+                        strings.eql(requestedAs(dependencies_buffer, string_buf, earlier), version_name))
+                    {
+                        is_dup = true;
+                        break;
                     }
-                    writer.writeAll(", ")?;
-                    needs_comma = false;
                 }
-                const version_name = sliceFn(&dependency_version.literal, string_buf);
-                const needs_quote = always_needs_quote || bun.strings.indexAnyComptime(version_name, " |\t-/!:") != null || strings.hasPrefixComptime(version_name, "npm:");
+                if (is_dup) continue;
+
+                if (needs_comma) {
+                    writer.writeAll(", ")?;
+                }
+                // https://github.com/yarnpkg/yarn/blob/158d96dce95313d9a00218302631cd263877d164/src/lockfile/stringify.js#L9
+                const needs_quote = strings.mustEscapeYAMLString(name) ||
+                    bun.strings.indexAnyComptime(version_name, " |\t-/!:\"\\,\n\r") != null ||
+                    strings.hasPrefixComptime(version_name, "npm:");
 
                 if (needs_quote) {
                     writer.writeByte('"')?;
@@ -174,7 +244,6 @@ fn packages(
                 if (needs_quote) {
                     writer.writeByte('"')?;
                 }
-                prev_dependency_version = dependency_version;
                 needs_comma = true;
             }
 

@@ -959,6 +959,45 @@ pub struct ByteRangeMapping {
             const _guard_block_lines = DeinitWithAllocGuard<Bitset>{ ptr: &block_lines, allocator: allocator };
             const object_braces = parsed_mapping.objectBraces();
 
+            let repeated_col0_lines: Bitset = Bitset.initEmpty(allocator, line_starts.len)?;
+            const _guard_repeated_col0_lines = DeinitWithAllocGuard<Bitset>{ ptr: &repeated_col0_lines, allocator: allocator };
+            {
+                let rep_cur: Cursor? = parsed_mapping.internalCursor();
+                let has_prev: bool = false;
+                let prev_orig_line: i32 = 0;
+                let prev_orig_col: i32 = 0;
+                let g_line: i32 = 0;
+                const g_line_count: i32 = @intCast(line_starts.len);
+                while (g_line < g_line_count) : (g_line += 1) {
+                    let first_found: Mapping? = null;
+                    if (*rc := rep_cur) {
+                        first_found = rc.moveTo(.fromZeroBased(g_line), .fromZeroBased(0));
+                    } else {
+                        first_found = parsed_mapping.findMapping(.fromZeroBased(g_line), .fromZeroBased(0));
+                    }
+                    if (first := first_found) {
+                        if (first.generated.lines.zeroBased() == g_line && first.generated.columns.zeroBased() == 0) {
+                            if (has_prev && first.original.lines.zeroBased() == prev_orig_line && first.original.columns.zeroBased() == prev_orig_col) {
+                                repeated_col0_lines.set(@as(usize, @intCast(g_line)));
+                            }
+                        }
+                    }
+                    let last_found: Mapping? = null;
+                    if (*rc := rep_cur) {
+                        last_found = rc.moveTo(.fromZeroBased(g_line), .fromZeroBased(std.math.maxInt(i32) - 1));
+                    } else {
+                        last_found = parsed_mapping.findMapping(.fromZeroBased(g_line), .fromZeroBased(std.math.maxInt(i32) - 1));
+                    }
+                    if (last := last_found) {
+                        if (last.generated.lines.zeroBased() == g_line) {
+                            has_prev = true;
+                            prev_orig_line = last.original.lines.zeroBased();
+                            prev_orig_col = last.original.columns.zeroBased();
+                        }
+                    }
+                }
+            }
+
             for (i of 0..function_blocks.len) {
                 const function = function_blocks[i];
                 if (function.endOffset < 0 || function.startOffset < 0) continue;
@@ -999,6 +1038,7 @@ pub struct ByteRangeMapping {
                     }
                     if (point := found) {
                         if (point.generated.lines.zeroBased() != line_zb) continue;
+                        if (point.generated.columns.zeroBased() == 0 && new_line_index < repeated_col0_lines.bit_length && repeated_col0_lines.isSet(new_line_index)) continue;
                         if (point.original.lines.zeroBased() < 0) continue;
                         const line: u32 = @intCast(point.original.lines.zeroBased());
                         if (line >= line_count) continue;
@@ -1074,6 +1114,7 @@ pub struct ByteRangeMapping {
                     }
                     if (point := found) {
                         if (point.generated.lines.zeroBased() != line_zb) continue;
+                        if (point.generated.columns.zeroBased() == 0 && new_line_index < repeated_col0_lines.bit_length && repeated_col0_lines.isSet(new_line_index)) continue;
                         if (point.original.lines.zeroBased() < 0) continue;
                         const line: u32 = @intCast(point.original.lines.zeroBased());
                         if (line >= line_count) continue;

@@ -421,12 +421,12 @@ if (PackageManager.verbose_install) {
             _ = Output.flush();
         }
         moved_to_cache = true;
-        const tarball_ig: ?Integrity = (if (((this_ptr.resolution.tag == .local_tarball) or (this_ptr.resolution.tag == .remote_tarball))) (if ((this_ptr.integrity.tag == .sha512)) this_ptr.integrity else Integrity.forBytes(tgz_bytes)) else null);
+        const tarball_ig: ?Integrity = (if (((this_ptr.resolution.tag == .local_tarball) or (this_ptr.resolution.tag == .remote_tarball))) (if (this_ptr.integrity.tag.isSupported()) this_ptr.integrity else Integrity.forBytes(tgz_bytes)) else null);
         return moveToCacheDirectoryWithIntegrity(this_ptr, log, tmpname, name, basename, resolved, tarball_ig);
 }
 
 pub fn moveToCacheDirectory(this_ptr: *const ExtractTarball, log: *logger.Log, tmpname: [:0]const u8, name: []const u8, basename: []const u8, resolved: []const u8) !Install.ExtractData {
-        return moveToCacheDirectoryWithIntegrity(this_ptr, log, tmpname, name, basename, resolved, (if ((this_ptr.integrity.tag == .sha512)) this_ptr.integrity else null));
+        return moveToCacheDirectoryWithIntegrity(this_ptr, log, tmpname, name, basename, resolved, (if (this_ptr.integrity.tag.isSupported()) this_ptr.integrity else null));
 }
 
 pub fn moveToCacheDirectoryWithIntegrity(this_ptr: *const ExtractTarball, log: *logger.Log, tmpname: [:0]const u8, name: []const u8, basename: []const u8, resolved: []const u8, tarball_integrity: ?Integrity) !Install.ExtractData {
@@ -443,7 +443,7 @@ pub fn moveToCacheDirectoryWithIntegrity(this_ptr: *const ExtractTarball, log: *
         const bufs = tl_bufs.get();
         if ((this_ptr.resolution.tag == .github)) {
             const safe_tag = blk_tag: {
-            if ((resolved.len == 0)) {
+            if ((((resolved.len == 0) or (resolved.len > 256)) or (resolved[0] == 45))) {
                 break :blk_tag false;
             }
             if ((std.mem.eql(u8, resolved, ".") or std.mem.eql(u8, resolved, ".."))) {
@@ -451,7 +451,7 @@ pub fn moveToCacheDirectoryWithIntegrity(this_ptr: *const ExtractTarball, log: *
             }
             for (cp_iter_slice(resolved)) |c| {
                 _ = &c;
-                if (((((c == 47) or (c == 92)) or (c < 32)) or (c == 127))) {
+                if ((!(((std.ascii.isAlphanumeric(c) or (c == 45)) or (c == 95)) or (c == 46)))) {
                     break :blk_tag false;
                 }
             }

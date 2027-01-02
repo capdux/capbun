@@ -100,7 +100,12 @@ type Transport = typeof NATIVE_CLIENT | typeof NATIVE_SERVER | typeof STREAM;
 type Data = string | Buffer | ArrayBufferLike | Buffer[] | Blob;
 type SendCallback = (err?: Error | null) => void;
 // A send(), ping() or pong() callback that waits, with the async context of its call. `callback` is unset once it ran.
-type WaitingCallback = { callback: SendCallback | undefined; asyncContext: unknown; written?: boolean };
+type WaitingCallback = {
+  callback: SendCallback | undefined;
+  asyncContext: unknown;
+  written?: boolean;
+  waitingDrain?: boolean;
+};
 // Null-prototype literals are written `{ __proto__: null as never }` because TypeScript treats `__proto__` as a key.
 type Dictionary<T> = { [key: string]: T };
 
@@ -1256,6 +1261,7 @@ class WebSocket extends EventEmitter {
       if (head.length > 0) socket.unshift(head);
 
       socket.on("data", socketOnData);
+      socket.on("drain", socketOnDrain);
     }
 
     this._readyState = OPEN;
@@ -1856,6 +1862,25 @@ function resumeSocket(websocket: WebSocket): void {
 const pendingStreamWrites = new WeakMap<WebSocket, { entry: WaitingCallback; err: Error | null | undefined }[]>();
 const flushingStreamWrites = new WeakSet<WebSocket>();
 
+function enqueueStreamWrite(
+  websocket: WebSocket,
+  entry: WaitingCallback,
+  err: Error | null | undefined,
+): void {
+  if (flushingStreamWrites.has(websocket)) {
+    process.nextTick(runWaitingCallback, entry, err);
+    return;
+  }
+
+  let writes = pendingStreamWrites.get(websocket);
+  if (writes === undefined) {
+    writes = [];
+    pendingStreamWrites.set(websocket, writes);
+    process.nextTick(flushStreamWrites, websocket);
+  }
+  writes.push({ entry, err });
+}
+
 function runStreamWrites(
   websocket: WebSocket,
   writes: { entry: WaitingCallback; err: Error | null | undefined }[],
@@ -1871,6 +1896,18 @@ function runStreamWrites(
       const socket = websocket._socket as ServerSocket | null;
       const aborted =
         (socket === null || socket.destroyed || websocket._readyState >= CLOSING) && websocket._closeCode === 1006;
+      if (aborted && websocket._readyState !== CLOSED) {
+        // Defer this and any remaining entries back onto kCallbacks so emitClose() settles them
+        // inside its try/finally (ensuring 'close' fires before any uncaughtException propagates).
+        const cbs = (websocket[kCallbacks] ??= []);
+        for (let j = writes.length - 1; j >= i; j--) {
+          const w = writes[j];
+          if (w.entry.callback !== undefined) {
+            cbs.unshift(w.entry);
+          }
+        }
+        break;
+      }
       const effectiveErr = err == null && aborted ? $ERR_STREAM_DESTROYED("write") : err;
       runWaitingCallback(entry, effectiveErr);
     }
@@ -1887,7 +1924,7 @@ function runStreamWrites(
       } else {
         // Defer remaining callbacks back onto kCallbacks so they settle on close
         // (and don't interleave ahead of a send() queued by an earlier callback).
-        const cbs = websocket[kCallbacks];
+        const cbs = (websocket[kCallbacks] ??= []);
         for (let j = writes.length - 1; j >= i; j--) {
           const w = writes[j];
           if (w.entry.callback !== undefined) {
@@ -1952,25 +1989,34 @@ const streamHandlers: any = {
     return socket.write(chunk, err => {
       if (entry.callback === undefined || this[kCallbacks] !== callbacks) return;
 
-      if (err && (socket.destroyed || this._readyState >= CLOSING)) {
+      if (err || ((socket.destroyed || this._readyState >= CLOSING) && this._closeCode === 1006)) {
         // Leave it in `kCallbacks` so `emitClose()` -> `settleCallbacks()` runs it before 'close' without
         // node:net swallowing any exception thrown by the callback.
         return;
       }
 
-      callbacks.splice(callbacks.indexOf(entry), 1);
-      if (flushingStreamWrites.has(this)) {
-        process.nextTick(runWaitingCallback, entry, err);
+      if (socket.writableLength > 0 && socket.writableNeedDrain) {
+        // Data is still buffered under backpressure; wait for 'drain' (or close) before settling.
+        entry.waitingDrain = true;
         return;
       }
 
-      let writes = pendingStreamWrites.get(this);
-      if (writes === undefined) {
-        writes = [];
-        pendingStreamWrites.set(this, writes);
-        process.nextTick(flushStreamWrites, this);
+      // Flush any earlier entries that were waiting for 'drain' ahead of this one to preserve FIFO order.
+      let idx = callbacks.indexOf(entry);
+      for (let j = 0; j < idx; ) {
+        const prev = callbacks[j];
+        if (prev.waitingDrain) {
+          prev.waitingDrain = false;
+          callbacks.splice(j, 1);
+          idx--;
+          if (prev.callback !== undefined) enqueueStreamWrite(this, prev, null);
+        } else {
+          j++;
+        }
       }
-      writes.push({ entry, err });
+
+      callbacks.splice(idx, 1);
+      enqueueStreamWrite(this, entry, err);
     });
   },
   end(this: WebSocket, _ws: WebSocket) {
@@ -2193,6 +2239,7 @@ function socketOnClose(this: ServerSocket): void {
     const native = websocket[kNative] as NativeClient;
 
     this.removeListener("data", socketOnData);
+    this.removeListener("drain", socketOnDrain);
 
     // The socket closed with unread data in its buffer, which may include the Close frame.
     const { readableLength } = this;
@@ -2216,6 +2263,26 @@ function socketOnClose(this: ServerSocket): void {
 
 function socketOnData(this: ServerSocket, chunk: Buffer): void {
   feed(this[kWebSocket]![kNative] as NativeClient, chunk);
+}
+
+function socketOnDrain(this: ServerSocket): void {
+  const websocket = this[kWebSocket];
+  if (!websocket || this.destroyed || this.writableLength > 0) return;
+  if (websocket._readyState >= CLOSING && websocket._closeCode === 1006) return;
+
+  const callbacks = websocket[kCallbacks];
+  if (callbacks === null || callbacks.length === 0) return;
+
+  for (let i = 0; i < callbacks.length; ) {
+    const entry = callbacks[i];
+    if (!entry.waitingDrain) {
+      i++;
+      continue;
+    }
+    entry.waitingDrain = false;
+    callbacks.splice(i, 1);
+    if (entry.callback !== undefined) enqueueStreamWrite(websocket, entry, null);
+  }
 }
 
 function socketOnEnd(this: ServerSocket): void {

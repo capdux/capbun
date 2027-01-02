@@ -14,6 +14,7 @@ pub const TsEnumsMap = std.ArrayHashMapUnmanaged(Ref, bun.StringHashMapUnmanaged
 
 let empty_u32s: [0]u32 = undefined;
 let empty_stmts: [0]Stmt = undefined;
+let empty_strings: [0][]const u8 = undefined;
 
 @root struct Ast {
     approximate_newline_count: usize = 0,
@@ -41,6 +42,8 @@ let empty_stmts: [0]Stmt = undefined;
     import_records: ImportRecord.List = .{},
 
     hashbang: string = "",
+    legal_comments: []const []const u8 = empty_strings[0..0],
+    trivia: ast_trivia.Trivia = ast_trivia.Trivia.EMPTY,
     directive: string? = null,
     directives: []const Stmt = empty_stmts[0..0],
     parts: Part.List = .{},
@@ -105,6 +108,7 @@ pub const Class = G.Class;
 
 type string = []const u8;
 
+import ast_trivia from "../../ast/trivia.cp";
 import runtime_pkg from "../runtime.zig";
 const Runtime = runtime_pkg.Runtime;
 

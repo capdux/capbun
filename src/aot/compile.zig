@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -679,7 +679,7 @@ pub fn emitProgram(self: *Build, output: *FrontEndOutput) !ProgramBytes {
                 _ = &m;
                 if (m.body_fn) |body| {
                     _ = &body;
-                    if (((if (comptime @typeInfo(@TypeOf(body)) == .@"enum") cp_cast_int(usize, @intFromEnum(body)) else if (comptime @typeInfo(@TypeOf(body)) == .pointer and @typeInfo(@TypeOf(body)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(body)) else cp_cast_int(usize, body)) >= fn_count)) {
+                    if ((cp_cast_int(usize, body) >= fn_count)) {
                         var msg = std.array_list.Managed(u8).init(self.allocator);
                         _ = &msg;
                         _ = try msg.appendSlice("the program refers to a function that the link stage did not pass on");
@@ -690,7 +690,7 @@ pub fn emitProgram(self: *Build, output: *FrontEndOutput) !ProgramBytes {
             }
             for (output.program.runtime_functions.items) |rf| {
                 _ = &rf;
-                if (((if (comptime @typeInfo(@TypeOf(rf.function_index)) == .@"enum") cp_cast_int(usize, @intFromEnum(rf.function_index)) else if (comptime @typeInfo(@TypeOf(rf.function_index)) == .pointer and @typeInfo(@TypeOf(rf.function_index)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(rf.function_index)) else cp_cast_int(usize, rf.function_index)) >= fn_count)) {
+                if ((cp_cast_int(usize, rf.function_index) >= fn_count)) {
                     var msg = std.array_list.Managed(u8).init(self.allocator);
                     _ = &msg;
                     _ = try msg.appendSlice("the program refers to a function that the link stage did not pass on");
@@ -750,7 +750,7 @@ pub fn isStartFollowedByLoad(self: Build, witness: WitnessRef, texts: *const Sou
             if ((!witness.has_location)) {
                 return false;
             }
-            if (texts.isRuntime((if (comptime @typeInfo(@TypeOf(witness.module_index)) == .@"enum") cp_cast_int(usize, @intFromEnum(witness.module_index)) else if (comptime @typeInfo(@TypeOf(witness.module_index)) == .pointer and @typeInfo(@TypeOf(witness.module_index)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(witness.module_index)) else cp_cast_int(usize, witness.module_index)))) {
+            if (texts.isRuntime(cp_cast_int(usize, witness.module_index))) {
                 return true;
             }
             return isWitnessAmong(witness, self.started_workers.followed_at.items, texts);
@@ -946,7 +946,7 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             const load_aot = load_stage.AotOptions{ .thread_count = (if ((blk_u_47: {
             break :blk_u_47 aot_ptr.thread_count;
 
-})) |tc_val| (if ((tc_val > 0)) (if (comptime @typeInfo(@TypeOf(tc_val)) == .@"enum") cp_cast_int(usize, @intFromEnum(tc_val)) else if (comptime @typeInfo(@TypeOf(tc_val)) == .pointer and @typeInfo(@TypeOf(tc_val)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(tc_val)) else cp_cast_int(usize, tc_val)) else null) else null), .runs_in_place = runs_in_place, .runs_tests = runs_tests, .checks_only = checks_only, .looks_for_type_errors = false, .dependency_type_errors = .NotChecked, .discards_first_visits = false, .check_order = .Default, .takes_first_texts = false, .only_tests_load_code_from_disk = (blk_u_48: {
+})) |tc_val| (if ((tc_val > 0)) cp_cast_int(usize, tc_val) else null) else null), .runs_in_place = runs_in_place, .runs_tests = runs_tests, .checks_only = checks_only, .looks_for_type_errors = false, .dependency_type_errors = .NotChecked, .discards_first_visits = false, .check_order = .Default, .takes_first_texts = false, .only_tests_load_code_from_disk = (blk_u_48: {
             break :blk_u_48 aot_ptr.only_tests_load_code_from_disk;
 
 }), .loads_code_from_disk = (blk_u_49: {
@@ -1098,7 +1098,7 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
             for (lowered_units.items) |unit| {
                 _ = &unit;
                 _ = (blk_catch_27: { break :blk_catch_27 ((link_metas.append(link_stage.LinkModuleMeta{ .file = stage_types.ProgramFile{ .project = unit.project, .file = unit.file }, .is_facade = false, .shape = .EsModule })) catch |__ce_27| { _ = &__ce_27;  }); });
-                const path_slice: []const u8 = (if (((if (comptime @typeInfo(@TypeOf(unit.file)) == .@"enum") cp_cast_int(usize, @intFromEnum(unit.file)) else if (comptime @typeInfo(@TypeOf(unit.file)) == .pointer and @typeInfo(@TypeOf(unit.file)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(unit.file)) else cp_cast_int(usize, unit.file)) < all_paths.items.len)) all_paths.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(unit.file)) == .@"enum") cp_cast_int(usize, @intFromEnum(unit.file)) else if (comptime @typeInfo(@TypeOf(unit.file)) == .pointer and @typeInfo(@TypeOf(unit.file)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(unit.file)) else cp_cast_int(usize, unit.file))))] else "");
+                const path_slice: []const u8 = (if ((cp_cast_int(usize, unit.file) < all_paths.items.len)) all_paths.items[@as(usize, @intCast(cp_cast_int(usize, unit.file)))] else "");
                 if (((link_program.intern_string(path_slice)) catch null)) |sid| {
                     _ = &sid;
                     _ = (blk_catch_29: { break :blk_catch_29 ((link_program.modules.append(link_stage.ModuleRecord{ .path = sid, .flags = 0, .kind = .EsModule })) catch |__ce_29| { _ = &__ce_29;  }); });
@@ -1138,11 +1138,11 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 _ = &mod_rec;
                 var mod_path = std.array_list.Managed(u8).init(self.allocator);
                 _ = &mod_path;
-                const path_slice: []const u8 = (if (((if (comptime @typeInfo(@TypeOf(mod_rec.path)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_rec.path)) else if (comptime @typeInfo(@TypeOf(mod_rec.path)) == .pointer and @typeInfo(@TypeOf(mod_rec.path)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_rec.path)) else cp_cast_int(usize, mod_rec.path)) < link_program.strings.items.len)) link_program.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(mod_rec.path)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_rec.path)) else if (comptime @typeInfo(@TypeOf(mod_rec.path)) == .pointer and @typeInfo(@TypeOf(mod_rec.path)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_rec.path)) else cp_cast_int(usize, mod_rec.path))))] else "");
+                const path_slice: []const u8 = (if ((cp_cast_int(usize, mod_rec.path) < link_program.strings.items.len)) link_program.strings.items[@as(usize, @intCast(cp_cast_int(usize, mod_rec.path)))] else "");
                 if ((path_slice.len > 0)) {
                     _ = (blk_catch_42: { break :blk_catch_42 ((mod_path.appendSlice(path_slice)) catch |__ce_42| { _ = &__ce_42;  }); });
                 }
-                const unit_file_idx: usize = (if ((mod_i < lowered_units.items.len)) (if (comptime @typeInfo(@TypeOf(lowered_units.items[@as(usize, @intCast(mod_i))].file)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered_units.items[@as(usize, @intCast(mod_i))].file)) else if (comptime @typeInfo(@TypeOf(lowered_units.items[@as(usize, @intCast(mod_i))].file)) == .pointer and @typeInfo(@TypeOf(lowered_units.items[@as(usize, @intCast(mod_i))].file)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered_units.items[@as(usize, @intCast(mod_i))].file)) else cp_cast_int(usize, lowered_units.items[@as(usize, @intCast(mod_i))].file)) else mod_i);
+                const unit_file_idx: usize = (if ((mod_i < lowered_units.items.len)) cp_cast_int(usize, lowered_units.items[@as(usize, @intCast(mod_i))].file) else mod_i);
                 var body_fn_val: ?u32 = null;
                 _ = &body_fn_val;
                 var lowered_mod: ?ast_lower.LoweredModule = null;
@@ -1229,8 +1229,8 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 _ = &on;
                 var on_name = std.array_list.Managed(u8).init(self.allocator);
                 _ = &on_name;
-                if (((if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) < link_program.strings.items.len)) {
-                    _ = (blk_catch_58: { break :blk_catch_58 ((on_name.appendSlice(link_program.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name)))))])) catch |__ce_58| { _ = &__ce_58;  }); });
+                if ((cp_cast_int(usize, (if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name)) < link_program.strings.items.len)) {
+                    _ = (blk_catch_58: { break :blk_catch_58 ((on_name.appendSlice(link_program.strings.items[@as(usize, @intCast(cp_cast_int(usize, (if (@typeInfo(@TypeOf(on)) == .@"enum" or @typeInfo(@TypeOf(on)) == .@"union") @tagName(on) else if (@typeInfo(@TypeOf(on)) == .pointer and @typeInfo(@TypeOf(on)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(on)).pointer.child) == .@"union")) @tagName(on.*) else on.name))))])) catch |__ce_58| { _ = &__ce_58;  }); });
                 }
                 _ = (blk_catch_59: { break :blk_catch_59 ((output.program.opened_names.append(OpenedNameEntry{ .holder_wire = on.holder.to_wire(), .name = on_name })) catch |__ce_59| { _ = &__ce_59;  }); });
             }
@@ -1339,7 +1339,7 @@ pub fn isWitnessAmong(witness: WitnessRef, places: []const PathOffset, texts: *c
         if ((!witness.has_location)) {
             return false;
         }
-        const p = texts.path((if (comptime @typeInfo(@TypeOf(witness.module_index)) == .@"enum") cp_cast_int(usize, @intFromEnum(witness.module_index)) else if (comptime @typeInfo(@TypeOf(witness.module_index)) == .pointer and @typeInfo(@TypeOf(witness.module_index)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(witness.module_index)) else cp_cast_int(usize, witness.module_index)));
+        const p = texts.path(cp_cast_int(usize, witness.module_index));
         for (cp_iter_slice(places)) |place| {
             _ = &place;
             if (((place.offset == witness.offset) and std.mem.eql(u8, place.path.items, p))) {
@@ -1383,7 +1383,7 @@ pub fn describeMissingLibraryModules(allocator: std.mem.Allocator, missing_modul
                 if ((i > 0)) {
                     _ = try out.appendSlice(", ");
                 }
-                const target = (if (comptime @typeInfo(@TypeOf(missing_module_indices[@as(usize, @intCast(i))])) == .@"enum") cp_cast_int(usize, @intFromEnum(missing_module_indices[@as(usize, @intCast(i))])) else if (comptime @typeInfo(@TypeOf(missing_module_indices[@as(usize, @intCast(i))])) == .pointer and @typeInfo(@TypeOf(missing_module_indices[@as(usize, @intCast(i))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(missing_module_indices[@as(usize, @intCast(i))])) else cp_cast_int(usize, missing_module_indices[@as(usize, @intCast(i))]));
+                const target = cp_cast_int(usize, missing_module_indices[@as(usize, @intCast(i))]);
                 var lo: usize = 0;
                 _ = &lo;
                 var hi: usize = paths_without_bodies.len;
@@ -1456,7 +1456,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
             }
         }
         if ((mod_count == 0)) {
-            const empty_totals: emit_layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
+            const empty_totals: emit_layout.ListCounts = @splat(cp_cast_int(u64, 0));
             const plan = try emit_layout.planSections(empty_totals);
             var header_words = std.array_list.Managed(u32).init(allocator);
             _ = &header_words;
@@ -1496,7 +1496,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
         }
         const entry_count: u64 = @as(u64, @intCast((if ((output.entry_points.items.len > 0)) @min(output.entry_points.items.len, mod_count) else 1)));
         const body_code_words = @as(u64, @intCast(wire_records.MINIMAL_BODY_CODE_WORDS));
-        var totals: emit_layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
+        var totals: emit_layout.ListCounts = @splat(cp_cast_int(u64, 0));
         _ = &totals;
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))] = path_bytes_total;
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Words)))] = 2;
@@ -1509,7 +1509,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Code)))] = (@as(u64, @intCast(mod_count)) * body_code_words);
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Entries)))] = entry_count;
         const plan = try emit_layout.planSections(totals);
-        const first_indices: emit_layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
+        const first_indices: emit_layout.ListCounts = @splat(cp_cast_int(u64, 0));
         var sections = emit_tables.SectionWriter.init(allocator, first_indices);
         _ = &sections;
         defer {
@@ -1549,7 +1549,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
         _ = &out;
         var __out_moved = false; _ = &__out_moved;
         defer if (!__out_moved) { __out_moved = true; cp_drop(out); };
-        _ = try out.bytes.resize((if (comptime @typeInfo(@TypeOf(plan.size_in_bytes)) == .@"enum") cp_cast_int(usize, @intFromEnum(plan.size_in_bytes)) else if (comptime @typeInfo(@TypeOf(plan.size_in_bytes)) == .pointer and @typeInfo(@TypeOf(plan.size_in_bytes)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(plan.size_in_bytes)) else cp_cast_int(usize, plan.size_in_bytes)));
+        _ = try out.bytes.resize(cp_cast_int(usize, plan.size_in_bytes));
         _ = @memset(out.bytes.items, 0);
         var header_words = std.array_list.Managed(u32).init(allocator);
         _ = &header_words;
@@ -1560,7 +1560,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
         const hdr = emit_layout.Header.init(plan);
         _ = try hdr.appendTo((&header_words));
         _ = wire_records.writeWordsLE(out.bytes.items, 0, header_words.items);
-        var write_byte_off = (if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) == .@"enum") cp_cast_int(usize, @intFromEnum(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) else if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) == .pointer and @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) else cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes));
+        var write_byte_off = cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes);
         _ = &write_byte_off;
         for (output.program.modules.items) |m| {
             _ = &m;
@@ -1577,7 +1577,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
             }
             const w = sections.wordsOf(list);
             if ((w.len > 0)) {
-                const sec_off = (if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) == .@"enum") cp_cast_int(usize, @intFromEnum(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) else if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) == .pointer and @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) else cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes));
+                const sec_off = cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes);
                 _ = wire_records.writeWordsLE(out.bytes.items, sec_off, w);
             }
         }
@@ -1593,7 +1593,7 @@ pub fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const
             if (((pos + 6) > code.len)) {
                 return;
             }
-            const param_count = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast(pos))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast(pos))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast(pos))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast(pos))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast(pos))])) else cp_cast_int(usize, code[@as(usize, @intCast(pos))]));
+            const param_count = cp_cast_int(usize, code[@as(usize, @intCast(pos))]);
             const inst_count = code[@as(usize, @intCast((pos + 1)))];
             const has_handler = code[@as(usize, @intCast((pos + 4)))];
             pos = (pos + 6);
@@ -1605,7 +1605,7 @@ pub fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const
                 if (((pos + 3) > code.len)) {
                     return;
                 }
-                const h_argc = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 1)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 1)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 1)))]));
+                const h_argc = cp_cast_int(usize, code[@as(usize, @intCast((pos + 1)))]);
                 if ((((pos + 3) + h_argc) > code.len)) {
                     return;
                 }
@@ -1648,8 +1648,8 @@ if (((pos + 3) > code.len)) {
                     return;
                 }
                 const sid = code[@as(usize, @intCast((pos + 2)))];
-                if (((sid != none) and ((if (comptime @typeInfo(@TypeOf(sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(sid)) else if (comptime @typeInfo(@TypeOf(sid)) == .pointer and @typeInfo(@TypeOf(sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sid)) else cp_cast_int(usize, sid)) < str_remap.len))) {
-                    code[@as(usize, @intCast((pos + 2)))] = str_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(sid)) else if (comptime @typeInfo(@TypeOf(sid)) == .pointer and @typeInfo(@TypeOf(sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sid)) else cp_cast_int(usize, sid))))];
+                if (((sid != none) and (cp_cast_int(usize, sid) < str_remap.len))) {
+                    code[@as(usize, @intCast((pos + 2)))] = str_remap[@as(usize, @intCast(cp_cast_int(usize, sid)))];
                 }
                 pos = (pos + 3);
 },
@@ -1670,7 +1670,7 @@ if (((pos + 4) > code.len)) {
                 if ((code[@as(usize, @intCast((pos + 2)))] != none)) {
                     code[@as(usize, @intCast((pos + 2)))] = (code[@as(usize, @intCast((pos + 2)))] + fn_base);
                 }
-                const cap_count = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 3)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 3)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 3)))]));
+                const cap_count = cp_cast_int(usize, code[@as(usize, @intCast((pos + 3)))]);
                 if ((((pos + 4) + cap_count) > code.len)) {
                     return;
                 }
@@ -1681,8 +1681,8 @@ if (((pos + 4) > code.len)) {
                     return;
                 }
                 const sid = code[@as(usize, @intCast((pos + 2)))];
-                if (((sid != none) and ((if (comptime @typeInfo(@TypeOf(sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(sid)) else if (comptime @typeInfo(@TypeOf(sid)) == .pointer and @typeInfo(@TypeOf(sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sid)) else cp_cast_int(usize, sid)) < str_remap.len))) {
-                    code[@as(usize, @intCast((pos + 2)))] = str_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(sid)) else if (comptime @typeInfo(@TypeOf(sid)) == .pointer and @typeInfo(@TypeOf(sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sid)) else cp_cast_int(usize, sid))))];
+                if (((sid != none) and (cp_cast_int(usize, sid) < str_remap.len))) {
+                    code[@as(usize, @intCast((pos + 2)))] = str_remap[@as(usize, @intCast(cp_cast_int(usize, sid)))];
                 }
                 pos = (pos + 4);
 },
@@ -1694,8 +1694,8 @@ if (((pos + 5) > code.len)) {
                     return;
                 }
                 const pk = code[@as(usize, @intCast((pos + 4)))];
-                if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
-                    code[@as(usize, @intCast((pos + 4)))] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                if (((pk != none) and (cp_cast_int(usize, pk) < pk_remap.len))) {
+                    code[@as(usize, @intCast((pos + 4)))] = pk_remap[@as(usize, @intCast(cp_cast_int(usize, pk)))];
                 }
                 pos = (pos + 5);
 },
@@ -1713,13 +1713,24 @@ if (((pos + 6) > code.len)) {
                 code[@as(usize, @intCast((pos + 4)))] = mod_id;
                 pos = (pos + 6);
 },
+wire_records.OPCODE_MODULE_NAMESPACE => {
+if (((pos + 5) > code.len)) {
+                    return;
+                }
+                const raw_mod = code[@as(usize, @intCast((pos + 3)))];
+                if (((raw_mod != none) and ((raw_mod & 2147483648) != 0))) {
+                    const dep_idx = cp_cast_int(usize, (raw_mod & 2147483647));
+                    code[@as(usize, @intCast((pos + 3)))] = (if ((dep_idx < dep_mod_remap.len)) dep_mod_remap[@as(usize, @intCast(dep_idx))] else none);
+                }
+                pos = (pos + 5);
+},
 wire_records.OPCODE_IMPORT_MODULE => {
 if (((pos + 5) > code.len)) {
                     return;
                 }
                 const raw_mod = code[@as(usize, @intCast((pos + 2)))];
                 if (((raw_mod != none) and ((raw_mod & 2147483648) != 0))) {
-                    const dep_idx = (if (comptime @typeInfo(@TypeOf((raw_mod & 2147483647))) == .@"enum") cp_cast_int(usize, @intFromEnum((raw_mod & 2147483647))) else if (comptime @typeInfo(@TypeOf((raw_mod & 2147483647))) == .pointer and @typeInfo(@TypeOf((raw_mod & 2147483647))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((raw_mod & 2147483647))) else cp_cast_int(usize, (raw_mod & 2147483647)));
+                    const dep_idx = cp_cast_int(usize, (raw_mod & 2147483647));
                     code[@as(usize, @intCast((pos + 2)))] = (if ((dep_idx < dep_mod_remap.len)) dep_mod_remap[@as(usize, @intCast(dep_idx))] else none);
                 }
                 code[@as(usize, @intCast((pos + 4)))] = mod_id;
@@ -1736,7 +1747,7 @@ wire_records.OPCODE_AWAIT => {
 if (((pos + 4) > code.len)) {
                     return;
                 }
-                const hc = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 3)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 3)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 3)))]));
+                const hc = cp_cast_int(usize, code[@as(usize, @intCast((pos + 3)))]);
                 if ((((pos + 4) + hc) > code.len)) {
                     return;
                 }
@@ -1747,8 +1758,8 @@ if (((pos + 5) > code.len)) {
                     return;
                 }
                 const pk = code[@as(usize, @intCast((pos + 4)))];
-                if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
-                    code[@as(usize, @intCast((pos + 4)))] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                if (((pk != none) and (cp_cast_int(usize, pk) < pk_remap.len))) {
+                    code[@as(usize, @intCast((pos + 4)))] = pk_remap[@as(usize, @intCast(cp_cast_int(usize, pk)))];
                 }
                 pos = (pos + 5);
 },
@@ -1757,8 +1768,8 @@ if (((pos + 5) > code.len)) {
                     return;
                 }
                 const pk = code[@as(usize, @intCast((pos + 3)))];
-                if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
-                    code[@as(usize, @intCast((pos + 3)))] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                if (((pk != none) and (cp_cast_int(usize, pk) < pk_remap.len))) {
+                    code[@as(usize, @intCast((pos + 3)))] = pk_remap[@as(usize, @intCast(cp_cast_int(usize, pk)))];
                 }
                 pos = (pos + 5);
 },
@@ -1770,8 +1781,8 @@ if (((pos + 6) > code.len)) {
                     return;
                 }
                 const pk = code[@as(usize, @intCast((pos + 4)))];
-                if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
-                    code[@as(usize, @intCast((pos + 4)))] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                if (((pk != none) and (cp_cast_int(usize, pk) < pk_remap.len))) {
+                    code[@as(usize, @intCast((pos + 4)))] = pk_remap[@as(usize, @intCast(cp_cast_int(usize, pk)))];
                 }
                 pos = (pos + 6);
 },
@@ -1780,8 +1791,8 @@ if (((pos + 8) > code.len)) {
                     return;
                 }
                 const pk = code[@as(usize, @intCast((pos + 4)))];
-                if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
-                    code[@as(usize, @intCast((pos + 4)))] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                if (((pk != none) and (cp_cast_int(usize, pk) < pk_remap.len))) {
+                    code[@as(usize, @intCast((pos + 4)))] = pk_remap[@as(usize, @intCast(cp_cast_int(usize, pk)))];
                 }
                 pos = (pos + 8);
 },
@@ -1789,7 +1800,7 @@ wire_records.OPCODE_NEW_ARRAY => {
 if (((pos + 5) > code.len)) {
                     return;
                 }
-                const elem_count = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 4)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 4)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 4)))]));
+                const elem_count = cp_cast_int(usize, code[@as(usize, @intCast((pos + 4)))]);
                 if ((((pos + 5) + elem_count) > code.len)) {
                     return;
                 }
@@ -1799,7 +1810,7 @@ wire_records.OPCODE_COPY_DATA_PROPERTIES, wire_records.OPCODE_COPY_OBJECT => {
 if (((pos + 5) > code.len)) {
                     return;
                 }
-                const ex_key_count = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 4)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 4)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 4)))]));
+                const ex_key_count = cp_cast_int(usize, code[@as(usize, @intCast((pos + 4)))]);
                 const ex_val_pos = ((pos + 5) + ex_key_count);
                 if (((ex_val_pos + 1) > code.len)) {
                     return;
@@ -1808,11 +1819,11 @@ if (((pos + 5) > code.len)) {
                 _ = &ki;
                 while ((ki < ex_key_count)) : (ki = (ki + 1)) {
                     const pk = code[@as(usize, @intCast(((pos + 5) + ki)))];
-                    if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
-                        code[@as(usize, @intCast(((pos + 5) + ki)))] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                    if (((pk != none) and (cp_cast_int(usize, pk) < pk_remap.len))) {
+                        code[@as(usize, @intCast(((pos + 5) + ki)))] = pk_remap[@as(usize, @intCast(cp_cast_int(usize, pk)))];
                     }
                 }
-                const ex_val_count = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast(ex_val_pos))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast(ex_val_pos))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast(ex_val_pos))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast(ex_val_pos))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast(ex_val_pos))])) else cp_cast_int(usize, code[@as(usize, @intCast(ex_val_pos))]));
+                const ex_val_count = cp_cast_int(usize, code[@as(usize, @intCast(ex_val_pos))]);
                 if ((((ex_val_pos + 1) + ex_val_count) > code.len)) {
                     return;
                 }
@@ -1822,14 +1833,14 @@ wire_records.OPCODE_CALL => {
 if (((pos + 6) > code.len)) {
                     return;
                 }
-                const argc = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 5)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 5)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 5)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 5)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 5)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 5)))]));
+                const argc = cp_cast_int(usize, code[@as(usize, @intCast((pos + 5)))]);
                 const callee_key_pos = ((pos + 6) + argc);
                 if (((callee_key_pos + 5) > code.len)) {
                     return;
                 }
                 const pk = code[@as(usize, @intCast(callee_key_pos))];
-                if (((pk != none) and ((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk)) < pk_remap.len))) {
-                    code[@as(usize, @intCast(callee_key_pos))] = pk_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(pk)) == .@"enum") cp_cast_int(usize, @intFromEnum(pk)) else if (comptime @typeInfo(@TypeOf(pk)) == .pointer and @typeInfo(@TypeOf(pk)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(pk)) else cp_cast_int(usize, pk))))];
+                if (((pk != none) and (cp_cast_int(usize, pk) < pk_remap.len))) {
+                    code[@as(usize, @intCast(callee_key_pos))] = pk_remap[@as(usize, @intCast(cp_cast_int(usize, pk)))];
                 }
                 pos = (callee_key_pos + 5);
 },
@@ -1837,7 +1848,7 @@ wire_records.OPCODE_CONSTRUCT => {
 if (((pos + 5) > code.len)) {
                     return;
                 }
-                const argc = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 4)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 4)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 4)))]));
+                const argc = cp_cast_int(usize, code[@as(usize, @intCast((pos + 4)))]);
                 if ((((pos + 6) + argc) > code.len)) {
                     return;
                 }
@@ -1850,13 +1861,13 @@ if (((pos + 4) > code.len)) {
                 const raw_fn = code[@as(usize, @intCast((pos + 2)))];
                 if ((raw_fn != none)) {
                     if (((raw_fn & 2147483648) != 0)) {
-                        const dep_idx = (if (comptime @typeInfo(@TypeOf((raw_fn & 2147483647))) == .@"enum") cp_cast_int(usize, @intFromEnum((raw_fn & 2147483647))) else if (comptime @typeInfo(@TypeOf((raw_fn & 2147483647))) == .pointer and @typeInfo(@TypeOf((raw_fn & 2147483647))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((raw_fn & 2147483647))) else cp_cast_int(usize, (raw_fn & 2147483647)));
+                        const dep_idx = cp_cast_int(usize, (raw_fn & 2147483647));
                         code[@as(usize, @intCast((pos + 2)))] = (if ((dep_idx < dep_fn_remap.len)) dep_fn_remap[@as(usize, @intCast(dep_idx))] else none);
                     } else {
                         code[@as(usize, @intCast((pos + 2)))] = (raw_fn + fn_base);
                     }
                 }
-                const argc = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 3)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 3)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 3)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 3)))]));
+                const argc = cp_cast_int(usize, code[@as(usize, @intCast((pos + 3)))]);
                 if ((((pos + 4) + argc) > code.len)) {
                     return;
                 }
@@ -1875,7 +1886,7 @@ return;
                 if (((pos + 6) > code.len)) {
                     return;
                 }
-                const argc = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 4)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 4)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 4)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 4)))]));
+                const argc = cp_cast_int(usize, code[@as(usize, @intCast((pos + 4)))]);
                 if ((((pos + 6) + argc) > code.len)) {
                     return;
                 }
@@ -1886,7 +1897,7 @@ return;
                     if (((pos + 3) > code.len)) {
                         return;
                     }
-                    const a0 = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 1)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 1)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 1)))]));
+                    const a0 = cp_cast_int(usize, code[@as(usize, @intCast((pos + 1)))]);
                     if ((((pos + 3) + a0) > code.len)) {
                         return;
                     }
@@ -1894,7 +1905,7 @@ return;
                     if (((pos + 3) > code.len)) {
                         return;
                     }
-                    const a1 = (if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])) == .@"enum") cp_cast_int(usize, @intFromEnum(code[@as(usize, @intCast((pos + 1)))])) else if (comptime @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])) == .pointer and @typeInfo(@TypeOf(code[@as(usize, @intCast((pos + 1)))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(code[@as(usize, @intCast((pos + 1)))])) else cp_cast_int(usize, code[@as(usize, @intCast((pos + 1)))]));
+                    const a1 = cp_cast_int(usize, code[@as(usize, @intCast((pos + 1)))]);
                     if ((((pos + 3) + a1) > code.len)) {
                         return;
                     }
@@ -2303,8 +2314,8 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             _ = &si;
             while ((si < s_len)) : (si = (si + 1)) {
                 const se = lowered.strings.items[@as(usize, @intCast(si))];
-                const s_off = (if (comptime @typeInfo(@TypeOf(se.offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(se.offset)) else if (comptime @typeInfo(@TypeOf(se.offset)) == .pointer and @typeInfo(@TypeOf(se.offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(se.offset)) else cp_cast_int(usize, se.offset));
-                const s_bytes_len = (if (comptime @typeInfo(@TypeOf(se.len)) == .@"enum") cp_cast_int(usize, @intFromEnum(se.len)) else if (comptime @typeInfo(@TypeOf(se.len)) == .pointer and @typeInfo(@TypeOf(se.len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(se.len)) else cp_cast_int(usize, se.len));
+                const s_off = cp_cast_int(usize, se.offset);
+                const s_bytes_len = cp_cast_int(usize, se.len);
                 const s_slice = lowered.bytes.items[s_off..(s_off + s_bytes_len)];
                 const sk = StrDedupKey{ .bytes = s_slice, .name_class = se.name_class, .builtin_name = se.builtin_name };
                 if (string_map.get(sk)) |existing| {
@@ -2324,9 +2335,9 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             _ = &pi;
             while ((pi < p_len)) : (pi = (pi + 1)) {
                 const local_sid = lowered.prop_keys.items[@as(usize, @intCast(pi))];
-                const g_sid = (if (((if (comptime @typeInfo(@TypeOf(local_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(local_sid)) else if (comptime @typeInfo(@TypeOf(local_sid)) == .pointer and @typeInfo(@TypeOf(local_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(local_sid)) else cp_cast_int(usize, local_sid)) < s_remap.len)) s_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(local_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(local_sid)) else if (comptime @typeInfo(@TypeOf(local_sid)) == .pointer and @typeInfo(@TypeOf(local_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(local_sid)) else cp_cast_int(usize, local_sid))))] else local_sid);
-                const name_class: u32 = (if (((if (comptime @typeInfo(@TypeOf(local_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(local_sid)) else if (comptime @typeInfo(@TypeOf(local_sid)) == .pointer and @typeInfo(@TypeOf(local_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(local_sid)) else cp_cast_int(usize, local_sid)) < s_len)) lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(local_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(local_sid)) else if (comptime @typeInfo(@TypeOf(local_sid)) == .pointer and @typeInfo(@TypeOf(local_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(local_sid)) else cp_cast_int(usize, local_sid))))].name_class else 0);
-                const pk_key: u64 = (cp_shl((if (comptime @typeInfo(@TypeOf(g_sid)) == .@"enum") cp_cast_int(u64, @intFromEnum(g_sid)) else if (comptime @typeInfo(@TypeOf(g_sid)) == .pointer and @typeInfo(@TypeOf(g_sid)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(g_sid)) else cp_cast_int(u64, g_sid)), 32) | (if (comptime @typeInfo(@TypeOf(name_class)) == .@"enum") cp_cast_int(u64, @intFromEnum(name_class)) else if (comptime @typeInfo(@TypeOf(name_class)) == .pointer and @typeInfo(@TypeOf(name_class)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(name_class)) else cp_cast_int(u64, name_class)));
+                const g_sid = (if ((cp_cast_int(usize, local_sid) < s_remap.len)) s_remap[@as(usize, @intCast(cp_cast_int(usize, local_sid)))] else local_sid);
+                const name_class: u32 = (if ((cp_cast_int(usize, local_sid) < s_len)) lowered.strings.items[@as(usize, @intCast(cp_cast_int(usize, local_sid)))].name_class else 0);
+                const pk_key: u64 = (cp_shl(cp_cast_int(u64, g_sid), 32) | cp_cast_int(u64, name_class));
                 if (pk_map.get(pk_key)) |existing_pk| {
                     _ = &existing_pk;
                     p_remap[@as(usize, @intCast(pi))] = existing_pk;
@@ -2340,7 +2351,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             str_remaps[@as(usize, @intCast(mi_dedup))] = s_remap;
             pk_remaps[@as(usize, @intCast(mi_dedup))] = p_remap;
             remaps_inited = (mi_dedup + 1);
-            dt_count = (dt_count + (if (comptime @typeInfo(@TypeOf(lowered.declared_type_count)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.declared_type_count)) else if (comptime @typeInfo(@TypeOf(lowered.declared_type_count)) == .pointer and @typeInfo(@TypeOf(lowered.declared_type_count)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.declared_type_count)) else cp_cast_int(usize, lowered.declared_type_count)));
+            dt_count = (dt_count + cp_cast_int(usize, lowered.declared_type_count));
             dc_count = (dc_count + lowered.capture_names.items.len);
             fn_count = (fn_count + (1 + lowered.functions.items.len));
             code_count = (code_count + lowered.code.items.len);
@@ -2448,7 +2459,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             }
         }
         const entry_count: u64 = @as(u64, @intCast((if ((output.entry_points.items.len > 0)) output.entry_points.items.len else mod_count)));
-        var totals: emit_layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
+        var totals: emit_layout.ListCounts = @splat(cp_cast_int(u64, 0));
         _ = &totals;
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))] = @as(u64, @intCast(bytes_total));
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Words)))] = 2;
@@ -2466,7 +2477,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Code)))] = @as(u64, @intCast(code_count));
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Entries)))] = entry_count;
         const plan = try emit_layout.planSections(totals);
-        const first_indices: emit_layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
+        const first_indices: emit_layout.ListCounts = @splat(cp_cast_int(u64, 0));
         var sections = emit_tables.SectionWriter.init(allocator, first_indices);
         _ = &sections;
         defer {
@@ -2597,7 +2608,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                         continue;
                     }
                     mod_own_var_count = (mod_own_var_count + 1);
-                    const exp_sid = (if (((exp_ent.name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(exp_ent.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(exp_ent.name_str_id)) else if (comptime @typeInfo(@TypeOf(exp_ent.name_str_id)) == .pointer and @typeInfo(@TypeOf(exp_ent.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(exp_ent.name_str_id)) else cp_cast_int(usize, exp_ent.name_str_id)) < s_remap.len))) s_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(exp_ent.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(exp_ent.name_str_id)) else if (comptime @typeInfo(@TypeOf(exp_ent.name_str_id)) == .pointer and @typeInfo(@TypeOf(exp_ent.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(exp_ent.name_str_id)) else cp_cast_int(usize, exp_ent.name_str_id))))] else wire_records.NONE);
+                    const exp_sid = (if (((exp_ent.name_str_id != wire_records.NONE) and (cp_cast_int(usize, exp_ent.name_str_id) < s_remap.len))) s_remap[@as(usize, @intCast(cp_cast_int(usize, exp_ent.name_str_id)))] else wire_records.NONE);
                     const vrec = wire_records.VariableRecord.init(exp_sid, mod_idx, wire_records.VAR_INIT_UNDEFINED);
                     _ = try sections.pushRecords(.Variables, vrec.words[0..wire_records.VARIABLE_WORDS], 1);
                 }
@@ -2616,12 +2627,12 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 while ((a_i < sorted_exps.len)) : (a_i = (a_i + 1)) {
                     const key_idx = sorted_exps[@as(usize, @intCast(a_i))];
                     const key_sid = lowered.exports.items[@as(usize, @intCast(key_idx))].name_str_id;
-                    const key_name: []const u8 = (if (((key_sid != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid)) < lowered.strings.items.len))) lowered.bytes.items[(if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) else if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) == .pointer and @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) else cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset))..((if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) else if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) == .pointer and @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) else cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) + (if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].len)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].len)) else if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].len)) == .pointer and @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].len)) else cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].len)))] else "");
+                    const key_name: []const u8 = (if (((key_sid != wire_records.NONE) and (cp_cast_int(usize, key_sid) < lowered.strings.items.len))) lowered.bytes.items[cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast(cp_cast_int(usize, key_sid)))].offset)..(cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast(cp_cast_int(usize, key_sid)))].offset) + cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast(cp_cast_int(usize, key_sid)))].len))] else "");
                     var j: usize = a_i;
                     _ = &j;
                     while ((j > 0)) : (j = (j - 1)) {
                         const prev_sid = lowered.exports.items[@as(usize, @intCast(sorted_exps[@as(usize, @intCast((j - 1)))]))].name_str_id;
-                        const prev_name: []const u8 = (if (((prev_sid != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid)) < lowered.strings.items.len))) lowered.bytes.items[(if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) else if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) == .pointer and @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) else cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset))..((if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) else if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) == .pointer and @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) else cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) + (if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].len)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].len)) else if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].len)) == .pointer and @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].len)) else cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].len)))] else "");
+                        const prev_name: []const u8 = (if (((prev_sid != wire_records.NONE) and (cp_cast_int(usize, prev_sid) < lowered.strings.items.len))) lowered.bytes.items[cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast(cp_cast_int(usize, prev_sid)))].offset)..(cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast(cp_cast_int(usize, prev_sid)))].offset) + cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast(cp_cast_int(usize, prev_sid)))].len))] else "");
                         if ((std.mem.order(u8, prev_name, key_name) != .gt)) {
                             break;
                         }
@@ -2633,14 +2644,14 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 _ = &se_i;
                 while ((se_i < sorted_exps.len)) : (se_i = (se_i + 1)) {
                     const exp_ent = lowered.exports.items[@as(usize, @intCast(sorted_exps[@as(usize, @intCast(se_i))]))];
-                    const exp_sid = (if (((exp_ent.name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(exp_ent.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(exp_ent.name_str_id)) else if (comptime @typeInfo(@TypeOf(exp_ent.name_str_id)) == .pointer and @typeInfo(@TypeOf(exp_ent.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(exp_ent.name_str_id)) else cp_cast_int(usize, exp_ent.name_str_id)) < s_remap.len))) s_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(exp_ent.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(exp_ent.name_str_id)) else if (comptime @typeInfo(@TypeOf(exp_ent.name_str_id)) == .pointer and @typeInfo(@TypeOf(exp_ent.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(exp_ent.name_str_id)) else cp_cast_int(usize, exp_ent.name_str_id))))] else wire_records.NONE);
+                    const exp_sid = (if (((exp_ent.name_str_id != wire_records.NONE) and (cp_cast_int(usize, exp_ent.name_str_id) < s_remap.len))) s_remap[@as(usize, @intCast(cp_cast_int(usize, exp_ent.name_str_id)))] else wire_records.NONE);
                     if ((exp_ent.var_id != wire_records.NONE)) {
                         const erec = wire_records.ModuleExportRecord.variable(exp_sid, (var_base + exp_ent.var_id));
                         _ = try sections.pushRecords(.ModuleExports, erec.words[0..wire_records.MODULE_EXPORT_WORDS], 1);
                     } else {
                         var target_mod_id: u32 = wire_records.NONE;
                         _ = &target_mod_id;
-                        const dep_idx_usize = (if (comptime @typeInfo(@TypeOf(exp_ent.reexport_dep_idx)) == .@"enum") cp_cast_int(usize, @intFromEnum(exp_ent.reexport_dep_idx)) else if (comptime @typeInfo(@TypeOf(exp_ent.reexport_dep_idx)) == .pointer and @typeInfo(@TypeOf(exp_ent.reexport_dep_idx)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(exp_ent.reexport_dep_idx)) else cp_cast_int(usize, exp_ent.reexport_dep_idx));
+                        const dep_idx_usize = cp_cast_int(usize, exp_ent.reexport_dep_idx);
                         if (((exp_ent.reexport_dep_idx != wire_records.NONE) and (dep_idx_usize < lowered.dep_paths.items.len))) {
                             const dep_path = lowered.dep_paths.items[@as(usize, @intCast(dep_idx_usize))];
                             if (path_to_mod_id.get(dep_path)) |next_mod_u32| {
@@ -2648,34 +2659,34 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                                 target_mod_id = next_mod_u32;
                             }
                         }
-                        const imp_sid = (if (((exp_ent.reexport_name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(exp_ent.reexport_name_str_id)) else if (comptime @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)) == .pointer and @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(exp_ent.reexport_name_str_id)) else cp_cast_int(usize, exp_ent.reexport_name_str_id)) < s_remap.len))) s_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(exp_ent.reexport_name_str_id)) else if (comptime @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)) == .pointer and @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(exp_ent.reexport_name_str_id)) else cp_cast_int(usize, exp_ent.reexport_name_str_id))))] else exp_sid);
+                        const imp_sid = (if (((exp_ent.reexport_name_str_id != wire_records.NONE) and (cp_cast_int(usize, exp_ent.reexport_name_str_id) < s_remap.len))) s_remap[@as(usize, @intCast(cp_cast_int(usize, exp_ent.reexport_name_str_id)))] else exp_sid);
                         var resolved_var_id: u32 = wire_records.NONE;
                         _ = &resolved_var_id;
                         var cur_mod_id: u32 = target_mod_id;
                         _ = &cur_mod_id;
-                        var cur_name: []const u8 = (if (((exp_ent.reexport_name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(exp_ent.reexport_name_str_id)) else if (comptime @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)) == .pointer and @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(exp_ent.reexport_name_str_id)) else cp_cast_int(usize, exp_ent.reexport_name_str_id)) < lowered.strings.items.len))) lowered.stringSlice(exp_ent.reexport_name_str_id) else (if (((exp_ent.name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(exp_ent.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(exp_ent.name_str_id)) else if (comptime @typeInfo(@TypeOf(exp_ent.name_str_id)) == .pointer and @typeInfo(@TypeOf(exp_ent.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(exp_ent.name_str_id)) else cp_cast_int(usize, exp_ent.name_str_id)) < lowered.strings.items.len))) lowered.stringSlice(exp_ent.name_str_id) else ""));
+                        var cur_name: []const u8 = (if (((exp_ent.reexport_name_str_id != wire_records.NONE) and (cp_cast_int(usize, exp_ent.reexport_name_str_id) < lowered.strings.items.len))) lowered.stringSlice(exp_ent.reexport_name_str_id) else (if (((exp_ent.name_str_id != wire_records.NONE) and (cp_cast_int(usize, exp_ent.name_str_id) < lowered.strings.items.len))) lowered.stringSlice(exp_ent.name_str_id) else ""));
                         _ = &cur_name;
                         var hop: usize = 0;
                         _ = &hop;
-                        while ((((hop < mod_count) and (cur_mod_id != wire_records.NONE)) and ((if (comptime @typeInfo(@TypeOf(cur_mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(cur_mod_id)) else if (comptime @typeInfo(@TypeOf(cur_mod_id)) == .pointer and @typeInfo(@TypeOf(cur_mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(cur_mod_id)) else cp_cast_int(usize, cur_mod_id)) < mod_count))) : (hop = (hop + 1)) {
-                            const target_l = (&output.program.modules.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(cur_mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(cur_mod_id)) else if (comptime @typeInfo(@TypeOf(cur_mod_id)) == .pointer and @typeInfo(@TypeOf(cur_mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(cur_mod_id)) else cp_cast_int(usize, cur_mod_id))))].lowered.?);
+                        while ((((hop < mod_count) and (cur_mod_id != wire_records.NONE)) and (cp_cast_int(usize, cur_mod_id) < mod_count))) : (hop = (hop + 1)) {
+                            const target_l = (&output.program.modules.items[@as(usize, @intCast(cp_cast_int(usize, cur_mod_id)))].lowered.?);
                             var matched = false;
                             _ = &matched;
                             for (target_l.exports.items) |t_exp| {
                                 _ = &t_exp;
-                                const t_name: []const u8 = (if (((t_exp.name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(t_exp.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(t_exp.name_str_id)) else if (comptime @typeInfo(@TypeOf(t_exp.name_str_id)) == .pointer and @typeInfo(@TypeOf(t_exp.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(t_exp.name_str_id)) else cp_cast_int(usize, t_exp.name_str_id)) < target_l.strings.items.len))) target_l.stringSlice(t_exp.name_str_id) else "");
+                                const t_name: []const u8 = (if (((t_exp.name_str_id != wire_records.NONE) and (cp_cast_int(usize, t_exp.name_str_id) < target_l.strings.items.len))) target_l.stringSlice(t_exp.name_str_id) else "");
                                 if ((!std.mem.eql(u8, t_name, cur_name))) {
                                     continue;
                                 }
                                 matched = true;
                                 if ((t_exp.var_id != wire_records.NONE)) {
-                                    resolved_var_id = (mod_var_bases[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(cur_mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(cur_mod_id)) else if (comptime @typeInfo(@TypeOf(cur_mod_id)) == .pointer and @typeInfo(@TypeOf(cur_mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(cur_mod_id)) else cp_cast_int(usize, cur_mod_id))))] + t_exp.var_id);
+                                    resolved_var_id = (mod_var_bases[@as(usize, @intCast(cp_cast_int(usize, cur_mod_id)))] + t_exp.var_id);
                                     cur_mod_id = wire_records.NONE;
                                 } else {
-                                    if (((t_exp.reexport_dep_idx != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(t_exp.reexport_dep_idx)) == .@"enum") cp_cast_int(usize, @intFromEnum(t_exp.reexport_dep_idx)) else if (comptime @typeInfo(@TypeOf(t_exp.reexport_dep_idx)) == .pointer and @typeInfo(@TypeOf(t_exp.reexport_dep_idx)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(t_exp.reexport_dep_idx)) else cp_cast_int(usize, t_exp.reexport_dep_idx)) < target_l.dep_paths.items.len))) {
-                                        const next_path = target_l.dep_paths.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(t_exp.reexport_dep_idx)) == .@"enum") cp_cast_int(usize, @intFromEnum(t_exp.reexport_dep_idx)) else if (comptime @typeInfo(@TypeOf(t_exp.reexport_dep_idx)) == .pointer and @typeInfo(@TypeOf(t_exp.reexport_dep_idx)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(t_exp.reexport_dep_idx)) else cp_cast_int(usize, t_exp.reexport_dep_idx))))];
+                                    if (((t_exp.reexport_dep_idx != wire_records.NONE) and (cp_cast_int(usize, t_exp.reexport_dep_idx) < target_l.dep_paths.items.len))) {
+                                        const next_path = target_l.dep_paths.items[@as(usize, @intCast(cp_cast_int(usize, t_exp.reexport_dep_idx)))];
                                         cur_mod_id = ((path_to_mod_id.get(next_path)) orelse (wire_records.NONE));
-                                        cur_name = (if (((t_exp.reexport_name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(t_exp.reexport_name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(t_exp.reexport_name_str_id)) else if (comptime @typeInfo(@TypeOf(t_exp.reexport_name_str_id)) == .pointer and @typeInfo(@TypeOf(t_exp.reexport_name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(t_exp.reexport_name_str_id)) else cp_cast_int(usize, t_exp.reexport_name_str_id)) < target_l.strings.items.len))) target_l.stringSlice(t_exp.reexport_name_str_id) else t_name);
+                                        cur_name = (if (((t_exp.reexport_name_str_id != wire_records.NONE) and (cp_cast_int(usize, t_exp.reexport_name_str_id) < target_l.strings.items.len))) target_l.stringSlice(t_exp.reexport_name_str_id) else t_name);
                                     } else {
                                         cur_mod_id = wire_records.NONE;
                                     }
@@ -2696,7 +2707,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             _ = try sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1);
             for (lowered.functions.items) |fdef| {
                 _ = &fdef;
-                const name_sid = (if (hides_names) wire_records.NONE else (if (((fdef.name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(fdef.name_str_id)) else if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .pointer and @typeInfo(@TypeOf(fdef.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(fdef.name_str_id)) else cp_cast_int(usize, fdef.name_str_id)) < s_remap.len))) s_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(fdef.name_str_id)) else if (comptime @typeInfo(@TypeOf(fdef.name_str_id)) == .pointer and @typeInfo(@TypeOf(fdef.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(fdef.name_str_id)) else cp_cast_int(usize, fdef.name_str_id))))] else wire_records.NONE));
+                const name_sid = (if (hides_names) wire_records.NONE else (if (((fdef.name_str_id != wire_records.NONE) and (cp_cast_int(usize, fdef.name_str_id) < s_remap.len))) s_remap[@as(usize, @intCast(cp_cast_int(usize, fdef.name_str_id)))] else wire_records.NONE));
                 var user_fn = wire_records.FunctionWireRecord.plainWithRest(name_sid, mod_idx, (if ((fdef.captures_count > 0)) (dc_base + fdef.captures_first) else 0), fdef.captures_count, (if ((fdef.param_count > 0)) (dt_base + fdef.params_first) else 0), fdef.param_count, 0, 1, (fdef.code_start + code_base), fdef.code_count, fdef.block_count, fdef.value_count, fdef.is_async, fdef.has_rest, fdef.may_import_own_original);
                 _ = &user_fn;
                 if (fdef.is_arrow) {
@@ -2793,7 +2804,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         _ = &out;
         var __out_moved = false; _ = &__out_moved;
         defer if (!__out_moved) { __out_moved = true; cp_drop(out); };
-        _ = try out.bytes.resize((if (comptime @typeInfo(@TypeOf(plan.size_in_bytes)) == .@"enum") cp_cast_int(usize, @intFromEnum(plan.size_in_bytes)) else if (comptime @typeInfo(@TypeOf(plan.size_in_bytes)) == .pointer and @typeInfo(@TypeOf(plan.size_in_bytes)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(plan.size_in_bytes)) else cp_cast_int(usize, plan.size_in_bytes)));
+        _ = try out.bytes.resize(cp_cast_int(usize, plan.size_in_bytes));
         _ = @memset(out.bytes.items, 0);
         var header_words = std.array_list.Managed(u32).init(allocator);
         _ = &header_words;
@@ -2804,7 +2815,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         const hdr = emit_layout.Header.init(plan);
         _ = try hdr.appendTo((&header_words));
         _ = wire_records.writeWordsLE(out.bytes.items, 0, header_words.items);
-        const write_byte_off = (if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) == .@"enum") cp_cast_int(usize, @intFromEnum(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) else if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) == .pointer and @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) else cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes));
+        const write_byte_off = cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes);
         if ((bytes_total > 0)) {
             _ = @memcpy(out.bytes.items[write_byte_off..(write_byte_off + bytes_total)], dedup_bytes.items);
         }
@@ -2815,7 +2826,7 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             }
             const w = sections.wordsOf(list);
             if ((w.len > 0)) {
-                const sec_off = (if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) == .@"enum") cp_cast_int(usize, @intFromEnum(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) else if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) == .pointer and @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) else cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes));
+                const sec_off = cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes);
                 _ = wire_records.writeWordsLE(out.bytes.items, sec_off, w);
             }
         }
@@ -2834,7 +2845,7 @@ pub fn encodeLoweredModuleWithSource(allocator: std.mem.Allocator, lowered: *con
         const str_count = lowered.strings.items.len;
         const pk_count = lowered.prop_keys.items.len;
         const code_count = lowered.code.items.len;
-        const dt_count = (if (comptime @typeInfo(@TypeOf(lowered.declared_type_count)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.declared_type_count)) else if (comptime @typeInfo(@TypeOf(lowered.declared_type_count)) == .pointer and @typeInfo(@TypeOf(lowered.declared_type_count)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.declared_type_count)) else cp_cast_int(usize, lowered.declared_type_count));
+        const dt_count = cp_cast_int(usize, lowered.declared_type_count);
         const dc_count = lowered.capture_names.items.len;
         const fn_count = (1 + lowered.functions.items.len);
         var var_total: u64 = 0;
@@ -2846,7 +2857,7 @@ pub fn encodeLoweredModuleWithSource(allocator: std.mem.Allocator, lowered: *con
             }
         }
         const export_total: u64 = @as(u64, @intCast(lowered.exports.items.len));
-        var totals: emit_layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
+        var totals: emit_layout.ListCounts = @splat(cp_cast_int(u64, 0));
         _ = &totals;
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))] = @as(u64, @intCast(bytes_total));
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Words)))] = 2;
@@ -2863,7 +2874,7 @@ pub fn encodeLoweredModuleWithSource(allocator: std.mem.Allocator, lowered: *con
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Code)))] = @as(u64, @intCast(code_count));
         totals[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Entries)))] = 1;
         const plan = try emit_layout.planSections(totals);
-        const first_indices: emit_layout.ListCounts = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(0)) else cp_cast_int(u64, 0)));
+        const first_indices: emit_layout.ListCounts = @splat(cp_cast_int(u64, 0));
         var sections = emit_tables.SectionWriter.init(allocator, first_indices);
         _ = &sections;
         defer {
@@ -2927,12 +2938,12 @@ pub fn encodeLoweredModuleWithSource(allocator: std.mem.Allocator, lowered: *con
             while ((a_i < sorted_exps.len)) : (a_i = (a_i + 1)) {
                 const key_idx = sorted_exps[@as(usize, @intCast(a_i))];
                 const key_sid = lowered.exports.items[@as(usize, @intCast(key_idx))].name_str_id;
-                const key_name: []const u8 = (if (((key_sid != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid)) < lowered.strings.items.len))) lowered.bytes.items[(if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) else if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) == .pointer and @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) else cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset))..((if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) else if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) == .pointer and @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) else cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].offset)) + (if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].len)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].len)) else if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].len)) == .pointer and @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].len)) else cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(key_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(key_sid)) else if (comptime @typeInfo(@TypeOf(key_sid)) == .pointer and @typeInfo(@TypeOf(key_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(key_sid)) else cp_cast_int(usize, key_sid))))].len)))] else "");
+                const key_name: []const u8 = (if (((key_sid != wire_records.NONE) and (cp_cast_int(usize, key_sid) < lowered.strings.items.len))) lowered.bytes.items[cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast(cp_cast_int(usize, key_sid)))].offset)..(cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast(cp_cast_int(usize, key_sid)))].offset) + cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast(cp_cast_int(usize, key_sid)))].len))] else "");
                 var j: usize = a_i;
                 _ = &j;
                 while ((j > 0)) : (j = (j - 1)) {
                     const prev_sid = lowered.exports.items[@as(usize, @intCast(sorted_exps[@as(usize, @intCast((j - 1)))]))].name_str_id;
-                    const prev_name: []const u8 = (if (((prev_sid != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid)) < lowered.strings.items.len))) lowered.bytes.items[(if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) else if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) == .pointer and @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) else cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset))..((if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) else if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) == .pointer and @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) else cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].offset)) + (if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].len)) == .@"enum") cp_cast_int(usize, @intFromEnum(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].len)) else if (comptime @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].len)) == .pointer and @typeInfo(@TypeOf(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].len)) else cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(prev_sid)) == .@"enum") cp_cast_int(usize, @intFromEnum(prev_sid)) else if (comptime @typeInfo(@TypeOf(prev_sid)) == .pointer and @typeInfo(@TypeOf(prev_sid)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(prev_sid)) else cp_cast_int(usize, prev_sid))))].len)))] else "");
+                    const prev_name: []const u8 = (if (((prev_sid != wire_records.NONE) and (cp_cast_int(usize, prev_sid) < lowered.strings.items.len))) lowered.bytes.items[cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast(cp_cast_int(usize, prev_sid)))].offset)..(cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast(cp_cast_int(usize, prev_sid)))].offset) + cp_cast_int(usize, lowered.strings.items[@as(usize, @intCast(cp_cast_int(usize, prev_sid)))].len))] else "");
                     if ((std.mem.order(u8, prev_name, key_name) != .gt)) {
                         break;
                     }
@@ -2958,7 +2969,7 @@ pub fn encodeLoweredModuleWithSource(allocator: std.mem.Allocator, lowered: *con
             if (fdef.is_arrow) {
                 user_fn.words[5] = wire_records.FUNCTION_KIND_ARROW;
             }
-            if (((has_fn_src and (fdef.source_end > fdef.source_start)) and ((if (comptime @typeInfo(@TypeOf(fdef.source_end)) == .@"enum") cp_cast_int(usize, @intFromEnum(fdef.source_end)) else if (comptime @typeInfo(@TypeOf(fdef.source_end)) == .pointer and @typeInfo(@TypeOf(fdef.source_end)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(fdef.source_end)) else cp_cast_int(usize, fdef.source_end)) <= fn_src_bytes.len))) {
+            if (((has_fn_src and (fdef.source_end > fdef.source_start)) and (cp_cast_int(usize, fdef.source_end) <= fn_src_bytes.len))) {
                 _ = user_fn.setSourceRange(fdef.source_start, fdef.source_end);
             }
             _ = try sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1);
@@ -2970,7 +2981,7 @@ pub fn encodeLoweredModuleWithSource(allocator: std.mem.Allocator, lowered: *con
         _ = &out;
         var __out_moved = false; _ = &__out_moved;
         defer if (!__out_moved) { __out_moved = true; cp_drop(out); };
-        _ = try out.bytes.resize((if (comptime @typeInfo(@TypeOf(plan.size_in_bytes)) == .@"enum") cp_cast_int(usize, @intFromEnum(plan.size_in_bytes)) else if (comptime @typeInfo(@TypeOf(plan.size_in_bytes)) == .pointer and @typeInfo(@TypeOf(plan.size_in_bytes)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(plan.size_in_bytes)) else cp_cast_int(usize, plan.size_in_bytes)));
+        _ = try out.bytes.resize(cp_cast_int(usize, plan.size_in_bytes));
         _ = @memset(out.bytes.items, 0);
         var header_words = std.array_list.Managed(u32).init(allocator);
         _ = &header_words;
@@ -2981,7 +2992,7 @@ pub fn encodeLoweredModuleWithSource(allocator: std.mem.Allocator, lowered: *con
         const hdr = emit_layout.Header.init(plan);
         _ = try hdr.appendTo((&header_words));
         _ = wire_records.writeWordsLE(out.bytes.items, 0, header_words.items);
-        const write_byte_off = (if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) == .@"enum") cp_cast_int(usize, @intFromEnum(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) else if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) == .pointer and @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes)) else cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes));
+        const write_byte_off = cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(emit_layout.ProgramList.Bytes)))].offset_in_bytes);
         if ((lowered.bytes.items.len > 0)) {
             _ = @memcpy(out.bytes.items[write_byte_off..(write_byte_off + lowered.bytes.items.len)], lowered.bytes.items);
         }
@@ -2996,7 +3007,7 @@ pub fn encodeLoweredModuleWithSource(allocator: std.mem.Allocator, lowered: *con
             }
             const w = sections.wordsOf(list);
             if ((w.len > 0)) {
-                const sec_off = (if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) == .@"enum") cp_cast_int(usize, @intFromEnum(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) else if (comptime @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) == .pointer and @typeInfo(@TypeOf(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes)) else cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes));
+                const sec_off = cp_cast_int(usize, plan.sections[@as(usize, @intCast(@intFromEnum(list)))].offset_in_bytes);
                 _ = wire_records.writeWordsLE(out.bytes.items, sec_off, w);
             }
         }

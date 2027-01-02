@@ -27,6 +27,7 @@
 
 let empty_u32s: [0]u32 = undefined;
 let empty_stmts: [0]Stmt = undefined;
+let empty_strings: [0][]const u8 = undefined;
 
 @root struct BundledAst {
     approximate_newline_count: u32 = 0,
@@ -39,6 +40,8 @@ let empty_stmts: [0]Stmt = undefined;
     import_records: ImportRecord.List = .{},
 
     hashbang: string = "",
+    legal_comments: []const []const u8 = empty_strings[0..0],
+    trivia: ast_trivia.Trivia = ast_trivia.Trivia.EMPTY,
     directives: []const Stmt = empty_stmts[0..0],
     parts: Part.List = .{},
     css: (*bun.css.BundlerStyleSheet)? = null,
@@ -92,6 +95,8 @@ let empty_stmts: [0]Stmt = undefined;
             import_records: _.import_records,
 
             hashbang: _.hashbang,
+            legal_comments: _.legal_comments,
+            trivia: _.trivia,
             directives: _.directives,
             parts: _.parts,
             // This list may be mutated later, so we should store the capacity
@@ -146,6 +151,8 @@ let empty_stmts: [0]Stmt = undefined;
             import_records: ast.import_records,
 
             hashbang: ast.hashbang,
+            legal_comments: ast.legal_comments,
+            trivia: ast.trivia,
             directives: ast.directives,
             parts: ast.parts,
             // This list may be mutated later, so we should store the capacity
@@ -229,6 +236,7 @@ pub const TopLevelSymbolToParts = Ast.TopLevelSymbolToParts;
 
 type string = []const u8;
 
+import ast_trivia from "../../ast/trivia.cp";
 import bun from "bun";
 const ImportRecord = bun.ImportRecord;
 const logger = bun.logger;

@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 comptime {
@@ -292,20 +292,20 @@ pub fn create(source: []const u8, gpa: std.mem.Allocator) !*ModuleInfoDeserializ
                 return error.BadModuleInfo;
             }
             const table_count = std.mem.readInt(u32, try reader.eatC(4), .little);
-            _ = (blk_catch_0: { break :blk_catch_0 ((std.math.add(u32, table_count, 2)) catch |__ce_0| { _ = &__ce_0; return error.BadModuleInfo; }); });
-            const offsets_count = (blk_catch_1: { break :blk_catch_1 ((std.math.add(usize, (if (comptime @typeInfo(@TypeOf(table_count)) == .@"enum") cp_cast_int(usize, @intFromEnum(table_count)) else if (comptime @typeInfo(@TypeOf(table_count)) == .pointer and @typeInfo(@TypeOf(table_count)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(table_count)) else cp_cast_int(usize, table_count)), 1)) catch |__ce_1| { _ = &__ce_1; return error.BadModuleInfo; }); });
-            const offsets_bytes_len = (blk_catch_2: { break :blk_catch_2 ((std.math.mul(usize, offsets_count, (if (comptime @typeInfo(@TypeOf(offset_width)) == .@"enum") cp_cast_int(usize, @intFromEnum(offset_width)) else if (comptime @typeInfo(@TypeOf(offset_width)) == .pointer and @typeInfo(@TypeOf(offset_width)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(offset_width)) else cp_cast_int(usize, offset_width)))) catch |__ce_2| { _ = &__ce_2; return error.BadModuleInfo; }); });
+            _ = (blk_catch_0: { break :blk_catch_0 ((std.math.add(u32, table_count, 5)) catch |__ce_0| { _ = &__ce_0; return error.BadModuleInfo; }); });
+            const offsets_count = (blk_catch_1: { break :blk_catch_1 ((std.math.add(usize, cp_cast_int(usize, table_count), 1)) catch |__ce_1| { _ = &__ce_1; return error.BadModuleInfo; }); });
+            const offsets_bytes_len = (blk_catch_2: { break :blk_catch_2 ((std.math.mul(usize, offsets_count, cp_cast_int(usize, offset_width))) catch |__ce_2| { _ = &__ce_2; return error.BadModuleInfo; }); });
             const offsets_bytes = try reader.eat(offsets_bytes_len);
             if (((blk_mod_0: { const __ml_0 = offsets_bytes_len; const __mr_0 = 2; const __mT_0 = @TypeOf(__ml_0); break :blk_mod_0 if (comptime (@typeInfo(__mT_0) == .int and @typeInfo(__mT_0).int.signedness == .signed) or @typeInfo(__mT_0) == .float) @rem(__ml_0, __mr_0) else (__ml_0 % __mr_0); }) != 0)) {
                 _ = try reader.eat(1);
             }
-            const blob_len = readUintAt(offsets_bytes, (if (comptime @typeInfo(@TypeOf(table_count)) == .@"enum") cp_cast_int(usize, @intFromEnum(table_count)) else if (comptime @typeInfo(@TypeOf(table_count)) == .pointer and @typeInfo(@TypeOf(table_count)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(table_count)) else cp_cast_int(usize, table_count)), offset_width);
+            const blob_len = readUintAt(offsets_bytes, cp_cast_int(usize, table_count), offset_width);
             const blob = try reader.eat(blob_len);
             var total_strings_bytes: usize = 0;
             _ = &total_strings_bytes;
             var si: usize = 0;
             _ = &si;
-            while ((si < (if (comptime @typeInfo(@TypeOf(table_count)) == .@"enum") cp_cast_int(usize, @intFromEnum(table_count)) else if (comptime @typeInfo(@TypeOf(table_count)) == .pointer and @typeInfo(@TypeOf(table_count)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(table_count)) else cp_cast_int(usize, table_count)))) : (si = (si + 1)) {
+            while ((si < cp_cast_int(usize, table_count))) : (si = (si + 1)) {
                 const off_i = readUintAt(offsets_bytes, si, offset_width);
                 const off_next = readUintAt(offsets_bytes, (si + 1), offset_width);
                 if (((off_i > off_next) or (off_next > blob_len))) {
@@ -325,8 +325,8 @@ pub fn create(source: []const u8, gpa: std.mem.Allocator) !*ModuleInfoDeserializ
             }
             const requested_len = std.mem.readInt(u32, try reader.eatC(4), .little);
             const record_kinds_len = std.mem.readInt(u32, try reader.eatC(4), .little);
-            const record_tags = try reader.eat((if (comptime @typeInfo(@TypeOf(record_kinds_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(record_kinds_len)) else if (comptime @typeInfo(@TypeOf(record_kinds_len)) == .pointer and @typeInfo(@TypeOf(record_kinds_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(record_kinds_len)) else cp_cast_int(usize, record_kinds_len)));
-            const requested_tags = try reader.eat((if (comptime @typeInfo(@TypeOf(requested_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(requested_len)) else if (comptime @typeInfo(@TypeOf(requested_len)) == .pointer and @typeInfo(@TypeOf(requested_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(requested_len)) else cp_cast_int(usize, requested_len)));
+            const record_tags = try reader.eat(cp_cast_int(usize, record_kinds_len));
+            const requested_tags = try reader.eat(cp_cast_int(usize, requested_len));
             var buffer_len: usize = 0;
             _ = &buffer_len;
             for (cp_iter_slice(record_tags)) |tag| {
@@ -346,11 +346,11 @@ pub fn create(source: []const u8, gpa: std.mem.Allocator) !*ModuleInfoDeserializ
                     return error.BadModuleInfo;
                 }
             }
-            const strings_lens_bytes = (blk_catch_6: { break :blk_catch_6 ((std.math.mul(usize, (if (comptime @typeInfo(@TypeOf(table_count)) == .@"enum") cp_cast_int(usize, @intFromEnum(table_count)) else if (comptime @typeInfo(@TypeOf(table_count)) == .pointer and @typeInfo(@TypeOf(table_count)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(table_count)) else cp_cast_int(usize, table_count)), 4)) catch |__ce_6| { _ = &__ce_6; return error.BadModuleInfo; }); });
-            const req_keys_bytes = (blk_catch_7: { break :blk_catch_7 ((std.math.mul(usize, (if (comptime @typeInfo(@TypeOf(requested_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(requested_len)) else if (comptime @typeInfo(@TypeOf(requested_len)) == .pointer and @typeInfo(@TypeOf(requested_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(requested_len)) else cp_cast_int(usize, requested_len)), 4)) catch |__ce_7| { _ = &__ce_7; return error.BadModuleInfo; }); });
+            const strings_lens_bytes = (blk_catch_6: { break :blk_catch_6 ((std.math.mul(usize, cp_cast_int(usize, table_count), 4)) catch |__ce_6| { _ = &__ce_6; return error.BadModuleInfo; }); });
+            const req_keys_bytes = (blk_catch_7: { break :blk_catch_7 ((std.math.mul(usize, cp_cast_int(usize, requested_len), 4)) catch |__ce_7| { _ = &__ce_7; return error.BadModuleInfo; }); });
             const req_vals_bytes = req_keys_bytes;
             const buffer_bytes = (blk_catch_8: { break :blk_catch_8 ((std.math.mul(usize, buffer_len, 4)) catch |__ce_8| { _ = &__ce_8; return error.BadModuleInfo; }); });
-            const kinds_bytes = (if (comptime @typeInfo(@TypeOf(record_kinds_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(record_kinds_len)) else if (comptime @typeInfo(@TypeOf(record_kinds_len)) == .pointer and @typeInfo(@TypeOf(record_kinds_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(record_kinds_len)) else cp_cast_int(usize, record_kinds_len));
+            const kinds_bytes = cp_cast_int(usize, record_kinds_len);
             var total_alloc: usize = strings_lens_bytes;
             _ = &total_alloc;
             total_alloc = (blk_catch_9: { break :blk_catch_9 ((std.math.add(usize, total_alloc, req_keys_bytes)) catch |__ce_9| { _ = &__ce_9; return error.BadModuleInfo; }); });
@@ -399,7 +399,7 @@ pub fn create(source: []const u8, gpa: std.mem.Allocator) !*ModuleInfoDeserializ
             var s_off: usize = 0;
             _ = &s_off;
             si = 0;
-            while ((si < (if (comptime @typeInfo(@TypeOf(table_count)) == .@"enum") cp_cast_int(usize, @intFromEnum(table_count)) else if (comptime @typeInfo(@TypeOf(table_count)) == .pointer and @typeInfo(@TypeOf(table_count)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(table_count)) else cp_cast_int(usize, table_count)))) : (si = (si + 1)) {
+            while ((si < cp_cast_int(usize, table_count))) : (si = (si + 1)) {
                 const off_i = readUintAt(offsets_bytes, si, offset_width);
                 const off_next = readUintAt(offsets_bytes, (si + 1), offset_width);
                 const slen: usize = ((off_next - off_i) - 1);
@@ -409,16 +409,16 @@ pub fn create(source: []const u8, gpa: std.mem.Allocator) !*ModuleInfoDeserializ
             }
             var rqi: usize = 0;
             _ = &rqi;
-            while ((rqi < (if (comptime @typeInfo(@TypeOf(requested_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(requested_len)) else if (comptime @typeInfo(@TypeOf(requested_len)) == .pointer and @typeInfo(@TypeOf(requested_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(requested_len)) else cp_cast_int(usize, requested_len)))) : (rqi = (rqi + 1)) {
+            while ((rqi < cp_cast_int(usize, requested_len))) : (rqi = (rqi + 1)) {
                 const rt = try requestedTag(requested_tags[@as(usize, @intCast(rqi))]);
-                const spec = try decodeStringId(try readUintLE((&reader), id_width), table_count);
+                const spec = decodeStringId(try readUintLE((&reader), id_width), table_count);
                 req_keys_mut[@as(usize, @intCast(rqi))] = spec;
                 req_vals_mut[@as(usize, @intCast(rqi))] = (switch (rt.fetch_kind) {
 0 => .none,
 1 => .javascript,
 2 => .webassembly,
 3 => .json,
-4 => ModuleInfo.FetchParameters.hostDefined(try decodeStringId(try readUintLE((&reader), id_width), table_count)),
+4 => ModuleInfo.FetchParameters.hostDefined(decodeStringId(try readUintLE((&reader), id_width), table_count)),
 else => {
 return error.BadModuleInfo;
 },
@@ -428,7 +428,7 @@ return error.BadModuleInfo;
             _ = &bi;
             var ri: usize = 0;
             _ = &ri;
-            while ((ri < (if (comptime @typeInfo(@TypeOf(record_kinds_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(record_kinds_len)) else if (comptime @typeInfo(@TypeOf(record_kinds_len)) == .pointer and @typeInfo(@TypeOf(record_kinds_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(record_kinds_len)) else cp_cast_int(usize, record_kinds_len)))) : (ri = (ri + 1)) {
+            while ((ri < cp_cast_int(usize, record_kinds_len))) : (ri = (ri + 1)) {
                 const tag = record_tags[@as(usize, @intCast(ri))];
                 const k: RecordKind = @enumFromInt((tag & 15));
                 const fk = (cp_shr(tag, 4) & 7);
@@ -436,52 +436,52 @@ return error.BadModuleInfo;
                 record_kinds_mut[@as(usize, @intCast(ri))] = k;
                 switch (k) {
 .declared_variable, .lexical_variable => {
-buffer_mut[@as(usize, @intCast(bi))] = try decodeStringId(try readUintLE((&reader), id_width), table_count);
+buffer_mut[@as(usize, @intCast(bi))] = decodeStringId(try readUintLE((&reader), id_width), table_count);
                 bi = (bi + 1);
 },
 .import_info_single, .import_info_single_type_script => {
-const mod_name = try decodeStringId(try readUintLE((&reader), id_width), table_count);
-                const imp_name = try decodeIdOrSentinel(try readUintLE((&reader), id_width), table_count);
-                const loc_name = (if (same_name) imp_name else try decodeStringId(try readUintLE((&reader), id_width), table_count));
+const mod_name = decodeStringId(try readUintLE((&reader), id_width), table_count);
+                const imp_name = decodeIdOrSentinel(try readUintLE((&reader), id_width), table_count);
+                const loc_name = (if (same_name) imp_name else decodeStringId(try readUintLE((&reader), id_width), table_count));
                 buffer_mut[@as(usize, @intCast(bi))] = mod_name;
                 buffer_mut[@as(usize, @intCast((bi + 1)))] = imp_name;
                 buffer_mut[@as(usize, @intCast((bi + 2)))] = loc_name;
                 bi = (bi + 3);
 },
 .import_info_namespace => {
-const mod_name = try decodeStringId(try readUintLE((&reader), id_width), table_count);
-                const loc_name = try decodeStringId(try readUintLE((&reader), id_width), table_count);
+const mod_name = decodeStringId(try readUintLE((&reader), id_width), table_count);
+                const loc_name = decodeStringId(try readUintLE((&reader), id_width), table_count);
                 buffer_mut[@as(usize, @intCast(bi))] = mod_name;
                 buffer_mut[@as(usize, @intCast((bi + 1)))] = .star_namespace;
                 buffer_mut[@as(usize, @intCast((bi + 2)))] = loc_name;
                 bi = (bi + 3);
 },
 .export_info_indirect => {
-const exp_name = try decodeStringId(try readUintLE((&reader), id_width), table_count);
-                const imp_name = try decodeIdOrSentinel(try readUintLE((&reader), id_width), table_count);
-                const mod_name = try decodeStringId(try readUintLE((&reader), id_width), table_count);
+const exp_name = decodeStringId(try readUintLE((&reader), id_width), table_count);
+                const imp_name = decodeIdOrSentinel(try readUintLE((&reader), id_width), table_count);
+                const mod_name = decodeStringId(try readUintLE((&reader), id_width), table_count);
                 buffer_mut[@as(usize, @intCast(bi))] = exp_name;
                 buffer_mut[@as(usize, @intCast((bi + 1)))] = imp_name;
                 buffer_mut[@as(usize, @intCast((bi + 2)))] = mod_name;
                 bi = (bi + 3);
 },
 .export_info_local => {
-const exp_name = try decodeStringId(try readUintLE((&reader), id_width), table_count);
-                const loc_name = try decodeStringId(try readUintLE((&reader), id_width), table_count);
+const exp_name = decodeStringId(try readUintLE((&reader), id_width), table_count);
+                const loc_name = decodeStringId(try readUintLE((&reader), id_width), table_count);
                 buffer_mut[@as(usize, @intCast(bi))] = exp_name;
                 buffer_mut[@as(usize, @intCast((bi + 1)))] = loc_name;
                 buffer_mut[@as(usize, @intCast((bi + 2)))] = @enumFromInt(std.math.maxInt(u32));
                 bi = (bi + 3);
 },
 .export_info_namespace => {
-const exp_name = try decodeStringId(try readUintLE((&reader), id_width), table_count);
-                const mod_name = try decodeStringId(try readUintLE((&reader), id_width), table_count);
+const exp_name = decodeStringId(try readUintLE((&reader), id_width), table_count);
+                const mod_name = decodeStringId(try readUintLE((&reader), id_width), table_count);
                 buffer_mut[@as(usize, @intCast(bi))] = exp_name;
                 buffer_mut[@as(usize, @intCast((bi + 1)))] = mod_name;
                 bi = (bi + 2);
 },
 .export_info_star => {
-buffer_mut[@as(usize, @intCast(bi))] = try decodeStringId(try readUintLE((&reader), id_width), table_count);
+buffer_mut[@as(usize, @intCast(bi))] = decodeStringId(try readUintLE((&reader), id_width), table_count);
                 bi = (bi + 1);
 },
 else => {
@@ -489,7 +489,7 @@ return error.BadModuleInfo;
 },
 }
                 if ((fk == 4)) {
-                    _ = try decodeStringId(try readUintLE((&reader), id_width), table_count);
+                    _ = decodeStringId(try readUintLE((&reader), id_width), table_count);
                 }
             }
             if ((reader.rem.len != 0)) {
@@ -527,7 +527,7 @@ pub fn serialize(self: ModuleInfoDeserialized, writer: anytype) !void {
                 off = (off + (1 + slen));
             }
             _ = try writeUintLE(writer, offset_width, off);
-            if (((((self.strings_lens.len + 1) * (if (comptime @typeInfo(@TypeOf(offset_width)) == .@"enum") cp_cast_int(usize, @intFromEnum(offset_width)) else if (comptime @typeInfo(@TypeOf(offset_width)) == .pointer and @typeInfo(@TypeOf(offset_width)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(offset_width)) else cp_cast_int(usize, offset_width))) % 2) != 0)) {
+            if (((((self.strings_lens.len + 1) * cp_cast_int(usize, offset_width)) % 2) != 0)) {
                 _ = try writer.writeByte(0);
             }
             var str_off: usize = 0;
@@ -861,6 +861,7 @@ pub const RequestedTag = struct {
     phase: u8,
     fetch_kind: u8,
 };
+const INVALID_STRING_ID: StringID = @enumFromInt((std.math.maxInt(u32) - 4));
 
 pub fn requestedTag(tag: u8) !RequestedTag {
         const phase = (tag & 3);
@@ -915,7 +916,7 @@ return error.BadModuleInfo;
 }
 
 pub inline fn readUintAt(bytes: []const u8, idx: usize, width: u8) u32 {
-        const off = (idx * (if (comptime @typeInfo(@TypeOf(width)) == .@"enum") cp_cast_int(usize, @intFromEnum(width)) else if (comptime @typeInfo(@TypeOf(width)) == .pointer and @typeInfo(@TypeOf(width)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(width)) else cp_cast_int(usize, width)));
+        const off = (idx * cp_cast_int(usize, width));
         switch (width) {
 1 => {
 const v = bytes[@as(usize, @intCast(off))];
@@ -950,14 +951,14 @@ else => @intFromEnum(sid),
         _ = try writeUintLE(writer, width, raw);
 }
 
-pub inline fn decodeStringId(raw: u32, table_count: u32) !StringID {
+pub inline fn decodeStringId(raw: u32, table_count: u32) StringID {
         if ((raw >= table_count)) {
-            return error.BadModuleInfo;
+            return INVALID_STRING_ID;
         }
         return @enumFromInt(raw);
 }
 
-pub inline fn decodeIdOrSentinel(raw: u32, table_count: u32) !StringID {
+pub inline fn decodeIdOrSentinel(raw: u32, table_count: u32) StringID {
         if ((raw < table_count)) {
             return @enumFromInt(raw);
         }
@@ -970,7 +971,7 @@ pub inline fn decodeIdOrSentinel(raw: u32, table_count: u32) !StringID {
         if ((raw == (table_count + 2))) {
             return .star_source;
         }
-        return error.BadModuleInfo;
+        return INVALID_STRING_ID;
 }
 
 pub export fn zig__ModuleInfo__destroy(info: *ModuleInfo) callconv(.c) void {

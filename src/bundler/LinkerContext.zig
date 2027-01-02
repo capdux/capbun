@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -243,6 +243,7 @@ pub const _LinkerOptions = struct {
     compile_to_standalone_html: bool = false,
     source_maps: options.SourceMapOption = .none,
     omit_css_sourcemaps: bool = false,
+    legal_comments: options.LegalComments = .marked_inline,
     target: options.Target = .browser,
     compile: bool = false,
     metafile: bool = false,
@@ -414,7 +415,7 @@ pub fn appendAsyncDependency(self: *_InsideWrapperPrefix, call_expr: Expr, promi
     }
     
 pub fn appendDependencyInOrder(self: *_InsideWrapperPrefix, call_expr: Expr, is_async: bool, starts_beside: bool, promise_all_ref: Ref) OOM!void {
-            const dependencies = (self.sync_dependencies_end + (if (comptime @typeInfo(@TypeOf(@intFromBool(self.has_async_dependency))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(self.has_async_dependency))) else if (comptime @typeInfo(@TypeOf(@intFromBool(self.has_async_dependency))) == .pointer and @typeInfo(@TypeOf(@intFromBool(self.has_async_dependency))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(self.has_async_dependency))) else cp_cast_int(usize, @intFromBool(self.has_async_dependency))));
+            const dependencies = (self.sync_dependencies_end + cp_cast_int(usize, @intFromBool(self.has_async_dependency)));
             if (((self.stmts.items.len == dependencies) or (is_async and starts_beside))) {
                 if ((is_async or self.has_async_dependency)) {
                     return self.appendToAwaited(call_expr, is_async, promise_all_ref);
@@ -1241,6 +1242,9 @@ pub fn generateIsolatedHash(self: *LinkerContext, chunk: *const Chunk) u64 {
             _ = hasher.write(chunk.output_source_map.prefix.items);
             _ = hasher.write(chunk.output_source_map.mappings.items);
             _ = hasher.write(chunk.output_source_map.suffix.items);
+            if ((chunk.external_legal_comments.len > 0)) {
+                _ = hasher.write(chunk.external_legal_comments);
+            }
             return hasher.digest();
     }
     
@@ -1671,7 +1675,7 @@ else => {
                 while ((i < n)) : (i = (i + 1)) {
                     for (edges[@as(usize, @intCast(i))].items) |j_u32| {
                         _ = &j_u32;
-                        const j = (if (comptime @typeInfo(@TypeOf(j_u32)) == .@"enum") cp_cast_int(usize, @intFromEnum(j_u32)) else if (comptime @typeInfo(@TypeOf(j_u32)) == .pointer and @typeInfo(@TypeOf(j_u32)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(j_u32)) else cp_cast_int(usize, j_u32));
+                        const j = cp_cast_int(usize, j_u32);
                         if (((j >= n) or (j == i))) {
                             continue;
                         }
@@ -2555,7 +2559,7 @@ if (bun.Environment.isDebug) {
                         }
                         break :outer;
                     }
-                    index = ((index * 10) + ((if (comptime @typeInfo(@TypeOf(char)) == .@"enum") cp_cast_int(usize, @intFromEnum(char)) else if (comptime @typeInfo(@TypeOf(char)) == .pointer and @typeInfo(@TypeOf(char)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(char)) else cp_cast_int(usize, char)) - 48));
+                    index = ((index * 10) + (cp_cast_int(usize, char) - 48));
                 }
                 switch (kind) {
 .asset, .scb => {

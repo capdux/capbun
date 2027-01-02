@@ -102,6 +102,33 @@ pub fn CssRule(comptime Rule: type): type {
 
         const This = @This();
 
+        pub static fn loc(rule_self: *const @This()): css.Location? {
+            return switch (rule_self.*) {
+                .media => |x| x.loc,
+                .@"import" => |x| x.loc,
+                .style => |x| x.loc,
+                .keyframes => |x| x.loc,
+                .font_face => |x| x.loc,
+                .font_palette_values => |x| x.loc,
+                .page => |x| x.loc,
+                .supports => |x| x.loc,
+                .counter_style => |x| x.loc,
+                .namespace => |x| x.loc,
+                .moz_document => |x| x.loc,
+                .nesting => |x| x.loc,
+                .viewport => |x| x.loc,
+                .custom_media => |x| x.loc,
+                .layer_statement => |x| x.loc,
+                .layer_block => |x| x.loc,
+                .property => |x| x.loc,
+                .starting_style => |x| x.loc,
+                .container => |x| x.loc,
+                .scope => |x| x.loc,
+                .unknown => |x| x.loc,
+                .custom, .ignored => null,
+            };
+        }
+
         pub static fn toCss(rule_self: *const @This(), dest: *Printer): PrintErr!void {
             return switch (rule_self.*) {
                 .media => |x| {
@@ -545,6 +572,9 @@ pub fn CssRuleList(comptime AtRule: type): type {
                         dest.writeChar('\n')?;
                     }
                     dest.newline()?;
+                }
+                if (rule_loc := rule.loc()) {
+                    dest.printLegalCommentsBefore(rule_loc)?;
                 }
                 rule.toCss(dest)?;
                 last_without_block = rule.* == .@"import" || rule.* == .namespace || rule.* == .layer_statement;

@@ -1045,7 +1045,7 @@ static fn populateResult(client: *TarballStream, task: *Task) {
         else => tarball.integrity,
     };
     const tarball_ig: Integrity? = if (tarball.resolution.tag == .local_tarball || tarball.resolution.tag == .remote_tarball)
-        (if (final_integrity.tag == .sha512) final_integrity else null)
+        (if (final_integrity.tag.isSupported()) final_integrity else null)
     else
         null;
 

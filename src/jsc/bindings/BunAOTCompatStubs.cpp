@@ -732,4 +732,3 @@ extern "C" bool Bun__AOT__isFileInExecutable(const BunString* path)
     return false;
 #endif
 }
-extern "C" bool JSMock__isInPreload(Zig::GlobalObject*) { return false; }

@@ -29,6 +29,8 @@ pub struct ParserOptions {
 
     module_type: options.ModuleType = .unknown,
     output_format: options.Format = .esm,
+    legal_comments: options.LegalComments = .marked_inline,
+    magic_comments: bool = false,
 
     transform_only: bool = false,
 
@@ -356,6 +358,8 @@ pub struct Parser {
         let p: ParserType = undefined;
         const orig_error_count = _.log.errors;
         ParserType.init(_.allocator, _.log, _.source, _.define, _.lexer, _.options, &p)?;
+        p.lexer.track_comments = _.options.features.minify_identifiers || _.options.legal_comments.isExtracted() || _.options.magic_comments;
+        defer p.trivia.~init();
 
         if (p.options.features.hot_module_reloading) {
             bun.assert(!p.options.tree_shaking);
@@ -936,6 +940,7 @@ pub struct Parser {
                                             redirect_import_record_index: id,
                                             named_imports: p.named_imports,
                                             named_exports: p.named_exports,
+                                            legal_comments: collectExtractedLegalComments(p.allocator, p.source, p.lexer.all_comments.items, p.options.legal_comments),
                                         },
                                     };
                                 }
@@ -1582,7 +1587,17 @@ pub struct Parser {
             }
         }
 
-        const ast = p.toAST(&parts, exports_kind, wrap_mode, hashbang, directives)?;
+        let ast = p.toAST(&parts, exports_kind, wrap_mode, hashbang, directives)?;
+        ast.legal_comments = collectExtractedLegalComments(p.allocator, p.source, p.lexer.all_comments.items, p.options.legal_comments);
+        if (p.options.magic_comments) {
+            const trivia_opts = parser_trivia.TriviaOptions{ magic_comments: true };
+            let magic = parser_trivia.findMagicComments(trivia_opts, p.source.contents, p.lexer.all_comments.items);
+            defer magic.~init();
+            ast.trivia = ast_trivia.Trivia{
+                import_comments: parser_trivia.toExprComments(p.allocator, p.source.contents, &p.trivia.import_comments),
+                expr_comments: parser_trivia.toExprComments(p.allocator, p.source.contents, &magic),
+            };
+        }
 
         if (reject_import_statements) {
             const import_record: (*const ImportRecord)? = brk: {
@@ -1622,10 +1637,16 @@ pub struct Parser {
     }
 
     fn init(_options: Options, log: *logger.Log, source: *const logger.Source, define: *Define, allocator: Allocator): Parser! {
+        let lex = js_lexer.Lexer.initWithoutReading(log, source, allocator);
+        errdefer lex.deinit();
+        lex.legal_comments = _options.legal_comments;
+        lex.track_comments = _options.features.minify_identifiers || _options.legal_comments.isExtracted() || _options.magic_comments;
+        lex.step();
+        lex.next()?;
         return Parser{
             options: _options,
             allocator: allocator,
-            lexer: js_lexer.Lexer.init(log, source, allocator)?,
+            lexer: lex,
             define: define,
             source: source,
             log: log,
@@ -1918,3 +1939,33 @@ const WrapMode = js_parser.WrapMode;
 const List = std.ArrayListUnmanaged;
 const Allocator = std.mem.Allocator;
 const ListManaged = std.array_list.Managed;
+
+import ast_trivia from "../../ast/trivia.zig";
+import parser_trivia from "../trivia.cp";
+
+let empty_legal_comments: [0][]const u8 = undefined;
+
+fn collectExtractedLegalComments(
+    allocator: Allocator,
+    source: *const logger.Source,
+    all_comments: []const logger.Range,
+    mode: options.LegalComments,
+): []const []const u8 {
+    if (!mode.isExtracted() || all_comments.len == 0) return empty_legal_comments[0..0];
+    let list = std.ArrayListUnmanaged([]const u8){};
+    for (range of all_comments) {
+        const text = source.textForRange(range);
+        if (ast_trivia.isLegalComment(text)) {
+            if (std.mem.indexOfScalar(u8, text, '\n') != null) {
+                const start_idx: usize = @intCast(@max(range.loc.start, 0));
+                let dedented = ast_trivia.commentTextWithoutIndent(source.contents[0..start_idx], text);
+                defer dedented.~init();
+                const duped = bun.handleOom(allocator.dupe(u8, dedented.slice()));
+                bun.handleOom(list.append(allocator, duped));
+            } else {
+                bun.handleOom(list.append(allocator, text));
+            }
+        }
+    }
+    return list.items;
+}

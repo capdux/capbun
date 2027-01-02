@@ -242,6 +242,7 @@ pub struct JSBundleCompletionTask {
         transpiler.options.inlining = config.minify.syntax;
         transpiler.options.source_map = config.source_map;
         transpiler.options.omit_css_sourcemaps = config.omit_css_sourcemaps;
+        transpiler.options.legal_comments = config.legal_comments;
         transpiler.options.packages = config.packages;
         transpiler.options.allow_unresolved = if (config.allow_unresolved != null) options.AllowUnresolved.fromStrings(config.allow_unresolved.?.keys()) else .all;
         transpiler.options.code_splitting = config.code_splitting;

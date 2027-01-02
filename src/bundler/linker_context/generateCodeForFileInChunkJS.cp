@@ -64,14 +64,102 @@ pub fn generateCodeForFileInChunkJS(
                 return { err: e };
         }
 
-        const main_stmts_len = stmts.inside_wrapper_prefix.stmts.items.len + stmts.inside_wrapper_suffix.items.len;
-        const all_stmts_len = main_stmts_len + stmts.outside_wrapper_prefix.items.len + 1;
+        const declares = ast.exports_kind == .esm && !ast.flags.has_lazy_export;
+        let has_body = false;
+        if (declares) {
+            for (stmt of stmts.inside_wrapper_suffix.items) {
+                if (!stmtDeclaresWithoutRunning(stmt)) {
+                    has_body = true;
+                    break;
+                }
+            }
+        }
 
+        let closure_stmts = bun.handleOom(ArrayList(Stmt).initCapacity(
+            temp_allocator,
+            stmts.inside_wrapper_prefix.stmts.items.len + stmts.inside_wrapper_suffix.items.len + 3,
+        ));
+        closure_stmts.appendSliceAssumeCapacity(stmts.inside_wrapper_prefix.stmts.items);
+
+        if (has_body) {
+            let hoist = ExportHoist{
+                decls: .{},
+                allocator: temp_allocator,
+            };
+            let body = bun.handleOom(ArrayList(Stmt).initCapacity(
+                temp_allocator,
+                stmts.inside_wrapper_suffix.items.len,
+            ));
+            for (raw_stmt of stmts.inside_wrapper_suffix.items) {
+                const stmt = if (raw_stmt.data == .s_local) raw_stmt else hoist.hoistNestedLocals(raw_stmt);
+                switch (stmt.data) {
+                    .s_function => {
+                        bun.handleOom(closure_stmts.append(temp_allocator, stmt));
+                    },
+                    .s_local local => {
+                        if (local.kind.isUsing()) {
+                            bun.handleOom(body.append(temp_allocator, stmt));
+                        } else {
+                            const value = hoist.hoistLocalForDevServer(local);
+                            if (!value.isEmpty()) {
+                                bun.handleOom(body.append(temp_allocator, Stmt.allocateExpr(temp_allocator, value)));
+                            }
+                        }
+                    },
+                    .s_class cls => {
+                        if (class_name := cls.class.class_name) {
+                            if (name_ref := class_name.ref) {
+                                const lhs = hoist.wrapIdentifier(class_name.loc, name_ref);
+                                bun.handleOom(body.append(temp_allocator, Stmt.allocateExpr(
+                                    temp_allocator,
+                                    Expr.assign(lhs, {
+                                        data: { e_class: &cls.class },
+                                        loc: stmt.loc,
+                                    }),
+                                )));
+                                continue;
+                            }
+                        }
+                        bun.handleOom(body.append(temp_allocator, stmt));
+                    },
+                    else => {
+                        bun.handleOom(body.append(temp_allocator, stmt));
+                    },
+                }
+            }
+            if (hoist.decls.items.len > 0) {
+                bun.handleOom(closure_stmts.append(temp_allocator, Stmt.alloc(
+                    S.Local,
+                    S.Local{
+                        decls: G.Decl.List.moveFromList(&hoist.decls),
+                    },
+                    Logger.Loc.Empty,
+                )));
+            }
+            if (body.items.len > 0) {
+                bun.handleOom(closure_stmts.append(temp_allocator, Stmt.alloc(
+                    S.Return,
+                    S.Return{
+                        value: Expr.init(E.Arrow, {
+                            args: [],
+                            is_async: !ast.top_level_await_keyword.isEmpty(),
+                            body: {
+                                stmts: body.items,
+                                loc: Logger.Loc.Empty,
+                            },
+                        }, Logger.Loc.Empty),
+                    },
+                    Logger.Loc.Empty,
+                )));
+            }
+        } else {
+            closure_stmts.appendSliceAssumeCapacity(stmts.inside_wrapper_suffix.items);
+        }
+
+        const all_stmts_len = stmts.outside_wrapper_prefix.items.len + 1;
         bun.handleOom(stmts.all_stmts.ensureUnusedCapacity(stmts.allocator, all_stmts_len));
-        stmts.all_stmts.appendSliceAssumeCapacity(stmts.inside_wrapper_prefix.stmts.items);
-        stmts.all_stmts.appendSliceAssumeCapacity(stmts.inside_wrapper_suffix.items);
-
-        const inner = stmts.all_stmts.items[0..main_stmts_len];
+        const inner = closure_stmts.items;
+        const main_stmts_len: usize = 0;
 
         let clousure_args = bun.BoundedArray(G.Arg, 3).fromSlice(&[
             G.Arg{ binding: Binding.alloc(temp_allocator, B.Identifier{
@@ -712,6 +800,25 @@ pub fn generateCodeForFileInChunkJS(
     );
 }
 
+/// Dev server: this top-level statement reads no import and runs no code.
+fn stmtDeclaresWithoutRunning(stmt: Stmt): bool {
+    switch (stmt.data) {
+        .s_import, .s_function, .s_empty => return true,
+        .s_class cls => return cls.class.canBeMoved(),
+        .s_local local => {
+            if (local.kind.isUsing()) return false;
+            for (decl of local.decls.slice()) {
+                if (decl.binding.data != .b_identifier) return false;
+                if (val := decl.value) {
+                    if (!val.canBeMoved()) return false;
+                }
+            }
+            return true;
+        },
+        else => return false,
+    }
+}
+
 pub struct ExportHoist {
     decls: ArrayList(G.Decl) = .{},
     allocator: std.mem.Allocator,
@@ -732,6 +839,92 @@ pub struct ExportHoist {
         ) catch e => bun.handleOom(e);
 
         return Expr.initIdentifier(sym_ref, loc);
+    }
+
+    pub fn hoistLocalForDevServer(*_, local: *S.Local): Expr {
+        let value = Expr.empty;
+        for (decl of local.decls.slice()) {
+            if (initializer := decl.value) {
+                const binding = decl.binding.toExpr(_);
+                value = value.joinWithComma(
+                    binding.assign(initializer),
+                    _.allocator,
+                );
+            } else {
+                * = decl.binding.toExpr(_);
+            }
+        }
+        return value;
+    }
+
+    pub fn hoistNestedLocals(*_, stmt: Stmt): Stmt {
+        switch (stmt.data) {
+            .s_local local => {
+                if (local.kind == .k_var) {
+                    const value = _.hoistLocalForDevServer(local);
+                    if (value.isEmpty()) {
+                        return Stmt.alloc(S.Empty, .{}, stmt.loc);
+                    }
+                    return Stmt.allocateExpr(_.allocator, value);
+                }
+                return stmt;
+            },
+            .s_if st => {
+                return Stmt.alloc(S.If, .{
+                    test_: st.test_,
+                    yes: _.hoistNestedLocals(st.yes),
+                    no: if (no := st.no) _.hoistNestedLocals(no) else null,
+                    else_loc: st.else_loc,
+                }, stmt.loc);
+            },
+            .s_label st => {
+                return Stmt.alloc(S.Label, .{
+                    name: st.name,
+                    stmt: _.hoistNestedLocals(st.stmt),
+                }, stmt.loc);
+            },
+            .s_while st => {
+                return Stmt.alloc(S.While, .{
+                    test_: st.test_,
+                    body: _.hoistNestedLocals(st.body),
+                }, stmt.loc);
+            },
+            .s_do_while st => {
+                return Stmt.alloc(S.DoWhile, .{
+                    body: _.hoistNestedLocals(st.body),
+                    test_: st.test_,
+                }, stmt.loc);
+            },
+            .s_try st => {
+                let body_copy = bun.handleOom(unsafe { _.allocator.dupe(Stmt, st.body) });
+                for (i of 0..body_copy.len) {
+                    body_copy[i] = _.hoistNestedLocals(body_copy[i]);
+                }
+                let catch_copy = st.catch_;
+                if (catch_copy != null) {
+                    let cbody = bun.handleOom(unsafe { _.allocator.dupe(Stmt, catch_copy.?.body) });
+                    for (i of 0..cbody.len) {
+                        cbody[i] = _.hoistNestedLocals(cbody[i]);
+                    }
+                    catch_copy.?.body = cbody;
+                }
+                let finally_copy = st.finally;
+                if (finally_copy != null) {
+                    let fbody = bun.handleOom(unsafe { _.allocator.dupe(Stmt, finally_copy.?.stmts) });
+                    for (i of 0..fbody.len) {
+                        fbody[i] = _.hoistNestedLocals(fbody[i]);
+                    }
+                    finally_copy.?.stmts = fbody;
+                }
+                return Stmt.alloc(S.Try, .{
+                    body_loc: st.body_loc,
+                    body: body_copy,
+                    catch_: catch_copy,
+                    finally: finally_copy,
+                }, stmt.loc);
+            },
+            else => return stmt,
+        }
     }
 }
 

@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -91,6 +91,8 @@ pub const _runtime = @import("../runtime.zig");
 pub const defines = @import("../../bundler/defines.zig");
 pub const importRecord = @import("../../options_types/import_record.zig");
 pub const bun = @import("bun");
+pub const ast_trivia = @import("../../ast/trivia.zig");
+pub const parser_trivia = @import("../trivia.zig");
 pub const ImportMetaGlobMode = enum {
     leave_as_written,
     expand,
@@ -121,6 +123,8 @@ pub const ParserOptions = struct {
     allow_unresolved: *const options.AllowUnresolved = (&options.AllowUnresolved.default),
     module_type: options.ModuleType = .unknown,
     output_format: options.Format = .esm,
+    legal_comments: options.LegalComments = .marked_inline,
+    magic_comments: bool = false,
     transform_only: bool = false,
     import_meta_main_value: ?bool = null,
     lower_import_meta_main_for_node_js: bool = false,
@@ -381,6 +385,10 @@ pub fn _parse(self: *Parser, comptime ParserType: type) !js_ast.Result {
             _ = &p;
             const orig_error_count = self.log.errors;
             _ = try ParserType.init(self.allocator, self.log, self.source, self.define, self.lexer, self.options, (&p));
+            p.lexer.track_comments = ((self.options.features.minify_identifiers or self.options.legal_comments.isExtracted()) or self.options.magic_comments);
+            defer {
+            _ = p.trivia.__cp_deinit();
+            }
             if (p.options.features.hot_module_reloading) {
                 _ = bun.assert((!p.options.tree_shaking));
             }
@@ -624,7 +632,7 @@ var sliced = try ListManaged(Stmt).initCapacity(p.allocator, 1);
             _ = &uses_filename;
             if ((p.options.bundle or (!p.options.features.commonjs_at_runtime))) {
                 if ((uses_dirname or uses_filename)) {
-                    const count = ((if (comptime @typeInfo(@TypeOf(@intFromBool(uses_dirname))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(uses_dirname))) else if (comptime @typeInfo(@TypeOf(@intFromBool(uses_dirname))) == .pointer and @typeInfo(@TypeOf(@intFromBool(uses_dirname))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(uses_dirname))) else cp_cast_int(usize, @intFromBool(uses_dirname))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(uses_filename))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(uses_filename))) else if (comptime @typeInfo(@TypeOf(@intFromBool(uses_filename))) == .pointer and @typeInfo(@TypeOf(@intFromBool(uses_filename))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(uses_filename))) else cp_cast_int(usize, @intFromBool(uses_filename))));
+                    const count = (cp_cast_int(usize, @intFromBool(uses_dirname)) + cp_cast_int(usize, @intFromBool(uses_filename)));
                     var declared_symbols = ((DeclaredSymbol.List.initCapacity(p.allocator, count)) catch unreachable);
                     _ = &declared_symbols;
                     var decls = ((p.allocator.alloc(G.Decl, count)) catch unreachable);
@@ -634,7 +642,7 @@ var sliced = try ListManaged(Stmt).initCapacity(p.allocator, 1);
                         _ = declared_symbols.appendAssumeCapacity(.{ .ref = p.dirname_ref, .is_top_level = true });
                     }
                     if (uses_filename) {
-                        decls[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(@intFromBool(uses_dirname))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(uses_dirname))) else if (comptime @typeInfo(@TypeOf(@intFromBool(uses_dirname))) == .pointer and @typeInfo(@TypeOf(@intFromBool(uses_dirname))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(uses_dirname))) else cp_cast_int(usize, @intFromBool(uses_dirname)))))] = .{ .binding = p.b(B.Identifier{ .ref = p.filename_ref }, logger.Loc.Empty), .value = p.newExpr(E.String{ .data = p.source.path.text }, logger.Loc.Empty) };
+                        decls[@as(usize, @intCast(cp_cast_int(usize, @intFromBool(uses_dirname))))] = .{ .binding = p.b(B.Identifier{ .ref = p.filename_ref }, logger.Loc.Empty), .value = p.newExpr(E.String{ .data = p.source.path.text }, logger.Loc.Empty) };
                         _ = declared_symbols.appendAssumeCapacity(.{ .ref = p.filename_ref, .is_top_level = true });
                     }
                     var part_stmts = ((p.allocator.alloc(Stmt, 1)) catch unreachable);
@@ -676,7 +684,7 @@ var sliced = try ListManaged(Stmt).initCapacity(p.allocator, 1);
                         _ = &needs_decl_count;
                         for (cp_mut_slice(&export_refs)) |*export_ref| {
                             _ = &export_ref;
-                            needs_decl_count = (needs_decl_count + (if (comptime @typeInfo(@TypeOf(@intFromBool((export_ref.*).needs_decl))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((export_ref.*).needs_decl))) else if (comptime @typeInfo(@TypeOf(@intFromBool((export_ref.*).needs_decl))) == .pointer and @typeInfo(@TypeOf(@intFromBool((export_ref.*).needs_decl))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((export_ref.*).needs_decl))) else cp_cast_int(usize, @intFromBool((export_ref.*).needs_decl))));
+                            needs_decl_count = (needs_decl_count + cp_cast_int(usize, @intFromBool((export_ref.*).needs_decl)));
                         }
                         if (((p.options.module_type == .esm) or p.has_es_module_syntax)) {
                             if ((needs_decl_count == export_names.len)) {
@@ -750,7 +758,7 @@ if ((found != null)) {
                                     if (redirect_import_record_index) |id| {
                                         _ = &id;
                                         part.symbol_uses = .{};
-                                        return js_ast.Result{ .ast = js_ast.Ast{ .import_records = ImportRecord.List.moveFromList((&p.import_records)), .redirect_import_record_index = id, .named_imports = p.named_imports, .named_exports = p.named_exports } };
+                                        return js_ast.Result{ .ast = js_ast.Ast{ .import_records = ImportRecord.List.moveFromList((&p.import_records)), .redirect_import_record_index = id, .named_imports = p.named_imports, .named_exports = p.named_exports, .legal_comments = collectExtractedLegalComments(p.allocator, p.source, p.lexer.all_comments.items, p.options.legal_comments) } };
                                     }
                                 }
                             }
@@ -928,7 +936,7 @@ const uses_any_import_statements = brk: {
             }
             if (((exports_kind == .esm) and (uses_dirname or uses_filename))) {
                 _ = bun.assert((!p.options.bundle));
-                const count = ((if (comptime @typeInfo(@TypeOf(@intFromBool(uses_dirname))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(uses_dirname))) else if (comptime @typeInfo(@TypeOf(@intFromBool(uses_dirname))) == .pointer and @typeInfo(@TypeOf(@intFromBool(uses_dirname))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(uses_dirname))) else cp_cast_int(usize, @intFromBool(uses_dirname))) + (if (comptime @typeInfo(@TypeOf(@intFromBool(uses_filename))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(uses_filename))) else if (comptime @typeInfo(@TypeOf(@intFromBool(uses_filename))) == .pointer and @typeInfo(@TypeOf(@intFromBool(uses_filename))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(uses_filename))) else cp_cast_int(usize, @intFromBool(uses_filename))));
+                const count = (cp_cast_int(usize, @intFromBool(uses_dirname)) + cp_cast_int(usize, @intFromBool(uses_filename)));
                 var declared_symbols = ((DeclaredSymbol.List.initCapacity(p.allocator, count)) catch unreachable);
                 _ = &declared_symbols;
                 var decls = ((p.allocator.alloc(G.Decl, count)) catch unreachable);
@@ -938,7 +946,7 @@ const uses_any_import_statements = brk: {
                     _ = declared_symbols.appendAssumeCapacity(.{ .ref = p.dirname_ref, .is_top_level = true });
                 }
                 if (uses_filename) {
-                    decls[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(@intFromBool(uses_dirname))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(uses_dirname))) else if (comptime @typeInfo(@TypeOf(@intFromBool(uses_dirname))) == .pointer and @typeInfo(@TypeOf(@intFromBool(uses_dirname))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(uses_dirname))) else cp_cast_int(usize, @intFromBool(uses_dirname)))))] = .{ .binding = p.b(B.Identifier{ .ref = p.filename_ref }, logger.Loc.Empty), .value = p.newExpr(E.Dot{ .name = "path", .name_loc = logger.Loc.Empty, .target = p.newExpr(E.ImportMeta, logger.Loc.Empty) }, logger.Loc.Empty) };
+                    decls[@as(usize, @intCast(cp_cast_int(usize, @intFromBool(uses_dirname))))] = .{ .binding = p.b(B.Identifier{ .ref = p.filename_ref }, logger.Loc.Empty), .value = p.newExpr(E.Dot{ .name = "path", .name_loc = logger.Loc.Empty, .target = p.newExpr(E.ImportMeta, logger.Loc.Empty) }, logger.Loc.Empty) };
                     _ = declared_symbols.appendAssumeCapacity(.{ .ref = p.filename_ref, .is_top_level = true });
                 }
                 var part_stmts = ((p.allocator.alloc(Stmt, 1)) catch unreachable);
@@ -983,7 +991,7 @@ const uses_any_import_statements = brk: {
                 _ = &field_idx;
                 inline for ((comptime std.@"meta".fieldNames(Jest))) |symbol_name| {
                     const is_bun_only = (comptime (((strings.eqlComptime(symbol_name, "jest") or strings.eqlComptime(symbol_name, "xit")) or strings.eqlComptime(symbol_name, "xtest")) or strings.eqlComptime(symbol_name, "xdescribe")));
-                    const is_masked = ((preload_mask & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), field_idx)) != 0);
+                    const is_masked = ((preload_mask & cp_shl(cp_cast_int(u32, 1), field_idx)) != 0);
                     if (((!is_masked) and (!(imports_vitest and is_bun_only)))) {
                         count = (count + @intFromBool((p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0)));
                     }
@@ -1010,7 +1018,7 @@ const uses_any_import_statements = brk: {
                     _ = &field_idx_cjs;
                     inline for ((comptime std.@"meta".fieldNames(Jest))) |symbol_name| {
                         const is_bun_only = (comptime (((strings.eqlComptime(symbol_name, "jest") or strings.eqlComptime(symbol_name, "xit")) or strings.eqlComptime(symbol_name, "xtest")) or strings.eqlComptime(symbol_name, "xdescribe")));
-                        const is_masked = ((preload_mask & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), field_idx_cjs)) != 0);
+                        const is_masked = ((preload_mask & cp_shl(cp_cast_int(u32, 1), field_idx_cjs)) != 0);
                         if ((((!is_masked) and (!(imports_vitest and is_bun_only))) and (p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0))) {
                             properties[@as(usize, @intCast(prop_i))] = .{ .key = p.newExpr(E.String{ .data = symbol_name }, logger.Loc.Empty), .value = p.b(B.Identifier{ .ref = @field(jest, symbol_name) }, logger.Loc.Empty) };
                             _ = declared_symbols.appendAssumeCapacity(.{ .ref = @field(jest, symbol_name), .is_top_level = true });
@@ -1038,7 +1046,7 @@ const uses_any_import_statements = brk: {
                     _ = &field_idx_esm;
                     inline for ((comptime std.@"meta".fieldNames(Jest))) |symbol_name| {
                         const is_bun_only = (comptime (((strings.eqlComptime(symbol_name, "jest") or strings.eqlComptime(symbol_name, "xit")) or strings.eqlComptime(symbol_name, "xtest")) or strings.eqlComptime(symbol_name, "xdescribe")));
-                        const is_masked = ((preload_mask & cp_shl((if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)), field_idx_esm)) != 0);
+                        const is_masked = ((preload_mask & cp_shl(cp_cast_int(u32, 1), field_idx_esm)) != 0);
                         if ((((!is_masked) and (!(imports_vitest and is_bun_only))) and (p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0))) {
                             clauses[@as(usize, @intCast(clause_i))] = js_ast.ClauseItem{ .name = .{ .ref = @field(jest, symbol_name), .loc = logger.Loc.Empty }, .alias = symbol_name, .alias_loc = logger.Loc.Empty, .original_name = "" };
                             _ = declared_symbols.appendAssumeCapacity(.{ .ref = @field(jest, symbol_name), .is_top_level = true });
@@ -1178,7 +1186,20 @@ const uses_any_import_statements = brk: {
                     }
                 }
             }
-            const ast = try p.toAST((&parts), exports_kind, wrap_mode, hashbang, directives);
+            var ast = try p.toAST((&parts), exports_kind, wrap_mode, hashbang, directives);
+            _ = &ast;
+            ast.legal_comments = collectExtractedLegalComments(p.allocator, p.source, p.lexer.all_comments.items, p.options.legal_comments);
+            if (p.options.magic_comments) {
+                const trivia_opts = parser_trivia.TriviaOptions{ .magic_comments = true };
+                var magic = parser_trivia.findMagicComments(trivia_opts, p.source.contents, p.lexer.all_comments.items);
+                _ = &magic;
+                var __magic_moved = false; _ = &__magic_moved;
+                defer if (!__magic_moved) { __magic_moved = true; cp_drop(magic); };
+                defer {
+                _ = (blk: { if (!__magic_moved) { __magic_moved = true; magic.__cp_deinit(); } break :blk {}; });
+                }
+                ast.trivia = ast_trivia.Trivia{ .import_comments = parser_trivia.toExprComments(p.allocator, p.source.contents, (&p.trivia.import_comments)), .expr_comments = parser_trivia.toExprComments(p.allocator, p.source.contents, (&magic)) };
+            }
             if (reject_import_statements) {
                 const import_record: ?*const ImportRecord = brk: {
                 const recs = ast.import_records.slice();
@@ -1220,7 +1241,16 @@ const uses_any_import_statements = brk: {
     }
     
 pub fn init(_options: Options, log: *logger.Log, source: *const logger.Source, define: *Define, allocator: Allocator) !Parser {
-            return Parser{ .options = _options, .allocator = allocator, .lexer = try js_lexer.Lexer.init(log, source, allocator), .define = define, .source = source, .log = log };
+            var lex = js_lexer.Lexer.initWithoutReading(log, source, allocator);
+            _ = &lex;
+            errdefer {
+            _ = lex.deinit();
+            }
+            lex.legal_comments = _options.legal_comments;
+            lex.track_comments = ((_options.features.minify_identifiers or _options.legal_comments.isExtracted()) or _options.magic_comments);
+            _ = lex.step();
+            _ = try lex.next();
+            return Parser{ .options = _options, .allocator = allocator, .lexer = lex, .define = define, .source = source, .log = log };
     }
     
 pub fn hasBunPragma(self: Parser, has_hashbang: bool) ?js_ast.Result.AlreadyBundled {
@@ -1390,6 +1420,7 @@ const WrapMode = js_parser.WrapMode;
 const List = std.ArrayListUnmanaged;
 const Allocator = std.mem.Allocator;
 const ListManaged = std.array_list.Managed;
+var empty_legal_comments: [0][]const u8 = undefined;
 
 pub fn MacroContextType() type {
         if (comptime Environment.isWasm) {
@@ -1562,4 +1593,31 @@ break;
             }
         }
         return .{ .directives = directives, .stmts = stmts[kept_from..] };
+}
+
+pub fn collectExtractedLegalComments(allocator: Allocator, source: *const logger.Source, all_comments: []const logger.Range, mode: options.LegalComments) []const []const u8 {
+        if (((!mode.isExtracted()) or (all_comments.len == 0))) {
+            return empty_legal_comments[0..0];
+        }
+        var list = std.ArrayListUnmanaged([]const u8){  };
+        _ = &list;
+        for (cp_iter_slice(all_comments)) |range| {
+            _ = &range;
+            const text = source.textForRange(range);
+            if (ast_trivia.isLegalComment(text)) {
+                if ((std.mem.indexOfScalar(u8, text, 10) != null)) {
+                    const start_idx: usize = @intCast(@max(range.loc.start, 0));
+                    var dedented = ast_trivia.commentTextWithoutIndent(source.contents[0..start_idx], text);
+                    _ = &dedented;
+                    defer {
+                    _ = dedented.__cp_deinit();
+                    }
+                    const duped = bun.handleOom(allocator.dupe(u8, dedented.slice()));
+                    _ = bun.handleOom(list.append(allocator, duped));
+                } else {
+                    _ = bun.handleOom(list.append(allocator, text));
+                }
+            }
+        }
+        return list.items;
 }

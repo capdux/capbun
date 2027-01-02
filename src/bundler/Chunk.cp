@@ -657,12 +657,25 @@ pub union(enum) ChunkIntermediateOutput {
                     amt.* = count;
                 }
 
+                const legal_link: []const u8 = if (chunk.link_legal_comments) brk_lc: {
+                    const legal_rel = strings.concat(graph.heap.allocator(), &[ chunk.final_rel_path, ".LEGAL.txt" ]) catch e => bun.handleOom(e);
+                    const pair: [2][]const u8 = if (import_prefix.len > 0)
+                        cheapPrefixNormalizer(import_prefix, legal_rel)
+                    else
+                        @as([2][]const u8, [ "", std.fs.path.basename(legal_rel) ]);
+                    break :brk_lc std.fmt.allocPrint(
+                        graph.heap.allocator(),
+                        "/*! For license information please see {s}{s} */\n",
+                        .{ pair[0], pair[1] },
+                    ) catch e => bun.handleOom(e);
+                } else "";
+
                 const debug_id_len = if (enable_source_map_shifts && FeatureFlags.source_map_debug_id && chunk.content != .css)
                     std.fmt.count("\n//# debugId={f}\n", [ bun.SourceMap.DebugIDFormatter{ id: chunk.isolated_hash } ])
                 else
                     0;
 
-                const total_buf = unsafe { (allocator_to_use ?? allocatorForSize(count)).alloc(u8, count + debug_id_len)? };
+                const total_buf = unsafe { (allocator_to_use ?? allocatorForSize(count)).alloc(u8, count + legal_link.len + debug_id_len)? };
                 let remain = total_buf;
 
                 for (piece of pieces.slice()) {
@@ -808,6 +821,11 @@ pub union(enum) ChunkIntermediateOutput {
                     }
                 }
 
+                if (legal_link.len > 0) {
+                    @memcpy(remain[0..legal_link.len], legal_link);
+                    remain = remain[legal_link.len..];
+                }
+
                 if (enable_source_map_shifts && FeatureFlags.source_map_debug_id && chunk.content != .css) {
                     // This comment must go before the //# sourceMappingURL comment
                     remain = remain[(std.fmt.bufPrint(
@@ -818,7 +836,7 @@ pub union(enum) ChunkIntermediateOutput {
                 }
 
                 bun.assert(remain.len == 0);
-                bun.assert(total_buf.len == count + debug_id_len);
+                bun.assert(total_buf.len == count + legal_link.len + debug_id_len);
 
                 return {
                     buffer: total_buf,
@@ -837,15 +855,32 @@ pub union(enum) ChunkIntermediateOutput {
                 }
 
                 const buffer = brk: {
+                    const legal_link: []const u8 = if (chunk.link_legal_comments) brk_lc: {
+                        const legal_rel = strings.concat(graph.heap.allocator(), &[ chunk.final_rel_path, ".LEGAL.txt" ]) catch e => bun.handleOom(e);
+                        const pair: [2][]const u8 = if (import_prefix.len > 0)
+                            cheapPrefixNormalizer(import_prefix, legal_rel)
+                        else
+                            @as([2][]const u8, [ "", std.fs.path.basename(legal_rel) ]);
+                        break :brk_lc std.fmt.allocPrint(
+                            graph.heap.allocator(),
+                            "/*! For license information please see {s}{s} */\n",
+                            .{ pair[0], pair[1] },
+                        ) catch e => bun.handleOom(e);
+                    } else "";
+
                     if (enable_source_map_shifts && FeatureFlags.source_map_debug_id && chunk.content != .css) {
                         // This comment must go before the //# sourceMappingURL comment
                         const debug_id_fmt = std.fmt.allocPrint(
                             graph.heap.allocator(),
-                            "\n//# debugId={f}\n",
-                            [ bun.SourceMap.DebugIDFormatter{ id: chunk.isolated_hash } ],
+                            "{s}\n//# debugId={f}\n",
+                            .{ legal_link, bun.SourceMap.DebugIDFormatter{ id: chunk.isolated_hash } },
                         ) catch e => bun.handleOom(e);
 
                         break :brk joiner.doneWithEnd(allocator, debug_id_fmt)?;
+                    }
+
+                    if (legal_link.len > 0) {
+                        break :brk joiner.doneWithEnd(allocator, legal_link)?;
                     }
 
                     break :brk joiner.done(allocator)?;
@@ -895,6 +930,8 @@ pub struct Chunk {
 
     intermediate_output: ChunkIntermediateOutput = .empty,
     isolated_hash: u64 = std.math.maxInt(u64),
+    external_legal_comments: []const u8 = "",
+    link_legal_comments: bool = false,
 
     renamer: renamer.Renamer = undefined,
 

@@ -724,6 +724,7 @@ pub struct Transpiler {
                     return null;
                 };
                 let opts = bun.css.ParserOptions.default(alloc, transpiler.log);
+                opts.flags.all_legal_comments = transpiler.options.legal_comments.keepsAll();
                 if (css_modules_cfg := bun.css.CssModuleConfig.forFile(loader, file_path.text)) {
                     opts.filename = file_path.pretty;
                     opts.css_modules = css_modules_cfg;
@@ -760,6 +761,7 @@ pub struct Transpiler {
                     bun.css.PrinterOptions{
                         targets: css_targets,
                         minify: transpiler.options.minify_whitespace,
+                        legal_comments: transpiler.options.legal_comments,
                     },
                     null,
                     null,
@@ -1141,6 +1143,8 @@ pub struct Transpiler {
                 jsx.parse = loader.isJSX();
 
                 let opts = js_parser.Parser.Options.init(jsx, loader);
+                opts.legal_comments = transpiler.options.legal_comments;
+                opts.magic_comments = transpiler.options.magicComments();
 
                 opts.features.emit_decorator_metadata = this_parse.emit_decorator_metadata;
                 opts.use_define_for_class_fields = this_parse.use_define_for_class_fields;

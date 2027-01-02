@@ -288,7 +288,7 @@ extern "C" bool Bun__AOT__admittedCode(BunAOTBytes image, JSC::AOT::Wire::Admitt
 
 extern "C" void Bun__reportUnhandledError(JSC::JSGlobalObject*, JSC::EncodedJSValue);
 
-extern "C" bool Bun__AOT__evaluateEntryModule(JSC::JSGlobalObject* globalObject, uint32_t moduleIndex)
+extern "C" JSC::EncodedJSValue Bun__AOT__evaluateEntryModulePromise(JSC::JSGlobalObject* globalObject, uint32_t moduleIndex)
 {
     auto& vm = JSC::getVM(globalObject);
     JSC::JSLockHolder locker(vm);
@@ -299,8 +299,10 @@ extern "C" bool Bun__AOT__evaluateEntryModule(JSC::JSGlobalObject* globalObject,
             auto tableModules = image->programTables().modules();
             std::optional<uint32_t> entryIdx;
             for (uint32_t i = 0; i < tableModules.size(); ++i) {
-                if (tableModules[i].isEntryPoint())
+                if (tableModules[i].isEntryPoint()) {
                     entryIdx = i;
+                    break;
+                }
             }
             if (entryIdx)
                 mainModuleID = JSC::AOT::ModuleID(*entryIdx);
@@ -311,27 +313,33 @@ extern "C" bool Bun__AOT__evaluateEntryModule(JSC::JSGlobalObject* globalObject,
         auto val = ex->value();
         (void)scope.tryClearException();
         Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(val));
-        return false;
+        return JSC::JSValue::encode(JSC::JSValue());
     }
     defaultGlobalObject(globalObject)->drainMicrotasks();
     if (auto* ex = scope.exception()) {
         auto val = ex->value();
         (void)scope.tryClearException();
         Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(val));
-        return false;
+        return JSC::JSValue::encode(JSC::JSValue());
     }
     if (promise && promise->status() == JSC::JSPromise::Status::Rejected) {
+        promise->markAsHandled();
         Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(promise->result()));
-        return false;
+        return JSC::JSValue::encode(JSC::JSValue());
     }
     Bun::didEvaluateMainModule(globalObject, mainModuleID);
     if (auto* ex = scope.exception()) {
         auto val = ex->value();
         (void)scope.tryClearException();
         Bun__reportUnhandledError(globalObject, JSC::JSValue::encode(val));
-        return false;
+        return JSC::JSValue::encode(JSC::JSValue());
     }
-    return true;
+    return JSC::JSValue::encode(promise ? JSC::JSValue(promise) : JSC::jsUndefined());
+}
+
+extern "C" bool Bun__AOT__evaluateEntryModule(JSC::JSGlobalObject* globalObject, uint32_t moduleIndex)
+{
+    return JSC::JSValue::decode(Bun__AOT__evaluateEntryModulePromise(globalObject, moduleIndex)) != JSC::JSValue();
 }
 
 extern "C" bool Bun__AOT__admitsUnknownJavaScript(BunAOTBytes image)

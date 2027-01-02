@@ -665,6 +665,7 @@ const alloc = transpiler.allocator;
             return null; }); });
             var opts = bun.css.ParserOptions.default(alloc, transpiler.log);
             _ = &opts;
+            opts.flags.all_legal_comments = transpiler.options.legal_comments.keepsAll();
             if (bun.css.CssModuleConfig.forFile(loader, file_path.text)) |css_modules_cfg| {
                 _ = &css_modules_cfg;
                 opts.filename = file_path.pretty;
@@ -692,7 +693,7 @@ _ = ((transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "
             _ = &sym_list;
             var symbols = bun.ast.Symbol.Map{ .symbols_for_source = bun.ast.Symbol.NestedList.fromBorrowedSliceDangerous((&sym_list)[0..1]) };
             _ = &symbols;
-            const result = (switch (sheet.toCss(alloc, bun.css.PrinterOptions{ .targets = css_targets, .minify = transpiler.options.minify_whitespace }, null, null, (&symbols))) {
+            const result = (switch (sheet.toCss(alloc, bun.css.PrinterOptions{ .targets = css_targets, .minify = transpiler.options.minify_whitespace, .legal_comments = transpiler.options.legal_comments }, null, null, (&symbols))) {
 .result => |v| v,
 .err => |e| {
 _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.allocator, "{f} while printing", .{ e }));
@@ -866,6 +867,8 @@ if (source.isWebAssembly()) {
             jsx.parse = loader.isJSX();
             var opts = js_parser.Parser.Options.init(jsx, loader);
             _ = &opts;
+            opts.legal_comments = transpiler.options.legal_comments;
+            opts.magic_comments = transpiler.options.magicComments();
             opts.features.emit_decorator_metadata = this_parse.emit_decorator_metadata;
             opts.use_define_for_class_fields = this_parse.use_define_for_class_fields;
             opts.features.standard_decorators = ((!loader.isTypeScript()) or (!(this_parse.experimental_decorators or this_parse.emit_decorator_metadata)));

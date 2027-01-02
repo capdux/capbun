@@ -6,7 +6,7 @@ pub struct CharAndCount {
 
     pub const Array = [char_freq_count]CharAndCount;
 
-    fn lessThan(ctx: void, a: CharAndCount, b: CharAndCount): bool {
+    static fn lessThan(ctx: void, a: CharAndCount, b: CharAndCount): bool {
         * = ctx;
         if (a.count != b.count) {
             return a.count > b.count;
@@ -50,11 +50,17 @@ fn scanBig(out: *align(1) Buffer, text: string, delta: i32) {
         deltas[@as(usize, c)] += delta;
     }
 
-    freqs[0..26].* = deltas['a' .. 'a' + 26].*;
-    freqs[26 .. 26 * 2].* = deltas['A' .. 'A' + 26].*;
-    freqs[26 * 2 .. 62].* = deltas['0' .. '0' + 10].*;
-    freqs[62] = deltas['_'];
-    freqs[63] = deltas['$'];
+    let i: usize = 0;
+    while (i < 26) : (i += 1) {
+        freqs[i] += deltas['a' + i];
+        freqs[26 + i] += deltas['A' + i];
+    }
+    i = 0;
+    while (i < 10) : (i += 1) {
+        freqs[52 + i] += deltas['0' + i];
+    }
+    freqs[62] += deltas['_'];
+    freqs[63] += deltas['$'];
 }
 
 fn scanSmall(out: *align(1) Buffer, text: string, delta: i32) {
@@ -65,7 +71,7 @@ fn scanSmall(out: *align(1) Buffer, text: string, delta: i32) {
         const i: usize = switch (c) {
             'a'..='z' => @as(usize, @intCast(c)) - 'a',
             'A'..='Z' => @as(usize, @intCast(c)) - ('A' - 26),
-            '0'..='9' => @as(usize, @intCast(c)) + (53 - '0'),
+            '0'..='9' => @as(usize, @intCast(c)) + (52 - '0'),
             '_' => 62,
             '$' => 63,
             else => continue,

@@ -23,7 +23,7 @@ fn CpOptType(comptime __T: type) type { if (@typeInfo(__T) == .optional) return 
 fn CpUnwrapOpt(comptime __T: type) type { if (@typeInfo(__T) == .optional) return @typeInfo(__T).optional.child; return __T; }
 fn cp_opt_is_null(v: anytype) bool { const __T = @TypeOf(v); if (comptime @typeInfo(__T) == .optional) return v == null; return false; }
 fn cp_opt_unwrap(v: anytype) CpUnwrapOpt(@TypeOf(v)) { const __T = @TypeOf(v); if (comptime @typeInfo(__T) == .optional) { return v.?; } else { return v; } }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -1866,7 +1866,7 @@ pub fn appendManifestDependencies(manager: *Install.PackageManager, lockfile: *L
         var di: u32 = 0;
         _ = &di;
         while ((di < total_len)) : (di = (di + 1)) {
-            const dep_id = (if (comptime @typeInfo(DependencyID) == .@"enum" and (@typeInfo(@TypeOf((off + di))) == .int or @typeInfo(@TypeOf((off + di))) == .comptime_int)) @as(DependencyID, @enumFromInt((off + di))) else if (comptime @typeInfo(DependencyID) == .int) (if (comptime @typeInfo(@TypeOf((off + di))) == .@"enum") cp_cast_int(DependencyID, @intFromEnum((off + di))) else if (comptime @typeInfo(@TypeOf((off + di))) == .pointer and @typeInfo(@TypeOf((off + di))).pointer.size != .slice) cp_cast_int(DependencyID, @intFromPtr((off + di))) else cp_cast_int(DependencyID, (off + di))) else if (comptime @typeInfo(DependencyID) == .float) cp_cast_float(DependencyID, (off + di)) else @as(DependencyID, (off + di)));
+            const dep_id = (blk_as_29: { const __cp_cv_29 = (off + di); break :blk_as_29 (if (comptime @typeInfo(DependencyID) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_29)) == .int or @typeInfo(@TypeOf(__cp_cv_29)) == .comptime_int)) @as(DependencyID, @enumFromInt(__cp_cv_29)) else if (comptime @typeInfo(DependencyID) == .int) cp_cast_int(DependencyID, __cp_cv_29) else if (comptime @typeInfo(DependencyID) == .float) cp_cast_float(DependencyID, __cp_cv_29) else @as(DependencyID, __cp_cv_29)); });
             const dep = lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
             if ((dep.behavior.peer or dep.behavior.workspace)) {
                 continue;
@@ -2426,7 +2426,16 @@ pub fn mergePackageExtensionsIntoPackageJSON(allocator: Allocator, scratch: Allo
                 _ = try val_buf.append(44);
             }
             _ = try val_buf.appendSlice("\n    ");
-            _ = try appendJsonEscapedString((&val_buf), ext.key);
+            var ext_key_out = ext.key;
+            _ = &ext_key_out;
+            if (splitLocator(ext.key)) |sp| {
+                _ = &sp;
+                const stripped_range = stripNpmProtocol(sp[1]);
+                if ((stripped_range.len != sp[1].len)) {
+                    ext_key_out = try std.fmt.allocPrint(scratch, "{s}@{s}", .{ sp[0], stripped_range });
+                }
+            }
+            _ = try appendJsonEscapedString((&val_buf), ext_key_out);
             _ = try val_buf.appendSlice(": {");
             var first_sec = true;
             _ = &first_sec;
@@ -2511,16 +2520,16 @@ pub fn recordAppliedExtensions(lockfile: *Lockfile, allocator: Allocator, pkg_na
         }
         const gop = try lockfile.package_extensions.applied.getOrPut(allocator, pkg_key);
         if ((!gop.found_existing)) {
-            gop.key_ptr.* = try (blk_u_34: {
-            break :blk_u_34 allocator.dupe(u8, pkg_key);
+            gop.key_ptr.* = try (blk_u_35: {
+            break :blk_u_35 allocator.dupe(u8, pkg_key);
 
 });
             gop.value_ptr.* = .{};
         }
         for (cp_iter_slice(added)) |item| {
             _ = &item;
-            const duped = try (blk_u_36: {
-            break :blk_u_36 allocator.dupe(u8, item.name);
+            const duped = try (blk_u_37: {
+            break :blk_u_37 allocator.dupe(u8, item.name);
 
 });
             if ((item.kind == 0)) {
@@ -2663,8 +2672,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         }
         var scratch_arena = std.heap.ArenaAllocator.init(allocator);
         _ = &scratch_arena;
-        var _guard_arena = DeinitGuard(@TypeOf(scratch_arena)){ .target = (blk_u_37: {
-        break :blk_u_37 (&scratch_arena);
+        var _guard_arena = DeinitGuard(@TypeOf(scratch_arena)){ .target = (blk_u_38: {
+        break :blk_u_38 (&scratch_arena);
 
 }) };
         _ = &_guard_arena;
@@ -2681,8 +2690,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         if ((rc_open == .result)) {
             var rc_fd = rc_open.result;
             _ = &rc_fd;
-            var _guard_rc = CloseGuard(@TypeOf(rc_fd)){ .target = (blk_u_38: {
-            break :blk_u_38 (&rc_fd);
+            var _guard_rc = CloseGuard(@TypeOf(rc_fd)){ .target = (blk_u_39: {
+            break :blk_u_39 (&rc_fd);
 
 }) };
             _ = &_guard_rc;
@@ -2722,8 +2731,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                     if ((parent_open == .result)) {
                         var p_fd = parent_open.result;
                         _ = &p_fd;
-                        var _guard_p = CloseGuard(@TypeOf(p_fd)){ .target = (blk_u_39: {
-                        break :blk_u_39 (&p_fd);
+                        var _guard_p = CloseGuard(@TypeOf(p_fd)){ .target = (blk_u_40: {
+                        break :blk_u_40 (&p_fd);
 
 }) };
                         _ = &_guard_p;
@@ -2752,8 +2761,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
                             if ((home_open == .result)) {
                                 var h_fd = home_open.result;
                                 _ = &h_fd;
-                                var _guard_h = CloseGuard(@TypeOf(h_fd)){ .target = (blk_u_40: {
-                                break :blk_u_40 (&h_fd);
+                                var _guard_h = CloseGuard(@TypeOf(h_fd)){ .target = (blk_u_41: {
+                                break :blk_u_41 (&h_fd);
 
 }) };
                                 _ = &_guard_h;
@@ -2772,8 +2781,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         _ = try validateAndResolveYarnRcExtensions(manager, (&yarnrc));
         var entries = try parseBerryEntries(allocator, data);
         _ = &entries;
-        var _guard_entries = BerryEntriesGuard{ .allocator = allocator, .list = (blk_u_41: {
-        break :blk_u_41 (&entries);
+        var _guard_entries = BerryEntriesGuard{ .allocator = allocator, .list = (blk_u_42: {
+        break :blk_u_42 (&entries);
 
 }) };
         _ = &_guard_entries;
@@ -2819,8 +2828,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         var ei: usize = 0;
         _ = &ei;
         while ((ei < entries.items.len)) : (ei = (ei + 1)) {
-            var entry = (blk_u_42: {
-            break :blk_u_42 (&entries.items[@as(usize, @intCast(ei))]);
+            var entry = (blk_u_43: {
+            break :blk_u_43 (&entries.items[@as(usize, @intCast(ei))]);
 
 });
             _ = &entry;
@@ -2872,8 +2881,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
         {
             var pkg_fd = (blk_catch_17: { break :blk_catch_17 ((bun.sys.File.openat(dir, "package.json", bun.O.RDONLY, 0).unwrap()) catch |__ce_17| { _ = &__ce_17; return error.InvalidPackageJSON; }); });
             _ = &pkg_fd;
-            var _guard_fd = CloseGuard(@TypeOf(pkg_fd)){ .target = (blk_u_44: {
-            break :blk_u_44 (&pkg_fd);
+            var _guard_fd = CloseGuard(@TypeOf(pkg_fd)){ .target = (blk_u_45: {
+            break :blk_u_45 (&pkg_fd);
 
 }) };
             _ = &_guard_fd;
@@ -2883,8 +2892,8 @@ pub fn migrateYarnBerryLockfile(lockfile: *Lockfile, manager: *Install.PackageMa
             var path_buf: bun.PathBuffer = undefined;
             _ = &path_buf;
             const fd_path = (blk_catch_19: { break :blk_catch_19 ((bun.getFdPath(pkg_fd.handle, (&path_buf))) catch |__ce_19| { _ = &__ce_19; return error.InvalidPackageJSON; }); });
-            root_pkg_path = try (blk_u_45: {
-            break :blk_u_45 scratch.dupe(u8, fd_path);
+            root_pkg_path = try (blk_u_46: {
+            break :blk_u_46 scratch.dupe(u8, fd_path);
 
 });
             const source = logger.Source.initPathString(root_pkg_path, root_contents);
@@ -2936,7 +2945,9 @@ else => null,
                     }
                     var ws_map = Lockfile.Package.WorkspaceMap.init(scratch);
                     _ = &ws_map;
-                    _ = (blk_catch_23: { break :blk_catch_23 ((ws_map.processNamesArray(scratch, (&manager.workspace_package_json_cache), log, ws_arr, (&source), ws_sec.expr.loc, null)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 0; }); });
+                    var ws_json_cache: Install.PackageManager.WorkspacePackageJSONCache = .{};
+                    _ = &ws_json_cache;
+                    _ = (blk_catch_23: { break :blk_catch_23 ((ws_map.processNamesArray(scratch, (&ws_json_cache), log, ws_arr, (&source), ws_sec.expr.loc, null)) catch |__ce_23| { _ = &__ce_23; break :blk_catch_23 0; }); });
                     var string_buf = lockfile.stringBuf();
                     _ = &string_buf;
                     var ws_it = ws_map.map.iterator();
@@ -2986,8 +2997,8 @@ else => null,
                     if ((ws_open == .result)) {
                         var wfd = ws_open.result;
                         _ = &wfd;
-                        var _guard_w = CloseGuard(@TypeOf(wfd)){ .target = (blk_u_49: {
-                        break :blk_u_49 (&wfd);
+                        var _guard_w = CloseGuard(@TypeOf(wfd)){ .target = (blk_u_50: {
+                        break :blk_u_50 (&wfd);
 
 }) };
                         _ = &_guard_w;
@@ -3071,8 +3082,8 @@ else => null,
             const ws_json_rel = try std.fmt.allocPrintSentinel(scratch, "{s}/package.json", .{ (ws.*).path }, 0);
             var wfd = (blk_catch_26: { break :blk_catch_26 ((bun.sys.File.openat(dir, ws_json_rel, bun.O.RDONLY, 0).unwrap()) catch |__ce_26| { _ = &__ce_26; return error.InvalidPackageJSON; }); });
             _ = &wfd;
-            var _guard_wfd = CloseGuard(@TypeOf(wfd)){ .target = (blk_u_52: {
-            break :blk_u_52 (&wfd);
+            var _guard_wfd = CloseGuard(@TypeOf(wfd)){ .target = (blk_u_53: {
+            break :blk_u_53 (&wfd);
 
 }) };
             _ = &_guard_wfd;
@@ -3106,8 +3117,8 @@ else => null,
         var i: usize = 0;
         _ = &i;
         while ((i < entries.items.len)) : (i = (i + 1)) {
-            var entry = (blk_u_53: {
-            break :blk_u_53 (&entries.items[@as(usize, @intCast(i))]);
+            var entry = (blk_u_54: {
+            break :blk_u_54 (&entries.items[@as(usize, @intCast(i))]);
 
 });
             _ = &entry;
@@ -3473,7 +3484,7 @@ else => null,
             var di: u32 = 0;
             _ = &di;
             while ((di < deps_slice.len)) : (di = (di + 1)) {
-                const dep_id = (if (comptime @typeInfo(DependencyID) == .@"enum" and (@typeInfo(@TypeOf((deps_slice.off + di))) == .int or @typeInfo(@TypeOf((deps_slice.off + di))) == .comptime_int)) @as(DependencyID, @enumFromInt((deps_slice.off + di))) else if (comptime @typeInfo(DependencyID) == .int) (if (comptime @typeInfo(@TypeOf((deps_slice.off + di))) == .@"enum") cp_cast_int(DependencyID, @intFromEnum((deps_slice.off + di))) else if (comptime @typeInfo(@TypeOf((deps_slice.off + di))) == .pointer and @typeInfo(@TypeOf((deps_slice.off + di))).pointer.size != .slice) cp_cast_int(DependencyID, @intFromPtr((deps_slice.off + di))) else cp_cast_int(DependencyID, (deps_slice.off + di))) else if (comptime @typeInfo(DependencyID) == .float) cp_cast_float(DependencyID, (deps_slice.off + di)) else @as(DependencyID, (deps_slice.off + di)));
+                const dep_id = (blk_as_68: { const __cp_cv_68 = (deps_slice.off + di); break :blk_as_68 (if (comptime @typeInfo(DependencyID) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_68)) == .int or @typeInfo(@TypeOf(__cp_cv_68)) == .comptime_int)) @as(DependencyID, @enumFromInt(__cp_cv_68)) else if (comptime @typeInfo(DependencyID) == .int) cp_cast_int(DependencyID, __cp_cv_68) else if (comptime @typeInfo(DependencyID) == .float) cp_cast_float(DependencyID, __cp_cv_68) else @as(DependencyID, __cp_cv_68)); });
                 const dep = lockfile.buffers.dependencies.items[@as(usize, @intCast(dep_id))];
                 const str_bytes = lockfile.buffers.string_bytes.items;
                 const dep_name = (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(str_bytes);
@@ -3682,7 +3693,7 @@ else => null,
         }
         _ = try lockfile.buffers.trees.append(allocator, Lockfile.Tree{ .id = 0, .parent = Lockfile.Tree.invalid_id, .dependency_id = Lockfile.Tree.root_dep_id, .dependencies = .{ .off = 0, .len = 0 } });
         _ = try lockfile.resolve(log);
-        _ = try lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true);
+        _ = try lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true, true);
         {
             const pkgs = lockfile.packages.slice();
             const pkg_names = pkgs.items(.name);
@@ -3702,7 +3713,8 @@ else => null,
                 if ((!(if (@typeInfo(@TypeOf(pkg_resolutions[@as(usize, @intCast(pi))])) == .@"enum") @intFromEnum(pkg_resolutions[@as(usize, @intCast(pi))]) else pkg_resolutions[@as(usize, @intCast(pi))].value).npm.url.isEmpty())) {
                     continue;
                 }
-                const manifest_opt = manager.manifests.byNameHash(manager, manager.scopeForPackageName(pkg_names[@as(usize, @intCast(pi))].slice(lockfile.buffers.string_bytes.items)), pkg_name_hashes[@as(usize, @intCast(pi))], .load_from_memory_fallback_to_disk, false);
+                const pkg_name_str = pkg_names[@as(usize, @intCast(pi))].slice(lockfile.buffers.string_bytes.items);
+                const manifest_opt = manager.manifests.byNameHash(manager, manager.scopeForPackageName(pkg_name_str), pkg_name_str, pkg_name_hashes[@as(usize, @intCast(pi))], .load_from_memory_fallback_to_disk, false);
                 const manifest = ((manifest_opt) orelse continue);
                 const pkg_opt = manifest.findByVersion((if (@typeInfo(@TypeOf(pkg_resolutions[@as(usize, @intCast(pi))])) == .@"enum") @intFromEnum(pkg_resolutions[@as(usize, @intCast(pi))]) else pkg_resolutions[@as(usize, @intCast(pi))].value).npm.version);
                 const pkg_m = ((pkg_opt) orelse continue);
@@ -3775,8 +3787,10 @@ else => null,
         _ = &root_rewrote_ranges;
         var root_added_patches = false;
         _ = &root_added_patches;
-        var root_other_edits = false;
-        _ = &root_other_edits;
+        var root_copied_catalogs = false;
+        _ = &root_copied_catalogs;
+        var root_copied_extensions = false;
+        _ = &root_copied_extensions;
         if (try rewriteSectionRangesJSON(allocator, root_cur, root_rewrites.items)) |rw| {
             _ = &rw;
             root_cur = rw;
@@ -3790,15 +3804,15 @@ else => null,
         if (try mergeCatalogsIntoPackageJSON(allocator, scratch, root_cur, root_manifest, (&yarnrc))) |mc| {
             _ = &mc;
             root_cur = mc;
-            root_other_edits = true;
+            root_copied_catalogs = true;
         }
         if (try mergePackageExtensionsIntoPackageJSON(allocator, scratch, root_cur, root_manifest, (&yarnrc))) |me| {
             _ = &me;
             root_cur = me;
-            root_other_edits = true;
+            root_copied_extensions = true;
         }
-        if (((root_rewrote_ranges or root_added_patches) or root_other_edits)) {
-            _ = try lockfile.pending_package_json_writes.append(allocator, Lockfile.PendingPackageJSONWrite{ .rel_path = "package.json", .bytes = root_cur, .rewrote_ranges = root_rewrote_ranges, .added_patches = root_added_patches });
+        if ((((root_rewrote_ranges or root_added_patches) or root_copied_catalogs) or root_copied_extensions)) {
+            _ = try lockfile.pending_package_json_writes.append(allocator, Lockfile.PendingPackageJSONWrite{ .rel_path = "package.json", .bytes = root_cur, .rewrote_ranges = root_rewrote_ranges, .added_patches = root_added_patches, .copied_catalogs = root_copied_catalogs, .copied_extensions = root_copied_extensions });
         }
         var wi: usize = 0;
         _ = &wi;

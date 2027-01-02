@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -811,11 +811,27 @@ else => continue,
                 (chunk.*).content.javascript.module_info = null;
             }
         }
+        const base_additional_count = c.parse_graph.additional_output_files.items.len;
+        if (c.options.legal_comments.hasExternalFile()) {
+            if (c.options.compile) {
+                _ = try c.log.addError(null, Logger.Loc.Empty, "Cannot use \"linked\" or \"external\" legal comments with --compile");
+                return error.BuildFailed;
+            }
+            for (cp_mut_slice(&chunks)) |*chunk_lc| {
+                _ = &chunk_lc;
+                if (((chunk_lc.*).external_legal_comments.len > 0)) {
+                    const legal_path = try strings.concat(bun.default_allocator, (&.{ (chunk_lc.*).final_rel_path, ".LEGAL.txt" }));
+                    const legal_input_path = bun.handleOom(bun.default_allocator.dupe(u8, legal_path));
+                    const legal_bytes = bun.handleOom(bun.default_allocator.dupe(u8, (chunk_lc.*).external_legal_comments));
+                    _ = bun.handleOom(c.parse_graph.additional_output_files.append(bun.default_allocator, options.OutputFile.init(.{ .data = .{ .buffer = .{ .data = legal_bytes, .allocator = bun.default_allocator } }, .hash = null, .loader = .text, .input_loader = .file, .output_path = legal_path, .output_kind = .asset, .input_path = legal_input_path, .side = null, .entry_point_index = null, .is_executable = false })));
+                }
+            }
+        }
         var output_files = try OutputFileListBuilder.init(bun.default_allocator, c, chunks, c.parse_graph.additional_output_files.items.len);
         _ = &output_files;
         const root_path = c.resolver.opts.output_dir;
         const is_standalone = c.options.compile_to_standalone_html;
-        const more_than_one_output = ((!is_standalone) and ((((c.parse_graph.additional_output_files.items.len > 0) or c.options.generate_bytecode_cache) or (has_css_chunk and has_js_chunk)) or (has_html_chunk and (has_js_chunk or has_css_chunk))));
+        const more_than_one_output = ((!is_standalone) and ((((base_additional_count > 0) or c.options.generate_bytecode_cache) or (has_css_chunk and has_js_chunk)) or (has_html_chunk and (has_js_chunk or has_css_chunk))));
         if ((((!c.resolver.opts.compile) and more_than_one_output) and (!c.resolver.opts.supports_multiple_outputs))) {
             _ = try c.log.addError(null, Logger.Loc.Empty, "cannot write multiple output files without an output directory");
             return error.MultipleOutputFilesWithoutOutputDir;
@@ -840,15 +856,15 @@ else => continue,
         var ___guard_sms_moved = false; _ = &___guard_sms_moved;
         defer if (!___guard_sms_moved) { ___guard_sms_moved = true; cp_drop(_guard_sms); };
         if (is_standalone) {
-            var scc = bun.handleOom((blk_u_16: {
-            break :blk_u_16 bun.default_allocator.alloc(OptionalString, chunks.len);
+            var scc = bun.handleOom((blk_u_17: {
+            break :blk_u_17 bun.default_allocator.alloc(OptionalString, chunks.len);
 
 }));
             _ = &scc;
             _ = @memset(scc, null);
             standalone_chunk_contents = scc;
-            var sms = bun.handleOom((blk_u_17: {
-            break :blk_u_17 bun.default_allocator.alloc(OptionalString, chunks.len);
+            var sms = bun.handleOom((blk_u_18: {
+            break :blk_u_18 bun.default_allocator.alloc(OptionalString, chunks.len);
 
 }));
             _ = &sms;
@@ -857,8 +873,8 @@ else => continue,
             {
                 var ci: usize = 0;
                 _ = &ci;
-                const __end_18 = chunks.len;
-                while (ci < __end_18) : (ci += 1) {
+                const __end_19 = chunks.len;
+                while (ci < __end_19) : (ci += 1) {
                     const chunk_item = (&chunks[@as(usize, @intCast(ci))]);
                     if ((chunk_item.content == .html)) {
                         continue;
@@ -977,8 +993,8 @@ sms[@as(usize, @intCast(ci))] = output_source_map;
                         {
                             var ci: usize = 0;
                             _ = &ci;
-                            const __end_21 = chunks.len;
-                            while (ci < __end_21) : (ci += 1) {
+                            const __end_22 = chunks.len;
+                            while (ci < __end_22) : (ci += 1) {
                                 if (sms[@as(usize, @intCast(ci))]) |output_source_map| {
                                     _ = &output_source_map;
                                     const chunk = (&chunks[@as(usize, @intCast(ci))]);
@@ -991,8 +1007,8 @@ sms[@as(usize, @intCast(ci))] = output_source_map;
                                             return e; }); });
                                         }
                                     }
-                                    switch (jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&pathbuf), .{ .data = jsc.Node.StringOrBuffer{ .buffer = bun.api.node.Buffer{ .buffer = .{ .ptr = (blk_u_22: {
-                                    break :blk_u_22 @constCast(output_source_map.ptr);
+                                    switch (jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&pathbuf), .{ .data = jsc.Node.StringOrBuffer{ .buffer = bun.api.node.Buffer{ .buffer = .{ .ptr = (blk_u_23: {
+                                    break :blk_u_23 @constCast(output_source_map.ptr);
 
 }), .len = @as(u32, @truncate(output_source_map.len)), .byte_len = @as(u32, @truncate(output_source_map.len)) } } }, .encoding = .buffer, .dirfd = .fromStdDir(root_dir), .file = .{ .path = .{ .string = bun.PathString.init(source_map_final_rel_path) } } })) {
 .err => |e| {
@@ -1016,8 +1032,8 @@ _ = try c.log.addSysError(bun.default_allocator, e, "writing sourcemap for chunk
             {
                 var chunk_index_in_chunks_list: usize = 0;
                 _ = &chunk_index_in_chunks_list;
-                const __end_23 = chunks.len;
-                while (chunk_index_in_chunks_list < __end_23) : (chunk_index_in_chunks_list += 1) {
+                const __end_24 = chunks.len;
+                while (chunk_index_in_chunks_list < __end_24) : (chunk_index_in_chunks_list += 1) {
                     const chunk = (&chunks[@as(usize, @intCast(chunk_index_in_chunks_list))]);
                     if ((is_standalone and (chunk.content != .html))) {
                         var sm_index: ?u32 = null;
@@ -1028,8 +1044,8 @@ _ = try c.log.addSysError(bun.default_allocator, e, "writing sourcemap for chunk
                             if (sms[@as(usize, @intCast(chunk_index_in_chunks_list))]) |output_source_map| {
                                 _ = &output_source_map;
                                 sms[@as(usize, @intCast(chunk_index_in_chunks_list))] = null;
-                                var source_map_final_rel_path = bun.handleOom((blk_u_24: {
-                                break :blk_u_24 bun.default_allocator.alloc(u8, (chunk.final_rel_path.len + ".map".len));
+                                var source_map_final_rel_path = bun.handleOom((blk_u_25: {
+                                break :blk_u_25 bun.default_allocator.alloc(u8, (chunk.final_rel_path.len + ".map".len));
 
 }));
                                 _ = &source_map_final_rel_path;
@@ -1051,16 +1067,16 @@ _ = try c.log.addSysError(bun.default_allocator, e, "writing sourcemap for chunk
                     _ = &code_result;
                     var sourcemap_output_file: ?options.OutputFile = null;
                     _ = &sourcemap_output_file;
-                    const input_path = try (blk_u_25: {
-                    break :blk_u_25 bun.default_allocator.dupe(u8, (if (chunk.entry_point.is_entry_point) c.parse_graph.input_files.items(.source)[@as(usize, @intCast(chunk.entry_point.source_index))].path.text else chunk.final_rel_path));
+                    const input_path = try (blk_u_26: {
+                    break :blk_u_26 bun.default_allocator.dupe(u8, (if (chunk.entry_point.is_entry_point) c.parse_graph.input_files.items(.source)[@as(usize, @intCast(chunk.entry_point.source_index))].path.text else chunk.final_rel_path));
 
 });
                     const sm_kind = chunk.content.sourcemap(c.options.source_maps, c.options.omit_css_sourcemaps);
                     switch (sm_kind) {
 .external, .linked => {
 const output_source_map = (blk_catch_19: { break :blk_catch_19 ((chunk.output_source_map.finalize(bun.default_allocator, code_result.shifts)) catch |__ce_19| { _ = &__ce_19; @panic("Failed to allocate memory for external source map"); }); });
-                    var source_map_final_rel_path = bun.handleOom((blk_u_26: {
-                    break :blk_u_26 bun.default_allocator.alloc(u8, (chunk.final_rel_path.len + ".map".len));
+                    var source_map_final_rel_path = bun.handleOom((blk_u_27: {
+                    break :blk_u_27 bun.default_allocator.alloc(u8, (chunk.final_rel_path.len + ".map".len));
 
 }));
                     _ = &source_map_final_rel_path;
@@ -1144,13 +1160,13 @@ else => .server,
                                 defer {
                                 _ = cached_bytecode.deref();
                                 }
-                                const signed_buf = bun.handleOom((blk_u_27: {
-                                break :blk_u_27 bun.default_allocator.alloc(u8, (bytecode.len + 24));
+                                const signed_buf = bun.handleOom((blk_u_28: {
+                                break :blk_u_28 bun.default_allocator.alloc(u8, (bytecode.len + 24));
 
 }));
                                 _ = @memcpy(signed_buf[0..bytecode.len], bytecode);
                                 (signed_buf[bytecode.len..][0..8]).* = ("BUNJSC01").*;
-                                _ = std.mem.writeInt(u64, signed_buf[(bytecode.len + 8)..][0..8], (if (comptime @typeInfo(@TypeOf(bytecode.len)) == .@"enum") cp_cast_int(u64, @intFromEnum(bytecode.len)) else if (comptime @typeInfo(@TypeOf(bytecode.len)) == .pointer and @typeInfo(@TypeOf(bytecode.len)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(bytecode.len)) else cp_cast_int(u64, bytecode.len)), .little);
+                                _ = std.mem.writeInt(u64, signed_buf[(bytecode.len + 8)..][0..8], cp_cast_int(u64, bytecode.len), .little);
                                 _ = std.mem.writeInt(u64, signed_buf[(bytecode.len + 16)..][0..8], std.hash.Fnv1a_64.hash(bytecode), .little);
                                 var source_provider_url_str = source_provider_url.toSlice(bun.default_allocator);
                                 _ = &source_provider_url_str;
@@ -1161,8 +1177,8 @@ else => .server,
                                 _ = debug("Bytecode cache generated {s}: {f}", .{ source_provider_url_str.slice(), bun.fmt.size(signed_buf.len, .{ .space_between_number_and_unit = true }) });
                                 _ = @memcpy(fdpath[0..chunk.final_rel_path.len], chunk.final_rel_path);
                                 (fdpath[chunk.final_rel_path.len..][0..bun.bytecode_extension.len]).* = bun.bytecode_extension.*;
-                                break :brk options.OutputFile.init(.{ .output_path = bun.handleOom((blk_u_28: {
-                                break :blk_u_28 bun.default_allocator.dupe(u8, source_provider_url_str.slice());
+                                break :brk options.OutputFile.init(.{ .output_path = bun.handleOom((blk_u_29: {
+                                break :blk_u_29 bun.default_allocator.dupe(u8, source_provider_url_str.slice());
 
 })), .input_path = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, ("{s}" ++ bun.bytecode_extension), .{ chunk.final_rel_path })), .input_loader = .js, .hash = (if ((chunk.template.placeholder.hash != null)) bun.hash(signed_buf) else null), .output_kind = .bytecode, .loader = .file, .size = @as(u32, @truncate(signed_buf.len)), .display_size = @as(u32, @truncate(signed_buf.len)), .data = .{ .buffer = .{ .data = signed_buf, .allocator = bun.default_allocator } }, .side = side, .entry_point_index = null, .is_executable = false });
                             } else {
@@ -1198,12 +1214,12 @@ else => .server,
                     }
                     const entry_point_index: ?u32 = (if ((output_kind == .@"entry-point")) (chunk.entry_point.source_index - entry_point_offset) else null);
                     chunk.final_output_size = code_result.buffer.len;
-                    const chunk_index = output_files.insertForChunk(options.OutputFile.init(.{ .data = .{ .buffer = .{ .data = code_result.buffer, .allocator = Chunk.IntermediateOutput.allocatorForSize(code_result.buffer.len) } }, .hash = chunk.template.placeholder.hash, .hash_width = ((chunk.template.placeholder.hash_width) orelse (((chunk.template.hashPlaceholderWidth()) orelse (8)))), .loader = chunk.content.loader(), .input_path = input_path, .display_size = @as(u32, @truncate(display_size)), .output_kind = output_kind, .input_loader = (if (chunk.entry_point.is_entry_point) c.parse_graph.input_files.items(.loader)[@as(usize, @intCast(chunk.entry_point.source_index))] else .js), .output_path = try (blk_u_29: {
-                    break :blk_u_29 bun.default_allocator.dupe(u8, chunk.final_rel_path);
+                    const chunk_index = output_files.insertForChunk(options.OutputFile.init(.{ .data = .{ .buffer = .{ .data = code_result.buffer, .allocator = Chunk.IntermediateOutput.allocatorForSize(code_result.buffer.len) } }, .hash = chunk.template.placeholder.hash, .hash_width = ((chunk.template.placeholder.hash_width) orelse (((chunk.template.hashPlaceholderWidth()) orelse (8)))), .loader = chunk.content.loader(), .input_path = input_path, .display_size = @as(u32, @truncate(display_size)), .output_kind = output_kind, .input_loader = (if (chunk.entry_point.is_entry_point) c.parse_graph.input_files.items(.loader)[@as(usize, @intCast(chunk.entry_point.source_index))] else .js), .output_path = try (blk_u_30: {
+                    break :blk_u_30 bun.default_allocator.dupe(u8, chunk.final_rel_path);
 
 }), .is_executable = chunk.flags.is_executable, .source_map_index = source_map_index, .bytecode_index = bytecode_index, .module_info_index = module_info_index, .side = side, .entry_point_index = entry_point_index, .referenced_css_chunks = (switch (chunk.content) {
-.javascript => |js| (blk_u_30: {
-                    break :blk_u_30 @ptrCast(try bun.default_allocator.dupe(u32, js.css_chunks));
+.javascript => |js| (blk_u_31: {
+                    break :blk_u_31 @ptrCast(try bun.default_allocator.dupe(u32, js.css_chunks));
 
 }),
 .css => &.{},

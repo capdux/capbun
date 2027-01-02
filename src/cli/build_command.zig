@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -230,6 +230,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
             this_transpiler.options.deprecated_namespace_object_setters = ctx.bundler_options.deprecated_namespace_object_setters;
             this_transpiler.options.banner = ctx.bundler_options.banner;
             this_transpiler.options.footer = ctx.bundler_options.footer;
+            this_transpiler.options.legal_comments = ctx.bundler_options.legal_comments;
             this_transpiler.options.drop = ctx.args.drop;
             this_transpiler.options.drop_labels = ctx.bundler_options.drop_labels;
             this_transpiler.options.bundler_feature_flags = Runtime.Features.initBundlerFeatureFlags(allocator, ctx.args.feature_flags);
@@ -558,8 +559,8 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                         const loc_pos = std.mem.readInt(u32, diag_bytes[(doff + 32)..][0..4], .little);
                         const msg_off = std.mem.readInt(u32, diag_bytes[(doff + 36)..][0..4], .little);
                         const msg_len = std.mem.readInt(u32, diag_bytes[(doff + 40)..][0..4], .little);
-                        const msg_end = ((if (comptime @typeInfo(@TypeOf(msg_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_off)) else if (comptime @typeInfo(@TypeOf(msg_off)) == .pointer and @typeInfo(@TypeOf(msg_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_off)) else cp_cast_int(usize, msg_off)) +| (if (comptime @typeInfo(@TypeOf(msg_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_len)) else if (comptime @typeInfo(@TypeOf(msg_len)) == .pointer and @typeInfo(@TypeOf(msg_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_len)) else cp_cast_int(usize, msg_len)));
-                        const msg_text = (if ((msg_end <= text_bytes.len)) text_bytes[(if (comptime @typeInfo(@TypeOf(msg_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_off)) else if (comptime @typeInfo(@TypeOf(msg_off)) == .pointer and @typeInfo(@TypeOf(msg_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_off)) else cp_cast_int(usize, msg_off))..msg_end] else "");
+                        const msg_end = (cp_cast_int(usize, msg_off) +| cp_cast_int(usize, msg_len));
+                        const msg_text = (if ((msg_end <= text_bytes.len)) text_bytes[cp_cast_int(usize, msg_off)..msg_end] else "");
                         const sev_tag: []const u8 = (if (aotUserDiagIsError(kind)) "<r><red>error<r><d>:<r>" else "<r><yellow>warn<r><d>:<r>");
                         const kname = aotUserDiagName(kind);
                         if ((msg_text.len > 0)) {
@@ -595,8 +596,8 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                         const loc_pos = std.mem.readInt(u32, err_bytes[(off + 32)..][0..4], .little);
                         const msg_off = std.mem.readInt(u32, err_bytes[(off + 36)..][0..4], .little);
                         const msg_len = std.mem.readInt(u32, err_bytes[(off + 40)..][0..4], .little);
-                        const msg_end = ((if (comptime @typeInfo(@TypeOf(msg_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_off)) else if (comptime @typeInfo(@TypeOf(msg_off)) == .pointer and @typeInfo(@TypeOf(msg_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_off)) else cp_cast_int(usize, msg_off)) +| (if (comptime @typeInfo(@TypeOf(msg_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_len)) else if (comptime @typeInfo(@TypeOf(msg_len)) == .pointer and @typeInfo(@TypeOf(msg_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_len)) else cp_cast_int(usize, msg_len)));
-                        const msg_text = (if ((msg_end <= text_bytes.len)) text_bytes[(if (comptime @typeInfo(@TypeOf(msg_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(msg_off)) else if (comptime @typeInfo(@TypeOf(msg_off)) == .pointer and @typeInfo(@TypeOf(msg_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(msg_off)) else cp_cast_int(usize, msg_off))..msg_end] else "");
+                        const msg_end = (cp_cast_int(usize, msg_off) +| cp_cast_int(usize, msg_len));
+                        const msg_text = (if ((msg_end <= text_bytes.len)) text_bytes[cp_cast_int(usize, msg_off)..msg_end] else "");
                         _ = Output.prettyErrorln("error: aot internal_err[{d}]: kind={d} fn={d} blk={d} val={d} layout={d} limit={d} count={d} loc=({d},{d}) msg=\"{s}\"", .{ rec_idx, kind, func_id, blk_id, val_id, layout_id, limit_id, count, loc_mod, loc_pos, msg_text });
                         rec_idx = (rec_idx + 1);
                     }
@@ -605,7 +606,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                     }
                     if ((bun.getenvZ("BUN_DEBUG_AOT") != null)) {
                         if ((err_bytes.len > 0)) {
-                            const dump_len = @min(err_bytes.len, (if (comptime @typeInfo(@TypeOf(128)) == .@"enum") cp_cast_int(usize, @intFromEnum(128)) else if (comptime @typeInfo(@TypeOf(128)) == .pointer and @typeInfo(@TypeOf(128)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(128)) else cp_cast_int(usize, 128)));
+                            const dump_len = @min(err_bytes.len, cp_cast_int(usize, 128));
                             var hex_buf: [256]u8 = undefined;
                             _ = &hex_buf;
                             var asc_buf: [128]u8 = undefined;
@@ -622,7 +623,7 @@ pub fn exec(ctx: Command.Context, fetcher: ?*BundleV2.DependenciesScanner) !void
                             _ = Output.prettyErrorln("aot internal_errs hex[{d}]: {s} | ascii: {s}", .{ dump_len, hex_buf[0..(dump_len * 2)], asc_buf[0..dump_len] });
                         }
                         if ((text_bytes.len > 0)) {
-                            _ = Output.prettyErrorln("aot text[{d}]: {s}", .{ @min(text_bytes.len, (if (comptime @typeInfo(@TypeOf(512)) == .@"enum") cp_cast_int(usize, @intFromEnum(512)) else if (comptime @typeInfo(@TypeOf(512)) == .pointer and @typeInfo(@TypeOf(512)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(512)) else cp_cast_int(usize, 512))), text_bytes[0..@min(text_bytes.len, (if (comptime @typeInfo(@TypeOf(512)) == .@"enum") cp_cast_int(usize, @intFromEnum(512)) else if (comptime @typeInfo(@TypeOf(512)) == .pointer and @typeInfo(@TypeOf(512)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(512)) else cp_cast_int(usize, 512)))] });
+                            _ = Output.prettyErrorln("aot text[{d}]: {s}", .{ @min(text_bytes.len, cp_cast_int(usize, 512)), text_bytes[0..@min(text_bytes.len, cp_cast_int(usize, 512))] });
                         }
                     }
                 }
@@ -1365,7 +1366,7 @@ _ = Output.err(e, "failed to write sourcemap file '{s}'", .{ map_basename });
                         }
                     }
                 }
-                const compiled_elapsed = @divTrunc(@as(i64, @truncate((std.time.nanoTimestamp() - bundled_end))), (if (comptime @typeInfo(@TypeOf(std.time.ns_per_ms)) == .@"enum") cp_cast_int(i64, @intFromEnum(std.time.ns_per_ms)) else if (comptime @typeInfo(@TypeOf(std.time.ns_per_ms)) == .pointer and @typeInfo(@TypeOf(std.time.ns_per_ms)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(std.time.ns_per_ms)) else cp_cast_int(i64, std.time.ns_per_ms)));
+                const compiled_elapsed = @divTrunc(@as(i64, @truncate((std.time.nanoTimestamp() - bundled_end))), cp_cast_int(i64, std.time.ns_per_ms));
                 const compiled_elapsed_digit_count: isize = (switch (compiled_elapsed) {
 0...9 => 3,
 10...99 => 2,
@@ -1374,7 +1375,7 @@ _ = Output.err(e, "failed to write sourcemap file '{s}'", .{ map_basename });
 else => 0,
 });
                 const padding_buf: []const u8 = "                ";
-                const padding_ = padding_buf[0..(if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(compiled_elapsed_digit_count)) == .@"enum") cp_cast_int(i32, @intFromEnum(compiled_elapsed_digit_count)) else if (comptime @typeInfo(@TypeOf(compiled_elapsed_digit_count)) == .pointer and @typeInfo(@TypeOf(compiled_elapsed_digit_count)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(compiled_elapsed_digit_count)) else cp_cast_int(i32, compiled_elapsed_digit_count)))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (comptime @typeInfo(@TypeOf(compiled_elapsed_digit_count)) == .@"enum") cp_cast_int(i32, @intFromEnum(compiled_elapsed_digit_count)) else if (comptime @typeInfo(@TypeOf(compiled_elapsed_digit_count)) == .pointer and @typeInfo(@TypeOf(compiled_elapsed_digit_count)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(compiled_elapsed_digit_count)) else cp_cast_int(i32, compiled_elapsed_digit_count)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(compiled_elapsed_digit_count)) == .@"enum") cp_cast_int(i32, @intFromEnum(compiled_elapsed_digit_count)) else if (comptime @typeInfo(@TypeOf(compiled_elapsed_digit_count)) == .pointer and @typeInfo(@TypeOf(compiled_elapsed_digit_count)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(compiled_elapsed_digit_count)) else cp_cast_int(i32, compiled_elapsed_digit_count)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(compiled_elapsed_digit_count)) == .@"enum") cp_cast_int(i32, @intFromEnum(compiled_elapsed_digit_count)) else if (comptime @typeInfo(@TypeOf(compiled_elapsed_digit_count)) == .pointer and @typeInfo(@TypeOf(compiled_elapsed_digit_count)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(compiled_elapsed_digit_count)) else cp_cast_int(i32, compiled_elapsed_digit_count)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (comptime @typeInfo(@TypeOf(compiled_elapsed_digit_count)) == .@"enum") cp_cast_int(i32, @intFromEnum(compiled_elapsed_digit_count)) else if (comptime @typeInfo(@TypeOf(compiled_elapsed_digit_count)) == .pointer and @typeInfo(@TypeOf(compiled_elapsed_digit_count)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(compiled_elapsed_digit_count)) else cp_cast_int(i32, compiled_elapsed_digit_count)))) else cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(compiled_elapsed_digit_count)) == .@"enum") cp_cast_int(i32, @intFromEnum(compiled_elapsed_digit_count)) else if (comptime @typeInfo(@TypeOf(compiled_elapsed_digit_count)) == .pointer and @typeInfo(@TypeOf(compiled_elapsed_digit_count)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(compiled_elapsed_digit_count)) else cp_cast_int(i32, compiled_elapsed_digit_count))))];
+                const padding_ = padding_buf[0..cp_cast_int(usize, cp_cast_int(i32, compiled_elapsed_digit_count))];
                 _ = Output.pretty("{s}", .{ padding_ });
                 _ = Output.printElapsedStdoutTrim(@as(f64, @floatFromInt(compiled_elapsed)));
                 _ = Output.pretty(" <green>compile<r>  <b><blue>{s}{s}<r>", .{ outfile, (if (((compile_target.os == .windows) and (!strings.hasSuffixComptime(outfile, ".exe")))) ".exe" else "") });
@@ -1421,8 +1422,8 @@ else => 0,
                 _ = try writer.writeAll(rel_path);
                 if (Output.enable_ansi_colors_stdout) {
                     const warn_threshold: usize = (switch ((f.*).output_kind) {
-.@"entry-point", .chunk => (if (comptime @typeInfo(@TypeOf((128 * 1024))) == .@"enum") cp_cast_int(usize, @intFromEnum((128 * 1024))) else if (comptime @typeInfo(@TypeOf((128 * 1024))) == .pointer and @typeInfo(@TypeOf((128 * 1024))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((128 * 1024))) else cp_cast_int(usize, (128 * 1024))),
-.asset => (if (comptime @typeInfo(@TypeOf(((16 * 1024) * 1024))) == .@"enum") cp_cast_int(usize, @intFromEnum(((16 * 1024) * 1024))) else if (comptime @typeInfo(@TypeOf(((16 * 1024) * 1024))) == .pointer and @typeInfo(@TypeOf(((16 * 1024) * 1024))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(((16 * 1024) * 1024))) else cp_cast_int(usize, ((16 * 1024) * 1024))),
+.@"entry-point", .chunk => cp_cast_int(usize, (128 * 1024)),
+.asset => cp_cast_int(usize, ((16 * 1024) * 1024)),
 else => std.math.maxInt(usize),
 });
                     if (((f.*).size > warn_threshold)) {
@@ -1529,7 +1530,7 @@ pub fn exitOrWatch(code: u8, watch: bool) noreturn {
 
 pub fn printSummary(bundled_end: i128, minify_duration: u64, minified: bool, input_code_length: usize, reachable_file_count: usize, output_files: []const options.OutputFile) void {
         const padding_buf: []const u8 = "                ";
-        const bundle_until_now = @divTrunc(@as(i64, @truncate((bundled_end - bun.cli.start_time))), (if (comptime @typeInfo(@TypeOf(std.time.ns_per_ms)) == .@"enum") cp_cast_int(i64, @intFromEnum(std.time.ns_per_ms)) else if (comptime @typeInfo(@TypeOf(std.time.ns_per_ms)) == .pointer and @typeInfo(@TypeOf(std.time.ns_per_ms)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(std.time.ns_per_ms)) else cp_cast_int(i64, std.time.ns_per_ms)));
+        const bundle_until_now = @divTrunc(@as(i64, @truncate((bundled_end - bun.cli.start_time))), cp_cast_int(i64, std.time.ns_per_ms));
         const bundle_elapsed = (if (minified) (bundle_until_now - @as(i64, @intCast(minify_duration))) else bundle_until_now);
         const minified_digit_count: usize = (switch (minify_duration) {
 0...9 => 3,
@@ -1557,7 +1558,7 @@ else => 0,
                 _ = Output.prettyln("  <green>minify<r>  -{f} <d>(estimate)<r>", .{ bun.fmt.size(@as(usize, @intCast(delta)), .{}) });
             } else {
                 if (((-delta) > 1024)) {
-                    _ = Output.prettyln("  <b>minify<r>   +{f} <d>(estimate)<r>", .{ bun.fmt.size((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf((-delta))) == .@"enum") cp_cast_int(i32, @intFromEnum((-delta))) else if (comptime @typeInfo(@TypeOf((-delta))) == .pointer and @typeInfo(@TypeOf((-delta))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((-delta))) else cp_cast_int(i32, (-delta))))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (comptime @typeInfo(@TypeOf((-delta))) == .@"enum") cp_cast_int(i32, @intFromEnum((-delta))) else if (comptime @typeInfo(@TypeOf((-delta))) == .pointer and @typeInfo(@TypeOf((-delta))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((-delta))) else cp_cast_int(i32, (-delta))))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf((-delta))) == .@"enum") cp_cast_int(i32, @intFromEnum((-delta))) else if (comptime @typeInfo(@TypeOf((-delta))) == .pointer and @typeInfo(@TypeOf((-delta))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((-delta))) else cp_cast_int(i32, (-delta))))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf((-delta))) == .@"enum") cp_cast_int(i32, @intFromEnum((-delta))) else if (comptime @typeInfo(@TypeOf((-delta))) == .pointer and @typeInfo(@TypeOf((-delta))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((-delta))) else cp_cast_int(i32, (-delta))))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (comptime @typeInfo(@TypeOf((-delta))) == .@"enum") cp_cast_int(i32, @intFromEnum((-delta))) else if (comptime @typeInfo(@TypeOf((-delta))) == .pointer and @typeInfo(@TypeOf((-delta))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((-delta))) else cp_cast_int(i32, (-delta))))) else cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf((-delta))) == .@"enum") cp_cast_int(i32, @intFromEnum((-delta))) else if (comptime @typeInfo(@TypeOf((-delta))) == .pointer and @typeInfo(@TypeOf((-delta))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((-delta))) else cp_cast_int(i32, (-delta))))), .{}) });
+                    _ = Output.prettyln("  <b>minify<r>   +{f} <d>(estimate)<r>", .{ bun.fmt.size(cp_cast_int(usize, cp_cast_int(i32, (-delta))), .{}) });
                 } else {
                     _ = Output.prettyln("  <b>minify<r>", .{});
                 }
@@ -1570,7 +1571,7 @@ else => 0,
 1000...9999 => 0,
 else => 0,
 });
-        _ = Output.pretty("{s}", .{ padding_buf[0..(if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(bundle_elapsed_digit_count)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle_elapsed_digit_count)) else if (comptime @typeInfo(@TypeOf(bundle_elapsed_digit_count)) == .pointer and @typeInfo(@TypeOf(bundle_elapsed_digit_count)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle_elapsed_digit_count)) else cp_cast_int(i32, bundle_elapsed_digit_count)))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (comptime @typeInfo(@TypeOf(bundle_elapsed_digit_count)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle_elapsed_digit_count)) else if (comptime @typeInfo(@TypeOf(bundle_elapsed_digit_count)) == .pointer and @typeInfo(@TypeOf(bundle_elapsed_digit_count)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle_elapsed_digit_count)) else cp_cast_int(i32, bundle_elapsed_digit_count)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(bundle_elapsed_digit_count)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle_elapsed_digit_count)) else if (comptime @typeInfo(@TypeOf(bundle_elapsed_digit_count)) == .pointer and @typeInfo(@TypeOf(bundle_elapsed_digit_count)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle_elapsed_digit_count)) else cp_cast_int(i32, bundle_elapsed_digit_count)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(bundle_elapsed_digit_count)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle_elapsed_digit_count)) else if (comptime @typeInfo(@TypeOf(bundle_elapsed_digit_count)) == .pointer and @typeInfo(@TypeOf(bundle_elapsed_digit_count)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle_elapsed_digit_count)) else cp_cast_int(i32, bundle_elapsed_digit_count)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (comptime @typeInfo(@TypeOf(bundle_elapsed_digit_count)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle_elapsed_digit_count)) else if (comptime @typeInfo(@TypeOf(bundle_elapsed_digit_count)) == .pointer and @typeInfo(@TypeOf(bundle_elapsed_digit_count)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle_elapsed_digit_count)) else cp_cast_int(i32, bundle_elapsed_digit_count)))) else cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(bundle_elapsed_digit_count)) == .@"enum") cp_cast_int(i32, @intFromEnum(bundle_elapsed_digit_count)) else if (comptime @typeInfo(@TypeOf(bundle_elapsed_digit_count)) == .pointer and @typeInfo(@TypeOf(bundle_elapsed_digit_count)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(bundle_elapsed_digit_count)) else cp_cast_int(i32, bundle_elapsed_digit_count))))] });
+        _ = Output.pretty("{s}", .{ padding_buf[0..cp_cast_int(usize, cp_cast_int(i32, bundle_elapsed_digit_count))] });
         _ = Output.printElapsedStdoutTrim(@as(f64, @floatFromInt(bundle_elapsed)));
         _ = Output.prettyln("  <green>bundle<r>  {d} modules", .{ reachable_file_count });
 }
@@ -1860,13 +1861,13 @@ pub fn emitAotProgram(allocator: std.mem.Allocator, entry_points: []const []cons
 }
 
 pub fn formatWitnessPos(texts: *const aot_compile.SourceTexts, cwd: []const u8, mod_id: u32, byte_off: u32, buf: []u8) []const u8 {
-        if (((mod_id == std.math.maxInt(u32)) or ((if (comptime @typeInfo(@TypeOf(mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_id)) else if (comptime @typeInfo(@TypeOf(mod_id)) == .pointer and @typeInfo(@TypeOf(mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_id)) else cp_cast_int(usize, mod_id)) >= texts.modules.items.len))) {
+        if (((mod_id == std.math.maxInt(u32)) or (cp_cast_int(usize, mod_id) >= texts.modules.items.len))) {
             return "";
         }
-        if (texts.isRuntime((if (comptime @typeInfo(@TypeOf(mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_id)) else if (comptime @typeInfo(@TypeOf(mod_id)) == .pointer and @typeInfo(@TypeOf(mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_id)) else cp_cast_int(usize, mod_id)))) {
+        if (texts.isRuntime(cp_cast_int(usize, mod_id))) {
             return "";
         }
-        const full_path = texts.path((if (comptime @typeInfo(@TypeOf(mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_id)) else if (comptime @typeInfo(@TypeOf(mod_id)) == .pointer and @typeInfo(@TypeOf(mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_id)) else cp_cast_int(usize, mod_id)));
+        const full_path = texts.path(cp_cast_int(usize, mod_id));
         if ((full_path.len == 0)) {
             return "";
         }
@@ -1875,8 +1876,8 @@ pub fn formatWitnessPos(texts: *const aot_compile.SourceTexts, cwd: []const u8, 
         if (((((cwd.len > 0) and (full_path.len > (cwd.len + 1))) and std.mem.startsWith(u8, full_path, cwd)) and ((full_path[@as(usize, @intCast(cwd.len))] == 47) or (full_path[@as(usize, @intCast(cwd.len))] == 92)))) {
             rel_path = full_path[(cwd.len + 1)..];
         }
-        const src = texts.modules.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(mod_id)) else if (comptime @typeInfo(@TypeOf(mod_id)) == .pointer and @typeInfo(@TypeOf(mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mod_id)) else cp_cast_int(usize, mod_id))))].function_source.items;
-        const limit = @min((if (comptime @typeInfo(@TypeOf(byte_off)) == .@"enum") cp_cast_int(usize, @intFromEnum(byte_off)) else if (comptime @typeInfo(@TypeOf(byte_off)) == .pointer and @typeInfo(@TypeOf(byte_off)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(byte_off)) else cp_cast_int(usize, byte_off)), src.len);
+        const src = texts.modules.items[@as(usize, @intCast(cp_cast_int(usize, mod_id)))].function_source.items;
+        const limit = @min(cp_cast_int(usize, byte_off), src.len);
         var line: usize = 1;
         _ = &line;
         var col: usize = 1;
@@ -1987,7 +1988,7 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
             while (((off + 24) <= builtins_bytes.len)) : (off = (off + 24)) {
                 const builtin_id = std.mem.readInt(u32, builtins_bytes[off..][0..4], .little);
                 const uses_mask = std.mem.readInt(u32, builtins_bytes[(off + 4)..][0..4], .little);
-                if ((((uses_mask & cp_shl(1, 7)) != 0) or ((uses_mask & (~(if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u32, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1)) else cp_cast_int(u32, 1)))) == 0))) {
+                if ((((uses_mask & cp_shl(1, 7)) != 0) or ((uses_mask & (~cp_cast_int(u32, 1))) == 0))) {
                     continue;
                 }
                 const l1 = (blk_u_34: {
@@ -2107,13 +2108,13 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
 
 }) else 0);
                 const is_internal = ((bn > 0) and (bname_buf[0] == 37));
-                if (used_witness[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(feat)) == .@"enum") cp_cast_int(usize, @intFromEnum(feat)) else if (comptime @typeInfo(@TypeOf(feat)) == .pointer and @typeInfo(@TypeOf(feat)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(feat)) else cp_cast_int(usize, feat))))]) |existing| {
+                if (used_witness[@as(usize, @intCast(cp_cast_int(usize, feat)))]) |existing| {
                     _ = &existing;
                     if ((existing.is_internal and (!is_internal))) {
-                        used_witness[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(feat)) == .@"enum") cp_cast_int(usize, @intFromEnum(feat)) else if (comptime @typeInfo(@TypeOf(feat)) == .pointer and @typeInfo(@TypeOf(feat)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(feat)) else cp_cast_int(usize, feat))))] = TrimFeatureWitness{ .builtin_id = bid, .loc_mod = lmod, .loc_pos = lpos, .is_internal = is_internal };
+                        used_witness[@as(usize, @intCast(cp_cast_int(usize, feat)))] = TrimFeatureWitness{ .builtin_id = bid, .loc_mod = lmod, .loc_pos = lpos, .is_internal = is_internal };
                     }
                 } else {
-                    used_witness[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(feat)) == .@"enum") cp_cast_int(usize, @intFromEnum(feat)) else if (comptime @typeInfo(@TypeOf(feat)) == .pointer and @typeInfo(@TypeOf(feat)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(feat)) else cp_cast_int(usize, feat))))] = TrimFeatureWitness{ .builtin_id = bid, .loc_mod = lmod, .loc_pos = lpos, .is_internal = is_internal };
+                    used_witness[@as(usize, @intCast(cp_cast_int(usize, feat)))] = TrimFeatureWitness{ .builtin_id = bid, .loc_mod = lmod, .loc_pos = lpos, .is_internal = is_internal };
                 }
             }
             const fcount = (blk_u_41: {
@@ -2136,7 +2137,7 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                 if (((dlen == 0) or (feat_idx >= 512))) {
                     continue;
                 }
-                if (used_witness[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(feat_idx)) == .@"enum") cp_cast_int(usize, @intFromEnum(feat_idx)) else if (comptime @typeInfo(@TypeOf(feat_idx)) == .pointer and @typeInfo(@TypeOf(feat_idx)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(feat_idx)) else cp_cast_int(usize, feat_idx))))]) |w| {
+                if (used_witness[@as(usize, @intCast(cp_cast_int(usize, feat_idx)))]) |w| {
                     _ = &w;
                     const bn = (if ((w.builtin_id != std.math.maxInt(u32))) (blk_u_43: {
                     break :blk_u_43 Bun__AOT__formatBuiltinName(w.builtin_id, (&bname_buf), bname_buf.len);
@@ -2166,7 +2167,7 @@ pub fn emitExplainTrimReport(allocator: std.mem.Allocator, res: anytype, texts: 
                     if (((dlen == 0) or (feat_idx >= 512))) {
                         continue;
                     }
-                    if ((used_witness[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(feat_idx)) == .@"enum") cp_cast_int(usize, @intFromEnum(feat_idx)) else if (comptime @typeInfo(@TypeOf(feat_idx)) == .pointer and @typeInfo(@TypeOf(feat_idx)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(feat_idx)) else cp_cast_int(usize, feat_idx))))] == null)) {
+                    if ((used_witness[@as(usize, @intCast(cp_cast_int(usize, feat_idx)))] == null)) {
                         _ = Output.prettyErrorln("aot: trim: removed {s}: unused", .{ disp_buf[0..dlen] });
                     }
                 }

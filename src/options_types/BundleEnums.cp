@@ -53,3 +53,38 @@ export enum BundlePackage {
 
     pub const Map = bun.StringArrayHashMapUnmanaged(BundlePackage);
 }
+
+export enum LegalComments: u8 {
+    marked_inline,
+    @"inline",
+    none,
+    eof,
+    linked,
+    external,
+
+    pub fn isInline(is_marked: bool): bool {
+        return _ == LegalComments.@"inline" || (is_marked && _ == LegalComments.marked_inline);
+    }
+
+    pub fn isExtracted(): bool {
+        return _ == LegalComments.eof || _.hasExternalFile();
+    }
+
+    pub fn hasExternalFile(): bool {
+        return _ == LegalComments.linked || _ == LegalComments.external;
+    }
+
+    pub fn keepsAll(): bool {
+        return _ != LegalComments.marked_inline && _ != LegalComments.none;
+    }
+
+    pub const Map = bun.ComptimeStringMap(LegalComments, [
+        [ "none", .none ],
+        [ "inline", .@"inline" ],
+        [ "eof", .eof ],
+        [ "linked", .linked ],
+        [ "external", .external ],
+    ]);
+
+    pub const values_str: []const u8 = "\"none\", \"inline\", \"eof\", \"linked\", \"external\"";
+}

@@ -1366,7 +1366,7 @@ pub fn Package(comptime SemverIntType: type): type {
 
             // -- Cloning
             {
-                const package_name: ExternalString = string_builder.appendWithHash(ExternalString, manifest.name(), manifest.pkg.name.hash);
+                const package_name: ExternalString = string_builder.append(ExternalString, manifest.name());
                 package.name_hash = package_name.hash;
                 package.name = package_name.value;
                 package.resolution = Resolution{
@@ -1719,28 +1719,75 @@ pub fn Package(comptime SemverIntType: type): type {
             switch (dependency_version.tag) {
                 .folder => {
                     const base_dir = if (pm.project_root.len > 0) pm.project_root else FileSystem.instance.top_level_dir;
-                    const relative = Path.relative(
+                    const folder_str = dependency_version.value.folder;
+                    const raw_folder = folder_str.slice(buf);
+                    let norm_buf: bun.PathBuffer = undefined;
+                    let folder_path = raw_folder;
+                    if (raw_folder.len <= norm_buf.len && std.mem.indexOfScalar(u8, raw_folder, '\\') != null) {
+                        bun.copy(u8, norm_buf[0..raw_folder.len], raw_folder);
+                        let ci: usize = 0;
+                        while (ci < raw_folder.len) : (ci += 1) {
+                            if (norm_buf[ci] == '\\') norm_buf[ci] = '/';
+                        }
+                        folder_path = norm_buf[0..raw_folder.len];
+                    }
+                    let relative = Path.relative(
                         base_dir,
                         Path.joinAbsString(
                             base_dir,
                             [
                                 source.path.name.dir,
-                                dependency_version.value.folder.slice(buf),
+                                folder_path,
                             ],
                             .auto,
                         ),
                     );
+                    let rel_buf: bun.PathBuffer = undefined;
+                    if (relative.len <= rel_buf.len && std.mem.indexOfScalar(u8, relative, '\\') != null) {
+                        bun.copy(u8, rel_buf[0..relative.len], relative);
+                        let ci: usize = 0;
+                        while (ci < relative.len) : (ci += 1) {
+                            if (rel_buf[ci] == '\\') rel_buf[ci] = '/';
+                        }
+                        relative = rel_buf[0..relative.len];
+                    }
+                    while (strings.hasPrefixComptime(relative, "./")) {
+                        relative = relative["./".len..];
+                    }
                     // if relative is empty, we are linking the package to itself
                     dependency_version.value.folder = string_builder.append(String, if (relative.len == 0) "." else relative);
                 },
                 .symlink => {
-                    const sym_val = dependency_version.value.symlink.slice(buf);
+                    const sym_str = dependency_version.value.symlink;
+                    const sym_val = sym_str.slice(buf);
                     if (Dependency.isLinkPath(sym_val) && sym_val.len < bun.MAX_PATH_BYTES) {
                         const base_dir = if (pm.project_root.len > 0) pm.project_root else FileSystem.instance.top_level_dir;
-                        const relative = Path.relative(
+                        let norm_buf: bun.PathBuffer = undefined;
+                        let sym_path = sym_val;
+                        if (std.mem.indexOfScalar(u8, sym_val, '\\') != null) {
+                            bun.copy(u8, norm_buf[0..sym_val.len], sym_val);
+                            let ci: usize = 0;
+                            while (ci < sym_val.len) : (ci += 1) {
+                                if (norm_buf[ci] == '\\') norm_buf[ci] = '/';
+                            }
+                            sym_path = norm_buf[0..sym_val.len];
+                        }
+                        let relative = Path.relative(
                             base_dir,
-                            Path.joinAbsString(base_dir, [source.path.name.dir, sym_val], .auto),
+                            Path.joinAbsString(base_dir, [source.path.name.dir, sym_path], .auto),
                         );
+                        let rel_buf: bun.PathBuffer = undefined;
+                        if (relative.len <= rel_buf.len && std.mem.indexOfScalar(u8, relative, '\\') != null) {
+                            bun.copy(u8, rel_buf[0..relative.len], relative);
+                            let ci: usize = 0;
+                            while (ci < relative.len) : (ci += 1) {
+                                if (rel_buf[ci] == '\\') rel_buf[ci] = '/';
+                            }
+                            relative = rel_buf[0..relative.len];
+                        }
+                        while (strings.hasPrefixComptime(relative, "./")) {
+                            relative = relative["./".len..];
+                        }
                         if (relative.len == 0) {
                             dependency_version.value.symlink = string_builder.append(String, ".");
                         } else if (relative[0] != '.' && !std.fs.path.isAbsolute(relative)) {

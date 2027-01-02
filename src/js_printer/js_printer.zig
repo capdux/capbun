@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -88,6 +88,7 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start: usize, comptime __c
 
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else { return @typeName(__cp_T); } }
 pub const SourceMap = @import("../sourcemap/sourcemap.zig");
+pub const ast_trivia = @import("../ast/trivia.zig");
 pub const analyze_transpiled_module = @import("../bundler/analyze_transpiled_module.zig");
 pub const fs = @import("../resolver/fs.zig");
 pub const importRecord = @import("../options_types/import_record.zig");
@@ -394,6 +395,7 @@ pub const Options = struct {
     ts_enums: Ast.TsEnumsMap = .{},
     line_offset_tables: ?SourceMap.LineOffsetTable.List = null,
     mangled_props: ?*const bun.bundle_v2.MangledProps,
+    trivia: ast_trivia.Trivia = ast_trivia.Trivia.EMPTY,
     
 pub fn requireOrImportMetaForSource(self: Options, id: u32, was_unwrapped_require: bool) RequireOrImportMeta {
             if ((self.require_or_import_meta_for_source_callback.ctx == null)) {
@@ -793,6 +795,7 @@ const U16Slice = []const u16;
 const string = []const u8;
 const hex_chars = "0123456789ABCDEF";
 var empty_comments: [0]G.Comment = undefined;
+var empty_expr_comments: [0]ast_trivia.ExprComment = undefined;
 const first_ascii = 32;
 const last_ascii = 126;
 const first_high_surrogate = 55296;
@@ -949,7 +952,7 @@ pub fn estimateLengthForUTF8(input: []const u8, comptime ascii_only: bool, compt
 else => unreachable,
 })), char_len, i32, 0);
             if (canPrintWithoutEscape(i32, c, ascii_only)) {
-                len = (len + (if (comptime @typeInfo(@TypeOf(char_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(char_len)) else if (comptime @typeInfo(@TypeOf(char_len)) == .pointer and @typeInfo(@TypeOf(char_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(char_len)) else cp_cast_int(usize, char_len)));
+                len = (len + cp_cast_int(usize, char_len));
             } else {
                 if ((c <= 65535)) {
                     len = (len + 6);
@@ -979,7 +982,7 @@ pub fn writePreQuotedString(text_in: []const u8, comptime Writer: type, writer: 
 .utf8 => strings.wtf8ByteSequenceLengthWithInvalid(text[@as(usize, @intCast(i))]),
 .utf16 => 1,
 });
-            const clamped_width = @min((if (comptime @typeInfo(@TypeOf(width)) == .@"enum") cp_cast_int(usize, @intFromEnum(width)) else if (comptime @typeInfo(@TypeOf(width)) == .pointer and @typeInfo(@TypeOf(width)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(width)) else cp_cast_int(usize, width)), (n -| i));
+            const clamped_width = @min(cp_cast_int(usize, width), (n -| i));
             if (comptime (encoding == .utf8)) {
                 if ((text[@as(usize, @intCast(i))] >= 128)) {
                     const is_valid_utf8_or_wtf8 = ((width > 1) and (clamped_width == width));
@@ -990,12 +993,18 @@ pub fn writePreQuotedString(text_in: []const u8, comptime Writer: type, writer: 
 else => unreachable,
 })), width, i32, 0) else 0);
                     if ((decoded == 0)) {
+                        const rep = strings.convertUTF8BytesIntoUTF16(text[i..]);
+                        const bad_len: usize = @max(cp_cast_int(usize, rep.len), 1);
                         if (comptime json) {
-                            _ = try writer.writeByte(text[@as(usize, @intCast(i))]);
+                            _ = try writer.writeAll(text[i..(i + bad_len)]);
                         } else {
-                            _ = try writer.writeAll("\\ufffd");
+                            if (comptime ascii_only) {
+                                _ = try writer.writeAll("\\uFFFD");
+                            } else {
+                                _ = try writer.writeAll("\xEF\xBF\xBD");
+                            }
                         }
-                        i = (i + 1);
+                        i = (i + bad_len);
                         continue;
                     }
                 }
@@ -1014,7 +1023,7 @@ else => unreachable,
 },
 .latin1 => text[@as(usize, @intCast(i))],
 .utf16 => brk: {
-            break :brk (if (comptime @typeInfo(@TypeOf(text[@as(usize, @intCast(i))])) == .@"enum") cp_cast_int(i32, @intFromEnum(text[@as(usize, @intCast(i))])) else if (comptime @typeInfo(@TypeOf(text[@as(usize, @intCast(i))])) == .pointer and @typeInfo(@TypeOf(text[@as(usize, @intCast(i))])).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(text[@as(usize, @intCast(i))])) else cp_cast_int(i32, text[@as(usize, @intCast(i))]));
+            break :brk cp_cast_int(i32, text[@as(usize, @intCast(i))]);
 },
 });
             if (canPrintWithoutEscape(i32, c, ascii_only)) {
@@ -1131,7 +1140,7 @@ if ((quote_char == 96)) {
             i = (i + 1);
 },
 else => {
-i = (i + (if (comptime @typeInfo(@TypeOf(width)) == .@"enum") cp_cast_int(usize, @intFromEnum(width)) else if (comptime @typeInfo(@TypeOf(width)) == .pointer and @typeInfo(@TypeOf(width)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(width)) else cp_cast_int(usize, width)));
+i = (i + cp_cast_int(usize, width));
             if (((c <= 255) and (!json))) {
                 const k = @as(usize, @intCast(c));
                 const buf: [4]u8 = [4]u8{ 92, 120, hex_chars[@as(usize, @intCast((cp_shr(k, 4) & 15)))], hex_chars[@as(usize, @intCast((k & 15)))] };
@@ -1377,8 +1386,7 @@ pub fn printInternalBunImport(p: *Printer, imp: S.Import, comptime Statement: ty
                 _ = p.print("=");
                 _ = p.printSpaceBeforeIdentifier();
                 if (comptime (Statement == void)) {
-                    const empty_exprs: [0]Expr = undefined;
-                    _ = p.printRequireOrImportExpr(imp.import_record_index, false, empty_exprs[0..0], Expr.empty, Level.lowest, ExprFlag.Set.initEmpty());
+                    _ = p.printRequireOrImportExpr(imp.import_record_index, false, empty_expr_comments[0..0], Expr.empty, Level.lowest, ExprFlag.Set.initEmpty());
                 } else {
                     _ = p.print(statement);
                 }
@@ -1392,8 +1400,7 @@ pub fn printInternalBunImport(p: *Printer, imp: S.Import, comptime Statement: ty
                 _ = p.printSymbol(def_item.ref.?);
                 if (comptime (Statement == void)) {
                     _ = p.@"print = "();
-                    const empty_exprs: [0]Expr = undefined;
-                    _ = p.printRequireOrImportExpr(imp.import_record_index, false, empty_exprs[0..0], Expr.empty, Level.lowest, ExprFlag.Set.initEmpty());
+                    _ = p.printRequireOrImportExpr(imp.import_record_index, false, empty_expr_comments[0..0], Expr.empty, Level.lowest, ExprFlag.Set.initEmpty());
                 } else {
                     _ = p.@"print = "();
                     _ = p.print(statement);
@@ -1434,8 +1441,7 @@ pub fn printInternalBunImport(p: *Printer, imp: S.Import, comptime Statement: ty
                 _ = p.printWhitespacer(ws("} = "));
                 if (((imp.star_name_loc == null) and (imp.default_name == null))) {
                     if (comptime (Statement == void)) {
-                        const empty_exprs: [0]Expr = undefined;
-                        _ = p.printRequireOrImportExpr(imp.import_record_index, false, empty_exprs[0..0], Expr.empty, Level.lowest, ExprFlag.Set.initEmpty());
+                        _ = p.printRequireOrImportExpr(imp.import_record_index, false, empty_expr_comments[0..0], Expr.empty, Level.lowest, ExprFlag.Set.initEmpty());
                     } else {
                         _ = p.print(statement);
                     }
@@ -1471,7 +1477,7 @@ pub fn printInternalBunImport(p: *Printer, imp: S.Import, comptime Statement: ty
     }
     
 pub fn printSpaceBeforeIdentifier(p: *Printer) void {
-            if (((p.writer.written > 0) and (js_lexer.isIdentifierContinue((if (comptime @typeInfo(@TypeOf(p.writer.prevChar())) == .@"enum") cp_cast_int(i32, @intFromEnum(p.writer.prevChar())) else if (comptime @typeInfo(@TypeOf(p.writer.prevChar())) == .pointer and @typeInfo(@TypeOf(p.writer.prevChar())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(p.writer.prevChar())) else cp_cast_int(i32, p.writer.prevChar()))) or (p.writer.written == p.prev_reg_exp_end)))) {
+            if (((p.writer.written > 0) and (js_lexer.isIdentifierContinue(cp_cast_int(i32, p.writer.prevChar())) or (p.writer.written == p.prev_reg_exp_end)))) {
                 _ = p.print(" ");
             }
     }
@@ -1526,6 +1532,40 @@ _ = p.printNewline();
     }
     
 pub fn printBlockBody(p: *Printer, stmts: []const Stmt, tlmtlo: TopLevel) void {
+            var has_out_of_order_directive = false;
+            _ = &has_out_of_order_directive;
+            var seen_non_directive = false;
+            _ = &seen_non_directive;
+            for (cp_iter_slice(stmts)) |stmt| {
+                _ = &stmt;
+                if ((stmt.data == .s_directive)) {
+                    if (seen_non_directive) {
+                        has_out_of_order_directive = true;
+                        break;
+                    }
+                } else {
+                    if ((stmt.data != .s_comment)) {
+                        seen_non_directive = true;
+                    }
+                }
+            }
+            if (has_out_of_order_directive) {
+                for (cp_iter_slice(stmts)) |stmt| {
+                    _ = &stmt;
+                    if ((stmt.data == .s_directive)) {
+                        _ = p.printSemicolonIfNeeded();
+                        _ = ((p.printStmt(stmt, tlmtlo)) catch unreachable);
+                    }
+                }
+                for (cp_iter_slice(stmts)) |stmt| {
+                    _ = &stmt;
+                    if ((stmt.data != .s_directive)) {
+                        _ = p.printSemicolonIfNeeded();
+                        _ = ((p.printStmt(stmt, tlmtlo)) catch unreachable);
+                    }
+                }
+                return;
+            }
             for (cp_iter_slice(stmts)) |stmt| {
                 _ = &stmt;
                 _ = p.printSemicolonIfNeeded();
@@ -1856,8 +1896,8 @@ var bytes: [1]u8 = [1]u8{ (48 + @as(u8, @intCast(val))) };
 _ = p.print("10");
 },
 11...99 => {
-const buf = (blk_u_10: {
-                break :blk_u_10 ((p.writer.reserve(2)) catch unreachable)[0..2];
+const buf = (blk_u_13: {
+                break :blk_u_13 ((p.writer.reserve(2)) catch unreachable)[0..2];
 
 });
                 _ = formatUnsignedIntegerBetween(2, buf, val);
@@ -1867,8 +1907,8 @@ const buf = (blk_u_10: {
 _ = p.print("100");
 },
 101...999 => {
-const buf = (blk_u_11: {
-                break :blk_u_11 ((p.writer.reserve(3)) catch unreachable)[0..3];
+const buf = (blk_u_14: {
+                break :blk_u_14 ((p.writer.reserve(3)) catch unreachable)[0..3];
 
 });
                 _ = formatUnsignedIntegerBetween(3, buf, val);
@@ -1878,8 +1918,8 @@ const buf = (blk_u_11: {
 _ = p.print("1000");
 },
 1001...9999 => {
-const buf = (blk_u_12: {
-                break :blk_u_12 ((p.writer.reserve(4)) catch unreachable)[0..4];
+const buf = (blk_u_15: {
+                break :blk_u_15 ((p.writer.reserve(4)) catch unreachable)[0..4];
 
 });
                 _ = formatUnsignedIntegerBetween(4, buf, val);
@@ -1904,48 +1944,48 @@ _ = (if (comptime (!is_json)) p.print("1e8") else p.print("100000000"));
 _ = (if (comptime (!is_json)) p.print("1e9") else p.print("1000000000"));
 },
 10001...99999 => {
-const buf = (blk_u_13: {
-                break :blk_u_13 ((p.writer.reserve(5)) catch unreachable)[0..5];
+const buf = (blk_u_16: {
+                break :blk_u_16 ((p.writer.reserve(5)) catch unreachable)[0..5];
 
 });
                 _ = formatUnsignedIntegerBetween(5, buf, val);
                 _ = p.writer.advance(5);
 },
 100001...999999 => {
-const buf = (blk_u_14: {
-                break :blk_u_14 ((p.writer.reserve(6)) catch unreachable)[0..6];
+const buf = (blk_u_17: {
+                break :blk_u_17 ((p.writer.reserve(6)) catch unreachable)[0..6];
 
 });
                 _ = formatUnsignedIntegerBetween(6, buf, val);
                 _ = p.writer.advance(6);
 },
 1000001...9999999 => {
-const buf = (blk_u_15: {
-                break :blk_u_15 ((p.writer.reserve(7)) catch unreachable)[0..7];
+const buf = (blk_u_18: {
+                break :blk_u_18 ((p.writer.reserve(7)) catch unreachable)[0..7];
 
 });
                 _ = formatUnsignedIntegerBetween(7, buf, val);
                 _ = p.writer.advance(7);
 },
 10000001...99999999 => {
-const buf = (blk_u_16: {
-                break :blk_u_16 ((p.writer.reserve(8)) catch unreachable)[0..8];
+const buf = (blk_u_19: {
+                break :blk_u_19 ((p.writer.reserve(8)) catch unreachable)[0..8];
 
 });
                 _ = formatUnsignedIntegerBetween(8, buf, val);
                 _ = p.writer.advance(8);
 },
 100000001...999999999 => {
-const buf = (blk_u_17: {
-                break :blk_u_17 ((p.writer.reserve(9)) catch unreachable)[0..9];
+const buf = (blk_u_20: {
+                break :blk_u_20 ((p.writer.reserve(9)) catch unreachable)[0..9];
 
 });
                 _ = formatUnsignedIntegerBetween(9, buf, val);
                 _ = p.writer.advance(9);
 },
 1000000001...9999999999 => {
-const buf = (blk_u_18: {
-                break :blk_u_18 ((p.writer.reserve(10)) catch unreachable)[0..10];
+const buf = (blk_u_21: {
+                break :blk_u_21 ((p.writer.reserve(10)) catch unreachable)[0..10];
 
 });
                 _ = formatUnsignedIntegerBetween(10, buf, val);
@@ -1957,7 +1997,7 @@ _ = ((p.fmt("{d}", .{ val })) catch unreachable);
 }
                 return;
             }
-            _ = (blk_catch_18: { break :blk_catch_18 ((p.fmt("{d}", .{ float })) catch |__ce_18| { _ = &__ce_18;  }); });
+            _ = (blk_catch_20: { break :blk_catch_20 ((p.fmt("{d}", .{ float })) catch |__ce_20| { _ = &__ce_20;  }); });
     }
     
 pub fn printStringCharactersUTF8(e: *Printer, text: []const u8, quote: u8) void {
@@ -2027,8 +2067,7 @@ pub fn isUnboundIdentifier(p: *Printer, expr: *const Expr) bool {
             return (symbol.kind == .unbound);
     }
     
-pub fn printRequireOrImportExpr(p: *Printer, import_record_index: u32, was_unwrapped_require: bool, leading_interior_comments: []G.Comment, import_options: Expr, level_: Level, flags: ExprFlag.Set) void {
-            _ = &leading_interior_comments;
+pub fn printRequireOrImportExpr(p: *Printer, import_record_index: u32, was_unwrapped_require: bool, leading_interior_comments: []const ast_trivia.ExprComment, import_options: Expr, level_: Level, flags: ExprFlag.Set) void {
             var level = level_;
             _ = &level;
             const wrap = (level.gte(.@"new") or flags.contains(.forbid_call));
@@ -2200,6 +2239,7 @@ else => {
                     }
                 }
                 _ = p.print("(");
+                _ = p.printExprCommentsAtLoc(record.range.loc);
                 _ = p.printImportRecordPath(record);
                 _ = p.print(")");
                 if (wrap_with_to_esm) {
@@ -2217,6 +2257,7 @@ else => {
             const wrap_with_to_esm = record.flags.wrap_with_to_esm;
             if ((module_type != .internal_bake_dev)) {
                 _ = p.print("import(");
+                _ = p.printExprComments(leading_interior_comments);
                 _ = p.printImportRecordPath(record);
             } else {
                 _ = p.printSymbol(p.options.hmr_ref);
@@ -2614,11 +2655,13 @@ const has_pure_comment = ((e.can_be_unwrapped_if_unused == .if_unused) and p.opt
             if (((args.len > 0) or level.gte(.postfix))) {
                 _ = p.print("(");
                 if ((args.len > 0)) {
+                    _ = p.printExprCommentsAtLoc(args[0].loc);
                     _ = p.printExpr(args[0], .comma, ExprFlag.Set.initEmpty());
                     for (cp_iter_slice(args[1..])) |arg| {
                         _ = &arg;
                         _ = p.print(",");
                         _ = p.printSpace();
+                        _ = p.printExprCommentsAtLoc(arg.loc);
                         _ = p.printExpr(arg, .comma, ExprFlag.Set.initEmpty());
                     }
                 }
@@ -2676,11 +2719,13 @@ var wrap = (level.gte(.@"new") or flags.contains(.forbid_call));
             _ = p.print("(");
             const args = e.args.slice();
             if ((args.len > 0)) {
+                _ = p.printExprCommentsAtLoc(args[0].loc);
                 _ = p.printExpr(args[0], .comma, ExprFlag.Set.initEmpty());
                 for (cp_iter_slice(args[1..])) |arg| {
                     _ = &arg;
                     _ = p.print(",");
                     _ = p.printSpace();
+                    _ = p.printExprCommentsAtLoc(arg.loc);
                     _ = p.printExpr(arg, .comma, ExprFlag.Set.initEmpty());
                 }
             }
@@ -2741,7 +2786,7 @@ _ = p.printSpaceBeforeIdentifier();
 .e_require_string => |e| {
 if ((!rewrite_esm_to_cjs)) {
                 _ = p.addSourceMapping(expr.loc);
-                _ = p.printRequireOrImportExpr(e.import_record_index, (e.unwrapped_id != std.math.maxInt(u32)), (&empty_comments), Expr.empty, level, flags);
+                _ = p.printRequireOrImportExpr(e.import_record_index, (e.unwrapped_id != std.math.maxInt(u32)), empty_expr_comments[0..0], Expr.empty, level, flags);
             }
 },
 .e_require_resolve_string => |e| {
@@ -2784,6 +2829,7 @@ if (e.isImportRecordNull()) {
                 } else {
                     _ = p.print("import(");
                 }
+                _ = p.printExprComments(p.options.trivia.import_comments.at(ast_trivia.Loc{ .start = expr.loc.start }));
                 _ = p.printExpr(e.expr, .comma, ExprFlag.Set.initEmpty());
                 if ((!e.options.isMissing())) {
                     _ = p.printWhitespacer(ws(", "));
@@ -2795,7 +2841,7 @@ if (e.isImportRecordNull()) {
                 }
             } else {
                 _ = p.addSourceMapping(expr.loc);
-                _ = p.printRequireOrImportExpr(e.import_record_index, false, &.{}, e.options, level, flags);
+                _ = p.printRequireOrImportExpr(e.import_record_index, false, p.options.trivia.import_comments.at(ast_trivia.Loc{ .start = expr.loc.start }), e.options, level, flags);
             }
 },
 .e_dot => |e| {
@@ -3181,6 +3227,9 @@ else => {
                     _ = p.print(")");
                 } else {
                     _ = p.printExpr(tag, .postfix, ExprFlag.Set.initEmpty());
+                }
+                if ((((tag.data == .e_function) or (tag.data == .e_arrow)) and (e.head_loc.start > expr.loc.start))) {
+                    _ = p.addSourceMapping(e.head_loc);
                 }
             } else {
                 _ = p.addSourceMapping(expr.loc);
@@ -5113,6 +5162,12 @@ _ = p.printWhitespacer(ws(" with { type: \"xml\" }"));
 .copy => {
 _ = p.printWhitespacer(ws(" with { type: \"file\" }"));
 },
+.local_css => {
+_ = p.printWhitespacer(ws(" with { type: \"local-css\" }"));
+},
+.global_css => {
+_ = p.printWhitespacer(ws(" with { type: \"global-css\" }"));
+},
 }
                 }
             }
@@ -5147,6 +5202,8 @@ pub fn importRecordFetchParameters(mi: *analyze_transpiled_module.ModuleInfo, re
 .md => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("md"))),
 .xml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("xml"))),
 .empty, .copy => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("file"))),
+.local_css => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("local-css"))),
+.global_css => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("global-css"))),
 });
                 }
             }
@@ -5490,7 +5547,7 @@ const left = resolveLateConst(p, bin.left, did_resolve);
                 switch (bin.op) {
 .bin_add => {
 if (((left.data == .e_string) and (right.data == .e_string))) {
-                    const joined_ptr = (blk_catch_30: { break :blk_catch_30 ((p.options.allocator.create(E.String)) catch |__ce_30| { _ = &__ce_30; return expr; }); });
+                    const joined_ptr = (blk_catch_32: { break :blk_catch_32 ((p.options.allocator.create(E.String)) catch |__ce_32| { _ = &__ce_32; return expr; }); });
                     joined_ptr.* = E.String.concatAny(left.data.e_string, right.data.e_string, p.options.allocator);
                     return .{ .data = .{ .e_string = joined_ptr }, .loc = expr.loc };
                 }
@@ -5702,10 +5759,10 @@ pub fn printIdentifierUTF16(p: *Printer, name: []const u16) !void {
             var i: usize = 0;
             _ = &i;
             while ((i < n)) {
-                var c: u32 = (if (comptime @typeInfo(@TypeOf(name[@as(usize, @intCast(i))])) == .@"enum") cp_cast_int(u32, @intFromEnum(name[@as(usize, @intCast(i))])) else if (comptime @typeInfo(@TypeOf(name[@as(usize, @intCast(i))])) == .pointer and @typeInfo(@TypeOf(name[@as(usize, @intCast(i))])).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(name[@as(usize, @intCast(i))])) else cp_cast_int(u32, name[@as(usize, @intCast(i))]));
+                var c: u32 = cp_cast_int(u32, name[@as(usize, @intCast(i))]);
                 _ = &c;
                 i = (i + 1);
-                if ((((c & (~(if (comptime @typeInfo(@TypeOf(1023)) == .@"enum") cp_cast_int(u32, @intFromEnum(1023)) else if (comptime @typeInfo(@TypeOf(1023)) == .pointer and @typeInfo(@TypeOf(1023)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(1023)) else cp_cast_int(u32, 1023)))) == 55296) and (i < n))) {
+                if ((((c & (~cp_cast_int(u32, 1023))) == 55296) and (i < n))) {
                     c = (65536 + (cp_shl((c & 1023), 10) | (name[@as(usize, @intCast(i))] & 1023)));
                     i = (i + 1);
                 }
@@ -5787,6 +5844,27 @@ pub fn printNumber(p: *Printer, value: f64, level: Level) void {
             }
     }
     
+pub fn printExprCommentsAtLoc(p: *Printer, loc: logger.Loc) void {
+            const comments = p.options.trivia.expr_comments;
+            if ((comments.items.len > 0)) {
+                _ = p.printExprComments(comments.at(ast_trivia.Loc{ .start = loc.start }));
+            }
+    }
+    
+pub fn printExprComments(p: *Printer, comments: []const ast_trivia.ExprComment) void {
+            for (cp_iter_slice(comments)) |comment| {
+                _ = &comment;
+                const text = comment.text;
+                if (((strings.startsWith(text, "/*") and ((!is_bun_platform) or strings.isAllASCII(text))) and (strings.indexOfChar(text, 10) == null))) {
+                    _ = p.print(text);
+                    _ = p.printSpace();
+                } else {
+                    _ = p.printIndentedComment(text);
+                    _ = p.printIndent();
+                }
+            }
+    }
+    
 pub fn printIndentedComment(p: *Printer, _text: []const u8) void {
             var text = _text;
             _ = &text;
@@ -5856,8 +5934,8 @@ pub fn printDevServerModule(p: *Printer, source: *const logger.Source, ast: *con
                         const imp = stmt.data.s_import;
                         const record = p.importRecord(imp.import_record_index);
                         _ = p.printStringLiteralUTF8(record.path.pretty, false);
-                        const item_count = ((if (comptime @typeInfo(@TypeOf(@intFromBool((imp.default_name != null)))) == .@"enum") cp_cast_int(u32, @intFromEnum(@intFromBool((imp.default_name != null)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((imp.default_name != null)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((imp.default_name != null)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(@intFromBool((imp.default_name != null)))) else cp_cast_int(u32, @intFromBool((imp.default_name != null)))) + @as(u32, @intCast(imp.items.len)));
-                        _ = (blk_catch_34: { break :blk_catch_34 ((p.fmt(", {d},", .{ item_count })) catch |__ce_34| { _ = &__ce_34;  }); });
+                        const item_count = (cp_cast_int(u32, @intFromBool((imp.default_name != null))) + @as(u32, @intCast(imp.items.len)));
+                        _ = (blk_catch_36: { break :blk_catch_36 ((p.fmt(", {d},", .{ item_count })) catch |__ce_36| { _ = &__ce_36;  }); });
                         if ((item_count == 0)) {
                             _ = p.print((if ((imp.star_name_loc != null)) " // namespace import" else " // bare import"));
                         } else {
@@ -5920,34 +5998,31 @@ pub fn printDevServerModule(p: *Printer, source: *const logger.Source, ast: *con
                     _ = p.printIndent();
                 }
                 _ = p.print("], ");
-                if ((!ast.top_level_await_keyword.isEmpty())) {
+                const body_stmts = func.body.stmts;
+                const has_body_arrow = (((body_stmts.len > 0) and (body_stmts[@as(usize, @intCast((body_stmts.len - 1)))].data == .s_return)) and (if ((if (@typeInfo(@TypeOf(body_stmts[@as(usize, @intCast((body_stmts.len - 1)))].data.s_return)) == .@"enum") @intFromEnum(body_stmts[@as(usize, @intCast((body_stmts.len - 1)))].data.s_return) else body_stmts[@as(usize, @intCast((body_stmts.len - 1)))].data.s_return.value)) |rv| (rv.data == .e_arrow) else false));
+                if (((!has_body_arrow) and (!ast.top_level_await_keyword.isEmpty()))) {
                     _ = p.print("async");
                 }
                 _ = p.printFnArgs(func.open_parens_loc, func.args, func.flags.contains(.has_rest_arg), false);
                 _ = p.print(" => {\n");
                 _ = p.indent();
-                const body_stmts = func.body.stmts;
                 var handled_body = false;
                 _ = &handled_body;
-                if ((body_stmts.len > 0)) {
+                if (has_body_arrow) {
                     const last = body_stmts[@as(usize, @intCast((body_stmts.len - 1)))];
-                    if ((last.data == .s_return)) {
-                        if ((if (@typeInfo(@TypeOf(last.data.s_return)) == .@"enum") @intFromEnum(last.data.s_return) else last.data.s_return.value)) |ret_val| {
-                            _ = &ret_val;
-                            if ((ret_val.data == .e_arrow)) {
-                                handled_body = true;
-                                _ = p.printBlockBody(body_stmts[0..(body_stmts.len - 1)], TopLevel.init(.no));
-                                _ = p.printSemicolonIfNeeded();
-                                const arrow_stmts = ret_val.data.e_arrow.body.stmts;
-                                if ((arrow_stmts.len > 0)) {
-                                    _ = p.addSourceMapping(arrow_stmts[0].loc);
-                                }
-                                _ = p.printIndent();
-                                _ = p.print("return ");
-                                _ = p.printExpr(ret_val, .assign, .{});
-                                _ = p.printSemicolonAfterStatement();
-                            }
+                    if ((if (@typeInfo(@TypeOf(last.data.s_return)) == .@"enum") @intFromEnum(last.data.s_return) else last.data.s_return.value)) |ret_val| {
+                        _ = &ret_val;
+                        handled_body = true;
+                        _ = p.printBlockBody(body_stmts[0..(body_stmts.len - 1)], TopLevel.init(.no));
+                        _ = p.printSemicolonIfNeeded();
+                        _ = p.printIndent();
+                        const arrow_stmts = ret_val.data.e_arrow.body.stmts;
+                        if ((arrow_stmts.len > 0)) {
+                            _ = p.addSourceMapping(arrow_stmts[0].loc);
                         }
+                        _ = p.print("return ");
+                        _ = p.printExpr(ret_val, .assign, .{});
+                        _ = p.printSemicolonAfterStatement();
                     }
                 }
                 if ((!handled_body)) {
@@ -6053,14 +6128,14 @@ pub fn writeAll(writer: *Self, bytes: anytype) Err!usize {
     
 pub fn print(writer: *Self, comptime ValueType: type, str: ValueType) void {
             if ((ValueType == comptime_int) or (ValueType == u16) or (ValueType == u8)) {
-const written = (blk_catch_35: { break :blk_catch_35 ((writeByte((&writer.ctx), @as(u8, @intCast(str)))) catch |e| { _ = &e; break :blk_catch_35 brk: {
+const written = (blk_catch_37: { break :blk_catch_37 ((writeByte((&writer.ctx), @as(u8, @intCast(str)))) catch |e| { _ = &e; break :blk_catch_37 brk: {
             writer.orig_err = e;
             break :brk 0;
 }; }); });
             writer.written = (writer.written + @as(i32, @intCast(written)));
             writer.@"err" = (if ((written == 0)) error.WriteFailed else writer.@"err");
 } else {
-const written = (blk_catch_36: { break :blk_catch_36 ((writeAllFn((&writer.ctx), str)) catch |e| { _ = &e; break :blk_catch_36 brk: {
+const written = (blk_catch_38: { break :blk_catch_38 ((writeAllFn((&writer.ctx), str)) catch |e| { _ = &e; break :blk_catch_38 brk: {
             writer.orig_err = e;
             break :brk 0;
 }; }); });
@@ -6142,8 +6217,8 @@ pub fn printAst(comptime Writer: type, _writer: Writer, tree: Ast, symbols_: js_
             }
             var reserved_names = try rename.computeInitialReservedNames(allocator, opts.module_type);
             _ = &reserved_names;
-            var _reserved_guard = OptDeinitWithAllocGuard(bun.StringHashMapUnmanaged(u32)){ .ptr = (blk_u_44: {
-            break :blk_u_44 (&reserved_names);
+            var _reserved_guard = OptDeinitWithAllocGuard(bun.StringHashMapUnmanaged(u32)){ .ptr = (blk_u_48: {
+            break :blk_u_48 (&reserved_names);
 
 }), .alloc = allocator };
             _ = &_reserved_guard;
@@ -6158,14 +6233,14 @@ pub fn printAst(comptime Writer: type, _writer: Writer, tree: Ast, symbols_: js_
             _ = &minify_renamer;
             _reserved_guard.ptr = null;
             renamer = minify_renamer.toRenamer();
-            _renamer_guard.ptr = (blk_u_46: {
-            break :blk_u_46 (&renamer);
+            _renamer_guard.ptr = (blk_u_50: {
+            break :blk_u_50 (&renamer);
 
 });
             var top_level_symbols = rename.StableSymbolCount.Array.init(allocator);
             _ = &top_level_symbols;
-            var _top_level_symbols_guard = DeinitGuard(rename.StableSymbolCount.Array){ .ptr = (blk_u_47: {
-            break :blk_u_47 (&top_level_symbols);
+            var _top_level_symbols_guard = DeinitGuard(rename.StableSymbolCount.Array){ .ptr = (blk_u_51: {
+            break :blk_u_51 (&top_level_symbols);
 
 }) };
             _ = &_top_level_symbols_guard;
@@ -6206,13 +6281,14 @@ pub fn printAst(comptime Writer: type, _writer: Writer, tree: Ast, symbols_: js_
         const writer = _writer;
         var printer = PrinterType.init(writer, tree.import_records.slice(), opts, renamer, getSourceMapBuilder((if (generate_source_map) .lazy else .disable), ascii_only, opts, source, (&tree)));
         _ = &printer;
-        var _lot_guard = OptDeinitWithAllocGuard(@TypeOf(printer.source_map_builder.line_offset_tables)){ .ptr = (if (comptime generate_source_map) (blk_u_50: {
-        break :blk_u_50 (&printer.source_map_builder.line_offset_tables);
+        var _lot_guard = OptDeinitWithAllocGuard(@TypeOf(printer.source_map_builder.line_offset_tables)){ .ptr = (if (comptime generate_source_map) (blk_u_54: {
+        break :blk_u_54 (&printer.source_map_builder.line_offset_tables);
 
 }) else null), .alloc = opts.allocator };
         _ = &_lot_guard;
         var ___lot_guard_moved = false; _ = &___lot_guard_moved;
         defer if (!___lot_guard_moved) { ___lot_guard_moved = true; cp_drop(_lot_guard); };
+        printer.options.trivia = tree.trivia;
         printer.was_lazy_export = tree.has_lazy_export;
         if (PrinterType.may_have_module_info) {
             printer.module_info = opts.module_info;
@@ -6220,13 +6296,19 @@ pub fn printAst(comptime Writer: type, _writer: Writer, tree: Ast, symbols_: js_
         var bin_stack_heap = std.heap.stackFallback(1024, bun.default_allocator);
         _ = &bin_stack_heap;
         printer.binary_expression_stack = std.array_list.Managed(PrinterType.BinaryExpressionVisitor).init(bin_stack_heap.get());
-        var _bin_stack_guard = ClearAndFreeGuard(@TypeOf(printer.binary_expression_stack)){ .ptr = (blk_u_51: {
-        break :blk_u_51 (&printer.binary_expression_stack);
+        var _bin_stack_guard = ClearAndFreeGuard(@TypeOf(printer.binary_expression_stack)){ .ptr = (blk_u_55: {
+        break :blk_u_55 (&printer.binary_expression_stack);
 
 }) };
         _ = &_bin_stack_guard;
         var ___bin_stack_guard_moved = false; _ = &___bin_stack_guard_moved;
         defer if (!___bin_stack_guard_moved) { ___bin_stack_guard_moved = true; cp_drop(_bin_stack_guard); };
+        for (cp_iter_slice(tree.directives)) |stmt| {
+            _ = &stmt;
+            _ = try printer.printStmt(stmt, PrinterType.TopLevel.init(.yes));
+            _ = try printer.writer.getError();
+            _ = printer.printSemicolonIfNeeded();
+        }
         if (((((!opts.bundling) and tree.uses_require_ref) and (tree.exports_kind == .esm)) and (opts.target == .bun))) {
             _ = printer.print("var {require}=import.meta;");
             if (PrinterType.may_have_module_info) {
@@ -6252,8 +6334,8 @@ pub fn printAst(comptime Writer: type, _writer: Writer, tree: Ast, symbols_: js_
         }
         var source_maps_chunk: ?SourceMap.Chunk = (if (comptime generate_source_map) (if ((opts.source_map_handler != null)) printer.source_map_builder.generateChunk(printer.writer.ctx.getWritten()) else null) else null);
         _ = &source_maps_chunk;
-        var _sm_chunk_guard = OptDeinitGuard(SourceMap.Chunk){ .ptr = (if ((source_maps_chunk != null)) (blk_u_54: {
-        break :blk_u_54 (&source_maps_chunk.?);
+        var _sm_chunk_guard = OptDeinitGuard(SourceMap.Chunk){ .ptr = (if ((source_maps_chunk != null)) (blk_u_59: {
+        break :blk_u_59 (&source_maps_chunk.?);
 
 }) else null) };
         _ = &_sm_chunk_guard;
@@ -6263,8 +6345,8 @@ pub fn printAst(comptime Writer: type, _writer: Writer, tree: Ast, symbols_: js_
             _ = &cache;
             var srlz_res = std.array_list.Managed(u8).init(bun.default_allocator);
             _ = &srlz_res;
-            var _srlz_guard = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (blk_u_55: {
-            break :blk_u_55 (&srlz_res);
+            var _srlz_guard = DeinitGuard(std.array_list.Managed(u8)){ .ptr = (blk_u_60: {
+            break :blk_u_60 (&srlz_res);
 
 }) };
             _ = &_srlz_guard;
@@ -6311,8 +6393,8 @@ pub fn printJSON(comptime Writer: type, _writer: Writer, expr: Expr, source: *co
         var bin_stack_heap = std.heap.stackFallback(1024, bun.default_allocator);
         _ = &bin_stack_heap;
         printer.binary_expression_stack = std.array_list.Managed(PrinterType.BinaryExpressionVisitor).init(bin_stack_heap.get());
-        var _bin_stack_guard = ClearAndFreeGuard(@TypeOf(printer.binary_expression_stack)){ .ptr = (blk_u_56: {
-        break :blk_u_56 (&printer.binary_expression_stack);
+        var _bin_stack_guard = ClearAndFreeGuard(@TypeOf(printer.binary_expression_stack)){ .ptr = (blk_u_61: {
+        break :blk_u_61 (&printer.binary_expression_stack);
 
 }) };
         _ = &_bin_stack_guard;
@@ -6331,8 +6413,8 @@ pub fn printJSON(comptime Writer: type, _writer: Writer, expr: Expr, source: *co
 pub fn @"print"(allocator: std.mem.Allocator, target: options.Target, ast: Ast, source: *const logger.Source, opts: Options, import_records: []const ImportRecord, parts: []const js_ast.Part, renamer: bun.renamer.Renamer, comptime generate_source_maps: bool) PrintResult {
         var trace = bun.perf.trace("JSPrinter.print");
         _ = &trace;
-        var _trace_guard = EndGuard(@TypeOf(trace)){ .ptr = (blk_u_57: {
-        break :blk_u_57 (&trace);
+        var _trace_guard = EndGuard(@TypeOf(trace)){ .ptr = (blk_u_62: {
+        break :blk_u_62 (&trace);
 
 }) };
         _ = &_trace_guard;
@@ -6359,6 +6441,7 @@ pub fn printWithWriterAndPlatform(comptime Writer: type, writer: Writer, comptim
         const PrinterType = NewPrinter(is_bun_platform, Writer, false, is_bun_platform, false, generate_source_maps);
         var printer = PrinterType.init(writer, import_records, opts, renamer, getSourceMapBuilder((if (generate_source_maps) .eager else .disable), is_bun_platform, opts, source, (&ast)));
         _ = &printer;
+        printer.options.trivia = ast.trivia;
         printer.was_lazy_export = ast.has_lazy_export;
         if (PrinterType.may_have_module_info) {
             printer.module_info = opts.module_info;
@@ -6366,15 +6449,15 @@ pub fn printWithWriterAndPlatform(comptime Writer: type, writer: Writer, comptim
         var bin_stack_heap = std.heap.stackFallback(1024, bun.default_allocator);
         _ = &bin_stack_heap;
         printer.binary_expression_stack = std.array_list.Managed(PrinterType.BinaryExpressionVisitor).init(bin_stack_heap.get());
-        var _bin_stack_guard = ClearAndFreeGuard(@TypeOf(printer.binary_expression_stack)){ .ptr = (blk_u_58: {
-        break :blk_u_58 (&printer.binary_expression_stack);
+        var _bin_stack_guard = ClearAndFreeGuard(@TypeOf(printer.binary_expression_stack)){ .ptr = (blk_u_63: {
+        break :blk_u_63 (&printer.binary_expression_stack);
 
 }) };
         _ = &_bin_stack_guard;
         var ___bin_stack_guard_moved = false; _ = &___bin_stack_guard_moved;
         defer if (!___bin_stack_guard_moved) { ___bin_stack_guard_moved = true; cp_drop(_bin_stack_guard); };
-        var _tmp_bindings_guard = DeinitWithAllocGuard(@TypeOf(printer.temporary_bindings)){ .ptr = (blk_u_59: {
-        break :blk_u_59 (&printer.temporary_bindings);
+        var _tmp_bindings_guard = DeinitWithAllocGuard(@TypeOf(printer.temporary_bindings)){ .ptr = (blk_u_64: {
+        break :blk_u_64 (&printer.temporary_bindings);
 
 }), .alloc = bun.default_allocator };
         _ = &_tmp_bindings_guard;
@@ -6393,11 +6476,11 @@ pub fn printWithWriterAndPlatform(comptime Writer: type, writer: Writer, comptim
                 _ = &part;
                 for (cp_iter_slice(part.stmts)) |stmt| {
                     _ = &stmt;
-                    _ = (blk_catch_37: { break :blk_catch_37 ((printer.printStmt(stmt, PrinterType.TopLevel.init(.yes))) catch |e| { _ = &e; if (comptime generate_source_maps) {
+                    _ = (blk_catch_39: { break :blk_catch_39 ((printer.printStmt(stmt, PrinterType.TopLevel.init(.yes))) catch |e| { _ = &e; if (comptime generate_source_maps) {
                         _ = printer.source_map_builder.source_map.ctx.data.deinit();
                     }
                     return .{ .@"err" = e }; }); });
-                    _ = (blk_catch_38: { break :blk_catch_38 ((printer.writer.getError()) catch |e| { _ = &e; if (comptime generate_source_maps) {
+                    _ = (blk_catch_40: { break :blk_catch_40 ((printer.writer.getError()) catch |e| { _ = &e; if (comptime generate_source_maps) {
                         _ = printer.source_map_builder.source_map.ctx.data.deinit();
                     }
                     return .{ .@"err" = e }; }); });
@@ -6405,7 +6488,7 @@ pub fn printWithWriterAndPlatform(comptime Writer: type, writer: Writer, comptim
                 }
             }
         }
-        _ = (blk_catch_39: { break :blk_catch_39 ((printer.writer.done()) catch |e| { _ = &e; if (comptime generate_source_maps) {
+        _ = (blk_catch_41: { break :blk_catch_41 ((printer.writer.done()) catch |e| { _ = &e; if (comptime generate_source_maps) {
             _ = printer.source_map_builder.source_map.ctx.data.deinit();
         }
         return .{ .@"err" = e }; }); });
@@ -6436,11 +6519,12 @@ pub fn printCommonJS(comptime Writer: type, _writer: Writer, tree: Ast, symbols:
         _ = &renamer;
         var printer = PrinterType.init(writer, tree.import_records.slice(), opts, renamer.toRenamer(), getSourceMapBuilder((if (generate_source_map) .lazy else .disable), false, opts, source, (&tree)));
         _ = &printer;
+        printer.options.trivia = tree.trivia;
         var bin_stack_heap = std.heap.stackFallback(1024, bun.default_allocator);
         _ = &bin_stack_heap;
         printer.binary_expression_stack = std.array_list.Managed(PrinterType.BinaryExpressionVisitor).init(bin_stack_heap.get());
-        var _bin_stack_guard = ClearAndFreeGuard(@TypeOf(printer.binary_expression_stack)){ .ptr = (blk_u_62: {
-        break :blk_u_62 (&printer.binary_expression_stack);
+        var _bin_stack_guard = ClearAndFreeGuard(@TypeOf(printer.binary_expression_stack)){ .ptr = (blk_u_67: {
+        break :blk_u_67 (&printer.binary_expression_stack);
 
 }) };
         _ = &_bin_stack_guard;
@@ -6461,8 +6545,8 @@ pub fn printCommonJS(comptime Writer: type, _writer: Writer, tree: Ast, symbols:
                 _ = &handler;
                 var chunk = printer.source_map_builder.generateChunk(printer.writer.ctx.getWritten());
                 _ = &chunk;
-                var _chunk_guard = DeinitGuard(SourceMap.Chunk){ .ptr = (blk_u_65: {
-                break :blk_u_65 (&chunk);
+                var _chunk_guard = DeinitGuard(SourceMap.Chunk){ .ptr = (blk_u_70: {
+                break :blk_u_70 (&chunk);
 
 }) };
                 _ = &_chunk_guard;
@@ -6481,18 +6565,18 @@ pub fn serializeModuleInfo(module_info: ?*analyze_transpiled_module.ModuleInfo) 
         }
         const mi = module_info.?;
         if ((!mi.finalized)) {
-            _ = (blk_catch_40: { break :blk_catch_40 ((mi.finalize()) catch |__ce_40| { _ = &__ce_40; return null; }); });
+            _ = (blk_catch_42: { break :blk_catch_42 ((mi.finalize()) catch |__ce_42| { _ = &__ce_42; return null; }); });
         }
         const deserialized = mi.asDeserialized();
         var buf: std.ArrayList(u8) = .empty;
         _ = &buf;
-        var _buf_guard = DeinitWithAllocGuard(std.ArrayList(u8)){ .ptr = (blk_u_66: {
-        break :blk_u_66 (&buf);
+        var _buf_guard = DeinitWithAllocGuard(std.ArrayList(u8)){ .ptr = (blk_u_71: {
+        break :blk_u_71 (&buf);
 
 }), .alloc = bun.default_allocator };
         _ = &_buf_guard;
         var ___buf_guard_moved = false; _ = &___buf_guard_moved;
         defer if (!___buf_guard_moved) { ___buf_guard_moved = true; cp_drop(_buf_guard); };
-        _ = (blk_catch_41: { break :blk_catch_41 ((deserialized.serialize(buf.writer(bun.default_allocator))) catch |__ce_41| { _ = &__ce_41; return null; }); });
+        _ = (blk_catch_43: { break :blk_catch_43 ((deserialized.serialize(buf.writer(bun.default_allocator))) catch |__ce_43| { _ = &__ce_43; return null; }); });
         return ((buf.toOwnedSlice(bun.default_allocator)) catch null);
 }

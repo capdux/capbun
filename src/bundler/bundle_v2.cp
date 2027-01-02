@@ -1467,6 +1467,7 @@ pub struct BundleV2 {
         bundle.linker.options.compile_to_standalone_html = transpiler.options.compile_to_standalone_html;
         bundle.linker.options.source_maps = transpiler.options.source_map;
         bundle.linker.options.omit_css_sourcemaps = transpiler.options.omit_css_sourcemaps || transpiler.options.compile_to_standalone_html;
+        bundle.linker.options.legal_comments = transpiler.options.legal_comments;
         bundle.linker.options.tree_shaking = transpiler.options.tree_shaking;
         bundle.linker.options.public_path = transpiler.options.public_path;
         bundle.linker.options.target = transpiler.options.target;

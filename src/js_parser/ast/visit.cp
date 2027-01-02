@@ -667,6 +667,9 @@ pub fn Visit(
                 }
 
                 let constructor_function: (*E.Function)? = null;
+                let ctor_scope: (*js_ast.Scope)? = null;
+                const class_will_lower_fields = is_typescript_enabled && !p.options.use_define_for_class_fields &&
+                    !cls.should_lower_standard_decorators && !P.hasComputedNonLiteralInstanceField(cls);
                 for (*property of cls.properties) {
                     if (property.kind == .class_static_block) {
                         const old_fn_or_arrow_data = p.fn_or_arrow_data_visit;
@@ -743,6 +746,7 @@ pub fn Visit(
                     }
 
                     if (val := property.value) {
+                        const ctor_scope_pos = p.scopes_for_current_part.items.len;
                         if (name := name_to_keep) {
                             const was_anon = val.isAnonymousNamed();
                             const prev_dcn = p.decorator_class_name;
@@ -767,19 +771,30 @@ pub fn Visit(
                         if (comptime is_typescript_enabled) {
                             if (constructor_function_ != null && property.value != null && property.value.?.data == .e_function) {
                                 constructor_function = property.value.?.data.e_function;
+                                if (ctor_scope_pos < p.scopes_for_current_part.items.len) {
+                                    const sc = p.scopes_for_current_part.items[ctor_scope_pos];
+                                    if (sc.kind == .function_args) ctor_scope = sc;
+                                }
                             }
                         }
                     }
 
                     if (val := property.initializer) {
-                        // if (property.flags.is_static and )
+                        const field_will_be_assigned = class_will_lower_fields && !property.flags.contains(.is_static) &&
+                            !property.flags.contains(.is_method) && property.kind == .normal;
+                        const skip_name_for_assigned_class = field_will_be_assigned && val.data == .e_class &&
+                            val.data.e_class.ts_decorators.len == 0;
                         if (name := name_to_keep) {
                             const was_anon = val.isAnonymousNamed();
                             const prev_dcn2 = p.decorator_class_name;
                             if (val.data == .e_class && val.data.e_class.class_name == null && val.data.e_class.should_lower_standard_decorators) {
                                 p.decorator_class_name = name;
                             }
-                            property.initializer = p.maybeKeepExprSymbolName(p.visitExpr(val), name, was_anon);
+                            const visited_init = p.visitExpr(val);
+                            property.initializer = if (skip_name_for_assigned_class)
+                                visited_init
+                            else
+                                p.maybeKeepExprSymbolName(visited_init, name, was_anon);
                             p.decorator_class_name = prev_dcn2;
                         } else if (is_private && val.data == .e_class && val.data.e_class.class_name == null && val.data.e_class.should_lower_standard_decorators) {
                             const prev_dcn2 = p.decorator_class_name;
@@ -790,305 +805,34 @@ pub fn Visit(
                             }
                             property.initializer = p.visitExpr(val);
                             p.decorator_class_name = prev_dcn2;
+                        } else if (property.flags.contains(.is_computed) && val.data == .e_class &&
+                            val.data.e_class.class_name == null && val.data.e_class.should_lower_standard_decorators &&
+                            property.key != null)
+                        {
+                            const orig_key = property.key.?;
+                            const visited_init = p.visitExpr(val);
+                            const key_ref = p.newSymbol(.other, "_computedKey") catch unreachable;
+                            p.recordDeclaredSymbol(key_ref) catch unreachable;
+                            bun.handleOom(p.current_scope.generated.append(p.allocator, key_ref));
+                            bun.handleOom(p.pending_class_temp_refs.append(p.allocator, key_ref));
+                            const captured_key = p.captureComputedKeyExpr(orig_key, orig_key.loc);
+                            p.recordUsage(key_ref);
+                            property.key = Expr.assign(p.newExpr(E.Identifier{ @"ref": key_ref }, orig_key.loc), captured_key);
+                            p.recordUsage(key_ref);
+                            property.initializer = p.keepNameExpr(visited_init, p.newExpr(E.Identifier{ @"ref": key_ref }, orig_key.loc), orig_key.loc);
                         } else {
                             property.initializer = p.visitExpr(val);
                         }
                     }
                 }
 
-                // note: our version assumes useDefineForClassFields is true
                 if (comptime is_typescript_enabled) {
-                    if (constructor := constructor_function) {
-                        let to_add: usize = 0;
-                        for (arg of constructor.func.args) {
-                            to_add += @intFromBool(arg.is_typescript_ctor_field && arg.binding.data == .b_identifier);
-                        }
-
-                        // if this is an expression, we can move statements after super() because there will be 0 decorators
-                        let super_index: usize? = null;
-                        if (cls.@"extends" != null) {
-                            let super_i: usize = 0;
-                            for (stmt of constructor.func.body.stmts) {
-                                if (stmt.data == .s_expr && stmt.data.s_expr.value.data == .e_call && stmt.data.s_expr.value.data.e_call.target.data == .e_super) {
-                                    super_index = super_i;
-                                    break;
-                                }
-                                super_i += 1;
-                            }
-                        }
-
-                        if (to_add > 0) {
-                            // to match typescript behavior, we also must prepend to the class body
-                            let stmts = std.array_list.Managed(Stmt).fromOwnedSlice(p.allocator, constructor.func.body.stmts);
-                            stmts.ensureUnusedCapacity(to_add) catch unreachable;
-                            let class_body = std.array_list.Managed(G.Property).fromOwnedSlice(p.allocator, cls.properties);
-                            if (p.options.use_define_for_class_fields) {
-                                class_body.ensureUnusedCapacity(to_add) catch unreachable;
-                            }
-                            let j: usize = 0;
-
-                            for (arg of constructor.func.args) {
-                                if (arg.is_typescript_ctor_field) {
-                                    switch (arg.binding.data) {
-                                        .b_identifier => |id| {
-                                            const arg_symbol = p.symbols.items[id.ref.innerIndex()];
-                                            const name = arg_symbol.original_name;
-                                            const arg_ident = p.newExpr(E.Identifier{ @"ref": id.ref }, arg.binding.loc);
-
-                                            if (cls.@"extends" == null || super_index != null) {
-                                                const insert_idx: usize = if (super_index != null) j + super_index.? + 1 else j;
-                                                stmts.insert(insert_idx, Stmt.assign(
-                                                    p.newExpr(E.Dot{
-                                                        target: p.newExpr(E.This{}, arg.binding.loc),
-                                                        name: name,
-                                                        name_loc: arg.binding.loc,
-                                                    }, arg.binding.loc),
-                                                    arg_ident,
-                                                )) catch unreachable;
-                                            }
-                                            if (p.options.use_define_for_class_fields) {
-                                                // O(N)
-                                                class_body.items.len += 1;
-                                                bun.copy(G.Property, class_body.items[j + 1 ..], class_body.items[j .. class_body.items.len - 1]);
-                                                // Copy the argument name symbol to prevent the class field declaration from being renamed
-                                                // but not the constructor argument.
-                                                const field_symbol_ref = p.declareSymbol(.other, arg.binding.loc, name) catch id.ref;
-                                                field_symbol_ref.getSymbol(p.symbols.items).must_not_be_renamed = true;
-                                                const field_ident = p.newExpr(E.Identifier{ @"ref": field_symbol_ref }, arg.binding.loc);
-                                                class_body.items[j] = G.Property{ key: field_ident };
-                                            }
-                                            j += 1;
-                                        },
-                                        else => {},
-                                    }
-                                }
-                            }
-
-                            if (p.options.use_define_for_class_fields) {
-                                cls.properties = class_body.items;
-                            }
-                            constructor.func.body.stmts = stmts.items;
-                        }
-                    }
-
-                    if (!p.options.use_define_for_class_fields) {
-                        let has_computed_non_literal = false;
-                        let lower_count: usize = 0;
-                        let init_count: usize = 0;
-                        for (prop of cls.properties) {
-                            if (prop.kind == .normal && !prop.flags.contains(.is_method) && !prop.flags.contains(.is_static) &&
-                                prop.value == null &&
-                                !(cls.should_lower_standard_decorators && prop.ts_decorators.len > 0))
-                            {
-                                if (key_expr := prop.key) {
-                                    if (prop.flags.contains(.is_computed) &&
-                                        key_expr.data != .e_string && key_expr.data != .e_number && key_expr.data != .e_big_int)
-                                    {
-                                        has_computed_non_literal = true;
-                                        break;
-                                    }
-                                    lower_count += 1;
-                                    if (prop.initializer != null) {
-                                        init_count += 1;
-                                    }
-                                }
-                            }
-                        }
-
-                        if (!has_computed_non_literal && lower_count > 0) {
-                            if (init_count > 0 && constructor_function == null) {
-                                let args_slice: []G.Arg = p.allocator.alloc(G.Arg, 0) catch unreachable;
-                                let body_stmts = std.array_list.Managed(Stmt).init(p.allocator);
-                                if (cls.@"extends" != null) {
-                                    const args_ref = p.newSymbol(.other, "args") catch unreachable;
-                                    p.recordDeclaredSymbol(args_ref) catch unreachable;
-                                    let args_arr = p.allocator.alloc(G.Arg, 1) catch unreachable;
-                                    args_arr[0] = G.Arg{
-                                        binding: p.b(B.Identifier{ @"ref": args_ref }, cls.class_keyword.loc),
-                                    };
-                                    args_slice = args_arr;
-                                    let super_args = p.allocator.alloc(Expr, 1) catch unreachable;
-                                    super_args[0] = p.newExpr(E.Spread{
-                                        value: p.newExpr(E.Identifier{ @"ref": args_ref }, cls.class_keyword.loc),
-                                    }, cls.class_keyword.loc);
-                                    body_stmts.append(p.s(S.SExpr{
-                                        value: p.newExpr(E.Call{
-                                            target: p.newExpr(E.Super{}, cls.class_keyword.loc),
-                                            args: ExprNodeList.fromOwnedSlice(super_args),
-                                        }, cls.class_keyword.loc),
-                                    }, cls.class_keyword.loc)) catch unreachable;
-                                }
-                                const ctor_func = p.newExpr(E.Function{
-                                    func: {
-                                        args: args_slice,
-                                        body: {
-                                            loc: cls.class_keyword.loc,
-                                            stmts: body_stmts.items,
-                                        },
-                                    },
-                                }, cls.class_keyword.loc);
-                                ctor_func.data.e_function.func.flags.setPresent(.has_rest_arg, cls.@"extends" != null);
-                                constructor_function = ctor_func.data.e_function;
-                                let class_body = std.array_list.Managed(G.Property).fromOwnedSlice(p.allocator, cls.properties);
-                                class_body.append(G.Property{
-                                    kind: .normal,
-                                    flags: js_ast.Flags.Property.Set.init(.{ .is_method = true }),
-                                    key: p.newExpr(E.String{ data: "constructor" }, cls.class_keyword.loc),
-                                    value: ctor_func,
-                                }) catch unreachable;
-                                cls.properties = class_body.items;
-                            }
-
-                            let new_props = std.array_list.Managed(G.Property).initCapacity(p.allocator, cls.properties.len - lower_count) catch unreachable;
-                            let assign_stmts = std.array_list.Managed(Stmt).initCapacity(p.allocator, init_count) catch unreachable;
-                            for (prop of cls.properties) {
-                                if (prop.kind == .normal && !prop.flags.contains(.is_method) && !prop.flags.contains(.is_static) &&
-                                    prop.value == null &&
-                                    !(cls.should_lower_standard_decorators && prop.ts_decorators.len > 0))
-                                {
-                                    if (key_expr := prop.key) {
-                                        if (init_val := prop.initializer) {
-                                            const this_expr = p.newExpr(E.This{}, key_expr.loc);
-                                            const lhs = if (prop.flags.contains(.is_computed) || key_expr.data == .e_private_identifier)
-                                                p.newExpr(E.Index{ target: this_expr, index: key_expr }, key_expr.loc)
-                                            else if (key_expr.data == .e_string)
-                                                p.newExpr(E.Dot{ target: this_expr, name: key_expr.data.e_string.slice(p.allocator), name_loc: key_expr.loc }, key_expr.loc)
-                                            else if (key_expr.data == .e_number || key_expr.data == .e_big_int)
-                                                p.newExpr(E.Index{ target: this_expr, index: key_expr }, key_expr.loc)
-                                            else
-                                                p.newExpr(E.Dot{ target: this_expr, name: p.loadNameFromRef(key_expr.data.e_identifier.ref), name_loc: key_expr.loc }, key_expr.loc);
-                                            assign_stmts.append(Stmt.assign(lhs, init_val)) catch unreachable;
-                                        }
-                                        if (key_expr.data == .e_private_identifier || prop.ts_decorators.len > 0) {
-                                            let kept_prop = prop;
-                                            kept_prop.initializer = null;
-                                            new_props.append(kept_prop) catch unreachable;
-                                        }
-                                        continue;
-                                    }
-                                }
-                                new_props.append(prop) catch unreachable;
-                            }
-                            cls.properties = new_props.items;
-
-                            if (assign_stmts.items.len > 0) {
-                                if (ctor := constructor_function) {
-                                    let insert_at: usize = 0;
-                                    if (cls.@"extends" != null) {
-                                        let si: usize = 0;
-                                        for (stmt of ctor.func.body.stmts) {
-                                            if (stmt.data == .s_expr && stmt.data.s_expr.value.data == .e_call && stmt.data.s_expr.value.data.e_call.target.data == .e_super) {
-                                                insert_at = si + 1;
-                                                break;
-                                            }
-                                            si += 1;
-                                        }
-                                    }
-                                    // Also after parameter property assignments (`this.x = x;`)
-                                    let param_prop_count: usize = 0;
-                                    for (arg of ctor.func.args) {
-                                        param_prop_count += @intFromBool(arg.is_typescript_ctor_field && arg.binding.data == .b_identifier);
-                                    }
-                                    insert_at = @min(insert_at + param_prop_count, ctor.func.body.stmts.len);
-                                    let stmts = std.array_list.Managed(Stmt).fromOwnedSlice(p.allocator, ctor.func.body.stmts);
-                                    stmts.insertSlice(insert_at, assign_stmts.items) catch unreachable;
-                                    ctor.func.body.stmts = stmts.items;
-                                }
-                            }
-                        }
-                    }
-
-                    // Lower TypeScript/ES auto-accessor fields (`accessor x = init`) when not handled by standard decorator lowering
-                    if (!cls.should_lower_standard_decorators) {
-                        let has_auto_accessor = false;
-                        for (prop of cls.properties) {
-                            if (prop.kind == .auto_accessor) {
-                                has_auto_accessor = true;
-                                break;
-                            }
-                        }
-                        if (has_auto_accessor) {
-                            let expanded = std.array_list.Managed(G.Property).initCapacity(p.allocator, cls.properties.len + 2) catch unreachable;
-                            let acc_idx: usize = 0;
-                            for (prop of cls.properties) {
-                                if (prop.kind == .auto_accessor) {
-                                    if (key_expr := prop.key) {
-                                        const is_static = prop.flags.contains(.is_static);
-                                        const loc = key_expr.loc;
-                                        const storage_name = std.fmt.allocPrint(p.allocator, "#__accessor_{d}", .{acc_idx}) catch unreachable;
-                                        acc_idx += 1;
-                                        const storage_ref = p.newSymbol(if (is_static) .private_static_field else .private_field, storage_name) catch unreachable;
-                                        p.recordDeclaredSymbol(storage_ref) catch unreachable;
-                                        bun.handleOom(p.current_scope.generated.append(p.allocator, storage_ref));
-
-                                        let storage_flags = js_ast.Flags.Property.Set.init(.{});
-                                        if (is_static) storage_flags.insert(.is_static);
-                                        expanded.append(G.Property{
-                                            kind: .normal,
-                                            flags: storage_flags,
-                                            key: p.newExpr(E.PrivateIdentifier{ @"ref": storage_ref }, loc),
-                                            initializer: prop.initializer,
-                                        }) catch unreachable;
-
-                                        let method_flags = prop.flags;
-                                        method_flags.insert(.is_method);
-
-                                        p.recordUsage(storage_ref);
-                                        let get_stmts = p.allocator.alloc(Stmt, 1) catch unreachable;
-                                        get_stmts[0] = p.s(S.Return{
-                                            value: p.newExpr(E.Index{
-                                                target: p.newExpr(E.This{}, loc),
-                                                index: p.newExpr(E.PrivateIdentifier{ @"ref": storage_ref }, loc),
-                                            }, loc),
-                                        }, loc);
-                                        const get_fn = p.newExpr(E.Function{
-                                            func: {
-                                                body: { loc: loc, stmts: get_stmts },
-                                                return_ts_metadata: prop.ts_metadata,
-                                            },
-                                        }, loc);
-                                        expanded.append(G.Property{
-                                            kind: .get,
-                                            flags: method_flags,
-                                            key: key_expr,
-                                            value: get_fn,
-                                            ts_decorators: prop.ts_decorators,
-                                            ts_metadata: prop.ts_metadata,
-                                        }) catch unreachable;
-
-                                        const val_ref = p.newSymbol(.other, "_v") catch unreachable;
-                                        p.recordDeclaredSymbol(val_ref) catch unreachable;
-                                        p.recordUsage(val_ref);
-                                        p.recordUsage(storage_ref);
-                                        let set_args = p.allocator.alloc(G.Arg, 1) catch unreachable;
-                                        set_args[0] = G.Arg{ binding: p.b(B.Identifier{ @"ref": val_ref }, loc) };
-                                        let set_stmts = p.allocator.alloc(Stmt, 1) catch unreachable;
-                                        set_stmts[0] = Stmt.assign(
-                                            p.newExpr(E.Index{
-                                                target: p.newExpr(E.This{}, loc),
-                                                index: p.newExpr(E.PrivateIdentifier{ @"ref": storage_ref }, loc),
-                                            }, loc),
-                                            p.newExpr(E.Identifier{ @"ref": val_ref }, loc),
-                                        );
-                                        const set_fn = p.newExpr(E.Function{
-                                            func: {
-                                                args: set_args,
-                                                body: { loc: loc, stmts: set_stmts },
-                                            },
-                                        }, loc);
-                                        expanded.append(G.Property{
-                                            kind: .set,
-                                            flags: method_flags,
-                                            key: key_expr,
-                                            value: set_fn,
-                                        }) catch unreachable;
-                                        continue;
-                                    }
-                                }
-                                expanded.append(prop) catch unreachable;
-                            }
-                            cls.properties = expanded.items;
-                        }
+                    p.last_ctor_scope = ctor_scope;
+                    let class_temp_refs = std.array_list.Managed(Ref).init(p.allocator);
+                    defer class_temp_refs.deinit();
+                    p.lowerClassBodyInVisit(cls, &constructor_function, ctor_scope, &class_temp_refs);
+                    if (class_temp_refs.items.len > 0) {
+                        bun.handleOom(p.pending_class_temp_refs.appendSlice(p.allocator, class_temp_refs.items));
                     }
                 }
             }

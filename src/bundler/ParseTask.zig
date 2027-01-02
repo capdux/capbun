@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -92,6 +92,7 @@ pub const Logger = @import("../logger/logger.zig");
 pub const _resolver = @import("../resolver/resolver.zig");
 pub const options = @import("./options.zig");
 pub const bun = @import("bun");
+pub const ast_trivia = @import("../ast/trivia.zig");
 pub const ResultErrorStep = enum {
     pending,
     read_file,
@@ -968,6 +969,7 @@ var import_records: BabyList(ImportRecord) = .{};
         _ = &parser_options;
         parser_options.filename = source.path.pretty;
         parser_options.css_modules = bun.css.CssModuleConfig.forFile(loader, source.path.text);
+        parser_options.flags.all_legal_comments = transpiler.options.legal_comments.keepsAll();
         if (transpiler.options.ignore_module_resolution_errors) {
             parser_options.error_recovery_mode = .ineffective_rules;
         }
@@ -1196,6 +1198,8 @@ pub fn runWithSourceCode(task: *ParseTask, worker: *ThreadPool.Worker, step: *Re
         opts.features.no_macros = transpiler.options.no_macros;
         opts.features.inlining = transpiler.options.minify_syntax;
         opts.output_format = output_format;
+        opts.legal_comments = transpiler.options.legal_comments;
+        opts.magic_comments = transpiler.options.magicComments();
         opts.features.minify_syntax = transpiler.options.minify_syntax;
         opts.features.minify_identifiers = transpiler.options.minify_identifiers;
         opts.features.minify_keep_names = transpiler.options.keep_names;
@@ -1237,7 +1241,7 @@ else => (switch (use_directive) {
         _ = &ast;
         ast.target = target;
         ast.module_type = task.module_type;
-        if ((((ast.parts.len <= 1) and (ast.css == null)) and ((task.loader == null) or (task.loader.? != .html)))) {
+        if (((((ast.parts.len <= 1) and (!hasMarkedLegalComment(ast.legal_comments))) and (ast.css == null)) and ((task.loader == null) or (task.loader.? != .html)))) {
             task.side_effects = .no_side_effects__empty_ast;
         }
         step.* = .resolve;
@@ -1329,4 +1333,14 @@ _ = jsc_event_loop.enqueueTaskConcurrent(jsc.ConcurrentTask.fromCallback(result,
 _ = event_loop.mini.enqueueTaskConcurrentWithExtraCtx(ParseTaskResult, BundleV2, result, BundleV2.onParseTaskComplete, .task);
 },
 }
+}
+
+pub fn hasMarkedLegalComment(comments: []const []const u8) bool {
+        for (cp_iter_slice(comments)) |c| {
+            _ = &c;
+            if (ast_trivia.isMarkedComment(c)) {
+                return true;
+            }
+        }
+        return false;
 }

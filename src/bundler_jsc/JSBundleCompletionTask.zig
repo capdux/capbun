@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -213,6 +213,7 @@ pub fn configureBundler(self: *JSBundleCompletionTask, transpiler: *Transpiler, 
             transpiler.options.inlining = config.minify.syntax;
             transpiler.options.source_map = config.source_map;
             transpiler.options.omit_css_sourcemaps = config.omit_css_sourcemaps;
+            transpiler.options.legal_comments = config.legal_comments;
             transpiler.options.packages = config.packages;
             transpiler.options.allow_unresolved = (if ((config.allow_unresolved != null)) options.AllowUnresolved.fromStrings(config.allow_unresolved.?.keys()) else .all);
             transpiler.options.code_splitting = config.code_splitting;
@@ -588,7 +589,7 @@ pub fn doCompilation(self: *JSBundleCompletionTask, output_files: *std.array_lis
                                 switch (bun.jsc.Node.fs.NodeFS.writeFileWithPathBuffer((&pathbuf), .{ .data = .{ .buffer = .{ .buffer = .{ .ptr = (blk_u_5: {
                                 break :blk_u_5 @constCast(sourcemap_bytes.ptr);
 
-}), .len = (if (comptime @typeInfo(@TypeOf(sourcemap_bytes.len)) == .@"enum") cp_cast_int(u32, @intFromEnum(sourcemap_bytes.len)) else if (comptime @typeInfo(@TypeOf(sourcemap_bytes.len)) == .pointer and @typeInfo(@TypeOf(sourcemap_bytes.len)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(sourcemap_bytes.len)) else cp_cast_int(u32, sourcemap_bytes.len)), .byte_len = (if (comptime @typeInfo(@TypeOf(sourcemap_bytes.len)) == .@"enum") cp_cast_int(u32, @intFromEnum(sourcemap_bytes.len)) else if (comptime @typeInfo(@TypeOf(sourcemap_bytes.len)) == .pointer and @typeInfo(@TypeOf(sourcemap_bytes.len)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(sourcemap_bytes.len)) else cp_cast_int(u32, sourcemap_bytes.len)) } } }, .encoding = .buffer, .dirfd = .fromStdDir(root_dir), .file = .{ .path = .{ .string = bun.PathString.init(write_path) } } })) {
+}), .len = cp_cast_int(u32, sourcemap_bytes.len), .byte_len = cp_cast_int(u32, sourcemap_bytes.len) } } }, .encoding = .buffer, .dirfd = .fromStdDir(root_dir), .file = .{ .path = .{ .string = bun.PathString.init(write_path) } } })) {
 .err => |e| {
 _ = bun.Output.err(e, "failed to write sourcemap file '{s}'", .{ write_path });
                                 _ = output_files.items[@as(usize, @intCast(i))].deinit();
@@ -716,7 +717,7 @@ const output_files = build.output_files.items;
                     if ((output_file.source_map_index != std.math.maxInt(u32))) {
                         to_assign_on_sourcemap = result;
                     }
-                    _ = (blk_catch_21: { break :blk_catch_21 ((output_files_js.putIndex(globalThis, (if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(u32, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(i)) else cp_cast_int(u32, i)), result)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
+                    _ = (blk_catch_21: { break :blk_catch_21 ((output_files_js.putIndex(globalThis, cp_cast_int(u32, i), result)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
                 }
             }
             const build_output = jsc.JSValue.createEmptyObject(globalThis, 4);

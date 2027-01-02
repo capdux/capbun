@@ -1601,6 +1601,15 @@ fn relocateModuleCode(code: []u32, str_remap: []const u32, pk_remap: []const u32
                     code[pos + 4] = mod_id;
                     pos += 6;
                 },
+                wire_records.OPCODE_MODULE_NAMESPACE => {
+                    if (pos + 5 > code.len) return;
+                    const raw_mod = code[pos + 3];
+                    if (raw_mod != none && (raw_mod & 0x8000_0000) != 0) {
+                        const dep_idx = @as(usize, raw_mod & 0x7fff_ffff);
+                        code[pos + 3] = if (dep_idx < dep_mod_remap.len) dep_mod_remap[dep_idx] else none;
+                    }
+                    pos += 5;
+                },
                 wire_records.OPCODE_IMPORT_MODULE => {
                     if (pos + 5 > code.len) return;
                     const raw_mod = code[pos + 2];

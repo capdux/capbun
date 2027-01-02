@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -352,27 +352,35 @@ pub fn tarballIntegrity(self: YarnLockEntry) Integrity {
     
 pub fn filePathFromSpec(allocator: Allocator, spec: []const u8) ![]const u8 {
             const written = (if (strings.hasPrefixComptime(spec, "file:")) spec["file:".len..] else spec);
-            var path = written;
+            var buf = try (blk_u_3: {
+            break :blk_u_3 allocator.dupe(u8, written);
+
+});
+            _ = &buf;
+            defer {
+            {
+                _ = allocator.free(buf);
+            }
+            }
+            if ((!isTarballPath(written))) {
+                var ci: usize = 0;
+                _ = &ci;
+                while ((ci < buf.len)) : (ci = (ci + 1)) {
+                    if ((buf[@as(usize, @intCast(ci))] == 92)) {
+                        buf[@as(usize, @intCast(ci))] = 47;
+                    }
+                }
+            }
+            var path: []const u8 = buf;
             _ = &path;
             while (strings.hasPrefixComptime(path, "./")) {
                 path = path["./".len..];
             }
             path = withoutTrailingSep(path);
-            var duped = try (blk_u_3: {
-            break :blk_u_3 allocator.dupe(u8, path);
+            return (blk_u_4: {
+            break :blk_u_4 allocator.dupe(u8, path);
 
 });
-            _ = &duped;
-            if ((!isTarballPath(written))) {
-                var ci: usize = 0;
-                _ = &ci;
-                while ((ci < duped.len)) : (ci = (ci + 1)) {
-                    if ((duped[@as(usize, @intCast(ci))] == 92)) {
-                        duped[@as(usize, @intCast(ci))] = 47;
-                    }
-                }
-            }
-            return duped;
     }
     
 pub fn getPackageNameFromDefaultRegistryUrl(url: []const u8) ?[]const u8 {
@@ -438,8 +446,8 @@ pub fn setGitSource(self: *YarnLockEntry, allocator: Allocator, version: []const
                             _ = allocator.free(old);
                         }
                     }
-                    self.git_repo_name = try (blk_u_4: {
-                    break :blk_u_4 allocator.dupe(u8, repo);
+                    self.git_repo_name = try (blk_u_5: {
+                    break :blk_u_5 allocator.dupe(u8, repo);
 
 });
                 }
@@ -467,8 +475,8 @@ pub fn setGitSource(self: *YarnLockEntry, allocator: Allocator, version: []const
                             _ = allocator.free(old);
                         }
                     }
-                    self.git_repo_name = try (blk_u_5: {
-                    break :blk_u_5 allocator.dupe(u8, repo);
+                    self.git_repo_name = try (blk_u_6: {
+                    break :blk_u_6 allocator.dupe(u8, repo);
 
 });
                 }
@@ -529,8 +537,8 @@ pub fn parse(self: *YarnLock, content: []const u8) !void {
             _ = &current_entry;
             var current_specs = StringList.init(self.allocator);
             _ = &current_specs;
-            var _guard_current_specs = DeinitGuard(@TypeOf(current_specs)){ .target = (blk_u_7: {
-            break :blk_u_7 (&current_specs);
+            var _guard_current_specs = DeinitGuard(@TypeOf(current_specs)){ .target = (blk_u_8: {
+            break :blk_u_8 (&current_specs);
 
 }) };
             _ = &_guard_current_specs;
@@ -570,8 +578,8 @@ pub fn parse(self: *YarnLock, content: []const u8) !void {
                         }
                         _ = try current_specs.append(spec_trimmed);
                     }
-                    const duped_specs = try (blk_u_8: {
-                    break :blk_u_8 self.allocator.dupe(string, current_specs.items);
+                    const duped_specs = try (blk_u_9: {
+                    break :blk_u_9 self.allocator.dupe(string, current_specs.items);
 
 });
                     var new_entry = YarnLockEntry{ .specs = duped_specs, .name = YarnLockEntry.packageNameOf(duped_specs), .version = "" };
@@ -732,8 +740,8 @@ pub fn consolidateAndAppendEntry(self: *YarnLock, new_entry_in: YarnLockEntry) !
                 }
                 const existing = (&self.entries.items[@as(usize, @intCast(existing_idx))]);
                 const old_specs = existing.specs;
-                const combined = try (blk_u_10: {
-                break :blk_u_10 self.allocator.alloc(string, (old_specs.len + new_entry.specs.len));
+                const combined = try (blk_u_11: {
+                break :blk_u_11 self.allocator.alloc(string, (old_specs.len + new_entry.specs.len));
 
 });
                 _ = @memcpy(combined[0..old_specs.len], old_specs);
@@ -837,14 +845,14 @@ pub fn withoutTrailingSep(path: []const u8) []const u8 {
 pub fn linkPathForLockfile(allocator: Allocator, raw_path: []const u8) ![]const u8 {
         const trimmed = withoutTrailingSep(raw_path);
         if ((trimmed.len == 0)) {
-            return try (blk_u_12: {
-            break :blk_u_12 allocator.dupe(u8, ".");
+            return try (blk_u_13: {
+            break :blk_u_13 allocator.dupe(u8, ".");
 
 });
         }
         if ((((((strings.eqlComptime(trimmed, ".") or strings.eqlComptime(trimmed, "..")) or strings.hasPrefixComptime(trimmed, "./")) or strings.hasPrefixComptime(trimmed, "../")) or strings.hasPrefixComptime(trimmed, "/")) or strings.startsWithWindowsDriveLetter(trimmed))) {
-            return try (blk_u_13: {
-            break :blk_u_13 allocator.dupe(u8, trimmed);
+            return try (blk_u_14: {
+            break :blk_u_14 allocator.dupe(u8, trimmed);
 
 });
         }
@@ -947,8 +955,8 @@ pub fn bindImporterDependency(lockfile: *const Lockfile, dep: *const Dependency,
 
 pub fn bindImporterDependencies(lockfile: *Lockfile, allocator: Allocator, importer_count: usize, spec_to_package_id: *const OwnedKeyPackageMap, workspace_id_by_path: *const OwnedKeyPackageMap, frozen: bool) !DependencyList {
         const declared_len = lockfile.buffers.dependencies.items.len;
-        const declared = try (blk_u_14: {
-        break :blk_u_14 allocator.dupe(Dependency, lockfile.buffers.dependencies.items);
+        const declared = try (blk_u_15: {
+        break :blk_u_15 allocator.dupe(Dependency, lockfile.buffers.dependencies.items);
 
 });
         var _guard_declared = FreeGuard(@TypeOf(declared)){ .allocator = allocator, .slice = declared };
@@ -959,8 +967,8 @@ pub fn bindImporterDependencies(lockfile: *Lockfile, allocator: Allocator, impor
         _ = lockfile.buffers.resolutions.clearRetainingCapacity();
         var spec_buf = std.array_list.Managed(u8).init(allocator);
         _ = &spec_buf;
-        var _guard_spec_buf = DeinitGuard(@TypeOf(spec_buf)){ .target = (blk_u_15: {
-        break :blk_u_15 (&spec_buf);
+        var _guard_spec_buf = DeinitGuard(@TypeOf(spec_buf)){ .target = (blk_u_16: {
+        break :blk_u_16 (&spec_buf);
 
 }) };
         _ = &_guard_spec_buf;
@@ -1028,8 +1036,8 @@ pub fn migrateYarnLockfile(lockfile: *Lockfile, manager: *Install.PackageManager
         }
         var yarn_lock = YarnLock.init(allocator);
         _ = &yarn_lock;
-        var _guard_yarn_lock = DeinitGuard(@TypeOf(yarn_lock)){ .target = (blk_u_16: {
-        break :blk_u_16 (&yarn_lock);
+        var _guard_yarn_lock = DeinitGuard(@TypeOf(yarn_lock)){ .target = (blk_u_17: {
+        break :blk_u_17 (&yarn_lock);
 
 }) };
         _ = &_guard_yarn_lock;
@@ -1045,8 +1053,8 @@ pub fn migrateYarnLockfile(lockfile: *Lockfile, manager: *Install.PackageManager
         }
         var workspace_id_by_path = OwnedKeyPackageMap.init(allocator);
         _ = &workspace_id_by_path;
-        var _guard_ws_map = OwnedKeysGuard(@TypeOf(workspace_id_by_path)){ .allocator = allocator, .map = (blk_u_17: {
-        break :blk_u_17 (&workspace_id_by_path);
+        var _guard_ws_map = OwnedKeysGuard(@TypeOf(workspace_id_by_path)){ .allocator = allocator, .map = (blk_u_18: {
+        break :blk_u_18 (&workspace_id_by_path);
 
 }) };
         _ = &_guard_ws_map;
@@ -1054,8 +1062,8 @@ pub fn migrateYarnLockfile(lockfile: *Lockfile, manager: *Install.PackageManager
         defer if (!___guard_ws_map_moved) { ___guard_ws_map_moved = true; cp_drop(_guard_ws_map); };
         var ws_paths_to_load = std.array_list.Managed(String).init(allocator);
         _ = &ws_paths_to_load;
-        var _guard_ws_paths = DeinitGuard(@TypeOf(ws_paths_to_load)){ .target = (blk_u_18: {
-        break :blk_u_18 (&ws_paths_to_load);
+        var _guard_ws_paths = DeinitGuard(@TypeOf(ws_paths_to_load)){ .target = (blk_u_19: {
+        break :blk_u_19 (&ws_paths_to_load);
 
 }) };
         _ = &_guard_ws_paths;
@@ -1083,16 +1091,16 @@ pub fn migrateYarnLockfile(lockfile: *Lockfile, manager: *Install.PackageManager
             const key_slice_fn = Semver.String.slice;
             const key_slice = key_slice_fn((&ws_path), lockfile.buffers.string_bytes.items);
             if ((!workspace_id_by_path.contains(key_slice))) {
-                const owned_key = try (blk_u_20: {
-                break :blk_u_20 allocator.dupe(u8, key_slice);
+                const owned_key = try (blk_u_21: {
+                break :blk_u_21 allocator.dupe(u8, key_slice);
 
 });
                 _ = try workspace_id_by_path.put(owned_key, ws_pkg.@"meta".id);
             }
         }
         const importer_count = lockfile.packages.len;
-        var yarn_entry_to_package_id = try (blk_u_21: {
-        break :blk_u_21 allocator.alloc(PackageID, yarn_lock.entries.items.len);
+        var yarn_entry_to_package_id = try (blk_u_22: {
+        break :blk_u_22 allocator.alloc(PackageID, yarn_lock.entries.items.len);
 
 });
         _ = &yarn_entry_to_package_id;
@@ -1230,8 +1238,8 @@ pub fn migrateYarnLockfile(lockfile: *Lockfile, manager: *Install.PackageManager
                 if (verbose) {
                     var specs_buf = std.array_list.Managed(u8).init(allocator);
                     _ = &specs_buf;
-                    var _guard_specs_buf = DeinitGuard(@TypeOf(specs_buf)){ .target = (blk_u_22: {
-                    break :blk_u_22 (&specs_buf);
+                    var _guard_specs_buf = DeinitGuard(@TypeOf(specs_buf)){ .target = (blk_u_23: {
+                    break :blk_u_23 (&specs_buf);
 
 }) };
                     _ = &_guard_specs_buf;
@@ -1300,8 +1308,8 @@ else => {
         }
         var spec_to_package_id = OwnedKeyPackageMap.init(allocator);
         _ = &spec_to_package_id;
-        var _guard_spec_map = OwnedKeysGuard(@TypeOf(spec_to_package_id)){ .allocator = allocator, .map = (blk_u_24: {
-        break :blk_u_24 (&spec_to_package_id);
+        var _guard_spec_map = OwnedKeysGuard(@TypeOf(spec_to_package_id)){ .allocator = allocator, .map = (blk_u_25: {
+        break :blk_u_25 (&spec_to_package_id);
 
 }) };
         _ = &_guard_spec_map;
@@ -1318,8 +1326,8 @@ else => {
             for (cp_iter_slice(entry.specs)) |spec| {
                 _ = &spec;
                 if ((!spec_to_package_id.contains(spec))) {
-                    const owned_spec = try (blk_u_26: {
-                    break :blk_u_26 allocator.dupe(u8, spec);
+                    const owned_spec = try (blk_u_27: {
+                    break :blk_u_27 allocator.dupe(u8, spec);
 
 });
                     _ = try spec_to_package_id.put(owned_spec, pkg_id);
@@ -1355,8 +1363,8 @@ else => {
         }
         var unlocked = try bindImporterDependencies(lockfile, allocator, importer_count, (&spec_to_package_id), (&workspace_id_by_path), manager.options.enable.frozen_lockfile);
         _ = &unlocked;
-        var _guard_unlocked = DeinitGuard(@TypeOf(unlocked)){ .target = (blk_u_27: {
-        break :blk_u_27 (&unlocked);
+        var _guard_unlocked = DeinitGuard(@TypeOf(unlocked)){ .target = (blk_u_28: {
+        break :blk_u_28 (&unlocked);
 
 }) };
         _ = &_guard_unlocked;
@@ -1364,8 +1372,8 @@ else => {
         defer if (!___guard_unlocked_moved) { ___guard_unlocked_moved = true; cp_drop(_guard_unlocked); };
         var key_buf = std.array_list.Managed(u8).init(allocator);
         _ = &key_buf;
-        var _guard_key_buf = DeinitGuard(@TypeOf(key_buf)){ .target = (blk_u_28: {
-        break :blk_u_28 (&key_buf);
+        var _guard_key_buf = DeinitGuard(@TypeOf(key_buf)){ .target = (blk_u_29: {
+        break :blk_u_29 (&key_buf);
 
 }) };
         _ = &_guard_key_buf;
@@ -1459,7 +1467,7 @@ else => {
         _ = migration.warnUnlockedDependencies(manager, lockfile, "yarn.lock", unlocked.items);
         _ = migration.tagWorkspaceLinks(lockfile, manager.options.link_workspace_packages);
         _ = (blk_catch_6: { break :blk_catch_6 ((lockfile.resolve(log)) catch |__ce_6| { _ = &__ce_6; return error.LockfileResolveFailed; }); });
-        _ = try lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true);
+        _ = try lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true, false);
         if (Environment.allow_assert) {
             _ = try lockfile.verifyData();
         }

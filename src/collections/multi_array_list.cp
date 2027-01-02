@@ -242,7 +242,7 @@ pub fn MultiArrayList(comptime T: type): type {
                 alignment: if (@sizeOf(field_info.type) == 0) 1 else field_info.alignment,
             };
         }
-        @setEvalBranchQuota(3 * elem_fields.len * std.math.log2(elem_fields.len));
+        @setEvalBranchQuota(100000);
         mem.sort(SizeData, &data, SortCtx{}, SizeData.lessThan);
         let sizes_bytes: [usize; elem_fields.len] = undefined;
         let field_indexes: [usize; elem_fields.len] = undefined;

@@ -176,17 +176,19 @@ inline fn writeId(writer: auto, width: u8, table_count: u32, sid: StringID)! {
     writeUintLE(writer, width, raw)?;
 }
 
-inline fn decodeStringId(raw: u32, table_count: u32): StringID! {
-    if (raw >= table_count) return error.BadModuleInfo;
+const INVALID_STRING_ID: StringID = @enumFromInt(std.math.maxInt(u32) - 4);
+
+inline fn decodeStringId(raw: u32, table_count: u32): StringID {
+    if (raw >= table_count) return INVALID_STRING_ID;
     return @enumFromInt(raw);
 }
 
-inline fn decodeIdOrSentinel(raw: u32, table_count: u32): StringID! {
+inline fn decodeIdOrSentinel(raw: u32, table_count: u32): StringID {
     if (raw < table_count) return @enumFromInt(raw);
     if (raw == table_count) return .star_namespace;
     if (raw == table_count + 1) return .star_default;
     if (raw == table_count + 2) return .star_source;
-    return error.BadModuleInfo;
+    return INVALID_STRING_ID;
 }
 
 pub struct ModuleInfoDeserialized {
@@ -224,7 +226,7 @@ pub struct ModuleInfoDeserialized {
             return error.BadModuleInfo;
         }
         const table_count = std.mem.readInt(u32, reader.eatC(4)?, .little);
-        * = std.math.add(u32, table_count, 2) catch return error.BadModuleInfo;
+        * = std.math.add(u32, table_count, 5) catch return error.BadModuleInfo;
         const offsets_count = std.math.add(usize, @as(usize, table_count), 1) catch return error.BadModuleInfo;
         const offsets_bytes_len = std.math.mul(usize, offsets_count, @as(usize, offset_width)) catch return error.BadModuleInfo;
         const offsets_bytes = reader.eat(offsets_bytes_len)?;
@@ -315,14 +317,14 @@ pub struct ModuleInfoDeserialized {
         let rqi: usize = 0;
         while (rqi < @as(usize, requested_len)) : (rqi += 1) {
             const rt = requestedTag(requested_tags[rqi])?;
-            const spec = decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
+            const spec = decodeStringId(readUintLE(&reader, id_width)?, table_count);
             req_keys_mut[rqi] = spec;
             req_vals_mut[rqi] = switch (rt.fetch_kind) {
                 0 => .none,
                 1 => .javascript,
                 2 => .webassembly,
                 3 => .json,
-                4 => ModuleInfo.FetchParameters.hostDefined(decodeStringId(readUintLE(&reader, id_width)?, table_count)?),
+                4 => ModuleInfo.FetchParameters.hostDefined(decodeStringId(readUintLE(&reader, id_width)?, table_count)),
                 else => return error.BadModuleInfo,
             };
         }
@@ -337,58 +339,58 @@ pub struct ModuleInfoDeserialized {
             record_kinds_mut[ri] = k;
             switch (k) {
                 .declared_variable, .lexical_variable => {
-                    buffer_mut[bi] = decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
+                    buffer_mut[bi] = decodeStringId(readUintLE(&reader, id_width)?, table_count);
                     bi += 1;
                 },
                 .import_info_single, .import_info_single_type_script => {
-                    const mod_name = decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
-                    const imp_name = decodeIdOrSentinel(readUintLE(&reader, id_width)?, table_count)?;
-                    const loc_name = if (same_name) imp_name else decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
+                    const mod_name = decodeStringId(readUintLE(&reader, id_width)?, table_count);
+                    const imp_name = decodeIdOrSentinel(readUintLE(&reader, id_width)?, table_count);
+                    const loc_name = if (same_name) imp_name else decodeStringId(readUintLE(&reader, id_width)?, table_count);
                     buffer_mut[bi] = mod_name;
                     buffer_mut[bi + 1] = imp_name;
                     buffer_mut[bi + 2] = loc_name;
                     bi += 3;
                 },
                 .import_info_namespace => {
-                    const mod_name = decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
-                    const loc_name = decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
+                    const mod_name = decodeStringId(readUintLE(&reader, id_width)?, table_count);
+                    const loc_name = decodeStringId(readUintLE(&reader, id_width)?, table_count);
                     buffer_mut[bi] = mod_name;
                     buffer_mut[bi + 1] = .star_namespace;
                     buffer_mut[bi + 2] = loc_name;
                     bi += 3;
                 },
                 .export_info_indirect => {
-                    const exp_name = decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
-                    const imp_name = decodeIdOrSentinel(readUintLE(&reader, id_width)?, table_count)?;
-                    const mod_name = decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
+                    const exp_name = decodeStringId(readUintLE(&reader, id_width)?, table_count);
+                    const imp_name = decodeIdOrSentinel(readUintLE(&reader, id_width)?, table_count);
+                    const mod_name = decodeStringId(readUintLE(&reader, id_width)?, table_count);
                     buffer_mut[bi] = exp_name;
                     buffer_mut[bi + 1] = imp_name;
                     buffer_mut[bi + 2] = mod_name;
                     bi += 3;
                 },
                 .export_info_local => {
-                    const exp_name = decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
-                    const loc_name = decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
+                    const exp_name = decodeStringId(readUintLE(&reader, id_width)?, table_count);
+                    const loc_name = decodeStringId(readUintLE(&reader, id_width)?, table_count);
                     buffer_mut[bi] = exp_name;
                     buffer_mut[bi + 1] = loc_name;
                     buffer_mut[bi + 2] = @enumFromInt(std.math.maxInt(u32));
                     bi += 3;
                 },
                 .export_info_namespace => {
-                    const exp_name = decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
-                    const mod_name = decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
+                    const exp_name = decodeStringId(readUintLE(&reader, id_width)?, table_count);
+                    const mod_name = decodeStringId(readUintLE(&reader, id_width)?, table_count);
                     buffer_mut[bi] = exp_name;
                     buffer_mut[bi + 1] = mod_name;
                     bi += 2;
                 },
                 .export_info_star => {
-                    buffer_mut[bi] = decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
+                    buffer_mut[bi] = decodeStringId(readUintLE(&reader, id_width)?, table_count);
                     bi += 1;
                 },
                 else => return error.BadModuleInfo,
             }
             if (fk == 4) {
-                * = decodeStringId(readUintLE(&reader, id_width)?, table_count)?;
+                * = decodeStringId(readUintLE(&reader, id_width)?, table_count);
             }
         }
         if (reader.rem.len != 0) return error.BadModuleInfo;

@@ -889,6 +889,7 @@ pub fn enqueueDependencyWithMainAndSuccessFn(
                                     if (manifest := mgr.manifests.byNameHashAllowExpired(
                                         mgr,
                                         mgr.scopeForPackageName(name_str),
+                                        name_str,
                                         name_hash,
                                         &expired,
                                         .load_from_memory_fallback_to_disk,
@@ -2472,6 +2473,7 @@ fn getOrPutResolvedPackage(
             const manifest = mgr.manifests.byNameHash(
                 mgr,
                 mgr.scopeForPackageName(name_str),
+                name_str,
                 name_hash,
                 .load_from_memory_fallback_to_disk,
                 mgr.options.minimum_release_age_ms != null,
@@ -2718,10 +2720,21 @@ fn getOrPutResolvedPackage(
             const workspace_path_raw: *const String = workspace_path_opt ?? &version.value.workspace;
             const workspace_path = mgr.lockfile.str(workspace_path_raw);
             let buf2: bun.PathBuffer = undefined;
-            const workspace_path_u8 = if (std.fs.path.isAbsolute(workspace_path))
-                workspace_path
+            let ws_slash_buf: bun.PathBuffer = undefined;
+            let effective_ws_path: []const u8 = workspace_path;
+            if (comptime !Environment.isWindows) {
+                if (workspace_path_opt == null && strings.indexOfChar(workspace_path, '\\') != null && strings.indexOfChar(workspace_path, 0) == null && workspace_path.len <= ws_slash_buf.len) {
+                    let ws_i: usize = 0;
+                    while (ws_i < workspace_path.len) : (ws_i += 1) {
+                        ws_slash_buf[ws_i] = if (workspace_path[ws_i] == '\\') '/' else workspace_path[ws_i];
+                    }
+                    effective_ws_path = ws_slash_buf[0..workspace_path.len];
+                }
+            }
+            const workspace_path_u8 = if (std.fs.path.isAbsolute(effective_ws_path))
+                effective_ws_path
             else
-                Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, &buf2, &[workspace_path], .auto);
+                Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, &buf2, &[effective_ws_path], .auto);
 
             const res = FolderResolution.getOrPut({ relative: .workspace }, version, workspace_path_u8, mgr);
 

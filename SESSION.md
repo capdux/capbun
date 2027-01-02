@@ -4707,3 +4707,22 @@
   - `coverage.test.ts`：`46p/9f` → **`50p/5f`**
   - `zstd-golden.test.ts`：`5p/5f` → **`6p/4f`**（解压组 100% PASS）
   - `ws-server-compat-send.test.ts`：16 个 `Expected a SocketTCP instance` 全部归零（`117p/9f`）
+
+## 2027-01-02 Wave 16–17 进展（+4 FULL PASS：3,035 → 3,039 / 4,833 = 62.88%）
+- **用户指令**：`通过了多少个?`
+- **主智能体回应**：实时汇报 `3,036 / 4,833 (62.82%)`，并同步 Wave 17 `build/debug-fast` 35s 编完、正在批量验收 13 个目标套件。
+- **本批新增 4 个 FULL PASS**：
+  - `test/integration/bun-types/bun-types.test.ts`（**15p/0f/15s**）
+  - `test/js/bun/resolve/import-of-a-module-being-evaluated.test.ts`（**17p/0f/0s** — 从 `13p/4f` 彻底打穿，AOT 静态 `ModuleRequestRecord` + `OPCODE_MODULE_NAMESPACE` 生效！）
+  - `test/bake/dev/server-sourcemap.test.ts`（**5p/0f/0s** — 从 `3p/2f` 彻底打穿，DevServer 顶层语句包装 + `hmr-module.ts`！）
+  - `test/bake/dev/import-meta-glob.test.ts`（**2p/0f/0s** — 从 `0p/2f` 彻底打穿，`P.cp` eager `import.meta.glob` `S.Import` + HMR 顺序修复！）
+- **大批核心套件临门一脚暴涨**：
+  - `import-of-a-file-url-with-a-query.test.ts`：`23p/7f` → **`29p/1f`**（仅剩 1f）
+  - `yarn-lock-migration.test.ts`：`64p/9f` → **`71p/2f`**（仅剩 2f）
+  - `transpiler-cache.test.ts`：`31p/4f` → **`35p/2f`**（仅剩 2f）
+  - `bundler_comments.test.ts`：`58p/13f` → **`68p/3f`**（`legalComments` 全链路生效，剩余 2f `magic comments` 已落盘待 Wave 18 编入）
+  - `ts-use-define-for-class-fields.test.ts`：`22p/12f` → **`31p/3f`**（`lower_class.cp` 接线生效，仅剩 3f）
+  - `coverage.test.ts`：`50p/5f` → **`51p/4f`**
+  - `yarn-berry.test.ts`：`79p/38f` → **`105p/12f`**（0 UAF / 0 崩溃）
+  - `bun-workspaces.test.ts`：`326p/57f` → **`362p/21f`**（`update_scope.cp` 29f UAF 根治）
+  - `fetch-backpressure.test.ts`：`ByteStream.cp` 1 行清 `pending_value` 彻底消除 `SIGILL` 崩溃

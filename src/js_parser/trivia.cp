@@ -1,21 +1,22 @@
 // Source: bun-v1.5.0 src/js_parser/trivia.rs | Eco: decouple
 
+import bun from "bun";
 import ast_trivia from "../ast/trivia.cp";
 
 const LegalComments = ast_trivia.LegalComments;
 
-pub struct Loc { start: i32 = -1 }
-pub struct Range { loc: Loc, len: i32 = 0 }
+pub const Loc = bun.logger.Loc;
+pub const Range = bun.logger.Range;
 pub struct LocPair { first: Loc, second: Loc }
 pub struct LocRangePair { loc: Loc, range: Range }
 
 pub struct TriviaOptions {
     source_map: bool = false,
     magic_comments: bool = false,
-    legal_comments: LegalComments = .None,
+    legal_comments: LegalComments = .none,
 
     fn collectsAnything(): bool {
-        return _.source_map || _.magic_comments || _.legal_comments != .None;
+        return _.source_map || _.magic_comments || _.legal_comments != .none;
     }
 }
 
@@ -198,4 +199,37 @@ pub fn sortLocPairs(list: *TriviaList<LocPair>) {
         while (j > 0 && items[j - 1].first.start > key_item.first.start) : (j -= 1) { items[j] = items[j - 1]; }
         items[j] = key_item;
     }
+}
+
+let empty_expr_comments: [0]ast_trivia.ExprComment = undefined;
+
+pub fn toExprComments(
+    allocator: std.mem.Allocator,
+    contents: []const u8,
+    comments: *TriviaList<LocRangePair>,
+): ast_trivia.ExprComments {
+    if (comments.isEmpty()) return ast_trivia.ExprComments{ items: empty_expr_comments[0..0] };
+    sortAndDedupComments(comments);
+    let out = std.ArrayListUnmanaged(ast_trivia.ExprComment){};
+    for (pair of comments.slice()) {
+        const text = textForRange(contents, pair.range);
+        if (text.len == 0) continue;
+        const has_other_meaning = ast_trivia.isLegalComment(text) ||
+            std.mem.indexOf(u8, text, "__PURE__") != null ||
+            std.mem.indexOf(u8, text, "URL=") != null;
+        if (has_other_meaning) continue;
+        let final_text = text;
+        if (std.mem.indexOfScalar(u8, text, '\n') != null) {
+            const start_idx: usize = @intCast(@max(pair.range.loc.start, 0));
+            const before = if (start_idx <= contents.len) contents[0..start_idx] else contents;
+            let dedented = ast_trivia.commentTextWithoutIndent(before, text);
+            defer dedented.~init();
+            final_text = bun.handleOom(allocator.dupe(u8, dedented.slice()));
+        }
+        bun.handleOom(out.append(allocator, ast_trivia.ExprComment{
+            loc: ast_trivia.Loc{ start: pair.loc.start },
+            text: final_text,
+        }));
+    }
+    return ast_trivia.ExprComments{ items: out.items };
 }

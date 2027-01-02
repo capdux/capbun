@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -264,7 +264,7 @@ pub fn hash(self: ChunkCssImportOrder, hasher: anytype) void {
                 const cond = (&conds[@as(usize, @intCast(cond_i))]);
                 if (cond.layer) |l| {
                     _ = &l;
-                    _ = bun.writeAnyToHasher(hasher, (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(u8, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(1)) else cp_cast_int(u8, 1)));
+                    _ = bun.writeAnyToHasher(hasher, cp_cast_int(u8, 1));
                     if (l.v) |ln| {
                         _ = &ln;
                         const segs = ln.v.slice();
@@ -275,10 +275,10 @@ pub fn hash(self: ChunkCssImportOrder, hasher: anytype) void {
                             _ = hasher.update(".");
                         }
                     } else {
-                        _ = bun.writeAnyToHasher(hasher, (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u8, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(0)) else cp_cast_int(u8, 0)));
+                        _ = bun.writeAnyToHasher(hasher, cp_cast_int(u8, 0));
                     }
                 } else {
-                    _ = bun.writeAnyToHasher(hasher, (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u8, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(0)) else cp_cast_int(u8, 0)));
+                    _ = bun.writeAnyToHasher(hasher, cp_cast_int(u8, 0));
                 }
                 const has_supports: u8 = (if ((cond.supports != null)) @as(u8, 1) else 0);
                 _ = bun.writeAnyToHasher(hasher, has_supports);
@@ -581,9 +581,14 @@ count = (count + std.fmt.count("{f}", .{ HTMLImportManifest.formatEscapedJSON(.{
                 _ = &amt;
                 amt.* = count;
             }
+            const legal_link: []const u8 = (if (chunk.link_legal_comments) brk_lc: {
+            const legal_rel = (blk_catch_0: { break :blk_catch_0 ((strings.concat(graph.heap.allocator(), (&.{ chunk.final_rel_path, ".LEGAL.txt" }))) catch |e| { _ = &e; break :blk_catch_0 bun.handleOom(e); }); });
+            const pair: [2][]const u8 = (if ((import_prefix.len > 0)) cheapPrefixNormalizer(import_prefix, legal_rel) else @as([2][]const u8, .{ "", std.fs.path.basename(legal_rel) }));
+            break :brk_lc (blk_catch_1: { break :blk_catch_1 ((std.fmt.allocPrint(graph.heap.allocator(), "/*! For license information please see {s}{s} */\n", .{ pair[0], pair[1] })) catch |e| { _ = &e; break :blk_catch_1 bun.handleOom(e); }); });
+} else "");
             const debug_id_len = (if (((enable_source_map_shifts and FeatureFlags.source_map_debug_id) and (chunk.content != .css))) std.fmt.count("\n//# debugId={f}\n", .{ bun.SourceMap.DebugIDFormatter{ .id = chunk.isolated_hash } }) else 0);
             const total_buf = (blk_u_8: {
-            break :blk_u_8 try (((allocator_to_use) orelse (ChunkIntermediateOutput.allocatorForSize(count)))).alloc(u8, (count + debug_id_len));
+            break :blk_u_8 try (((allocator_to_use) orelse (ChunkIntermediateOutput.allocatorForSize(count)))).alloc(u8, ((count + legal_link.len) + debug_id_len));
 
 });
             var remain = total_buf;
@@ -730,11 +735,15 @@ else => unreachable,
 },
 }
             }
+            if ((legal_link.len > 0)) {
+                _ = @memcpy(remain[0..legal_link.len], legal_link);
+                remain = remain[legal_link.len..];
+            }
             if (((enable_source_map_shifts and FeatureFlags.source_map_debug_id) and (chunk.content != .css))) {
                 remain = remain[(((std.fmt.bufPrint(remain, "\n//# debugId={f}\n", .{ bun.SourceMap.DebugIDFormatter{ .id = chunk.isolated_hash } })) catch unreachable)).len..];
             }
             _ = bun.assert((remain.len == 0));
-            _ = bun.assert((total_buf.len == (count + debug_id_len)));
+            _ = bun.assert((total_buf.len == ((count + legal_link.len) + debug_id_len)));
             return .{ .buffer = total_buf, .shifts = (if (enable_source_map_shifts) shifts.items else &.{}) };
 },
 .joiner => |joiner_val| {
@@ -746,9 +755,17 @@ var joiner = joiner_val;
                 amt.* = joiner.len;
             }
             const buffer = brk: {
+            const legal_link: []const u8 = (if (chunk.link_legal_comments) brk_lc: {
+            const legal_rel = (blk_catch_4: { break :blk_catch_4 ((strings.concat(graph.heap.allocator(), (&.{ chunk.final_rel_path, ".LEGAL.txt" }))) catch |e| { _ = &e; break :blk_catch_4 bun.handleOom(e); }); });
+            const pair: [2][]const u8 = (if ((import_prefix.len > 0)) cheapPrefixNormalizer(import_prefix, legal_rel) else @as([2][]const u8, .{ "", std.fs.path.basename(legal_rel) }));
+            break :brk_lc (blk_catch_5: { break :blk_catch_5 ((std.fmt.allocPrint(graph.heap.allocator(), "/*! For license information please see {s}{s} */\n", .{ pair[0], pair[1] })) catch |e| { _ = &e; break :blk_catch_5 bun.handleOom(e); }); });
+} else "");
             if (((enable_source_map_shifts and FeatureFlags.source_map_debug_id) and (chunk.content != .css))) {
-                const debug_id_fmt = (blk_catch_2: { break :blk_catch_2 ((std.fmt.allocPrint(graph.heap.allocator(), "\n//# debugId={f}\n", .{ bun.SourceMap.DebugIDFormatter{ .id = chunk.isolated_hash } })) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); });
+                const debug_id_fmt = (blk_catch_6: { break :blk_catch_6 ((std.fmt.allocPrint(graph.heap.allocator(), "{s}\n//# debugId={f}\n", .{ legal_link, bun.SourceMap.DebugIDFormatter{ .id = chunk.isolated_hash } })) catch |e| { _ = &e; break :blk_catch_6 bun.handleOom(e); }); });
                 break :brk try joiner.doneWithEnd(allocator, debug_id_fmt);
+            }
+            if ((legal_link.len > 0)) {
+                break :brk try joiner.doneWithEnd(allocator, legal_link);
             }
             break :brk try joiner.done(allocator);
 };
@@ -774,6 +791,8 @@ pub const Chunk = struct {
     output_source_map: SourceMap.SourceMapPieces,
     intermediate_output: ChunkIntermediateOutput = .empty,
     isolated_hash: u64 = std.math.maxInt(u64),
+    external_legal_comments: []const u8 = "",
+    link_legal_comments: bool = false,
     renamer: renamer.Renamer = undefined,
     compile_results_for_chunk: []CompileResult = &.{},
     final_output_size: usize = 0,
@@ -860,7 +879,7 @@ pub fn reachableChunks(chunks: []Chunk, start: u32, kinds: []const ImportKind, a
             _ = order.deinit();
             }
             _ = try order.append(start);
-            _ = seen.set((if (comptime @typeInfo(@TypeOf(start)) == .@"enum") cp_cast_int(usize, @intFromEnum(start)) else if (comptime @typeInfo(@TypeOf(start)) == .pointer and @typeInfo(@TypeOf(start)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(start)) else cp_cast_int(usize, start)));
+            _ = seen.set(cp_cast_int(usize, start));
             var i: usize = 0;
             _ = &i;
             while ((i < order.items.len)) : (i = (i + 1)) {
@@ -875,8 +894,8 @@ pub fn reachableChunks(chunks: []Chunk, start: u32, kinds: []const ImportKind, a
                             break;
                         }
                     }
-                    if ((kind_match and (!seen.isSet((if (comptime @typeInfo(@TypeOf(imp.chunk_index)) == .@"enum") cp_cast_int(usize, @intFromEnum(imp.chunk_index)) else if (comptime @typeInfo(@TypeOf(imp.chunk_index)) == .pointer and @typeInfo(@TypeOf(imp.chunk_index)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(imp.chunk_index)) else cp_cast_int(usize, imp.chunk_index)))))) {
-                        _ = seen.set((if (comptime @typeInfo(@TypeOf(imp.chunk_index)) == .@"enum") cp_cast_int(usize, @intFromEnum(imp.chunk_index)) else if (comptime @typeInfo(@TypeOf(imp.chunk_index)) == .pointer and @typeInfo(@TypeOf(imp.chunk_index)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(imp.chunk_index)) else cp_cast_int(usize, imp.chunk_index)));
+                    if ((kind_match and (!seen.isSet(cp_cast_int(usize, imp.chunk_index))))) {
+                        _ = seen.set(cp_cast_int(usize, imp.chunk_index));
                         _ = try order.append(imp.chunk_index);
                     }
                 }

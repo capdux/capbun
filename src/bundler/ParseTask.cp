@@ -814,6 +814,7 @@ fn getAST(
             let parser_options = bun.css.ParserOptions.default(allocator, &temp_log);
             parser_options.filename = source.path.pretty;
             parser_options.css_modules = bun.css.CssModuleConfig.forFile(loader, source.path.text);
+            parser_options.flags.all_legal_comments = transpiler.options.legal_comments.keepsAll();
             if (transpiler.options.ignore_module_resolution_errors) {
                 parser_options.error_recovery_mode = .ineffective_rules;
             }
@@ -1481,6 +1482,8 @@ fn runWithSourceCode(
     opts.features.no_macros = transpiler.options.no_macros;
     opts.features.inlining = transpiler.options.minify_syntax;
     opts.output_format = output_format;
+    opts.legal_comments = transpiler.options.legal_comments;
+    opts.magic_comments = transpiler.options.magicComments();
     opts.features.minify_syntax = transpiler.options.minify_syntax;
     opts.features.minify_identifiers = transpiler.options.minify_identifiers;
     opts.features.minify_keep_names = transpiler.options.keep_names;
@@ -1550,7 +1553,7 @@ fn runWithSourceCode(
 
     ast.target = target;
     ast.module_type = task.module_type;
-    if (ast.parts.len <= 1 && ast.css == null && (task.loader == null || task.loader.? != .html)) {
+    if (ast.parts.len <= 1 && !hasMarkedLegalComment(ast.legal_comments) && ast.css == null && (task.loader == null || task.loader.? != .html)) {
         task.side_effects = .no_side_effects__empty_ast;
     }
 
@@ -1691,4 +1694,13 @@ fn ParseTask_runFromThreadPool(client: *ParseTask) {
             );
         },
     }
+}
+
+import ast_trivia from "../ast/trivia.zig";
+
+fn hasMarkedLegalComment(comments: []const []const u8): bool {
+    for (c of comments) {
+        if (ast_trivia.isMarkedComment(c)) return true;
+    }
+    return false;
 }

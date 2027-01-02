@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -1436,6 +1436,7 @@ pub const BundleOptions = struct {
     code_splitting: bool = false,
     source_map: SourceMapOption = SourceMapOption.none,
     omit_css_sourcemaps: bool = false,
+    legal_comments: LegalComments = .marked_inline,
     packages: PackagesOption = PackagesOption.bundle,
     disable_transpilation: bool = false,
     global_cache: GlobalCache = .disable,
@@ -1563,6 +1564,10 @@ pub fn isOnlyRun(self: BundleOptions) bool {
             return self.has_dev_server;
     }
     
+pub fn magicComments(self: BundleOptions) bool {
+            return ((!self.minify_whitespace) and (!self.isOnlyRun()));
+    }
+    
 pub fn fullSourceMaps(self: BundleOptions) bool {
             return (((self.source_map != .none) and (!self.isOnlyRun())) and ((!self.is_library) or self.minify_identifiers));
     }
@@ -1592,8 +1597,8 @@ else => false,
 pub fn fromApi(allocator: std.mem.Allocator, fs: *Fs.FileSystem, log: *logger.Log, transform: api.TransformOptions) !BundleOptions {
             var opts: BundleOptions = BundleOptions{ .log = log, .define = undefined, .loaders = try loadersFromTransformOptions(allocator, transform.loaders, Target.@"from"(transform.target)), .output_dir = ((transform.output_dir) orelse (@as([]const u8, "out"))), .target = Target.@"from"(transform.target), .write = ((transform.write) orelse (false)), .external = undefined, .entry_points = transform.entry_points, .out_extensions = undefined, .env = Env.init(allocator), .transform_options = transform, .css_chunking = false, .css_target = null, .drop = transform.drop, .bundler_feature_flags = Runtime.Features.initBundlerFeatureFlags(allocator, transform.feature_flags) };
             _ = &opts;
-            analytics.Features.define = (analytics.Features.define + (if (comptime @typeInfo(@TypeOf(@intFromBool((transform.define != null)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((transform.define != null)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((transform.define != null)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((transform.define != null)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((transform.define != null)))) else cp_cast_int(usize, @intFromBool((transform.define != null)))));
-            analytics.Features.loaders = (analytics.Features.loaders + (if (comptime @typeInfo(@TypeOf(@intFromBool((transform.loaders != null)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((transform.loaders != null)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((transform.loaders != null)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((transform.loaders != null)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((transform.loaders != null)))) else cp_cast_int(usize, @intFromBool((transform.loaders != null)))));
+            analytics.Features.define = (analytics.Features.define + cp_cast_int(usize, @intFromBool((transform.define != null))));
+            analytics.Features.loaders = (analytics.Features.loaders + cp_cast_int(usize, @intFromBool((transform.loaders != null))));
             opts.serve_plugins = transform.serve_plugins;
             opts.bunfig_path = transform.bunfig_path;
             if ((transform.env_files.len > 0)) {
@@ -1665,8 +1670,8 @@ else => {
                 _ = &tsconfig_raw;
                 opts.tsconfig_raw = tsconfig_raw;
             }
-            analytics.Features.macros = (analytics.Features.macros + (if (comptime @typeInfo(@TypeOf(@intFromBool((opts.target == .bun_macro)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((opts.target == .bun_macro)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((opts.target == .bun_macro)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((opts.target == .bun_macro)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((opts.target == .bun_macro)))) else cp_cast_int(usize, @intFromBool((opts.target == .bun_macro)))));
-            analytics.Features.external = (analytics.Features.external + (if (comptime @typeInfo(@TypeOf(@intFromBool((transform.external.len > 0)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((transform.external.len > 0)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((transform.external.len > 0)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((transform.external.len > 0)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((transform.external.len > 0)))) else cp_cast_int(usize, @intFromBool((transform.external.len > 0)))));
+            analytics.Features.macros = (analytics.Features.macros + cp_cast_int(usize, @intFromBool((opts.target == .bun_macro))));
+            analytics.Features.external = (analytics.Features.external + cp_cast_int(usize, @intFromBool((transform.external.len > 0))));
             return opts;
     }
     pub const ForceNodeEnv = _ForceNodeEnv;
@@ -2031,9 +2036,9 @@ pub fn hashPlaceholderWidth(self: PathTemplate) ?u8 {
                     while (idx < __end_26) : (idx += 1) {
                         const c = remain[@as(usize, @intCast(idx))];
                         count = (count + (switch (c) {
-'[' => (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(isize, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(isize, @intFromPtr(1)) else cp_cast_int(isize, 1)),
-']' => (if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(isize, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(isize, @intFromPtr(-1)) else cp_cast_int(isize, -1)),
-else => (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(isize, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(isize, @intFromPtr(0)) else cp_cast_int(isize, 0)),
+'[' => cp_cast_int(isize, 1),
+']' => cp_cast_int(isize, -1),
+else => cp_cast_int(isize, 0),
 }));
                         if ((count == 0)) {
                             end_len = @intCast(idx);
@@ -2096,9 +2101,9 @@ pub fn format(self: PathTemplate, writer: *std.Io.Writer) !void {
                     while (idx < __end_27) : (idx += 1) {
                         const c = remain[@as(usize, @intCast(idx))];
                         count = (count + (switch (c) {
-'[' => (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(isize, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(isize, @intFromPtr(1)) else cp_cast_int(isize, 1)),
-']' => (if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(isize, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(isize, @intFromPtr(-1)) else cp_cast_int(isize, -1)),
-else => (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(isize, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(isize, @intFromPtr(0)) else cp_cast_int(isize, 0)),
+'[' => cp_cast_int(isize, 1),
+']' => cp_cast_int(isize, -1),
+else => cp_cast_int(isize, 0),
 }));
                         if ((count == 0)) {
                             end_len = @intCast(idx);
@@ -2202,6 +2207,7 @@ const api = bun.schema.api;
 pub const Define = defines.Define;
 pub const BundlePackage = BundleEnums.BundlePackage;
 pub const Format = BundleEnums.Format;
+pub const LegalComments = BundleEnums.LegalComments;
 pub const WindowsOptions = BundleEnums.WindowsOptions;
 pub const GlobalCache = resolver.GlobalCache;
 const Runtime = runtime_pkg.Runtime;
@@ -2327,7 +2333,7 @@ pub fn stringHashMapFromArrays(comptime t: type, allocator: std.mem.Allocator, t
         var hash_map = t.init(allocator);
         _ = &hash_map;
         if ((keys.len > 0)) {
-            _ = try hash_map.ensureTotalCapacity((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(total_capacity)) == .@"enum") cp_cast_int(i32, @intFromEnum(total_capacity)) else if (comptime @typeInfo(@TypeOf(total_capacity)) == .pointer and @typeInfo(@TypeOf(total_capacity)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(total_capacity)) else cp_cast_int(i32, total_capacity)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(total_capacity)) == .@"enum") cp_cast_int(i32, @intFromEnum(total_capacity)) else if (comptime @typeInfo(@TypeOf(total_capacity)) == .pointer and @typeInfo(@TypeOf(total_capacity)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(total_capacity)) else cp_cast_int(i32, total_capacity)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(total_capacity)) == .@"enum") cp_cast_int(i32, @intFromEnum(total_capacity)) else if (comptime @typeInfo(@TypeOf(total_capacity)) == .pointer and @typeInfo(@TypeOf(total_capacity)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(total_capacity)) else cp_cast_int(i32, total_capacity)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(total_capacity)) == .@"enum") cp_cast_int(i32, @intFromEnum(total_capacity)) else if (comptime @typeInfo(@TypeOf(total_capacity)) == .pointer and @typeInfo(@TypeOf(total_capacity)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(total_capacity)) else cp_cast_int(i32, total_capacity)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(total_capacity)) == .@"enum") cp_cast_int(i32, @intFromEnum(total_capacity)) else if (comptime @typeInfo(@TypeOf(total_capacity)) == .pointer and @typeInfo(@TypeOf(total_capacity)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(total_capacity)) else cp_cast_int(i32, total_capacity)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(total_capacity)) == .@"enum") cp_cast_int(i32, @intFromEnum(total_capacity)) else if (comptime @typeInfo(@TypeOf(total_capacity)) == .pointer and @typeInfo(@TypeOf(total_capacity)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(total_capacity)) else cp_cast_int(i32, total_capacity)))));
+            _ = try hash_map.ensureTotalCapacity(cp_cast_int(u32, cp_cast_int(i32, total_capacity)));
             {
                 var i: usize = 0;
                 _ = &i;
@@ -2635,9 +2641,9 @@ pub fn findUnterminatedPlaceholder(template: []const u8) ?UnterminatedPlaceholde
                 while (idx < __end_38) : (idx += 1) {
                     const c = remain[@as(usize, @intCast(idx))];
                     count = (count + (switch (c) {
-'[' => (if (comptime @typeInfo(@TypeOf(1)) == .@"enum") cp_cast_int(isize, @intFromEnum(1)) else if (comptime @typeInfo(@TypeOf(1)) == .pointer and @typeInfo(@TypeOf(1)).pointer.size != .slice) cp_cast_int(isize, @intFromPtr(1)) else cp_cast_int(isize, 1)),
-']' => (if (comptime @typeInfo(@TypeOf(-1)) == .@"enum") cp_cast_int(isize, @intFromEnum(-1)) else if (comptime @typeInfo(@TypeOf(-1)) == .pointer and @typeInfo(@TypeOf(-1)).pointer.size != .slice) cp_cast_int(isize, @intFromPtr(-1)) else cp_cast_int(isize, -1)),
-else => (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(isize, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(isize, @intFromPtr(0)) else cp_cast_int(isize, 0)),
+'[' => cp_cast_int(isize, 1),
+']' => cp_cast_int(isize, -1),
+else => cp_cast_int(isize, 0),
 }));
                     if ((count == 0)) {
                         end_len = @intCast(idx);

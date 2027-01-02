@@ -729,6 +729,7 @@ struct IndentGuard {
         allow_unresolved: bun.StringSet? = null,
         source_map: options.SourceMapOption = .none,
         omit_css_sourcemaps: bool = false,
+        legal_comments: options.LegalComments = .marked_inline,
         public_path: OwnedString = OwnedString.initEmpty(bun.default_allocator),
         conditions: bun.StringSet = bun.StringSet.init(bun.default_allocator),
         packages: options.PackagesOption = .bundle,
@@ -944,6 +945,16 @@ struct IndentGuard {
             if (slice := config.getOptional(globalThis, "footer", ZigString.Slice)?) {
                 const slice_guard = ZigSliceGuard{ slice: slice };
                 cfg_guard.cfg.footer.appendSliceExact(slice_guard.slice.slice())?;
+            }
+
+            if (legal_comments_js := config.getTruthy(globalThis, "legalComments")?) {
+                if (!legal_comments_js.isEmptyOrUndefinedOrNull()) {
+                    cfg_guard.cfg.legal_comments = legal_comments_js.toEnum(
+                        globalThis,
+                        "legalComments",
+                        options.LegalComments,
+                    )?;
+                }
             }
 
             if (source_map_js := config.getTruthy(globalThis, "sourcemap")?) {

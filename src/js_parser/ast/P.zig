@@ -92,7 +92,9 @@ pub const maybe_mod = @import("./maybe.zig");
 pub const symbols_mod = @import("./symbols.zig");
 pub const lowerDecorators_mod = @import("./lowerDecorators.zig");
 pub const hoist_test_mocks_mod = @import("../lower/hoist_test_mocks.zig");
+pub const lower_class_mod = @import("../lower/lower_class.zig");
 pub const defines_mod = @import("../../bundler/defines.zig");
+pub const parser_trivia = @import("../trivia.zig");
 pub const repl_transforms = @import("./repl_transforms.zig");
 pub const bun = @import("bun");
 pub const ReactRefreshExportKind = enum {
@@ -624,6 +626,7 @@ pub fn NewParser_(comptime parser_feature__typescript: bool, comptime parser_fea
     react_refresh: ReactRefresh = .{},
     server_components_wrap_ref: Ref = Ref.None,
     jest: Jest = .{},
+    trivia: parser_trivia.TriviaBuilder = parser_trivia.TriviaBuilder.init(),
     imported_mock_apis: std.AutoHashMapUnmanaged(Ref, hoist_test_mocks_mod.MockApi) = .{},
     has_hoisted_mock_stmt: bool = false,
     import_records: ImportRecordList,
@@ -675,6 +678,8 @@ pub fn NewParser_(comptime parser_feature__typescript: bool, comptime parser_fea
     will_wrap_module_in_try_catch_for_using: bool = false,
     nearest_stmt_list: ?*ListManaged(Stmt) = null,
     decorator_class_name: ?[]const u8 = null,
+    pending_class_temp_refs: List(Ref) = .{},
+    last_ctor_scope: ?*js_ast.Scope = null,
     
 pub inline fn isSourceRuntime(p: *const P) bool {
             return (p.options.bundle and p.source.index.isRuntime());
@@ -4500,10 +4505,31 @@ pub fn lowerClass(p: *P, stmtorexpr: js_ast.StmtOrExpr) []Stmt {
             switch (stmtorexpr) {
 .stmt => |stmt| {
 if (stmt.data.s_class.class.should_lower_standard_decorators) {
-                return p.lowerStandardDecoratorsStmt(stmt);
+                const std_stmts = p.lowerStandardDecoratorsStmt(stmt);
+                if ((p.pending_class_temp_refs.items.len > 0)) {
+                    if (p.makeTempDeclsStmt(p.pending_class_temp_refs.items, stmt.loc)) |decl_stmt| {
+                        _ = &decl_stmt;
+                        var out = ((ListManaged(Stmt).initCapacity(p.allocator, (std_stmts.len + 1))) catch unreachable);
+                        _ = &out;
+                        _ = out.appendAssumeCapacity(decl_stmt);
+                        _ = out.appendSliceAssumeCapacity(std_stmts);
+                        return out.items;
+                    }
+                }
+                return std_stmts;
             }
             if (comptime (!is_typescript_enabled)) {
                 if ((!stmt.data.s_class.class.has_decorators)) {
+                    if ((p.pending_class_temp_refs.items.len > 0)) {
+                        if (p.makeTempDeclsStmt(p.pending_class_temp_refs.items, stmt.loc)) |decl_stmt| {
+                            _ = &decl_stmt;
+                            var stmts = ((p.allocator.alloc(Stmt, 2)) catch unreachable);
+                            _ = &stmts;
+                            stmts[0] = decl_stmt;
+                            stmts[1] = stmt;
+                            return stmts;
+                        }
+                    }
                     var stmts = ((p.allocator.alloc(Stmt, 1)) catch unreachable);
                     _ = &stmts;
                     stmts[0] = stmt;
@@ -4528,6 +4554,12 @@ if (stmt.data.s_class.class.should_lower_standard_decorators) {
             _ = &has_private_member;
             var key_var_stmts = ListManaged(Stmt).init(p.allocator);
             _ = &key_var_stmts;
+            if ((p.pending_class_temp_refs.items.len > 0)) {
+                if (p.makeTempDeclsStmt(p.pending_class_temp_refs.items, stmt.loc)) |decl_stmt| {
+                    _ = &decl_stmt;
+                    _ = ((key_var_stmts.append(decl_stmt)) catch unreachable);
+                }
+            }
             for (cp_mut_slice(&cls.properties)) |*prop| {
                 _ = &prop;
                 if ((((prop.*).key != null) and ((prop.*).key.?.data == .e_private_identifier))) {
@@ -4553,7 +4585,7 @@ const is_constructor = (((prop.*).key.?.data == .e_string) and (prop.*).key.?.da
                                 const args = ((p.allocator.alloc(Expr, 2)) catch unreachable);
                                 args[0] = p.newExpr(E.Number{ .value = @as(f64, @floatFromInt(i)) }, arg_decorator.loc);
                                 args[1] = arg_decorator;
-                                _ = (blk_catch_80: { break :blk_catch_80 ((decorators.append(p.allocator, p.callRuntime(arg_decorator.loc, "__legacyDecorateParamTS", args))) catch |e| { _ = &e; break :blk_catch_80 bun.handleOom(e); }); });
+                                _ = (blk_catch_83: { break :blk_catch_83 ((decorators.append(p.allocator, p.callRuntime(arg_decorator.loc, "__legacyDecorateParamTS", args))) catch |e| { _ = &e; break :blk_catch_83 bun.handleOom(e); }); });
                             }
                         }
 },
@@ -4835,67 +4867,20 @@ _ = (if ((prop.*).flags.contains(.is_method)) ({
                     _ = ((properties.insert(0, G.Property{ .flags = Flags.Property.init(.{ .is_method = true }), .key = p.newExpr(E.String{ .data = "constructor" }, stmt.loc), .value = p.newExpr(E.Function{ .func = G.Fn{ .name = null, .open_parens_loc = logger.Loc.Empty, .args = &.{}, .body = .{ .loc = stmt.loc, .stmts = constructor_stmts.items }, .flags = Flags.Function.init(.{}) } }, stmt.loc) })) catch unreachable);
                     cls.properties = properties.items;
                 } else {
-                    var constructor_stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, constructor_function.?.func.body.stmts);
-                    _ = &constructor_stmts;
-                    const super_call_count = countSuperCallsInStmts(constructor_stmts.items);
-                    var super_index: ?usize = null;
-                    _ = &super_index;
-                    if ((super_call_count == 1)) {
-                        var index: usize = 0;
-                        _ = &index;
-                        while ((index < constructor_stmts.items.len)) : (index = (index + 1)) {
-                            const item = constructor_stmts.items[@as(usize, @intCast(index))];
-                            if ((((item.data != .s_expr) or ((if (@typeInfo(@TypeOf(item.data.s_expr)) == .@"enum") @intFromEnum(item.data.s_expr) else item.data.s_expr.value).data != .e_call)) or ((if (@typeInfo(@TypeOf(item.data.s_expr)) == .@"enum") @intFromEnum(item.data.s_expr) else item.data.s_expr.value).data.e_call.target.data != .e_super))) {
-                                continue;
-                            }
-                            super_index = index;
-                            break;
+                    var final_instance_members = instance_members;
+                    _ = &final_instance_members;
+                    if (p.ctorShadowsNamesOfMembers(constructor_function.?, p.last_ctor_scope, instance_members.items)) {
+                        var extra_temps = ListManaged(Ref).init(p.allocator);
+                        _ = &extra_temps;
+                        const init_call = p.moveInstanceMembersIntoMethod(cls, instance_members.items, (&extra_temps), stmt.loc);
+                        if (p.makeTempDeclsStmt(extra_temps.items, stmt.loc)) |decl_stmt| {
+                            _ = &decl_stmt;
+                            _ = ((key_var_stmts.append(decl_stmt)) catch unreachable);
                         }
+                        final_instance_members = ((ListManaged(Stmt).initCapacity(p.allocator, 1)) catch unreachable);
+                        _ = final_instance_members.appendAssumeCapacity(init_call);
                     }
-                    if ((super_call_count == 0)) {
-                        var i: usize = 0;
-                        _ = &i;
-                        while (((i < constructor_stmts.items.len) and (constructor_stmts.items[@as(usize, @intCast(i))].data == .s_directive))) : (i = (i + 1)) {
-                        }
-                        _ = ((constructor_stmts.insertSlice(i, instance_members.items)) catch unreachable);
-                    } else {
-                        if (super_index) |j| {
-                            _ = &j;
-                            _ = ((constructor_stmts.insertSlice((j + 1), instance_members.items)) catch unreachable);
-                        } else {
-                            const ctor_loc = constructor_function.?.func.body.loc;
-                            const super_ref = ((p.newSymbol(.other, "__super")) catch unreachable);
-                            _ = ((p.recordDeclaredSymbol(super_ref)) catch unreachable);
-                            _ = bun.handleOom(p.current_scope.generated.append(p.allocator, super_ref));
-                            const args_ref = ((p.newSymbol(.other, "__args")) catch unreachable);
-                            _ = ((p.recordDeclaredSymbol(args_ref)) catch unreachable);
-                            _ = bun.handleOom(p.current_scope.generated.append(p.allocator, args_ref));
-                            _ = p.recordUsage(args_ref);
-                            _ = replaceSuperCallsInStmts(constructor_stmts.items, super_ref, p);
-                            var shim_stmts = ((ListManaged(Stmt).initCapacity(p.allocator, (instance_members.items.len + 2))) catch unreachable);
-                            _ = &shim_stmts;
-                            const super_target = p.newExpr(std.mem.zeroes(E.Super), ctor_loc);
-                            const spread_args = p.newExpr(E.Spread{ .value = Expr.initIdentifier(args_ref, ctor_loc) }, ctor_loc);
-                            const super_call_args = bun.handleOom(ExprNodeList.initOne(p.allocator, spread_args));
-                            _ = shim_stmts.appendAssumeCapacity(p.s(S.SExpr{ .value = p.newExpr(E.Call{ .target = super_target, .args = super_call_args }, ctor_loc) }, ctor_loc));
-                            _ = shim_stmts.appendSliceAssumeCapacity(instance_members.items);
-                            _ = shim_stmts.appendAssumeCapacity(p.s(S.Return{ .value = p.newExpr(std.mem.zeroes(E.This), ctor_loc) }, ctor_loc));
-                            var shim_args = bun.handleOom(p.allocator.alloc(G.Arg, 1));
-                            _ = &shim_args;
-                            shim_args[0] = G.Arg{ .binding = p.b(B.Identifier{ .@"ref" = args_ref }, ctor_loc) };
-                            const shim_arrow = p.newExpr(E.Arrow{ .args = shim_args, .has_rest_arg = true, .body = .{ .loc = ctor_loc, .stmts = shim_stmts.items } }, ctor_loc);
-                            var shim_decls = ((ListManaged(G.Decl).initCapacity(p.allocator, 1)) catch unreachable);
-                            _ = &shim_decls;
-                            _ = shim_decls.appendAssumeCapacity(G.Decl{ .binding = p.b(B.Identifier{ .@"ref" = super_ref }, ctor_loc), .value = shim_arrow });
-                            const shim_local = p.s(S.Local{ .kind = .k_var, .decls = Decl.List.moveFromList((&shim_decls)) }, ctor_loc);
-                            var i: usize = 0;
-                            _ = &i;
-                            while (((i < constructor_stmts.items.len) and (constructor_stmts.items[@as(usize, @intCast(i))].data == .s_directive))) : (i = (i + 1)) {
-                            }
-                            _ = ((constructor_stmts.insert(i, shim_local)) catch unreachable);
-                        }
-                    }
-                    constructor_function.?.func.body.stmts = constructor_stmts.items;
+                    _ = p.insertStmtsAfterSuperCall(constructor_function.?, (cls.@"extends" != null), final_instance_members.items);
                 }
             }
             const has_any_dec_stmts = (((instance_decorators.items.len > 0) or (static_decorators.items.len > 0)) or (cls.ts_decorators.len > 0));
@@ -5173,7 +5158,7 @@ if ((parts.len == 1)) {
                 if ((!strings.eql(name, parts[0]))) {
                     return false;
                 }
-                const result = (blk_catch_172: { break :blk_catch_172 ((p.findSymbolWithRecordUsage(expr.loc, name, false)) catch |__ce_172| { _ = &__ce_172; return false; }); });
+                const result = (blk_catch_168: { break :blk_catch_168 ((p.findSymbolWithRecordUsage(expr.loc, name, false)) catch |__ce_168| { _ = &__ce_168; return false; }); });
                 if (result.is_inside_with_scope) {
                     return false;
                 }
@@ -5316,7 +5301,7 @@ pub fn generateTempRefWithScope(p: *P, default_name: ?[]const u8, scope: *Scope)
             break :brk bun.handleOom(std.fmt.allocPrint(p.allocator, "__bun_temp_ref_{x}$", .{ p.temp_ref_count }));
 }));
             const sym_ref = bun.handleOom(p.newSymbol(.other, name));
-            _ = (blk_catch_179: { break :blk_catch_179 ((p.temp_refs_to_declare.append(p.allocator, .{ .ref = sym_ref })) catch |e| { _ = &e; break :blk_catch_179 bun.handleOom(e); }); });
+            _ = (blk_catch_175: { break :blk_catch_175 ((p.temp_refs_to_declare.append(p.allocator, .{ .ref = sym_ref })) catch |e| { _ = &e; break :blk_catch_175 bun.handleOom(e); }); });
             _ = bun.handleOom(scope.generated.append(p.allocator, sym_ref));
             return sym_ref;
     }
@@ -5983,11 +5968,11 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
                 const allow_nm = (exhaustive or (bun.strings.indexOf(walker_pat, "node_modules") != null));
                 var walker = bun.glob.BunGlobWalker{  };
                 _ = &walker;
-                const init_res = (blk_catch_209: { break :blk_catch_209 ((walker.initWithCwd((&walk_arena), walker_pat, walk_root, allow_dot, false, false, false, true)) catch |__ce_209| { _ = &__ce_209; continue; }); });
+                const init_res = (blk_catch_205: { break :blk_catch_205 ((walker.initWithCwd((&walk_arena), walker_pat, walk_root, allow_dot, false, false, false, true)) catch |__ce_205| { _ = &__ce_205; continue; }); });
                 if ((init_res == .err)) {
                     continue;
                 }
-                const walk_res = (blk_catch_210: { break :blk_catch_210 ((walker.walk()) catch |__ce_210| { _ = &__ce_210; continue; }); });
+                const walk_res = (blk_catch_206: { break :blk_catch_206 ((walker.walk()) catch |__ce_206| { _ = &__ce_206; continue; }); });
                 if ((walk_res == .err)) {
                     continue;
                 }
@@ -6065,16 +6050,27 @@ pub fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_
                             p.import_records.items[@as(usize, @intCast(record_idx))].loader = loader;
                         }
                         const sym_ref = bun.handleOom(p.newSymbol(.import, bun.handleOom(std.fmt.allocPrint(p.allocator, "__glob_{d}_{d}", .{ record_idx, pi }))));
+                        _ = ((p.module_scope.generated.append(p.allocator, sym_ref)) catch unreachable);
                         const use_ns = ((import_name.len == 0) or strings.eqlComptime(import_name, "*"));
                         var imp_stmt: Stmt = undefined;
                         _ = &imp_stmt;
                         if (use_ns) {
-                            imp_stmt = p.s(S.Import{ .namespace_ref = sym_ref, .items = &.{}, .import_record_index = record_idx, .is_single_line = true }, loc);
+                            imp_stmt = p.s(S.Import{ .namespace_ref = sym_ref, .star_name_loc = loc, .items = &.{}, .import_record_index = record_idx, .is_single_line = true }, loc);
                         } else {
+                            const ns_ref = bun.handleOom(p.newSymbol(.import, bun.handleOom(std.fmt.allocPrint(p.allocator, "__glob_ns_{d}_{d}", .{ record_idx, pi }))));
+                            _ = ((p.module_scope.generated.append(p.allocator, ns_ref)) catch unreachable);
                             var citems = bun.handleOom(p.allocator.alloc(js_ast.ClauseItem, 1));
                             _ = &citems;
-                            citems[0] = js_ast.ClauseItem{ .alias = import_name, .alias_loc = loc, .name = js_ast.LocRef{ .loc = loc, .@"ref" = sym_ref } };
-                            imp_stmt = p.s(S.Import{ .namespace_ref = Ref.None, .items = citems, .import_record_index = record_idx, .is_single_line = true }, loc);
+                            citems[0] = js_ast.ClauseItem{ .alias = import_name, .original_name = import_name, .alias_loc = loc, .name = js_ast.LocRef{ .loc = loc, .@"ref" = sym_ref } };
+                            if (p.options.features.hot_module_reloading) {
+                                const sym = (&p.symbols.items[@as(usize, @intCast(sym_ref.inner_index))]);
+                                if ((sym.namespace_alias == null)) {
+                                    sym.namespace_alias = .{ .namespace_ref = ns_ref, .alias = import_name, .import_record_index = record_idx };
+                                }
+                            }
+                            _ = ((p.is_import_item.put(p.allocator, sym_ref, undefined)) catch unreachable);
+                            _ = ((p.named_imports.put(p.allocator, sym_ref, js_ast.NamedImport{ .alias = import_name, .alias_loc = loc, .namespace_ref = ns_ref, .import_record_index = record_idx })) catch unreachable);
+                            imp_stmt = p.s(S.Import{ .namespace_ref = ns_ref, .items = citems, .import_record_index = record_idx, .is_single_line = true }, loc);
                         }
                         _ = ((p.import_meta_glob_imports.append(p.allocator, imp_stmt)) catch unreachable);
                         _ = ((p.import_meta_glob_eager_calls.append(p.allocator, record_idx)) catch unreachable);
@@ -6161,16 +6157,31 @@ pub fn handleReactRefreshHookCall(p: *P, hook_call: *E.Call, original_name: []co
             const ctx_storage = ctx_storage_opt.?;
             if ((ctx_storage.* == null)) {
                 p.react_refresh.signature_used = true;
-                var scope = p.current_scope;
-                _ = &scope;
-                while ((((scope.kind != .function_body) and (scope.kind != .block)) and (scope.kind != .entry))) {
-                    if (scope.parent) |parent| {
-                        _ = &parent;
-                        scope = parent;
-                    } else {
+                var scope_opt: ?*Scope = p.current_scope;
+                _ = &scope_opt;
+                while (scope_opt) |sc| {
+                    _ = &sc;
+                    if ((sc.kind == .function_body)) {
                         break;
                     }
+                    scope_opt = sc.parent;
                 }
+                if (scope_opt) |sc| {
+                    _ = &sc;
+                    scope_opt = sc.parent;
+                }
+                if (scope_opt) |sc| {
+                    _ = &sc;
+                    scope_opt = sc.parent;
+                }
+                while (scope_opt) |sc| {
+                    _ = &sc;
+                    if (sc.isVarScope()) {
+                        break;
+                    }
+                    scope_opt = sc.parent;
+                }
+                const scope = ((scope_opt) orelse (p.module_scope));
                 ctx_storage.* = .{ .hasher = std.hash.Wyhash.init(0), .signature_cb = p.generateTempRefWithScope("_s", scope), .user_hooks = .{} };
                 _ = (blk_catch_216: { break :blk_catch_216 ((p.declared_symbols.append(p.allocator, .{ .is_top_level = true, .ref = ctx_storage.*.?.signature_cb })) catch |e| { _ = &e; break :blk_catch_216 bun.handleOom(e); }); });
             }
@@ -6279,6 +6290,36 @@ pub fn toAST(p: *P, parts: *ListManaged(js_ast.Part), exports_kind: js_ast.Expor
             const bundling = p.options.bundle;
             var parts_end: usize = cp_cast_int(usize, @intFromBool(bundling));
             _ = &parts_end;
+            if ((p.import_meta_glob_imports.items.len > 0)) {
+                const glob_stmts = ((p.import_meta_glob_imports.toOwnedSlice(allocator)) catch unreachable);
+                var glob_records = List(u32){  };
+                _ = &glob_records;
+                var glob_decls = js_ast.DeclaredSymbol.List{  };
+                _ = &glob_decls;
+                for (cp_iter_slice(glob_stmts)) |gs| {
+                    _ = &gs;
+                    if ((gs.data == .s_import)) {
+                        const imp = gs.data.s_import;
+                        _ = ((glob_records.append(allocator, imp.import_record_index)) catch unreachable);
+                        if (imp.namespace_ref.isValid()) {
+                            _ = ((glob_decls.entries.append(allocator, js_ast.DeclaredSymbol{ .@"ref" = imp.namespace_ref, .is_top_level = true })) catch unreachable);
+                        }
+                        for (imp.items) |item| {
+                            _ = &item;
+                            if ((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name).@"ref") |item_ref| {
+                                _ = &item_ref;
+                                _ = ((glob_decls.entries.append(allocator, js_ast.DeclaredSymbol{ .@"ref" = item_ref, .is_top_level = true })) catch unreachable);
+                            }
+                        }
+                    }
+                }
+                const insert_idx = @min(parts_end, parts.items.len);
+                _ = ((parts.insert(insert_idx, js_ast.Part{ .stmts = glob_stmts, .declared_symbols = glob_decls, .import_record_indices = (if (p.options.features.hot_module_reloading) bun.BabyList(u32).fromOwnedSlice(((glob_records.toOwnedSlice(allocator)) catch unreachable)) else bun.BabyList(u32){  }) })) catch unreachable);
+                p.has_es_module_syntax = true;
+            }
+            if ((p.import_meta_glob_eager_calls.items.len > 0)) {
+                _ = p.import_meta_glob_eager_calls.clearRetainingCapacity();
+            }
             if (p.options.features.hot_module_reloading) {
                 _ = bun.assert((!p.options.tree_shaking));
                 _ = bun.assert(p.options.features.hot_module_reloading);
@@ -6328,7 +6369,7 @@ pub fn toAST(p: *P, parts: *ListManaged(js_ast.Part), exports_kind: js_ast.Expor
                             if ((part.import_record_indices.len == 0)) {
                                 part.import_record_indices = .fromOwnedSlice(bun.handleOom(p.allocator.dupe(u32, p.import_records_for_current_part.items)));
                             } else {
-                                _ = (blk_catch_222: { break :blk_catch_222 ((part.import_record_indices.appendSlice(p.allocator, p.import_records_for_current_part.items)) catch |e| { _ = &e; break :blk_catch_222 bun.handleOom(e); }); });
+                                _ = (blk_catch_228: { break :blk_catch_228 ((part.import_record_indices.appendSlice(p.allocator, p.import_records_for_current_part.items)) catch |e| { _ = &e; break :blk_catch_228 bun.handleOom(e); }); });
                             }
                             parts.items[@as(usize, @intCast(parts_end))] = part;
                             parts_end = (parts_end + 1);
@@ -6360,35 +6401,6 @@ else => {
 }
                     }
                 }
-            }
-            if ((p.import_meta_glob_imports.items.len > 0)) {
-                const glob_stmts = ((p.import_meta_glob_imports.toOwnedSlice(allocator)) catch unreachable);
-                var glob_records = List(u32){  };
-                _ = &glob_records;
-                var glob_decls = js_ast.DeclaredSymbol.List{  };
-                _ = &glob_decls;
-                for (cp_iter_slice(glob_stmts)) |gs| {
-                    _ = &gs;
-                    if ((gs.data == .s_import)) {
-                        const imp = gs.data.s_import;
-                        _ = ((glob_records.append(allocator, imp.import_record_index)) catch unreachable);
-                        if (imp.namespace_ref.isValid()) {
-                            _ = ((glob_decls.entries.append(allocator, js_ast.DeclaredSymbol{ .@"ref" = imp.namespace_ref, .is_top_level = true })) catch unreachable);
-                        }
-                        for (imp.items) |item| {
-                            _ = &item;
-                            if ((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name).@"ref") |item_ref| {
-                                _ = &item_ref;
-                                _ = ((glob_decls.entries.append(allocator, js_ast.DeclaredSymbol{ .@"ref" = item_ref, .is_top_level = true })) catch unreachable);
-                            }
-                        }
-                    }
-                }
-                _ = ((parts.insert(0, js_ast.Part{ .stmts = glob_stmts, .declared_symbols = glob_decls, .import_record_indices = bun.BabyList(u32).fromOwnedSlice(((glob_records.toOwnedSlice(allocator)) catch unreachable)) })) catch unreachable);
-                p.has_es_module_syntax = true;
-            }
-            if ((p.import_meta_glob_eager_calls.items.len > 0)) {
-                _ = p.import_meta_glob_eager_calls.clearRetainingCapacity();
             }
             if (((wrap_mode == .bun_commonjs) and (!p.options.features.remove_cjs_module_wrapper))) {
                 var args = bun.handleOom(allocator.alloc(Arg, (5 + cp_cast_int(usize, @intFromBool(p.has_import_meta)))));
@@ -6530,7 +6542,7 @@ pub fn init(allocator: Allocator, log: *logger.Log, source: *const logger.Source
             scope.* = Scope{ .members = .{}, .children = .{}, .generated = .{}, .kind = .entry, .label_ref = null, .parent = null };
             _ = scope_order.appendAssumeCapacity(ScopeOrder{ .loc = locModuleScope, .scope = scope });
             p.* = P{ .legacy_cjs_import_stmts = @TypeOf(p.legacy_cjs_import_stmts).init(allocator), .allow_in = true, .call_target = nullExprData, .template_tag = nullExprData, .delete_target = nullExprData, .stmt_expr_value = nullExprData, .loop_body = nullStmtData, .define = define, .import_records = undefined, .named_imports = undefined, .named_exports = .{}, .log = log, .stack_check = bun.StackCheck.init(), .allocator = allocator, .options = opts, .then_catch_chain = ThenCatchChain{ .next_target = nullExprData }, .to_expr_wrapper_namespace = undefined, .to_expr_wrapper_hoisted = undefined, .import_transposer = undefined, .require_transposer = undefined, .require_resolve_transposer = undefined, .source = source, .@"macro" = MacroState.init(allocator), .current_scope = scope, .module_scope = scope, .scopes_in_order = scope_order, .needs_jsx_import = (if (comptime only_scan_imports_and_do_not_visit) false else NeedsJSXType{  }), .lexer = lexer, .commonjs_named_exports_deoptimized = (if (opts.bundle) (opts.output_format == .cjs) else true) };
-            p.lexer.track_comments = opts.features.minify_identifiers;
+            p.lexer.track_comments = ((opts.features.minify_identifiers or opts.legal_comments.isExtracted()) or opts.magic_comments);
             p.unwrap_all_requires = brk: {
             if ((opts.bundle and (opts.output_format != .cjs))) {
                 if (source.path.packageName()) |pkg| {
@@ -6565,6 +6577,13 @@ pub fn init(allocator: Allocator, log: *logger.Log, source: *const logger.Source
             if (comptime (!is_typescript_enabled)) {
                 p.options.features.emit_decorator_metadata = false;
             }
+    }
+    
+pub fn saveImportCommentsHere(p: *P, import_loc: logger.Loc) void {
+            if ((!p.options.magic_comments)) {
+                return;
+            }
+            _ = p.trivia.saveImportCommentsHere(parser_trivia.TriviaOptions{ .magic_comments = true }, p.source.contents, p.lexer.all_comments.items, import_loc, p.lexer.loc());
     }
     const js_parser_jsx = js_parser_features.jsx;
     pub const is_typescript_enabled = js_parser_features.typescript;
@@ -6682,6 +6701,16 @@ pub fn init(allocator: Allocator, log: *logger.Log, source: *const logger.Source
     pub const lowerImportToDynamic = hoistTestMocks_zig.lowerImportToDynamic;
     pub const keepFrameForReturnedCall = hoistTestMocks_zig.keepFrameForReturnedCall;
     pub const visitImportInMockPath = hoistTestMocks_zig.visitImportInMockPath;
+    const lowerClass_zig = lower_class_mod.LowerClass(parser_feature__typescript, parser_feature__jsx, parser_feature__scan_only);
+    pub const lowerClassBodyInVisit = lowerClass_zig.lowerClassBodyInVisit;
+    pub const insertStmtsAfterSuperCall = lowerClass_zig.insertStmtsAfterSuperCall;
+    pub const ctorShadowsNamesOfMembers = lowerClass_zig.ctorShadowsNamesOfMembers;
+    pub const moveInstanceMembersIntoMethod = lowerClass_zig.moveInstanceMembersIntoMethod;
+    pub const makeTempDeclsStmt = lowerClass_zig.makeTempDeclsStmt;
+    pub const wrapClassExprWithTemps = lowerClass_zig.wrapClassExprWithTemps;
+    pub const hasComputedNonLiteralInstanceField = lowerClass_zig.hasComputedNonLiteralInstanceField;
+    pub const keepNameExpr = lowerClass_zig.keepNameExpr;
+    pub const captureComputedKeyExpr = lowerClass_zig.captureComputedKeyExpr;
     const ImportTransposer = ExpressionTransposer(P, *const TransposeState, P.transposeImport);
     const RequireTransposer = ExpressionTransposer(P, *const TransposeState, P.transposeRequire);
     const RequireResolveTransposer = ExpressionTransposer(P, Expr, P.transposeRequireResolve);

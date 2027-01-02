@@ -1220,6 +1220,14 @@ pub const LoweredModule = struct {
         return id;
     }
 
+    fn emitModuleNamespace(*_, module_id: u32): u32! {
+        const id = _.beginInst(wire_records.OPCODE_MODULE_NAMESPACE, 0)?;
+        _.emitWord(0)?;
+        _.emitWord(module_id)?;
+        _.emitWord(0)?;
+        return id;
+    }
+
     fn emitImportModule(*_, module_id: u32, options_val: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_IMPORT_MODULE, 0)?;
         _.emitWord(module_id)?;
@@ -1517,6 +1525,62 @@ pub const LoweredModule = struct {
             const undef = _.emitUndefined()?;
             const call_args: [1]u32 = [ undef ];
             return _.emitCallDirect(0x8000_0000 | dep_idx, call_args[0..1]);
+        }
+        const spec_v = _.emitString(spec)?;
+        return _.emitRequireDynamic(spec_v);
+    }
+
+    fn addDepAndGetStaticExports(*_, spec: []const u8): u32! {
+        if (resolved := resolveRelativePath(_.allocator, _.entry_path, spec)) {
+            let dep_idx: u32 = 0;
+            let found = false;
+            let di: usize = 0;
+            while (di < _.dep_paths.items.len) : (di += 1) {
+                if (std.mem.eql(u8, _.dep_paths.items[di], resolved)) {
+                    dep_idx = @as(u32, @intCast(di));
+                    found = true;
+                    if (di < _.dep_is_static.items.len) {
+                        _.dep_is_static.items[di] = true;
+                    }
+                    break;
+                }
+            }
+            const dep_path_slice = if (found) _.dep_paths.items[@as(usize, dep_idx)] else resolved;
+            if (found) {
+                _.allocator.free(resolved);
+            } else {
+                dep_idx = @as(u32, @intCast(_.dep_paths.items.len));
+                _.dep_paths.append(resolved)?;
+                _.dep_is_static.append(true)?;
+            }
+            const hval = std.hash.Wyhash.hash(0, dep_path_slice);
+            const hex_digits = "0123456789abcdef";
+            let exp_key_buf: [28]u8 = undefined;
+            @memcpy(exp_key_buf[0..12], "__bun_aot_e_");
+            let hi: usize = 0;
+            while (hi < 16) : (hi += 1) {
+                const shift: u6 = @as(u6, @intCast((15 - hi) * 4));
+                exp_key_buf[12 + hi] = hex_digits[@as(usize, @intCast((hval >> shift) & 0xf))];
+            }
+            const exp_pk = _.internPropKey(exp_key_buf[0..28])?;
+            const g = _.emitGlobalThis()?;
+            const cached_exp = _.emitPropGet(g, exp_pk)?;
+            const undef_v = _.emitUndefined()?;
+            const is_undef = _.emitBinary(wire_records.OPCODE_STRICT_EQ, 0, cached_exp, undef_v)?;
+            const ns_blk = _.createBlock()?;
+            const exp_blk = _.createBlock()?;
+            const merge_blk = _.createBlock()?;
+            const result_v = _.addBlockParam(merge_blk);
+            _.setBranch(_.cur_block, is_undef, ns_blk, exp_blk)?;
+            _.setCurrentBlock(ns_blk);
+            const ns_v = _.emitModuleNamespace(0x8000_0000 | dep_idx)?;
+            const a0: [1]u32 = [ ns_v ];
+            _.setJump(ns_blk, merge_blk, a0[0..1])?;
+            _.setCurrentBlock(exp_blk);
+            const a1: [1]u32 = [ cached_exp ];
+            _.setJump(exp_blk, merge_blk, a1[0..1])?;
+            _.setCurrentBlock(merge_blk);
+            return result_v;
         }
         const spec_v = _.emitString(spec)?;
         return _.emitRequireDynamic(spec_v);
@@ -7631,7 +7695,7 @@ pub const LoweredModule = struct {
                         return;
                     }
                     const src_obj = if (is_rel && !_.runs_tests)
-                        _.addDepAndEmitCall(re_spec, false)?
+                        _.addDepAndGetStaticExports(re_spec)?
                     else if (is_rel)
                         _.emitAwait(_.emitImportDynamic(_.emitString(re_spec)?, _.emitImportAttrOptions(re_imp_type)?)?)?
                     else
@@ -7811,10 +7875,16 @@ pub const LoweredModule = struct {
                         _.bindModuleVar(named_local.items[ni], pv)?;
                     }
                 } else if (spec.len > 0) {
+                    if (!_.runs_tests && def_local.len == 0 && ns_local.len == 0 && named_imported.items.len == 0) {
+                        if (_.ensureDepIdx(spec) == null) {
+                            * = _.emitRequireDynamic(_.emitString(spec)?)?;
+                        }
+                        return;
+                    }
                     const mod_obj = if (_.runs_tests)
                         _.emitAwait(_.emitImportDynamic(_.emitString(spec)?, _.emitImportAttrOptions(imp_type)?)?)?
                     else
-                        _.addDepAndEmitCall(spec, false)?;
+                        _.addDepAndGetStaticExports(spec)?;
                     let ns_key = std.array_list.Managed(u8).init(_.allocator);
                     defer ns_key.deinit();
                     ns_key.appendSlice("__bun_aot_imp_")?;

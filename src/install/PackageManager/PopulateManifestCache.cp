@@ -46,9 +46,9 @@ struct RunClosure {
 }
 
 const StartManifestTaskError = bun.OOM || error{InvalidURL};
-fn startManifestTask(manager: *PackageManager, pkg_name: []const u8, dep: *const Dependency, needs_extended_manifest: bool): StartManifestTaskError!void {
+fn startManifestTask(manager: *PackageManager, pkg_name: []const u8, is_optional: bool, needs_extended_manifest: bool): StartManifestTaskError!void {
     const task_id = Task.Id.forManifest(pkg_name);
-    if (manager.hasCreatedNetworkTask(task_id, dep.behavior.optional)) {
+    if (manager.hasCreatedNetworkTask(task_id, is_optional)) {
         return;
     }
     manager.startProgressBarIfNone();
@@ -59,7 +59,7 @@ fn startManifestTask(manager: *PackageManager, pkg_name: []const u8, dep: *const
         task_id: task_id,
         allocator: manager.allocator,
     };
-    task.forManifest(pkg_name, manager.allocator, manager.scopeForPackageName(pkg_name), null, dep.behavior.optional, needs_extended_manifest)?;
+    task.forManifest(pkg_name, manager.allocator, manager.scopeForPackageName(pkg_name), null, is_optional, needs_extended_manifest)?;
     manager.enqueueNetworkTask(task);
 }
 
@@ -89,7 +89,6 @@ pub fn populateManifestCache(manager: *PackageManager, packages: Packages)! {
 
             let _dep_id: usize = 0;
             while (_dep_id < dependencies.len) : (_dep_id += 1) {
-                const dep = &dependencies[_dep_id];
                 const dep_id: DependencyID = @as(DependencyID, @intCast(_dep_id));
 
                 const pkg_id = resolutions[dep_id];
@@ -114,14 +113,22 @@ pub fn populateManifestCache(manager: *PackageManager, packages: Packages)! {
                     bun.strings.containsComptime(pkg_name_str, "musl") ||
                     bun.strings.containsComptime(pkg_name_str, "glibc");
 
-                if (manager.manifests.byName(
+                let expired = false;
+                const manifest_opt = manager.manifests.byNameAllowExpired(
                     manager,
                     manager.scopeForPackageName(pkg_name_str),
                     pkg_name_str,
+                    &expired,
                     .load_from_memory_fallback_to_disk,
                     needs_extended_manifest,
-                ) == null) {
-                    startManifestTask(manager, pkg_name_str, dep, needs_extended_manifest)?;
+                );
+                let has_version = false;
+                if (manifest := manifest_opt) {
+                    has_version = !expired || manifest.findByVersion(res.value.npm.version) != null;
+                }
+                if (!has_version) {
+                    // Best-effort post-migration backfill: treat failures as optional warnings.
+                    startManifestTask(manager, pkg_name_str, true, needs_extended_manifest)?;
                 }
 
                 manager.flushNetworkQueue();
@@ -154,7 +161,7 @@ pub fn populateManifestCache(manager: *PackageManager, packages: Packages)! {
                         .load_from_memory_fallback_to_disk,
                         needs_extended_manifest,
                     ) == null) {
-                        startManifestTask(manager, package_name, dep, needs_extended_manifest)?;
+                        startManifestTask(manager, package_name, dep.behavior.optional, needs_extended_manifest)?;
 
                         manager.flushNetworkQueue();
                         * = manager.scheduleTasks();

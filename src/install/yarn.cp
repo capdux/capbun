@@ -313,19 +313,20 @@ pub struct YarnLockEntry {
 
     static fn filePathFromSpec(allocator: Allocator, spec: string): !string {
         const written = if (strings.hasPrefixComptime(spec, "file:")) spec["file:".len..] else spec;
-        let path = written;
+        let buf = unsafe { allocator.dupe(u8, written) }?;
+        defer unsafe { allocator.free(buf); }
+        if (!isTarballPath(written)) {
+            let ci: usize = 0;
+            while (ci < buf.len) : (ci += 1) {
+                if (buf[ci] == '\\') buf[ci] = '/';
+            }
+        }
+        let path: string = buf;
         while (strings.hasPrefixComptime(path, "./")) {
             path = path["./".len..];
         }
         path = withoutTrailingSep(path);
-        let duped = unsafe { allocator.dupe(u8, path) }?;
-        if (!isTarballPath(written)) {
-            let ci: usize = 0;
-            while (ci < duped.len) : (ci += 1) {
-                if (duped[ci] == '\\') duped[ci] = '/';
-            }
-        }
-        return duped;
+        return unsafe { allocator.dupe(u8, path) };
     }
 
     /// `https://registry.npmjs.org/@scope/name/-/name-1.0.0.tgz` -> `@scope/name`
@@ -1276,7 +1277,7 @@ pub fn migrateYarnLockfile(
     migration.tagWorkspaceLinks(lockfile, manager.options.link_workspace_packages);
     lockfile.resolve(log) catch return error.LockfileResolveFailed;
 
-    lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true)?;
+    lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true, false)?;
 
     if (Environment.allow_assert) {
         lockfile.verifyData()?;

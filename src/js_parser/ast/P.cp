@@ -6,7 +6,9 @@ import maybe_mod from "./maybe.zig";
 import symbols_mod from "./symbols.zig";
 import lowerDecorators_mod from "./lowerDecorators.zig";
 import hoist_test_mocks_mod from "../lower/hoist_test_mocks.zig";
+import lower_class_mod from "../lower/lower_class.zig";
 import defines_mod from "../../bundler/defines.zig";
+import parser_trivia from "../trivia.cp";
 pub struct DeinitGuard<T> {
     ptr: *T!?,
     ~init() {
@@ -559,6 +561,17 @@ pub fn NewParser_(
         pub const keepFrameForReturnedCall = hoistTestMocks_zig.keepFrameForReturnedCall;
         pub const visitImportInMockPath = hoistTestMocks_zig.visitImportInMockPath;
 
+        const lowerClass_zig = lower_class_mod.LowerClass(parser_feature__typescript, parser_feature__jsx, parser_feature__scan_only);
+        pub const lowerClassBodyInVisit = lowerClass_zig.lowerClassBodyInVisit;
+        pub const insertStmtsAfterSuperCall = lowerClass_zig.insertStmtsAfterSuperCall;
+        pub const ctorShadowsNamesOfMembers = lowerClass_zig.ctorShadowsNamesOfMembers;
+        pub const moveInstanceMembersIntoMethod = lowerClass_zig.moveInstanceMembersIntoMethod;
+        pub const makeTempDeclsStmt = lowerClass_zig.makeTempDeclsStmt;
+        pub const wrapClassExprWithTemps = lowerClass_zig.wrapClassExprWithTemps;
+        pub const hasComputedNonLiteralInstanceField = lowerClass_zig.hasComputedNonLiteralInstanceField;
+        pub const keepNameExpr = lowerClass_zig.keepNameExpr;
+        pub const captureComputedKeyExpr = lowerClass_zig.captureComputedKeyExpr;
+
         @"macro": MacroState = undefined,
         allocator: Allocator,
         options: Parser.Options,
@@ -727,6 +740,7 @@ pub fn NewParser_(
         server_components_wrap_ref: Ref = Ref.None,
 
         jest: Jest = {},
+        trivia: parser_trivia.TriviaBuilder = parser_trivia.TriviaBuilder.init(),
         imported_mock_apis: std.AutoHashMapUnmanaged(Ref, hoist_test_mocks_mod.MockApi) = {},
         has_hoisted_mock_stmt: bool = false,
 
@@ -923,6 +937,13 @@ pub fn NewParser_(
         /// Name from assignment context for anonymous decorated class expressions.
         /// Set before visitExpr, consumed by lowerStandardDecoratorsImpl.
         decorator_class_name: ([]const u8)? = null,
+
+        /// Temp variable refs generated during `visitClass` (e.g. `_init_fn`, `_computedKey`)
+        /// to be declared right before the class statement or wrapped around a class expression.
+        pending_class_temp_refs: List(Ref) = {},
+
+        /// The `.function_args` scope of the most recently visited class constructor.
+        last_ctor_scope: (*js_ast.Scope)? = null,
 
 
         /// use this instead of checking p.source.index
@@ -5889,11 +5910,28 @@ pub fn NewParser_(
                 .stmt => |stmt| {
                     // Standard decorator lowering path (for both JS and TS files)
                     if (stmt.data.s_class.class.should_lower_standard_decorators) {
-                        return p.lowerStandardDecoratorsStmt(stmt);
+                        const std_stmts = p.lowerStandardDecoratorsStmt(stmt);
+                        if (p.pending_class_temp_refs.items.len > 0) {
+                            if (decl_stmt := p.makeTempDeclsStmt(p.pending_class_temp_refs.items, stmt.loc)) {
+                                let out = ListManaged(Stmt).initCapacity(p.allocator, std_stmts.len + 1) catch unreachable;
+                                out.appendAssumeCapacity(decl_stmt);
+                                out.appendSliceAssumeCapacity(std_stmts);
+                                return out.items;
+                            }
+                        }
+                        return std_stmts;
                     }
 
                     if (comptime !is_typescript_enabled) {
                         if (!stmt.data.s_class.class.has_decorators) {
+                            if (p.pending_class_temp_refs.items.len > 0) {
+                                if (decl_stmt := p.makeTempDeclsStmt(p.pending_class_temp_refs.items, stmt.loc)) {
+                                    let stmts = p.allocator.alloc(Stmt, 2) catch unreachable;
+                                    stmts[0] = decl_stmt;
+                                    stmts[1] = stmt;
+                                    return stmts;
+                                }
+                            }
                             let stmts = p.allocator.alloc(Stmt, 1) catch unreachable;
                             stmts[0] = stmt;
                             return stmts;
@@ -5910,6 +5948,11 @@ pub fn NewParser_(
                     let has_private_member: bool = false;
 
                     let key_var_stmts = ListManaged(Stmt).init(p.allocator);
+                    if (p.pending_class_temp_refs.items.len > 0) {
+                        if (decl_stmt := p.makeTempDeclsStmt(p.pending_class_temp_refs.items, stmt.loc)) {
+                            key_var_stmts.append(decl_stmt) catch unreachable;
+                        }
+                    }
                     for (*prop of cls.properties) {
                         if (prop.key != null && prop.key.?.data == .e_private_identifier) {
                             has_private_member = true;
@@ -6295,78 +6338,17 @@ pub fn NewParser_(
 
                             cls.properties = properties.items;
                         } else {
-                            let constructor_stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, constructor_function.?.func.body.stmts);
-                            const super_call_count = countSuperCallsInStmts(constructor_stmts.items);
-                            let super_index: usize? = null;
-                            if (super_call_count == 1) {
-                                let index: usize = 0;
-                                while (index < constructor_stmts.items.len) : (index += 1) {
-                                    const item = constructor_stmts.items[index];
-                                    if (item.data != .s_expr || item.data.s_expr.value.data != .e_call || item.data.s_expr.value.data.e_call.target.data != .e_super) continue;
-                                    super_index = index;
-                                    break;
+                            let final_instance_members = instance_members;
+                            if (p.ctorShadowsNamesOfMembers(constructor_function.?, p.last_ctor_scope, instance_members.items)) {
+                                let extra_temps = ListManaged(Ref).init(p.allocator);
+                                const init_call = p.moveInstanceMembersIntoMethod(cls, instance_members.items, &extra_temps, stmt.loc);
+                                if (decl_stmt := p.makeTempDeclsStmt(extra_temps.items, stmt.loc)) {
+                                    key_var_stmts.append(decl_stmt) catch unreachable;
                                 }
+                                final_instance_members = ListManaged(Stmt).initCapacity(p.allocator, 1) catch unreachable;
+                                final_instance_members.appendAssumeCapacity(init_call);
                             }
-
-                            if (super_call_count == 0) {
-                                let i: usize = 0;
-                                while (i < constructor_stmts.items.len && constructor_stmts.items[i].data == .s_directive) : (i += 1) {}
-                                constructor_stmts.insertSlice(i, instance_members.items) catch unreachable;
-                            } else if (j := super_index) {
-                                constructor_stmts.insertSlice(j + 1, instance_members.items) catch unreachable;
-                            } else {
-                                const ctor_loc = constructor_function.?.func.body.loc;
-                                const super_ref = p.newSymbol(.other, "__super") catch unreachable;
-                                p.recordDeclaredSymbol(super_ref) catch unreachable;
-                                bun.handleOom(p.current_scope.generated.append(p.allocator, super_ref));
-
-                                const args_ref = p.newSymbol(.other, "__args") catch unreachable;
-                                p.recordDeclaredSymbol(args_ref) catch unreachable;
-                                bun.handleOom(p.current_scope.generated.append(p.allocator, args_ref));
-                                p.recordUsage(args_ref);
-
-                                replaceSuperCallsInStmts(constructor_stmts.items, super_ref, p);
-
-                                let shim_stmts = ListManaged(Stmt).initCapacity(p.allocator, instance_members.items.len + 2) catch unreachable;
-                                const super_target = p.newExpr(std.mem.zeroes(E.Super), ctor_loc);
-                                const spread_args = p.newExpr(E.Spread{ value: Expr.initIdentifier(args_ref, ctor_loc) }, ctor_loc);
-                                const super_call_args = bun.handleOom(ExprNodeList.initOne(p.allocator, spread_args));
-                                shim_stmts.appendAssumeCapacity(p.s(S.SExpr{
-                                    value: p.newExpr(E.Call{ target: super_target, args: super_call_args }, ctor_loc),
-                                }, ctor_loc));
-                                shim_stmts.appendSliceAssumeCapacity(instance_members.items);
-                                shim_stmts.appendAssumeCapacity(p.s(S.Return{
-                                    value: p.newExpr(std.mem.zeroes(E.This), ctor_loc),
-                                }, ctor_loc));
-
-                                let shim_args = bun.handleOom(p.allocator.alloc(G.Arg, 1));
-                                shim_args[0] = G.Arg{ binding: p.b(B.Identifier{ @"ref": args_ref }, ctor_loc) };
-
-                                const shim_arrow = p.newExpr(E.Arrow{
-                                    args: shim_args,
-                                    has_rest_arg: true,
-                                    body: {
-                                        loc: ctor_loc,
-                                        stmts: shim_stmts.items,
-                                    },
-                                }, ctor_loc);
-
-                                let shim_decls = ListManaged(G.Decl).initCapacity(p.allocator, 1) catch unreachable;
-                                shim_decls.appendAssumeCapacity(G.Decl{
-                                    binding: p.b(B.Identifier{ @"ref": super_ref }, ctor_loc),
-                                    value: shim_arrow,
-                                });
-                                const shim_local = p.s(S.Local{
-                                    kind: .k_var,
-                                    decls: Decl.List.moveFromList(&shim_decls),
-                                }, ctor_loc);
-
-                                let i: usize = 0;
-                                while (i < constructor_stmts.items.len && constructor_stmts.items[i].data == .s_directive) : (i += 1) {}
-                                constructor_stmts.insert(i, shim_local) catch unreachable;
-                            }
-
-                            constructor_function.?.func.body.stmts = constructor_stmts.items;
+                            p.insertStmtsAfterSuperCall(constructor_function.?, cls.@"extends" != null, final_instance_members.items);
                         }
 
                         // TODO: make sure "super()" comes before instance field initializers
@@ -7531,14 +7513,34 @@ pub fn NewParser_(
                             p.import_records.items[record_idx].loader = loader;
                         }
                         const sym_ref = bun.handleOom(p.newSymbol(.import, bun.handleOom(std.fmt.allocPrint(p.allocator, "__glob_{d}_{d}", .{ record_idx, pi }))));
+                        p.module_scope.generated.append(p.allocator, sym_ref) catch unreachable;
                         const use_ns = import_name.len == 0 || strings.eqlComptime(import_name, "*");
                         let imp_stmt: Stmt = undefined;
                         if (use_ns) {
-                            imp_stmt = p.s(S.Import{ namespace_ref: sym_ref, items: [], import_record_index: record_idx, is_single_line: true }, loc);
+                            imp_stmt = p.s(S.Import{ namespace_ref: sym_ref, star_name_loc: loc, items: [], import_record_index: record_idx, is_single_line: true }, loc);
                         } else {
+                            const ns_ref = bun.handleOom(p.newSymbol(.import, bun.handleOom(std.fmt.allocPrint(p.allocator, "__glob_ns_{d}_{d}", .{ record_idx, pi }))));
+                            p.module_scope.generated.append(p.allocator, ns_ref) catch unreachable;
                             let citems = bun.handleOom(p.allocator.alloc(js_ast.ClauseItem, 1));
-                            citems[0] = js_ast.ClauseItem{ alias: import_name, alias_loc: loc, name: js_ast.LocRef{ loc: loc, @"ref": sym_ref } };
-                            imp_stmt = p.s(S.Import{ namespace_ref: Ref.None, items: citems, import_record_index: record_idx, is_single_line: true }, loc);
+                            citems[0] = js_ast.ClauseItem{ alias: import_name, original_name: import_name, alias_loc: loc, name: js_ast.LocRef{ loc: loc, @"ref": sym_ref } };
+                            if (p.options.features.hot_module_reloading) {
+                                const sym = &p.symbols.items[sym_ref.inner_index];
+                                if (sym.namespace_alias == null) {
+                                    sym.namespace_alias = {
+                                        namespace_ref: ns_ref,
+                                        alias: import_name,
+                                        import_record_index: record_idx,
+                                    };
+                                }
+                            }
+                            p.is_import_item.put(p.allocator, sym_ref, undefined) catch unreachable;
+                            p.named_imports.put(p.allocator, sym_ref, js_ast.NamedImport{
+                                alias: import_name,
+                                alias_loc: loc,
+                                namespace_ref: ns_ref,
+                                import_record_index: record_idx,
+                            }) catch unreachable;
+                            imp_stmt = p.s(S.Import{ namespace_ref: ns_ref, items: citems, import_record_index: record_idx, is_single_line: true }, loc);
                         }
                         p.import_meta_glob_imports.append(p.allocator, imp_stmt) catch unreachable;
                         p.import_meta_glob_eager_calls.append(p.allocator, record_idx) catch unreachable;
@@ -7650,14 +7652,25 @@ pub fn NewParser_(
             if (ctx_storage.* == null) {
                 p.react_refresh.signature_used = true;
 
-                let scope = p.current_scope;
-                while (scope.kind != .function_body && scope.kind != .block && scope.kind != .entry) {
-                    if (parent := scope.parent) {
-                        scope = parent;
-                    } else {
-                        break;
-                    }
+                // `var _s = $RefreshSig$()` goes in the statement list around this function,
+                // so the name lives where a `var` there hoists to.
+                let scope_opt: (*Scope)? = p.current_scope;
+                while (sc := scope_opt) {
+                    if (sc.kind == .function_body) break;
+                    scope_opt = sc.parent;
                 }
+                // Out of this function: its body, then its arguments.
+                if (sc := scope_opt) {
+                    scope_opt = sc.parent;
+                }
+                if (sc := scope_opt) {
+                    scope_opt = sc.parent;
+                }
+                while (sc := scope_opt) {
+                    if (sc.isVarScope()) break;
+                    scope_opt = sc.parent;
+                }
+                const scope = scope_opt ?? p.module_scope;
 
                 ctx_storage.* = {
                     hasher: std.hash.Wyhash.init(0),
@@ -7827,6 +7840,41 @@ pub fn NewParser_(
             const bundling = p.options.bundle;
             let parts_end: usize = @as(usize, @intFromBool(bundling));
 
+            // Finalize `import.meta.glob()` before ImportScanner / HMR transform
+            // so eager glob imports are scanned and lowered consistently.
+            if (p.import_meta_glob_imports.items.len > 0) {
+                const glob_stmts = p.import_meta_glob_imports.toOwnedSlice(allocator) catch unreachable;
+                let glob_records = List(u32){};
+                let glob_decls = js_ast.DeclaredSymbol.List{};
+                for (gs of glob_stmts) {
+                    if (gs.data == .s_import) {
+                        const imp = gs.data.s_import;
+                        glob_records.append(allocator, imp.import_record_index) catch unreachable;
+                        if (imp.namespace_ref.isValid()) {
+                            glob_decls.entries.append(allocator, js_ast.DeclaredSymbol{ @"ref": imp.namespace_ref, is_top_level: true }) catch unreachable;
+                        }
+                        for (item of imp.items) {
+                            if (item_ref := item.name.@"ref") {
+                                glob_decls.entries.append(allocator, js_ast.DeclaredSymbol{ @"ref": item_ref, is_top_level: true }) catch unreachable;
+                            }
+                        }
+                    }
+                }
+                const insert_idx = @min(parts_end, parts.items.len);
+                parts.insert(insert_idx, js_ast.Part{
+                    stmts: glob_stmts,
+                    declared_symbols: glob_decls,
+                    import_record_indices: if (p.options.features.hot_module_reloading)
+                        bun.BabyList(u32).fromOwnedSlice(glob_records.toOwnedSlice(allocator) catch unreachable)
+                    else
+                        bun.BabyList(u32){},
+                }) catch unreachable;
+                p.has_es_module_syntax = true;
+            }
+            if (p.import_meta_glob_eager_calls.items.len > 0) {
+                p.import_meta_glob_eager_calls.clearRetainingCapacity();
+            }
+
             // When bundling with HMR, we need every module to be just a
             // single part, as we later wrap each module into a function,
             // which requires a single part. Otherwise, you'll end up with
@@ -7932,36 +7980,6 @@ pub fn NewParser_(
                         }
                     }
                 }
-            }
-
-            // Finalize `import.meta.glob()` before wrap_mode determination.
-            if (p.import_meta_glob_imports.items.len > 0) {
-                const glob_stmts = p.import_meta_glob_imports.toOwnedSlice(allocator) catch unreachable;
-                let glob_records = List(u32){};
-                let glob_decls = js_ast.DeclaredSymbol.List{};
-                for (gs of glob_stmts) {
-                    if (gs.data == .s_import) {
-                        const imp = gs.data.s_import;
-                        glob_records.append(allocator, imp.import_record_index) catch unreachable;
-                        if (imp.namespace_ref.isValid()) {
-                            glob_decls.entries.append(allocator, js_ast.DeclaredSymbol{ @"ref": imp.namespace_ref, is_top_level: true }) catch unreachable;
-                        }
-                        for (item of imp.items) {
-                            if (item_ref := item.name.@"ref") {
-                                glob_decls.entries.append(allocator, js_ast.DeclaredSymbol{ @"ref": item_ref, is_top_level: true }) catch unreachable;
-                            }
-                        }
-                    }
-                }
-                parts.insert(0, js_ast.Part{
-                    stmts: glob_stmts,
-                    declared_symbols: glob_decls,
-                    import_record_indices: bun.BabyList(u32).fromOwnedSlice(glob_records.toOwnedSlice(allocator) catch unreachable),
-                }) catch unreachable;
-                p.has_es_module_syntax = true;
-            }
-            if (p.import_meta_glob_eager_calls.items.len > 0) {
-                p.import_meta_glob_eager_calls.clearRetainingCapacity();
             }
 
             if (wrap_mode == .bun_commonjs && !p.options.features.remove_cjs_module_wrapper) {
@@ -8261,7 +8279,7 @@ pub fn NewParser_(
                 // Only enable during bundling, when not bundling CJS
                 commonjs_named_exports_deoptimized: if (opts.bundle) opts.output_format == .cjs else true,
             };
-            p.lexer.track_comments = opts.features.minify_identifiers;
+            p.lexer.track_comments = opts.features.minify_identifiers || opts.legal_comments.isExtracted() || opts.magic_comments;
 
             p.unwrap_all_requires = brk: {
                 if (opts.bundle && opts.output_format != .cjs) {
@@ -8304,6 +8322,17 @@ pub fn NewParser_(
                 // This is so it doesn't impact runtime transpiler caching when not in use
                 p.options.features.emit_decorator_metadata = false;
             }
+        }
+
+        static fn saveImportCommentsHere(p: *P, import_loc: logger.Loc) {
+            if (!p.options.magic_comments) return;
+            p.trivia.saveImportCommentsHere(
+                parser_trivia.TriviaOptions{ magic_comments: true },
+                p.source.contents,
+                p.lexer.all_comments.items,
+                import_loc,
+                p.lexer.loc(),
+            );
         }
     };
 }

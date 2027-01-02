@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -115,6 +115,25 @@ pub fn fromName(suite_name: []const u8) ?JunitSuites {
             }
             return null;
     }
+};
+
+pub const TestEnvCommentKind = enum {
+    none,
+    supported,
+    unsupported,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
+pub const TestEnvStage = enum {
+    fresh,
+    entered,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
 pub fn DeinitGuard(comptime T: type) type {
@@ -1404,11 +1423,11 @@ pub fn maybePrintJunitLine(comptime status: bun_test.Execution.Result, buntest: 
                                 if ((suite_index < needed_suites.items.len)) {
                                     const needed_scope = needed_suites.items[@as(usize, @intCast(suite_index))];
                                     if ((!strings.eql((if (@typeInfo(@TypeOf(suite_info)) == .@"enum" or @typeInfo(@TypeOf(suite_info)) == .@"union") @tagName(suite_info) else if (@typeInfo(@TypeOf(suite_info)) == .pointer and @typeInfo(@TypeOf(suite_info)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(suite_info)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(suite_info)).pointer.child) == .@"union")) @tagName(suite_info.*) else suite_info.name), (((if (@typeInfo(@TypeOf(needed_scope.base)) == .@"enum" or @typeInfo(@TypeOf(needed_scope.base)) == .@"union") @tagName(needed_scope.base) else if (@typeInfo(@TypeOf(needed_scope.base)) == .pointer and @typeInfo(@TypeOf(needed_scope.base)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(needed_scope.base)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(needed_scope.base)).pointer.child) == .@"union")) @tagName(needed_scope.base.*) else needed_scope.base.name)) orelse (@as([]const u8, "")))))) {
-                                        suites_to_close = ((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) - (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))));
+                                        suites_to_close = (cp_cast_int(u32, cp_cast_int(i32, current_suite_depth)) - cp_cast_int(u32, cp_cast_int(i32, suite_index)));
                                         break;
                                     }
                                 } else {
-                                    suites_to_close = ((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .@"enum") cp_cast_int(i32, @intFromEnum(current_suite_depth)) else if (comptime @typeInfo(@TypeOf(current_suite_depth)) == .pointer and @typeInfo(@TypeOf(current_suite_depth)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(current_suite_depth)) else cp_cast_int(i32, current_suite_depth)))) - (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(suite_index)) == .@"enum") cp_cast_int(i32, @intFromEnum(suite_index)) else if (comptime @typeInfo(@TypeOf(suite_index)) == .pointer and @typeInfo(@TypeOf(suite_index)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(suite_index)) else cp_cast_int(i32, suite_index)))));
+                                    suites_to_close = (cp_cast_int(u32, cp_cast_int(i32, current_suite_depth)) - cp_cast_int(u32, cp_cast_int(i32, suite_index)));
                                     break;
                                 }
                                 suite_index = (suite_index + 1);
@@ -2065,6 +2084,7 @@ pub fn exec(ctx: Command.Context) !void {
             vm.preload = ctx.preloads;
             vm.timer.zero_delay_is_due_when_idle = true;
             vm.transpiler.options.rewrite_jest_for_tests = true;
+            vm.transpiler.options.vitest_globals = (ctx.test_options.globals == .vitest);
             bun.http.experimental_http2_client_from_cli = ctx.runtime_options.experimental_http2_fetch;
             bun.http.experimental_http3_client_from_cli = ctx.runtime_options.experimental_http3_fetch;
             vm.transpiler.options.env.behavior = .load_all_without_inlining;
@@ -2788,6 +2808,7 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
             }
             const resolution = try vm.transpiler.resolveEntryPoint(file_name);
             _ = try vm.clearEntryPoint();
+            _ = try vm.enterModuleGraphForTestIsolation();
             const file_path = bun.handleOom(bun.fs.FileSystem.instance.filename_store.append(string, resolution.path_pair.primary.text));
             const file_title = bun.handleOom(vm.allocator.dupe(u8, bun.path.relative(FileSystem.instance.top_level_dir, file_path)));
             const file_id = bun.jsc.Jest.Jest.runner.?.getOrPutFile(file_path).file_id;
@@ -2797,28 +2818,19 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
             _ = &repeat_index;
             vm.onUnhandledRejectionCtx = null;
             vm.onUnhandledRejection = jest.on_unhandled_rejection.onUnhandledRejection;
-            var env_pragma_buf: [16384]u8 = undefined;
-            _ = &env_pragma_buf;
-            const env_pragma = tcEnvReadFilePragmas(file_path, env_pragma_buf[0..]);
-            var resolved_env_name: []const u8 = (if (reporter.jest.test_options.environment) |default_env| default_env.nameStr() else "node");
-            _ = &resolved_env_name;
-            var env_is_from_comment = false;
-            _ = &env_is_from_comment;
-            if (env_pragma.has_name) {
-                if (((strings.eqlComptime(env_pragma.name, "node") or strings.eqlComptime(env_pragma.name, "jsdom")) or strings.eqlComptime(env_pragma.name, "happy-dom"))) {
-                    resolved_env_name = env_pragma.name;
-                    env_is_from_comment = true;
-                } else {
-                    if ((repeat_index == 0)) {
-                        _ = Output.prettyErrorln("<r><yellow>warn<r>: The \"{s}\" test environment requested by \"{s}\" is not supported", .{ env_pragma.name, file_path });
-                        _ = Output.prettyErrorln("<d>note<r>: the supported environments are \"node\", \"jsdom\" and \"happy-dom\"", .{});
-                        _ = Output.flush();
-                    }
-                    resolved_env_name = "node";
-                    env_is_from_comment = true;
-                }
+            const env_source = tcEnvReadFileSource(file_path);
+            defer {
+            if ((env_source.len > 0)) {
+                _ = bun.default_allocator.free(env_source);
             }
-            const env_is_node = strings.eqlComptime(resolved_env_name, "node");
+            }
+            const env_pragma = tcEnvParsePragmas(env_source);
+            const project_env_name: []const u8 = (if (reporter.jest.test_options.environment) |default_env| default_env.nameStr() else "node");
+            var env_state = TestEnvState.init(env_pragma, project_env_name);
+            _ = &env_state;
+            defer {
+            _ = env_state.deinit();
+            }
             while ((repeat_index < repeat_count)) : (repeat_index = (repeat_index + 1)) {
                 if ((repeat_index > 0)) {
                     _ = try vm.clearEntryPoint();
@@ -2844,104 +2856,60 @@ pub fn run(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, file_name: [
                 }
                 _ = vm.wakeup();
                 _ = vm.global.clearPendingModuleMocks();
-                var env_teardown: jsc.Strong.Optional = .empty;
-                _ = &env_teardown;
-                defer {
-                _ = env_teardown.deinit();
-                }
-                var env_setup_failed = false;
-                _ = &env_setup_failed;
-                if (((!env_is_node) or tc_env_active)) {
-                    const td = tcEnvSetup(vm, file_path, resolved_env_name, env_pragma.has_options, env_pragma.options, env_is_from_comment, (&env_setup_failed));
-                    if (td.isCallable()) {
-                        env_teardown = jsc.Strong.Optional.create(td, vm.global);
-                        tc_env_active = true;
-                    } else {
-                        if (td.isString()) {
-                            var msg_slice = ((td.toSlice(vm.global, bun.default_allocator)) catch null);
-                            _ = &msg_slice;
-                            if ((msg_slice != null)) {
-                                defer {
-                                _ = msg_slice.?.deinit();
-                                }
-                                _ = Output.prettyErrorln("<r><yellow>warn<r>: {s}", .{ msg_slice.?.slice() });
-                            }
-                            if (vm.global.hasException()) {
-                                _ = vm.global.clearException();
-                            }
-                            _ = Output.flush();
-                            if (env_is_node) {
-                                tc_env_active = false;
-                            }
-                        } else {
-                            if (env_is_node) {
-                                tc_env_active = false;
-                            }
-                        }
-                    }
-                }
                 _ = JSMock__didBeginTestFile(vm.global);
-                var failed_to_load = env_setup_failed;
+                var failed_to_load = false;
                 _ = &failed_to_load;
-                if (env_setup_failed) {
-                    if ((repeat_index == 0)) {
-                        reporter.summary().files = (reporter.summary().files + 1);
-                    }
-                    reporter.jest.unhandled_errors_between_tests = (reporter.jest.unhandled_errors_between_tests + 1);
-                    reporter.summary().fail = (reporter.summary().fail + 1);
-                } else {
-                    var promise = try vm.loadEntryPointForTestRunner(file_path);
-                    _ = &promise;
-                    if ((repeat_index == 0)) {
-                        reporter.summary().files = (reporter.summary().files + 1);
-                    }
-                    switch (promise.status()) {
+                var promise = try env_state.loadEntryPoint(vm, file_path);
+                _ = &promise;
+                if ((repeat_index == 0)) {
+                    reporter.summary().files = (reporter.summary().files + 1);
+                }
+                switch (promise.status()) {
 .rejected => {
 failed_to_load = true;
-                    _ = vm.global.clearPendingModuleMocks();
-                    _ = JSMock__undoModuleMocksOfTestFile(vm.global, true);
-                    const rejected_val = promise.result(vm.global.vm());
-                    var load_failure: JunitFailure = .{};
-                    _ = &load_failure;
-                    defer {
-                    _ = load_failure.deinit(bun.default_allocator);
-                    }
-                    const prev_cb = vm.on_print_error_zig_exception;
-                    const prev_ctx = vm.on_print_error_zig_exception_ctx;
-                    if ((reporter.reporters.junit != null)) {
-                        vm.on_print_error_zig_exception = JunitReporter.recordIntoFailureCb;
-                        vm.on_print_error_zig_exception_ctx = (blk_u_26: {
-                        break :blk_u_26 (&load_failure);
+                _ = vm.global.clearPendingModuleMocks();
+                _ = JSMock__undoModuleMocksOfTestFile(vm.global, true);
+                const rejected_val = promise.result(vm.global.vm());
+                var load_failure: JunitFailure = .{};
+                _ = &load_failure;
+                defer {
+                _ = load_failure.deinit(bun.default_allocator);
+                }
+                const prev_cb = vm.on_print_error_zig_exception;
+                const prev_ctx = vm.on_print_error_zig_exception_ctx;
+                if ((reporter.reporters.junit != null)) {
+                    vm.on_print_error_zig_exception = JunitReporter.recordIntoFailureCb;
+                    vm.on_print_error_zig_exception_ctx = (blk_u_26: {
+                    break :blk_u_26 (&load_failure);
 
 });
+                }
+                _ = vm.unhandledRejection(vm.global, rejected_val, promise.toJS());
+                if ((reporter.reporters.junit != null)) {
+                    vm.on_print_error_zig_exception = prev_cb;
+                    vm.on_print_error_zig_exception_ctx = prev_ctx;
+                    if ((((load_failure.name.items.len == 0) and (load_failure.message.items.len == 0)) and (load_failure.body.items.len == 0))) {
+                        _ = load_failure.recordLogMessage(bun.default_allocator, rejected_val);
                     }
-                    _ = vm.unhandledRejection(vm.global, rejected_val, promise.toJS());
-                    if ((reporter.reporters.junit != null)) {
-                        vm.on_print_error_zig_exception = prev_cb;
-                        vm.on_print_error_zig_exception_ctx = prev_ctx;
-                        if ((((load_failure.name.items.len == 0) and (load_failure.message.items.len == 0)) and (load_failure.body.items.len == 0))) {
-                            _ = load_failure.recordLogMessage(bun.default_allocator, rejected_val);
-                        }
-                        _ = reporter.recordUnhandledError(file_path, (&load_failure));
+                    _ = reporter.recordUnhandledError(file_path, (&load_failure));
+                }
+                reporter.summary().fail = (reporter.summary().fail + 1);
+                if (((!reporter.reporters.dots) and (!reporter.reporters.only_failures))) {
+                    if (Output.enable_ansi_colors_stderr) {
+                        _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, (comptime Output.prettyFmt("<r><red>(fail)<r> <b>", true))));
+                        _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
+                        _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, (comptime Output.prettyFmt("<r>\n", true))));
+                    } else {
+                        _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "(fail) "));
+                        _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
+                        _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "\n"));
                     }
-                    reporter.summary().fail = (reporter.summary().fail + 1);
-                    if (((!reporter.reporters.dots) and (!reporter.reporters.only_failures))) {
-                        if (Output.enable_ansi_colors_stderr) {
-                            _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, (comptime Output.prettyFmt("<r><red>(fail)<r> <b>", true))));
-                            _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
-                            _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, (comptime Output.prettyFmt("<r>\n", true))));
-                        } else {
-                            _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "(fail) "));
-                            _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
-                            _ = bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "\n"));
-                        }
-                    }
+                }
 },
 else => {
 
 },
 }
-                }
                 if ((!failed_to_load)) {
                     _ = vm.eventLoop().tick();
                     while (vm.global.hasPendingModuleMocks()) {
@@ -3032,15 +3000,6 @@ else => "A test or hook with no timeout",
                     }
                 }
                 _ = JSMock__undoModuleMocksOfTestFile(vm.global, true);
-                if (env_teardown.get()) |td_val| {
-                    _ = &td_val;
-                    var env_teardown_failed = false;
-                    _ = &env_teardown_failed;
-                    _ = tcEnvTeardown(vm, td_val, ((repeat_index + 1) < repeat_count), (&env_teardown_failed));
-                    if (env_teardown_failed) {
-                        reporter.jest.unhandled_errors_between_tests = (reporter.jest.unhandled_errors_between_tests + 1);
-                    }
-                }
                 if (Output.is_github_action) {
                     _ = Output.prettyErrorln("<r>\n::endgroup::\n", .{});
                     _ = Output.flush();
@@ -3052,7 +3011,7 @@ else => "A test or hook with no timeout",
                 if (failed_to_load) {
                     if (reporter.reporters.junit) |junit| {
                         _ = &junit;
-                        _ = (blk_catch_72: { break :blk_catch_72 ((junit.endFile(junitFileName(file_path))) catch |__ce_72| { _ = &__ce_72;  }); });
+                        _ = (blk_catch_71: { break :blk_catch_71 ((junit.endFile(junitFileName(file_path))) catch |__ce_71| { _ = &__ce_71;  }); });
                     }
                     if ((reporter.jest.bail == reporter.summary().fail)) {
                         _ = reporter.printSummary();
@@ -3068,18 +3027,146 @@ else => "A test or hook with no timeout",
                         vm.is_shutting_down = true;
                         _ = vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
                     }
+                    _ = env_state.teardown(vm);
                     return;
+                }
+                if (((repeat_index + 1) == repeat_count)) {
+                    _ = env_state.teardown(vm);
                 }
             }
             if (reporter.reporters.junit) |junit| {
                 _ = &junit;
-                _ = (blk_catch_73: { break :blk_catch_73 ((junit.endFile(junitFileName(file_path))) catch |__ce_73| { _ = &__ce_73;  }); });
+                _ = (blk_catch_72: { break :blk_catch_72 ((junit.endFile(junitFileName(file_path))) catch |__ce_72| { _ = &__ce_72;  }); });
             }
     }
     pub const name = "test";
     pub const CodeCoverageOptions = CodeCoverageOptionsMod.CodeCoverageOptions;
     pub const Reporter = CodeCoverageOptionsMod.Reporter;
     const Reporters = CodeCoverageOptionsMod.Reporters;
+};
+
+pub const TestEnvSetupResult = struct {
+    value: jsc.JSValue = .js_undefined,
+    err_val: ?jsc.JSValue = null,
+};
+
+pub const TestEnvState = struct {
+    comment_kind: TestEnvCommentKind = .none,
+    comment_name: []const u8 = "",
+    has_options: bool = false,
+    options: []const u8 = "",
+    project_name: []const u8 = "node",
+    stage: TestEnvStage = .fresh,
+    teardown_fn: jsc.Strong.Optional = .empty,
+    
+pub fn init(pragma: TestEnvPragma, project_name: []const u8) TestEnvState {
+            var comment_kind: TestEnvCommentKind = .none;
+            _ = &comment_kind;
+            var comment_name: []const u8 = "";
+            _ = &comment_name;
+            if (pragma.has_name) {
+                comment_name = pragma.name;
+                if (((strings.eqlComptime(pragma.name, "node") or strings.eqlComptime(pragma.name, "jsdom")) or strings.eqlComptime(pragma.name, "happy-dom"))) {
+                    comment_kind = .supported;
+                } else {
+                    comment_kind = .unsupported;
+                }
+            }
+            const has_options = (pragma.has_options and (pragma.options.len > 0));
+            return TestEnvState{ .comment_kind = comment_kind, .comment_name = comment_name, .has_options = has_options, .options = (if (has_options) pragma.options else ""), .project_name = project_name, .stage = .fresh, .teardown_fn = .empty };
+    }
+    
+pub fn deinit(self: *TestEnvState) void {
+            _ = self.teardown_fn.deinit();
+            self.teardown_fn = .empty;
+    }
+    
+pub fn enter(self: *TestEnvState, vm: *jsc.VirtualMachine, file_path: []const u8) anyerror!?*jsc.JSInternalPromise {
+            var kind_name: []const u8 = self.project_name;
+            _ = &kind_name;
+            if ((self.comment_kind == .supported)) {
+                kind_name = self.comment_name;
+            } else {
+                if ((self.comment_kind == .unsupported)) {
+                    _ = tcEnvPrintFileName();
+                    _ = Output.prettyErrorln("<r><yellow>warn<r>: The \"{s}\" test environment requested by \"{s}\" is not supported", .{ self.comment_name, file_path });
+                    _ = Output.prettyErrorln("<d>note<r>: the supported environments are \"node\", \"jsdom\" and \"happy-dom\"", .{});
+                    _ = Output.flush();
+                    kind_name = "node";
+                }
+            }
+            if ((((!vm.test_isolation_enabled) and (vm.preload.len > 0)) and ((!strings.eqlLong(kind_name, self.project_name, true)) or self.has_options))) {
+                const proj_res = tcEnvSetup(vm, file_path, self.project_name, false, "", false);
+                if (proj_res.err_val) |exc| {
+                    _ = &exc;
+                    return tcEnvRejectedPromise(vm, exc);
+                }
+                var proj_strong: jsc.Strong.Optional = (if (proj_res.value.isCallable()) jsc.Strong.Optional.create(proj_res.value, vm.global) else .empty);
+                _ = &proj_strong;
+                defer {
+                _ = proj_strong.deinit();
+                }
+                const load = try vm.loadPreloadsForTestEnvironment(file_path);
+                if (proj_strong.get()) |proj_fn| {
+                    _ = &proj_fn;
+                    _ = tcEnvTeardown(vm, proj_fn);
+                }
+                if ((load.status() == .rejected)) {
+                    return load;
+                }
+            }
+            const setup_res = tcEnvSetup(vm, file_path, kind_name, self.has_options, self.options, (self.comment_kind != .none));
+            if (setup_res.err_val) |exc| {
+                _ = &exc;
+                return tcEnvRejectedPromise(vm, exc);
+            }
+            self.stage = .entered;
+            if (setup_res.value.isCallable()) {
+                self.teardown_fn = jsc.Strong.Optional.create(setup_res.value, vm.global);
+            }
+            return null;
+    }
+    
+pub fn loadEntryPoint(self: *TestEnvState, vm: *jsc.VirtualMachine, file_path: []const u8) anyerror!*jsc.JSInternalPromise {
+            if ((self.stage == .fresh)) {
+                self.stage = .entered;
+                if (try self.enter(vm, file_path)) |rejected| {
+                    _ = &rejected;
+                    return rejected;
+                }
+            } else {
+                if (self.teardown_fn.get()) |td_val| {
+                    _ = &td_val;
+                    var args: [1]jsc.JSValue = [1]jsc.JSValue{ jsc.JSValue.jsBoolean(true) };
+                    _ = &args;
+                    const is_closed_val = (blk_catch_73: { break :blk_catch_73 ((td_val.call(vm.global, .js_undefined, args[0..1])) catch |__ce_73| { _ = &__ce_73; const exc = ((vm.global.tryTakeException()) orelse (.js_undefined));
+                    return tcEnvRejectedPromise(vm, exc); }); });
+                    if (is_closed_val.toBoolean()) {
+                        _ = self.teardown(vm);
+                        if (try self.enter(vm, file_path)) |rejected| {
+                            _ = &rejected;
+                            return rejected;
+                        }
+                    }
+                }
+            }
+            return vm.loadEntryPointForTestRunner(file_path);
+    }
+    
+pub fn teardown(self: *TestEnvState, vm: *jsc.VirtualMachine) void {
+            if ((self.teardown_fn.get() != null)) {
+                var td_strong = self.teardown_fn;
+                _ = &td_strong;
+                self.teardown_fn = .empty;
+                defer {
+                _ = td_strong.deinit();
+                }
+                if (td_strong.get()) |td_val| {
+                    _ = &td_val;
+                    _ = tcEnvTeardown(vm, td_val);
+                }
+            }
+    }
 };
 
 pub const TestEnvPragma = struct {
@@ -3093,7 +3180,8 @@ const string = []const u8;
 var path_buf: bun.PathBuffer = undefined;
 var path_buf2: bun.PathBuffer = undefined;
 pub var bunfig_junit_suites: ?JunitSuites = null;
-threadlocal var tc_env_active: bool = false;
+threadlocal var tc_env_is_left: bool = false;
+var tc_env_empty_buf: [0]u8 = undefined;
 const Command = cli_mod.Command;
 const FileSystem = fs_mod.FileSystem;
 const which = which_mod.which;
@@ -3463,18 +3551,18 @@ pub fn tcEnvIsJsLineTerminatorCp(cp: u32) bool {
 pub fn tcEnvDecodeUtf8At(src: []const u8, idx: usize) [2]u32 {
         const b0 = src[@as(usize, @intCast(idx))];
         if ((b0 < 128)) {
-            return [2]u32{ (if (comptime @typeInfo(@TypeOf(b0)) == .@"enum") cp_cast_int(u32, @intFromEnum(b0)) else if (comptime @typeInfo(@TypeOf(b0)) == .pointer and @typeInfo(@TypeOf(b0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(b0)) else cp_cast_int(u32, b0)), 1 };
+            return [2]u32{ cp_cast_int(u32, b0), 1 };
         }
         if ((((b0 & 224) == 192) and ((idx + 1) < src.len))) {
-            return [2]u32{ (cp_shl((if (comptime @typeInfo(@TypeOf((b0 & 31))) == .@"enum") cp_cast_int(u32, @intFromEnum((b0 & 31))) else if (comptime @typeInfo(@TypeOf((b0 & 31))) == .pointer and @typeInfo(@TypeOf((b0 & 31))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((b0 & 31))) else cp_cast_int(u32, (b0 & 31))), 6) | (if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))) == .@"enum") cp_cast_int(u32, @intFromEnum((src[@as(usize, @intCast((idx + 1)))] & 63))) else if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))) == .pointer and @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((src[@as(usize, @intCast((idx + 1)))] & 63))) else cp_cast_int(u32, (src[@as(usize, @intCast((idx + 1)))] & 63)))), 2 };
+            return [2]u32{ (cp_shl(cp_cast_int(u32, (b0 & 31)), 6) | cp_cast_int(u32, (src[@as(usize, @intCast((idx + 1)))] & 63))), 2 };
         }
         if ((((b0 & 240) == 224) and ((idx + 2) < src.len))) {
-            return [2]u32{ ((cp_shl((if (comptime @typeInfo(@TypeOf((b0 & 15))) == .@"enum") cp_cast_int(u32, @intFromEnum((b0 & 15))) else if (comptime @typeInfo(@TypeOf((b0 & 15))) == .pointer and @typeInfo(@TypeOf((b0 & 15))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((b0 & 15))) else cp_cast_int(u32, (b0 & 15))), 12) | cp_shl((if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))) == .@"enum") cp_cast_int(u32, @intFromEnum((src[@as(usize, @intCast((idx + 1)))] & 63))) else if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))) == .pointer and @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((src[@as(usize, @intCast((idx + 1)))] & 63))) else cp_cast_int(u32, (src[@as(usize, @intCast((idx + 1)))] & 63))), 6)) | (if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 2)))] & 63))) == .@"enum") cp_cast_int(u32, @intFromEnum((src[@as(usize, @intCast((idx + 2)))] & 63))) else if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 2)))] & 63))) == .pointer and @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 2)))] & 63))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((src[@as(usize, @intCast((idx + 2)))] & 63))) else cp_cast_int(u32, (src[@as(usize, @intCast((idx + 2)))] & 63)))), 3 };
+            return [2]u32{ ((cp_shl(cp_cast_int(u32, (b0 & 15)), 12) | cp_shl(cp_cast_int(u32, (src[@as(usize, @intCast((idx + 1)))] & 63)), 6)) | cp_cast_int(u32, (src[@as(usize, @intCast((idx + 2)))] & 63))), 3 };
         }
         if ((((b0 & 248) == 240) and ((idx + 3) < src.len))) {
-            return [2]u32{ (((cp_shl((if (comptime @typeInfo(@TypeOf((b0 & 7))) == .@"enum") cp_cast_int(u32, @intFromEnum((b0 & 7))) else if (comptime @typeInfo(@TypeOf((b0 & 7))) == .pointer and @typeInfo(@TypeOf((b0 & 7))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((b0 & 7))) else cp_cast_int(u32, (b0 & 7))), 18) | cp_shl((if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))) == .@"enum") cp_cast_int(u32, @intFromEnum((src[@as(usize, @intCast((idx + 1)))] & 63))) else if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))) == .pointer and @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 1)))] & 63))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((src[@as(usize, @intCast((idx + 1)))] & 63))) else cp_cast_int(u32, (src[@as(usize, @intCast((idx + 1)))] & 63))), 12)) | cp_shl((if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 2)))] & 63))) == .@"enum") cp_cast_int(u32, @intFromEnum((src[@as(usize, @intCast((idx + 2)))] & 63))) else if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 2)))] & 63))) == .pointer and @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 2)))] & 63))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((src[@as(usize, @intCast((idx + 2)))] & 63))) else cp_cast_int(u32, (src[@as(usize, @intCast((idx + 2)))] & 63))), 6)) | (if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 3)))] & 63))) == .@"enum") cp_cast_int(u32, @intFromEnum((src[@as(usize, @intCast((idx + 3)))] & 63))) else if (comptime @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 3)))] & 63))) == .pointer and @typeInfo(@TypeOf((src[@as(usize, @intCast((idx + 3)))] & 63))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((src[@as(usize, @intCast((idx + 3)))] & 63))) else cp_cast_int(u32, (src[@as(usize, @intCast((idx + 3)))] & 63)))), 4 };
+            return [2]u32{ (((cp_shl(cp_cast_int(u32, (b0 & 7)), 18) | cp_shl(cp_cast_int(u32, (src[@as(usize, @intCast((idx + 1)))] & 63)), 12)) | cp_shl(cp_cast_int(u32, (src[@as(usize, @intCast((idx + 2)))] & 63)), 6)) | cp_cast_int(u32, (src[@as(usize, @intCast((idx + 3)))] & 63))), 4 };
         }
-        return [2]u32{ (if (comptime @typeInfo(@TypeOf(b0)) == .@"enum") cp_cast_int(u32, @intFromEnum(b0)) else if (comptime @typeInfo(@TypeOf(b0)) == .pointer and @typeInfo(@TypeOf(b0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(b0)) else cp_cast_int(u32, b0)), 1 };
+        return [2]u32{ cp_cast_int(u32, b0), 1 };
 }
 
 pub fn tcEnvEndOfWhitespaceRun(src: []const u8, start: usize) usize {
@@ -3485,7 +3573,7 @@ pub fn tcEnvEndOfWhitespaceRun(src: []const u8, start: usize) usize {
             if ((!tcEnvIsJsWhitespaceCp(decoded[0]))) {
                 break;
             }
-            i = (i + (if (comptime @typeInfo(@TypeOf(decoded[1])) == .@"enum") cp_cast_int(usize, @intFromEnum(decoded[1])) else if (comptime @typeInfo(@TypeOf(decoded[1])) == .pointer and @typeInfo(@TypeOf(decoded[1])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(decoded[1])) else cp_cast_int(usize, decoded[1])));
+            i = (i + cp_cast_int(usize, decoded[1]));
         }
         return i;
 }
@@ -3498,7 +3586,7 @@ pub fn tcEnvEndOfNonLineTerminatorRun(src: []const u8, start: usize) usize {
             if (tcEnvIsJsLineTerminatorCp(decoded[0])) {
                 break;
             }
-            i = (i + (if (comptime @typeInfo(@TypeOf(decoded[1])) == .@"enum") cp_cast_int(usize, @intFromEnum(decoded[1])) else if (comptime @typeInfo(@TypeOf(decoded[1])) == .pointer and @typeInfo(@TypeOf(decoded[1])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(decoded[1])) else cp_cast_int(usize, decoded[1])));
+            i = (i + cp_cast_int(usize, decoded[1]));
         }
         return i;
 }
@@ -3556,10 +3644,10 @@ pub fn tcEnvParsePragmas(source: []const u8) TestEnvPragma {
                 const line_end = tcEnvEndOfNonLineTerminatorRun(source, start);
                 var line = source[start..line_end];
                 _ = &line;
-                if (std.mem.endsWith(u8, line, "*/")) {
-                    line = line[0..(line.len - 2)];
-                }
                 if ((line.len > 0)) {
+                    if (std.mem.endsWith(u8, line, "*/")) {
+                        line = line[0..(line.len - 2)];
+                    }
                     found.has_options = true;
                     found.options = line;
                 }
@@ -3585,108 +3673,138 @@ pub fn tcEnvParsePragmas(source: []const u8) TestEnvPragma {
         return found;
 }
 
-pub fn tcEnvReadFilePragmas(file_path: []const u8, buf: []u8) TestEnvPragma {
-        const file = (blk_catch_78: { break :blk_catch_78 ((std.fs.openFileAbsolute(file_path, .{})) catch |__ce_78| { _ = &__ce_78; return .{}; }); });
+pub fn tcEnvReadFileSource(file_path: []const u8) []u8 {
+        const file = (blk_catch_78: { break :blk_catch_78 ((std.fs.openFileAbsolute(file_path, .{})) catch |__ce_78| { _ = &__ce_78; return tc_env_empty_buf[0..0]; }); });
         defer {
         _ = file.close();
         }
-        const n = (blk_catch_79: { break :blk_catch_79 ((file.read(buf)) catch |__ce_79| { _ = &__ce_79; return .{}; }); });
-        if ((n == 0)) {
-            return .{};
-        }
-        return tcEnvParsePragmas(buf[0..n]);
+        return (blk_catch_79: { break :blk_catch_79 ((file.readToEndAlloc(bun.default_allocator, ((64 * 1024) * 1024))) catch |__ce_79| { _ = &__ce_79; return tc_env_empty_buf[0..0]; }); });
 }
 
-pub fn tcEnvReportException(vm: *jsc.VirtualMachine, exc: jsc.JSValue, is_warn: bool) void {
-        var msg_val = exc;
-        _ = &msg_val;
-        if (exc.isObject()) {
-            if (((exc.get(vm.global, "message")) catch null)) |m| {
-                _ = &m;
-                if (m.isString()) {
-                    msg_val = m;
-                }
-            } else {
-                if (vm.global.hasException()) {
-                    _ = vm.global.clearException();
-                }
-            }
+pub fn tcEnvPrintFileName() void {
+        if (jest.Jest.runner) |runner| {
+            _ = &runner;
+            _ = runner.bun_test_root.onBeforePrint();
         }
-        var msg_slice = ((msg_val.toSlice(vm.global, bun.default_allocator)) catch null);
-        _ = &msg_slice;
-        if (vm.global.hasException()) {
-            _ = vm.global.clearException();
-        }
-        const msg_text: []const u8 = (if ((msg_slice != null)) msg_slice.?.slice() else "");
-        defer {
-        if ((msg_slice != null)) {
-            _ = msg_slice.?.deinit();
-        }
-        }
-        if (is_warn) {
-            _ = Output.prettyErrorln("<r><yellow>warn<r>: {s}", .{ msg_text });
-        } else {
-            _ = Output.prettyErrorln("<r>\n<b><d>#<r> <red><b>Unhandled error<r><d> between tests<r>\n<d>-------------------------------<r>", .{});
-            _ = Output.prettyErrorln("<r><red>error<r>: {s}", .{ msg_text });
-            _ = Output.prettyErrorln("<d>-------------------------------<r>", .{});
-        }
-        _ = Output.flush();
 }
 
-pub fn tcEnvSetup(vm: *jsc.VirtualMachine, file_path: []const u8, env_name: []const u8, has_options: bool, options_text: []const u8, is_from_comment: bool, out_failed: *bool) jsc.JSValue {
-        const setup_fn = Bun__TestEnvironment__setupFunction(vm.global);
+pub fn tcEnvRejectedPromise(vm: *jsc.VirtualMachine, exc: jsc.JSValue) *jsc.JSInternalPromise {
+        const rej = jsc.JSPromise.rejectedPromise(vm.global, exc);
+        _ = rej.setHandled();
+        return (blk_u_30: {
+        break :blk_u_30 @ptrCast(rej);
+
+});
+}
+
+pub fn tcEnvSetup(vm: *jsc.VirtualMachine, file_path: []const u8, env_name: []const u8, has_options: bool, options_text: []const u8, is_from_comment: bool) TestEnvSetupResult {
+        const is_left = tc_env_is_left;
+        tc_env_is_left = false;
+        const shares_global = (vm.test_isolation_enabled and vm.test_isolation_shares_global);
+        if (((strings.eqlComptime(env_name, "node") and (!is_left)) and (!shares_global))) {
+            return TestEnvSetupResult{  };
+        }
+        const global = vm.global;
+        const setup_fn = Bun__TestEnvironment__setupFunction(global);
         if ((setup_fn == .zero)) {
-            if (vm.global.hasException()) {
-                _ = vm.global.clearException();
-            }
-            return .js_undefined;
+            return TestEnvSetupResult{ .err_val = ((global.tryTakeException()) orelse (.js_undefined)) };
         }
         if ((!setup_fn.isCallable())) {
-            return .js_undefined;
+            return TestEnvSetupResult{  };
         }
-        const opt_val: jsc.JSValue = (if (has_options) jsc.ZigString.fromUTF8(options_text).toJS(vm.global) else .js_undefined);
-        var args: [6]jsc.JSValue = [6]jsc.JSValue{ jsc.ZigString.fromUTF8(env_name).toJS(vm.global), opt_val, jsc.ZigString.fromUTF8(file_path).toJS(vm.global), jsc.JSValue.jsBoolean((!vm.test_isolation_enabled)), jsc.JSValue.jsBoolean(is_from_comment), jsc.JSValue.jsBoolean((vm.test_isolation_enabled and vm.test_isolation_shares_global)) };
+        const opt_val: jsc.JSValue = (if (has_options) jsc.ZigString.fromUTF8(options_text).toJS(global) else .js_undefined);
+        var args: [6]jsc.JSValue = [6]jsc.JSValue{ jsc.ZigString.fromUTF8(env_name).toJS(global), opt_val, jsc.ZigString.fromUTF8(file_path).toJS(global), jsc.JSValue.jsBoolean((!vm.test_isolation_enabled)), jsc.JSValue.jsBoolean(is_from_comment), jsc.JSValue.jsBoolean(shares_global) };
         _ = &args;
-        const result = (blk_catch_82: { break :blk_catch_82 ((setup_fn.call(vm.global, .js_undefined, args[0..6])) catch |e| { _ = &e; if (vm.global.tryTakeException()) |exc| {
-            _ = &exc;
-            if (is_from_comment) {
-                _ = tcEnvReportException(vm, exc, true);
-            } else {
-                _ = tcEnvReportException(vm, exc, false);
-                out_failed.* = true;
+        const result = (blk_catch_80: { break :blk_catch_80 ((setup_fn.call(global, .js_undefined, args[0..6])) catch |__ce_80| { _ = &__ce_80; return TestEnvSetupResult{ .err_val = ((global.tryTakeException()) orelse (.js_undefined)) }; }); });
+        if (result.isString()) {
+            _ = tcEnvPrintFileName();
+            var msg_slice = ((result.toSlice(global, bun.default_allocator)) catch null);
+            _ = &msg_slice;
+            if ((msg_slice != null)) {
+                defer {
+                _ = msg_slice.?.deinit();
+                }
+                _ = Output.prettyErrorln("<r><yellow>warn<r>: {s}", .{ msg_slice.?.slice() });
             }
-        } else {
-            _ = vm.global.clearException();
-            if ((!is_from_comment)) {
-                out_failed.* = true;
+            if (global.hasException()) {
+                _ = global.clearException();
             }
+            _ = Output.flush();
+            return TestEnvSetupResult{  };
         }
-        if (vm.global.hasException()) {
-            _ = vm.global.clearException();
-        }
-        return .js_undefined; }); });
-        if (vm.global.hasException()) {
-            _ = vm.global.clearException();
-        }
-        return result;
+        return TestEnvSetupResult{ .value = result };
 }
 
-pub fn tcEnvTeardown(vm: *jsc.VirtualMachine, teardown_val: jsc.JSValue, is_loading_again: bool, out_failed: *bool) void {
-        var args: [1]jsc.JSValue = [1]jsc.JSValue{ jsc.JSValue.jsBoolean(is_loading_again) };
+pub fn tcEnvTeardown(vm: *jsc.VirtualMachine, teardown_val: jsc.JSValue) void {
+        const global = vm.global;
+        var args: [1]jsc.JSValue = [1]jsc.JSValue{ jsc.JSValue.jsBoolean(false) };
         _ = &args;
-        _ = (blk_catch_83: { break :blk_catch_83 ((teardown_val.call(vm.global, .js_undefined, args[0..1])) catch |e| { _ = &e; if (vm.global.tryTakeException()) |exc| {
-            _ = &exc;
-            _ = tcEnvReportException(vm, exc, false);
-        } else {
-            _ = vm.global.clearException();
-        }
-        out_failed.* = true;
-        if (vm.global.hasException()) {
-            _ = vm.global.clearException();
-        }
+        const result = (blk_catch_82: { break :blk_catch_82 ((teardown_val.call(global, .js_undefined, args[0..1])) catch |__ce_82| { _ = &__ce_82; const exc = ((global.tryTakeException()) orelse (.js_undefined));
+        _ = vm.uncaughtException(global, exc, false);
         return; }); });
-        if (vm.global.hasException()) {
-            _ = vm.global.clearException();
+        const promise_opt = result.asAnyPromise();
+        if ((promise_opt == null)) {
+            if ((result == jsc.JSValue.jsBoolean(true))) {
+                tc_env_is_left = true;
+            }
+            return;
+        }
+        const promise = promise_opt.?;
+        _ = result.protect();
+        defer {
+        _ = result.unprotect();
+        }
+        _ = promise.setHandled(global.vm());
+        const timeout: u32 = (if (jest.Jest.runner) |runner| runner.default_timeout_ms else 0);
+        const deadline = bun.timespec.msFromNow(.force_real_time, cp_cast_int(i64, timeout));
+        var nothing_left = false;
+        _ = &nothing_left;
+        var stopped = false;
+        _ = &stopped;
+        const jsc_vm = vm.jsc_vm;
+        while ((promise.status() == .pending)) {
+            if ((timeout != 0)) {
+                const now = bun.timespec.now(.force_real_time);
+                if (bun.timespec.greater((&now), (&deadline))) {
+                    break;
+                }
+            }
+            if ((jsc_vm.executionForbidden() or (!vm.scriptAllowed()))) {
+                stopped = true;
+                break;
+            }
+            _ = vm.eventLoop().tick();
+            if ((promise.status() != .pending)) {
+                break;
+            }
+            if ((timeout != 0)) {
+                const now = bun.timespec.now(.force_real_time);
+                if (bun.timespec.greater((&now), (&deadline))) {
+                    break;
+                }
+            }
+            if ((!vm.hasWorkLeft())) {
+                nothing_left = true;
+                break;
+            }
+            _ = vm.eventLoop().autoTickAsleep();
+        }
+        var err_val: ?jsc.JSValue = null;
+        _ = &err_val;
+        if (nothing_left) {
+            err_val = global.createErrorInstance("The test environment never finished closing\nnote: the event loop is empty, so nothing can settle it anymore", .{});
+        } else {
+            if (((!stopped) and (promise.status() == .pending))) {
+                err_val = global.createErrorInstance("The test environment did not finish closing within {d}ms", .{ timeout });
+            } else {
+                if ((promise.status() == .rejected)) {
+                    err_val = promise.result(global.vm());
+                }
+            }
+        }
+        if (err_val) |e_val| {
+            _ = &e_val;
+            _ = vm.uncaughtException(global, e_val, false);
         }
 }
 

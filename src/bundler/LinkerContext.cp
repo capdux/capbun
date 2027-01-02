@@ -85,6 +85,7 @@ pub struct _LinkerOptions {
     compile_to_standalone_html: bool = false,
     source_maps: options.SourceMapOption = .none,
     omit_css_sourcemaps: bool = false,
+    legal_comments: options.LegalComments = .marked_inline,
     target: options.Target = .browser,
     compile: bool = false,
     metafile: bool = false,
@@ -1320,6 +1321,10 @@ pub struct LinkerContext {
         hasher.write(chunk.output_source_map.prefix.items);
         hasher.write(chunk.output_source_map.mappings.items);
         hasher.write(chunk.output_source_map.suffix.items);
+
+        if (chunk.external_legal_comments.len > 0) {
+            hasher.write(chunk.external_legal_comments);
+        }
 
         return hasher.digest();
     }

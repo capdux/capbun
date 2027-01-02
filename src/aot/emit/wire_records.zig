@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -50,7 +50,7 @@ pub const TypeRecord = struct {
     words: [18]u32,
     
 pub fn init(primitives: u32, flags: u32, min_u64: u64, max_u64: u64, classes_first: u32, classes_count: u32) TypeRecord {
-            var w: [18]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
+            var w: [18]u32 = @splat(cp_cast_int(u32, 0));
             _ = &w;
             w[0] = primitives;
             w[1] = flags;
@@ -117,7 +117,7 @@ pub const VariableRecord = struct {
     words: [10]u32,
     
 pub fn init(name_sid: u32, module_id: u32, init_kind: u32) VariableRecord {
-            var w: [10]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
+            var w: [10]u32 = @splat(cp_cast_int(u32, 0));
             _ = &w;
             w[0] = name_sid;
             w[1] = module_id;
@@ -137,7 +137,7 @@ pub const ModuleExportRecord = struct {
     words: [14]u32,
     
 pub fn variable(name_sid: u32, var_id: u32) ModuleExportRecord {
-            var w: [14]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
+            var w: [14]u32 = @splat(cp_cast_int(u32, 0));
             _ = &w;
             w[0] = name_sid;
             w[1] = EXPORT_KIND_VARIABLE;
@@ -157,7 +157,7 @@ pub fn variable(name_sid: u32, var_id: u32) ModuleExportRecord {
     }
     
 pub fn indirect(name_sid: u32, module_id: u32, import_name_sid: u32) ModuleExportRecord {
-            var w: [14]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
+            var w: [14]u32 = @splat(cp_cast_int(u32, 0));
             _ = &w;
             w[0] = name_sid;
             w[1] = EXPORT_KIND_INDIRECT;
@@ -185,7 +185,7 @@ pub fn sourceText(path_string_id: u32, display_path_string_id: u32, body_fn: u32
     }
     
 pub fn sourceTextWithFlags(path_string_id: u32, display_path_string_id: u32, body_fn: u32, line_starts_first: u32, line_starts_count: u32, has_top_level_await: bool, extra_flags: u32) ModuleRecord {
-            var w: [37]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
+            var w: [37]u32 = @splat(cp_cast_int(u32, 0));
             _ = &w;
             w[0] = path_string_id;
             w[1] = display_path_string_id;
@@ -212,7 +212,7 @@ pub const FunctionWireRecord = struct {
     words: [30]u32,
     
 pub fn moduleBody(module_index: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32, is_async: bool) FunctionWireRecord {
-            var w: [30]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
+            var w: [30]u32 = @splat(cp_cast_int(u32, 0));
             _ = &w;
             w[0] = NONE;
             w[1] = module_index;
@@ -238,7 +238,7 @@ pub fn plain(name_string_id: u32, module_index: u32, captures_first: u32, captur
     }
     
 pub fn plainWithRest(name_string_id: u32, module_index: u32, captures_first: u32, captures_count: u32, params_first: u32, params_count: u32, results_first: u32, results_count: u32, code_start: u32, code_count: u32, block_count: u32, value_count: u32, is_async: bool, has_rest: bool, may_import_own_original: bool) FunctionWireRecord {
-            var w: [30]u32 = @splat((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u32, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(0)) else cp_cast_int(u32, 0)));
+            var w: [30]u32 = @splat(cp_cast_int(u32, 0));
             _ = &w;
             w[0] = name_string_id;
             w[1] = module_index;
@@ -406,6 +406,7 @@ pub const OPCODE_CATCH_VALUE: u32 = 103;
 pub const OPCODE_CATCH_EXCEPTION: u32 = 104;
 pub const OPCODE_LOOP_HINT: u32 = 105;
 pub const OPCODE_AWAIT: u32 = 124;
+pub const OPCODE_MODULE_NAMESPACE: u32 = 128;
 pub const OPCODE_IMPORT_MODULE: u32 = 129;
 pub const OPCODE_IMPORT_DYNAMIC: u32 = 148;
 pub const OPCODE_REQUIRE_DYNAMIC: u32 = 149;
@@ -440,7 +441,7 @@ pub const EXPORT_KIND_NAMESPACE: u32 = 1;
 pub const EXPORT_KIND_INDIRECT: u32 = 2;
 
 pub fn writeWellKnownTypes(sections: *tables.SectionWriter) !void {
-        const i32_min: u64 = (cp_shl((if (comptime @typeInfo(@TypeOf(4294967295)) == .@"enum") cp_cast_int(u64, @intFromEnum(4294967295)) else if (comptime @typeInfo(@TypeOf(4294967295)) == .pointer and @typeInfo(@TypeOf(4294967295)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(4294967295)) else cp_cast_int(u64, 4294967295)), 32) | 2147483648);
+        const i32_min: u64 = (cp_shl(cp_cast_int(u64, 4294967295), 32) | 2147483648);
         const types: [17]TypeRecord = [17]TypeRecord{ TypeRecord.init(0, 0, 0, 0, 0, 0), TypeRecord.init(PRIMITIVE_UNDEFINED, 0, 0, 0, 0, 0), TypeRecord.init(PRIMITIVE_NULL, 0, 0, 0, 0, 0), TypeRecord.init(PRIMITIVE_NULLISH, 0, 0, 0, 0, 0), TypeRecord.init(PRIMITIVE_BOOLEAN, 0, 0, 0, 0, 0), TypeRecord.init(PRIMITIVE_NUMBER, 0, 0, 0, 0, 0), TypeRecord.init(0, TYPE_FLAG_HAS_INTEGERS, i32_min, 2147483647, 0, 0), TypeRecord.init(0, TYPE_FLAG_HAS_INTEGERS, 0, 4294967295, 0, 0), TypeRecord.init(PRIMITIVE_STRING, 0, 0, 0, 0, 0), TypeRecord.init(PRIMITIVE_SYMBOL, 0, 0, 0, 0, 0), TypeRecord.init(PRIMITIVE_BIG_INT, 0, 0, 0, 0, 0), TypeRecord.init(0, TYPE_FLAG_ANY_OBJECT, 0, 0, 0, 0), TypeRecord.init(0, TYPE_FLAG_ANY_FUNCTION, 0, 0, 0, 0), TypeRecord.init(PRIMITIVE_OBSERVABLE, TYPE_FLAG_ANY_OBJ_OR_FN, 0, 0, 0, 0), TypeRecord.init(PRIMITIVE_ABSENT, 0, 0, 0, 0, 0), TypeRecord.init(0, 0, 0, 0, 0, 1), TypeRecord.init(PRIMITIVE_ALL, TYPE_FLAG_ANY_OBJ_OR_FN, 0, 0, 0, 0) };
         for (cp_iter_slice(types)) |rec| {
             _ = &rec;

@@ -1,5 +1,7 @@
 // Source: bun-v1.5.0 src/css/css_parser.rs | Eco: standalone
 import bun from "bun";
+import css_comments from "./comments.zig";
+pub const comments = css_comments;
 
 enum _BundlerPreludeNames {
     tailwind,
@@ -139,7 +141,7 @@ struct DeinitGuard<T> {
             _.ptr = null;
         }
     }
-};
+}
 
 struct DeinitWithAllocGuard<T> {
     ptr: (*T)? = null,
@@ -151,7 +153,7 @@ struct DeinitWithAllocGuard<T> {
             _.ptr = null;
         }
     }
-};
+}
 import targets from "./targets.zig";
 pub const Targets = css_printer.Targets;
 pub const ImportInfo = css_printer.ImportInfo;
@@ -308,7 +310,7 @@ pub struct todo_stuff {
     pub fn eql(other: @This()): bool {
         return _ == other;
     }
-};
+}
 
 pub struct SourceLocation {
     line: u32,
@@ -390,7 +392,7 @@ pub fn todo(comptime fmt: []const u8, args: auto): noreturn {
     std.debug.panic("TODO: " ++ fmt, args);
 }
 
-pub fn voidWrap(comptime T: type, comptime parsefn: *const fn (*Parser) Result(T)) *const fn (void, *Parser): Result(T) {
+pub fn voidWrap(comptime T: type, comptime parsefn: *const fn (*Parser) Result(T)): *const fn (void, *Parser): Result(T) {
     const Wrapper = struct {
         static fn wrapped(_: void, p: *Parser): Result(T) {
             return parsefn(p);
@@ -1491,7 +1493,7 @@ pub struct _DefaultAtRuleParser_CustomAtRuleParser {
     static fn resetEnclosingLayer(_: *DefaultAtRuleParser, _: u32) {}
 
     static fn bumpAnonLayerCount(_: *DefaultAtRuleParser, _: i32) {}
-};
+}
 
 pub struct DefaultAtRuleParser {
     const This = @This();
@@ -1607,7 +1609,7 @@ pub struct _BundlerAtRuleParser_CustomAtRuleParser {
             b.anon_layer_count -= u32(@abs(amount));
         }
     }
-};
+}
 
 pub struct BundlerAtRuleParser {
     const This = @This();
@@ -3297,7 +3299,7 @@ pub const Specifier = css_properties.css_modules.Specifier;
     fn canBeComposed(): bool {
         return _.class;
     }
-};
+}
 
 /// Reference to a symbol in a stylesheet.
 @packed(u32) pub struct CssRef {
@@ -3328,7 +3330,7 @@ pub const Specifier = css_properties.css_modules.Specifier;
             .tag = .symbol,
         };
     }
-};
+}
 struct LocalEntry {
     ref: CssRef,
     loc: bun.logger.Loc,
@@ -3406,7 +3408,7 @@ pub fn StyleSheet(comptime AtRule: type): type {
         rules: CssRuleList(AtRule),
         sources: ArrayList(string),
         source_map_urls: ArrayList(OptionalString),
-        license_comments: ArrayList(string),
+        legal_comments: ArrayList(css_comments.LegalComment),
         options: ParserOptions,
         tailwind: TailwindType(AtRule) = if (AtRule == BundlerAtRule) null else 0,
         layer_names: bun.BabyList(LayerName) = {},
@@ -3441,7 +3443,7 @@ pub fn StyleSheet(comptime AtRule: type): type {
                 .rules = .{},
                 .sources = .{},
                 .source_map_urls = .{},
-                .license_comments = .{},
+                .legal_comments = .{},
                 .options = ParserOptions.default(allocator, null),
                 .composes = .{},
             };
@@ -3546,12 +3548,7 @@ pub fn StyleSheet(comptime AtRule: type): type {
             //   printer.source_maps = self.sources.iter().enumerate().map(|(i, _)| self.source_map(i)).collect();
             // }
 
-            for (comment of _.license_comments.items) {
-                printer.writeStr("/*")?;
-                printer.writeComment(comment)?;
-                printer.writeStr("*/")?;
-                printer.newline()?;
-            }
+            printer.printLeadingLegalComments(_.legal_comments.items)?;
 
             if (_.options.css_modules != null) {
                 let references = CssModuleReferences{};
@@ -3559,6 +3556,7 @@ pub fn StyleSheet(comptime AtRule: type): type {
                 printer.css_module = CssModule.new(allocator, cfg_ptr, &_.sources, project_root, &references);
 
                 @constCast(&_.rules).toCss(printer)?;
+                printer.printRemainingLegalComments()?;
                 printer.newline()?;
 
                 return ToCssResultInternal{
@@ -3573,6 +3571,7 @@ pub fn StyleSheet(comptime AtRule: type): type {
                 };
             } else {
                 @constCast(&_.rules).toCss(printer)?;
+                printer.printRemainingLegalComments()?;
                 printer.newline()?;
                 return ToCssResultInternal{
                     .dependencies = printer.dependencies,
@@ -3649,6 +3648,8 @@ pub fn StyleSheet(comptime AtRule: type): type {
             let local_properties = LocalPropertyUsage{};
 
             let input = ParserInput.new(allocator, code);
+            input.tokenizer.comments.keeps_all = options.flags.all_legal_comments;
+            defer input.tokenizer.comments.~init();
             let parser = Parser.new(
                 &input,
                 import_records,
@@ -3657,25 +3658,6 @@ pub fn StyleSheet(comptime AtRule: type): type {
                 },
                 &parser_extra,
             );
-
-            let license_comments: ArrayList(string) = .{};
-            let state = parser.state();
-            while (token := switch (parser.nextIncludingWhitespaceAndComments()) {
-                .result => |v| v,
-                .err => null,
-            }) {
-                switch (token.*) {
-                    .whitespace => {},
-                    .comment => |comment| {
-                        if (bun.strings.startsWithChar(comment, '!')) {
-                            bun.handleOom(license_comments.append(allocator, comment));
-                        }
-                    },
-                    else => break,
-                }
-                state = parser.state();
-            }
-            parser.reset(&state);
 
             let rules: CssRuleList(AtRule) = .{};
             let rule_parser = TopLevelRuleParser(P).new(allocator, &options, at_rule_parser, &rules, &composes, &local_properties);
@@ -3705,13 +3687,19 @@ pub fn StyleSheet(comptime AtRule: type): type {
             let source_map_urls: ArrayList(OptionalString) = .{};
             bun.handleOom(source_map_urls.append(allocator, parser.currentSourceMapUrl()));
 
+            let legal_comments: ArrayList(css_comments.LegalComment) = .{};
+            const collected_comments = input.tokenizer.comments.legal_comments.slice();
+            if (collected_comments.len > 0) {
+                bun.handleOom(legal_comments.appendSlice(allocator, collected_comments));
+            }
+
             return .{
                 .result = .{
                     This{
                         .rules = rules,
                         .sources = sources,
                         .source_map_urls = source_map_urls,
-                        .license_comments = license_comments,
+                        .legal_comments = legal_comments,
                         .options = options,
                         .layer_names = if (comptime P == BundlerAtRuleParser) at_rule_parser.layer_names else .{},
                         .layers_pre_import = if (comptime P == BundlerAtRuleParser) (at_rule_parser.layers_pre_import ?? .{}) else .{},
@@ -3779,7 +3767,7 @@ pub fn StyleSheet(comptime AtRule: type): type {
                 .rules = imports_from_tailwind,
                 .sources = .{},
                 .source_map_urls = .{},
-                .license_comments = .{},
+                .legal_comments = .{},
                 .options = options,
             };
 
@@ -4215,7 +4203,7 @@ pub struct ParserOptions {
     /// Whether to collect more legal comments than the leading `/*!` ones.
     all_legal_comments: bool = false,
     __unused: u4 = 0,
-};
+}
 
 enum ParseUntilErrorBehavior {
     consume,
@@ -5052,7 +5040,7 @@ pub struct Parser {
         if (b := byte) return TABLE[b];
         return {};
     }
-};
+}
 
 pub struct ParserInput {
     tokenizer: Tokenizer,
@@ -5307,6 +5295,7 @@ struct Tokenizer {
     current_line_start_position: usize = 0,
     current_line_number: u32 = 0,
     allocator: Allocator,
+    comments: css_comments.Comments = css_comments.Comments.init(false),
     var_or_env_functions: SeenStatus = .dont_care,
     current: Token = undefined,
     previous: Token = undefined,
@@ -6240,6 +6229,7 @@ struct Tokenizer {
     }
 
     fn consumeComment(*_): []const u8 {
+        const comment_start = _.position;
         _.advance(2);
         const start_position = _.position;
         while (!_.isEof()) {
@@ -6253,6 +6243,8 @@ struct Tokenizer {
                         _.advance(1);
                         const contents = _.src[start_position..end_position];
                         _.checkForSourceMap(contents);
+                        const end_loc = _.currentSourceLocation();
+                        _.comments.add(_.src[0.._.position], comment_start, css_comments.SourceLocation{ line: end_loc.line, column: end_loc.column });
                         return contents;
                     }
                 },
@@ -6269,6 +6261,8 @@ struct Tokenizer {
         }
         const contents = _.sliceFrom(start_position);
         _.checkForSourceMap(contents);
+        const end_loc = _.currentSourceLocation();
+        _.comments.add(_.src[0.._.position], comment_start, css_comments.SourceLocation{ line: end_loc.line, column: end_loc.column });
         return contents;
     }
 
@@ -6990,7 +6984,7 @@ pub union(TokenKind) Token {
             .close_curly => dest.writeStr("}"),
         };
     }
-};
+}
 
 struct Num {
     has_sign: bool,
@@ -7049,7 +7043,7 @@ union(enum) CopyOnWriteStr {
             .owned => _.owned.items[0..],
         };
     }
-};
+}
 
 pub union(enum) _ColorAngleOrNumber {
     /// `<number>`.

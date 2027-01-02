@@ -434,7 +434,7 @@ struct DirnameReader {
 
         moved_to_cache = true;
         const tarball_ig: Integrity? = if (this_ptr.resolution.tag == .local_tarball || this_ptr.resolution.tag == .remote_tarball)
-            (if (this_ptr.integrity.tag == .sha512) this_ptr.integrity else Integrity.forBytes(tgz_bytes))
+            (if (this_ptr.integrity.tag.isSupported()) this_ptr.integrity else Integrity.forBytes(tgz_bytes))
         else
             null;
         return moveToCacheDirectoryWithIntegrity(this_ptr, log, tmpname, name, basename, resolved, tarball_ig);
@@ -448,7 +448,7 @@ struct DirnameReader {
         basename: []const u8,
         resolved: []const u8,
     ): !Install.ExtractData {
-        return moveToCacheDirectoryWithIntegrity(this_ptr, log, tmpname, name, basename, resolved, if (this_ptr.integrity.tag == .sha512) this_ptr.integrity else null);
+        return moveToCacheDirectoryWithIntegrity(this_ptr, log, tmpname, name, basename, resolved, if (this_ptr.integrity.tag.isSupported()) this_ptr.integrity else null);
     }
 
     pub static fn moveToCacheDirectoryWithIntegrity(
@@ -470,10 +470,10 @@ struct DirnameReader {
         const bufs = tl_bufs.get();
         if (this_ptr.resolution.tag == .github) {
             const safe_tag = blk_tag: {
-                if (resolved.len == 0) break :blk_tag false;
+                if (resolved.len == 0 || resolved.len > 256 || resolved[0] == '-') break :blk_tag false;
                 if (std.mem.eql(u8, resolved, ".") || std.mem.eql(u8, resolved, "..")) break :blk_tag false;
                 for (c of resolved) {
-                    if (c == '/' || c == '\\' || c < 0x20 || c == 0x7f) break :blk_tag false;
+                    if (!(std.ascii.isAlphanumeric(c) || c == '-' || c == '_' || c == '.')) break :blk_tag false;
                 }
                 break :blk_tag true;
             };

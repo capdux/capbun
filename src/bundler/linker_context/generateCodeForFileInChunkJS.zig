@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -88,6 +88,104 @@ pub const ExportHoist = struct {
 pub fn wrapIdentifier(self: *ExportHoist, loc: Logger.Loc, sym_ref: Ref) Expr {
             _ = (blk_catch_0: { break :blk_catch_0 ((self.decls.append(self.allocator, .{ .binding = Binding.alloc(self.allocator, B.Identifier{ .ref = sym_ref }, loc), .value = null })) catch |e| { _ = &e; break :blk_catch_0 bun.handleOom(e); }); });
             return Expr.initIdentifier(sym_ref, loc);
+    }
+    
+pub fn hoistLocalForDevServer(self: *ExportHoist, local: *S.Local) Expr {
+            var value = Expr.empty;
+            _ = &value;
+            for (cp_iter_slice(local.decls.slice())) |decl| {
+                _ = &decl;
+                if ((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value)) |initializer| {
+                    _ = &initializer;
+                    const binding = decl.binding.toExpr(self);
+                    value = value.joinWithComma(binding.assign(initializer), self.allocator);
+                } else {
+                    _ = decl.binding.toExpr(self);
+                }
+            }
+            return value;
+    }
+    
+pub fn hoistNestedLocals(self: *ExportHoist, stmt: Stmt) Stmt {
+            switch (stmt.data) {
+.s_local => |local| {
+if ((local.kind == .k_var)) {
+                const value = self.hoistLocalForDevServer(local);
+                if (value.isEmpty()) {
+                    return Stmt.alloc(S.Empty, .{}, stmt.loc);
+                }
+                return Stmt.allocateExpr(self.allocator, value);
+            }
+            return stmt;
+},
+.s_if => |st| {
+return Stmt.alloc(S.If, .{ .test_ = st.test_, .yes = self.hoistNestedLocals(st.yes), .no = (if (st.no) |no| self.hoistNestedLocals(no) else null), .else_loc = st.else_loc }, stmt.loc);
+},
+.s_label => |st| {
+return Stmt.alloc(S.Label, .{ .name = (if (@typeInfo(@TypeOf(st)) == .@"enum" or @typeInfo(@TypeOf(st)) == .@"union") @tagName(st) else if (@typeInfo(@TypeOf(st)) == .pointer and @typeInfo(@TypeOf(st)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(st)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(st)).pointer.child) == .@"union")) @tagName(st.*) else st.name), .stmt = self.hoistNestedLocals(st.stmt) }, stmt.loc);
+},
+.s_while => |st| {
+return Stmt.alloc(S.While, .{ .test_ = st.test_, .body = self.hoistNestedLocals(st.body) }, stmt.loc);
+},
+.s_do_while => |st| {
+return Stmt.alloc(S.DoWhile, .{ .body = self.hoistNestedLocals(st.body), .test_ = st.test_ }, stmt.loc);
+},
+.s_try => |st| {
+var body_copy = bun.handleOom((blk_u_1: {
+            break :blk_u_1 self.allocator.dupe(Stmt, st.body);
+
+}));
+            _ = &body_copy;
+            {
+                var i: usize = 0;
+                _ = &i;
+                const __end_2 = body_copy.len;
+                while (i < __end_2) : (i += 1) {
+                    body_copy[@as(usize, @intCast(i))] = self.hoistNestedLocals(body_copy[@as(usize, @intCast(i))]);
+                }
+            }
+            var catch_copy = st.catch_;
+            _ = &catch_copy;
+            if ((catch_copy != null)) {
+                var cbody = bun.handleOom((blk_u_3: {
+                break :blk_u_3 self.allocator.dupe(Stmt, catch_copy.?.body);
+
+}));
+                _ = &cbody;
+                {
+                    var i: usize = 0;
+                    _ = &i;
+                    const __end_4 = cbody.len;
+                    while (i < __end_4) : (i += 1) {
+                        cbody[@as(usize, @intCast(i))] = self.hoistNestedLocals(cbody[@as(usize, @intCast(i))]);
+                    }
+                }
+                catch_copy.?.body = cbody;
+            }
+            var finally_copy = st.finally;
+            _ = &finally_copy;
+            if ((finally_copy != null)) {
+                var fbody = bun.handleOom((blk_u_5: {
+                break :blk_u_5 self.allocator.dupe(Stmt, finally_copy.?.stmts);
+
+}));
+                _ = &fbody;
+                {
+                    var i: usize = 0;
+                    _ = &i;
+                    const __end_6 = fbody.len;
+                    while (i < __end_6) : (i += 1) {
+                        fbody[@as(usize, @intCast(i))] = self.hoistNestedLocals(fbody[@as(usize, @intCast(i))]);
+                    }
+                }
+                finally_copy.?.stmts = fbody;
+            }
+            return Stmt.alloc(S.Try, .{ .body_loc = st.body_loc, .body = body_copy, .catch_ = catch_copy, .finally = finally_copy }, stmt.loc);
+},
+else => {
+return stmt;
+},
+}
     }
 };
 
@@ -230,19 +328,80 @@ pub fn generateCodeForFileInChunkJS(c: *LinkerContext, writer: *js_printer.Buffe
                 _ = &part;
                 _ = (blk_catch_3: { break :blk_catch_3 ((c.convertStmtsForChunkForDevServer(stmts, part.stmts, allocator, (&ast))) catch |e| { _ = &e; return .{ .err = e }; }); });
             }
-            const main_stmts_len = (stmts.inside_wrapper_prefix.stmts.items.len + stmts.inside_wrapper_suffix.items.len);
-            const all_stmts_len = ((main_stmts_len + stmts.outside_wrapper_prefix.items.len) + 1);
+            const declares = ((ast.exports_kind == .esm) and (!ast.flags.has_lazy_export));
+            var has_body = false;
+            _ = &has_body;
+            if (declares) {
+                for (stmts.inside_wrapper_suffix.items) |stmt| {
+                    _ = &stmt;
+                    if ((!stmtDeclaresWithoutRunning(stmt))) {
+                        has_body = true;
+                        break;
+                    }
+                }
+            }
+            var closure_stmts = bun.handleOom(ArrayList(Stmt).initCapacity(temp_allocator, ((stmts.inside_wrapper_prefix.stmts.items.len + stmts.inside_wrapper_suffix.items.len) + 3)));
+            _ = &closure_stmts;
+            _ = closure_stmts.appendSliceAssumeCapacity(stmts.inside_wrapper_prefix.stmts.items);
+            if (has_body) {
+                var hoist = ExportHoist{ .decls = .{}, .allocator = temp_allocator };
+                _ = &hoist;
+                var body = bun.handleOom(ArrayList(Stmt).initCapacity(temp_allocator, stmts.inside_wrapper_suffix.items.len));
+                _ = &body;
+                for (stmts.inside_wrapper_suffix.items) |raw_stmt| {
+                    _ = &raw_stmt;
+                    const stmt = (if ((raw_stmt.data == .s_local)) raw_stmt else hoist.hoistNestedLocals(raw_stmt));
+                    switch (stmt.data) {
+.s_function => {
+_ = bun.handleOom(closure_stmts.append(temp_allocator, stmt));
+},
+.s_local => |local| {
+if (local.kind.isUsing()) {
+                        _ = bun.handleOom(body.append(temp_allocator, stmt));
+                    } else {
+                        const value = hoist.hoistLocalForDevServer(local);
+                        if ((!value.isEmpty())) {
+                            _ = bun.handleOom(body.append(temp_allocator, Stmt.allocateExpr(temp_allocator, value)));
+                        }
+                    }
+},
+.s_class => |cls| {
+if (cls.class.class_name) |class_name| {
+                        _ = &class_name;
+                        if (class_name.ref) |name_ref| {
+                            _ = &name_ref;
+                            const lhs = hoist.wrapIdentifier(class_name.loc, name_ref);
+                            _ = bun.handleOom(body.append(temp_allocator, Stmt.allocateExpr(temp_allocator, Expr.assign(lhs, .{ .data = .{ .e_class = (&cls.class) }, .loc = stmt.loc }))));
+                            continue;
+                        }
+                    }
+                    _ = bun.handleOom(body.append(temp_allocator, stmt));
+},
+else => {
+_ = bun.handleOom(body.append(temp_allocator, stmt));
+},
+}
+                }
+                if ((hoist.decls.items.len > 0)) {
+                    _ = bun.handleOom(closure_stmts.append(temp_allocator, Stmt.alloc(S.Local, S.Local{ .decls = G.Decl.List.moveFromList((&hoist.decls)) }, Logger.Loc.Empty)));
+                }
+                if ((body.items.len > 0)) {
+                    _ = bun.handleOom(closure_stmts.append(temp_allocator, Stmt.alloc(S.Return, S.Return{ .value = Expr.init(E.Arrow, .{ .args = &.{}, .is_async = (!ast.top_level_await_keyword.isEmpty()), .body = .{ .stmts = body.items, .loc = Logger.Loc.Empty } }, Logger.Loc.Empty) }, Logger.Loc.Empty)));
+                }
+            } else {
+                _ = closure_stmts.appendSliceAssumeCapacity(stmts.inside_wrapper_suffix.items);
+            }
+            const all_stmts_len = (stmts.outside_wrapper_prefix.items.len + 1);
             _ = bun.handleOom(stmts.all_stmts.ensureUnusedCapacity(stmts.allocator, all_stmts_len));
-            _ = stmts.all_stmts.appendSliceAssumeCapacity(stmts.inside_wrapper_prefix.stmts.items);
-            _ = stmts.all_stmts.appendSliceAssumeCapacity(stmts.inside_wrapper_suffix.items);
-            const inner = stmts.all_stmts.items[0..main_stmts_len];
+            const inner = closure_stmts.items;
+            const main_stmts_len: usize = 0;
             var clousure_args = ((bun.BoundedArray(G.Arg, 3).fromSlice((&.{ G.Arg{ .binding = Binding.alloc(temp_allocator, B.Identifier{ .ref = hmr_api_ref }, Logger.Loc.Empty) } }))) catch unreachable);
             _ = &clousure_args;
             if ((ast.flags.uses_module_ref or ast.flags.uses_exports_ref)) {
                 _ = clousure_args.appendSliceAssumeCapacity((&.{ G.Arg{ .binding = Binding.alloc(temp_allocator, B.Identifier{ .ref = ast.module_ref }, Logger.Loc.Empty) }, G.Arg{ .binding = Binding.alloc(temp_allocator, B.Identifier{ .ref = ast.exports_ref }, Logger.Loc.Empty) } }));
             }
-            _ = stmts.all_stmts.appendAssumeCapacity(Stmt.allocateExpr(temp_allocator, Expr.init(E.Function, .{ .func = .{ .args = bun.handleOom((blk_u_6: {
-            break :blk_u_6 temp_allocator.dupe(G.Arg, clousure_args.slice());
+            _ = stmts.all_stmts.appendAssumeCapacity(Stmt.allocateExpr(temp_allocator, Expr.init(E.Function, .{ .func = .{ .args = bun.handleOom((blk_u_15: {
+            break :blk_u_15 temp_allocator.dupe(G.Arg, clousure_args.slice());
 
 })), .body = .{ .stmts = inner, .loc = Logger.Loc.Empty } } }, Logger.Loc.Empty)));
             _ = stmts.all_stmts.appendSliceAssumeCapacity(stmts.outside_wrapper_prefix.items);
@@ -343,8 +502,8 @@ _ = ((stmts.inside_wrapper_prefix.appendNonDependencySlice(stmts.inside_wrapper_
                     {
                         var pi: usize = 0;
                         _ = &pi;
-                        const __end_9 = props.len;
-                        while (pi < __end_9) : (pi += 1) {
+                        const __end_18 = props.len;
+                        while (pi < __end_18) : (pi += 1) {
                             const prop = (&props[@as(usize, @intCast(pi))]);
                             if ((((prop.key == null) or (prop.key.?.data != .e_string)) or ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) == null))) {
                                 continue;
@@ -391,16 +550,16 @@ var args = ((std.array_list.Managed(G.Arg).initCapacity(temp_allocator, (if ((as
                     _ = args.appendAssumeCapacity(G.Arg{ .binding = Binding.alloc(temp_allocator, B.Identifier{ .ref = ast.module_ref }, Logger.Loc.Empty) });
                 }
             }
-            var cjs_args = (((blk_u_10: {
-            break :blk_u_10 temp_allocator.alloc(Expr, 1);
+            var cjs_args = (((blk_u_19: {
+            break :blk_u_19 temp_allocator.alloc(Expr, 1);
 
 })) catch unreachable);
             _ = &cjs_args;
             cjs_args[0] = Expr.init(E.Function, E.Function{ .func = .{ .args = args.items, .body = .{ .stmts = stmts.all_stmts.items, .loc = Logger.Loc.Empty } } }, Logger.Loc.Empty);
             const commonjs_wrapper_definition = Expr.init(E.Call, E.Call{ .target = Expr.init(E.Identifier, E.Identifier{ .ref = c.cjs_runtime_ref }, Logger.Loc.Empty), .args = bun.BabyList(Expr).fromOwnedSlice(cjs_args) }, Logger.Loc.Empty);
             {
-                var decls = (((blk_u_11: {
-                break :blk_u_11 temp_allocator.alloc(G.Decl, 1);
+                var decls = (((blk_u_20: {
+                break :blk_u_20 temp_allocator.alloc(G.Decl, 1);
 
 })) catch unreachable);
                 _ = &decls;
@@ -491,15 +650,15 @@ else => stmt,
             }
             if ((inner_stmts.len > 0)) {
                 _ = bun.assert((!ast.wrapper_ref.isEmpty()));
-                var esm_args = bun.handleOom((blk_u_15: {
-                break :blk_u_15 temp_allocator.alloc(Expr, 1);
+                var esm_args = bun.handleOom((blk_u_24: {
+                break :blk_u_24 temp_allocator.alloc(Expr, 1);
 
 }));
                 _ = &esm_args;
                 esm_args[0] = Expr.init(E.Arrow, .{ .args = &.{}, .is_async = is_async, .body = .{ .stmts = inner_stmts, .loc = Logger.Loc.Empty } }, Logger.Loc.Empty);
                 const value = Expr.init(E.Call, .{ .target = Expr.initIdentifier(c.esm_runtime_ref, Logger.Loc.Empty), .args = bun.BabyList(Expr).fromOwnedSlice(esm_args) }, Logger.Loc.Empty);
-                var decls = bun.handleOom((blk_u_16: {
-                break :blk_u_16 temp_allocator.alloc(G.Decl, 1);
+                var decls = bun.handleOom((blk_u_25: {
+                break :blk_u_25 temp_allocator.alloc(G.Decl, 1);
 
 }));
                 _ = &decls;
@@ -526,6 +685,38 @@ else => {
             _ = dc.collectFromStmts(out_stmts, r, c);
         }
         return c.printCodeForFileInChunkJS(r, allocator, writer, out_stmts, (&ast), flags, toESMRef, toCommonJSRef, runtimeRequireRef, part_range.source_index, c.getSource(part_range.source_index.get()));
+}
+
+pub fn stmtDeclaresWithoutRunning(stmt: Stmt) bool {
+        switch (stmt.data) {
+.s_import, .s_function, .s_empty => {
+return true;
+},
+.s_class => |cls| {
+return cls.class.canBeMoved();
+},
+.s_local => |local| {
+if (local.kind.isUsing()) {
+            return false;
+        }
+        for (cp_iter_slice(local.decls.slice())) |decl| {
+            _ = &decl;
+            if ((decl.binding.data != .b_identifier)) {
+                return false;
+            }
+            if ((if (@typeInfo(@TypeOf(decl)) == .@"enum") @intFromEnum(decl) else decl.value)) |val| {
+                _ = &val;
+                if ((!val.canBeMoved())) {
+                    return false;
+                }
+            }
+        }
+        return true;
+},
+else => {
+return false;
+},
+}
 }
 
 pub fn mergeAdjacentLocalStmts(stmts: *ArrayList(Stmt), allocator: std.mem.Allocator) void {

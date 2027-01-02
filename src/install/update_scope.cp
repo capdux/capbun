@@ -47,7 +47,7 @@ pub struct UpdateScope {
             manager.update_target_workspaces,
             manager.workspace_name_hash,
             manager.options.filter_patterns.len == 0,
-            if (p := manager.named_update_reachable) &p else null,
+            if (manager.named_update_reachable != null) &manager.named_update_reachable.? else null,
         );
     }
 

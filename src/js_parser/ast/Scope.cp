@@ -205,6 +205,11 @@ pub enum Kind: u8 {
     pub inline fn kindStopsHoisting(): bool {
         return @intFromEnum(_.kind) >= @intFromEnum(Kind.entry);
     }
+
+    /// A parameter default has no statement list; its `var` goes outside the function.
+    pub inline fn isVarScope(): bool {
+        return _.kindStopsHoisting() && _.kind != .function_args;
+    }
 }
 
 import bun from "bun";

@@ -1,5 +1,6 @@
 const hex_chars = "0123456789ABCDEF";
 let empty_comments: [0]G.Comment = undefined;
+let empty_expr_comments: [0]ast_trivia.ExprComment = undefined;
 
 pub struct DeinitGuard<T> {
     ptr: *T!,
@@ -227,12 +228,16 @@ pub fn writePreQuotedString(text_in: []const u8, comptime Writer: type, writer: 
                 else
                     0;
                 if (decoded == 0) {
+                    const rep = strings.convertUTF8BytesIntoUTF16(text[i..]);
+                    const bad_len: usize = @max(@as(usize, rep.len), 1);
                     if (comptime json) {
-                        writer.writeByte(text[i])?;
+                        writer.writeAll(text[i .. i + bad_len])?;
+                    } else if (comptime ascii_only) {
+                        writer.writeAll("\\uFFFD")?;
                     } else {
-                        writer.writeAll("\\ufffd")?;
+                        writer.writeAll("\xEF\xBF\xBD")?;
                     }
-                    i += 1;
+                    i += bad_len;
                     continue;
                 }
             }
@@ -527,6 +532,8 @@ pub struct Options {
     line_offset_tables: SourceMap.LineOffsetTable.List? = null,
 
     mangled_props: (*const bun.bundle_v2.MangledProps)?,
+
+    trivia: ast_trivia.Trivia = ast_trivia.Trivia.EMPTY,
 
     pub const Indentation = OptionsIndentation;
 
@@ -1116,11 +1123,10 @@ fn NewPrinter(
                 p.print("=");
                 p.printSpaceBeforeIdentifier();
                 if (comptime Statement == void) {
-                    const empty_exprs: [0]Expr = undefined;
                     p.printRequireOrImportExpr(
                         imp.import_record_index,
                         false,
-                        empty_exprs[0..0],
+                        empty_expr_comments[0..0],
                         Expr.empty,
                         Level.lowest,
                         ExprFlag.Set.initEmpty(),
@@ -1139,11 +1145,10 @@ fn NewPrinter(
                 p.printSymbol(def_item.ref.?);
                 if (comptime Statement == void) {
                     p.@"print = "();
-                    const empty_exprs: [0]Expr = undefined;
                     p.printRequireOrImportExpr(
                         imp.import_record_index,
                         false,
-                        empty_exprs[0..0],
+                        empty_expr_comments[0..0],
                         Expr.empty,
                         Level.lowest,
                         ExprFlag.Set.initEmpty(),
@@ -1192,8 +1197,7 @@ fn NewPrinter(
 
                 if (imp.star_name_loc == null && imp.default_name == null) {
                     if (comptime Statement == void) {
-                        const empty_exprs: [0]Expr = undefined;
-                        p.printRequireOrImportExpr(imp.import_record_index, false, empty_exprs[0..0], Expr.empty, Level.lowest, ExprFlag.Set.initEmpty());
+                        p.printRequireOrImportExpr(imp.import_record_index, false, empty_expr_comments[0..0], Expr.empty, Level.lowest, ExprFlag.Set.initEmpty());
                     } else {
                         p.print(statement);
                     }
@@ -1283,6 +1287,33 @@ fn NewPrinter(
         }
 
         static fn printBlockBody(p: *Printer, stmts: []const Stmt, tlmtlo: TopLevel) {
+            let has_out_of_order_directive = false;
+            let seen_non_directive = false;
+            for (stmt of stmts) {
+                if (stmt.data == .s_directive) {
+                    if (seen_non_directive) {
+                        has_out_of_order_directive = true;
+                        break;
+                    }
+                } else if (stmt.data != .s_comment) {
+                    seen_non_directive = true;
+                }
+            }
+            if (has_out_of_order_directive) {
+                for (stmt of stmts) {
+                    if (stmt.data == .s_directive) {
+                        p.printSemicolonIfNeeded();
+                        p.printStmt(stmt, tlmtlo) catch unreachable;
+                    }
+                }
+                for (stmt of stmts) {
+                    if (stmt.data != .s_directive) {
+                        p.printSemicolonIfNeeded();
+                        p.printStmt(stmt, tlmtlo) catch unreachable;
+                    }
+                }
+                return;
+            }
             for (stmt of stmts) {
                 p.printSemicolonIfNeeded();
                 p.printStmt(stmt, tlmtlo) catch unreachable;
@@ -1824,13 +1855,11 @@ fn NewPrinter(
             p: *Printer,
             import_record_index: u32,
             was_unwrapped_require: bool,
-            leading_interior_comments: []G.Comment,
+            leading_interior_comments: []const ast_trivia.ExprComment,
             import_options: Expr,
             level_: Level,
             flags: ExprFlag.Set,
         ) {
-            * = leading_interior_comments; // TODO:
-
             let level = level_;
             const wrap = level.gte(.@"new") || flags.contains(.forbid_call);
             if (wrap) p.print("(");
@@ -2016,6 +2045,7 @@ fn NewPrinter(
                 }
 
                 p.print("(");
+                p.printExprCommentsAtLoc(record.range.loc);
                 p.printImportRecordPath(record);
                 p.print(")");
 
@@ -2049,6 +2079,7 @@ fn NewPrinter(
             // Allow it to fail at runtime, if it should
             if (module_type != .internal_bake_dev) {
                 p.print("import(");
+                p.printExprComments(leading_interior_comments);
                 p.printImportRecordPath(record);
             } else {
                 p.printSymbol(p.options.hmr_ref);
@@ -2489,11 +2520,13 @@ fn NewPrinter(
                         p.print("(");
 
                         if (args.len > 0) {
+                            p.printExprCommentsAtLoc(args[0].loc);
                             p.printExpr(args[0], .comma, ExprFlag.Set.initEmpty());
 
                             for (arg of args[1..]) {
                                 p.print(",");
                                 p.printSpace();
+                                p.printExprCommentsAtLoc(arg.loc);
                                 p.printExpr(arg, .comma, ExprFlag.Set.initEmpty());
                             }
                         }
@@ -2560,10 +2593,12 @@ fn NewPrinter(
                     const args = e.args.slice();
 
                     if (args.len > 0) {
+                        p.printExprCommentsAtLoc(args[0].loc);
                         p.printExpr(args[0], .comma, ExprFlag.Set.initEmpty());
                         for (arg of args[1..]) {
                             p.print(",");
                             p.printSpace();
+                            p.printExprCommentsAtLoc(arg.loc);
                             p.printExpr(arg, .comma, ExprFlag.Set.initEmpty());
                         }
                     }
@@ -2621,7 +2656,7 @@ fn NewPrinter(
                         p.printRequireOrImportExpr(
                             e.import_record_index,
                             e.unwrapped_id != std.math.maxInt(u32),
-                            &empty_comments,
+                            empty_expr_comments[0..0],
                             Expr.empty,
                             level,
                             flags,
@@ -2671,15 +2706,7 @@ fn NewPrinter(
                         } else {
                             p.print("import(");
                         }
-                        // TODO:
-                        // if (e.leading_interior_comments.len > 0) {
-                        //     p.printNewline();
-                        //     p.indent();
-                        //     for (e.leading_interior_comments) |comment| {
-                        //         p.printIndentedComment(comment.text);
-                        //     }
-                        //     p.printIndent();
-                        // }
+                        p.printExprComments(p.options.trivia.import_comments.at(ast_trivia.Loc{ start: expr.loc.start }));
                         p.printExpr(e.expr, .comma, ExprFlag.Set.initEmpty());
 
                         if (!e.options.isMissing()) {
@@ -2687,12 +2714,6 @@ fn NewPrinter(
                             p.printExpr(e.options, .comma, {});
                         }
 
-                        // TODO:
-                        // if (e.leading_interior_comments.len > 0) {
-                        //     p.printNewline();
-                        //     p.unindent();
-                        //     p.printIndent();
-                        // }
                         p.print(")");
                         if (wrap) {
                             p.print(")");
@@ -2702,7 +2723,7 @@ fn NewPrinter(
                         p.printRequireOrImportExpr(
                             e.import_record_index,
                             false,
-                            [], // e.leading_interior_comments,
+                            p.options.trivia.import_comments.at(ast_trivia.Loc{ start: expr.loc.start }),
                             e.options,
                             level,
                             flags,
@@ -3120,6 +3141,9 @@ fn NewPrinter(
                             p.print(")");
                         } else {
                             p.printExpr(tag, .postfix, ExprFlag.Set.initEmpty());
+                        }
+                        if ((tag.data == .e_function || tag.data == .e_arrow) && e.head_loc.start > expr.loc.start) {
+                            p.addSourceMapping(e.head_loc);
                         }
                     } else {
                         p.addSourceMapping(expr.loc);
@@ -5150,6 +5174,8 @@ fn NewPrinter(
                 .xml => p.printWhitespacer(ws(" with { type: \"xml\" }")),
                 .empty => {},
                 .copy => p.printWhitespacer(ws(" with { type: \"file\" }")),
+                .local_css => p.printWhitespacer(ws(" with { type: \"local-css\" }")),
+                .global_css => p.printWhitespacer(ws(" with { type: \"global-css\" }")),
             };
         }
 
@@ -5178,6 +5204,8 @@ fn NewPrinter(
                 .md => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("md"))),
                 .xml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("xml"))),
                 .empty, .copy => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("file"))),
+                .local_css => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("local-css"))),
+                .global_css => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("global-css"))),
             }; }
             return fetch_parameters;
         }
@@ -5851,6 +5879,29 @@ fn NewPrinter(
             }
         }
 
+        static fn printExprCommentsAtLoc(p: *Printer, loc: logger.Loc) {
+            const comments = p.options.trivia.expr_comments;
+            if (comments.items.len > 0) {
+                p.printExprComments(comments.at(ast_trivia.Loc{ start: loc.start }));
+            }
+        }
+
+        static fn printExprComments(p: *Printer, comments: []const ast_trivia.ExprComment) {
+            for (comment of comments) {
+                const text = comment.text;
+                if (strings.startsWith(text, "/*") &&
+                    (!is_bun_platform || strings.isAllASCII(text)) &&
+                    strings.indexOfChar(text, '\n') == null)
+                {
+                    p.print(text);
+                    p.printSpace();
+                } else {
+                    p.printIndentedComment(text);
+                    p.printIndent();
+                }
+            }
+        }
+
         static fn printIndentedComment(p: *Printer, _text: string) {
             let text = _text;
             if (strings.startsWith(text, "/*")) {
@@ -6021,30 +6072,29 @@ fn NewPrinter(
                 p.print("], ");
 
                 // Print the code
-                if (!ast.top_level_await_keyword.isEmpty()) p.print("async");
+                const body_stmts = func.body.stmts;
+                const has_body_arrow = body_stmts.len > 0 &&
+                    body_stmts[body_stmts.len - 1].data == .s_return &&
+                    (if (rv := body_stmts[body_stmts.len - 1].data.s_return.value) rv.data == .e_arrow else false);
+                if (!has_body_arrow && !ast.top_level_await_keyword.isEmpty()) p.print("async");
                 p.printFnArgs(func.open_parens_loc, func.args, func.flags.contains(.has_rest_arg), false);
                 p.print(" => {\n");
                 p.indent();
-                const body_stmts = func.body.stmts;
                 let handled_body = false;
-                if (body_stmts.len > 0) {
+                if (has_body_arrow) {
                     const last = body_stmts[body_stmts.len - 1];
-                    if (last.data == .s_return) {
-                        if (ret_val := last.data.s_return.value) {
-                            if (ret_val.data == .e_arrow) {
-                                handled_body = true;
-                                p.printBlockBody(body_stmts[0 .. body_stmts.len - 1], TopLevel.init(.no));
-                                p.printSemicolonIfNeeded();
-                                const arrow_stmts = ret_val.data.e_arrow.body.stmts;
-                                if (arrow_stmts.len > 0) {
-                                    p.addSourceMapping(arrow_stmts[0].loc);
-                                }
-                                p.printIndent();
-                                p.print("return ");
-                                p.printExpr(ret_val, .assign, .{});
-                                p.printSemicolonAfterStatement();
-                            }
+                    if (ret_val := last.data.s_return.value) {
+                        handled_body = true;
+                        p.printBlockBody(body_stmts[0 .. body_stmts.len - 1], TopLevel.init(.no));
+                        p.printSemicolonIfNeeded();
+                        p.printIndent();
+                        const arrow_stmts = ret_val.data.e_arrow.body.stmts;
+                        if (arrow_stmts.len > 0) {
+                            p.addSourceMapping(arrow_stmts[0].loc);
                         }
+                        p.print("return ");
+                        p.printExpr(ret_val, .assign, .{});
+                        p.printSemicolonAfterStatement();
                     }
                 }
                 if (!handled_body) {
@@ -6510,6 +6560,7 @@ pub fn printAst(
         getSourceMapBuilder(if (generate_source_map) .lazy else .disable, ascii_only, opts, source, &tree),
     );
     const _lot_guard = OptDeinitWithAllocGuard<@TypeOf(printer.source_map_builder.line_offset_tables)>{ ptr: if (comptime generate_source_map) unsafe { &printer.source_map_builder.line_offset_tables } else null, alloc: opts.allocator };
+    printer.options.trivia = tree.trivia;
     printer.was_lazy_export = tree.has_lazy_export;
     if (PrinterType.may_have_module_info) {
         printer.module_info = opts.module_info;
@@ -6517,6 +6568,13 @@ pub fn printAst(
     let bin_stack_heap = std.heap.stackFallback(1024, bun.default_allocator);
     printer.binary_expression_stack = std.array_list.Managed(PrinterType.BinaryExpressionVisitor).init(bin_stack_heap.get());
     const _bin_stack_guard = ClearAndFreeGuard<@TypeOf(printer.binary_expression_stack)>{ ptr: unsafe { &printer.binary_expression_stack } };
+
+    // The directive prologue comes ahead of every statement the printer adds.
+    for (stmt of tree.directives) {
+        printer.printStmt(stmt, PrinterType.TopLevel.init(.yes))?;
+        printer.writer.getError()?;
+        printer.printSemicolonIfNeeded();
+    }
 
     if (!opts.bundling &&
         tree.uses_require_ref &&
@@ -6720,6 +6778,7 @@ pub fn printWithWriterAndPlatform(
         renamer,
         getSourceMapBuilder(if (generate_source_maps) .eager else .disable, is_bun_platform, opts, source, &ast),
     );
+    printer.options.trivia = ast.trivia;
     printer.was_lazy_export = ast.has_lazy_export;
     if (PrinterType.may_have_module_info) {
         printer.module_info = opts.module_info;
@@ -6808,6 +6867,7 @@ pub fn printCommonJS(
         renamer.toRenamer(),
         getSourceMapBuilder(if (generate_source_map) .lazy else .disable, false, opts, source, &tree),
     );
+    printer.options.trivia = tree.trivia;
     let bin_stack_heap = std.heap.stackFallback(1024, bun.default_allocator);
     printer.binary_expression_stack = std.array_list.Managed(PrinterType.BinaryExpressionVisitor).init(bin_stack_heap.get());
     const _bin_stack_guard = ClearAndFreeGuard<@TypeOf(printer.binary_expression_stack)>{ ptr: unsafe { &printer.binary_expression_stack } };
@@ -6854,6 +6914,7 @@ pub fn serializeModuleInfo(module_info: (*analyze_transpiled_module.ModuleInfo)?
 type string = []const u8;
 
 import SourceMap from "../sourcemap/sourcemap.zig";
+import ast_trivia from "../ast/trivia.cp";
 import analyze_transpiled_module from "../bundler/analyze_transpiled_module.zig";
 import fs from "../resolver/fs.zig";
 import importRecord from "../options_types/import_record.zig";

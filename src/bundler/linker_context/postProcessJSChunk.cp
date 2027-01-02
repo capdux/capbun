@@ -691,7 +691,36 @@ pub fn postProcessJSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chu
     }
 
     j.ensureNewlineAtEnd();
-    // TODO: maybeAppendLegalComments
+    if (c.options.legal_comments.isExtracted()) {
+        let legal_comment_list = legal_comments_mod.LegalCommentList.init();
+        defer legal_comment_list.~init();
+        const ast_legal_comments = c.graph.ast.items(.legal_comments);
+        for (source_index of chunk.content.javascript.files_in_chunk_order) {
+            const comments = ast_legal_comments[source_index];
+            if (comments.len > 0) {
+                const p = &sources[source_index].path;
+                legal_comment_list.add(p.text, strings.eqlComptime(p.namespace, "dataurl"), comments);
+            }
+        }
+        const lc_mode: legal_comments_mod.LegalComments = switch (c.options.legal_comments) {
+            .eof => .Eof,
+            .linked => .LinkedWithComment,
+            .external => .External,
+            else => .None,
+        };
+        let extracted = legal_comment_list.extract(lc_mode, chunk.closingTagForContent());
+        defer extracted.~init();
+        const eof_slice = extracted.end_of_file.slice();
+        if (eof_slice.len > 0) {
+            const duped_eof = bun.handleOom(worker.allocator.dupe(u8, eof_slice));
+            j.pushStatic(duped_eof);
+        }
+        const ext_slice = extracted.external.slice();
+        if (ext_slice.len > 0) {
+            chunk.external_legal_comments = bun.handleOom(bun.default_allocator.dupe(u8, ext_slice));
+            chunk.link_legal_comments = c.options.legal_comments == .linked;
+        }
+    }
 
     if (c.options.footer.len > 0) {
         if (newline_before_comment) {
@@ -1222,6 +1251,7 @@ pub fn generateEntryPointTailJS(
 import analyze_transpiled_module from "../analyze_transpiled_module.zig";
 
 import bun from "bun";
+import legal_comments_mod from "../legal_comments.zig";
 const ImportRecord = bun.ImportRecord;
 const Logger = bun.logger;
 const MutableString = bun.MutableString;

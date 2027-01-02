@@ -737,7 +737,7 @@ if (((patch_task.callback == .calc_hash) and (mgr.getPreinstallState(result.pack
                                     if (mgr.options.enable.manifest_cache) {
                                         var expired = false;
                                         _ = &expired;
-                                        if (mgr.manifests.byNameHashAllowExpired(mgr, mgr.scopeForPackageName(name_str), name_hash, (&expired), .load_from_memory_fallback_to_disk, needs_extended_manifest)) |manifest| {
+                                        if (mgr.manifests.byNameHashAllowExpired(mgr, mgr.scopeForPackageName(name_str), name_str, name_hash, (&expired), .load_from_memory_fallback_to_disk, needs_extended_manifest)) |manifest| {
                                             _ = &manifest;
                                             loaded_manifest = manifest.*;
                                             if (((version.tag == .npm) and (if (@typeInfo(@TypeOf(version)) == .@"enum") @intFromEnum(version) else version.value).npm.version.isExact())) {
@@ -1707,7 +1707,7 @@ const workspace_path = (if ((mgr.lockfile.workspace_paths.count() > 0)) mgr.lock
             }
         }
         const name_str = mgr.lockfile.str((&name));
-        const manifest = ((mgr.manifests.byNameHash(mgr, mgr.scopeForPackageName(name_str), name_hash, .load_from_memory_fallback_to_disk, (mgr.options.minimum_release_age_ms != null))) orelse { return null; });
+        const manifest = ((mgr.manifests.byNameHash(mgr, mgr.scopeForPackageName(name_str), name_str, name_hash, .load_from_memory_fallback_to_disk, (mgr.options.minimum_release_age_ms != null))) orelse { return null; });
         const patched_find_result: ?Npm.PackageManifest.FindResult = (if (((version.tag == .npm) and (mgr.lockfile.patched_dependencies.entries.len > 0))) brk: {
         const releases = manifest.pkg.releases.keys.get(manifest.versions);
         var ri = releases.len;
@@ -1911,7 +1911,21 @@ const workspace_path_opt = mgr.lockfile.workspace_paths.getPtr(name_hash);
         const workspace_path = mgr.lockfile.str(workspace_path_raw);
         var buf2: bun.PathBuffer = undefined;
         _ = &buf2;
-        const workspace_path_u8 = (if (std.fs.path.isAbsolute(workspace_path)) workspace_path else Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, (&buf2), (&.{ workspace_path }), .auto));
+        var ws_slash_buf: bun.PathBuffer = undefined;
+        _ = &ws_slash_buf;
+        var effective_ws_path: []const u8 = workspace_path;
+        _ = &effective_ws_path;
+        if (comptime (!Environment.isWindows)) {
+            if (((((workspace_path_opt == null) and (strings.indexOfChar(workspace_path, 92) != null)) and (strings.indexOfChar(workspace_path, 0) == null)) and (workspace_path.len <= ws_slash_buf.len))) {
+                var ws_i: usize = 0;
+                _ = &ws_i;
+                while ((ws_i < workspace_path.len)) : (ws_i = (ws_i + 1)) {
+                    ws_slash_buf[@as(usize, @intCast(ws_i))] = (if ((workspace_path[@as(usize, @intCast(ws_i))] == 92)) 47 else workspace_path[@as(usize, @intCast(ws_i))]);
+                }
+                effective_ws_path = ws_slash_buf[0..workspace_path.len];
+            }
+        }
+        const workspace_path_u8 = (if (std.fs.path.isAbsolute(effective_ws_path)) effective_ws_path else Path.joinAbsStringBuf(FileSystem.instance.top_level_dir, (&buf2), (&.{ effective_ws_path }), .auto));
         const res = FolderResolution.getOrPut(.{ .relative = .workspace }, version, workspace_path_u8, mgr);
         switch (res) {
 .err => |e| {

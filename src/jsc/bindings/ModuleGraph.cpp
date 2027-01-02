@@ -764,6 +764,44 @@ JSMap* testFileRequireMap(Zig::GlobalObject* globalObject)
     return static_cast<JSMap*>(globalObject->requireMap());
 }
 
+extern "C" uint32_t Bun__TestFile__enterModuleGraph(Zig::GlobalObject* globalObject)
+{
+    VM& vm = globalObject->vm();
+    auto& state = ensureModuleGraphState(globalObject);
+    auto* loader = JSModuleLoader::create(globalObject, vm, globalObject->globalLexicalEnvironment());
+    auto* structure = globalObject->m_JSModuleGraphClassStructure.get(globalObject);
+    auto* graph = JSModuleGraph::create(vm, globalObject, structure, loader, 1, nullptr, nullptr);
+    state.testFile.set(vm, graph);
+    if (globalObject->m_nodeModuleConstructor.isInitialized()) {
+        JSValue cache = graph->requireCache();
+        if (cache) {
+            globalObject->m_nodeModuleConstructor.get(globalObject)->putDirect(vm, Identifier::fromString(vm, "_cache"_s), cache);
+        }
+    }
+    return graph->context().identifier();
+}
+
+extern "C" void Bun__TestFile__leaveModuleGraph(Zig::GlobalObject* globalObject)
+{
+    VM& vm = globalObject->vm();
+    auto& state = ensureModuleGraphState(globalObject);
+    auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
+    JSModuleGraph* finished = state.testFile.get();
+    if (!finished)
+        return;
+
+    constexpr size_t maxFinishedTestFiles = 8;
+    if (state.finishedTestFiles.size() == maxFinishedTestFiles)
+        state.finishedTestFiles.removeFirst();
+    state.finishedTestFiles.append(Strong<JSModuleGraph>(vm, finished));
+
+    state.testFile.clear();
+    finished->dispose(globalObject);
+    (void)scope.tryClearException();
+    globalObject->onLoadPlugins.clear();
+    globalObject->onResolvePlugins.clear();
+}
+
 // ── Context scopes ───────────────────────────────────────────────────────────────────
 
 // Makes `graph`'s context current; null: the realm's own, out of whatever graph's context is

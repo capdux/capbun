@@ -470,46 +470,43 @@ pub struct Stringifier {
                         const rec = lockfile.package_extensions.applied.getPtr(k).?;
                         if (rec.dependencies.items.len == 0 && rec.peer_dependencies.items.len == 0 && rec.optional_peers.items.len == 0) continue;
                         writeIndent(writer, indent)?;
-                        writer.print("{f}: {{\n", .{bun.fmt.formatJSONStringUTF8(k, {})})?;
-                        indent.* += 1;
+                        writer.print("{f}: {{", .{bun.fmt.formatJSONStringUTF8(k, {})})?;
+                        let first_group = true;
                         if (rec.dependencies.items.len > 0) {
                             std.sort.pdq([]const u8, rec.dependencies.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
-                            writeIndent(writer, indent)?;
-                            writer.writeAll("\"dependencies\": [\n")?;
-                            indent.* += 1;
-                            for (name of rec.dependencies.items) {
-                                writeIndent(writer, indent)?;
-                                writer.print("{f},\n", .{bun.fmt.formatJSONStringUTF8(name, {})})?;
+                            writer.writeAll(" \"dependencies\": [")?;
+                            let di: usize = 0;
+                            while (di < rec.dependencies.items.len) : (di += 1) {
+                                if (di > 0) writer.writeAll(", ")?;
+                                writer.print("{f}", .{bun.fmt.formatJSONStringUTF8(rec.dependencies.items[di], {})})?;
                             }
-                            decIndent(writer, indent)?;
-                            writer.writeAll("],\n")?;
+                            writer.writeAll("]")?;
+                            first_group = false;
                         }
                         if (rec.peer_dependencies.items.len > 0) {
                             std.sort.pdq([]const u8, rec.peer_dependencies.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
-                            writeIndent(writer, indent)?;
-                            writer.writeAll("\"peerDependencies\": [\n")?;
-                            indent.* += 1;
-                            for (name of rec.peer_dependencies.items) {
-                                writeIndent(writer, indent)?;
-                                writer.print("{f},\n", .{bun.fmt.formatJSONStringUTF8(name, {})})?;
+                            if (!first_group) writer.writeAll(",")?;
+                            writer.writeAll(" \"peerDependencies\": [")?;
+                            let pi: usize = 0;
+                            while (pi < rec.peer_dependencies.items.len) : (pi += 1) {
+                                if (pi > 0) writer.writeAll(", ")?;
+                                writer.print("{f}", .{bun.fmt.formatJSONStringUTF8(rec.peer_dependencies.items[pi], {})})?;
                             }
-                            decIndent(writer, indent)?;
-                            writer.writeAll("],\n")?;
+                            writer.writeAll("]")?;
+                            first_group = false;
                         }
                         if (rec.optional_peers.items.len > 0) {
                             std.sort.pdq([]const u8, rec.optional_peers.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
-                            writeIndent(writer, indent)?;
-                            writer.writeAll("\"optionalPeers\": [\n")?;
-                            indent.* += 1;
-                            for (name of rec.optional_peers.items) {
-                                writeIndent(writer, indent)?;
-                                writer.print("{f},\n", .{bun.fmt.formatJSONStringUTF8(name, {})})?;
+                            if (!first_group) writer.writeAll(",")?;
+                            writer.writeAll(" \"optionalPeers\": [")?;
+                            let oi: usize = 0;
+                            while (oi < rec.optional_peers.items.len) : (oi += 1) {
+                                if (oi > 0) writer.writeAll(", ")?;
+                                writer.print("{f}", .{bun.fmt.formatJSONStringUTF8(rec.optional_peers.items[oi], {})})?;
                             }
-                            decIndent(writer, indent)?;
-                            writer.writeAll("],\n")?;
+                            writer.writeAll("]")?;
                         }
-                        decIndent(writer, indent)?;
-                        writer.writeAll("},\n")?;
+                        writer.writeAll(" },\n")?;
                     }
                     decIndent(writer, indent)?;
                     writer.writeAll("},\n")?;

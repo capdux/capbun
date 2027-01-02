@@ -286,6 +286,8 @@ extern "C" [[ZIG_EXPORT(nothrow)]] void Bun__StackCheck__initialize()
 
 extern "C" [[ZIG_EXPORT(nothrow)]] void* Bun__StackCheck__getMaxStack()
 {
+    if (stackBoundsForCurrentThread.isEmpty())
+        return nullptr;
     return stackBoundsForCurrentThread.end();
 }
 

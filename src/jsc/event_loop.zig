@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 comptime {
@@ -29,6 +29,7 @@ comptime {
     _ = @export((&externRunCallback3), .{ .name = "Bun__EventLoop__runCallback3" });
     _ = @export((&externEnter), .{ .name = "Bun__EventLoop__enter" });
     _ = @export((&externExit), .{ .name = "Bun__EventLoop__exit" });
+    _ = @export((&externQueuedTaskCount), .{ .name = "Bun__EventLoop__queuedTaskCount" });
 
 }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -221,7 +222,7 @@ pub fn drainMicrotasksWithGlobal(self: *EventLoop, globalObject: *jsc.JSGlobalOb
         _ = jsc_vm.releaseWeakRefs();
         defer {
         if (comptime bun.Environment.isDebug) {
-            self.debug.drain_microtasks_count_outside_tick_queue = (self.debug.drain_microtasks_count_outside_tick_queue + (if (comptime @typeInfo(@TypeOf(@intFromBool((!self.debug.is_inside_tick_queue)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((!self.debug.is_inside_tick_queue)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((!self.debug.is_inside_tick_queue)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((!self.debug.is_inside_tick_queue)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((!self.debug.is_inside_tick_queue)))) else cp_cast_int(usize, @intFromBool((!self.debug.is_inside_tick_queue)))));
+            self.debug.drain_microtasks_count_outside_tick_queue = (self.debug.drain_microtasks_count_outside_tick_queue + cp_cast_int(usize, @intFromBool((!self.debug.is_inside_tick_queue))));
         }
         }
         {
@@ -478,11 +479,20 @@ pub fn autoTickAsleep(self: *EventLoop) void {
         _ = self.autoTickImpl(false);
 }
 
+pub fn hasPendingTasks(self: *EventLoop) bool {
+        return (((self.tasks.count > 0) or (self.after_yield_tasks.items.len > 0)) or (self.concurrent_tasks.back.load(.acquire) != null));
+}
+
+pub fn queuedTaskCount(self: *EventLoop) usize {
+        return self.tasks.count;
+}
+
 pub fn autoTickImpl(self: *EventLoop, run_immediates: bool) void {
         self.turn_id = (self.turn_id +% 1);
         const loop = (if (comptime Environment.isWindows) self.uws_loop.? else self.virtual_machine.event_loop_handle.?);
         var ctx = self.virtual_machine;
         _ = &ctx;
+        const did_run_immediates = (run_immediates and (self.immediate_tasks.items.len > 0));
         if (run_immediates) {
             _ = self.tickImmediateTasks(ctx);
         }
@@ -508,13 +518,20 @@ pub fn autoTickImpl(self: *EventLoop, run_immediates: bool) void {
         _ = ctx.timer.updateDateHeaderTimerIfNecessary(loop, ctx);
         _ = self.runImminentGCTimer();
         if (loop.isActive()) {
+            const has_pending_immediate = ((((did_run_immediates or (self.immediate_tasks.items.len > 0)) or (self.next_immediate_tasks.items.len > 0)) or self.hasPendingTasks()) or ((!ctx.jsc_vm.executionForbidden()) and (self.deferred_tasks.mayHaveUnrunTasks() or Bun__hasJobsForCheckpoint(ctx.global))));
             _ = self.processGCTimer();
             var event_loop_sleep_timer = (if (comptime Environment.isDebug) ((std.time.Timer.start()) catch unreachable) else @as(void, undefined));
             _ = &event_loop_sleep_timer;
             const zero_timespec: bun.timespec = .{ .sec = 0, .nsec = 0 };
             var timespec: bun.timespec = (if (Environment.isDebug) zero_timespec else undefined);
             _ = &timespec;
-            _ = loop.tickWithTimeout((if (ctx.timer.getTimeout((&timespec), ctx)) (&timespec) else null));
+            const has_timeout = ctx.timer.getTimeout((&timespec), ctx);
+            if ((has_pending_immediate or self.hasPendingTasks())) {
+                timespec = zero_timespec;
+                _ = loop.tickWithTimeout((&timespec));
+            } else {
+                _ = loop.tickWithTimeout((if (has_timeout) (&timespec) else null));
+            }
             if (comptime Environment.isDebug) {
                 _ = log("tick {D}, timeout: {D}", .{ event_loop_sleep_timer.read(), timespec.ns() });
             }
@@ -569,6 +586,7 @@ pub fn autoTickActive(self: *EventLoop) void {
         _ = &loop;
         var ctx = self.virtual_machine;
         _ = &ctx;
+        const did_run_immediates = (self.immediate_tasks.items.len > 0);
         _ = self.tickImmediateTasks(ctx);
         if (ctx.worker) |w| {
             _ = &w;
@@ -591,10 +609,18 @@ pub fn autoTickActive(self: *EventLoop) void {
         }
         _ = ctx.timer.updateDateHeaderTimerIfNecessary(loop, ctx);
         if (loop.isActive()) {
+            const has_pending_immediate = ((((did_run_immediates or (self.immediate_tasks.items.len > 0)) or (self.next_immediate_tasks.items.len > 0)) or self.hasPendingTasks()) or ((!ctx.jsc_vm.executionForbidden()) and (self.deferred_tasks.mayHaveUnrunTasks() or Bun__hasJobsForCheckpoint(ctx.global))));
             _ = self.processGCTimer();
+            const zero_timespec: bun.timespec = .{ .sec = 0, .nsec = 0 };
             var timespec: bun.timespec = undefined;
             _ = &timespec;
-            _ = loop.tickWithTimeout((if (ctx.timer.getTimeout((&timespec), ctx)) (&timespec) else null));
+            const has_timeout = ctx.timer.getTimeout((&timespec), ctx);
+            if ((has_pending_immediate or self.hasPendingTasks())) {
+                timespec = zero_timespec;
+                _ = loop.tickWithTimeout((&timespec));
+            } else {
+                _ = loop.tickWithTimeout((if (has_timeout) (&timespec) else null));
+            }
         } else {
             _ = loop.tickWithoutIdle();
         }
@@ -970,6 +996,8 @@ pub const WorkPoolTask = _WorkPoolMod.Task;
 
 extern "c" fn JSC__JSGlobalObject__drainMicrotasks(global: *jsc.JSGlobalObject) callconv(.c) DrainMicrotasksResult;
 
+extern "c" fn Bun__hasJobsForCheckpoint(global: *jsc.JSGlobalObject) callconv(.c) bool;
+
 pub fn noopForeverTimer(_: *uws.Timer) callconv(.c) void {
         return;
 }
@@ -992,6 +1020,10 @@ pub fn externEnter(global: *jsc.JSGlobalObject) callconv(.c) void {
 
 pub fn externExit(global: *jsc.JSGlobalObject) callconv(.c) void {
         _ = global.bunVM().eventLoop().exit();
+}
+
+pub fn externQueuedTaskCount() callconv(.c) usize {
+        return VirtualMachine.get().eventLoop().queuedTaskCount();
 }
 
 pub fn getActiveTasks(globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame) bun.JSError!jsc.JSValue {

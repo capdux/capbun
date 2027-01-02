@@ -41,6 +41,7 @@ pub const Define = defines.Define;
 import BundleEnums from "../options_types/BundleEnums.zig";
 pub const BundlePackage = BundleEnums.BundlePackage;
 pub const Format = BundleEnums.Format;
+pub const LegalComments = BundleEnums.LegalComments;
 pub const WindowsOptions = BundleEnums.WindowsOptions;
 import options_jsc from "../bundler_jsc/options_jsc.zig";
 import OutputFile from "./OutputFile.zig";
@@ -2210,6 +2211,7 @@ pub struct BundleOptions {
     code_splitting: bool = false,
     source_map: SourceMapOption = SourceMapOption.none,
     omit_css_sourcemaps: bool = false,
+    legal_comments: LegalComments = .marked_inline,
     packages: PackagesOption = PackagesOption.bundle,
 
     disable_transpilation: bool = false,
@@ -2386,6 +2388,10 @@ pub struct BundleOptions {
 
     fn isOnlyRun(): bool {
         return _.has_dev_server;
+    }
+
+    fn magicComments(): bool {
+        return !_.minify_whitespace && !_.isOnlyRun();
     }
 
     fn fullSourceMaps(): bool {

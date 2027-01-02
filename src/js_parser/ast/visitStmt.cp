@@ -467,6 +467,16 @@ fn VisitStmtVisitors(
                         return;
                     },
                     .s_class => |cls| {
+                        const prev_class_temps = p.pending_class_temp_refs;
+                        const prev_ctor_scope = p.last_ctor_scope;
+                        p.pending_class_temp_refs = {};
+                        p.last_ctor_scope = null;
+                        defer {
+                            p.pending_class_temp_refs.deinit(p.allocator);
+                            p.pending_class_temp_refs = prev_class_temps;
+                            p.last_ctor_scope = prev_ctor_scope;
+                        }
+
                         * = p.visitClass(s2.loc, &cls.class, data.default_name.ref.?);
 
                         if (p.is_control_flow_dead)
@@ -638,6 +648,16 @@ fn VisitStmtVisitors(
                 if (mark_as_dead) {
                     p.is_control_flow_dead = original_is_dead;
                 }
+            }
+
+            const prev_class_temps = p.pending_class_temp_refs;
+            const prev_ctor_scope = p.last_ctor_scope;
+            p.pending_class_temp_refs = {};
+            p.last_ctor_scope = null;
+            defer {
+                p.pending_class_temp_refs.deinit(p.allocator);
+                p.pending_class_temp_refs = prev_class_temps;
+                p.last_ctor_scope = prev_ctor_scope;
             }
 
             * = p.visitClass(stmt.loc, &data.class, Ref.None);
@@ -1096,7 +1116,10 @@ fn VisitStmtVisitors(
             stmts.append(stmt.*)?;
         }
         static fn s_while(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.While)! {
+            const old_in_loop_head = p.fn_or_arrow_data_visit.is_in_loop_head;
+            p.fn_or_arrow_data_visit.is_in_loop_head = true;
             data.test_ = p.visitExpr(data.test_);
+            p.fn_or_arrow_data_visit.is_in_loop_head = old_in_loop_head;
             data.body = p.visitLoopBody(data.body);
 
             data.test_ = SideEffects.simplifyBoolean(p, data.test_);
@@ -1109,7 +1132,10 @@ fn VisitStmtVisitors(
         }
         static fn s_do_while(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.DoWhile)! {
             data.body = p.visitLoopBody(data.body);
+            const old_in_loop_head = p.fn_or_arrow_data_visit.is_in_loop_head;
+            p.fn_or_arrow_data_visit.is_in_loop_head = true;
             data.test_ = p.visitExpr(data.test_);
+            p.fn_or_arrow_data_visit.is_in_loop_head = old_in_loop_head;
 
             data.test_ = SideEffects.simplifyBoolean(p, data.test_);
             stmts.append(stmt.*)?;
@@ -1232,6 +1258,8 @@ fn VisitStmtVisitors(
         static fn s_for(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.For)! {
             p.pushScopeForVisitPass(.block, stmt.loc) catch unreachable;
 
+            const old_in_loop_head = p.fn_or_arrow_data_visit.is_in_loop_head;
+            p.fn_or_arrow_data_visit.is_in_loop_head = true;
             if (initst := data.init) {
                 data.init = p.visitForLoopInit(initst, false);
             }
@@ -1248,6 +1276,7 @@ fn VisitStmtVisitors(
             if (update := data.update) {
                 data.update = p.visitExpr(update);
             }
+            p.fn_or_arrow_data_visit.is_in_loop_head = old_in_loop_head;
 
             data.body = p.visitLoopBody(data.body);
 
@@ -1272,8 +1301,11 @@ fn VisitStmtVisitors(
             {
                 p.pushScopeForVisitPass(.block, stmt.loc) catch unreachable;
                 defer p.popScope();
+                const old_in_loop_head = p.fn_or_arrow_data_visit.is_in_loop_head;
+                p.fn_or_arrow_data_visit.is_in_loop_head = true;
                 * = p.visitForLoopInit(data.init, true);
                 data.value = p.visitExpr(data.value);
+                p.fn_or_arrow_data_visit.is_in_loop_head = old_in_loop_head;
                 data.body = p.visitLoopBody(data.body);
 
                 // Check for a variable initializer
@@ -1307,8 +1339,11 @@ fn VisitStmtVisitors(
         static fn s_for_of(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.ForOf)! {
             p.pushScopeForVisitPass(.block, stmt.loc) catch unreachable;
             defer p.popScope();
+            const old_in_loop_head = p.fn_or_arrow_data_visit.is_in_loop_head;
+            p.fn_or_arrow_data_visit.is_in_loop_head = true;
             * = p.visitForLoopInit(data.init, true);
             data.value = p.visitExpr(data.value);
+            p.fn_or_arrow_data_visit.is_in_loop_head = old_in_loop_head;
             data.body = p.visitLoopBody(data.body);
 
             if (data.init.data == .s_local) {

@@ -32,15 +32,11 @@ pub fn ParseImportExport(
             const old_allow_in = p.allow_in;
             p.allow_in = true;
 
-            p.lexer.preserve_all_comments_before = true;
             p.lexer.expect(.t_open_paren)?;
-
-            // const comments = try p.lexer.comments_to_preserve_before.toOwnedSlice();
-            p.lexer.comments_to_preserve_before.clearRetainingCapacity();
-
-            p.lexer.preserve_all_comments_before = false;
+            p.saveImportCommentsHere(loc);
 
             const value = p.parseExpr(.comma)?;
+            p.saveImportCommentsHere(loc);
 
             let import_options = Expr.empty;
             if (p.lexer.token == .t_comma) {

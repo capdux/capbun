@@ -2000,6 +2000,17 @@ fn VisitExprVisitors(
             // Save name from assignment context before visiting (nested visits may overwrite it)
             const decorator_name_from_context = p.decorator_class_name;
             p.decorator_class_name = null;
+            const was_anon_class = e_.class_name == null;
+
+            const prev_class_temps = p.pending_class_temp_refs;
+            const prev_ctor_scope = p.last_ctor_scope;
+            p.pending_class_temp_refs = {};
+            p.last_ctor_scope = null;
+            defer {
+                p.pending_class_temp_refs.deinit(p.allocator);
+                p.pending_class_temp_refs = prev_class_temps;
+                p.last_ctor_scope = prev_ctor_scope;
+            }
 
             * = p.visitClass(expr.loc, e_, Ref.None);
 
@@ -2022,7 +2033,11 @@ fn VisitExprVisitors(
 
             // Lower standard decorators for class expressions
             if (e_.should_lower_standard_decorators) {
-                return p.lowerStandardDecoratorsExpr(e_, expr.loc, decorator_name_from_context);
+                const lowered_std = p.lowerStandardDecoratorsExpr(e_, expr.loc, decorator_name_from_context);
+                if (p.pending_class_temp_refs.items.len > 0) {
+                    return p.wrapClassExprWithTemps(lowered_std, p.pending_class_temp_refs.items, decorator_name_from_context, was_anon_class, expr.loc);
+                }
+                return lowered_std;
             }
 
             // Remove unused class names when minifying (only when bundling is enabled)
@@ -2035,6 +2050,10 @@ fn VisitExprVisitors(
                 p.symbols.items[e_.class_name.?.ref.?.innerIndex()].use_count_estimate == 0)
             {
                 e_.class_name = null;
+            }
+
+            if (p.pending_class_temp_refs.items.len > 0) {
+                return p.wrapClassExprWithTemps(expr, p.pending_class_temp_refs.items, decorator_name_from_context, was_anon_class, expr.loc);
             }
 
             return expr;

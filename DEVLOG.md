@@ -3970,3 +3970,10 @@
 - **`zstd.cp` 空帧解压**：`dest.len == 0` 传栈上 1B 有效指针绕开 Zig 0 字节分配 `0xffffffffffffffff` 触发 libzstd `invalid dst`。
 - **`NativeZlib`/`NativeBrotli`/`NativeZstd`/`node_zlib_binding`**：改为 `byteSlice()` + `readInt`/`writeInt` 消除奇数地址对齐 panic。
 - **`analyze_transpiled_module.cp`**：对齐 Bun 1.5 `esm_record` 线格式并向 `cp_agy` 提单闭环 `task-bun-20270102-as-cast-dup-side-effect`。
+
+## 2027-01-02 Wave 16–17 关键技术总结
+- **AOT 静态模块请求与独立二进制引导 (`import-of-a-module-being-evaluated` 17/0 PASS, `import-of-a-file-url-with-a-query` 29p/1f)**：`ast_lower.cp` 静态 `import`/`export ... from` 标 `dep_is_static = true` 并以 `OPCODE_MODULE_NAMESPACE` 兜底循环引用活命名空间；`BunAOTRuntime.cpp:301` 补 `break;` 选中首入口，`cli.cp` 补齐 `MimallocArena`/`env_loader`/`holdAPILock` 与 entry `JSPromise` 跟踪。
+- **Bake DevServer 源码映射与 `import.meta.glob` (`server-sourcemap` 5/0 PASS, `bake/dev/import-meta-glob` 2/0 PASS)**：`generateCodeForFileInChunkJS.cp` + `js_printer.cp` + `hmr-module.ts` 补齐 PR #50402 顶层语句 `return () => { ... }` 包装；`P.cp` 修复 eager `import.meta.glob()` 缺失 `namespace_ref`/`star_name_loc` 且插入时机晚于 HMR 扫描的崩溃。
+- **Bundler `legalComments` 全链路接线与 `lower_class.cp` 接入**：打通 23 个 `.cp` 的 `--legal-comments` CLI/API/CSS/Linker 管线（`bundler_comments` `58p/13f → 68p/3f`）；将 `lower_class.cp` 转为 `bun-only` comptime functor 接入 `visit.cp`/`visitStmt.cp`/`P.cp`（`ts-use-define-for-class-fields` `22p/12f → 31p/3f`）。
+- **Install 悬垂栈指针与迁移集中修复**：`update_scope.cp:50` 修复 `&p` 悬垂栈指针（`bun-workspaces` `326p/57f → 362p/21f`）；`yarn_berry.cp` 改用局部 `ws_json_cache` 消除 `scratch` Arena UAF（`yarn-berry` `79p/38f → 105p/12f` 零崩溃）；`Yarn.cp`/`extract_tarball.cp`/`PopulateManifestCache.cp`/`dependency.cp` 推进 `yarn-lock-migration` 至 `71p/2f`。
+- **Runtime 崩溃与覆盖率修复**：`ByteStream.cp:258` 补清 `pending_value` 消除 `fetch-backpressure` `SIGILL`；`CodeCoverage.cp` 过滤 col-0 合成重复映射并改用 `maxInt(i32) - 1`；`VirtualMachine.cp:3201` 补 `!vm.is_main_thread` 守卫阻断 Worker 线程误入 `ThreadLock`。

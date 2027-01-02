@@ -256,6 +256,7 @@ pub struct TestingAPIs {
                 const to_send = @min(chunk.len, @as(usize, 262144));
                 const owned = handleOom(unsafe { default_allocator.dupe(u8, chunk[0..to_send]) });
                 _.pending_buffer = empty_u8_slice[0..0];
+                * = _.value();
 
                 const is_really_done = _.has_received_last_chunk && chunk.len <= to_send;
                 if (is_really_done) {

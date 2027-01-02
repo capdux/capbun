@@ -137,8 +137,8 @@ pub fn hasRuleForName(self: OverrideMap, name_hash: PackageNameHash) bool {
 
 pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, parent_name_hash: ?PackageNameHash, parent_version: ?Semver.Version, target_name_hash: PackageNameHash, target_version: ?Semver.Version, target_query: ?*const Semver.Query.Group, target_dep_version: ?Dependency.Version) ?Dependency.Version {
         const is_npm_alias = (if (target_dep_version) |dv| ((dv.tag == .npm) and (if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm.is_alias) else false);
-        var best_dep: ?Dependency.Version = null;
-        _ = &best_dep;
+        var best_rule: ?ScopedRule = null;
+        _ = &best_rule;
         var best_score: u8 = 0;
         _ = &best_score;
         if ((self.scoped.items.len > 0)) {
@@ -152,7 +152,7 @@ pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, paren
                         continue;
                     }
                     const tr = std.mem.trim(u8, rule.target_range.sliced(buf).slice, " \t\r\n");
-                    if ((!strings.hasPrefixComptime(tr, "npm:"))) {
+                    if ((!strings.hasPrefixComptime(stripNpmRangeProtocol(tr), "npm:"))) {
                         continue;
                     }
                 }
@@ -180,12 +180,23 @@ pub fn getScoped(self: OverrideMap, allocator: Allocator, buf: []const u8, paren
                 if ((!rule.target_range.isEmpty())) {
                     score = (score + 1);
                 }
-                if ((score >= best_score)) {
+                var replace = false;
+                _ = &replace;
+                if (best_rule) |prev| {
+                    _ = &prev;
+                    if (((score > best_score) or ((score == best_score) and (cmpRuleRangeText(rule, prev, buf) == .lt)))) {
+                        replace = true;
+                    }
+                } else {
+                    replace = true;
+                }
+                if (replace) {
                     best_score = score;
-                    best_dep = rule.dep.version;
+                    best_rule = rule;
                 }
             }
         }
+        const best_dep: ?Dependency.Version = (if (best_rule) |br| br.dep.version else null);
         if (is_npm_alias) {
             return best_dep;
         }
@@ -988,18 +999,52 @@ pub fn overrideRangesIntersect(lhs: *const Semver.Query.Group, lhs_buf: []const 
         return false;
 }
 
+pub fn stripNpmRangeProtocol(spec: []const u8) []const u8 {
+        if ((!strings.hasPrefixComptime(spec, "npm:"))) {
+            return spec;
+        }
+        const target = spec["npm:".len..];
+        if ((target.len == 0)) {
+            return spec;
+        }
+        const split = Dependency.splitNameAndMaybeVersion(target);
+        if ((split[1] != null)) {
+            return spec;
+        }
+        if ((std.mem.indexOfAny(u8, target, "^~><=*| ") != null)) {
+            return target;
+        }
+        const vp = Semver.Version.parse(Semver.SlicedString.init(target, target));
+        if ((vp.valid and (vp.wildcard == .none))) {
+            return target;
+        }
+        return spec;
+}
+
+pub fn cmpRuleRangeText(l: ScopedRule, r: ScopedRule, buf: []const u8) std.math.Order {
+        const slice_fn = String.slice;
+        if (((!l.parent_range.isEmpty()) and (!r.parent_range.isEmpty()))) {
+            const by_parent = std.mem.order(u8, slice_fn((&l.parent_range), buf), slice_fn((&r.parent_range), buf));
+            if ((by_parent != .eq)) {
+                return by_parent;
+            }
+        }
+        return std.mem.order(u8, slice_fn((&l.target_range), buf), slice_fn((&r.target_range), buf));
+}
+
 pub fn targetRangeMatches(allocator: Allocator, range: String, buf: []const u8, version: ?Semver.Version, target_query: ?*const Semver.Query.Group, target_dep_version: ?Dependency.Version) bool {
         if (range.isEmpty()) {
             return true;
         }
         const sliced = range.sliced(buf);
         const trimmed = std.mem.trim(u8, sliced.slice, " \t\r\n");
-        if (strings.hasPrefixComptime(trimmed, "npm:")) {
+        const stripped_npm = stripNpmRangeProtocol(trimmed);
+        if (strings.hasPrefixComptime(stripped_npm, "npm:")) {
             const dv = ((target_dep_version) orelse { return false; });
             if (((dv.tag != .npm) or (!(if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm.is_alias))) {
                 return false;
             }
-            const alias_spec = trimmed["npm:".len..];
+            const alias_spec = stripped_npm["npm:".len..];
             const split = Dependency.splitNameAndMaybeVersion(alias_spec);
             const alias_name = split[0];
             if ((!std.mem.eql(u8, alias_name, (if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm)) == .@"enum" or @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm)) == .@"union") @tagName((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm) else if (@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm)) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm)).pointer.child) == .@"union")) @tagName((if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm.*) else (if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm.name).slice(buf)))) {
@@ -1031,18 +1076,24 @@ pub fn targetRangeMatches(allocator: Allocator, range: String, buf: []const u8, 
             const nd = (if ((d_cat.len == 0)) "default" else d_cat);
             return std.mem.eql(u8, nr, nd);
         }
-        if (isEmptyWildcardAlternative(trimmed)) {
+        if (target_dep_version) |dv| {
+            _ = &dv;
+            if (((dv.tag == .npm) and (if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm.is_alias)) {
+                return false;
+            }
+        }
+        if (isEmptyWildcardAlternative(stripped_npm)) {
             return false;
         }
-        var parse_slice = sliced.slice;
+        var parse_slice = stripped_npm;
         _ = &parse_slice;
         var filtered_buf: std.ArrayListUnmanaged(u8) = .{};
         _ = &filtered_buf;
         defer {
         _ = filtered_buf.deinit(allocator);
         }
-        if (((std.mem.indexOfScalar(u8, sliced.slice, 124) != null) and ((((((std.mem.indexOf(u8, sliced.slice, "<x") != null) or (std.mem.indexOf(u8, sliced.slice, "<X") != null)) or (std.mem.indexOf(u8, sliced.slice, "<*") != null)) or (std.mem.indexOf(u8, sliced.slice, ">x") != null)) or (std.mem.indexOf(u8, sliced.slice, ">X") != null)) or (std.mem.indexOf(u8, sliced.slice, ">*") != null)))) {
-            var it = std.mem.splitSequence(u8, sliced.slice, "||");
+        if (((std.mem.indexOfScalar(u8, stripped_npm, 124) != null) and ((((((std.mem.indexOf(u8, stripped_npm, "<x") != null) or (std.mem.indexOf(u8, stripped_npm, "<X") != null)) or (std.mem.indexOf(u8, stripped_npm, "<*") != null)) or (std.mem.indexOf(u8, stripped_npm, ">x") != null)) or (std.mem.indexOf(u8, stripped_npm, ">X") != null)) or (std.mem.indexOf(u8, stripped_npm, ">*") != null)))) {
+            var it = std.mem.splitSequence(u8, stripped_npm, "||");
             _ = &it;
             while (it.next()) |part| {
                 _ = &part;
@@ -1059,7 +1110,8 @@ pub fn targetRangeMatches(allocator: Allocator, range: String, buf: []const u8, 
             }
             parse_slice = filtered_buf.items;
         }
-        const group = (blk_catch_11: { break :blk_catch_11 ((Semver.Query.parse(allocator, parse_slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const parse_sliced = Semver.SlicedString.init(parse_slice, parse_slice);
+        const group = (blk_catch_11: { break :blk_catch_11 ((Semver.Query.parse(allocator, parse_slice, parse_sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         return false; }); });
@@ -1081,7 +1133,7 @@ pub fn targetRangeMatches(allocator: Allocator, range: String, buf: []const u8, 
                 if (((dv.tag == .npm) and (!(if (@typeInfo(@TypeOf(dv)) == .@"enum") @intFromEnum(dv) else dv.value).npm.is_alias))) {
                     rhs_lit = dv.literal;
                     const slice_fn = String.slice;
-                    rhs_input = slice_fn((&rhs_lit), buf);
+                    rhs_input = stripNpmRangeProtocol(slice_fn((&rhs_lit), buf));
                 }
             }
             return overrideRangesIntersect((&group), buf, tq, buf, rhs_input);
@@ -1095,7 +1147,10 @@ pub fn rangeMatches(allocator: Allocator, range: String, buf: []const u8, versio
         }
         const ver = ((version) orelse { return false; });
         const sliced = range.sliced(buf);
-        const group = (blk_catch_12: { break :blk_catch_12 ((Semver.Query.parse(allocator, sliced.slice, sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+        const trimmed = std.mem.trim(u8, sliced.slice, " \t\r\n");
+        const stripped = stripNpmRangeProtocol(trimmed);
+        const parse_sliced = Semver.SlicedString.init(stripped, stripped);
+        const group = (blk_catch_12: { break :blk_catch_12 ((Semver.Query.parse(allocator, stripped, parse_sliced)) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
             _ = bun.outOfMemory();
         }
         return false; }); });

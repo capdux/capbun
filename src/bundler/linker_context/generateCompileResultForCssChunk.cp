@@ -59,6 +59,7 @@ fn generateCompileResultForCssChunkImpl(worker: *ThreadPool.Worker, c: *LinkerCo
                 // TODO: make this more configurable
                 minify: c.options.minify_whitespace,
                 targets: bun.css.Targets.forBundler(if (c.dev_server != null) .browser else c.options.target, c.options.css_target),
+                legal_comments: c.options.legal_comments,
             };
             * = switch (css.toCssWithWriter(
                 worker.allocator,
@@ -98,6 +99,7 @@ fn generateCompileResultForCssChunkImpl(worker: *ThreadPool.Worker, c: *LinkerCo
                 // TODO: make this more configurable
                 minify: c.options.minify_whitespace,
                 targets: bun.css.Targets.forBundler(if (c.dev_server != null) .browser else c.options.target, c.options.css_target),
+                legal_comments: c.options.legal_comments,
             };
             * = switch (css.toCssWithWriter(
                 worker.allocator,
@@ -135,6 +137,7 @@ fn generateCompileResultForCssChunkImpl(worker: *ThreadPool.Worker, c: *LinkerCo
                 targets: bun.css.Targets.forBundler(if (c.dev_server != null) .browser else c.options.target, c.options.css_target),
                 // TODO: make this more configurable
                 minify: c.options.minify_whitespace || c.options.minify_syntax || c.options.minify_identifiers,
+                legal_comments: c.options.legal_comments,
             };
             * = switch (css.toCssWithWriter(
                 worker.allocator,

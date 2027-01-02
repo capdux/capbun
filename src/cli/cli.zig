@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -127,15 +127,45 @@ pub const HelpCommandReason = enum {
 
 pub const AotEventLoopRunner = struct {
     vm: *bun.jsc.VirtualMachine,
+    ok: bool = false,
     
 pub fn run(self: *AotEventLoopRunner) void {
             const vm = self.vm;
+            const entry_val = (blk_u_0: {
+            break :blk_u_0 Bun__AOT__evaluateEntryModulePromise(@ptrCast(vm.global), 0);
+
+});
+            if ((entry_val == .zero)) {
+                self.ok = false;
+                vm.exit_handler.exit_code = 1;
+                return;
+            }
+            self.ok = true;
+            var entry_promise = bun.jsc.Strong.Optional.create(entry_val, vm.global);
+            _ = &entry_promise;
+            defer {
+            _ = entry_promise.deinit();
+            }
             while (vm.isEventLoopAlive()) {
                 _ = vm.tick();
                 _ = vm.eventLoop().autoTickActive();
             }
             _ = vm.onBeforeExit();
             _ = vm.global.handleRejectedPromises();
+            if (entry_promise.get()) |val| {
+                _ = &val;
+                if (val.asPromise()) |promise| {
+                    _ = &promise;
+                    if ((promise.status() == .rejected)) {
+                        self.ok = false;
+                        vm.exit_handler.exit_code = 1;
+                        if ((vm.unhandled_error_counter == 0)) {
+                            _ = promise.setHandled();
+                            _ = vm.runErrorHandler(promise.result(vm.global.vm()), vm.onUnhandledRejectionExceptionList);
+                        }
+                    }
+                }
+            }
             _ = vm.onExit();
     }
 };
@@ -193,7 +223,7 @@ pub fn exec(allocator: std.mem.Allocator) !void {
     }
     
 pub fn printWithReason(comptime reason: Reason, show_all_flags: bool) void {
-            var rand_state = std.Random.DefaultPrng.init((if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(std.time.milliTimestamp(), 0))) else if (comptime @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))) == .pointer and @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(std.time.milliTimestamp(), 0))) else cp_cast_int(i32, @max(std.time.milliTimestamp(), 0))))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (comptime @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(std.time.milliTimestamp(), 0))) else if (comptime @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))) == .pointer and @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(std.time.milliTimestamp(), 0))) else cp_cast_int(i32, @max(std.time.milliTimestamp(), 0))))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(std.time.milliTimestamp(), 0))) else if (comptime @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))) == .pointer and @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(std.time.milliTimestamp(), 0))) else cp_cast_int(i32, @max(std.time.milliTimestamp(), 0))))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(std.time.milliTimestamp(), 0))) else if (comptime @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))) == .pointer and @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(std.time.milliTimestamp(), 0))) else cp_cast_int(i32, @max(std.time.milliTimestamp(), 0))))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (comptime @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(std.time.milliTimestamp(), 0))) else if (comptime @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))) == .pointer and @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(std.time.milliTimestamp(), 0))) else cp_cast_int(i32, @max(std.time.milliTimestamp(), 0))))) else cp_cast_int(u64, (if (comptime @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))) == .@"enum") cp_cast_int(i32, @intFromEnum(@max(std.time.milliTimestamp(), 0))) else if (comptime @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))) == .pointer and @typeInfo(@TypeOf(@max(std.time.milliTimestamp(), 0))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(@max(std.time.milliTimestamp(), 0))) else cp_cast_int(i32, @max(std.time.milliTimestamp(), 0))))));
+            var rand_state = std.Random.DefaultPrng.init(cp_cast_int(u64, cp_cast_int(i32, @max(std.time.milliTimestamp(), 0))));
             _ = &rand_state;
             const rand = rand_state.random();
             const package_x_i = rand.uintAtMost(usize, (packages_to_x_filler.len - 1));
@@ -329,8 +359,8 @@ pub fn get() Context {
 pub fn createContextData(allocator: std.mem.Allocator, log: *logger.Log, comptime command: Command.Tag) anyerror!Context {
             Cli.cmd = command;
             context_data = .{ .args = api.TransformOptions.empty(), .log = log, .start_time = start_time, .allocator = allocator };
-            global_cli_ctx = (blk_u_1: {
-            break :blk_u_1 @ptrCast((&context_data));
+            global_cli_ctx = (blk_u_2: {
+            break :blk_u_2 @ptrCast((&context_data));
 
 });
             if (comptime Command.Tag.uses_global_options.get(command)) {
@@ -443,30 +473,36 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                     if (activated) {
                         if ((graph.files.count() == 0)) {
                             context_data = .{ .args = api.TransformOptions.empty(), .log = log, .start_time = start_time, .allocator = bun.default_allocator, .passthrough = bun.argv[@min(1, bun.argv.len)..] };
-                            global_cli_ctx = (blk_u_2: {
-                            break :blk_u_2 @ptrCast((&context_data));
+                            context_data.args.target = .bun;
+                            global_cli_ctx = (blk_u_3: {
+                            break :blk_u_3 @ptrCast((&context_data));
 
 });
                             _ = bun.ast.Expr.Data.Store.create();
                             _ = bun.ast.Stmt.Data.Store.create();
-                            var aot_arena = std.heap.ArenaAllocator.init(bun.default_allocator);
+                            var aot_arena = bun.allocators.MimallocArena.init();
                             _ = &aot_arena;
-                            var vm = try bun.jsc.VirtualMachine.initWithModuleGraph(.{ .allocator = aot_arena.allocator(), .log = log, .args = api.TransformOptions.empty(), .graph = graph, .is_main_thread = true });
+                            var vm = try bun.jsc.VirtualMachine.initWithModuleGraph(.{ .allocator = aot_arena.allocator(), .log = log, .args = context_data.args, .graph = graph, .is_main_thread = true });
                             _ = &vm;
+                            vm.@"arena" = (blk_u_4: {
+                            break :blk_u_4 (&aot_arena);
+
+});
+                            vm.allocator = vm.@"arena".allocator();
                             vm.argv = context_data.passthrough;
                             vm.main = (if ((bun.argv.len > 0)) bun.argv[0] else "/$bunfs/root/main");
-                            const ok = aot_embed.evaluateEntryModule((blk_u_3: {
-                            break :blk_u_3 @ptrCast(vm.global);
-
-}), 0);
-                            if (ok) {
-                                var runner = AotEventLoopRunner{ .vm = vm };
-                                _ = &runner;
-                                const callback = bun.jsc.OpaqueWrap(AotEventLoopRunner, AotEventLoopRunner.run);
-                                _ = vm.global.vm().holdAPILock((&runner), callback);
-                            }
+                            vm.transpiler.resolver.env_loader = vm.transpiler.env;
+                            _ = bun_js.applyStandaloneRuntimeFlags((&vm.transpiler), graph);
+                            _ = vm.loadExtraEnvAndSourceCodePrinter();
+                            vm.is_main_thread = true;
+                            bun.jsc.VirtualMachine.is_main_thread_vm = true;
+                            vm.onUnhandledRejection = (&onAotUnhandledRejection);
+                            var runner = AotEventLoopRunner{ .vm = vm };
+                            _ = &runner;
+                            const callback = bun.jsc.OpaqueWrap(AotEventLoopRunner, AotEventLoopRunner.run);
+                            _ = vm.global.vm().holdAPILock((&runner), callback);
                             _ = Output.flush();
-                            if ((!ok)) {
+                            if ((!runner.ok)) {
                                 _ = Global.exit(1);
                             }
                             if ((vm.exit_handler.exit_code != 0)) {
@@ -494,15 +530,15 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                         const full_argv = argv_list.items;
                         const num_exec_argv_options = (full_argv.len -| original_argv_len);
                         const num_parsed_options = (num_exec_argv_options + bun.bun_options_argc);
-                        offset_for_passthrough = (if ((full_argv.len > 1)) (1 + num_parsed_options) else (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(usize, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(0)) else cp_cast_int(usize, 0)));
+                        offset_for_passthrough = (if ((full_argv.len > 1)) (1 + num_parsed_options) else cp_cast_int(usize, 0));
                         bun.argv = full_argv[0..@min((1 + num_parsed_options), full_argv.len)];
                         const result = try Command.init(allocator, log, .AutoCommand);
                         bun.argv = full_argv;
                         break :brk result;
                     }
                     context_data = .{ .args = api.TransformOptions.empty(), .log = log, .start_time = start_time, .allocator = bun.default_allocator };
-                    global_cli_ctx = (blk_u_4: {
-                    break :blk_u_4 @ptrCast((&context_data));
+                    global_cli_ctx = (blk_u_5: {
+                    break :blk_u_5 @ptrCast((&context_data));
 
 });
                     offset_for_passthrough = @min(1, bun.argv.len);
@@ -1129,8 +1165,8 @@ pub fn @"bun create"(allocator: std.mem.Allocator, log: *logger.Log) !void {
                 if (dash_dash_bun) {
                     bunx_args[1] = "--bun";
                 }
-                bunx_args[@as(usize, @intCast((1 + (if (comptime @typeInfo(@TypeOf(@intFromBool(dash_dash_bun))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(dash_dash_bun))) else if (comptime @typeInfo(@TypeOf(@intFromBool(dash_dash_bun))) == .pointer and @typeInfo(@TypeOf(@intFromBool(dash_dash_bun))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(dash_dash_bun))) else cp_cast_int(usize, @intFromBool(dash_dash_bun))))))] = try BunxCommand.addCreatePrefix(allocator, template_name);
-                var dst = bunx_args[(2 + (if (comptime @typeInfo(@TypeOf(@intFromBool(dash_dash_bun))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool(dash_dash_bun))) else if (comptime @typeInfo(@TypeOf(@intFromBool(dash_dash_bun))) == .pointer and @typeInfo(@TypeOf(@intFromBool(dash_dash_bun))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool(dash_dash_bun))) else cp_cast_int(usize, @intFromBool(dash_dash_bun))))..];
+                bunx_args[@as(usize, @intCast((1 + cp_cast_int(usize, @intFromBool(dash_dash_bun)))))] = try BunxCommand.addCreatePrefix(allocator, template_name);
+                var dst = bunx_args[(2 + cp_cast_int(usize, @intFromBool(dash_dash_bun)))..];
                 _ = &dst;
                 const srcs = args[template_name_start..];
                 var di: usize = 0;
@@ -1269,6 +1305,13 @@ const File = bun.sys.File;
 const api = bun.schema.api;
 
 extern "c" fn Bun__WebView__hostMain(fd: i32) callconv(.c) noreturn;
+
+extern "c" fn Bun__AOT__evaluateEntryModulePromise(global_object: *bun.jsc.JSGlobalObject, module_index: u32) callconv(.c) bun.jsc.JSValue;
+
+pub fn onAotUnhandledRejection(vm: *bun.jsc.VirtualMachine, _: *bun.jsc.JSGlobalObject, value: bun.jsc.JSValue) void {
+        vm.exit_handler.exit_code = 1;
+        _ = vm.runErrorHandler(value, vm.onUnhandledRejectionExceptionList);
+}
 
 pub fn invalidTarget(diag: *clap.Diagnostic, _target: []const u8) noreturn {
         @branchHint(.cold);

@@ -987,7 +987,7 @@ pub fn migratePnpmLockfile(
 
     lockfile.resolve(log)?;
 
-    lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, false)?;
+    lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, false, false)?;
 
     if (manager.options.log_level != .silent) {
         bun.Output.printElapsed(@as(f64, @floatFromInt(timer.read())) / std.time.ns_per_ms);

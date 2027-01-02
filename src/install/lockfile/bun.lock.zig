@@ -581,49 +581,57 @@ _ = try temp_writer.print("{f}", .{ res.fmt(buf, .posix) });
                                 continue;
                             }
                             _ = try writeIndent(writer, indent);
-                            _ = try writer.print("{f}: {{\n", .{ bun.fmt.formatJSONStringUTF8(k, .{}) });
-                            indent.* = (indent.* + 1);
+                            _ = try writer.print("{f}: {{", .{ bun.fmt.formatJSONStringUTF8(k, .{}) });
+                            var first_group = true;
+                            _ = &first_group;
                             if ((rec.dependencies.items.len > 0)) {
                                 _ = std.sort.pdq([]const u8, rec.dependencies.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
-                                _ = try writeIndent(writer, indent);
-                                _ = try writer.writeAll("\"dependencies\": [\n");
-                                indent.* = (indent.* + 1);
-                                for (rec.dependencies.items) |name| {
-                                    _ = &name;
-                                    _ = try writeIndent(writer, indent);
-                                    _ = try writer.print("{f},\n", .{ bun.fmt.formatJSONStringUTF8(name, .{}) });
+                                _ = try writer.writeAll(" \"dependencies\": [");
+                                var di: usize = 0;
+                                _ = &di;
+                                while ((di < rec.dependencies.items.len)) : (di = (di + 1)) {
+                                    if ((di > 0)) {
+                                        _ = try writer.writeAll(", ");
+                                    }
+                                    _ = try writer.print("{f}", .{ bun.fmt.formatJSONStringUTF8(rec.dependencies.items[@as(usize, @intCast(di))], .{}) });
                                 }
-                                _ = try decIndent(writer, indent);
-                                _ = try writer.writeAll("],\n");
+                                _ = try writer.writeAll("]");
+                                first_group = false;
                             }
                             if ((rec.peer_dependencies.items.len > 0)) {
                                 _ = std.sort.pdq([]const u8, rec.peer_dependencies.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
-                                _ = try writeIndent(writer, indent);
-                                _ = try writer.writeAll("\"peerDependencies\": [\n");
-                                indent.* = (indent.* + 1);
-                                for (rec.peer_dependencies.items) |name| {
-                                    _ = &name;
-                                    _ = try writeIndent(writer, indent);
-                                    _ = try writer.print("{f},\n", .{ bun.fmt.formatJSONStringUTF8(name, .{}) });
+                                if ((!first_group)) {
+                                    _ = try writer.writeAll(",");
                                 }
-                                _ = try decIndent(writer, indent);
-                                _ = try writer.writeAll("],\n");
+                                _ = try writer.writeAll(" \"peerDependencies\": [");
+                                var pi: usize = 0;
+                                _ = &pi;
+                                while ((pi < rec.peer_dependencies.items.len)) : (pi = (pi + 1)) {
+                                    if ((pi > 0)) {
+                                        _ = try writer.writeAll(", ");
+                                    }
+                                    _ = try writer.print("{f}", .{ bun.fmt.formatJSONStringUTF8(rec.peer_dependencies.items[@as(usize, @intCast(pi))], .{}) });
+                                }
+                                _ = try writer.writeAll("]");
+                                first_group = false;
                             }
                             if ((rec.optional_peers.items.len > 0)) {
                                 _ = std.sort.pdq([]const u8, rec.optional_peers.items, empty_ext_sort_ctx, strings.cmpStringsAsc);
-                                _ = try writeIndent(writer, indent);
-                                _ = try writer.writeAll("\"optionalPeers\": [\n");
-                                indent.* = (indent.* + 1);
-                                for (rec.optional_peers.items) |name| {
-                                    _ = &name;
-                                    _ = try writeIndent(writer, indent);
-                                    _ = try writer.print("{f},\n", .{ bun.fmt.formatJSONStringUTF8(name, .{}) });
+                                if ((!first_group)) {
+                                    _ = try writer.writeAll(",");
                                 }
-                                _ = try decIndent(writer, indent);
-                                _ = try writer.writeAll("],\n");
+                                _ = try writer.writeAll(" \"optionalPeers\": [");
+                                var oi: usize = 0;
+                                _ = &oi;
+                                while ((oi < rec.optional_peers.items.len)) : (oi = (oi + 1)) {
+                                    if ((oi > 0)) {
+                                        _ = try writer.writeAll(", ");
+                                    }
+                                    _ = try writer.print("{f}", .{ bun.fmt.formatJSONStringUTF8(rec.optional_peers.items[@as(usize, @intCast(oi))], .{}) });
+                                }
+                                _ = try writer.writeAll("]");
                             }
-                            _ = try decIndent(writer, indent);
-                            _ = try writer.writeAll("},\n");
+                            _ = try writer.writeAll(" },\n");
                         }
                         _ = try decIndent(writer, indent);
                         _ = try writer.writeAll("},\n");
@@ -697,8 +705,8 @@ _ = try temp_writer.print("{f}", .{ res.fmt(buf, .posix) });
                     {
                         var dep_idx: usize = 0;
                         _ = &dep_idx;
-                        const __end_25 = tree_deps_sort_buf.items.len;
-                        while (dep_idx < __end_25) : (dep_idx += 1) {
+                        const __end_22 = tree_deps_sort_buf.items.len;
+                        while (dep_idx < __end_22) : (dep_idx += 1) {
                             const dep_id = tree_deps_sort_buf.items[@as(usize, @intCast(dep_idx))];
                             const pkg_id = resolution_buf[@as(usize, @intCast(dep_id))];
                             if ((pkg_id == invalid_package_id)) {
@@ -961,8 +969,8 @@ pub fn writeWorkspaceDeps(writer: anytype, indent: *u32, pkg_id: PackageID, res:
             if ((pkg_id == 0)) {
                 _ = try writer.writeAll("\"\": {");
                 const str_slice = String.slice;
-                const root_name = str_slice((blk_u_27: {
-                break :blk_u_27 (&pkg_names[0]);
+                const root_name = str_slice((blk_u_24: {
+                break :blk_u_24 (&pkg_names[0]);
 
 }), buf);
                 if ((root_name.len > 0)) {
@@ -973,14 +981,14 @@ pub fn writeWorkspaceDeps(writer: anytype, indent: *u32, pkg_id: PackageID, res:
                 }
             } else {
                 const str_slice = String.slice;
-                _ = try writer.print("{f}: {{", .{ bun.fmt.formatJSONStringUTF8(str_slice((blk_u_28: {
-                break :blk_u_28 (&res);
+                _ = try writer.print("{f}: {{", .{ bun.fmt.formatJSONStringUTF8(str_slice((blk_u_25: {
+                break :blk_u_25 (&res);
 
 }), buf), .{}) });
                 _ = try writer.writeByte(10);
                 _ = try incIndent(writer, indent);
-                _ = try writer.print("\"name\": {f}", .{ bun.fmt.formatJSONStringUTF8(str_slice((blk_u_29: {
-                break :blk_u_29 (&pkg_names[@as(usize, @intCast(pkg_id))]);
+                _ = try writer.print("\"name\": {f}", .{ bun.fmt.formatJSONStringUTF8(str_slice((blk_u_26: {
+                break :blk_u_26 (&pkg_names[@as(usize, @intCast(pkg_id))]);
 
 }), buf), .{}) });
                 if (workspace_versions.get(pkg_name_hashes[@as(usize, @intCast(pkg_id))])) |version| {
@@ -1086,8 +1094,8 @@ pub fn writeIndent(writer: *std.Io.Writer, indent: *const u32) !void {
             {
                 var i: u32 = 0;
                 _ = &i;
-                const __end_32 = indent.*;
-                while (i < __end_32) : (i += 1) {
+                const __end_29 = indent.*;
+                while (i < __end_29) : (i += 1) {
                     _ = try writer.splatByteAll(32, indent_scalar);
                 }
             }
@@ -1098,8 +1106,8 @@ pub fn incIndent(writer: *std.Io.Writer, indent: *u32) !void {
             {
                 var i: u32 = 0;
                 _ = &i;
-                const __end_33 = indent.*;
-                while (i < __end_33) : (i += 1) {
+                const __end_30 = indent.*;
+                while (i < __end_30) : (i += 1) {
                     _ = try writer.splatByteAll(32, indent_scalar);
                 }
             }
@@ -1110,8 +1118,8 @@ pub fn decIndent(writer: *std.Io.Writer, indent: *u32) !void {
             {
                 var i: u32 = 0;
                 _ = &i;
-                const __end_34 = indent.*;
-                while (i < __end_34) : (i += 1) {
+                const __end_31 = indent.*;
+                while (i < __end_31) : (i += 1) {
                     _ = try writer.splatByteAll(32, indent_scalar);
                 }
             }
@@ -1480,8 +1488,8 @@ else => {
                 const pkg_key = (key.asString(allocator)).?;
                 const gop = try lockfile.package_extensions.applied.getOrPut(allocator, pkg_key);
                 if ((!gop.found_existing)) {
-                    gop.key_ptr.* = try (blk_u_40: {
-                    break :blk_u_40 allocator.dupe(u8, pkg_key);
+                    gop.key_ptr.* = try (blk_u_37: {
+                    break :blk_u_37 allocator.dupe(u8, pkg_key);
 
 });
                     gop.value_ptr.* = .{};
@@ -1498,8 +1506,8 @@ else => {
                             continue;
                         }
                         const s = (item.asString(allocator)).?;
-                        const duped = try (blk_u_42: {
-                        break :blk_u_42 allocator.dupe(u8, s);
+                        const duped = try (blk_u_39: {
+                        break :blk_u_39 allocator.dupe(u8, s);
 
 });
                         _ = (blk_catch_6: { break :blk_catch_6 ((gop.value_ptr.dependencies.append(allocator, duped)) catch |e| { _ = &e; {
@@ -1520,8 +1528,8 @@ else => {
                             continue;
                         }
                         const s = (item.asString(allocator)).?;
-                        const duped = try (blk_u_44: {
-                        break :blk_u_44 allocator.dupe(u8, s);
+                        const duped = try (blk_u_41: {
+                        break :blk_u_41 allocator.dupe(u8, s);
 
 });
                         _ = (blk_catch_7: { break :blk_catch_7 ((gop.value_ptr.peer_dependencies.append(allocator, duped)) catch |e| { _ = &e; {
@@ -1542,8 +1550,8 @@ else => {
                             continue;
                         }
                         const s = (item.asString(allocator)).?;
-                        const duped = try (blk_u_46: {
-                        break :blk_u_46 allocator.dupe(u8, s);
+                        const duped = try (blk_u_43: {
+                        break :blk_u_43 allocator.dupe(u8, s);
 
 });
                         _ = (blk_catch_8: { break :blk_catch_8 ((gop.value_ptr.optional_peers.append(allocator, duped)) catch |e| { _ = &e; {
@@ -1712,8 +1720,8 @@ else => {
         }
         var bundled_pkgs = PkgPathSet.init(allocator);
         _ = &bundled_pkgs;
-        var _guard_bundled_pkgs = DeinitGuard(PkgPathSet){ .ptr = (blk_u_51: {
-        break :blk_u_51 (&bundled_pkgs);
+        var _guard_bundled_pkgs = DeinitGuard(PkgPathSet){ .ptr = (blk_u_48: {
+        break :blk_u_48 (&bundled_pkgs);
 
 }) };
         _ = &_guard_bundled_pkgs;
@@ -1757,8 +1765,8 @@ else => {
         }
         var pkg_map = PkgMap(PackageID).init(allocator);
         _ = &pkg_map;
-        var _guard_pkg_map = DeinitGuard(PkgMap(PackageID)){ .ptr = (blk_u_52: {
-        break :blk_u_52 (&pkg_map);
+        var _guard_pkg_map = DeinitGuard(PkgMap(PackageID)){ .ptr = (blk_u_49: {
+        break :blk_u_49 (&pkg_map);
 
 }) };
         _ = &_guard_pkg_map;
@@ -1943,8 +1951,8 @@ else => {
                         {
                             var _workspace_pkg_id: u32 = workspace_pkgs_off;
                             _ = &_workspace_pkg_id;
-                            const __end_58 = (workspace_pkgs_off + workspace_pkgs_len);
-                            while (_workspace_pkg_id < __end_58) : (_workspace_pkg_id += 1) {
+                            const __end_55 = (workspace_pkgs_off + workspace_pkgs_len);
+                            while (_workspace_pkg_id < __end_55) : (_workspace_pkg_id += 1) {
                                 const workspace_pkg_id: PackageID = @intCast(_workspace_pkg_id);
                                 if (res.eql((&pkg_resolutions[@as(usize, @intCast(workspace_pkg_id))]), string_buf.bytes.items, string_buf.bytes.items)) {
                                     if (comptime Environment.isDebug) {
@@ -2163,8 +2171,8 @@ else => {
                         {
                             var _ws_id: u32 = workspace_pkgs_off;
                             _ = &_ws_id;
-                            const __end_59 = (workspace_pkgs_off + workspace_pkgs_len);
-                            while (_ws_id < __end_59) : (_ws_id += 1) {
+                            const __end_56 = (workspace_pkgs_off + workspace_pkgs_len);
+                            while (_ws_id < __end_56) : (_ws_id += 1) {
                                 if (((pkg_resolutions[@as(usize, @intCast(_ws_id))].tag == .workspace) and (pkg_name_hashes[@as(usize, @intCast(_ws_id))] == dep.name_hash))) {
                                     res_id_opt = @intCast(_ws_id);
                                     break;
@@ -2199,8 +2207,8 @@ else => {
                 {
                     var _pkg_id: u32 = workspace_pkgs_off;
                     _ = &_pkg_id;
-                    const __end_60 = (workspace_pkgs_off + workspace_pkgs_len);
-                    while (_pkg_id < __end_60) : (_pkg_id += 1) {
+                    const __end_57 = (workspace_pkgs_off + workspace_pkgs_len);
+                    while (_pkg_id < __end_57) : (_pkg_id += 1) {
                         const pkg_id: PackageID = @intCast(_pkg_id);
                         const workspace_name = pkg_names[@as(usize, @intCast(pkg_id))].slice(lockfile.buffers.string_bytes.items);
                         _ = seen_deps.clearRetainingCapacity();
@@ -2304,8 +2312,8 @@ else => dep.name_hash,
             return null;
         }
         const entry = ((package_index.get(name_hash)) orelse { return null; });
-        const candidates: []const PackageID = (if ((entry == .id)) (blk_u_62: {
-        break :blk_u_62 @as(*const [1]PackageID, @ptrCast(@alignCast(&(entry.id))))[0..1];
+        const candidates: []const PackageID = (if ((entry == .id)) (blk_u_59: {
+        break :blk_u_59 @as(*const [1]PackageID, @ptrCast(@alignCast(&(entry.id))))[0..1];
 
 }) else entry.ids.items);
         for (cp_iter_slice(candidates)) |id| {

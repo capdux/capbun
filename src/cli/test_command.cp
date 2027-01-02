@@ -2133,6 +2133,7 @@ pub struct TestCommand {
         vm.preload = ctx.preloads;
         vm.timer.zero_delay_is_due_when_idle = true;
         vm.transpiler.options.rewrite_jest_for_tests = true;
+        vm.transpiler.options.vitest_globals = ctx.test_options.globals == .vitest;
         bun.http.experimental_http2_client_from_cli = ctx.runtime_options.experimental_http2_fetch;
         bun.http.experimental_http3_client_from_cli = ctx.runtime_options.experimental_http3_fetch;
         vm.transpiler.options.env.behavior = .load_all_without_inlining;
@@ -2931,6 +2932,7 @@ pub struct TestCommand {
 
         const resolution = vm.transpiler.resolveEntryPoint(file_name)?;
         vm.clearEntryPoint()?;
+        vm.enterModuleGraphForTestIsolation()?;
 
         const file_path = bun.handleOom(bun.fs.FileSystem.instance.filename_store.append(string, resolution.path_pair.primary.text));
         const file_title = bun.handleOom(vm.allocator.dupe(u8, bun.path.relative(FileSystem.instance.top_level_dir, file_path)));
@@ -2946,25 +2948,12 @@ pub struct TestCommand {
         vm.onUnhandledRejectionCtx = null;
         vm.onUnhandledRejection = jest.on_unhandled_rejection.onUnhandledRejection;
 
-        let env_pragma_buf: [16384]u8 = undefined;
-        const env_pragma = tcEnvReadFilePragmas(file_path, env_pragma_buf[0..]);
-        let resolved_env_name: string = if (default_env := reporter.jest.test_options.environment) default_env.nameStr() else "node";
-        let env_is_from_comment = false;
-        if (env_pragma.has_name) {
-            if (strings.eqlComptime(env_pragma.name, "node") || strings.eqlComptime(env_pragma.name, "jsdom") || strings.eqlComptime(env_pragma.name, "happy-dom")) {
-                resolved_env_name = env_pragma.name;
-                env_is_from_comment = true;
-            } else {
-                if (repeat_index == 0) {
-                    Output.prettyErrorln("<r><yellow>warn<r>: The \"{s}\" test environment requested by \"{s}\" is not supported", .{ env_pragma.name, file_path });
-                    Output.prettyErrorln("<d>note<r>: the supported environments are \"node\", \"jsdom\" and \"happy-dom\"", {});
-                    Output.flush();
-                }
-                resolved_env_name = "node";
-                env_is_from_comment = true;
-            }
-        }
-        const env_is_node = strings.eqlComptime(resolved_env_name, "node");
+        const env_source = tcEnvReadFileSource(file_path);
+        defer if (env_source.len > 0) bun.default_allocator.free(env_source);
+        const env_pragma = tcEnvParsePragmas(env_source);
+        const project_env_name: string = if (default_env := reporter.jest.test_options.environment) default_env.nameStr() else "node";
+        let env_state = TestEnvState.init(env_pragma, project_env_name);
+        defer env_state.deinit();
 
         while (repeat_index < repeat_count) : (repeat_index += 1) {
             // Clear the module cache before re-running (except for the first run)
@@ -2994,82 +2983,51 @@ pub struct TestCommand {
             }
             vm.wakeup();
             vm.global.clearPendingModuleMocks();
-            let env_teardown: jsc.Strong.Optional = .empty;
-            defer env_teardown.deinit();
-            let env_setup_failed = false;
-            if (!env_is_node || tc_env_active) {
-                const td = tcEnvSetup(vm, file_path, resolved_env_name, env_pragma.has_options, env_pragma.options, env_is_from_comment, &env_setup_failed);
-                if (td.isCallable()) {
-                    env_teardown = jsc.Strong.Optional.create(td, vm.global);
-                    tc_env_active = true;
-                } else if (td.isString()) {
-                    let msg_slice = td.toSlice(vm.global, bun.default_allocator) catch null;
-                    if (msg_slice != null) {
-                        defer msg_slice.?.deinit();
-                        Output.prettyErrorln("<r><yellow>warn<r>: {s}", .{msg_slice.?.slice()});
-                    }
-                    if (vm.global.hasException()) vm.global.clearException();
-                    Output.flush();
-                    if (env_is_node) {
-                        tc_env_active = false;
-                    }
-                } else if (env_is_node) {
-                    tc_env_active = false;
-                }
-            }
             JSMock__didBeginTestFile(vm.global);
-            let failed_to_load = env_setup_failed;
-            if (env_setup_failed) {
-                if (repeat_index == 0) {
-                    reporter.summary().files += 1;
-                }
-                reporter.jest.unhandled_errors_between_tests += 1;
-                reporter.summary().fail += 1;
-            } else {
-                let promise = vm.loadEntryPointForTestRunner(file_path)?;
-                // Only count the file once, not once per repeat
-                if (repeat_index == 0) {
-                    reporter.summary().files += 1;
-                }
+            let failed_to_load = false;
+            let promise = env_state.loadEntryPoint(vm, file_path)?;
+            // Only count the file once, not once per repeat
+            if (repeat_index == 0) {
+                reporter.summary().files += 1;
+            }
 
-                switch (promise.status()) {
-                    .rejected => {
-                        failed_to_load = true;
-                        vm.global.clearPendingModuleMocks();
-                        JSMock__undoModuleMocksOfTestFile(vm.global, true);
-                        const rejected_val = promise.result(vm.global.vm());
-                        let load_failure: JunitFailure = {};
-                        defer load_failure.deinit(bun.default_allocator);
-                        const prev_cb = vm.on_print_error_zig_exception;
-                        const prev_ctx = vm.on_print_error_zig_exception_ctx;
-                        if (reporter.reporters.junit != null) {
-                            vm.on_print_error_zig_exception = JunitReporter.recordIntoFailureCb;
-                            vm.on_print_error_zig_exception_ctx = unsafe { &load_failure };
+            switch (promise.status()) {
+                .rejected => {
+                    failed_to_load = true;
+                    vm.global.clearPendingModuleMocks();
+                    JSMock__undoModuleMocksOfTestFile(vm.global, true);
+                    const rejected_val = promise.result(vm.global.vm());
+                    let load_failure: JunitFailure = {};
+                    defer load_failure.deinit(bun.default_allocator);
+                    const prev_cb = vm.on_print_error_zig_exception;
+                    const prev_ctx = vm.on_print_error_zig_exception_ctx;
+                    if (reporter.reporters.junit != null) {
+                        vm.on_print_error_zig_exception = JunitReporter.recordIntoFailureCb;
+                        vm.on_print_error_zig_exception_ctx = unsafe { &load_failure };
+                    }
+                    vm.unhandledRejection(vm.global, rejected_val, promise.toJS());
+                    if (reporter.reporters.junit != null) {
+                        vm.on_print_error_zig_exception = prev_cb;
+                        vm.on_print_error_zig_exception_ctx = prev_ctx;
+                        if (load_failure.name.items.len == 0 && load_failure.message.items.len == 0 && load_failure.body.items.len == 0) {
+                            * = load_failure.recordLogMessage(bun.default_allocator, rejected_val);
                         }
-                        vm.unhandledRejection(vm.global, rejected_val, promise.toJS());
-                        if (reporter.reporters.junit != null) {
-                            vm.on_print_error_zig_exception = prev_cb;
-                            vm.on_print_error_zig_exception_ctx = prev_ctx;
-                            if (load_failure.name.items.len == 0 && load_failure.message.items.len == 0 && load_failure.body.items.len == 0) {
-                                * = load_failure.recordLogMessage(bun.default_allocator, rejected_val);
-                            }
-                            reporter.recordUnhandledError(file_path, &load_failure);
+                        reporter.recordUnhandledError(file_path, &load_failure);
+                    }
+                    reporter.summary().fail += 1;
+                    if (!reporter.reporters.dots && !reporter.reporters.only_failures) {
+                        if (Output.enable_ansi_colors_stderr) {
+                            bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, comptime Output.prettyFmt("<r><red>(fail)<r> <b>", true)));
+                            bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
+                            bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, comptime Output.prettyFmt("<r>\n", true)));
+                        } else {
+                            bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "(fail) "));
+                            bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
+                            bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "\n"));
                         }
-                        reporter.summary().fail += 1;
-                        if (!reporter.reporters.dots && !reporter.reporters.only_failures) {
-                            if (Output.enable_ansi_colors_stderr) {
-                                bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, comptime Output.prettyFmt("<r><red>(fail)<r> <b>", true)));
-                                bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
-                                bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, comptime Output.prettyFmt("<r>\n", true)));
-                            } else {
-                                bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "(fail) "));
-                                bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, file_title));
-                                bun.handleOom(reporter.failures_to_repeat_buf.appendSlice(bun.default_allocator, "\n"));
-                            }
-                        }
-                    },
-                    else => {},
-                }
+                    }
+                },
+                else => {},
             }
 
             if (!failed_to_load) {
@@ -3164,13 +3122,6 @@ pub struct TestCommand {
                 }
             }
             JSMock__undoModuleMocksOfTestFile(vm.global, true);
-            if (td_val := env_teardown.get()) {
-                let env_teardown_failed = false;
-                tcEnvTeardown(vm, td_val, repeat_index + 1 < repeat_count, &env_teardown_failed);
-                if (env_teardown_failed) {
-                    reporter.jest.unhandled_errors_between_tests += 1;
-                }
-            }
 
             if (Output.is_github_action) {
                 Output.prettyErrorln("<r>\n::endgroup::\n", {});
@@ -3202,7 +3153,12 @@ pub struct TestCommand {
                     vm.is_shutting_down = true;
                     vm.runWithAPILock(jsc.VirtualMachine, vm, jsc.VirtualMachine.globalExit);
                 }
+                env_state.teardown(vm);
                 return;
+            }
+            // Tear down before `ExitFileGuard` drops, so an error it throws is reported in this file.
+            if (repeat_index + 1 == repeat_count) {
+                env_state.teardown(vm);
             }
         }
         if (junit := reporter.reporters.junit) {
@@ -3361,7 +3317,136 @@ import ParallelRunner from "./test/ParallelRunner.zig";
 import Scanner from "./test/Scanner.zig";
 import Timings from "./test/Timings.zig";
 import bun_test from "../test_runner/bun_test.zig";
-@tls let tc_env_active: bool = false;
+@tls let tc_env_is_left: bool = false;
+let tc_env_empty_buf: [0]u8 = undefined;
+
+enum TestEnvCommentKind {
+    none,
+    supported,
+    unsupported,
+}
+
+enum TestEnvStage {
+    fresh,
+    entered,
+}
+
+struct TestEnvSetupResult {
+    value: jsc.JSValue = .js_undefined,
+    err_val: jsc.JSValue? = null,
+}
+
+struct TestEnvState {
+    comment_kind: TestEnvCommentKind = .none,
+    comment_name: string = "",
+    has_options: bool = false,
+    options: string = "",
+    project_name: string = "node",
+    stage: TestEnvStage = .fresh,
+    teardown_fn: jsc.Strong.Optional = .empty,
+
+    static fn init(pragma: TestEnvPragma, project_name: string): TestEnvState {
+        let comment_kind: TestEnvCommentKind = .none;
+        let comment_name: string = "";
+        if (pragma.has_name) {
+            comment_name = pragma.name;
+            if (strings.eqlComptime(pragma.name, "node") || strings.eqlComptime(pragma.name, "jsdom") || strings.eqlComptime(pragma.name, "happy-dom")) {
+                comment_kind = .supported;
+            } else {
+                comment_kind = .unsupported;
+            }
+        }
+        const has_options = pragma.has_options && pragma.options.len > 0;
+        return TestEnvState{
+            comment_kind: comment_kind,
+            comment_name: comment_name,
+            has_options: has_options,
+            options: if (has_options) pragma.options else "",
+            project_name: project_name,
+            stage: .fresh,
+            teardown_fn: .empty,
+        };
+    }
+
+    fn deinit(*_) {
+        _.teardown_fn.deinit();
+        _.teardown_fn = .empty;
+    }
+
+    fn enter(*_, vm: *jsc.VirtualMachine, file_path: string): anyerror!(*jsc.JSInternalPromise)? {
+        let kind_name: string = _.project_name;
+        if (_.comment_kind == .supported) {
+            kind_name = _.comment_name;
+        } else if (_.comment_kind == .unsupported) {
+            tcEnvPrintFileName();
+            Output.prettyErrorln("<r><yellow>warn<r>: The \"{s}\" test environment requested by \"{s}\" is not supported", .{ _.comment_name, file_path });
+            Output.prettyErrorln("<d>note<r>: the supported environments are \"node\", \"jsdom\" and \"happy-dom\"", .{});
+            Output.flush();
+            kind_name = "node";
+        }
+
+        // Without --isolate preloads run only once, so run them in the project's environment, not the first file's.
+        if (!vm.test_isolation_enabled && vm.preload.len > 0 && (!strings.eqlLong(kind_name, _.project_name, true) || _.has_options)) {
+            const proj_res = tcEnvSetup(vm, file_path, _.project_name, false, "", false);
+            if (exc := proj_res.err_val) {
+                return tcEnvRejectedPromise(vm, exc);
+            }
+            let proj_strong: jsc.Strong.Optional = if (proj_res.value.isCallable()) jsc.Strong.Optional.create(proj_res.value, vm.global) else .empty;
+            defer proj_strong.deinit();
+            const load = vm.loadPreloadsForTestEnvironment(file_path)?;
+            if (proj_fn := proj_strong.get()) {
+                tcEnvTeardown(vm, proj_fn);
+            }
+            if (load.status() == .rejected) {
+                return load;
+            }
+        }
+
+        const setup_res = tcEnvSetup(vm, file_path, kind_name, _.has_options, _.options, _.comment_kind != .none);
+        if (exc := setup_res.err_val) {
+            return tcEnvRejectedPromise(vm, exc);
+        }
+        _.stage = .entered;
+        if (setup_res.value.isCallable()) {
+            _.teardown_fn = jsc.Strong.Optional.create(setup_res.value, vm.global);
+        }
+        return null;
+    }
+
+    fn loadEntryPoint(*_, vm: *jsc.VirtualMachine, file_path: string): anyerror!*jsc.JSInternalPromise {
+        if (_.stage == .fresh) {
+            _.stage = .entered;
+            if (rejected := _.enter(vm, file_path)?) {
+                return rejected;
+            }
+        } else if (td_val := _.teardown_fn.get()) {
+            // --rerun-each loads the file again. It only needs a new environment if the window was closed.
+            let args: [1]jsc.JSValue = [jsc.JSValue.jsBoolean(true)];
+            const is_closed_val = td_val.call(vm.global, .js_undefined, args[0..1]) catch {
+                const exc = vm.global.tryTakeException() ?? .js_undefined;
+                return tcEnvRejectedPromise(vm, exc);
+            };
+            if (is_closed_val.toBoolean()) {
+                _.teardown(vm);
+                if (rejected := _.enter(vm, file_path)?) {
+                    return rejected;
+                }
+            }
+        }
+        return vm.loadEntryPointForTestRunner(file_path);
+    }
+
+    fn teardown(*_, vm: *jsc.VirtualMachine) {
+        if (_.teardown_fn.get() != null) {
+            let td_strong = _.teardown_fn;
+            _.teardown_fn = .empty;
+            defer td_strong.deinit();
+            if (td_val := td_strong.get()) {
+                tcEnvTeardown(vm, td_val);
+            }
+        }
+    }
+}
 
 struct TestEnvPragma {
     name: string = "",
@@ -3474,10 +3559,10 @@ fn tcEnvParsePragmas(source: string): TestEnvPragma {
         if (is_options) {
             const line_end = tcEnvEndOfNonLineTerminatorRun(source, start);
             let line = source[start..line_end];
-            if (std.mem.endsWith(u8, line, "*/")) {
-                line = line[0..line.len - 2];
-            }
             if (line.len > 0) {
+                if (std.mem.endsWith(u8, line, "*/")) {
+                    line = line[0..line.len - 2];
+                }
                 found.has_options = true;
                 found.options = line;
             }
@@ -3498,91 +3583,120 @@ fn tcEnvParsePragmas(source: string): TestEnvPragma {
     return found;
 }
 
-fn tcEnvReadFilePragmas(file_path: string, buf: []u8): TestEnvPragma {
-    const file = std.fs.openFileAbsolute(file_path, .{}) catch return .{};
+fn tcEnvReadFileSource(file_path: string): []u8 {
+    const file = std.fs.openFileAbsolute(file_path, .{}) catch return tc_env_empty_buf[0..0];
     defer file.close();
-    const n = file.read(buf) catch return .{};
-    if (n == 0) return .{};
-    return tcEnvParsePragmas(buf[0..n]);
+    return file.readToEndAlloc(bun.default_allocator, 64 * 1024 * 1024) catch return tc_env_empty_buf[0..0];
 }
 
-fn tcEnvReportException(vm: *jsc.VirtualMachine, exc: jsc.JSValue, is_warn: bool) {
-    let msg_val = exc;
-    if (exc.isObject()) {
-        if (m := exc.get(vm.global, "message") catch null) {
-            if (m.isString()) {
-                msg_val = m;
-            }
-        } else if (vm.global.hasException()) {
-            vm.global.clearException();
-        }
+fn tcEnvPrintFileName() {
+    if (runner := jest.Jest.runner) {
+        runner.bun_test_root.onBeforePrint();
     }
-    let msg_slice = msg_val.toSlice(vm.global, bun.default_allocator) catch null;
-    if (vm.global.hasException()) {
-        vm.global.clearException();
-    }
-    const msg_text: []const u8 = if (msg_slice != null) msg_slice.?.slice() else "";
-    defer if (msg_slice != null) msg_slice.?.deinit();
-    if (is_warn) {
-        Output.prettyErrorln("<r><yellow>warn<r>: {s}", .{msg_text});
-    } else {
-        Output.prettyErrorln("<r>\n<b><d>#<r> <red><b>Unhandled error<r><d> between tests<r>\n<d>-------------------------------<r>", .{});
-        Output.prettyErrorln("<r><red>error<r>: {s}", .{msg_text});
-        Output.prettyErrorln("<d>-------------------------------<r>", .{});
-    }
-    Output.flush();
 }
 
-fn tcEnvSetup(vm: *jsc.VirtualMachine, file_path: string, env_name: string, has_options: bool, options_text: string, is_from_comment: bool, out_failed: *bool): jsc.JSValue {
-    const setup_fn = Bun__TestEnvironment__setupFunction(vm.global);
+fn tcEnvRejectedPromise(vm: *jsc.VirtualMachine, exc: jsc.JSValue): *jsc.JSInternalPromise {
+    const rej = jsc.JSPromise.rejectedPromise(vm.global, exc);
+    rej.setHandled();
+    return unsafe { @ptrCast(rej) };
+}
+
+fn tcEnvSetup(vm: *jsc.VirtualMachine, file_path: string, env_name: string, has_options: bool, options_text: string, is_from_comment: bool): TestEnvSetupResult {
+    const is_left = tc_env_is_left;
+    tc_env_is_left = false;
+    const shares_global = vm.test_isolation_enabled && vm.test_isolation_shares_global;
+    if (strings.eqlComptime(env_name, "node") && !is_left && !shares_global) {
+        return TestEnvSetupResult{};
+    }
+    const global = vm.global;
+    const setup_fn = Bun__TestEnvironment__setupFunction(global);
     if (setup_fn == .zero) {
-        if (vm.global.hasException()) vm.global.clearException();
-        return .js_undefined;
+        return TestEnvSetupResult{ err_val: global.tryTakeException() ?? .js_undefined };
     }
-    if (!setup_fn.isCallable()) return .js_undefined;
-    const opt_val: jsc.JSValue = if (has_options) jsc.ZigString.fromUTF8(options_text).toJS(vm.global) else .js_undefined;
+    if (!setup_fn.isCallable()) return TestEnvSetupResult{};
+    const opt_val: jsc.JSValue = if (has_options) jsc.ZigString.fromUTF8(options_text).toJS(global) else .js_undefined;
     let args: [6]jsc.JSValue = [
-        jsc.ZigString.fromUTF8(env_name).toJS(vm.global),
+        jsc.ZigString.fromUTF8(env_name).toJS(global),
         opt_val,
-        jsc.ZigString.fromUTF8(file_path).toJS(vm.global),
+        jsc.ZigString.fromUTF8(file_path).toJS(global),
         jsc.JSValue.jsBoolean(!vm.test_isolation_enabled),
         jsc.JSValue.jsBoolean(is_from_comment),
-        jsc.JSValue.jsBoolean(vm.test_isolation_enabled && vm.test_isolation_shares_global),
+        jsc.JSValue.jsBoolean(shares_global),
     ];
-    const result = setup_fn.call(vm.global, .js_undefined, args[0..6]) catch e => {
-        if (exc := vm.global.tryTakeException()) {
-            if (is_from_comment) {
-                tcEnvReportException(vm, exc, true);
-            } else {
-                tcEnvReportException(vm, exc, false);
-                out_failed.* = true;
-            }
-        } else {
-            vm.global.clearException();
-            if (!is_from_comment) {
-                out_failed.* = true;
-            }
-        }
-        if (vm.global.hasException()) vm.global.clearException();
-        return .js_undefined;
+    const result = setup_fn.call(global, .js_undefined, args[0..6]) catch {
+        return TestEnvSetupResult{ err_val: global.tryTakeException() ?? .js_undefined };
     };
-    if (vm.global.hasException()) vm.global.clearException();
-    return result;
+    if (result.isString()) {
+        tcEnvPrintFileName();
+        let msg_slice = result.toSlice(global, bun.default_allocator) catch null;
+        if (msg_slice != null) {
+            defer msg_slice.?.deinit();
+            Output.prettyErrorln("<r><yellow>warn<r>: {s}", .{msg_slice.?.slice()});
+        }
+        if (global.hasException()) global.clearException();
+        Output.flush();
+        return TestEnvSetupResult{};
+    }
+    return TestEnvSetupResult{ value: result };
 }
 
-fn tcEnvTeardown(vm: *jsc.VirtualMachine, teardown_val: jsc.JSValue, is_loading_again: bool, out_failed: *bool) {
-    let args: [1]jsc.JSValue = [jsc.JSValue.jsBoolean(is_loading_again)];
-    * = teardown_val.call(vm.global, .js_undefined, args[0..1]) catch e => {
-        if (exc := vm.global.tryTakeException()) {
-            tcEnvReportException(vm, exc, false);
-        } else {
-            vm.global.clearException();
-        }
-        out_failed.* = true;
-        if (vm.global.hasException()) vm.global.clearException();
+fn tcEnvTeardown(vm: *jsc.VirtualMachine, teardown_val: jsc.JSValue) {
+    const global = vm.global;
+    let args: [1]jsc.JSValue = [jsc.JSValue.jsBoolean(false)];
+    const result = teardown_val.call(global, .js_undefined, args[0..1]) catch {
+        const exc = global.tryTakeException() ?? .js_undefined;
+        * = vm.uncaughtException(global, exc, false);
         return;
     };
-    if (vm.global.hasException()) vm.global.clearException();
+    const promise_opt = result.asAnyPromise();
+    if (promise_opt == null) {
+        if (result == jsc.JSValue.jsBoolean(true)) {
+            tc_env_is_left = true;
+        }
+        return;
+    }
+    const promise = promise_opt.?;
+    result.protect();
+    defer result.unprotect();
+    promise.setHandled(global.vm());
+    // Same time limit as a hook. No timer is armed for it, so it's only checked when the event loop wakes up.
+    const timeout: u32 = if (runner := jest.Jest.runner) runner.default_timeout_ms else 0;
+    const deadline = bun.timespec.msFromNow(.force_real_time, @as(i64, timeout));
+    let nothing_left = false;
+    let stopped = false;
+    const jsc_vm = vm.jsc_vm;
+    while (promise.status() == .pending) {
+        if (timeout != 0) {
+            const now = bun.timespec.now(.force_real_time);
+            if (bun.timespec.greater(&now, &deadline)) break;
+        }
+        if (jsc_vm.executionForbidden() || !vm.scriptAllowed()) {
+            stopped = true;
+            break;
+        }
+        vm.eventLoop().tick();
+        if (promise.status() != .pending) break;
+        if (timeout != 0) {
+            const now = bun.timespec.now(.force_real_time);
+            if (bun.timespec.greater(&now, &deadline)) break;
+        }
+        if (!vm.hasWorkLeft()) {
+            nothing_left = true;
+            break;
+        }
+        vm.eventLoop().autoTickAsleep();
+    }
+    let err_val: jsc.JSValue? = null;
+    if (nothing_left) {
+        err_val = global.createErrorInstance("The test environment never finished closing\nnote: the event loop is empty, so nothing can settle it anymore", .{});
+    } else if (!stopped && promise.status() == .pending) {
+        err_val = global.createErrorInstance("The test environment did not finish closing within {d}ms", .{timeout});
+    } else if (promise.status() == .rejected) {
+        err_val = promise.result(global.vm());
+    }
+    if (e_val := err_val) {
+        * = vm.uncaughtException(global, e_val, false);
+    }
 }
 
 extern fn JSMock__didFinishTestFile(global: *jsc.JSGlobalObject);

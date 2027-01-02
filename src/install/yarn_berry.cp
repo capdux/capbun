@@ -370,7 +370,7 @@ fn redactUrlPassword(allocator: Allocator, s: string): string {
     return s;
 }
 
-fn registryWithoutAuth(allocator: Allocator, href: string): string {
+pub fn registryWithoutAuth(allocator: Allocator, href: string): string {
     if (scheme := std.mem.indexOf(u8, href, "://")) {
         const after_scheme = scheme + 3;
         const rest = href[after_scheme..];
@@ -383,7 +383,7 @@ fn registryWithoutAuth(allocator: Allocator, href: string): string {
     return href;
 }
 
-fn urlIsUnderRegistry(url: string, registry: string): bool {
+pub fn urlIsUnderRegistry(url: string, registry: string): bool {
     const reg = strings.withoutTrailingSlash(registry);
     if (reg.len == 0) return false;
     const u = strings.withoutTrailingSlash(url);
@@ -2080,7 +2080,14 @@ fn mergePackageExtensionsIntoPackageJSON(
         const ext = yarnrc.extensions.items[ei];
         if (ei > 0) val_buf.append(',')?;
         val_buf.appendSlice("\n    ")?;
-        appendJsonEscapedString(&val_buf, ext.key)?;
+        let ext_key_out = ext.key;
+        if (sp := splitLocator(ext.key)) {
+            const stripped_range = stripNpmProtocol(sp[1]);
+            if (stripped_range.len != sp[1].len) {
+                ext_key_out = std.fmt.allocPrint(scratch, "{s}@{s}", .{ sp[0], stripped_range })?;
+            }
+        }
+        appendJsonEscapedString(&val_buf, ext_key_out)?;
         val_buf.appendSlice(": {")?;
         let first_sec = true;
         if (ext.dependencies.items.len > 0) {
@@ -2494,7 +2501,8 @@ pub fn migrateYarnBerryLockfile(
                     }
                 }
                 let ws_map = Lockfile.Package.WorkspaceMap.init(scratch);
-                * = ws_map.processNamesArray(scratch, &manager.workspace_package_json_cache, log, ws_arr, &source, ws_sec.expr.loc, null) catch 0;
+                let ws_json_cache: Install.PackageManager.WorkspacePackageJSONCache = {};
+                * = ws_map.processNamesArray(scratch, &ws_json_cache, log, ws_arr, &source, ws_sec.expr.loc, null) catch 0;
                 let string_buf = lockfile.stringBuf();
                 let ws_it = ws_map.map.iterator();
                 while (kv := ws_it.next()) {
@@ -3211,7 +3219,7 @@ pub fn migrateYarnBerryLockfile(
     })?;
 
     lockfile.resolve(log)?;
-    lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true)?;
+    lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, true, true)?;
 
     // Fill any empty npm URLs from fetched manifests (stripping auth) & verify integrity of reachable npm packages
     {
@@ -3227,9 +3235,11 @@ pub fn migrateYarnBerryLockfile(
         while (pi < pkg_names.len) : (pi += 1) {
             if (pkg_resolutions[pi].tag != .npm) continue;
             if (!pkg_resolutions[pi].value.npm.url.isEmpty()) continue;
+            const pkg_name_str = pkg_names[pi].slice(lockfile.buffers.string_bytes.items);
             const manifest_opt = manager.manifests.byNameHash(
                 manager,
-                manager.scopeForPackageName(pkg_names[pi].slice(lockfile.buffers.string_bytes.items)),
+                manager.scopeForPackageName(pkg_name_str),
+                pkg_name_str,
                 pkg_name_hashes[pi],
                 .load_from_memory_fallback_to_disk,
                 false,
@@ -3302,7 +3312,8 @@ pub fn migrateYarnBerryLockfile(
     let root_cur = root_contents;
     let root_rewrote_ranges = false;
     let root_added_patches = false;
-    let root_other_edits = false;
+    let root_copied_catalogs = false;
+    let root_copied_extensions = false;
 
     if (rw := rewriteSectionRangesJSON(allocator, root_cur, root_rewrites.items)?) {
         root_cur = rw;
@@ -3314,19 +3325,21 @@ pub fn migrateYarnBerryLockfile(
     }
     if (mc := mergeCatalogsIntoPackageJSON(allocator, scratch, root_cur, root_manifest, &yarnrc)?) {
         root_cur = mc;
-        root_other_edits = true;
+        root_copied_catalogs = true;
     }
     if (me := mergePackageExtensionsIntoPackageJSON(allocator, scratch, root_cur, root_manifest, &yarnrc)?) {
         root_cur = me;
-        root_other_edits = true;
+        root_copied_extensions = true;
     }
 
-    if (root_rewrote_ranges || root_added_patches || root_other_edits) {
+    if (root_rewrote_ranges || root_added_patches || root_copied_catalogs || root_copied_extensions) {
         lockfile.pending_package_json_writes.append(allocator, Lockfile.PendingPackageJSONWrite{
             rel_path: "package.json",
             bytes: root_cur,
             rewrote_ranges: root_rewrote_ranges,
             added_patches: root_added_patches,
+            copied_catalogs: root_copied_catalogs,
+            copied_extensions: root_copied_extensions,
         })?;
     }
 

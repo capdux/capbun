@@ -598,11 +598,47 @@ pub fn generateChunksInParallel(
         }
     }
 
+    const base_additional_count = c.parse_graph.additional_output_files.items.len;
+
+    if (c.options.legal_comments.hasExternalFile()) {
+        if (c.options.compile) {
+            c.log.addError(null, Logger.Loc.Empty, "Cannot use \"linked\" or \"external\" legal comments with --compile")?;
+            return error.BuildFailed;
+        }
+        for (*chunk_lc of chunks) {
+            if (chunk_lc.external_legal_comments.len > 0) {
+                const legal_path = strings.concat(bun.default_allocator, &[ chunk_lc.final_rel_path, ".LEGAL.txt" ])?;
+                const legal_input_path = bun.handleOom(bun.default_allocator.dupe(u8, legal_path));
+                const legal_bytes = bun.handleOom(bun.default_allocator.dupe(u8, chunk_lc.external_legal_comments));
+                bun.handleOom(c.parse_graph.additional_output_files.append(
+                    bun.default_allocator,
+                    options.OutputFile.init({
+                        data: {
+                            buffer: {
+                                data: legal_bytes,
+                                allocator: bun.default_allocator,
+                            },
+                        },
+                        hash: null,
+                        loader: .text,
+                        input_loader: .file,
+                        output_path: legal_path,
+                        output_kind: .asset,
+                        input_path: legal_input_path,
+                        side: null,
+                        entry_point_index: null,
+                        is_executable: false,
+                    }),
+                ));
+            }
+        }
+    }
+
     let output_files = OutputFileListBuilder.init(bun.default_allocator, c, chunks, c.parse_graph.additional_output_files.items.len)?;
 
     const root_path = c.resolver.opts.output_dir;
     const is_standalone = c.options.compile_to_standalone_html;
-    const more_than_one_output = !is_standalone && (c.parse_graph.additional_output_files.items.len > 0 || c.options.generate_bytecode_cache || (has_css_chunk && has_js_chunk) || (has_html_chunk && (has_js_chunk || has_css_chunk)));
+    const more_than_one_output = !is_standalone && (base_additional_count > 0 || c.options.generate_bytecode_cache || (has_css_chunk && has_js_chunk) || (has_html_chunk && (has_js_chunk || has_css_chunk)));
 
     if (!c.resolver.opts.compile && more_than_one_output && !c.resolver.opts.supports_multiple_outputs) {
         c.log.addError(null, Logger.Loc.Empty, "cannot write multiple output files without an output directory")?;

@@ -119,6 +119,35 @@ return "happy-dom";
     }
 };
 
+pub const TestGlobals = enum(u8) {
+    bun,
+    vitest,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+    
+pub fn fromName(globals_name: []const u8) ?TestGlobals {
+            if (std.mem.eql(u8, globals_name, "bun")) {
+                return .bun;
+            }
+            if (std.mem.eql(u8, globals_name, "vitest")) {
+                return .vitest;
+            }
+            return null;
+    }
+    
+pub fn nameStr(self: TestGlobals) []const u8 {
+            switch (self) {
+.bun => {
+return "bun";
+},
+.vitest => {
+return "vitest";
+},
+}
+    }
+};
+
 pub const BundlerOptions_ = struct {
     outdir: []const u8 = "",
     outfile: []const u8 = "",
@@ -149,6 +178,7 @@ pub const BundlerOptions_ = struct {
     drop_labels: []const []const u8 = &.{},
     banner: []const u8 = "",
     footer: []const u8 = "",
+    legal_comments: BundleEnums.LegalComments = .marked_inline,
     css_chunking: bool = false,
     css_target: StringListOpt = null,
     bake: bool = false,
@@ -293,6 +323,7 @@ pub const TestOptions = struct {
     reporters: TestReporters = .{},
     reporter_outfile: ?[]const u8 = null,
     environment: ?TestEnvironment = null,
+    globals: ?TestGlobals = null,
     
 pub inline fn testFilterRegex(self: TestOptions) OptRegularExpression {
             {

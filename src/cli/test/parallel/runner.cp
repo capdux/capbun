@@ -400,6 +400,9 @@ fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context): !@Fiel
     if (env := opts.environment) {
         argv.append(arena_alloc, printZ(arena_alloc, "--environment={s}", .{env.nameStr()})?)?;
     }
+    if (globals := opts.globals) {
+        argv.append(arena_alloc, printZ(arena_alloc, "--globals={s}", .{globals.nameStr()})?)?;
+    }
     argv.append(arena_alloc, printZ(arena_alloc, "--max-concurrency={d}", .{opts.max_concurrency})?)?;
     if (pattern := opts.test_filter_pattern) {
         argv.append(arena_alloc, "-t")?;

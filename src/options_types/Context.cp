@@ -51,6 +51,7 @@ struct BundlerOptions_ {
     drop_labels: []const []const u8 = [],
     banner: []const u8 = "";
     footer: []const u8 = "";
+    legal_comments: BundleEnums.LegalComments = .marked_inline;
     css_chunking: bool = false;
     css_target: StringListOpt = null;
     bake: bool = false;
@@ -208,6 +209,24 @@ pub enum TestEnvironment: u8 {
     }
 }
 
+pub enum TestGlobals: u8 {
+    bun,
+    vitest,
+
+    static fn fromName(globals_name: string): TestGlobals? {
+        if (std.mem.eql(u8, globals_name, "bun")) return .bun;
+        if (std.mem.eql(u8, globals_name, "vitest")) return .vitest;
+        return null;
+    }
+
+    fn nameStr(): string {
+        switch (_) {
+            .bun => return "bun",
+            .vitest => return "vitest",
+        }
+    }
+}
+
 export struct TestOptions {
     default_timeout_ms: u32 = 5 * std.time.ms_per_s;
     update_snapshots: bool = false;
@@ -260,6 +279,7 @@ export struct TestOptions {
     reporters: TestReporters = .{},
     reporter_outfile: string? = null,
     environment: TestEnvironment? = null,
+    globals: TestGlobals? = null,
 
     const ShardOptions = ShardOptions_;
     const TestReporters = TestReporters_;

@@ -291,6 +291,31 @@ fn overrideRangesIntersect(
     return false;
 }
 
+fn stripNpmRangeProtocol(spec: string): string {
+    if (!strings.hasPrefixComptime(spec, "npm:")) return spec;
+    const target = spec["npm:".len..];
+    if (target.len == 0) return spec;
+    const split = Dependency.splitNameAndMaybeVersion(target);
+    if (split[1] != null) return spec;
+    if (std.mem.indexOfAny(u8, target, "^~><=*| ") != null) {
+        return target;
+    }
+    const vp = Semver.Version.parse(Semver.SlicedString.init(target, target));
+    if (vp.valid && vp.wildcard == .none) {
+        return target;
+    }
+    return spec;
+}
+
+fn cmpRuleRangeText(l: ScopedRule, r: ScopedRule, buf: string): std.math.Order {
+    const slice_fn = String.slice;
+    if (!l.parent_range.isEmpty() && !r.parent_range.isEmpty()) {
+        const by_parent = std.mem.order(u8, slice_fn(&l.parent_range, buf), slice_fn(&r.parent_range, buf));
+        if (by_parent != .eq) return by_parent;
+    }
+    return std.mem.order(u8, slice_fn(&l.target_range, buf), slice_fn(&r.target_range, buf));
+}
+
 fn targetRangeMatches(
     allocator: Allocator,
     range: String,
@@ -302,10 +327,11 @@ fn targetRangeMatches(
     if (range.isEmpty()) return true;
     const sliced = range.sliced(buf);
     const trimmed = std.mem.trim(u8, sliced.slice, " \t\r\n");
-    if (strings.hasPrefixComptime(trimmed, "npm:")) {
+    const stripped_npm = stripNpmRangeProtocol(trimmed);
+    if (strings.hasPrefixComptime(stripped_npm, "npm:")) {
         const dv = target_dep_version ?? return false;
         if (dv.tag != .npm || !dv.value.npm.is_alias) return false;
-        const alias_spec = trimmed["npm:".len..];
+        const alias_spec = stripped_npm["npm:".len..];
         const split = Dependency.splitNameAndMaybeVersion(alias_spec);
         const alias_name = split[0];
         if (!std.mem.eql(u8, alias_name, dv.value.npm.name.slice(buf))) return false;
@@ -334,17 +360,20 @@ fn targetRangeMatches(
         const nd = if (d_cat.len == 0) "default" else d_cat;
         return std.mem.eql(u8, nr, nd);
     }
-    if (isEmptyWildcardAlternative(trimmed)) return false;
+    if (dv := target_dep_version) {
+        if (dv.tag == .npm && dv.value.npm.is_alias) return false;
+    }
+    if (isEmptyWildcardAlternative(stripped_npm)) return false;
     // Strip empty-wildcard alternatives like `<x || 1` -> `1` before parsing.
-    let parse_slice = sliced.slice;
+    let parse_slice = stripped_npm;
     let filtered_buf: std.ArrayListUnmanaged(u8) = {};
     defer filtered_buf.deinit(allocator);
-    if (std.mem.indexOfScalar(u8, sliced.slice, '|') != null &&
-        (std.mem.indexOf(u8, sliced.slice, "<x") != null || std.mem.indexOf(u8, sliced.slice, "<X") != null ||
-            std.mem.indexOf(u8, sliced.slice, "<*") != null || std.mem.indexOf(u8, sliced.slice, ">x") != null ||
-            std.mem.indexOf(u8, sliced.slice, ">X") != null || std.mem.indexOf(u8, sliced.slice, ">*") != null))
+    if (std.mem.indexOfScalar(u8, stripped_npm, '|') != null &&
+        (std.mem.indexOf(u8, stripped_npm, "<x") != null || std.mem.indexOf(u8, stripped_npm, "<X") != null ||
+            std.mem.indexOf(u8, stripped_npm, "<*") != null || std.mem.indexOf(u8, stripped_npm, ">x") != null ||
+            std.mem.indexOf(u8, stripped_npm, ">X") != null || std.mem.indexOf(u8, stripped_npm, ">*") != null))
     {
-        let it = std.mem.splitSequence(u8, sliced.slice, "||");
+        let it = std.mem.splitSequence(u8, stripped_npm, "||");
         while (part := it.next()) {
             if (isEmptyWildcardAlternative(part)) continue;
             if (filtered_buf.items.len > 0) filtered_buf.appendSlice(allocator, " || ") catch return false;
@@ -353,7 +382,8 @@ fn targetRangeMatches(
         if (filtered_buf.items.len == 0) return false;
         parse_slice = filtered_buf.items;
     }
-    const group = Semver.Query.parse(allocator, parse_slice, sliced) catch e => {
+    const parse_sliced = Semver.SlicedString.init(parse_slice, parse_slice);
+    const group = Semver.Query.parse(allocator, parse_slice, parse_sliced) catch e => {
         if (e == error.OutOfMemory) bun.outOfMemory();
         return false;
     };
@@ -368,7 +398,7 @@ fn targetRangeMatches(
             if (dv.tag == .npm && !dv.value.npm.is_alias) {
                 rhs_lit = dv.literal;
                 const slice_fn = String.slice;
-                rhs_input = slice_fn(&rhs_lit, buf);
+                rhs_input = stripNpmRangeProtocol(slice_fn(&rhs_lit, buf));
             }
         }
         return overrideRangesIntersect(&group, buf, tq, buf, rhs_input);
@@ -387,7 +417,10 @@ fn rangeMatches(
     }
     const ver = version ?? return false;
     const sliced = range.sliced(buf);
-    const group = Semver.Query.parse(allocator, sliced.slice, sliced) catch e => {
+    const trimmed = std.mem.trim(u8, sliced.slice, " \t\r\n");
+    const stripped = stripNpmRangeProtocol(trimmed);
+    const parse_sliced = Semver.SlicedString.init(stripped, stripped);
+    const group = Semver.Query.parse(allocator, stripped, parse_sliced) catch e => {
         if (e == error.OutOfMemory) bun.outOfMemory();
         return false;
     };
@@ -477,7 +510,7 @@ fn warnSelectorError(
         target_dep_version: Dependency.Version?,
     ): Dependency.Version? {
         const is_npm_alias = if (dv := target_dep_version) (dv.tag == .npm && dv.value.npm.is_alias) else false;
-        let best_dep: Dependency.Version? = null;
+        let best_rule: ScopedRule? = null;
         let best_score: u8 = 0;
         if (_.scoped.items.len > 0) {
             for (rule of _.scoped.items) {
@@ -487,7 +520,7 @@ fn warnSelectorError(
                 if (is_npm_alias) {
                     if (rule.target_range.isEmpty()) continue;
                     const tr = std.mem.trim(u8, rule.target_range.sliced(buf).slice, " \t\r\n");
-                    if (!strings.hasPrefixComptime(tr, "npm:")) continue;
+                    if (!strings.hasPrefixComptime(stripNpmRangeProtocol(tr), "npm:")) continue;
                 }
                 if (rule_parent := rule.parent_name_hash) {
                     const p_hash = parent_name_hash ?? continue;
@@ -507,12 +540,21 @@ fn warnSelectorError(
                     if (!rule.parent_range.isEmpty()) score += 2;
                 }
                 if (!rule.target_range.isEmpty()) score += 1;
-                if (score >= best_score) {
+                let replace = false;
+                if (prev := best_rule) {
+                    if (score > best_score || (score == best_score && cmpRuleRangeText(rule, prev, buf) == .lt)) {
+                        replace = true;
+                    }
+                } else {
+                    replace = true;
+                }
+                if (replace) {
                     best_score = score;
-                    best_dep = rule.dep.version;
+                    best_rule = rule;
                 }
             }
         }
+        const best_dep: Dependency.Version? = if (br := best_rule) br.dep.version else null;
         if (is_npm_alias) return best_dep;
         return best_dep ?? _.get(target_name_hash);
     }

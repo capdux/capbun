@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -742,6 +742,9 @@ pub fn visitClass(p: *P, name_scope_loc: logger.Loc, cls: *G.Class, default_name
                 }
                 var constructor_function: ?*E.Function = null;
                 _ = &constructor_function;
+                var ctor_scope: ?*js_ast.Scope = null;
+                _ = &ctor_scope;
+                const class_will_lower_fields = (((is_typescript_enabled and (!p.options.use_define_for_class_fields)) and (!cls.should_lower_standard_decorators)) and (!P.hasComputedNonLiteralInstanceField(cls)));
                 for (cp_mut_slice(&cls.properties)) |*property| {
                     _ = &property;
                     if (((property.*).kind == .class_static_block)) {
@@ -811,6 +814,7 @@ pub fn visitClass(p: *P, name_scope_loc: logger.Loc, cls: *G.Class, default_name
                     }
                     if ((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value)) |val| {
                         _ = &val;
+                        const ctor_scope_pos = p.scopes_for_current_part.items.len;
                         if (name_to_keep) |name| {
                             _ = &name;
                             const was_anon = val.isAnonymousNamed();
@@ -838,11 +842,19 @@ pub fn visitClass(p: *P, name_scope_loc: logger.Loc, cls: *G.Class, default_name
                         if (comptime is_typescript_enabled) {
                             if ((((constructor_function_ != null) and ((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) != null)) and ((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?.data == .e_function))) {
                                 constructor_function = (if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?.data.e_function;
+                                if ((ctor_scope_pos < p.scopes_for_current_part.items.len)) {
+                                    const sc = p.scopes_for_current_part.items[@as(usize, @intCast(ctor_scope_pos))];
+                                    if ((sc.kind == .function_args)) {
+                                        ctor_scope = sc;
+                                    }
+                                }
                             }
                         }
                     }
                     if ((property.*).initializer) |val| {
                         _ = &val;
+                        const field_will_be_assigned = (((class_will_lower_fields and (!(property.*).flags.contains(.is_static))) and (!(property.*).flags.contains(.is_method))) and ((property.*).kind == .normal));
+                        const skip_name_for_assigned_class = ((field_will_be_assigned and (val.data == .e_class)) and (val.data.e_class.ts_decorators.len == 0));
                         if (name_to_keep) |name| {
                             _ = &name;
                             const was_anon = val.isAnonymousNamed();
@@ -850,7 +862,8 @@ pub fn visitClass(p: *P, name_scope_loc: logger.Loc, cls: *G.Class, default_name
                             if ((((val.data == .e_class) and (val.data.e_class.class_name == null)) and val.data.e_class.should_lower_standard_decorators)) {
                                 p.decorator_class_name = name;
                             }
-                            (property.*).initializer = p.maybeKeepExprSymbolName(p.visitExpr(val), name, was_anon);
+                            const visited_init = p.visitExpr(val);
+                            (property.*).initializer = (if (skip_name_for_assigned_class) visited_init else p.maybeKeepExprSymbolName(visited_init, name, was_anon));
                             p.decorator_class_name = prev_dcn2;
                         } else {
                             if ((((is_private and (val.data == .e_class)) and (val.data.e_class.class_name == null)) and val.data.e_class.should_lower_standard_decorators)) {
@@ -864,248 +877,35 @@ pub fn visitClass(p: *P, name_scope_loc: logger.Loc, cls: *G.Class, default_name
                                 (property.*).initializer = p.visitExpr(val);
                                 p.decorator_class_name = prev_dcn2;
                             } else {
-                                (property.*).initializer = p.visitExpr(val);
+                                if ((((((property.*).flags.contains(.is_computed) and (val.data == .e_class)) and (val.data.e_class.class_name == null)) and val.data.e_class.should_lower_standard_decorators) and ((property.*).key != null))) {
+                                    const orig_key = (property.*).key.?;
+                                    const visited_init = p.visitExpr(val);
+                                    const key_ref = ((p.newSymbol(.other, "_computedKey")) catch unreachable);
+                                    _ = ((p.recordDeclaredSymbol(key_ref)) catch unreachable);
+                                    _ = bun.handleOom(p.current_scope.generated.append(p.allocator, key_ref));
+                                    _ = bun.handleOom(p.pending_class_temp_refs.append(p.allocator, key_ref));
+                                    const captured_key = p.captureComputedKeyExpr(orig_key, orig_key.loc);
+                                    _ = p.recordUsage(key_ref);
+                                    (property.*).key = Expr.assign(p.newExpr(E.Identifier{ .@"ref" = key_ref }, orig_key.loc), captured_key);
+                                    _ = p.recordUsage(key_ref);
+                                    (property.*).initializer = p.keepNameExpr(visited_init, p.newExpr(E.Identifier{ .@"ref" = key_ref }, orig_key.loc), orig_key.loc);
+                                } else {
+                                    (property.*).initializer = p.visitExpr(val);
+                                }
                             }
                         }
                     }
                 }
                 if (comptime is_typescript_enabled) {
-                    if (constructor_function) |constructor| {
-                        _ = &constructor;
-                        var to_add: usize = 0;
-                        _ = &to_add;
-                        for (cp_iter_slice(constructor.func.args)) |arg| {
-                            _ = &arg;
-                            to_add = (to_add + @intFromBool((arg.is_typescript_ctor_field and (arg.binding.data == .b_identifier))));
-                        }
-                        var super_index: ?usize = null;
-                        _ = &super_index;
-                        if ((cls.@"extends" != null)) {
-                            var super_i: usize = 0;
-                            _ = &super_i;
-                            for (cp_iter_slice(constructor.func.body.stmts)) |stmt| {
-                                _ = &stmt;
-                                if ((((stmt.data == .s_expr) and ((if (@typeInfo(@TypeOf(stmt.data.s_expr)) == .@"enum") @intFromEnum(stmt.data.s_expr) else stmt.data.s_expr.value).data == .e_call)) and ((if (@typeInfo(@TypeOf(stmt.data.s_expr)) == .@"enum") @intFromEnum(stmt.data.s_expr) else stmt.data.s_expr.value).data.e_call.target.data == .e_super))) {
-                                    super_index = super_i;
-                                    break;
-                                }
-                                super_i = (super_i + 1);
-                            }
-                        }
-                        if ((to_add > 0)) {
-                            var stmts = std.array_list.Managed(Stmt).fromOwnedSlice(p.allocator, constructor.func.body.stmts);
-                            _ = &stmts;
-                            _ = ((stmts.ensureUnusedCapacity(to_add)) catch unreachable);
-                            var class_body = std.array_list.Managed(G.Property).fromOwnedSlice(p.allocator, cls.properties);
-                            _ = &class_body;
-                            if (p.options.use_define_for_class_fields) {
-                                _ = ((class_body.ensureUnusedCapacity(to_add)) catch unreachable);
-                            }
-                            var j: usize = 0;
-                            _ = &j;
-                            for (cp_iter_slice(constructor.func.args)) |arg| {
-                                _ = &arg;
-                                if (arg.is_typescript_ctor_field) {
-                                    switch (arg.binding.data) {
-.b_identifier => |id| {
-const arg_symbol = p.symbols.items[@as(usize, @intCast(id.ref.innerIndex()))];
-                                    const name = arg_symbol.original_name;
-                                    const arg_ident = p.newExpr(E.Identifier{ .@"ref" = id.ref }, arg.binding.loc);
-                                    if (((cls.@"extends" == null) or (super_index != null))) {
-                                        const insert_idx: usize = (if ((super_index != null)) ((j + super_index.?) + 1) else j);
-                                        _ = ((stmts.insert(insert_idx, Stmt.assign(p.newExpr(E.Dot{ .target = p.newExpr(E.This, arg.binding.loc), .name = name, .name_loc = arg.binding.loc }, arg.binding.loc), arg_ident))) catch unreachable);
-                                    }
-                                    if (p.options.use_define_for_class_fields) {
-                                        class_body.items.len = (class_body.items.len + 1);
-                                        _ = bun.copy(G.Property, class_body.items[(j + 1)..], class_body.items[j..(class_body.items.len - 1)]);
-                                        const field_symbol_ref = (blk_catch_40: { break :blk_catch_40 ((p.declareSymbol(.other, arg.binding.loc, name)) catch |__ce_40| { _ = &__ce_40; break :blk_catch_40 id.ref; }); });
-                                        field_symbol_ref.getSymbol(p.symbols.items).must_not_be_renamed = true;
-                                        const field_ident = p.newExpr(E.Identifier{ .@"ref" = field_symbol_ref }, arg.binding.loc);
-                                        class_body.items[@as(usize, @intCast(j))] = G.Property{ .key = field_ident };
-                                    }
-                                    j = (j + 1);
-},
-else => {
-
-},
-}
-                                }
-                            }
-                            if (p.options.use_define_for_class_fields) {
-                                cls.properties = class_body.items;
-                            }
-                            constructor.func.body.stmts = stmts.items;
-                        }
+                    p.last_ctor_scope = ctor_scope;
+                    var class_temp_refs = std.array_list.Managed(Ref).init(p.allocator);
+                    _ = &class_temp_refs;
+                    defer {
+                    _ = class_temp_refs.deinit();
                     }
-                    if ((!p.options.use_define_for_class_fields)) {
-                        var has_computed_non_literal = false;
-                        _ = &has_computed_non_literal;
-                        var lower_count: usize = 0;
-                        _ = &lower_count;
-                        var init_count: usize = 0;
-                        _ = &init_count;
-                        for (cp_iter_slice(cls.properties)) |prop| {
-                            _ = &prop;
-                            if ((((((prop.kind == .normal) and (!prop.flags.contains(.is_method))) and (!prop.flags.contains(.is_static))) and ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) == null)) and (!(cls.should_lower_standard_decorators and (prop.ts_decorators.len > 0))))) {
-                                if (prop.key) |key_expr| {
-                                    _ = &key_expr;
-                                    if ((((prop.flags.contains(.is_computed) and (key_expr.data != .e_string)) and (key_expr.data != .e_number)) and (key_expr.data != .e_big_int))) {
-                                        has_computed_non_literal = true;
-                                        break;
-                                    }
-                                    lower_count = (lower_count + 1);
-                                    if ((prop.initializer != null)) {
-                                        init_count = (init_count + 1);
-                                    }
-                                }
-                            }
-                        }
-                        if (((!has_computed_non_literal) and (lower_count > 0))) {
-                            if (((init_count > 0) and (constructor_function == null))) {
-                                var args_slice: []G.Arg = ((p.allocator.alloc(G.Arg, 0)) catch unreachable);
-                                _ = &args_slice;
-                                var body_stmts = std.array_list.Managed(Stmt).init(p.allocator);
-                                _ = &body_stmts;
-                                if ((cls.@"extends" != null)) {
-                                    const args_ref = ((p.newSymbol(.other, "args")) catch unreachable);
-                                    _ = ((p.recordDeclaredSymbol(args_ref)) catch unreachable);
-                                    var args_arr = ((p.allocator.alloc(G.Arg, 1)) catch unreachable);
-                                    _ = &args_arr;
-                                    args_arr[0] = G.Arg{ .binding = p.b(B.Identifier{ .@"ref" = args_ref }, cls.class_keyword.loc) };
-                                    args_slice = args_arr;
-                                    var super_args = ((p.allocator.alloc(Expr, 1)) catch unreachable);
-                                    _ = &super_args;
-                                    super_args[0] = p.newExpr(E.Spread{ .value = p.newExpr(E.Identifier{ .@"ref" = args_ref }, cls.class_keyword.loc) }, cls.class_keyword.loc);
-                                    _ = ((body_stmts.append(p.s(S.SExpr{ .value = p.newExpr(E.Call{ .target = p.newExpr(E.Super, cls.class_keyword.loc), .args = ExprNodeList.fromOwnedSlice(super_args) }, cls.class_keyword.loc) }, cls.class_keyword.loc))) catch unreachable);
-                                }
-                                const ctor_func = p.newExpr(E.Function{ .func = .{ .args = args_slice, .body = .{ .loc = cls.class_keyword.loc, .stmts = body_stmts.items } } }, cls.class_keyword.loc);
-                                _ = ctor_func.data.e_function.func.flags.setPresent(.has_rest_arg, (cls.@"extends" != null));
-                                constructor_function = ctor_func.data.e_function;
-                                var class_body = std.array_list.Managed(G.Property).fromOwnedSlice(p.allocator, cls.properties);
-                                _ = &class_body;
-                                _ = ((class_body.append(G.Property{ .kind = .normal, .flags = js_ast.Flags.Property.Set.init(.{ .is_method = true }), .key = p.newExpr(E.String{ .data = "constructor" }, cls.class_keyword.loc), .value = ctor_func })) catch unreachable);
-                                cls.properties = class_body.items;
-                            }
-                            var new_props = ((std.array_list.Managed(G.Property).initCapacity(p.allocator, (cls.properties.len - lower_count))) catch unreachable);
-                            _ = &new_props;
-                            var assign_stmts = ((std.array_list.Managed(Stmt).initCapacity(p.allocator, init_count)) catch unreachable);
-                            _ = &assign_stmts;
-                            for (cp_iter_slice(cls.properties)) |prop| {
-                                _ = &prop;
-                                if ((((((prop.kind == .normal) and (!prop.flags.contains(.is_method))) and (!prop.flags.contains(.is_static))) and ((if (@typeInfo(@TypeOf(prop)) == .@"enum") @intFromEnum(prop) else prop.value) == null)) and (!(cls.should_lower_standard_decorators and (prop.ts_decorators.len > 0))))) {
-                                    if (prop.key) |key_expr| {
-                                        _ = &key_expr;
-                                        if (prop.initializer) |init_val| {
-                                            _ = &init_val;
-                                            const this_expr = p.newExpr(E.This, key_expr.loc);
-                                            const lhs = (if ((prop.flags.contains(.is_computed) or (key_expr.data == .e_private_identifier))) p.newExpr(E.Index{ .target = this_expr, .index = key_expr }, key_expr.loc) else (if ((key_expr.data == .e_string)) p.newExpr(E.Dot{ .target = this_expr, .name = key_expr.data.e_string.slice(p.allocator), .name_loc = key_expr.loc }, key_expr.loc) else (if (((key_expr.data == .e_number) or (key_expr.data == .e_big_int))) p.newExpr(E.Index{ .target = this_expr, .index = key_expr }, key_expr.loc) else p.newExpr(E.Dot{ .target = this_expr, .name = p.loadNameFromRef(key_expr.data.e_identifier.ref), .name_loc = key_expr.loc }, key_expr.loc))));
-                                            _ = ((assign_stmts.append(Stmt.assign(lhs, init_val))) catch unreachable);
-                                        }
-                                        if (((key_expr.data == .e_private_identifier) or (prop.ts_decorators.len > 0))) {
-                                            var kept_prop = prop;
-                                            _ = &kept_prop;
-                                            kept_prop.initializer = null;
-                                            _ = ((new_props.append(kept_prop)) catch unreachable);
-                                        }
-                                        continue;
-                                    }
-                                }
-                                _ = ((new_props.append(prop)) catch unreachable);
-                            }
-                            cls.properties = new_props.items;
-                            if ((assign_stmts.items.len > 0)) {
-                                if (constructor_function) |ctor| {
-                                    _ = &ctor;
-                                    var insert_at: usize = 0;
-                                    _ = &insert_at;
-                                    if ((cls.@"extends" != null)) {
-                                        var si: usize = 0;
-                                        _ = &si;
-                                        for (cp_iter_slice(ctor.func.body.stmts)) |stmt| {
-                                            _ = &stmt;
-                                            if ((((stmt.data == .s_expr) and ((if (@typeInfo(@TypeOf(stmt.data.s_expr)) == .@"enum") @intFromEnum(stmt.data.s_expr) else stmt.data.s_expr.value).data == .e_call)) and ((if (@typeInfo(@TypeOf(stmt.data.s_expr)) == .@"enum") @intFromEnum(stmt.data.s_expr) else stmt.data.s_expr.value).data.e_call.target.data == .e_super))) {
-                                                insert_at = (si + 1);
-                                                break;
-                                            }
-                                            si = (si + 1);
-                                        }
-                                    }
-                                    var param_prop_count: usize = 0;
-                                    _ = &param_prop_count;
-                                    for (cp_iter_slice(ctor.func.args)) |arg| {
-                                        _ = &arg;
-                                        param_prop_count = (param_prop_count + @intFromBool((arg.is_typescript_ctor_field and (arg.binding.data == .b_identifier))));
-                                    }
-                                    insert_at = @min((insert_at + param_prop_count), ctor.func.body.stmts.len);
-                                    var stmts = std.array_list.Managed(Stmt).fromOwnedSlice(p.allocator, ctor.func.body.stmts);
-                                    _ = &stmts;
-                                    _ = ((stmts.insertSlice(insert_at, assign_stmts.items)) catch unreachable);
-                                    ctor.func.body.stmts = stmts.items;
-                                }
-                            }
-                        }
-                    }
-                    if ((!cls.should_lower_standard_decorators)) {
-                        var has_auto_accessor = false;
-                        _ = &has_auto_accessor;
-                        for (cp_iter_slice(cls.properties)) |prop| {
-                            _ = &prop;
-                            if ((prop.kind == .auto_accessor)) {
-                                has_auto_accessor = true;
-                                break;
-                            }
-                        }
-                        if (has_auto_accessor) {
-                            var expanded = ((std.array_list.Managed(G.Property).initCapacity(p.allocator, (cls.properties.len + 2))) catch unreachable);
-                            _ = &expanded;
-                            var acc_idx: usize = 0;
-                            _ = &acc_idx;
-                            for (cp_iter_slice(cls.properties)) |prop| {
-                                _ = &prop;
-                                if ((prop.kind == .auto_accessor)) {
-                                    if (prop.key) |key_expr| {
-                                        _ = &key_expr;
-                                        const is_static = prop.flags.contains(.is_static);
-                                        const loc = key_expr.loc;
-                                        const storage_name = ((std.fmt.allocPrint(p.allocator, "#__accessor_{d}", .{ acc_idx })) catch unreachable);
-                                        acc_idx = (acc_idx + 1);
-                                        const storage_ref = ((p.newSymbol((if (is_static) .private_static_field else .private_field), storage_name)) catch unreachable);
-                                        _ = ((p.recordDeclaredSymbol(storage_ref)) catch unreachable);
-                                        _ = bun.handleOom(p.current_scope.generated.append(p.allocator, storage_ref));
-                                        var storage_flags = js_ast.Flags.Property.Set.init(.{});
-                                        _ = &storage_flags;
-                                        if (is_static) {
-                                            _ = storage_flags.insert(.is_static);
-                                        }
-                                        _ = ((expanded.append(G.Property{ .kind = .normal, .flags = storage_flags, .key = p.newExpr(E.PrivateIdentifier{ .@"ref" = storage_ref }, loc), .initializer = prop.initializer })) catch unreachable);
-                                        var method_flags = prop.flags;
-                                        _ = &method_flags;
-                                        _ = method_flags.insert(.is_method);
-                                        _ = p.recordUsage(storage_ref);
-                                        var get_stmts = ((p.allocator.alloc(Stmt, 1)) catch unreachable);
-                                        _ = &get_stmts;
-                                        get_stmts[0] = p.s(S.Return{ .value = p.newExpr(E.Index{ .target = p.newExpr(E.This, loc), .index = p.newExpr(E.PrivateIdentifier{ .@"ref" = storage_ref }, loc) }, loc) }, loc);
-                                        const get_fn = p.newExpr(E.Function{ .func = .{ .body = .{ .loc = loc, .stmts = get_stmts }, .return_ts_metadata = prop.ts_metadata } }, loc);
-                                        _ = ((expanded.append(G.Property{ .kind = .get, .flags = method_flags, .key = key_expr, .value = get_fn, .ts_decorators = prop.ts_decorators, .ts_metadata = prop.ts_metadata })) catch unreachable);
-                                        const val_ref = ((p.newSymbol(.other, "_v")) catch unreachable);
-                                        _ = ((p.recordDeclaredSymbol(val_ref)) catch unreachable);
-                                        _ = p.recordUsage(val_ref);
-                                        _ = p.recordUsage(storage_ref);
-                                        var set_args = ((p.allocator.alloc(G.Arg, 1)) catch unreachable);
-                                        _ = &set_args;
-                                        set_args[0] = G.Arg{ .binding = p.b(B.Identifier{ .@"ref" = val_ref }, loc) };
-                                        var set_stmts = ((p.allocator.alloc(Stmt, 1)) catch unreachable);
-                                        _ = &set_stmts;
-                                        set_stmts[0] = Stmt.assign(p.newExpr(E.Index{ .target = p.newExpr(E.This, loc), .index = p.newExpr(E.PrivateIdentifier{ .@"ref" = storage_ref }, loc) }, loc), p.newExpr(E.Identifier{ .@"ref" = val_ref }, loc));
-                                        const set_fn = p.newExpr(E.Function{ .func = .{ .args = set_args, .body = .{ .loc = loc, .stmts = set_stmts } } }, loc);
-                                        _ = ((expanded.append(G.Property{ .kind = .set, .flags = method_flags, .key = key_expr, .value = set_fn })) catch unreachable);
-                                        continue;
-                                    }
-                                }
-                                _ = ((expanded.append(prop)) catch unreachable);
-                            }
-                            cls.properties = expanded.items;
-                        }
+                    _ = p.lowerClassBodyInVisit(cls, (&constructor_function), ctor_scope, (&class_temp_refs));
+                    if ((class_temp_refs.items.len > 0)) {
+                        _ = bun.handleOom(p.pending_class_temp_refs.appendSlice(p.allocator, class_temp_refs.items));
                     }
                 }
             }
@@ -1159,8 +959,8 @@ pub fn visitStmtsWithCloseBraceLoc(p: *P, stmts: *ListManaged(Stmt), kind: Stmts
                     {
                         var i: usize = 0;
                         _ = &i;
-                        const __end_21 = stmts.items.len;
-                        while (i < __end_21) : (i += 1) {
+                        const __end_12 = stmts.items.len;
+                        while (i < __end_12) : (i += 1) {
                             const stmt = (&stmts.items[@as(usize, @intCast(i))]);
                             if ((stmt.data == .s_enum)) {
                                 const old_scopes_in_order = p.scope_order_to_visit;
@@ -1196,8 +996,8 @@ pub fn visitStmtsWithCloseBraceLoc(p: *P, stmts: *ListManaged(Stmt), kind: Stmts
                 {
                     var stmt_idx: usize = 0;
                     _ = &stmt_idx;
-                    const __end_22 = stmts.items.len;
-                    while (stmt_idx < __end_22) : (stmt_idx += 1) {
+                    const __end_13 = stmts.items.len;
+                    while (stmt_idx < __end_13) : (stmt_idx += 1) {
                         const stmt = (&stmts.items[@as(usize, @intCast(stmt_idx))]);
                         var hoisted_named_arguments: ?*LocRef = null;
                         _ = &hoisted_named_arguments;
@@ -1285,13 +1085,13 @@ const name_ref = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@Ty
                         var index = gpe.value_ptr.*;
                         _ = &index;
                         if ((!gpe.found_existing)) {
-                            index = (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(let_decls.items.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(let_decls.items.len)) else if (comptime @typeInfo(@TypeOf(let_decls.items.len)) == .pointer and @typeInfo(@TypeOf(let_decls.items.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(let_decls.items.len)) else cp_cast_int(i32, let_decls.items.len)))) == .@"enum") cp_cast_int(u32, @intFromEnum((if (comptime @typeInfo(@TypeOf(let_decls.items.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(let_decls.items.len)) else if (comptime @typeInfo(@TypeOf(let_decls.items.len)) == .pointer and @typeInfo(@TypeOf(let_decls.items.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(let_decls.items.len)) else cp_cast_int(i32, let_decls.items.len)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(let_decls.items.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(let_decls.items.len)) else if (comptime @typeInfo(@TypeOf(let_decls.items.len)) == .pointer and @typeInfo(@TypeOf(let_decls.items.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(let_decls.items.len)) else cp_cast_int(i32, let_decls.items.len)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(let_decls.items.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(let_decls.items.len)) else if (comptime @typeInfo(@TypeOf(let_decls.items.len)) == .pointer and @typeInfo(@TypeOf(let_decls.items.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(let_decls.items.len)) else cp_cast_int(i32, let_decls.items.len)))).pointer.size != .slice) cp_cast_int(u32, @intFromPtr((if (comptime @typeInfo(@TypeOf(let_decls.items.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(let_decls.items.len)) else if (comptime @typeInfo(@TypeOf(let_decls.items.len)) == .pointer and @typeInfo(@TypeOf(let_decls.items.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(let_decls.items.len)) else cp_cast_int(i32, let_decls.items.len)))) else cp_cast_int(u32, (if (comptime @typeInfo(@TypeOf(let_decls.items.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(let_decls.items.len)) else if (comptime @typeInfo(@TypeOf(let_decls.items.len)) == .pointer and @typeInfo(@TypeOf(let_decls.items.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(let_decls.items.len)) else cp_cast_int(i32, let_decls.items.len))));
+                            index = cp_cast_int(u32, cp_cast_int(i32, let_decls.items.len));
                             gpe.value_ptr.* = index;
                             _ = ((let_decls.append(.{ .binding = p.b(B.Identifier{ .@"ref" = name_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc) })) catch unreachable);
                             if (p.hoisted_ref_for_sloppy_mode_block_fn.get(name_ref)) |hoisted_ref| {
                                 _ = &hoisted_ref;
                                 _ = p.recordUsage(name_ref);
-                                _ = (blk_catch_69: { break :blk_catch_69 ((var_decls.append(.{ .binding = p.b(B.Identifier{ .@"ref" = hoisted_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc), .value = p.newExpr(E.Identifier{ .@"ref" = name_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc) })) catch |e| { _ = &e; break :blk_catch_69 bun.handleOom(e); }); });
+                                _ = (blk_catch_41: { break :blk_catch_41 ((var_decls.append(.{ .binding = p.b(B.Identifier{ .@"ref" = hoisted_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc), .value = p.newExpr(E.Identifier{ .@"ref" = name_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc) })) catch |e| { _ = &e; break :blk_catch_41 bun.handleOom(e); }); });
                             }
                         }
                         const name_loc = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc;
@@ -1314,7 +1114,7 @@ _ = ((non_fn_stmts.append(stmt)) catch unreachable);
 }
                     }
                     before.items.len = 0;
-                    _ = ((before.ensureUnusedCapacity((((if (comptime @typeInfo(@TypeOf(@intFromBool((let_decls.items.len > 0)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((let_decls.items.len > 0)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((let_decls.items.len > 0)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((let_decls.items.len > 0)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((let_decls.items.len > 0)))) else cp_cast_int(usize, @intFromBool((let_decls.items.len > 0)))) + (if (comptime @typeInfo(@TypeOf(@intFromBool((var_decls.items.len > 0)))) == .@"enum") cp_cast_int(usize, @intFromEnum(@intFromBool((var_decls.items.len > 0)))) else if (comptime @typeInfo(@TypeOf(@intFromBool((var_decls.items.len > 0)))) == .pointer and @typeInfo(@TypeOf(@intFromBool((var_decls.items.len > 0)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(@intFromBool((var_decls.items.len > 0)))) else cp_cast_int(usize, @intFromBool((var_decls.items.len > 0))))) + non_fn_stmts.items.len))) catch unreachable);
+                    _ = ((before.ensureUnusedCapacity(((cp_cast_int(usize, @intFromBool((let_decls.items.len > 0))) + cp_cast_int(usize, @intFromBool((var_decls.items.len > 0)))) + non_fn_stmts.items.len))) catch unreachable);
                     if ((let_decls.items.len > 0)) {
                         const decls: Decl.List = .moveFromList((&let_decls));
                         _ = before.appendAssumeCapacity(p.s(S.Local{ .kind = .k_let, .decls = decls }, (if (@typeInfo(@TypeOf(decls.at(0))) == .@"enum") @intFromEnum(decls.at(0)) else decls.at(0).value).?.loc));
@@ -1389,8 +1189,8 @@ _ = ((non_fn_stmts.append(stmt)) catch unreachable);
                     {
                         var stmt_i: usize = 0;
                         _ = &stmt_i;
-                        const __end_28 = items.len;
-                        while (stmt_i < __end_28) : (stmt_i += 1) {
+                        const __end_19 = items.len;
+                        while (stmt_i < __end_19) : (stmt_i += 1) {
                             const stmt = (&items[@as(usize, @intCast(stmt_i))]);
                             switch (stmt.data) {
 .s_empty, .s_comment, .s_directive, .s_debugger, .s_type_script => {
@@ -1511,7 +1311,7 @@ if ((output.items.len > 0)) {
                     var prev_stmt = (&output.items[@as(usize, @intCast((output.items.len - 1)))]);
                     _ = &prev_stmt;
                     if (((prev_stmt.data == .s_local) and local.canMergeWith(prev_stmt.data.s_local))) {
-                        _ = (blk_catch_75: { break :blk_catch_75 ((prev_stmt.data.s_local.decls.appendSlice(p.allocator, local.decls.slice())) catch |e| { _ = &e; break :blk_catch_75 bun.handleOom(e); }); });
+                        _ = (blk_catch_47: { break :blk_catch_47 ((prev_stmt.data.s_local.decls.appendSlice(p.allocator, local.decls.slice())) catch |e| { _ = &e; break :blk_catch_47 bun.handleOom(e); }); });
                         continue;
                     }
                 }

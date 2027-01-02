@@ -2020,11 +2020,11 @@ pub fn LowerDecorators(
                 unique_decls.append(decl) catch unreachable;
             }
 
-            const can_hoist = scopeHasOwnStmts(p) && p.nearest_stmt_list != null;
+            const can_hoist = scopeHasOwnStmts(p) && !p.fn_or_arrow_data_visit.is_in_loop_head && p.nearest_stmt_list != null;
             if (can_hoist || has_await_or_yield) {
                 if (stmt_list := p.nearest_stmt_list) {
                     const var_decl_stmt = p.s(S.Local{
-                        kind: .k_var,
+                        kind: tempDeclKind(p),
                         decls: Decl.List.fromOwnedSlice(unique_decls.items),
                     }, loc);
                     stmt_list.append(var_decl_stmt) catch unreachable;

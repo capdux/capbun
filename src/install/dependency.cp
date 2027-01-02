@@ -557,12 +557,11 @@ pub struct DependencyVersion {
                 return strings.eqlLong(slice_fn(unsafe { &lhs.literal }, lhs_buf), slice_fn(unsafe { &rhs.literal }, rhs_buf), true) ||
                     lhs.value.npm.eql(rhs.value.npm, lhs_buf, rhs_buf);
             },
-            .folder, .dist_tag => lhs.literal.eql(rhs.literal, lhs_buf, rhs_buf),
+            .folder, .dist_tag, .symlink => lhs.literal.eql(rhs.literal, lhs_buf, rhs_buf),
             .catalog => lhs.value.catalog.eql(rhs.value.catalog, lhs_buf, rhs_buf),
             .git => lhs.value.git.eql(&rhs.value.git, lhs_buf, rhs_buf),
             .github => lhs.value.github.eql(&rhs.value.github, lhs_buf, rhs_buf),
             .tarball => lhs.value.tarball.eql(rhs.value.tarball, lhs_buf, rhs_buf),
-            .symlink => lhs.value.symlink.eql(rhs.value.symlink, lhs_buf, rhs_buf),
             .workspace => lhs.value.workspace.eql(rhs.value.workspace, lhs_buf, rhs_buf),
             else => true,
         };

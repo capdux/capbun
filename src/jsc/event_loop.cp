@@ -56,6 +56,7 @@ enum DrainMicrotasksResult: u8 {
 
 @c {
     fn JSC__JSGlobalObject__drainMicrotasks(global: *jsc.JSGlobalObject): DrainMicrotasksResult;
+    fn Bun__hasJobsForCheckpoint(global: *jsc.JSGlobalObject): bool;
 }
 
 pub struct DeinitGuard<T> {
@@ -401,11 +402,22 @@ pub struct EventLoopEnterGuard {
         _.autoTickImpl(false);
     }
 
+    fn hasPendingTasks(*_): bool {
+        return _.tasks.count > 0 ||
+            _.after_yield_tasks.items.len > 0 ||
+            _.concurrent_tasks.back.load(.acquire) != null;
+    }
+
+    fn queuedTaskCount(*_): usize {
+        return _.tasks.count;
+    }
+
     fn autoTickImpl(*_, run_immediates: bool) {
         _.turn_id +%= 1;
         const loop = if (comptime Environment.isWindows) _.uws_loop.? else _.virtual_machine.event_loop_handle.?;
         let ctx = _.virtual_machine;
 
+        const did_run_immediates = run_immediates && _.immediate_tasks.items.len > 0;
         if (run_immediates) _.tickImmediateTasks(ctx);
         if (w := ctx.worker) {
             if (w.hasRequestedTerminate()) return;
@@ -430,11 +442,23 @@ pub struct EventLoopEnterGuard {
         _.runImminentGCTimer();
 
         if (loop.isActive()) {
+            const has_pending_immediate = did_run_immediates ||
+                _.immediate_tasks.items.len > 0 ||
+                _.next_immediate_tasks.items.len > 0 ||
+                _.hasPendingTasks() ||
+                (!ctx.jsc_vm.executionForbidden() &&
+                    (_.deferred_tasks.mayHaveUnrunTasks() || Bun__hasJobsForCheckpoint(ctx.global)));
             _.processGCTimer();
             let event_loop_sleep_timer = if (comptime Environment.isDebug) std.time.Timer.start() catch unreachable else @as(void, undefined);
             const zero_timespec: bun.timespec = { sec: 0, nsec: 0 };
             let timespec: bun.timespec = if (Environment.isDebug) zero_timespec else undefined;
-            loop.tickWithTimeout(if (ctx.timer.getTimeout(&timespec, ctx)) &timespec else null);
+            const has_timeout = ctx.timer.getTimeout(&timespec, ctx);
+            if (has_pending_immediate || _.hasPendingTasks()) {
+                timespec = zero_timespec;
+                loop.tickWithTimeout(&timespec);
+            } else {
+                loop.tickWithTimeout(if (has_timeout) &timespec else null);
+            }
 
             if (comptime Environment.isDebug) {
                 log("tick {D}, timeout: {D}", .{ event_loop_sleep_timer.read(), timespec.ns() });
@@ -493,6 +517,7 @@ pub struct EventLoopEnterGuard {
         let loop = if (comptime Environment.isWindows) _.uws_loop.? else _.virtual_machine.event_loop_handle.?;
         let ctx = _.virtual_machine;
 
+        const did_run_immediates = _.immediate_tasks.items.len > 0;
         _.tickImmediateTasks(ctx);
         if (w := ctx.worker) {
             if (w.hasRequestedTerminate()) return;
@@ -515,10 +540,22 @@ pub struct EventLoopEnterGuard {
         ctx.timer.updateDateHeaderTimerIfNecessary(loop, ctx);
 
         if (loop.isActive()) {
+            const has_pending_immediate = did_run_immediates ||
+                _.immediate_tasks.items.len > 0 ||
+                _.next_immediate_tasks.items.len > 0 ||
+                _.hasPendingTasks() ||
+                (!ctx.jsc_vm.executionForbidden() &&
+                    (_.deferred_tasks.mayHaveUnrunTasks() || Bun__hasJobsForCheckpoint(ctx.global)));
             _.processGCTimer();
+            const zero_timespec: bun.timespec = { sec: 0, nsec: 0 };
             let timespec: bun.timespec = undefined;
-
-            loop.tickWithTimeout(if (ctx.timer.getTimeout(&timespec, ctx)) &timespec else null);
+            const has_timeout = ctx.timer.getTimeout(&timespec, ctx);
+            if (has_pending_immediate || _.hasPendingTasks()) {
+                timespec = zero_timespec;
+                loop.tickWithTimeout(&timespec);
+            } else {
+                loop.tickWithTimeout(if (has_timeout) &timespec else null);
+            }
         } else {
             loop.tickWithoutIdle();
         }
@@ -819,12 +856,17 @@ pub struct EventLoopEnterGuard {
     global.bunVM().eventLoop().exit();
 }
 
+@c fn externQueuedTaskCount(): usize {
+    return VirtualMachine.get().eventLoop().queuedTaskCount();
+}
+
 comptime {
     @export(&externRunCallback1, .{ .name = "Bun__EventLoop__runCallback1" });
     @export(&externRunCallback2, .{ .name = "Bun__EventLoop__runCallback2" });
     @export(&externRunCallback3, .{ .name = "Bun__EventLoop__runCallback3" });
     @export(&externEnter, .{ .name = "Bun__EventLoop__enter" });
     @export(&externExit, .{ .name = "Bun__EventLoop__exit" });
+    @export(&externQueuedTaskCount, .{ .name = "Bun__EventLoop__queuedTaskCount" });
 }
 
 /// Testing API to expose event loop state

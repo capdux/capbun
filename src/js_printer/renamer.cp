@@ -369,17 +369,9 @@ pub struct MinifyRenamer {
                 // with a "#" character.
                 switch (comptime ns) {
                     .default => {
-                        while (_.reserved_names.contains(name_buf.items) || std.mem.eql(u8, name_buf.items, "$")) {
+                        while ((slot.needs_capital_for_jsx && std.ascii.isLower(name_buf.items[0])) || _.reserved_names.contains(name_buf.items)) {
                             name_minifier.numberToMinifiedName(&name_buf, next_name)?;
                             next_name += 1;
-                        }
-
-                        if (slot.needs_capital_for_jsx) {
-                            while (name_buf.items[0] >= 'a') {
-                                if (name_buf.items[0] > 'z') break;
-                                name_minifier.numberToMinifiedName(&name_buf, next_name)?;
-                                next_name += 1;
-                            }
                         }
                     },
                     .label => {

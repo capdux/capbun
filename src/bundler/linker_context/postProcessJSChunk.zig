@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -87,6 +87,7 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start: usize, comptime __c
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else { return @typeName(__cp_T); } }
 pub const analyze_transpiled_module = @import("../analyze_transpiled_module.zig");
 pub const bun = @import("bun");
+pub const legal_comments_mod = @import("../legal_comments.zig");
 pub const CommentType = enum {
     multiline,
     single,
@@ -627,7 +628,7 @@ else => {
             _ = line_offset.advance(cross_chunk_prefix.result.code);
             _ = j.push(cross_chunk_prefix.result.code, worker.allocator);
         }
-        var prev_filename_comment: Index.Int = (if (comptime @typeInfo(Index.Int) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(Index.Int, @enumFromInt(0)) else if (comptime @typeInfo(Index.Int) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(Index.Int, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(Index.Int, @intFromPtr(0)) else cp_cast_int(Index.Int, 0)) else if (comptime @typeInfo(Index.Int) == .float) cp_cast_float(Index.Int, 0) else @as(Index.Int, 0));
+        var prev_filename_comment: Index.Int = (blk_as_18: { const __cp_cv_18 = 0; break :blk_as_18 (if (comptime @typeInfo(Index.Int) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_18)) == .int or @typeInfo(@TypeOf(__cp_cv_18)) == .comptime_int)) @as(Index.Int, @enumFromInt(__cp_cv_18)) else if (comptime @typeInfo(Index.Int) == .int) cp_cast_int(Index.Int, __cp_cv_18) else if (comptime @typeInfo(Index.Int) == .float) cp_cast_float(Index.Int, __cp_cv_18) else @as(Index.Int, __cp_cv_18)); });
         _ = &prev_filename_comment;
         var compile_results_for_source_map: std.MultiArrayList(CompileResultForSourceMap) = .{};
         _ = &compile_results_for_source_map;
@@ -758,6 +759,43 @@ else => {
 },
 }
         _ = j.ensureNewlineAtEnd();
+        if (c.options.legal_comments.isExtracted()) {
+            var legal_comment_list = legal_comments_mod.LegalCommentList.init();
+            _ = &legal_comment_list;
+            defer {
+            _ = legal_comment_list.__cp_deinit();
+            }
+            const ast_legal_comments = c.graph.ast.items(.legal_comments);
+            for (cp_iter_slice(chunk.content.javascript.files_in_chunk_order)) |source_index| {
+                _ = &source_index;
+                const comments = ast_legal_comments[@as(usize, @intCast(source_index))];
+                if ((comments.len > 0)) {
+                    const p = (&sources[@as(usize, @intCast(source_index))].path);
+                    _ = legal_comment_list.add(p.text, strings.eqlComptime(p.namespace, "dataurl"), comments);
+                }
+            }
+            const lc_mode: legal_comments_mod.LegalComments = (switch (c.options.legal_comments) {
+.eof => .Eof,
+.linked => .LinkedWithComment,
+.external => .External,
+else => .None,
+});
+            var extracted = legal_comment_list.extract(lc_mode, chunk.closingTagForContent());
+            _ = &extracted;
+            defer {
+            _ = extracted.__cp_deinit();
+            }
+            const eof_slice = extracted.end_of_file.slice();
+            if ((eof_slice.len > 0)) {
+                const duped_eof = bun.handleOom(worker.allocator.dupe(u8, eof_slice));
+                _ = j.pushStatic(duped_eof);
+            }
+            const ext_slice = extracted.external.slice();
+            if ((ext_slice.len > 0)) {
+                chunk.external_legal_comments = bun.handleOom(bun.default_allocator.dupe(u8, ext_slice));
+                chunk.link_legal_comments = (c.options.legal_comments == .linked);
+            }
+        }
         if ((c.options.footer.len > 0)) {
             if (newline_before_comment) {
                 _ = j.pushStatic("\n");
@@ -809,8 +847,8 @@ pub fn generateEntryPointTailJS(c: *LinkerContext, toCommonJSRef: Ref, toESMRef:
         const flags: JSMeta.Flags = c.graph.meta.items(.flags)[@as(usize, @intCast(source_index))];
         var stmts = std.array_list.Managed(Stmt).init(temp_allocator);
         _ = &stmts;
-        var stmts_guard = DeinitGuard(@TypeOf(stmts)){ .ptr = (blk_u_21: {
-        break :blk_u_21 (&stmts);
+        var stmts_guard = DeinitGuard(@TypeOf(stmts)){ .ptr = (blk_u_23: {
+        break :blk_u_23 (&stmts);
 
 }) };
         _ = &stmts_guard;
@@ -871,8 +909,8 @@ if (((flags.wrap == .esm) and ast.wrapper_ref.isValid())) {
             if ((flags.needs_synthetic_default_export and (!had_default_export))) {
                 var properties = ((G.Property.List.initCapacity(allocator, items.items.len)) catch unreachable);
                 _ = &properties;
-                const getter_fn_body = (((blk_u_23: {
-                break :blk_u_23 allocator.alloc(Stmt, items.items.len);
+                const getter_fn_body = (((blk_u_25: {
+                break :blk_u_25 allocator.alloc(Stmt, items.items.len);
 
 })) catch unreachable);
                 var remain_getter_fn_body = getter_fn_body;

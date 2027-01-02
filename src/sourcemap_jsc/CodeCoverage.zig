@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 comptime {
@@ -698,8 +698,8 @@ pub fn commitBlockHits(block_lines: *Bitset, line_hits_slice: []u32) void {
 pub fn blockLenLessThan(blocks: []const BasicBlockRange, a_idx: usize, b_idx: usize) bool {
             const a = blocks[@as(usize, @intCast(a_idx))];
             const b = blocks[@as(usize, @intCast(b_idx))];
-            const a_len: i64 = ((if (comptime @typeInfo(@TypeOf(@max(a.startOffset, a.endOffset))) == .@"enum") cp_cast_int(i64, @intFromEnum(@max(a.startOffset, a.endOffset))) else if (comptime @typeInfo(@TypeOf(@max(a.startOffset, a.endOffset))) == .pointer and @typeInfo(@TypeOf(@max(a.startOffset, a.endOffset))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(@max(a.startOffset, a.endOffset))) else cp_cast_int(i64, @max(a.startOffset, a.endOffset))) - (if (comptime @typeInfo(@TypeOf(@min(a.startOffset, a.endOffset))) == .@"enum") cp_cast_int(i64, @intFromEnum(@min(a.startOffset, a.endOffset))) else if (comptime @typeInfo(@TypeOf(@min(a.startOffset, a.endOffset))) == .pointer and @typeInfo(@TypeOf(@min(a.startOffset, a.endOffset))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(@min(a.startOffset, a.endOffset))) else cp_cast_int(i64, @min(a.startOffset, a.endOffset))));
-            const b_len: i64 = ((if (comptime @typeInfo(@TypeOf(@max(b.startOffset, b.endOffset))) == .@"enum") cp_cast_int(i64, @intFromEnum(@max(b.startOffset, b.endOffset))) else if (comptime @typeInfo(@TypeOf(@max(b.startOffset, b.endOffset))) == .pointer and @typeInfo(@TypeOf(@max(b.startOffset, b.endOffset))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(@max(b.startOffset, b.endOffset))) else cp_cast_int(i64, @max(b.startOffset, b.endOffset))) - (if (comptime @typeInfo(@TypeOf(@min(b.startOffset, b.endOffset))) == .@"enum") cp_cast_int(i64, @intFromEnum(@min(b.startOffset, b.endOffset))) else if (comptime @typeInfo(@TypeOf(@min(b.startOffset, b.endOffset))) == .pointer and @typeInfo(@TypeOf(@min(b.startOffset, b.endOffset))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(@min(b.startOffset, b.endOffset))) else cp_cast_int(i64, @min(b.startOffset, b.endOffset))));
+            const a_len: i64 = (cp_cast_int(i64, @max(a.startOffset, a.endOffset)) - cp_cast_int(i64, @min(a.startOffset, a.endOffset)));
+            const b_len: i64 = (cp_cast_int(i64, @max(b.startOffset, b.endOffset)) - cp_cast_int(i64, @min(b.startOffset, b.endOffset)));
             if ((a_len != b_len)) {
                 return (a_len < b_len);
             }
@@ -1156,7 +1156,7 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                     }
                     if ((min_line != std.math.maxInt(u32))) {
                         if (has_executed) {
-                            _ = stmts_which_have_executed.set((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(usize, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(i)) else cp_cast_int(usize, i)));
+                            _ = stmts_which_have_executed.set(cp_cast_int(usize, i));
                         }
                         _ = try stmts.append(allocator, .{ .start_line = min_line, .end_line = max_line });
                     }
@@ -1205,6 +1205,59 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                     var ___guard_block_lines_moved = false; _ = &___guard_block_lines_moved;
                     defer if (!___guard_block_lines_moved) { ___guard_block_lines_moved = true; cp_drop(_guard_block_lines); };
                     const object_braces = parsed_mapping.objectBraces();
+                    var repeated_col0_lines: Bitset = try Bitset.initEmpty(allocator, line_starts.len);
+                    _ = &repeated_col0_lines;
+                    var _guard_repeated_col0_lines = DeinitWithAllocGuard(Bitset){ .ptr = (&repeated_col0_lines), .allocator = allocator };
+                    _ = &_guard_repeated_col0_lines;
+                    var ___guard_repeated_col0_lines_moved = false; _ = &___guard_repeated_col0_lines_moved;
+                    defer if (!___guard_repeated_col0_lines_moved) { ___guard_repeated_col0_lines_moved = true; cp_drop(_guard_repeated_col0_lines); };
+                    {
+                        var rep_cur: ?Cursor = parsed_mapping.internalCursor();
+                        _ = &rep_cur;
+                        var has_prev: bool = false;
+                        _ = &has_prev;
+                        var prev_orig_line: i32 = 0;
+                        _ = &prev_orig_line;
+                        var prev_orig_col: i32 = 0;
+                        _ = &prev_orig_col;
+                        var g_line: i32 = 0;
+                        _ = &g_line;
+                        const g_line_count: i32 = @intCast(line_starts.len);
+                        while ((g_line < g_line_count)) : (g_line = (g_line + 1)) {
+                            var first_found: ?Mapping = null;
+                            _ = &first_found;
+                            if (rep_cur) |*rc| {
+                                _ = &rc;
+                                first_found = (rc.*).moveTo(.fromZeroBased(g_line), .fromZeroBased(0));
+                            } else {
+                                first_found = parsed_mapping.findMapping(.fromZeroBased(g_line), .fromZeroBased(0));
+                            }
+                            if (first_found) |first| {
+                                _ = &first;
+                                if (((first.generated.lines.zeroBased() == g_line) and (first.generated.columns.zeroBased() == 0))) {
+                                    if (((has_prev and (first.original.lines.zeroBased() == prev_orig_line)) and (first.original.columns.zeroBased() == prev_orig_col))) {
+                                        _ = repeated_col0_lines.set(@as(usize, @intCast(g_line)));
+                                    }
+                                }
+                            }
+                            var last_found: ?Mapping = null;
+                            _ = &last_found;
+                            if (rep_cur) |*rc| {
+                                _ = &rc;
+                                last_found = (rc.*).moveTo(.fromZeroBased(g_line), .fromZeroBased((std.math.maxInt(i32) - 1)));
+                            } else {
+                                last_found = parsed_mapping.findMapping(.fromZeroBased(g_line), .fromZeroBased((std.math.maxInt(i32) - 1)));
+                            }
+                            if (last_found) |last| {
+                                _ = &last;
+                                if ((last.generated.lines.zeroBased() == g_line)) {
+                                    has_prev = true;
+                                    prev_orig_line = last.original.lines.zeroBased();
+                                    prev_orig_col = last.original.columns.zeroBased();
+                                }
+                            }
+                        }
+                    }
                     {
                         var i: usize = 0;
                         _ = &i;
@@ -1268,6 +1321,9 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                                     if ((point.generated.lines.zeroBased() != line_zb)) {
                                         continue;
                                     }
+                                    if ((((point.generated.columns.zeroBased() == 0) and (new_line_index < repeated_col0_lines.bit_length)) and repeated_col0_lines.isSet(new_line_index))) {
+                                        continue;
+                                    }
                                     if ((point.original.lines.zeroBased() < 0)) {
                                         continue;
                                     }
@@ -1301,7 +1357,7 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                                     if ((gen_line >= line_starts.len)) {
                                         continue;
                                     }
-                                    const gen_offset: usize = ((if (comptime @typeInfo(@TypeOf(line_starts[@as(usize, @intCast(gen_line))])) == .@"enum") cp_cast_int(usize, @intFromEnum(line_starts[@as(usize, @intCast(gen_line))])) else if (comptime @typeInfo(@TypeOf(line_starts[@as(usize, @intCast(gen_line))])) == .pointer and @typeInfo(@TypeOf(line_starts[@as(usize, @intCast(gen_line))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(line_starts[@as(usize, @intCast(gen_line))])) else cp_cast_int(usize, line_starts[@as(usize, @intCast(gen_line))])) + @as(usize, @intCast(gen_col_i32)));
+                                    const gen_offset: usize = (cp_cast_int(usize, line_starts[@as(usize, @intCast(gen_line))]) + @as(usize, @intCast(gen_col_i32)));
                                     if (((gen_offset < min) or (gen_offset >= max))) {
                                         continue;
                                     }
@@ -1380,6 +1436,9 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                                 if ((point.generated.lines.zeroBased() != line_zb)) {
                                     continue;
                                 }
+                                if ((((point.generated.columns.zeroBased() == 0) and (new_line_index < repeated_col0_lines.bit_length)) and repeated_col0_lines.isSet(new_line_index))) {
+                                    continue;
+                                }
                                 if ((point.original.lines.zeroBased() < 0)) {
                                     continue;
                                 }
@@ -1414,7 +1473,7 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                             if ((gen_line >= line_starts.len)) {
                                 continue;
                             }
-                            const gen_offset: usize = ((if (comptime @typeInfo(@TypeOf(line_starts[@as(usize, @intCast(gen_line))])) == .@"enum") cp_cast_int(usize, @intFromEnum(line_starts[@as(usize, @intCast(gen_line))])) else if (comptime @typeInfo(@TypeOf(line_starts[@as(usize, @intCast(gen_line))])) == .pointer and @typeInfo(@TypeOf(line_starts[@as(usize, @intCast(gen_line))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(line_starts[@as(usize, @intCast(gen_line))])) else cp_cast_int(usize, line_starts[@as(usize, @intCast(gen_line))])) + @as(usize, @intCast(gen_col_i32)));
+                            const gen_offset: usize = (cp_cast_int(usize, line_starts[@as(usize, @intCast(gen_line))]) + @as(usize, @intCast(gen_col_i32)));
                             if (((gen_offset < min) or (gen_offset >= max))) {
                                 continue;
                             }
@@ -1442,7 +1501,7 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                         if ((min_line != std.math.maxInt(u32))) {
                             _ = try stmts.append(allocator, .{ .start_line = min_line, .end_line = max_line });
                             if (has_executed) {
-                                _ = stmts_which_have_executed.set((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(usize, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(i)) else cp_cast_int(usize, i)));
+                                _ = stmts_which_have_executed.set(cp_cast_int(usize, i));
                             }
                         }
                     }

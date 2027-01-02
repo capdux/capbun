@@ -48,7 +48,7 @@ fn prepareCssAstsForChunkImpl(c: *LinkerContext, chunk: *Chunk, allocator: std.m
                         rules: rules,
                         sources: {},
                         source_map_urls: {},
-                        license_comments: {},
+                        legal_comments: {},
                         options: bun.css.ParserOptions.default(allocator, null),
                         composes: {},
                     };
@@ -80,7 +80,7 @@ fn prepareCssAstsForChunkImpl(c: *LinkerContext, chunk: *Chunk, allocator: std.m
 
                             const ast_import = bun.css.BundlerStyleSheet{
                                 options: bun.css.ParserOptions.default(allocator, null),
-                                license_comments: {},
+                                legal_comments: {},
                                 sources: {},
                                 source_map_urls: {},
                                 rules: rules: {
@@ -147,7 +147,7 @@ fn prepareCssAstsForChunkImpl(c: *LinkerContext, chunk: *Chunk, allocator: std.m
                         },
                         sources: {},
                         source_map_urls: {},
-                        license_comments: {},
+                        legal_comments: {},
                         options: bun.css.ParserOptions.default(allocator, null),
                         composes: {},
                     };

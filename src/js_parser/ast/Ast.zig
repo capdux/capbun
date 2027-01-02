@@ -37,6 +37,7 @@ fn cp_convert_err(comptime __CpTargetErr: type, __cp_err_val: anytype) __CpTarge
 fn cp_match_tag(__cp_val: anytype, comptime __cp_tag: anytype) bool { const __T = @TypeOf(__cp_val); if (comptime @typeInfo(__T) == .@"enum") return __cp_val == __cp_tag; if (comptime @typeInfo(__T) == .error_set) return __cp_val == @field(anyerror, @tagName(__cp_tag)); if (comptime @typeInfo(__T) == .@"union") return std.meta.activeTag(__cp_val) == __cp_tag; return false; }
 
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else { return @typeName(__cp_T); } }
+pub const ast_trivia = @import("../../ast/trivia.zig");
 pub const runtime_pkg = @import("../runtime.zig");
 pub const bun = @import("bun");
 pub const CommonJSNamedExport = struct {
@@ -65,6 +66,8 @@ export_keyword: logger.Range = logger.Range.None,
 top_level_await_keyword: logger.Range = logger.Range.None,
 import_records: ImportRecord.List = .{},
 hashbang: []const u8 = "",
+legal_comments: []const []const u8 = empty_strings[0..0],
+trivia: ast_trivia.Trivia = ast_trivia.Trivia.EMPTY,
 directive: ?[]const u8 = null,
 directives: []const Stmt = empty_stmts[0..0],
 parts: Part.List = .{},
@@ -116,6 +119,7 @@ pub const ConstValuesMap = std.ArrayHashMapUnmanaged(Ref, Expr, RefHashCtx, fals
 pub const TsEnumsMap = std.ArrayHashMapUnmanaged(Ref, bun.StringHashMapUnmanaged(InlinedEnumValue), RefHashCtx, false);
 var empty_u32s: [0]u32 = undefined;
 var empty_stmts: [0]Stmt = undefined;
+var empty_strings: [0][]const u8 = undefined;
 pub const empty = Ast{ .parts = .{}, .runtime_imports = .{} };
 pub const Class = G.Class;
 const Runtime = runtime_pkg.Runtime;

@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 // --- Multithreading Synchronization Primitives (cap:sync) ---
@@ -628,13 +628,13 @@ _ = makeDirectory(entry, dest, path, path_slice);
         client.out_fd = null;
 },
 .file => {
-const mode = (if (comptime Environment.isWindows) (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(bun.Mode, @enumFromInt(0)) else if (comptime @typeInfo(bun.Mode) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(0)) else cp_cast_int(bun.Mode, 0)) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 0) else @as(bun.Mode, 0)) else @as(bun.Mode, @intCast(((entry.perm() & 511) | 438))));
+const mode = (if (comptime Environment.isWindows) (blk_as_8: { const __cp_cv_8 = 0; break :blk_as_8 (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_8)) == .int or @typeInfo(@TypeOf(__cp_cv_8)) == .comptime_int)) @as(bun.Mode, @enumFromInt(__cp_cv_8)) else if (comptime @typeInfo(bun.Mode) == .int) cp_cast_int(bun.Mode, __cp_cv_8) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, __cp_cv_8) else @as(bun.Mode, __cp_cv_8)); }) else @as(bun.Mode, @intCast(((entry.perm() & 511) | 438))));
         const fd = try openOutputFile(dest, path, path_slice, mode);
         client.entry_count = (client.entry_count + 1);
         if (comptime Environment.isLinux) {
             const size: usize = @intCast(@max(entry.size(), 0));
             if ((size > 1000000)) {
-                _ = (blk_catch_6: { break :blk_catch_6 ((bun.sys.preallocate_file(fd.cast(), 0, (if (comptime @typeInfo(@TypeOf(size)) == .@"enum") cp_cast_int(i32, @intFromEnum(size)) else if (comptime @typeInfo(@TypeOf(size)) == .pointer and @typeInfo(@TypeOf(size)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(size)) else cp_cast_int(i32, size)))) catch |__ce_6| { _ = &__ce_6;  }); });
+                _ = (blk_catch_6: { break :blk_catch_6 ((bun.sys.preallocate_file(fd.cast(), 0, cp_cast_int(i32, size))) catch |__ce_6| { _ = &__ce_6;  }); });
             }
         }
         client.out_fd = fd;
@@ -869,7 +869,7 @@ pub fn npmEntryDestinationOS(raw_path: []const bun.OSPathChar, out_buf: *bun.OSP
                 _ = &ch;
                 switch ((ch.*).*) {
 '|', '<', '>', '?', ':' => {
-(ch.*).* = ((ch.*).* + (if (comptime @typeInfo(bun.OSPathChar) == .@"enum" and (@typeInfo(@TypeOf(61440)) == .int or @typeInfo(@TypeOf(61440)) == .comptime_int)) @as(bun.OSPathChar, @enumFromInt(61440)) else if (comptime @typeInfo(bun.OSPathChar) == .int) (if (comptime @typeInfo(@TypeOf(61440)) == .@"enum") cp_cast_int(bun.OSPathChar, @intFromEnum(61440)) else if (comptime @typeInfo(@TypeOf(61440)) == .pointer and @typeInfo(@TypeOf(61440)).pointer.size != .slice) cp_cast_int(bun.OSPathChar, @intFromPtr(61440)) else cp_cast_int(bun.OSPathChar, 61440)) else if (comptime @typeInfo(bun.OSPathChar) == .float) cp_cast_float(bun.OSPathChar, 61440) else @as(bun.OSPathChar, 61440)));
+(ch.*).* = ((ch.*).* + (blk_as_11: { const __cp_cv_11 = 61440; break :blk_as_11 (if (comptime @typeInfo(bun.OSPathChar) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_11)) == .int or @typeInfo(@TypeOf(__cp_cv_11)) == .comptime_int)) @as(bun.OSPathChar, @enumFromInt(__cp_cv_11)) else if (comptime @typeInfo(bun.OSPathChar) == .int) cp_cast_int(bun.OSPathChar, __cp_cv_11) else if (comptime @typeInfo(bun.OSPathChar) == .float) cp_cast_float(bun.OSPathChar, __cp_cv_11) else @as(bun.OSPathChar, __cp_cv_11)); }));
 },
 else => {
 
@@ -887,12 +887,12 @@ pub fn writeDataBlock(client: *TarballStream, fd: bun.FD, block: lib.Archive.Blo
         if ((data.len == 0)) {
             return;
         }
-        client.entry_final_offset = @max(client.entry_final_offset, (block.offset + (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else if (comptime @typeInfo(@TypeOf(data.len)) == .pointer and @typeInfo(@TypeOf(data.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(data.len)) else cp_cast_int(i32, data.len)))) == .@"enum") cp_cast_int(i64, @intFromEnum((if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else if (comptime @typeInfo(@TypeOf(data.len)) == .pointer and @typeInfo(@TypeOf(data.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(data.len)) else cp_cast_int(i32, data.len)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else if (comptime @typeInfo(@TypeOf(data.len)) == .pointer and @typeInfo(@TypeOf(data.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(data.len)) else cp_cast_int(i32, data.len)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else if (comptime @typeInfo(@TypeOf(data.len)) == .pointer and @typeInfo(@TypeOf(data.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(data.len)) else cp_cast_int(i32, data.len)))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr((if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else if (comptime @typeInfo(@TypeOf(data.len)) == .pointer and @typeInfo(@TypeOf(data.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(data.len)) else cp_cast_int(i32, data.len)))) else cp_cast_int(i64, (if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else if (comptime @typeInfo(@TypeOf(data.len)) == .pointer and @typeInfo(@TypeOf(data.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(data.len)) else cp_cast_int(i32, data.len))))));
+        client.entry_final_offset = @max(client.entry_final_offset, (block.offset + cp_cast_int(i64, cp_cast_int(i32, data.len))));
         if (comptime Environment.isPosix) {
             if (client.use_pwrite) {
                 switch (file.pwriteAll(data, block.offset)) {
 .result => {
-client.entry_actual_offset = @max(client.entry_actual_offset, (block.offset + (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else if (comptime @typeInfo(@TypeOf(data.len)) == .pointer and @typeInfo(@TypeOf(data.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(data.len)) else cp_cast_int(i32, data.len)))) == .@"enum") cp_cast_int(i64, @intFromEnum((if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else if (comptime @typeInfo(@TypeOf(data.len)) == .pointer and @typeInfo(@TypeOf(data.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(data.len)) else cp_cast_int(i32, data.len)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else if (comptime @typeInfo(@TypeOf(data.len)) == .pointer and @typeInfo(@TypeOf(data.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(data.len)) else cp_cast_int(i32, data.len)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else if (comptime @typeInfo(@TypeOf(data.len)) == .pointer and @typeInfo(@TypeOf(data.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(data.len)) else cp_cast_int(i32, data.len)))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr((if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else if (comptime @typeInfo(@TypeOf(data.len)) == .pointer and @typeInfo(@TypeOf(data.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(data.len)) else cp_cast_int(i32, data.len)))) else cp_cast_int(i64, (if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else if (comptime @typeInfo(@TypeOf(data.len)) == .pointer and @typeInfo(@TypeOf(data.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(data.len)) else cp_cast_int(i32, data.len))))));
+client.entry_actual_offset = @max(client.entry_actual_offset, (block.offset + cp_cast_int(i64, cp_cast_int(i32, data.len))));
                 return;
 },
 .err => {
@@ -931,7 +931,7 @@ return error.Fail;
         }
         switch (file.writeAll(data)) {
 .result => {
-client.entry_actual_offset = (client.entry_actual_offset + (if (comptime @typeInfo(@TypeOf(data.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(data.len)) else if (comptime @typeInfo(@TypeOf(data.len)) == .pointer and @typeInfo(@TypeOf(data.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(data.len)) else cp_cast_int(i32, data.len)));
+client.entry_actual_offset = (client.entry_actual_offset + cp_cast_int(i32, data.len));
 },
 .err => |e| {
 return bun.errnoToZigErr(e.errno);
@@ -1035,7 +1035,7 @@ pub fn populateResult(client: *TarballStream, task: *Task) void {
 .github, .remote_tarball, .local_tarball => (if (tarball.integrity.tag.isSupported()) tarball.integrity else client.hasher.final()),
 else => tarball.integrity,
 });
-        const tarball_ig: ?Integrity = (if (((tarball.resolution.tag == .local_tarball) or (tarball.resolution.tag == .remote_tarball))) (if ((final_integrity.tag == .sha512)) final_integrity else null) else null);
+        const tarball_ig: ?Integrity = (if (((tarball.resolution.tag == .local_tarball) or (tarball.resolution.tag == .remote_tarball))) (if (final_integrity.tag.isSupported()) final_integrity else null) else null);
         var result = (blk_catch_18: { break :blk_catch_18 ((tarball.moveToCacheDirectoryWithIntegrity((&task.log), client.tmpname, name, basename, client.resolved_github_dirname, tarball_ig)) catch |e| { _ = &e; task.err = e;
         task.status = .fail;
         return; }); });
@@ -1085,15 +1085,15 @@ const lib = bun.libarchive.lib;
 const string = []const u8;
 
 pub fn archiveReadCallback(_: *lib.struct_archive, ctx: *anyopaque, out_buffer: [*c]*const anyopaque) callconv(.c) lib.la_ssize_t {
-        const stream: *TarballStream = (blk_u_10: {
-        break :blk_u_10 @ptrCast(@alignCast(ctx));
+        const stream: *TarballStream = (blk_u_12: {
+        break :blk_u_12 @ptrCast(@alignCast(ctx));
 
 });
         const remaining = stream.reading.items[stream.read_pos..];
         if ((remaining.len > 0)) {
             out_buffer.* = remaining.ptr;
             stream.read_pos = stream.reading.items.len;
-            return (if (comptime @typeInfo(@TypeOf(remaining.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(remaining.len)) else if (comptime @typeInfo(@TypeOf(remaining.len)) == .pointer and @typeInfo(@TypeOf(remaining.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(remaining.len)) else cp_cast_int(i32, remaining.len));
+            return cp_cast_int(i32, remaining.len);
         }
         _ = (if (comptime @typeInfo(@TypeOf(stream.mutex)) == .pointer) (stream.mutex) else &(stream.mutex)).lock();
         const has_pending = (stream.pending.items.len > 0);
@@ -1105,7 +1105,7 @@ pub fn archiveReadCallback(_: *lib.struct_archive, ctx: *anyopaque, out_buffer: 
             if ((again.len > 0)) {
                 out_buffer.* = again.ptr;
                 stream.read_pos = stream.reading.items.len;
-                return (if (comptime @typeInfo(@TypeOf(again.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(again.len)) else if (comptime @typeInfo(@TypeOf(again.len)) == .pointer and @typeInfo(@TypeOf(again.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(again.len)) else cp_cast_int(i32, again.len));
+                return cp_cast_int(i32, again.len);
             }
         }
         if (closed) {

@@ -1,10 +1,14 @@
 #include "root.h"
 #include "BunClientData.h"
+#include "ZigGlobalObject.h"
+#include "JSNextTickQueue.h"
 
 #include <JavaScriptCore/VM.h>
 #include <JavaScriptCore/Heap.h>
+#include <JavaScriptCore/MicrotaskQueue.h>
 
 extern "C" int Bun__defaultRemainingRunsUntilSkipReleaseAccess;
+extern "C" size_t Bun__EventLoop__queuedTaskCount();
 static thread_local int pendingIdleGCWaitSteps = 0;
 
 extern "C" void Bun__noteIdleGCRequested()
@@ -12,9 +16,11 @@ extern "C" void Bun__noteIdleGCRequested()
     pendingIdleGCWaitSteps = 8;
 }
 
-extern "C" void Bun__JSC_onBeforeWait(JSC::VM* _Nonnull vm)
+// Returns whether a finalizer queued a task, in which case the wait must not block.
+extern "C" bool Bun__JSC_onBeforeWait(JSC::VM* _Nonnull vm)
 {
     ASSERT(vm);
+    const size_t queuedTasks = Bun__EventLoop__queuedTaskCount();
     const bool previouslyHadAccess = vm->heap.hasAccess();
     // sanity check for debug builds to ensure we're not doing a
     // use-after-free here
@@ -74,4 +80,12 @@ extern "C" void Bun__JSC_onBeforeWait(JSC::VM* _Nonnull vm)
             vm->didEnterVM = false;
         }
     }
+    return Bun__EventLoop__queuedTaskCount() > queuedTasks;
+}
+
+// Whether a checkpoint has something to run: a scheduled tick, a queued microtask, or a rejection that is still to be reported.
+extern "C" bool Bun__hasJobsForCheckpoint(Zig::GlobalObject* globalObject)
+{
+    auto* nextTickQueue = globalObject->m_nextTickQueue.get();
+    return (nextTickQueue && !nextTickQueue->isEmpty()) || !globalObject->vm().defaultMicrotaskQueue().isEmpty() || globalObject->hasRejectedPromisesToReport();
 }

@@ -6,19 +6,48 @@ pub let Bun__Node__ProcessTitle: string? = null;
 
 @c {
     fn Bun__WebView__hostMain(fd: i32): noreturn;
+    fn Bun__AOT__evaluateEntryModulePromise(global_object: *bun.jsc.JSGlobalObject!, module_index: u32): bun.jsc.JSValue;
+}
+
+fn onAotUnhandledRejection(vm: *bun.jsc.VirtualMachine, _: *bun.jsc.JSGlobalObject, value: bun.jsc.JSValue) {
+    vm.exit_handler.exit_code = 1;
+    vm.runErrorHandler(value, vm.onUnhandledRejectionExceptionList);
 }
 
 struct AotEventLoopRunner {
     vm: *bun.jsc.VirtualMachine,
+    ok: bool = false,
 
     fn run(*_) {
         const vm = _.vm;
+        const entry_val = unsafe { Bun__AOT__evaluateEntryModulePromise(@ptrCast(vm.global), 0) };
+        if (entry_val == .zero) {
+            _.ok = false;
+            vm.exit_handler.exit_code = 1;
+            return;
+        }
+        _.ok = true;
+        let entry_promise = bun.jsc.Strong.Optional.create(entry_val, vm.global);
+        defer entry_promise.deinit();
+
         while (vm.isEventLoopAlive()) {
             vm.tick();
             vm.eventLoop().autoTickActive();
         }
         vm.onBeforeExit();
         vm.global.handleRejectedPromises();
+        if (val := entry_promise.get()) {
+            if (promise := val.asPromise()) {
+                if (promise.status() == .rejected) {
+                    _.ok = false;
+                    vm.exit_handler.exit_code = 1;
+                    if (vm.unhandled_error_counter == 0) {
+                        promise.setHandled();
+                        vm.runErrorHandler(promise.result(vm.global.vm()), vm.onUnhandledRejectionExceptionList);
+                    }
+                }
+            }
+        }
         vm.onExit();
     }
 }
@@ -568,27 +597,33 @@ pub struct Command {
                             allocator: bun.default_allocator,
                             passthrough: bun.argv[@min(1, bun.argv.len)..],
                         };
+                        context_data.args.target = .bun;
                         global_cli_ctx = unsafe { @ptrCast(&context_data) };
                         bun.ast.Expr.Data.Store.create();
                         bun.ast.Stmt.Data.Store.create();
-                        let aot_arena = std.heap.ArenaAllocator.init(bun.default_allocator);
+                        let aot_arena = bun.allocators.MimallocArena.init();
                         let vm = bun.jsc.VirtualMachine.initWithModuleGraph({
                             allocator: aot_arena.allocator(),
                             log: log,
-                            args: api.TransformOptions.empty(),
+                            args: context_data.args,
                             graph: graph,
                             is_main_thread: true,
                         })?;
+                        vm.@"arena" = unsafe { &aot_arena };
+                        vm.allocator = vm.@"arena".allocator();
                         vm.argv = context_data.passthrough;
                         vm.main = if (bun.argv.len > 0) bun.argv[0] else "/$bunfs/root/main";
-                        const ok = aot_embed.evaluateEntryModule(unsafe { @ptrCast(vm.global) }, 0);
-                        if (ok) {
-                            let runner = AotEventLoopRunner{ vm: vm };
-                            const callback = bun.jsc.OpaqueWrap(AotEventLoopRunner, AotEventLoopRunner.run);
-                            vm.global.vm().holdAPILock(&runner, callback);
-                        }
+                        vm.transpiler.resolver.env_loader = vm.transpiler.env;
+                        bun_js.applyStandaloneRuntimeFlags(&vm.transpiler, graph);
+                        vm.loadExtraEnvAndSourceCodePrinter();
+                        vm.is_main_thread = true;
+                        bun.jsc.VirtualMachine.is_main_thread_vm = true;
+                        vm.onUnhandledRejection = &onAotUnhandledRejection;
+                        let runner = AotEventLoopRunner{ vm: vm };
+                        const callback = bun.jsc.OpaqueWrap(AotEventLoopRunner, AotEventLoopRunner.run);
+                        vm.global.vm().holdAPILock(&runner, callback);
                         Output.flush();
-                        if (!ok) {
+                        if (!runner.ok) {
                             Global.exit(1);
                         }
                         if (vm.exit_handler.exit_code != 0) {

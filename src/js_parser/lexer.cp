@@ -182,6 +182,7 @@ fn NewLexer_(
         has_no_side_effects_comment_before: bool = false,
         has_no_side_effect_comment_before: bool = false,
         preserve_all_comments_before: bool = false,
+        legal_comments: bun.options.LegalComments = .marked_inline,
         is_legacy_octal_literal: bool = false,
         is_log_disabled: bool = false,
         comments_to_preserve_before: std.array_list.Managed(js_ast.G.Comment),
@@ -1914,7 +1915,7 @@ fn NewLexer_(
 
         static fn scanCommentText(lexer: *LexerType, for_pragma: bool) {
             const text = lexer.source.contents[lexer.start..lexer.end];
-            const has_legal_annotation = text.len > 2 && text[2] == '!';
+            const has_legal_annotation = lexer.legal_comments.isInline(ast_trivia.isMarkedComment(text)) && ast_trivia.isLegalComment(text);
             const is_multiline_comment = text.len > 1 && text[1] == '*';
 
             if (lexer.track_comments)
@@ -3465,6 +3466,7 @@ struct InvalidEscapeSequenceFormatter {
 type string = []const u8;
 
 import FeatureFlags from "../bun_core/feature_flags.zig";
+import ast_trivia from "../ast/trivia.zig";
 import JSIdentifier from "./lexer/identifier.zig";
 import tables from "./lexer_tables.zig";
 

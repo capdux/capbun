@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -478,7 +478,18 @@ var name: []const u8 = js_ast.ClauseItem.default_alias;
             return;
 },
 .s_class => |cls| {
-_ = p.visitClass(s2.loc, (&cls.class), data.default_name.ref.?);
+const prev_class_temps = p.pending_class_temp_refs;
+            const prev_ctor_scope = p.last_ctor_scope;
+            p.pending_class_temp_refs = .{};
+            p.last_ctor_scope = null;
+            defer {
+            {
+                _ = p.pending_class_temp_refs.deinit(p.allocator);
+                p.pending_class_temp_refs = prev_class_temps;
+                p.last_ctor_scope = prev_ctor_scope;
+            }
+            }
+            _ = p.visitClass(s2.loc, (&cls.class), data.default_name.ref.?);
             if (p.is_control_flow_dead) {
                 return;
             }
@@ -608,6 +619,17 @@ pub fn s_class(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.Class) !v
                 if (mark_as_dead) {
                     p.is_control_flow_dead = original_is_dead;
                 }
+            }
+            }
+            const prev_class_temps = p.pending_class_temp_refs;
+            const prev_ctor_scope = p.last_ctor_scope;
+            p.pending_class_temp_refs = .{};
+            p.last_ctor_scope = null;
+            defer {
+            {
+                _ = p.pending_class_temp_refs.deinit(p.allocator);
+                p.pending_class_temp_refs = prev_class_temps;
+                p.last_ctor_scope = prev_ctor_scope;
             }
             }
             _ = p.visitClass(stmt.loc, (&data.class), Ref.None);
@@ -990,7 +1012,10 @@ pub fn s_with(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.With) !voi
     }
     
 pub fn s_while(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.While) !void {
+            const old_in_loop_head = p.fn_or_arrow_data_visit.is_in_loop_head;
+            p.fn_or_arrow_data_visit.is_in_loop_head = true;
             data.test_ = p.visitExpr(data.test_);
+            p.fn_or_arrow_data_visit.is_in_loop_head = old_in_loop_head;
             data.body = p.visitLoopBody(data.body);
             data.test_ = SideEffects.simplifyBoolean(p, data.test_);
             const result = SideEffects.toBoolean(p, data.test_.data);
@@ -1002,7 +1027,10 @@ pub fn s_while(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.While) !v
     
 pub fn s_do_while(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.DoWhile) !void {
             data.body = p.visitLoopBody(data.body);
+            const old_in_loop_head = p.fn_or_arrow_data_visit.is_in_loop_head;
+            p.fn_or_arrow_data_visit.is_in_loop_head = true;
             data.test_ = p.visitExpr(data.test_);
+            p.fn_or_arrow_data_visit.is_in_loop_head = old_in_loop_head;
             data.test_ = SideEffects.simplifyBoolean(p, data.test_);
             _ = try stmts.append(stmt.*);
     }
@@ -1114,6 +1142,8 @@ else => {
     
 pub fn s_for(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.For) !void {
             _ = ((p.pushScopeForVisitPass(.block, stmt.loc)) catch unreachable);
+            const old_in_loop_head = p.fn_or_arrow_data_visit.is_in_loop_head;
+            p.fn_or_arrow_data_visit.is_in_loop_head = true;
             if (data.init) |initst| {
                 _ = &initst;
                 data.init = p.visitForLoopInit(initst, false);
@@ -1130,6 +1160,7 @@ pub fn s_for(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.For) !void 
                 _ = &update;
                 data.update = p.visitExpr(update);
             }
+            p.fn_or_arrow_data_visit.is_in_loop_head = old_in_loop_head;
             data.body = p.visitLoopBody(data.body);
             if (data.init) |for_init| {
                 _ = &for_init;
@@ -1153,8 +1184,11 @@ pub fn s_for_in(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.ForIn) !
                 defer {
                 _ = p.popScope();
                 }
+                const old_in_loop_head = p.fn_or_arrow_data_visit.is_in_loop_head;
+                p.fn_or_arrow_data_visit.is_in_loop_head = true;
                 _ = p.visitForLoopInit(data.init, true);
                 data.value = p.visitExpr((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value));
+                p.fn_or_arrow_data_visit.is_in_loop_head = old_in_loop_head;
                 data.body = p.visitLoopBody(data.body);
                 if (((data.init.data == .s_local) and (data.init.data.s_local.kind == .k_var))) {
                     var local = data.init.data.s_local;
@@ -1185,8 +1219,11 @@ pub fn s_for_of(p: *P, stmts: *ListManaged(Stmt), stmt: *Stmt, data: *S.ForOf) !
             defer {
             _ = p.popScope();
             }
+            const old_in_loop_head = p.fn_or_arrow_data_visit.is_in_loop_head;
+            p.fn_or_arrow_data_visit.is_in_loop_head = true;
             _ = p.visitForLoopInit(data.init, true);
             data.value = p.visitExpr((if (@typeInfo(@TypeOf(data)) == .@"enum") @intFromEnum(data) else data.value));
+            p.fn_or_arrow_data_visit.is_in_loop_head = old_in_loop_head;
             data.body = p.visitLoopBody(data.body);
             if ((data.init.data == .s_local)) {
                 if ((data.init.data.s_local.kind == .k_var)) {

@@ -1,5 +1,6 @@
 // Source: bun-v1.5.0 src/css/printer.rs | Eco: standalone
 import css from "./css_parser.zig";
+import css_comments from "./comments.zig";
 import css_values from "./values/values.zig";
 const DashedIdent = css_values.ident.DashedIdent;
 pub const Error = css.Error;
@@ -80,6 +81,7 @@ pub struct PrinterOptions {
     line_limit: u32 = 0,
     /// Fill in `ToCssResult.mappings`.
     add_source_mappings: bool = false,
+    legal_comments: bun.options.LegalComments = .marked_inline,
 
     static fn default(): PrinterOptions {
         return {
@@ -199,6 +201,8 @@ pub struct Printer {
     prefix_expansion_bytes: usize = 0,
     /// Running count of `&` expansions for the current rule prelude.
     nesting_expansion_count: usize = 0,
+    legal_comments: bun.options.LegalComments = .marked_inline,
+    unprinted_legal_comments: []const css_comments.LegalComment = [],
     // TODO: finish the fields
 
     @tls pub let in_debug_fmt: if (bun.Environment.isDebug) bool else u0 = if (bun.Environment.isDebug) false else 0;
@@ -346,7 +350,71 @@ pub struct Printer {
                 column: 1,
             },
             symbols: symbols,
+            legal_comments: options.legal_comments,
         };
+    }
+
+    pub fn printLeadingLegalComments(*_, comments: []const css_comments.LegalComment): PrintErr!void {
+        _.unprinted_legal_comments = comments;
+        while (_.unprinted_legal_comments.len > 0 && _.unprinted_legal_comments[0].position == .Leading) {
+            const comment = _.unprinted_legal_comments[0];
+            _.unprinted_legal_comments = _.unprinted_legal_comments[1..];
+            _.printOneLegalComment(comment)?;
+        }
+    }
+
+    pub fn printLegalCommentsBefore(*_, rule_loc: Location): PrintErr!void {
+        while (_.unprinted_legal_comments.len > 0) {
+            const it = _.unprinted_legal_comments[0];
+            const is_before = it.loc.line < rule_loc.line || (it.loc.line == rule_loc.line && it.loc.column <= rule_loc.column);
+            if (!is_before) break;
+            _.unprinted_legal_comments = _.unprinted_legal_comments[1..];
+            _.printOneLegalComment(it)?;
+        }
+    }
+
+    pub fn printRemainingLegalComments(*_): PrintErr!void {
+        while (_.unprinted_legal_comments.len > 0) {
+            const comment = _.unprinted_legal_comments[0];
+            _.unprinted_legal_comments = _.unprinted_legal_comments[1..];
+            _.printOneLegalComment(comment)?;
+        }
+    }
+
+    fn printOneLegalComment(*_, comment: css_comments.LegalComment): PrintErr!void {
+        if (!_.legal_comments.isInline(comment.isMarked())) return;
+        const text = comment.text;
+        let line_start: usize = 0;
+        let first_line = true;
+        let i: usize = 0;
+        while (i <= text.len) : (i += 1) {
+            if (i == text.len || text[i] == '\n') {
+                if (!first_line) {
+                    if (_.minify) {
+                        _.writeChar('\n')?;
+                    } else {
+                        _.newline()?;
+                    }
+                }
+                first_line = false;
+                const line = text[line_start..i];
+                let pos: usize = 0;
+                while (pos < line.len) {
+                    if (pos + 7 <= line.len && std.ascii.eqlIgnoreCase(line[pos..pos + 7], "</style")) {
+                        _.writeStr("<\\/")?;
+                        _.writeStr(line[pos + 2..pos + 7])?;
+                        pos += 7;
+                    } else {
+                        let next_pos = pos + 1;
+                        while (next_pos < line.len && line[next_pos] != '<') : (next_pos += 1) {}
+                        _.writeStr(line[pos..next_pos])?;
+                        pos = next_pos;
+                    }
+                }
+                line_start = i + 1;
+            }
+        }
+        _.newline()?;
     }
 
     pub inline fn getImportRecords(*_): PrintErr!*const bun.BabyList(bun.ImportRecord) {

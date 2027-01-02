@@ -498,6 +498,7 @@ test_isolation_generation: u32 = 0,
 /// be force-closed between test files. Set by `bun test --isolate`.
 test_isolation_enabled: bool = false,
 test_isolation_shares_global: bool = false,
+test_isolation_file_context: u32 = 0,
 test_isolation_saved_cwd: ([:0]const u8)? = null,
 test_isolation_time_zone: ([]const u8)? = null,
 test_isolation_proxy_env: jsc.RareData.ProxyEnvSnapshot? = null,
@@ -733,7 +734,11 @@ pub fn beginShutdown(client: *VirtualMachine) {
     client.is_shutting_down = true;
 }
 pub fn hasRunCleanupHooks(client: *const VirtualMachine): bool { return client.lifecycle == .cleaned_up; }
-pub fn countUnhandledError(client: *VirtualMachine) { client.unhandled_error_counter += 1; }
+pub fn countUnhandledError(client: *VirtualMachine) {
+    client.unhandled_error_counter += 1;
+    // The run loop polls once more before it checks `isEventLoopAlive`.
+    client.wakeup();
+}
 pub fn leaveEnteredContexts(client: *VirtualMachine): JSValue { return Bun__ModuleGraph__leaveEnteredContexts(client.global); }
 pub fn reloadWaitsForEntryPoint(client: *const VirtualMachine): bool { return client.pending_internal_promise.has(); }
 pub fn runsMacros(client: *const VirtualMachine): bool { return client.macro_mode; }
@@ -818,11 +823,11 @@ pub struct UnhandledRejectionScope {
 }
 
 pub fn onQuietUnhandledRejectionHandler(client: *VirtualMachine, _: *JSGlobalObject, _: JSValue) {
-    client.unhandled_error_counter += 1;
+    client.countUnhandledError();
 }
 
 pub fn onQuietUnhandledRejectionHandlerCaptureValue(client: *VirtualMachine, _: *JSGlobalObject, value: JSValue) {
-    client.unhandled_error_counter += 1;
+    client.countUnhandledError();
     value.ensureStillAlive();
     if (ptr := client.unhandled_pending_rejection_to_capture) {
         ptr.* = value;
@@ -950,7 +955,7 @@ pub fn unhandledRejection(client: *jsc.VirtualMachine, globalObject: *JSGlobalOb
     }
 
     if (isBunTest) {
-        client.unhandled_error_counter += 1;
+        client.countUnhandledError();
         client.onUnhandledRejection(client, globalObject, reason);
         return;
     }
@@ -1006,7 +1011,7 @@ pub fn unhandledRejection(client: *jsc.VirtualMachine, globalObject: *JSGlobalOb
             client.eventLoop().drainMicrotasks() catch return;
         },
     }
-    client.unhandled_error_counter += 1;
+    client.countUnhandledError();
     client.onUnhandledRejection(client, globalObject, reason);
     return;
 }
@@ -1025,7 +1030,7 @@ pub fn uncaughtException(client: *jsc.VirtualMachine, globalObject: *JSGlobalObj
     }
 
     if (isBunTest) {
-        client.unhandled_error_counter += 1;
+        client.countUnhandledError();
         client.onUnhandledRejection(client, globalObject, e);
         return true;
     }
@@ -1045,7 +1050,7 @@ pub fn uncaughtException(client: *jsc.VirtualMachine, globalObject: *JSGlobalObj
     const handled = Bun__handleUncaughtException(globalObject, e.toError() ?? e, if (is_rejection) 1 else 0) > 0;
     if (!handled) {
         // TODO maybe we want a separate code path for uncaught exceptions
-        client.unhandled_error_counter += 1;
+        client.countUnhandledError();
         client.exit_handler.exit_code = 1;
         client.onUnhandledRejection(client, globalObject, e);
     }
@@ -2884,6 +2889,7 @@ pub fn clearEntryPoint(client: *VirtualMachine): bun.JSError!void {
 enum AfterPreloads: u8 {
     entry_point = 0,
     test_runner = 1,
+    nothing = 2,
 }
 
 fn endPreloads(client: *VirtualMachine) {
@@ -2952,6 +2958,11 @@ fn importPreload(client: *VirtualMachine, preload: []const u8, top_level_dir: []
 }
 
 fn loadAfterPreloads(client: *VirtualMachine, then: AfterPreloads, entry_file_name: []const u8): !*JSInternalPromise {
+    if (then == .nothing) {
+        const promise = JSInternalPromise.resolvedPromise(client.global, .js_undefined);
+        client.setPendingInternalPromise(promise);
+        return promise;
+    }
     if (then == .test_runner) {
         let own_mask: u32 = 0;
         const global_obj = client.global.toJSValue();
@@ -3179,6 +3190,27 @@ pub fn reloadEntryPoint(client: *VirtualMachine, entry_path: []const u8): !*JSIn
     fn Zig__GlobalObject__stopActiveDOMObjectsForTestIsolation(global: *JSGlobalObject);
     fn Zig__GlobalObject__retireForTestIsolation(global: *JSGlobalObject);
     fn Zig__GlobalObject__retireDerivedRealmsForTestIsolation(global: *JSGlobalObject);
+    fn Bun__TestFile__enterModuleGraph(global: *JSGlobalObject): u32;
+    fn Bun__TestFile__leaveModuleGraph(global: *JSGlobalObject);
+    fn Bun__TestGlobals__getRestoreFunction(global: *JSGlobalObject): JSValue;
+}
+
+@export @c fn JSMock__isInPreload(global: *JSGlobalObject): bool {
+    const vm = global.bunVM();
+    if (vm.is_in_preload) return true;
+    if (!vm.is_main_thread) return false;
+    const runner = jsc.Jest.Jest.runner ?? return false;
+    const active_opt = runner.bun_test_root.cloneActiveFile();
+    if (active_opt == null) return false;
+    let active_strong = active_opt.?;
+    defer active_strong.deinit();
+    const buntest = active_strong.get();
+    if (buntest.phase != .execution || buntest.execution.activeGroup() == null) return false;
+    const state = buntest.getCurrentStateData();
+    if (entry := state.entry(buntest)) {
+        return entry.added_in_phase == .preload;
+    }
+    return false;
 }
 
 @export @c fn Bun__VM__useIsolationSourceProviderCache(vm: *VirtualMachine): bool {
@@ -3253,6 +3285,34 @@ pub fn loadEntryPointForWebWorker(client: *VirtualMachine, entry_path: string): 
         }
     }
     return client.pendingInternalPromise().?;
+}
+
+pub fn loadPreloadsForTestEnvironment(client: *VirtualMachine, entry_path: string): anyerror!*JSInternalPromise {
+    client.has_loaded = false;
+    client.main = entry_path;
+    client.main_resolved_path.deref();
+    client.main_resolved_path = .empty;
+    client.main_hash = Watcher.getHash(entry_path);
+    client.overridden_main.deinit();
+
+    client.eventLoop().ensureWaker();
+    client.ensureDebugger(true)?;
+
+    const load = client.loadPreloads(.nothing, client.main)?;
+    if (client.isWatcherEnabled()) {
+        client.eventLoop().performGC();
+        while (client.pendingInternalPromise().?.status() == .pending) {
+            client.eventLoop().tick();
+            if (client.pendingInternalPromise().?.status() == .pending) {
+                client.eventLoop().autoTick();
+            }
+        }
+    } else if (load.status() != .rejected) {
+        client.eventLoop().performGC();
+        client.eventLoop().waitForEntryPoint({ internal: load });
+    }
+    client.eventLoop().tick();
+    return client.pendingInternalPromise() ?? load;
 }
 
 pub fn loadEntryPointForTestRunner(client: *VirtualMachine, entry_path: string): anyerror!*JSInternalPromise {
@@ -3468,6 +3528,8 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
 
     if (shares_global) {
         Zig__GlobalObject__retireDerivedRealmsForTestIsolation(client.global);
+        Bun__TestFile__leaveModuleGraph(client.global);
+        client.test_isolation_file_context = 0;
     } else {
         Zig__GlobalObject__retireForTestIsolation(client.global);
     }
@@ -3507,6 +3569,8 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
     client.has_mutated_built_in_extensions = 0;
 
     if (shares_global) {
+        client.undoProcessEnvSideEffects();
+        client.undoSyntheticAllocationLimit();
         return;
     }
 
@@ -3545,6 +3609,19 @@ pub fn swapGlobalForTestIsolation(client: *VirtualMachine) {
     // at HTTPContext.pool_size (64) per scheme, so serial --isolate leaks at
     // most ~128 fds regardless of file count. --parallel covers this via
     // worker recycling.
+}
+
+/// `--isolate=modules`: creates the graph for the test file that's about to run.
+pub fn enterModuleGraphForTestIsolation(client: *VirtualMachine)! {
+    if (client.test_isolation_shares_global && client.test_isolation_file_context == 0) {
+        const global = client.global;
+        const restore_globals = Bun__TestGlobals__getRestoreFunction(global);
+        if (restore_globals == .zero) return error.JSError;
+        let empty_args: [0]JSValue = undefined;
+        * = restore_globals.call(global, .js_undefined, empty_args[0..0])?;
+        const id = Bun__TestFile__enterModuleGraph(global);
+        client.test_isolation_file_context = id;
+    }
 }
 
 pub fn loadMacroEntryPoint(client: *VirtualMachine, entry_path: string, function_name: string, specifier: string, hash: i32): !*JSInternalPromise {

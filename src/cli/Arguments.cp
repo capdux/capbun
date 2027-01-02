@@ -284,6 +284,7 @@ pub const build_only_params = [
     clap.parseParam("--sourcemap <STR>?               Build with sourcemaps - 'linked', 'inline', 'external', or 'none'") catch unreachable,
     clap.parseParam("--banner <STR>                   Add a banner to the bundled output such as \"use client\"; for a bundle being used with RSCs") catch unreachable,
     clap.parseParam("--footer <STR>                   Add a footer to the bundled output such as // built with bun!") catch unreachable,
+    clap.parseParam("--legal-comments <STR>           Where to place legal comments - 'none', 'inline', 'eof', 'linked', or 'external'") catch unreachable,
     clap.parseParam("--format <STR>                   Specifies the module format to build to. \"esm\", \"cjs\" and \"iife\" are supported. Defaults to \"esm\", or \"cjs\" with --bytecode.") catch unreachable,
     clap.parseParam("--root <STR>                     Root directory used for multiple entry points") catch unreachable,
     clap.parseParam("--splitting                      Enable code splitting") catch unreachable,
@@ -378,6 +379,7 @@ pub const test_only_params = [
     clap.parseParam("--changed <STR>?                 Only run test files affected by changed files according to git. Optionally pass a commit or branch to compare against.") catch unreachable,
     clap.parseParam("--isolate <STR>?                 Run each test file in a fresh global object. Leaked handles from one file cannot affect another. \"modules\": keep the global object and load each file's modules afresh.") catch unreachable,
     clap.parseParam("--environment <STR>              Default test environment: 'node' (default), 'jsdom', or 'happy-dom'.") catch unreachable,
+    clap.parseParam("--globals <STR>?                 Module that 'test', 'expect' and the other globals come from: 'bun' (default) uses \"vitest\" in files that import from it and \"bun:test\" elsewhere, 'vitest' uses it everywhere.") catch unreachable,
     clap.parseParam("--no-isolate                     With --parallel: let each worker keep one global and module registry across the files it runs (faster; files can see each other's leftovers).") catch unreachable,
     clap.parseParam("--parallel <NUMBER>?             Run test files in parallel using N worker processes. Implies --isolate. Defaults to CPU core count.") catch unreachable,
     clap.parseParam("--parallel-delay <NUMBER>        Milliseconds the first --parallel worker must be busy before spawning the rest. 0 spawns all immediately. Default 5.") catch unreachable,
@@ -974,6 +976,19 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             } else {
                 Output.prettyErrorln("<red>error<r>: --environment expects 'node', 'jsdom' or 'happy-dom', received \"{s}\"", .{env_name});
                 Global.exit(1);
+            }
+        }
+        // Vitest's --globals is a boolean, and Bun always defines the globals.
+        if (globals_name := args.option("--globals")) {
+            if (!strings.eqlComptime(globals_name, "") && !strings.eqlComptime(globals_name, "true") && !strings.eqlComptime(globals_name, "false")) {
+                if (strings.eqlComptime(globals_name, "bun")) {
+                    ctx.test_options.globals = .bun;
+                } else if (strings.eqlComptime(globals_name, "vitest")) {
+                    ctx.test_options.globals = .vitest;
+                } else {
+                    Output.prettyErrorln("<r><red>error<r>: --globals expects 'bun' or 'vitest', received \"{s}\"", .{globals_name});
+                    Global.exit(1);
+                }
             }
         }
         ctx.test_options.test_worker = args.flag("--test-worker");
@@ -1690,6 +1705,15 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
 
         if (footer := args.option("--footer")) {
             ctx.bundler_options.footer = footer;
+        }
+
+        if (value := args.option("--legal-comments")) {
+            if (mode := options.LegalComments.Map.get(value)) {
+                ctx.bundler_options.legal_comments = mode;
+            } else {
+                Output.errGeneric("Invalid value for --legal-comments: \"{s}\". Must be one of {s}", .{ value, options.LegalComments.values_str });
+                Global.exit(1);
+            }
         }
 
         const minify_flag = args.flag("--minify") || production;
