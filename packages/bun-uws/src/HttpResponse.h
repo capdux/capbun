@@ -18,6 +18,8 @@
 #ifndef UWS_HTTPRESPONSE_H
 #define UWS_HTTPRESPONSE_H
 
+extern "C" void Bun__DateHeaderTimer__start();
+
 /* An HttpResponse is the channel on which you send back a response */
 
 #include "AsyncSocket.h"
@@ -95,6 +97,7 @@ public:
         if (getHttpResponseData()->state & HttpResponseData<SSL>::HTTP_WROTE_DATE_HEADER) {
             return;
         }
+        Bun__DateHeaderTimer__start();
         /* Date is always written */
         writeHeader("Date", std::string_view(((LoopData *) us_loop_ext(us_socket_group_loop(us_socket_group((us_socket_t *) this))))->date, 29));
         getHttpResponseData()->state |= HttpResponseData<SSL>::HTTP_WROTE_DATE_HEADER;
@@ -118,7 +121,10 @@ public:
      * close, peer FIN), the response is complete and every outgoing byte has
      * been flushed. Returns true when the socket was closed. */
     bool closeIfDoneAndMarked(HttpResponseData<SSL> *httpResponseData) {
-        if (httpResponseData->shouldCloseConnection()) {
+        auto *httpContextData = HttpContext<SSL>::getSocketContextDataS((us_socket_t *) this);
+        if (httpResponseData->shouldCloseConnection()
+            && (!httpContextData->flags.httpAllowHalfOpen
+                || (httpResponseData->state & HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE))) {
             if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) == 0) {
                 if (((AsyncSocket<SSL> *) this)->getBufferedAmount() == 0) {
                     ((AsyncSocket<SSL> *) this)->shutdown();
@@ -923,7 +929,10 @@ public:
 
             /* If we have no backbuffer and we are connection close and we responded fully then close */
             HttpResponseData<SSL> *httpResponseData = getHttpResponseData();
-            if (httpResponseData->shouldCloseConnection()) {
+            auto *httpContextData = HttpContext<SSL>::getSocketContextDataS((us_socket_t *) this);
+            if (httpResponseData->shouldCloseConnection()
+                && (!httpContextData->flags.httpAllowHalfOpen
+                    || (httpResponseData->state & HttpResponseData<SSL>::HTTP_CONNECTION_CLOSE))) {
                 if ((httpResponseData->state & HttpResponseData<SSL>::HTTP_RESPONSE_PENDING) == 0) {
                     if (((AsyncSocket<SSL> *) this)->getBufferedAmount() == 0) {
                         ((AsyncSocket<SSL> *) this)->shutdown();

@@ -81,7 +81,7 @@ export @extern class InternalLoopData {
     }
 
     pub fn shouldEnableDateHeaderTimer(): bool {
-        return _.sweep_timer_count > 0;
+        return false;
     }
 
     /// Tag values: 1 = `jsc.EventLoop`, 2 = `jsc.MiniEventLoop`.

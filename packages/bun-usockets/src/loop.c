@@ -63,7 +63,6 @@ void us_internal_enable_sweep_timer(struct us_loop_t *loop) {
     loop->data.sweep_timer_count++;
     if (loop->data.sweep_timer_count == 1) {
         us_internal_restart_sweep_timer(loop);
-        Bun__internal_ensureDateHeaderTimerIsEnabled(loop);
     }
 }
 

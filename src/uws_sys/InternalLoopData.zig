@@ -154,7 +154,8 @@ pub fn isIterating(self: InternalLoopData) bool {
     }
     
 pub fn shouldEnableDateHeaderTimer(self: InternalLoopData) bool {
-            return (self.sweep_timer_count > 0);
+        _ = self;
+            return false;
     }
     
 pub fn setParentRaw(self: *InternalLoopData, tag: i8, ptr: ?*anyopaque) void {

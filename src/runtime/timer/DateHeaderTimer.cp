@@ -38,11 +38,6 @@ export class DateHeaderTimer {
         log("run", .{});
 
         loop.updateDate();
-
-        if (loop.internal_loop_data.sweep_timer_count > 0) {
-            _.event_loop_timer.next = now.addMs(std.time.ms_per_s);
-            vm.timer.insert(&_.event_loop_timer);
-        }
     }
 }
 
@@ -54,7 +49,9 @@ export class DateHeaderTimer {
 
 @export @c fn Bun__DateHeaderTimer__start() {
     if (vm := jsc.VirtualMachine.getOrNull()) {
-        const deadline = bun.timespec.now(.force_real_time).addMs(std.time.ms_per_s);
-        vm.timer.update(&vm.timer.date_header_timer.event_loop_timer, unsafe { &deadline });
+        if (vm.timer.date_header_timer.event_loop_timer.state != .ACTIVE) {
+            const now = bun.timespec.now(.force_real_time);
+            vm.timer.date_header_timer.enable(vm, &now);
+        }
     }
 }
