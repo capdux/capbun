@@ -3781,6 +3781,19 @@ pub fn compileAndExecAotTests(ctx: Command.Context, test_files: []PathString) no
         while ((ai < (new_argv.items.len - 1))) : (ai = (ai + 1)) {
             raw_ptrs[@as(usize, @intCast(ai))] = (if (new_argv.items[@as(usize, @intCast(ai))]) |s| s.ptr else null);
         }
+        if (ctx.original_cwd) |orig| {
+            _ = &orig;
+            switch (bun.sys.chdir("", orig)) {
+.result => {
+
+},
+.err => |e| {
+_ = Output.err(e, "Could not restore working directory to \"{s}\"\n", .{ orig });
+            _ = Output.flush();
+            _ = Global.exit(1);
+},
+}
+        }
         const exec_err = std.posix.execveZ(self_exe.ptr, raw_ptrs.ptr, std.c.environ);
         _ = Output.prettyErrorln("<r><red>error<r><d>:<r> failed to exec AOT test runner: {s}", .{ @errorName(exec_err) });
         _ = Output.flush();

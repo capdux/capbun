@@ -959,6 +959,17 @@ fn compileAndExecAotRun(ctx: Command.Context, entry_path: string): noreturn {
         raw_ptrs[ai] = if (s := new_argv.items[ai]) s.ptr else null;
     }
 
+    if (orig := ctx.original_cwd) {
+        switch (bun.sys.chdir("", orig)) {
+            .result => {},
+            .err e => {
+                Output.err(e, "Could not restore working directory to \"{s}\"\n", .{orig});
+                Output.flush();
+                Global.exit(1);
+            },
+        }
+    }
+
     const exec_err = std.posix.execveZ(self_exe.ptr, raw_ptrs.ptr, std.c.environ);
     Output.prettyErrorln("<r><red>error<r><d>:<r> failed to exec AOT runner: {s}", .{@errorName(exec_err)});
     Output.flush();

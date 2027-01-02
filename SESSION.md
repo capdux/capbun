@@ -4798,3 +4798,8 @@
   - `test/cli/install/migration/yarn-berry.test.ts` (**117p/0f/0s**, `10.2s` — `FAIL` → `PASS`，从 105p/12f 彻底清零！)
 - **AOT 诊断改进**: `compile.cp` 单/多模块路径均接入真实 ECMA-262 `appendEcmaLineStarts` 行号表；`build_command.cp` 修复两处 `Output.prettyErrorln` 未渲染 ANSI 标签问题。
 - **最新统计 (`test/stats.db`, `version='1.5.0'`)**: `PASS 3,065` / `FAIL 173` / `TIMEOUT 24` / `FROZEN_WEBKIT 1,144` / `FROZEN_UNIMPLEMENTED 410` / `FROZEN_DEP 14` / `FROZEN_ENV 3`（合计 `4,833`，通过率 **63.42%**）。
+
+### Wave 25 阶段性提交 (`original_cwd` 修复，消除 `--cwd=app` 两次生效 5 fail)
+- **时间**: `2027-01-02T21:47:30+11:00`
+- **验证**: `test/cli/test/test-aot.test.ts -t cwd` **2p/0f**（`--cwd=app` 与 `--cwd app` 均通过！）。
+- **统计**: `PASS 3,065 / 4,833` (**63.42%**)。

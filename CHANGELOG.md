@@ -5358,3 +5358,6 @@
 - `src/aot/compile.{cp,zig}`（真实 `appendEcmaLineStarts` 行号表 + 单模块 `function_source` 回退）
 - `src/cli/build_command.{cp,zig}`（修复两处 `Output.prettyErrorln` ANSI 标签字面量）
 - `test/stats.db`（WAL truncated，新增 +1 `PASS`）
+
+## Wave 25 (2027-01-02)
+- `src/options_types/Context.{cp,zig}`, `src/cli/Arguments.{cp,zig}`, `src/bun.js.{cp,zig}`, `src/cli/test_command.{cp,zig}`（`original_cwd` 保存与 AOT `execveZ` 前恢复）

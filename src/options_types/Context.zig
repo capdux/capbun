@@ -175,6 +175,8 @@ pub const BundlerOptions_ = struct {
     output_format: BundleEnums.Format = .esm,
     bytecode: bool = false,
     bytecode_depth: ?u32 = null,
+    bytecode_order: []const []const u8 = &.{},
+    optimize_bytecode: bool = true,
     drop_labels: []const []const u8 = &.{},
     banner: []const u8 = "",
     footer: []const u8 = "",
@@ -251,6 +253,7 @@ pub const ContextData = struct {
     no_exit_on_error: bool = false,
     preloads: []const []const u8 = &.{},
     has_loaded_global_config: bool = false,
+    original_cwd: ?[:0]const u8 = null,
     pub const BundlerOptions = BundlerOptions_;
     pub const create = bun.cli.Command.createContextData;
 };

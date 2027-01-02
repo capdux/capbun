@@ -671,6 +671,9 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         cwd = brk: {
             let outbuf: bun.PathBuffer = undefined;
             const current_cwd = bun.getcwd(&outbuf)?;
+            if (ctx.original_cwd == null) {
+                ctx.original_cwd = bun.handleOom(ctx.allocator.dupeZ(u8, current_cwd));
+            }
             if (!bun.Environment.isWindows) {
                 const suffix = if (std.mem.startsWith(u8, cwd_arg, current_cwd) &&
                     (cwd_arg.len == current_cwd.len || cwd_arg[current_cwd.len] == '/'))

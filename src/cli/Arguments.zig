@@ -518,6 +518,9 @@ else => 0,
             var outbuf: bun.PathBuffer = undefined;
             _ = &outbuf;
             const current_cwd = try bun.getcwd((&outbuf));
+            if ((ctx.original_cwd == null)) {
+                ctx.original_cwd = bun.handleOom(ctx.allocator.dupeZ(u8, current_cwd));
+            }
             if ((!bun.Environment.isWindows)) {
                 const suffix = (if ((std.mem.startsWith(u8, cwd_arg, current_cwd) and ((cwd_arg.len == current_cwd.len) or (cwd_arg[@as(usize, @intCast(current_cwd.len))] == 47)))) cwd_arg[current_cwd.len..] else cwd_arg);
                 const allow_literal = (!hasDotDotBackslash(suffix));

@@ -48,6 +48,8 @@ struct BundlerOptions_ {
     output_format: BundleEnums.Format = .esm;
     bytecode: bool = false;
     bytecode_depth: u32? = null;
+    bytecode_order: []const []const u8 = [],
+    optimize_bytecode: bool = true;
     drop_labels: []const []const u8 = [],
     banner: []const u8 = "";
     footer: []const u8 = "";
@@ -130,6 +132,8 @@ export struct ContextData {
 
     preloads: []const string = [];
     has_loaded_global_config: bool = false;
+    /// Where the process started, if `--cwd` changed its directory. Re-execing AOT needs the original cwd.
+    original_cwd: ([:0]const u8)? = null;
 
     pub const BundlerOptions = BundlerOptions_;
 

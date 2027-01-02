@@ -4016,3 +4016,6 @@
 - `yarn-berry.test.ts` **117p/0f** 闭环：`package_manager_command.cp`/`PackageManagerDirectories.cp`/`add_remove_with_filter.cp` 统一使用 `e.name()` 输出 `EACCES`；`Package.cp:2834` 校验 `packageExtensions` key 前剥离 `"npm:"` 前缀。
 - `compile.cp` 新增 `appendEcmaLineStarts` 并将真实行号表写入 `Words` 段与 `ModuleRecord.sourceTextWithFlags`（单/多模块统一支持 `output.texts.modules` 回退）。
 - `build_command.cp` 将 `sev_tag` 的 `<r><red>` / `<r><yellow>` 颜色标签直接写入 `Output.prettyErrorln` 格式串字面量。
+
+## Wave 25 (2027-01-02)
+- 在 `ContextData` 新增 `original_cwd: ([:0]const u8)? = null`，在 `Arguments.cp` 执行 `--cwd` `chdir` 前保存，并在 `bun.js.cp` 与 `test_command.cp` 调用 `std.posix.execveZ` 前通过 `bun.sys.chdir("", orig)` 恢复，消除相对 `--cwd` 与 `BUN_OPTIONS=--cwd=...` 的双重拼接（`app/app`）。
