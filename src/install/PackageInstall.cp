@@ -878,6 +878,10 @@ pub struct PackageInstall {
         return isLinkedFolderImpl(allocator, src, dest);
     }
 
+    pub static fn layFolderLinks(allocator: std.mem.Allocator, folder: []const u8, dest: std.fs.Dir): [][]u8 {
+        return layFolderLinksImpl(allocator, folder, dest);
+    }
+
     fn getInstalledPackageJsonSource(
         *_,
         root_node_modules_dir: std.fs.Dir,
@@ -1673,6 +1677,333 @@ fn isLinkedFolderImpl(allocator: std.mem.Allocator, src: std.fs.Dir, dest: std.f
         dest_stat.dev == src_stat.dev && dest_stat.ino != src_stat.ino;
     if (!same_dev_diff_ino) return false;
     return isHardlinkedCopy(allocator, src, dest);
+}
+
+type OwnedBytes = []u8;
+let empty_lay_link_warnings: [0]OwnedBytes = undefined;
+
+struct RealPaths {
+    folder: []u8,
+    project: []u8,
+}
+
+struct FolderRoot {
+    allocator: std.mem.Allocator,
+    src: std.fs.Dir,
+    paths: RealPaths? = null,
+    failed: bool = false,
+
+    fn deinit(*_) {
+        if (p := _.paths) {
+            unsafe {
+                _.allocator.free(p.folder);
+                _.allocator.free(p.project);
+            }
+            _.paths = null;
+        }
+    }
+
+    fn get(*_): RealPaths? {
+        if (_.paths == null && !_.failed) {
+            let fd_path_buf: bun.PathBuffer = undefined;
+            let real_folder_buf: bun.PathBuffer = undefined;
+            let real_proj_buf: bun.PathBuffer = undefined;
+            const fd_path = Syscall.getFdPath(.fromStdDir(_.src), &fd_path_buf).unwrap() catch {
+                _.failed = true;
+                return null;
+            };
+            const real_folder = std.fs.cwd().realpath(fd_path, &real_folder_buf) catch {
+                _.failed = true;
+                return null;
+            };
+            const real_proj = std.fs.cwd().realpath(".", &real_proj_buf) catch {
+                _.failed = true;
+                return null;
+            };
+            if (real_proj.len == 0) {
+                _.failed = true;
+                return null;
+            }
+            const folder_dup = unsafe { _.allocator.dupe(u8, real_folder) catch {
+                _.failed = true;
+                return null;
+            } };
+            const proj_dup = unsafe { _.allocator.dupe(u8, real_proj) catch {
+                unsafe { _.allocator.free(folder_dup); }
+                _.failed = true;
+                return null;
+            } };
+            _.paths = RealPaths{ folder: folder_dup, project: proj_dup };
+        }
+        return _.paths;
+    }
+}
+
+struct FolderLinkFile {
+    real: []u8,
+    mode: bun.Mode,
+}
+
+union(enum) FolderLink {
+    link: []u8,
+    file: FolderLinkFile,
+    left_out: []const u8,
+}
+
+struct LayLinkWarningSortCtx {
+    static fn lt(ctx: void, a: OwnedBytes, b: OwnedBytes): bool {
+        * = ctx;
+        return strings.order(a, b) == .lt;
+    }
+}
+
+/// Returns the part of `real` that follows the directory `root`, or `null` if `real` is not inside
+/// `root`. Both must be real paths.
+fn pathBelow(root: []const u8, real: []const u8): ([]const u8)? {
+    if (root.len == 0 || !strings.hasPrefix(real, root)) return null;
+    if (real.len == root.len) return "";
+    const root_ends_sep = root[root.len - 1] == '/' || (Environment.isWindows && root[root.len - 1] == '\\');
+    if (root_ends_sep) return real[root.len..];
+    if (real[root.len] == '/' || (Environment.isWindows && real[root.len] == '\\')) {
+        return real[root.len + 1 ..];
+    }
+    return null;
+}
+
+fn hasNodeModulesComponent(rest: []const u8): bool {
+    let i: usize = 0;
+    while (i < rest.len) {
+        const start = i;
+        while (i < rest.len && rest[i] != '/' && !(Environment.isWindows && rest[i] == '\\')) : (i += 1) {}
+        if (strings.eqlComptime(rest[start..i], "node_modules")) return true;
+        if (i < rest.len) i += 1;
+    }
+    return false;
+}
+
+fn readLink(allocator: std.mem.Allocator, dir: std.fs.Dir, name: []const u8): ([]u8)? {
+    let name_buf: bun.PathBuffer = undefined;
+    if (name.len >= name_buf.len) return null;
+    @memcpy(name_buf[0..name.len], name);
+    name_buf[name.len] = 0;
+    let text_buf: bun.PathBuffer = undefined;
+    const res = Syscall.readlinkat(.fromStdDir(dir), name_buf[0..name.len :0], &text_buf).unwrap() catch return null;
+    if (res.len >= text_buf.len) return null;
+    return unsafe { allocator.dupe(u8, res) catch null };
+}
+
+fn folderLinkOf(
+    allocator: std.mem.Allocator,
+    paths: RealPaths,
+    rel: []const u8,
+    dir_len: usize,
+    src: std.fs.Dir,
+): FolderLink {
+    const nowhere = FolderLink{ left_out: "target does not exist" };
+    const root = paths.folder;
+
+    let joined_buf: bun.PathBuffer = undefined;
+    const parts: [2][]const u8 = [ root, rel ];
+    const joined = Path.joinAbsStringBuf(root, &joined_buf, &parts, .auto);
+
+    let real_buf: bun.PathBuffer = undefined;
+    const real = std.fs.cwd().realpath(joined, &real_buf) catch return nowhere;
+
+    let real_z_buf: bun.PathBuffer = undefined;
+    if (real.len >= real_z_buf.len) return nowhere;
+    @memcpy(real_z_buf[0..real.len], real);
+    real_z_buf[real.len] = 0;
+    const target = Syscall.stat(real_z_buf[0..real.len :0]).unwrap() catch return nowhere;
+
+    // The install backends skip `node_modules`, so a target inside one is not in the copy.
+    const in_folder = if (rest := pathBelow(root, real))
+        (comptime Environment.isWindows) || !hasNodeModulesComponent(rest)
+    else
+        false;
+
+    // A symlink is kept only if both its resolved target and its literal text stay in the
+    // folder. The text alone is not enough, because it can pass through another symlink.
+    if (comptime !Environment.isWindows) {
+        if (in_folder) {
+            if (text := readLink(allocator, src, rel[dir_len..])) {
+                let keep = false;
+                if (!std.fs.path.isAbsolute(text)) {
+                    let check_buf: bun.PathBuffer = undefined;
+                    if (dir_len + text.len <= check_buf.len) {
+                        @memcpy(check_buf[0..dir_len], rel[0..dir_len]);
+                        @memcpy(check_buf[dir_len .. dir_len + text.len], text);
+                        if (!install.bin_mod.pathClimbsOut(check_buf[0 .. dir_len + text.len])) {
+                            keep = true;
+                        }
+                    }
+                }
+                if (keep) {
+                    return FolderLink{ link: text };
+                }
+                unsafe { allocator.free(text); }
+            }
+        }
+    }
+
+    const mode: bun.Mode = if (comptime Environment.isWindows) @as(bun.Mode, @intCast(target.st_mode)) else @as(bun.Mode, @intCast(target.mode));
+    if (Syscall.kindFromMode(mode) != .file) {
+        return FolderLink{
+            left_out: if (comptime Environment.isWindows)
+                "target is a directory"
+            else
+                "directory links must be relative and stay inside the folder",
+        };
+    }
+
+    // A project at `/` (common in containers) must not make every file count as inside it.
+    const in_project = !strings.eqlComptime(paths.project, "/") && pathBelow(paths.project, real) != null;
+    if (!in_folder && !in_project) {
+        return FolderLink{ left_out: "target is outside the project" };
+    }
+
+    const real_dup = unsafe { allocator.dupe(u8, real) catch return FolderLink{ left_out: "failed to copy target" } };
+    return FolderLink{ file: FolderLinkFile{ real: real_dup, mode: mode } };
+}
+
+fn layLink(
+    allocator: std.mem.Allocator,
+    paths: RealPaths,
+    rel: []const u8,
+    dir_len: usize,
+    src: std.fs.Dir,
+    dest: std.fs.Dir,
+): ([]const u8)? {
+    const name = rel[dir_len..];
+    let name_buf: bun.PathBuffer = undefined;
+    if (name.len >= name_buf.len) return "failed to create link";
+    @memcpy(name_buf[0..name.len], name);
+    name_buf[name.len] = 0;
+    const name_z: [:0]const u8 = name_buf[0..name.len :0];
+
+    bun.FD.fromStdDir(dest).deleteTree(name) catch {};
+
+    const action = folderLinkOf(allocator, paths, rel, dir_len, src);
+    switch (action) {
+        .link text => {
+            defer unsafe { allocator.free(text); }
+            let target_buf: bun.PathBuffer = undefined;
+            if (text.len >= target_buf.len) return "failed to create link";
+            @memcpy(target_buf[0..text.len], text);
+            target_buf[text.len] = 0;
+            const target_z: [:0]const u8 = target_buf[0..text.len :0];
+            Syscall.symlinkat(target_z, .fromStdDir(dest), name_z).unwrap() catch return "failed to create link";
+            return null;
+        },
+        .file f => {
+            defer unsafe { allocator.free(f.real); }
+            let real_buf: bun.PathBuffer = undefined;
+            if (f.real.len >= real_buf.len) return "failed to copy target";
+            @memcpy(real_buf[0..f.real.len], f.real);
+            real_buf[f.real.len] = 0;
+            const real_z: [:0]const u8 = real_buf[0..f.real.len :0];
+
+            if (comptime !Environment.isWindows) {
+                if (Syscall.linkatZ(bun.FD.cwd(), real_z, .fromStdDir(dest), name_z) == .result) {
+                    return null;
+                }
+            }
+
+            const from_fd = Syscall.open(real_z, bun.O.RDONLY | bun.O.CLOEXEC, 0).unwrap() catch return "failed to copy target";
+            defer from_fd.close();
+            let to_file = dest.createFile(name, std.fs.File.CreateFlags{}) catch return "failed to copy target";
+            defer to_file.close();
+            if (comptime Environment.isPosix) {
+                * = bun.c.fchmod(to_file.handle, @intCast(f.mode));
+            }
+            bun.copyFile(from_fd, .fromStdFile(to_file)).unwrap() catch return "failed to copy target";
+            return null;
+        },
+        .left_out why => return why,
+    }
+}
+
+fn layLinksBelow(
+    allocator: std.mem.Allocator,
+    root: *FolderRoot,
+    rel: *std.array_list.Managed(u8),
+    src: std.fs.Dir,
+    dest: std.fs.Dir,
+    left_out: *std.array_list.Managed(OwnedBytes),
+) {
+    const flags: i32 = bun.O.RDONLY | bun.O.CLOEXEC | bun.O.NOFOLLOW;
+    const dir_len = rel.items.len;
+    let iter = bun.iterateDir(.fromStdDir(src));
+    let zbuf: bun.PathBuffer = undefined;
+    while (entry_opt := iter.next().unwrap() catch null) {
+        const name = entry_opt.name.slice();
+        if (strings.eqlComptime(name, ".") || strings.eqlComptime(name, "..") || strings.eqlComptime(name, "node_modules")) {
+            continue;
+        }
+        rel.shrinkRetainingCapacity(dir_len);
+        rel.appendSlice(name) catch continue;
+        let kind = entry_opt.kind;
+        if (comptime !Environment.isWindows) {
+            if (kind == .unknown) {
+                if (name.len < zbuf.len) {
+                    @memcpy(zbuf[0..name.len], name);
+                    zbuf[name.len] = 0;
+                    if (st := Syscall.lstatat(.fromStdDir(src), zbuf[0..name.len :0]).unwrap() catch null) {
+                        kind = Syscall.kindFromMode(st.mode);
+                    }
+                }
+            }
+        }
+        if (kind == .directory) {
+            if (name.len < zbuf.len) {
+                @memcpy(zbuf[0..name.len], name);
+                zbuf[name.len] = 0;
+                const name_z: [:0]const u8 = zbuf[0..name.len :0];
+                const src_sub_fd = Syscall.openat(.fromStdDir(src), name_z, flags, 0).unwrap() catch continue;
+                defer src_sub_fd.close();
+                const dest_sub_fd = Syscall.openat(.fromStdDir(dest), name_z, flags, 0).unwrap() catch continue;
+                defer dest_sub_fd.close();
+                rel.append('/') catch continue;
+                layLinksBelow(allocator, root, rel, src_sub_fd.stdDir(), dest_sub_fd.stdDir(), left_out);
+            }
+        } else if (kind == .sym_link) {
+            if (paths := root.get()) {
+                if (why := layLink(allocator, paths, rel.items, dir_len, src, dest)) {
+                    const msg = std.fmt.allocPrint(allocator, "{s}: {s}", .{ rel.items, why }) catch continue;
+                    left_out.append(msg) catch {
+                        unsafe { allocator.free(msg); }
+                    };
+                }
+            }
+        }
+    }
+    rel.shrinkRetainingCapacity(dir_len);
+}
+
+fn layFolderLinksImpl(allocator: std.mem.Allocator, folder: []const u8, dest: std.fs.Dir): [][]u8 {
+    let left_out = std.array_list.Managed(OwnedBytes).init(allocator);
+    if (src := std.fs.cwd().openDir(folder, std.fs.Dir.OpenOptions{ .iterate = true }) catch null) {
+        let src_dir = src;
+        defer src_dir.close();
+        let root = FolderRoot{ allocator: allocator, src: src_dir };
+        defer root.deinit();
+        let rel = std.array_list.Managed(u8).init(allocator);
+        defer rel.deinit();
+        layLinksBelow(allocator, &root, &rel, src_dir, dest, &left_out);
+    }
+    const empty_ctx: void = undefined;
+    std.mem.sort(OwnedBytes, left_out.items, empty_ctx, LayLinkWarningSortCtx.lt);
+    let i: usize = 0;
+    while (i < left_out.items.len) : (i += 1) {
+        const old = left_out.items[i];
+        const prefixed = std.fmt.allocPrint(allocator, "skipping link {s}/{s}", .{ folder, old }) catch continue;
+        unsafe { allocator.free(old); }
+        left_out.items[i] = prefixed;
+    }
+    return left_out.toOwnedSlice() catch {
+        for (item of left_out.items) unsafe { allocator.free(item); }
+        left_out.deinit();
+        return empty_lay_link_warnings[0..0];
+    };
 }
 
 type string = []const u8;

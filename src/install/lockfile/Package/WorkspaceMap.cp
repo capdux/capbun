@@ -259,6 +259,33 @@ pub fn processNamesArray(
     loc: logger.Loc,
     string_builder: (*StringBuilder)?,
 ): u32! {
+    return processNamesArrayImpl(workspace_names, allocator, json_cache, log, arr, source, loc, string_builder, false);
+}
+
+pub fn processNamesArraySkipMissing(
+    workspace_names: *WorkspaceMap,
+    allocator: Allocator,
+    json_cache: *PackageManager.WorkspacePackageJSONCache,
+    log: *logger.Log,
+    arr: *JSAst.E.Array,
+    source: *const logger.Source,
+    loc: logger.Loc,
+    string_builder: (*StringBuilder)?,
+): u32! {
+    return processNamesArrayImpl(workspace_names, allocator, json_cache, log, arr, source, loc, string_builder, true);
+}
+
+fn processNamesArrayImpl(
+    workspace_names: *WorkspaceMap,
+    allocator: Allocator,
+    json_cache: *PackageManager.WorkspacePackageJSONCache,
+    log: *logger.Log,
+    arr: *JSAst.E.Array,
+    source: *const logger.Source,
+    loc: logger.Loc,
+    string_builder: (*StringBuilder)?,
+    skip_missing: bool,
+): u32! {
     if (arr.items.len == 0) return 0;
 
     const orig_errors = log.errors;
@@ -338,6 +365,9 @@ pub fn processNamesArray(
         ) catch e => {
             bun.handleErrorReturnTrace(e, @errorReturnTrace());
             if (e == error.EISNOTDIR || e == error.EISDIR || e == error.EACCESS || e == error.EPERM || e == error.ENOENT || e == error.FileNotFound) {
+                if (skip_missing && (e == error.ENOENT || e == error.FileNotFound)) {
+                    continue;
+                }
                 log.addErrorFmt(
                     source,
                     item.loc,

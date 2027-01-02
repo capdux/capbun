@@ -1613,7 +1613,9 @@ pub fn e_class(p: *P, expr: Expr, unused_in: ExprIn) Expr {
                 return expr;
             }
             const decorator_name_from_context = p.decorator_class_name;
+            const decorator_name_expr_from_context = p.decorator_class_name_expr;
             p.decorator_class_name = null;
+            p.decorator_class_name_expr = null;
             const was_anon_class = (e_.class_name == null);
             const prev_class_temps = p.pending_class_temp_refs;
             const prev_ctor_scope = p.last_ctor_scope;
@@ -1644,9 +1646,9 @@ pub fn e_class(p: *P, expr: Expr, unused_in: ExprIn) Expr {
                 }
             }
             if (e_.should_lower_standard_decorators) {
-                const lowered_std = p.lowerStandardDecoratorsExpr(e_, expr.loc, decorator_name_from_context);
+                const lowered_std = p.lowerStandardDecoratorsExpr(e_, expr.loc, decorator_name_from_context, decorator_name_expr_from_context);
                 if ((p.pending_class_temp_refs.items.len > 0)) {
-                    return p.wrapClassExprWithTemps(lowered_std, p.pending_class_temp_refs.items, decorator_name_from_context, was_anon_class, expr.loc);
+                    return p.wrapClassExprWithTemps(lowered_std, p.pending_class_temp_refs.items, decorator_name_from_context, false, expr.loc);
                 }
                 return lowered_std;
             }

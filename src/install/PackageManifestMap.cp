@@ -30,25 +30,26 @@ pub enum CacheBehavior {
     hash_map: HashMap = .{},
 
     fn byName(*_, pm: *PackageManager, scope: *const Npm.Registry.Scope, name: []const u8, cache_behavior: CacheBehavior, needs_extended_manifest: bool): (*Npm.PackageManifest)? {
-        return _.byNameHash(pm, scope, String.Builder.stringHash(name), cache_behavior, needs_extended_manifest);
+        return _.byNameHash(pm, scope, name, String.Builder.stringHash(name), cache_behavior, needs_extended_manifest);
     }
 
     fn insert(*_, name_hash: PackageNameHash, manifest: *const Npm.PackageManifest)! {
         _.hash_map.put(bun.default_allocator, name_hash, .{ manifest: manifest.* })?;
     }
 
-    fn byNameHash(*_, pm: *PackageManager, scope: *const Npm.Registry.Scope, name_hash: PackageNameHash, cache_behavior: CacheBehavior, needs_extended_manifest: bool): (*Npm.PackageManifest)? {
-        return _.byNameHashAllowExpired(pm, scope, name_hash, null, cache_behavior, needs_extended_manifest);
+    fn byNameHash(*_, pm: *PackageManager, scope: *const Npm.Registry.Scope, name: []const u8, name_hash: PackageNameHash, cache_behavior: CacheBehavior, needs_extended_manifest: bool): (*Npm.PackageManifest)? {
+        return _.byNameHashAllowExpired(pm, scope, name, name_hash, null, cache_behavior, needs_extended_manifest);
     }
 
     fn byNameAllowExpired(*_, pm: *PackageManager, scope: *const Npm.Registry.Scope, name: string, is_expired: (*bool)?, cache_behavior: CacheBehavior, needs_extended_manifest: bool): (*Npm.PackageManifest)? {
-        return _.byNameHashAllowExpired(pm, scope, String.Builder.stringHash(name), is_expired, cache_behavior, needs_extended_manifest);
+        return _.byNameHashAllowExpired(pm, scope, name, String.Builder.stringHash(name), is_expired, cache_behavior, needs_extended_manifest);
     }
 
     fn byNameHashAllowExpired(
         *_,
         pm: *PackageManager,
         scope: *const Npm.Registry.Scope,
+        name: []const u8,
         name_hash: PackageNameHash,
         is_expired: (*bool)?,
         cache_behavior: CacheBehavior,
@@ -57,8 +58,12 @@ pub enum CacheBehavior {
         if (cache_behavior == .load_from_memory) {
             if (entry := _.hash_map.getPtr(name_hash)) {
                 switch (entry.*) {
-                    .manifest => return &entry.manifest,
+                    .manifest => {
+                        if (!bun.strings.eql(entry.manifest.name(), name)) return null;
+                        return &entry.manifest;
+                    },
                     .expired => {
+                        if (!bun.strings.eql(entry.expired.name(), name)) return null;
                         if (expiry := is_expired) {
                             expiry.* = true;
                             return &entry.expired;
@@ -74,6 +79,7 @@ pub enum CacheBehavior {
         const entry = bun.handleOom(_.hash_map.getOrPut(bun.default_allocator, name_hash));
         if (entry.found_existing) {
             if (entry.value_ptr.* == .manifest) {
+                if (!bun.strings.eql(entry.value_ptr.manifest.name(), name)) return null;
                 if (needs_extended_manifest && !entry.value_ptr.manifest.pkg.has_extended_manifest) {
                     entry.value_ptr.* = .{ expired: entry.value_ptr.manifest };
                 } else {
@@ -83,6 +89,7 @@ pub enum CacheBehavior {
 
             if (expiry := is_expired) {
                 if (entry.value_ptr.* == .expired) {
+                    if (!bun.strings.eql(entry.value_ptr.expired.name(), name)) return null;
                     expiry.* = true;
                     return &entry.value_ptr.expired;
                 }
@@ -97,6 +104,7 @@ pub enum CacheBehavior {
                 scope,
                 cache_dir,
                 name_hash,
+                name,
             ) catch null else null;
             if (manifest := loaded) {
                 if (needs_extended_manifest && !manifest.pkg.has_extended_manifest) {

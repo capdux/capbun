@@ -981,8 +981,14 @@ pub struct PackageInstaller {
             },
             .folder => {
                 const folder = resolution.value.folder.slice(_.lockfile.buffers.string_bytes.items);
+                const is_transitive = !_.lockfile.isWorkspaceTreeId(_.current_tree_id);
+                const is_inside_package = is_transitive && !isTrustedFolderDependency(_.lockfile, dependency_id);
+                const is_unsafe = if (is_inside_package)
+                    install.bin_mod.binTargetEscapesPackageDir(folder)
+                else
+                    install.folder_resolver.isWholeFileSystem(folder);
 
-                if (install.folder_resolver.isRootAboveProject(folder)) {
+                if (is_unsafe) {
                     if (log_level != .silent) {
                         Output.prettyErrorln(
                             "<r><red>error<r>: refusing to install dependency {s} with unsafe folder path",
@@ -1211,17 +1217,6 @@ pub struct PackageInstaller {
                         };
                     },
                     .npm => {
-                        if (comptime Environment.isDebug) {
-                            // Very old versions of Bun didn't store the tarball url when it didn't seem necessary
-                            // This caused bugs. We can't assert on it because they could come from old lockfiles
-                            if (resolution.value.npm.url.isEmpty()) {
-                                Output.debugWarn("package {s}@{f} missing tarball_url", .{
-                                    @TypeOf(pkg_name).slice(&pkg_name, _.lockfile.buffers.string_bytes.items),
-                                    resolution.fmt(_.lockfile.buffers.string_bytes.items, .posix),
-                                });
-                            }
-                        }
-
                         _.manager.enqueuePackageForDownload(
                             @TypeOf(pkg_name).slice(&pkg_name, _.lockfile.buffers.string_bytes.items),
                             dependency_id,
@@ -1331,6 +1326,27 @@ pub struct PackageInstaller {
 
             switch (install_result) {
                 .success => {
+                    if (resolution.tag == .folder && installer.cache_dir.fd == std.fs.cwd().fd && isTrustedFolderDependency(_.lockfile, dependency_id)) {
+                        if (dest := destination_dir.openDir(installer.destination_dir_subpath, std.fs.Dir.OpenOptions{ .iterate = true }) catch null) {
+                            let dest_dir = dest;
+                            defer dest_dir.close();
+                            const warnings = PackageInstall.layFolderLinks(_.lockfile.allocator, installer.cache_dir_subpath, dest_dir);
+                            defer {
+                                for (w of warnings) unsafe { _.lockfile.allocator.free(w); }
+                                if (warnings.len > 0) unsafe { _.lockfile.allocator.free(warnings); }
+                            }
+                            for (text of warnings) {
+                                _.manager.log.addWarningFmt(
+                                    null,
+                                    bun.logger.Loc.Empty,
+                                    _.lockfile.allocator,
+                                    "{f}",
+                                    .{bun.fmt.escapeControlChars(text)},
+                                ) catch e => bun.handleOom(e);
+                            }
+                        }
+                    }
+
                     const is_duplicate = _.successfully_installed.isSet(package_id);
                     _.summary.success += @as(u32, @intFromBool(!is_duplicate));
                     _.successfully_installed.set(package_id);
@@ -1939,4 +1955,45 @@ pub fn aliasIsSafeInstallTarget(alias: string): bool {
         pkg_name = alias;
     }
     return !strings.hasPrefixComptime(pkg_name, ".") && !strings.eqlCaseInsensitiveASCIIICheckLength(pkg_name, "node_modules");
+}
+
+fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID): bool {
+    if (declarer := lockfile.getParentPkgOfDependency(id)) {
+        const tag = lockfile.packages.items(.resolution)[declarer].tag;
+        if (tag == .root || tag == .workspace || tag == .folder) return true;
+    } else {
+        return true;
+    }
+    const dep = &lockfile.buffers.dependencies.items[id];
+    let parent_name_hash: PackageNameHash? = null;
+    let parent_version: bun.Semver.Version? = null;
+    if (declarer := lockfile.getParentPkgOfDependency(id)) {
+        parent_name_hash = lockfile.packages.items(.name_hash)[declarer];
+        const pres = lockfile.packages.items(.resolution)[declarer];
+        if (pres.tag == .npm) {
+            parent_version = pres.value.npm.version;
+        } else if (pres.tag == .workspace) {
+            if (pnh := parent_name_hash) {
+                parent_version = lockfile.workspace_versions.get(pnh);
+            }
+        }
+    }
+    const target_version: bun.Semver.Version? = if (dep.version.tag == .npm)
+        dep.version.value.npm.version.getExactVersion()
+    else
+        null;
+    const target_query: (*const bun.Semver.Query.Group)? = if (dep.version.tag == .npm)
+        &dep.version.value.npm.version
+    else
+        null;
+    return lockfile.overrides.getScoped(
+        lockfile.allocator,
+        lockfile.buffers.string_bytes.items,
+        parent_name_hash,
+        parent_version,
+        dep.name_hash,
+        target_version,
+        target_query,
+        dep.version,
+    ) != null;
 }

@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -647,8 +647,8 @@ pub fn makeExecutable(abs_target: [:0]const u8) void {
             if (comptime Environment.isWindows) {
                 return;
             }
-            const all_rwx = (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(511)) == .int or @typeInfo(@TypeOf(511)) == .comptime_int)) @as(bun.Mode, @enumFromInt(511)) else if (comptime @typeInfo(bun.Mode) == .int) (if (comptime @typeInfo(@TypeOf(511)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(511)) else if (comptime @typeInfo(@TypeOf(511)) == .pointer and @typeInfo(@TypeOf(511)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(511)) else cp_cast_int(bun.Mode, 511)) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 511) else @as(bun.Mode, 511));
-            const default_exec = (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(493)) == .int or @typeInfo(@TypeOf(493)) == .comptime_int)) @as(bun.Mode, @enumFromInt(493)) else if (comptime @typeInfo(bun.Mode) == .int) (if (comptime @typeInfo(@TypeOf(493)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(493)) else if (comptime @typeInfo(@TypeOf(493)) == .pointer and @typeInfo(@TypeOf(493)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(493)) else cp_cast_int(bun.Mode, 493)) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 493) else @as(bun.Mode, 493));
+            const all_rwx = (blk_as_2: { const __cp_cv_2 = 511; break :blk_as_2 (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_2)) == .int or @typeInfo(@TypeOf(__cp_cv_2)) == .comptime_int)) @as(bun.Mode, @enumFromInt(__cp_cv_2)) else if (comptime @typeInfo(bun.Mode) == .int) cp_cast_int(bun.Mode, __cp_cv_2) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, __cp_cv_2) else @as(bun.Mode, __cp_cv_2)); });
+            const default_exec = (blk_as_3: { const __cp_cv_3 = 493; break :blk_as_3 (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_3)) == .int or @typeInfo(@TypeOf(__cp_cv_3)) == .comptime_int)) @as(bun.Mode, @enumFromInt(__cp_cv_3)) else if (comptime @typeInfo(bun.Mode) == .int) cp_cast_int(bun.Mode, __cp_cv_3) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, __cp_cv_3) else @as(bun.Mode, __cp_cv_3)); });
             const mode: bun.Mode = (if (has_set_umask) (all_rwx & (~linker_umask)) else default_exec);
             if (comptime Environment.isMac) {
                 _ = bun.sys.fchmodat(.cwd(), abs_target, mode, std.posix.AT.SYMLINK_NOFOLLOW);
@@ -699,8 +699,8 @@ pub fn linkBinOrCreateShim(self: *BinLinker, package_dir: []const u8, abs_target
                 _ = &seen;
                 const entry = bun.handleOom(seen.getOrPut(abs_dest));
                 if ((!entry.found_existing)) {
-                    entry.key_ptr.* = bun.handleOom((blk_u_2: {
-                    break :blk_u_2 seen.allocator.dupe(u8, abs_dest);
+                    entry.key_ptr.* = bun.handleOom((blk_u_4: {
+                    break :blk_u_4 seen.allocator.dupe(u8, abs_dest);
 
 }));
                 }
@@ -1040,6 +1040,7 @@ pub fn targetBasename(target: []const u8) []const u8 {
     }
     
 pub fn tryJoinInPathBuf(package_dir: []const u8, rel: []const u8) ?[:0]const u8 {
+            const JOIN_BUF_MAX = @min(MAX_PATH_BYTES, 4096);
             if ((strings.indexOfChar(rel, 0) != null)) {
                 return null;
             }
@@ -1051,7 +1052,7 @@ pub fn tryJoinInPathBuf(package_dir: []const u8, rel: []const u8) ?[:0]const u8 
             if ((trimmed.len == 0)) {
                 return null;
             }
-            if ((((package_dir.len + 1) + trimmed.len) < MAX_PATH_BYTES)) {
+            if ((((package_dir.len + 1) + trimmed.len) < JOIN_BUF_MAX)) {
                 if (comptime (!Environment.isWindows)) {
                     if ((std.mem.indexOfScalar(u8, trimmed, 92) != null)) {
                         var slash_buf: bun.PathBuffer = undefined;
@@ -1106,7 +1107,7 @@ pub fn tryJoinInPathBuf(package_dir: []const u8, rel: []const u8) ?[:0]const u8 
                 _ = @memcpy(norm_buf[norm_len..(norm_len + seg.len)], seg);
                 norm_len = (norm_len + seg.len);
             }
-            if (((norm_len == 0) or (((package_dir.len + 1) + norm_len) >= MAX_PATH_BYTES))) {
+            if (((norm_len == 0) or (((package_dir.len + 1) + norm_len) >= JOIN_BUF_MAX))) {
                 return null;
             }
             return path.joinAbsStringZ(package_dir, (&.{ norm_buf[0..norm_len] }), .auto);
@@ -1173,8 +1174,8 @@ pub fn buildTargetPackageDir(self: *const BinLinker) ?[]const u8 {
             remain = remain[package_name.len..];
             remain[0] = std.fs.path.sep;
             remain = remain[1..];
-            return self.abs_target_buf[0..(blk_u_3: {
-            break :blk_u_3 (@intFromPtr(remain.ptr) - @intFromPtr(self.abs_target_buf.ptr));
+            return self.abs_target_buf[0..(blk_u_5: {
+            break :blk_u_5 (@intFromPtr(remain.ptr) - @intFromPtr(self.abs_target_buf.ptr));
 
 })];
     }
@@ -1243,8 +1244,8 @@ const raw_target = @TypeOf(self.bin.value.file).slice((&self.bin.value.file), se
             _ = @memcpy(abs_dest_buf_remain[0..unscoped_package_name.len], unscoped_package_name);
             abs_dest_buf_remain = abs_dest_buf_remain[unscoped_package_name.len..];
             abs_dest_buf_remain[0] = 0;
-            const abs_dest_len = (blk_u_4: {
-            break :blk_u_4 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+            const abs_dest_len = (blk_u_6: {
+            break :blk_u_6 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
             const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1275,8 +1276,8 @@ const name = @TypeOf(self.bin.value.named_file[0]).slice((&self.bin.value.named_
             _ = @memcpy(abs_dest_buf_remain[0..normalized_name.len], normalized_name);
             abs_dest_buf_remain = abs_dest_buf_remain[normalized_name.len..];
             abs_dest_buf_remain[0] = 0;
-            const abs_dest_len = (blk_u_5: {
-            break :blk_u_5 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+            const abs_dest_len = (blk_u_7: {
+            break :blk_u_7 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
             const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1313,8 +1314,8 @@ var i = self.bin.value.map.begin();
                 _ = @memcpy(abs_dest_buf_remain[0..normalized_bin_dest.len], normalized_bin_dest);
                 abs_dest_buf_remain = abs_dest_buf_remain[normalized_bin_dest.len..];
                 abs_dest_buf_remain[0] = 0;
-                const abs_dest_len = (blk_u_6: {
-                break :blk_u_6 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+                const abs_dest_len = (blk_u_8: {
+                break :blk_u_8 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
                 const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1341,8 +1342,8 @@ const raw_target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self
             self.err = open_err;
             return; }); });
             _ = &target_dir;
-            var _dir_guard = CloseGuardPtr(@TypeOf(target_dir)){ .ptr = (blk_u_7: {
-            break :blk_u_7 (&target_dir);
+            var _dir_guard = CloseGuardPtr(@TypeOf(target_dir)){ .ptr = (blk_u_9: {
+            break :blk_u_9 (&target_dir);
 
 }) };
             _ = &_dir_guard;
@@ -1358,7 +1359,7 @@ const raw_target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self
 if ((strings.indexOfChar((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), 92) != null)) {
                     continue;
                 }
-                if ((((abs_target_dir.len + 1) + (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len) >= MAX_PATH_BYTES)) {
+                if ((((abs_target_dir.len + 1) + (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len) >= self.abs_target_buf.len)) {
                     continue;
                 }
                 const abs_target = path.joinAbsStringBufZ(abs_target_dir, self.abs_target_buf, (&.{ (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name) }), .auto);
@@ -1370,8 +1371,8 @@ if ((strings.indexOfChar((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo
                 _ = @memcpy(abs_dest_buf_remain[0..(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len], (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name));
                 abs_dest_buf_remain = abs_dest_buf_remain[(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len..];
                 abs_dest_buf_remain[0] = 0;
-                const abs_dest_len = (blk_u_8: {
-                break :blk_u_8 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+                const abs_dest_len = (blk_u_10: {
+                break :blk_u_10 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
                 const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1411,8 +1412,8 @@ const unscoped_package_name = Dependency.unscopedPackageName(self.package_name.s
             _ = @memcpy(abs_dest_buf_remain[0..unscoped_package_name.len], unscoped_package_name);
             abs_dest_buf_remain = abs_dest_buf_remain[unscoped_package_name.len..];
             abs_dest_buf_remain[0] = 0;
-            const abs_dest_len = (blk_u_9: {
-            break :blk_u_9 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+            const abs_dest_len = (blk_u_11: {
+            break :blk_u_11 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
             const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1431,8 +1432,8 @@ const name = @TypeOf(self.bin.value.named_file[0]).slice((&self.bin.value.named_
             _ = @memcpy(abs_dest_buf_remain[0..normalized_name.len], normalized_name);
             abs_dest_buf_remain = abs_dest_buf_remain[normalized_name.len..];
             abs_dest_buf_remain[0] = 0;
-            const abs_dest_len = (blk_u_10: {
-            break :blk_u_10 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+            const abs_dest_len = (blk_u_12: {
+            break :blk_u_12 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
             const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1457,8 +1458,8 @@ var i = self.bin.value.map.begin();
                 _ = @memcpy(abs_dest_buf_remain[0..normalized_bin_dest.len], normalized_bin_dest);
                 abs_dest_buf_remain = abs_dest_buf_remain[normalized_bin_dest.len..];
                 abs_dest_buf_remain[0] = 0;
-                const abs_dest_len = (blk_u_11: {
-                break :blk_u_11 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+                const abs_dest_len = (blk_u_13: {
+                break :blk_u_13 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
                 const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1470,12 +1471,17 @@ const target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self.str
             if ((target.len == 0)) {
                 return;
             }
-            const abs_target_dir = path.joinAbsStringZ(package_dir, (&.{ target }), .auto);
+            const abs_target_dir_opt = BinLinker.tryJoinInPathBuf(package_dir, target);
+            if ((abs_target_dir_opt == null)) {
+                self.err = error.ENAMETOOLONG;
+                return;
+            }
+            const abs_target_dir = abs_target_dir_opt.?;
             var target_dir = (blk_catch_31: { break :blk_catch_31 ((bun.openDirAbsolute(abs_target_dir)) catch |e| { _ = &e; self.err = e;
             return; }); });
             _ = &target_dir;
-            var _dir_guard = CloseGuardPtr(@TypeOf(target_dir)){ .ptr = (blk_u_12: {
-            break :blk_u_12 (&target_dir);
+            var _dir_guard = CloseGuardPtr(@TypeOf(target_dir)){ .ptr = (blk_u_14: {
+            break :blk_u_14 (&target_dir);
 
 }) };
             _ = &_dir_guard;
@@ -1496,8 +1502,8 @@ abs_dest_buf_remain = abs_dest_dir_end;
                 _ = @memcpy(abs_dest_buf_remain[0..(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len], (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name));
                 abs_dest_buf_remain = abs_dest_buf_remain[(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len..];
                 abs_dest_buf_remain[0] = 0;
-                const abs_dest_len = (blk_u_13: {
-                break :blk_u_13 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+                const abs_dest_len = (blk_u_15: {
+                break :blk_u_15 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
                 const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1649,13 +1655,13 @@ const WriteIndentFn = *const fn (*std.Io.Writer, *u32) std.Io.Writer.Error!void;
 const SeenMap = bun.StringHashMap(void);
 const string = []const u8;
 const stringZ = [:0]const u8;
-const ArrayListUnmanaged = (blk_u_14: {
-    break :blk_u_14 std.ArrayListUnmanaged;
+const ArrayListUnmanaged = (blk_u_16: {
+    break :blk_u_16 std.ArrayListUnmanaged;
 
 });
 const MAX_PATH_BYTES = bun.MAX_PATH_BYTES;
 const MAX_SHEBANG_INPUT = WinBinLinkingShim.Shebang.max_shebang_input_length;
-var linker_umask: bun.Mode = (if (@typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(bun.Mode, @enumFromInt(0)) else if (@typeInfo(bun.Mode) == .int) (if (@typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(0)) else if (@typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(0)) else cp_cast_int(bun.Mode, 0)) else if (@typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 0) else @as(bun.Mode, 0));
+var linker_umask: bun.Mode = (if (@typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(bun.Mode, @enumFromInt(0)) else if (@typeInfo(bun.Mode) == .int) cp_cast_int(bun.Mode, 0) else if (@typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 0) else @as(bun.Mode, 0));
 var has_set_umask = false;
 const log = bun.Output.scoped(.BinLinker, .hidden);
 const ExternalStringList = Install.ExternalStringList;
@@ -1694,8 +1700,8 @@ pub fn seeNamesIn(bin_path: []const u8, seen: *SeenMap) bool {
             const full = path.joinAbsStringBuf(bin_path, (&dest_buf), (&.{ name }), .auto);
             const put_res = bun.handleOom(seen.getOrPut(full));
             if ((!put_res.found_existing)) {
-                put_res.key_ptr.* = bun.handleOom((blk_u_15: {
-                break :blk_u_15 seen.allocator.dupe(u8, full);
+                put_res.key_ptr.* = bun.handleOom((blk_u_17: {
+                break :blk_u_17 seen.allocator.dupe(u8, full);
 
 }));
             }

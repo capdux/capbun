@@ -211,7 +211,7 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
     }
 
     if (((subcommand == .add || subcommand == .remove) && manager.options.filter_patterns.len > 0) ||
-        (subcommand == .update && (manager.options.do.recursive || manager.options.filter_patterns.len > 0)))
+        (subcommand == .update && updates.len > 0 && (manager.options.do.recursive || manager.options.filter_patterns.len > 0)))
     {
         return PackageManager.add_remove_with_filter.updateFilteredWorkspacesAndInstall(
             manager,
@@ -219,6 +219,76 @@ fn updatePackageJSONAndInstallWithManagerWithUpdates(
             original_cwd,
             updates,
         );
+    }
+
+    if (subcommand == .update &&
+        updates.len == 0 &&
+        (manager.options.do.recursive || manager.options.filter_patterns.len > 0) &&
+        manager.options.do.load_lockfile)
+    {
+        const load_result = manager.lockfile.loadFromCwd(manager, manager.allocator, manager.log, true);
+        switch (load_result) {
+            .ok => {},
+            .not_found => {
+                if (log_level != .silent) {
+                    Output.prettyErrorln("<r>No lockfile found, so nothing to update", .{});
+                }
+                Global.exit(1);
+            },
+            .err cause => {
+                if (log_level != .silent) {
+                    Output.errGeneric("failed to {s} lockfile: {s}", .{ @tagName(cause.step), @errorName(cause.value) });
+                    if (manager.log.hasErrors()) {
+                        manager.log.print(Output.errorWriter()) catch {};
+                    }
+                }
+                Global.exit(1);
+            },
+        }
+        const workspace_selection = PackageManager.workspace_selection;
+        const filter_patterns = manager.options.filter_patterns;
+        let selection = workspace_selection.selectLockfileWorkspaces(
+            manager.allocator,
+            manager.lockfile,
+            filter_patterns,
+            original_cwd,
+            .implicit,
+        )?;
+        defer selection.deinit();
+        if (selection.ids.items.len == 0 && filter_patterns.len > 0) {
+            if (log_level == .silent) {
+                Global.crash();
+            }
+            workspace_selection.errorUnmatched(filter_patterns);
+        }
+        workspace_selection.warnUnmatched(manager.allocator, filter_patterns, selection.unmatched_patterns.items);
+
+        const name_hashes = manager.lockfile.packages.items(.name_hash);
+        const names = manager.lockfile.packages.items(.name);
+        const resolutions = manager.lockfile.packages.items(.resolution);
+        const sbuf = manager.lockfile.buffers.string_bytes.items;
+        let ut = bun.handleOom(unsafe { manager.allocator.alloc(PackageManager.UpdateTargetWorkspace, selection.ids.items.len) });
+        for (i of 0..selection.ids.items.len) {
+            const id = selection.ids.items[i];
+            const is_root = resolutions[id].tag == .root;
+            const name_slice = names[id].slice(sbuf);
+            ut[i] = PackageManager.UpdateTargetWorkspace{
+                is_root: is_root,
+                name_hash: name_hashes[id],
+                name: bun.handleOom(unsafe { manager.allocator.dupe(u8, name_slice) }),
+            };
+        }
+        manager.update_target_workspaces = ut;
+        if (filter_patterns.len > 0) {
+            let hashes = std.array_list.Managed(PackageNameHash?).init(manager.allocator);
+            defer hashes.deinit();
+            bun.handleOom(hashes.ensureTotalCapacity(selection.ids.items.len));
+            for (id of selection.ids.items) {
+                const hash_opt: PackageNameHash? = if (resolutions[id].tag != .root) name_hashes[id] else null;
+                hashes.appendAssumeCapacity(hash_opt);
+            }
+            manager.filtered_link_targets = workspace_selection.LinkTargets.fromImporters(manager.allocator, hashes.items) catch bun.outOfMemory();
+        }
     }
 
     add_catalog.prepare(manager, updates);

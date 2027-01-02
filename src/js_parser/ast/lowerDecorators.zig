@@ -87,6 +87,7 @@ pub const StdDecModeExpr = struct {
     cls: *G.Class,
     loc: logger.Loc,
     name_from_context: ?[]const u8 = null,
+    name_expr_from_context: ?Expr = null,
 };
 
 pub const StdDecMode = union(enum) {
@@ -1506,8 +1507,8 @@ pub fn lowerStandardDecoratorsStmt(p: *P, stmt: Stmt) []Stmt {
             return lowerImpl(p, stmt, m);
     }
     
-pub fn lowerStandardDecoratorsExpr(p: *P, cls: *G.Class, l: logger.Loc, name_from_context: ?[]const u8) Expr {
-            const result = lowerImpl(p, Stmt.empty(), .{ .expr = .{ .cls = cls, .loc = l, .name_from_context = name_from_context } });
+pub fn lowerStandardDecoratorsExpr(p: *P, cls: *G.Class, l: logger.Loc, name_from_context: ?[]const u8, name_expr_from_context: ?Expr) Expr {
+            const result = lowerImpl(p, Stmt.empty(), .{ .expr = .{ .cls = cls, .loc = l, .name_from_context = name_from_context, .name_expr_from_context = name_expr_from_context } });
             if ((result.len == 0)) {
                 return p.newExpr(E.Missing, l);
             }
@@ -1527,6 +1528,10 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
 });
             const name_from_context: ?[]const u8 = (switch (mode) {
 .expr => |e| e.name_from_context,
+.stmt => null,
+});
+            const name_expr_from_context: ?Expr = (switch (mode) {
+.expr => |e| e.name_expr_from_context,
 .stmt => null,
 });
             const class_decorators = cls.ts_decorators;
@@ -1644,6 +1649,11 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                             _ = &nfc;
                             if ((pre_eval_stmts.items.len > 0)) {
                                 cls_expr = keepNameExpr(p, cls_expr, p.newExpr(E.String.initReEncodeUTF8(nfc, p.allocator), loc), loc);
+                            }
+                        } else {
+                            if (name_expr_from_context) |nefc| {
+                                _ = &nefc;
+                                cls_expr = keepNameExpr(p, cls_expr, nefc, loc);
                             }
                         }
                     }
@@ -2105,19 +2115,9 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
             var suffix_exprs = ListManaged(Expr).init(p.allocator);
             _ = &suffix_exprs;
             if ((class_decorators.len > 0)) {
-                var cls_name_str: []const u8 = "";
-                _ = &cls_name_str;
-                if (class_name_ref) |cnr| {
-                    _ = &cnr;
-                    cls_name_str = p.symbols.items[@as(usize, @intCast(cnr.innerIndex()))].original_name;
-                } else {
-                    if (name_from_context) |nfc| {
-                        _ = &nfc;
-                        cls_name_str = nfc;
-                    }
-                }
+                const cls_name_expr: Expr = (if (class_name_ref) |cnr| p.newExpr(E.String.initReEncodeUTF8(p.symbols.items[@as(usize, @intCast(cnr.innerIndex()))].original_name, p.allocator), loc) else (if (name_from_context) |nfc| p.newExpr(E.String.initReEncodeUTF8(nfc, p.allocator), loc) else (if (name_expr_from_context) |nefc| nefc else p.newExpr(E.String{ .data = "" }, loc))));
                 const dec_arr = (if (class_dec_ref) |cdr| useRef(p, cdr, loc) else p.newExpr(E.Array{ .items = class_decorators }, loc));
-                const cls_elem = callRt(p, loc, "__decorateElement", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = 0 }, loc), p.newExpr(E.String.initReEncodeUTF8(cls_name_str, p.allocator), loc), dec_arr, p.newExpr(E.This, loc) }));
+                const cls_elem = callRt(p, loc, "__decorateElement", (&.{ useRef(p, init_ref, loc), p.newExpr(E.Number{ .value = 0 }, loc), cls_name_expr, dec_arr, p.newExpr(E.This, loc) }));
                 _ = ((static_prologue.append(assignTo(p, decorated_class_ref.?, cls_elem, loc))) catch unreachable);
                 if ((!is_expr)) {
                     if (class_name_ref) |cnr| {
@@ -2212,38 +2212,7 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                 }
                 if (ctor_fn) |func| {
                     _ = &func;
-                    var body_stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, func.func.body.stmts);
-                    _ = &body_stmts;
-                    var super_index: ?usize = null;
-                    _ = &super_index;
-                    var index: usize = 0;
-                    _ = &index;
-                    while ((index < body_stmts.items.len)) : (index = (index + 1)) {
-                        const item = body_stmts.items[@as(usize, @intCast(index))];
-                        if ((item.data != .s_expr)) {
-                            continue;
-                        }
-                        if (((if (@typeInfo(@TypeOf(item.data.s_expr)) == .@"enum") @intFromEnum(item.data.s_expr) else item.data.s_expr.value).data != .e_call)) {
-                            continue;
-                        }
-                        if (((if (@typeInfo(@TypeOf(item.data.s_expr)) == .@"enum") @intFromEnum(item.data.s_expr) else item.data.s_expr.value).data.e_call.target.data != .e_super)) {
-                            continue;
-                        }
-                        super_index = index;
-                        break;
-                    }
-                    if (super_index) |j| {
-                        _ = &j;
-                        _ = ((body_stmts.insertSlice((j + 1), constructor_inject_stmts.items)) catch unreachable);
-                        func.func.body.stmts = body_stmts.items;
-                    } else {
-                        if ((cls.@"extends" != null)) {
-                            func.func.body.stmts = injectAfterNestedSuperStmts(p, func.func.body.stmts, constructor_inject_stmts.items, loc);
-                        } else {
-                            _ = ((body_stmts.insertSlice(0, constructor_inject_stmts.items)) catch unreachable);
-                            func.func.body.stmts = body_stmts.items;
-                        }
-                    }
+                    _ = p.insertStmtsAfterSuperCall(func, (cls.@"extends" != null), constructor_inject_stmts.items);
                 } else {
                     var ctor_stmts = ListManaged(Stmt).init(p.allocator);
                     _ = &ctor_stmts;
@@ -2282,6 +2251,11 @@ pub fn lowerImpl(p: *P, stmt: Stmt, mode: StdDecMode) []Stmt {
                     if (name_from_context) |nfc| {
                         _ = &nfc;
                         cls_expr = keepNameExpr(p, cls_expr, p.newExpr(E.String.initReEncodeUTF8(nfc, p.allocator), loc), loc);
+                    } else {
+                        if (name_expr_from_context) |nefc| {
+                            _ = &nefc;
+                            cls_expr = keepNameExpr(p, cls_expr, nefc, loc);
+                        }
                     }
                 }
                 _ = ((comma_parts.append(cls_expr)) catch unreachable);

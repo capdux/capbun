@@ -221,8 +221,13 @@ fn rootTarget(allocator: Allocator): WorkspaceTarget {
     };
 }
 
+pub struct Synced {
+    needs_reresolve: bool = false,
+    links: bool = false,
+}
+
 /// Phase 1 (before bun.lock is saved): write the resolved versions into the edited package.json entries and re-derive bun.lock's declared columns from them.
-pub fn editAfterResolve(manager: *PackageManager): bool! {
+pub fn editAfterResolve(manager: *PackageManager): Synced! {
     let any_received = false;
     for (e of manager.edited_package_jsons.items) {
         if (e.received_requests) {
@@ -231,12 +236,12 @@ pub fn editAfterResolve(manager: *PackageManager): bool! {
         }
     }
     if (manager.pending_filtered_write == null && manager.update_target_workspaces == null && !any_received) {
-        return false;
+        return Synced{};
     }
     return editAfterResolveSlow(manager)?;
 }
 
-fn editAfterResolveSlow(manager: *PackageManager): bool! {
+fn editAfterResolveSlow(manager: *PackageManager): Synced! {
     const allocator = manager.allocator;
     let edited = manager.edited_package_jsons;
     manager.edited_package_jsons = std.array_list.Managed(EditedPackageJson).init(allocator);
@@ -267,7 +272,7 @@ fn editAfterResolveSlow(manager: *PackageManager): bool! {
         editCwd(manager, &edited, ci, updates, exact)?;
     }
 
-    const needs_reresolve = syncLockfile(manager, edited.items)?;
+    const synced = syncLockfile(manager, edited.items)?;
 
     if (updates.len > 0) {
         manager.lockfile.bindUpdateRequests(
@@ -278,7 +283,7 @@ fn editAfterResolveSlow(manager: *PackageManager): bool! {
     }
     manager.update_requests = updates;
     manager.edited_package_jsons = edited;
-    return needs_reresolve;
+    return synced;
 }
 
 fn editUpdateTargets(
@@ -506,7 +511,7 @@ fn effectiveOverrideHash(
     return bun.Semver.String.Builder.stringHash(ovr.literal.slice(buf));
 }
 
-fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson): bool! {
+fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson): Synced! {
     const allocator = manager.allocator;
     let scratch = workspace_manifests.ScratchManifests.init(allocator);
     defer scratch.deinit();
@@ -515,7 +520,8 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson): bo
         scratch.log.print(Output.errorWriter()) catch {};
         return e;
     };
-    let parsed_pkgs = unsafe { allocator.alloc(Lockfile.Package?, edited.len) }?;
+    const OptPkg = std.meta.Child([]Lockfile.Package?);
+    let parsed_pkgs = unsafe { allocator.alloc(OptPkg, edited.len) }?;
     defer unsafe { allocator.free(parsed_pkgs); }
     @memset(parsed_pkgs, null);
 
@@ -538,6 +544,15 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson): bo
     let needs_reresolve = false;
     let re_enqueue_ids = std.array_list.Managed(u32).init(allocator);
     defer re_enqueue_ids.deinit();
+    let rewritten = std.array_list.Managed(u32).init(allocator);
+    defer rewritten.deinit();
+    let root_in_edited = false;
+    for (ed of edited) {
+        if (ed.target.name_hash == null) {
+            root_in_edited = true;
+            break;
+        }
+    }
 
     i = 0;
     while (i < edited.len) : (i += 1) {
@@ -623,6 +638,7 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson): bo
         let rows = row.mut(manager.lockfile.buffers.dependencies.items);
         for (c of changed.items) {
             rows[c.ti] = scratch_deps[c.si].clone(manager, sbuf, *Lockfile.StringBuilder, &builder)?;
+            rewritten.append(row.off + @as(u32, @intCast(c.ti))) catch bun.outOfMemory();
         }
         if (sync_maps) {
             manager.lockfile.overrides = scratch.lockfile.overrides.clone(manager, &scratch.lockfile, manager.lockfile, &builder)?;
@@ -640,6 +656,36 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson): bo
                     re_enqueue_ids.append(dep_id) catch bun.outOfMemory();
                 }
             }
+        }
+    }
+
+    if (!root_in_edited) {
+        const sync_catalogs = manager.options.do.update_to_latest && scratch.lockfile.catalogs.hasAny();
+        const sync_overrides = scratch.lockfile.overrides.hasAny() || manager.lockfile.overrides.hasAny();
+        if (sync_catalogs || sync_overrides) {
+            let builder = manager.lockfile.stringBuilder();
+            if (sync_catalogs) {
+                scratch.lockfile.catalogs.count(&scratch.lockfile, &builder);
+            }
+            if (sync_overrides) {
+                scratch.lockfile.overrides.count(&scratch.lockfile, &builder);
+            }
+            builder.allocate()?;
+            if (sync_catalogs) {
+                manager.lockfile.catalogs = scratch.lockfile.catalogs.clone(manager, &scratch.lockfile, manager.lockfile, &builder)?;
+            }
+            if (sync_overrides) {
+                manager.lockfile.overrides = scratch.lockfile.overrides.clone(manager, &scratch.lockfile, manager.lockfile, &builder)?;
+            }
+            builder.clamp();
+        }
+    }
+
+    let links = false;
+    const link_workspace_packages = manager.options.link_workspace_packages;
+    for (dep_id of rewritten.items) {
+        if (manager.lockfile.bindWorkspaceLink(dep_id, link_workspace_packages)) {
+            links = true;
         }
     }
 
@@ -671,7 +717,7 @@ fn syncLockfile(manager: *PackageManager, edited: []const EditedPackageJson): bo
         }
     }
 
-    return needs_reresolve;
+    return Synced{ needs_reresolve: needs_reresolve, links: links };
 }
 
 fn sameRow(scratch: *const Dependency, row: *const Dependency): bool {

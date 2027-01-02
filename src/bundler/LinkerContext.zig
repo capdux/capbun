@@ -726,7 +726,7 @@ pub fn load(self: *LinkerContext, bundle: *BundleV2, entry_points: []Index, serv
                     if (ast_flags.has_lazy_export) {
                         exports_kind[@as(usize, @intCast(entry_point.get()))] = .cjs;
                     }
-                    if (ast_flags.uses_export_keyword) {
+                    if ((ast_flags.uses_export_keyword and ((self.options.output_format == .cjs) or ast_flags.uses_module_ref))) {
                         ast_flags.uses_exports_ref = true;
                         ast_flags_list[@as(usize, @intCast(entry_point.get()))] = ast_flags;
                         meta_flags_list[@as(usize, @intCast(entry_point.get()))].force_include_exports_for_entry_point = true;
@@ -1130,6 +1130,10 @@ pub fn generateSourceMapForChunk(self: *LinkerContext, isolated_hash: u64, worke
             _ = &prev_end_state;
             var prev_column_offset: i32 = 0;
             _ = &prev_column_offset;
+            var prev_original_name: i32 = 0;
+            _ = &prev_original_name;
+            var total_names: i32 = 0;
+            _ = &total_names;
             const source_map_chunks = results.items(.source_map_chunk);
             const offsets = results.items(.generated_offset);
             var _smc_i: usize = 0;
@@ -1145,7 +1149,21 @@ pub fn generateSourceMapForChunk(self: *LinkerContext, isolated_hash: u64, worke
                 if ((offset.lines.zeroBased() == 0)) {
                     start_state.generated_column = (start_state.generated_column + prev_column_offset);
                 }
-                _ = try SourceMap.appendSourceMapChunk((&j), worker.allocator, prev_end_state, start_state, chunk.buffer.list.items);
+                const mappings = chunk.buffer.list.items;
+                const before_name = (if (chunk.names) |n| n.first_name_offset else mappings.len);
+                const head = mappings[0..before_name];
+                const tail = mappings[before_name..];
+                _ = try SourceMap.appendSourceMapChunk((&j), worker.allocator, prev_end_state, start_state, head);
+                if (chunk.names) |names| {
+                    _ = &names;
+                    if ((tail.len > 0)) {
+                        const name_vlq = SourceMap.VLQ.encode((total_names - prev_original_name));
+                        _ = j.push(try worker.allocator.dupe(u8, name_vlq.slice()), worker.allocator);
+                        _ = j.pushStatic(tail[1..]);
+                        prev_original_name = (total_names + names.last_index);
+                        total_names = (total_names + names.count);
+                    }
+                }
                 prev_end_state = chunk.end_state;
                 prev_end_state.source_index = mapping_source_index;
                 prev_column_offset = chunk.final_generated_column;
@@ -1158,10 +1176,22 @@ pub fn generateSourceMapForChunk(self: *LinkerContext, isolated_hash: u64, worke
             if (comptime FeatureFlags.source_map_debug_id) {
                 _ = j.pushStatic("\",\n  \"debugId\": \"");
                 _ = j.push(try std.fmt.allocPrint(worker.allocator, "{f}", .{ bun.SourceMap.DebugIDFormatter{ .id = isolated_hash } }), worker.allocator);
-                _ = j.pushStatic("\",\n  \"names\": []\n}");
-            } else {
-                _ = j.pushStatic("\",\n  \"names\": []\n}");
             }
+            _ = j.pushStatic("\",\n  \"names\": [");
+            var has_any_name = false;
+            _ = &has_any_name;
+            for (cp_iter_slice(source_map_chunks)) |chunk| {
+                _ = &chunk;
+                if (chunk.names) |names| {
+                    _ = &names;
+                    if (has_any_name) {
+                        _ = j.pushStatic(", ");
+                    }
+                    _ = j.pushStatic(names.quoted.list.items);
+                    has_any_name = true;
+                }
+            }
+            _ = j.pushStatic("]\n}");
             const done = try j.done(worker.allocator);
             _ = bun.assert((done[0] == 123));
             var pieces = SourceMap.SourceMapPieces.init(worker.allocator);
@@ -1179,8 +1209,8 @@ pub fn generateSourceMapForChunk(self: *LinkerContext, isolated_hash: u64, worke
 pub fn generateIsolatedHash(self: *LinkerContext, chunk: *const Chunk) u64 {
             var trace = bun.perf.trace("Bundler.generateIsolatedHash");
             _ = &trace;
-            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_30: {
-            break :blk_u_30 (&trace);
+            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_31: {
+            break :blk_u_31 (&trace);
 
 }) };
             _ = &_trace_guard;
@@ -1405,7 +1435,7 @@ pub fn printCodeForFileInChunkJS(self: *LinkerContext, r: renamer.Renamer, alloc
             const print_options = js_printer.Options{ .bundling = true, .indent = .{}, .commonjs_named_exports = ast.commonjs_named_exports, .commonjs_named_exports_ref = ast.exports_ref, .commonjs_module_ref = (if (ast.flags.uses_module_ref) ast.module_ref else Ref.None), .commonjs_named_exports_deoptimized = (flags.wrap == .cjs), .commonjs_module_exports_assigned_deoptimized = ast.flags.commonjs_module_exports_assigned_deoptimized, .const_values = self.graph.const_values, .ts_enums = self.graph.ts_enums, .minify_whitespace = self.options.minify_whitespace, .minify_syntax = (self.options.minify_syntax or self.options.minify_restructure), .input_module_type = ast.module_type, .module_type = self.options.output_format, .print_dce_annotations = self.options.emit_dce_annotations, .has_run_symbol_renamer = true, .allocator = alloc, .source_map_allocator = (if (((self.dev_server != null) and self.parse_graph.input_files.items(.loader)[@as(usize, @intCast(source_index.get()))].isJavaScriptLike())) writer.buffer.allocator else alloc), .to_esm_ref = to_esm_ref, .to_commonjs_ref = to_commonjs_ref, .require_ref = (switch (self.options.output_format) {
 .cjs => null,
 else => runtime_require_ref,
-}), .require_or_import_meta_for_source_callback = .init(LinkerContext, requireOrImportMetaForSource, self), .line_offset_tables = self.graph.files.items(.line_offset_table)[@as(usize, @intCast(source_index.get()))], .target = self.options.target, .hmr_ref = (if ((self.options.output_format == .internal_bake_dev)) ast.wrapper_ref else .None), .input_files_for_dev_server = (if ((self.options.output_format == .internal_bake_dev)) self.parse_graph.input_files.items(.source) else null), .mangled_props = (&self.mangled_props) };
+}), .require_or_import_meta_for_source_callback = .init(LinkerContext, requireOrImportMetaForSource, self), .line_offset_tables = self.graph.files.items(.line_offset_table)[@as(usize, @intCast(source_index.get()))], .target = self.options.target, .hmr_ref = (if ((self.options.output_format == .internal_bake_dev)) ast.wrapper_ref else .None), .input_files_for_dev_server = (if ((self.options.output_format == .internal_bake_dev)) self.parse_graph.input_files.items(.source) else null), .mangled_props = (&self.mangled_props), .full_source_map = (((self.options.source_maps != .none) and (self.dev_server == null)) and (!self.options.compile)) };
             _ = writer.buffer.reset();
             var printer = js_printer.BufferPrinter.init(writer.*);
             _ = &printer;
@@ -1437,8 +1467,8 @@ pub fn mangleLocalCss(self: *LinkerContext) void {
             const alloc = sfb.get();
             var local_css_names = std.AutoHashMap(bun.bundle_v2.Ref, void).init(alloc);
             _ = &local_css_names;
-            var _local_css_names_guard = DeinitGuard(@TypeOf(local_css_names)){ .ptr = (blk_u_35: {
-            break :blk_u_35 (&local_css_names);
+            var _local_css_names_guard = DeinitGuard(@TypeOf(local_css_names)){ .ptr = (blk_u_36: {
+            break :blk_u_36 (&local_css_names);
 
 }) };
             _ = &_local_css_names_guard;
@@ -2498,8 +2528,8 @@ const source = (&self.parse_graph.input_files.items(.source)[@as(usize, @intCast
 pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: *StringJoiner, count: u32) !Chunk.IntermediateOutput {
             var trace = bun.perf.trace("Bundler.breakOutputIntoPieces");
             _ = &trace;
-            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_71: {
-            break :blk_u_71 (&trace);
+            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_72: {
+            break :blk_u_72 (&trace);
 
 }) };
             _ = &_trace_guard;
@@ -2510,8 +2540,8 @@ pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: 
                 return .{ .joiner = j.* };
             }
             var pieces = brk: {
-            var _j_err_guard = ErrDeinitGuard(StringJoiner){ .ptr = (blk_u_72: {
-            break :blk_u_72 @as(*StringJoiner, @ptrCast(@alignCast(j)));
+            var _j_err_guard = ErrDeinitGuard(StringJoiner){ .ptr = (blk_u_73: {
+            break :blk_u_73 @as(*StringJoiner, @ptrCast(@alignCast(j)));
 
 }) };
             _ = &_j_err_guard;
@@ -2520,8 +2550,8 @@ pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: 
             break :brk try std.array_list.Managed(OutputPiece).initCapacity(alloc, count);
 };
             _ = &pieces;
-            var _pieces_err_guard = ErrDeinitGuard(@TypeOf(pieces)){ .ptr = (blk_u_73: {
-            break :blk_u_73 (&pieces);
+            var _pieces_err_guard = ErrDeinitGuard(@TypeOf(pieces)){ .ptr = (blk_u_74: {
+            break :blk_u_74 (&pieces);
 
 }) };
             _ = &_pieces_err_guard;
@@ -2648,12 +2678,12 @@ _ = unreachable;
 const string = []const u8;
 const _debug = Output.scoped(.LinkerCtx, .visible);
 const debug = _debug;
-const ArrayListUnmanaged = (blk_u_75: {
-    break :blk_u_75 std.ArrayListUnmanaged;
+const ArrayListUnmanaged = (blk_u_76: {
+    break :blk_u_76 std.ArrayListUnmanaged;
 
 });
-const AutoHashMapUnmanaged = (blk_u_76: {
-    break :blk_u_76 std.AutoHashMapUnmanaged;
+const AutoHashMapUnmanaged = (blk_u_77: {
+    break :blk_u_77 std.AutoHashMapUnmanaged;
 
 });
 pub const Ref = bun.ast.Ref;

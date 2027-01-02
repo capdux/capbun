@@ -387,6 +387,17 @@ const kNilDatagramId = 0n;
 
 const endpointRegistry = new SafeSet();
 
+// Each [kInspect] below inspects a fresh wrapper object, so util.inspect's own cycle check never sees the back-references.
+const beingInspected = new SafeSet();
+function inspectOnce(self, fields, options) {
+  beingInspected.add(self);
+  try {
+    return inspect(fields, options);
+  } finally {
+    beingInspected.delete(self);
+  }
+}
+
 let releaseEndpointSocket;
 process.on("exit", () => {
   for (const endpoint of endpointRegistry) {
@@ -2704,6 +2715,9 @@ class QuicStream {
     if (depth < 0) {
       return "QuicStream { }";
     }
+    if (beingInspected.has(this)) {
+      return "[Circular]";
+    }
 
     const opts = {
       __proto__: null,
@@ -2713,7 +2727,8 @@ class QuicStream {
 
     const { id, direction, pending, stats, session } = this;
 
-    return `QuicStream ${inspect(
+    return `QuicStream ${inspectOnce(
+      this,
       {
         __proto__: null,
         id,
@@ -4014,6 +4029,9 @@ class QuicSession {
     if (depth < 0) {
       return "QuicSession { }";
     }
+    if (beingInspected.has(this)) {
+      return "[Circular]";
+    }
 
     const opts = {
       __proto__: null,
@@ -4023,7 +4041,8 @@ class QuicSession {
 
     const { isPendingClose: closing, endpoint, path, state, stats, streams } = this.#inner;
 
-    return `QuicSession ${inspect(
+    return `QuicSession ${inspectOnce(
+      this,
       {
         closed: this.closed,
         closing,
@@ -4104,7 +4123,7 @@ class QuicEndpoint {
     const {
       retryTokenExpiration,
       tokenExpiration,
-      maxConnectionsPerHost = 100,
+      maxConnectionsPerHost,
       maxConnectionsTotal = 10_000,
       disableStatelessReset,
       addressLRUSize,
@@ -4697,6 +4716,9 @@ class QuicEndpoint {
     if (depth < 0) {
       return "QuicEndpoint { }";
     }
+    if (beingInspected.has(this)) {
+      return "[Circular]";
+    }
 
     const opts = {
       __proto__: null,
@@ -4706,7 +4728,8 @@ class QuicEndpoint {
 
     const { address, busy, isPendingClose: closing, listening, sessions, stats, state } = this.#inner;
 
-    return `QuicEndpoint ${inspect(
+    return `QuicEndpoint ${inspectOnce(
+      this,
       {
         address,
         busy,

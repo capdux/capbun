@@ -1277,7 +1277,8 @@ pub struct Parser {
                     has_test_import = true;
                 }
             }
-            const module_name: string = if (imports_vitest) "vitest" else "bun:test";
+            const use_vitest = imports_vitest || p.options.features.vitest_globals;
+            const module_name: string = if (use_vitest) "vitest" else "bun:test";
             const preload_mask: u32 = if (has_test_import) p.options.features.preload_jest_globals_mask else 0;
 
             // if they didn't use any of the jest globals, don't inject it, I guess.
@@ -1286,8 +1287,9 @@ pub struct Parser {
                 let field_idx: u5 = 0;
                 inline for (symbol_name of comptime std.@"meta".fieldNames(Jest)) {
                     const is_bun_only = comptime (strings.eqlComptime(symbol_name, "jest") || strings.eqlComptime(symbol_name, "xit") || strings.eqlComptime(symbol_name, "xtest") || strings.eqlComptime(symbol_name, "xdescribe"));
+                    const is_vitest_only = comptime (strings.eqlComptime(symbol_name, "suite") || strings.eqlComptime(symbol_name, "vitest") || strings.eqlComptime(symbol_name, "onTestFailed") || strings.eqlComptime(symbol_name, "assertType"));
                     const is_masked = (preload_mask & (@as(u32, 1) << field_idx)) != 0;
-                    if (!is_masked && !(imports_vitest && is_bun_only)) {
+                    if (!is_masked && !(use_vitest && is_bun_only) && !(!use_vitest && is_vitest_only)) {
                         count += @intFromBool(p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0);
                     }
                     field_idx += 1;
@@ -1313,8 +1315,9 @@ pub struct Parser {
                 let field_idx_cjs: u5 = 0;
                 inline for (symbol_name of comptime std.@"meta".fieldNames(Jest)) {
                     const is_bun_only = comptime (strings.eqlComptime(symbol_name, "jest") || strings.eqlComptime(symbol_name, "xit") || strings.eqlComptime(symbol_name, "xtest") || strings.eqlComptime(symbol_name, "xdescribe"));
+                    const is_vitest_only = comptime (strings.eqlComptime(symbol_name, "suite") || strings.eqlComptime(symbol_name, "vitest") || strings.eqlComptime(symbol_name, "onTestFailed") || strings.eqlComptime(symbol_name, "assertType"));
                     const is_masked = (preload_mask & (@as(u32, 1) << field_idx_cjs)) != 0;
-                    if (!is_masked && !(imports_vitest && is_bun_only) && p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0) {
+                    if (!is_masked && !(use_vitest && is_bun_only) && !(!use_vitest && is_vitest_only) && p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0) {
                         properties[prop_i] = {
                             key: p.newExpr(E.String{
                                 data: symbol_name,
@@ -1361,8 +1364,9 @@ pub struct Parser {
                 let field_idx_esm: u5 = 0;
                 inline for (symbol_name of comptime std.@"meta".fieldNames(Jest)) {
                     const is_bun_only = comptime (strings.eqlComptime(symbol_name, "jest") || strings.eqlComptime(symbol_name, "xit") || strings.eqlComptime(symbol_name, "xtest") || strings.eqlComptime(symbol_name, "xdescribe"));
+                    const is_vitest_only = comptime (strings.eqlComptime(symbol_name, "suite") || strings.eqlComptime(symbol_name, "vitest") || strings.eqlComptime(symbol_name, "onTestFailed") || strings.eqlComptime(symbol_name, "assertType"));
                     const is_masked = (preload_mask & (@as(u32, 1) << field_idx_esm)) != 0;
-                    if (!is_masked && !(imports_vitest && is_bun_only) && p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0) {
+                    if (!is_masked && !(use_vitest && is_bun_only) && !(!use_vitest && is_vitest_only) && p.symbols.items[@field(jest, symbol_name).innerIndex()].use_count_estimate > 0) {
                         clauses[clause_i] = js_ast.ClauseItem{
                             name: { ref: @field(jest, symbol_name), loc: logger.Loc.Empty },
                             alias: symbol_name,

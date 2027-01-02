@@ -385,6 +385,7 @@ pub const Options = struct {
     minify_syntax: bool = false,
     print_dce_annotations: bool = true,
     code_coverage: bool = false,
+    full_source_map: bool = false,
     transform_only: bool = false,
     inline_require_and_import_errors: bool = true,
     has_run_symbol_renamer: bool = false,
@@ -1751,11 +1752,25 @@ pub inline fn markObjectBrace(self: *@This()) void {
             _ = self.source_map_builder.markObjectBrace();
     }
     
-pub fn addSourceMappingForName(printer: *Printer, location: logger.Loc, name_unused: []const u8, ref_unused: Ref) void {
-            _ = &name_unused;
-            _ = &ref_unused;
+pub fn addSourceMappingForName(printer: *Printer, location: logger.Loc, name: []const u8, sym_ref: Ref) void {
             if (comptime (!generate_source_map)) {
                 return;
+            }
+            if (printer.options.full_source_map) {
+                _ = addSourceMappingWithOriginalName(printer, location, name, sym_ref);
+                return;
+            }
+            _ = printer.addSourceMapping(location);
+    }
+    
+pub noinline fn addSourceMappingWithOriginalName(printer: *Printer, location: logger.Loc, name: []const u8, sym_ref: Ref) void {
+            const syms = printer.symbols();
+            if (syms.get(syms.follow(sym_ref))) |symbol| {
+                _ = &symbol;
+                if ((!strings.eql(symbol.original_name, name))) {
+                    _ = printer.source_map_builder.addSourceMappingForName(location, symbol.original_name, printer.writer.slice());
+                    return;
+                }
             }
             _ = printer.addSourceMapping(location);
     }
@@ -3292,7 +3307,7 @@ const name = p.renamer.nameForSymbol(e.ref);
                 _ = p.print("(");
             }
             _ = p.printSpaceBeforeIdentifier();
-            _ = p.addSourceMapping(expr.loc);
+            _ = p.addSourceMappingForName(expr.loc, name, e.ref);
             _ = p.printIdentifier(name);
             if (wrap) {
                 _ = p.print(")");
@@ -3371,8 +3386,9 @@ var didPrint = false;
             }
             if ((!didPrint)) {
                 _ = p.printSpaceBeforeIdentifier();
-                _ = p.addSourceMapping(expr.loc);
-                _ = p.printSymbol(e.ref);
+                const name = p.renamer.nameForSymbol(e.ref);
+                _ = p.addSourceMappingForName(expr.loc, name, e.ref);
+                _ = p.printIdentifier(name);
             }
 },
 .e_await => |e| {

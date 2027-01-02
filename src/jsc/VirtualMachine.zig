@@ -3027,7 +3027,7 @@ pub fn loadAfterPreloads(client: *VirtualMachine, then: AfterPreloads, entry_fil
             var own_mask: u32 = 0;
             _ = &own_mask;
             const global_obj = client.global.toJSValue();
-            const jest_names: [17][:0]const u8 = [17][:0]const u8{ "test", "it", "describe", "expect", "expectTypeOf", "beforeAll", "beforeEach", "afterEach", "afterAll", "jest", "vi", "xit", "xtest", "xdescribe", "onTestFinished", "aroundEach", "aroundAll" };
+            const jest_names: [21][:0]const u8 = [21][:0]const u8{ "test", "it", "describe", "expect", "expectTypeOf", "beforeAll", "beforeEach", "afterEach", "afterAll", "jest", "vi", "xit", "xtest", "xdescribe", "onTestFinished", "suite", "vitest", "onTestFailed", "assertType", "aroundEach", "aroundAll" };
             var jest_idx: u5 = 0;
             _ = &jest_idx;
             inline for (jest_names) |jest_name| {

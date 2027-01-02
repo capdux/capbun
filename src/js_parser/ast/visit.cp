@@ -465,7 +465,12 @@ pub fn Visit(
                     while (i < decls.len) : (i += 1) {
                         p.visitBinding(decls[i].binding, null);
                         if (val := decls[i].value) {
+                            const prev_decorator_class_name = p.decorator_class_name;
+                            if (val.data == .e_class && val.data.e_class.class_name == null && decls[i].binding.data == .b_identifier) {
+                                p.decorator_class_name = p.loadNameFromRef(decls[i].binding.data.b_identifier.ref);
+                            }
                             decls[i].value = p.visitExpr(val);
+                            p.decorator_class_name = prev_decorator_class_name;
                         }
                     }
                     st.kind = p.selectLocalKind(st.kind);
@@ -810,16 +815,16 @@ pub fn Visit(
                             property.key != null)
                         {
                             const orig_key = property.key.?;
-                            const visited_init = p.visitExpr(val);
-                            const key_ref = p.newSymbol(.other, "_computedKey") catch unreachable;
-                            p.recordDeclaredSymbol(key_ref) catch unreachable;
-                            bun.handleOom(p.current_scope.generated.append(p.allocator, key_ref));
+                            const key_ref = p.newTempRef("_computedKey");
                             bun.handleOom(p.pending_class_temp_refs.append(p.allocator, key_ref));
                             const captured_key = p.captureComputedKeyExpr(orig_key, orig_key.loc);
                             p.recordUsage(key_ref);
                             property.key = Expr.assign(p.newExpr(E.Identifier{ @"ref": key_ref }, orig_key.loc), captured_key);
                             p.recordUsage(key_ref);
-                            property.initializer = p.keepNameExpr(visited_init, p.newExpr(E.Identifier{ @"ref": key_ref }, orig_key.loc), orig_key.loc);
+                            const prev_dcn_expr = p.decorator_class_name_expr;
+                            p.decorator_class_name_expr = p.newExpr(E.Identifier{ @"ref": key_ref }, orig_key.loc);
+                            property.initializer = p.visitExpr(val);
+                            p.decorator_class_name_expr = prev_dcn_expr;
                         } else {
                             property.initializer = p.visitExpr(val);
                         }

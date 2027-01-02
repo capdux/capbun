@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 // --- Multithreading Synchronization Primitives (cap:sync) ---
@@ -509,11 +509,15 @@ const path = (switch (pkg_res.tag) {
 .root => ".",
 else => unreachable,
 });
-                if (((pkg_res.tag == .folder) and install.folder_resolver.isRootAboveProject(path))) {
-                    if ((installer.manager.options.log_level != .silent)) {
-                        _ = Output.prettyErrorln("<r><red>error<r>: refusing to install dependency {s} with unsafe folder path", .{ pkg_name.slice(string_buf) });
+                if ((pkg_res.tag == .folder)) {
+                    const is_inside_package = (!isTrustedFolderPackage(lockfile, pkg_id));
+                    const is_unsafe = (if (is_inside_package) install.bin_mod.binTargetEscapesPackageDir(path) else install.folder_resolver.isWholeFileSystem(path));
+                    if (is_unsafe) {
+                        if ((installer.manager.options.log_level != .silent)) {
+                            _ = Output.prettyErrorln("<r><red>error<r>: refusing to install dependency {s} with unsafe folder path", .{ pkg_name.slice(string_buf) });
+                        }
+                        return Yield.failure(.{ .link_package = bun.sys.Error.fromCode(.INVAL, .open) });
                     }
-                    return Yield.failure(.{ .link_package = bun.sys.Error.fromCode(.INVAL, .open) });
                 }
                 var folder_dir = CloseGuard{ .fd = (switch (bun.openDirForIteration(FD.cwd(), path)) {
 .result => |fd| fd,
@@ -612,6 +616,48 @@ _ = unreachable;
 },
 }
                 }
+                if (((pkg_res.tag == .folder) and isTrustedFolderPackage(lockfile, pkg_id))) {
+                    var dest_links = DeinitGuard(PathAuto){ .val = .init() };
+                    _ = &dest_links;
+                    var __dest_links_moved = false; _ = &__dest_links_moved;
+                    defer if (!__dest_links_moved) { __dest_links_moved = true; cp_drop(dest_links); };
+                    _ = installer.appendStorePath((&dest_links.val), self.entry_id);
+                    if (((std.fs.cwd().openDir(dest_links.val.slice(), std.fs.Dir.OpenOptions{ .iterate = true })) catch null)) |dest_dir_raw| {
+                        _ = &dest_dir_raw;
+                        var dest_dir = dest_dir_raw;
+                        _ = &dest_dir;
+                        defer {
+                        _ = dest_dir.close();
+                        }
+                        const warnings = PackageInstall.layFolderLinks(lockfile.allocator, path, dest_dir);
+                        defer {
+                        {
+                            for (cp_iter_slice(warnings)) |w| {
+                                _ = &w;
+                                {
+                                    _ = lockfile.allocator.free(w);
+                                }
+                            }
+                            if ((warnings.len > 0)) {
+                                {
+                                    _ = lockfile.allocator.free(warnings);
+                                }
+                            }
+                        }
+                        }
+                        if ((warnings.len > 0)) {
+                            _ = (if (comptime @typeInfo(@TypeOf(installer.trusted_dependencies_mutex)) == .pointer) (installer.trusted_dependencies_mutex) else &(installer.trusted_dependencies_mutex)).lock();
+                            var _warn_mutex_guard = MutexUnlockGuard{ .mutex = (&installer.trusted_dependencies_mutex) };
+                            _ = &_warn_mutex_guard;
+                            var ___warn_mutex_guard_moved = false; _ = &___warn_mutex_guard_moved;
+                            defer if (!___warn_mutex_guard_moved) { ___warn_mutex_guard_moved = true; cp_drop(_warn_mutex_guard); };
+                            for (cp_iter_slice(warnings)) |text| {
+                                _ = &text;
+                                _ = (blk_catch_2: { break :blk_catch_2 ((manager.log.addWarningFmt(null, bun.logger.Loc.Empty, lockfile.allocator, "{f}", .{ bun.fmt.escapeControlChars(text) })) catch |e| { _ = &e; break :blk_catch_2 bun.handleOom(e); }); });
+                            }
+                        }
+                    }
+                }
                 current_step_val = self.nextStep(.link_package);
                 continue;
 },
@@ -663,7 +709,7 @@ _ = unreachable;
                     var __staging_moved = false; _ = &__staging_moved;
                     defer if (!__staging_moved) { __staging_moved = true; cp_drop(staging); };
                     _ = installer.appendGlobalStoreEntryPath((&staging.val), self.entry_id, .staging);
-                    _ = (blk_catch_1: { break :blk_catch_1 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_1| { _ = &__ce_1;  }); });
+                    _ = (blk_catch_3: { break :blk_catch_3 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_3| { _ = &__ce_3;  }); });
                 }
                 var cached_package_dir = OptCloseGuard{ .fd = null };
                 _ = &cached_package_dir;
@@ -859,7 +905,7 @@ var parent_dedupe = DeinitGuard(EntryDedupeMap){ .val = .init(bun.default_alloca
 },
 .symlink_dependency_binaries => {
 if ((self.relink != .off)) {
-                    _ = (blk_catch_2: { break :blk_catch_2 ((installer.removePlantedLinksIn(self.entry_id, Installer.storePathLen())) catch |e| { _ = &e; return Yield.failure(.{ .binaries = e }); }); });
+                    _ = (blk_catch_4: { break :blk_catch_4 ((installer.removePlantedLinksIn(self.entry_id, Installer.storePathLen())) catch |e| { _ = &e; return Yield.failure(.{ .binaries = e }); }); });
                 }
                 switch (installer.linkSymlinkDependencies(self.entry_id, pkg_id, dep_id, (&pkg_res))) {
 .result => {
@@ -869,7 +915,7 @@ if ((self.relink != .off)) {
 return Yield.failure(.{ .symlink_dependencies = err });
 },
 }
-                _ = (blk_catch_3: { break :blk_catch_3 ((installer.linkDependencyBins(self.entry_id)) catch |e| { _ = &e; return Yield.failure(.{ .binaries = e }); }); });
+                _ = (blk_catch_5: { break :blk_catch_5 ((installer.linkDependencyBins(self.entry_id)) catch |e| { _ = &e; return Yield.failure(.{ .binaries = e }); }); });
                 switch (pkg_res.tag) {
 .uninitialized, .root, .workspace, .folder, .symlink, .single_file_module => {
 
@@ -935,14 +981,14 @@ if ((self.entry_id == .root)) {
                 _ = &pkg_cwd_auto;
                 var __pkg_cwd_auto_moved = false; _ = &__pkg_cwd_auto_moved;
                 defer if (!__pkg_cwd_auto_moved) { __pkg_cwd_auto_moved = true; cp_drop(pkg_cwd_auto); };
-                const scripts_list = (blk_catch_4: { break :blk_catch_4 ((pkg_scripts.getList((&log.val), installer.lockfile, (&pkg_cwd_auto.val), (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(string_buf), (&pkg_res))) catch |e| { _ = &e; return Yield.failure(.{ .run_scripts = e }); }); });
+                const scripts_list = (blk_catch_6: { break :blk_catch_6 ((pkg_scripts.getList((&log.val), installer.lockfile, (&pkg_cwd_auto.val), (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(string_buf), (&pkg_res))) catch |e| { _ = &e; return Yield.failure(.{ .run_scripts = e }); }); });
                 if (scripts_list) |list| {
                     _ = &list;
                     const clone = bun.create(bun.default_allocator, Package.Scripts.List, list);
                     entry_scripts[@as(usize, @intCast(self.entry_id.get()))] = clone;
                     if (is_trusted_through_update_request) {
-                        const trusted_dep_to_add = try (blk_u_1: {
-                        break :blk_u_1 installer.manager.allocator.dupe(u8, (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(string_buf));
+                        const trusted_dep_to_add = try (blk_u_3: {
+                        break :blk_u_3 installer.manager.allocator.dupe(u8, (if (@typeInfo(@TypeOf(dep)) == .@"enum" or @typeInfo(@TypeOf(dep)) == .@"union") @tagName(dep) else if (@typeInfo(@TypeOf(dep)) == .pointer and @typeInfo(@TypeOf(dep)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dep)).pointer.child) == .@"union")) @tagName(dep.*) else dep.name).slice(string_buf));
 
 });
                         _ = (if (comptime @typeInfo(@TypeOf(installer.trusted_dependencies_mutex)) == .pointer) (installer.trusted_dependencies_mutex) else &(installer.trusted_dependencies_mutex)).lock();
@@ -1102,7 +1148,7 @@ _ = bun.debugAssert(false);
     
 pub fn callback(task: *ThreadPool.Task) void {
             const self_task: *TopTask = @fieldParentPtr("task", task);
-            const res = (blk_catch_5: { break :blk_catch_5 ((self_task.run()) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
+            const res = (blk_catch_7: { break :blk_catch_7 ((self_task.run()) catch |e| { _ = &e; if ((e == error.OutOfMemory)) {
                 _ = bun.outOfMemory();
             }
             unreachable; }); });
@@ -1239,7 +1285,7 @@ pub fn onPackageExtracted(self: *Installer, task_id: install.Task.Id) void {
                             continue;
                         }
                         if ((log.warnings > 0)) {
-                            _ = (blk_catch_6: { break :blk_catch_6 ((log.print(Output.errorWriter())) catch |__ce_6| { _ = &__ce_6;  }); });
+                            _ = (blk_catch_8: { break :blk_catch_8 ((log.print(Output.errorWriter())) catch |__ce_8| { _ = &__ce_8;  }); });
                         }
                         _ = log.deinit();
                     }
@@ -1330,7 +1376,7 @@ _ = Output.err(symlink_err, "failed to symlink dependencies for package: {s}@{f}
 },
 .patching => |patch_log| {
 _ = Output.errGeneric("failed to patch package: {s}@{f}", .{ pkg_name.slice(string_buf), bun.fmt.forTerminal(pkg_res.fmt(string_buf, .auto)) });
-            _ = (blk_catch_7: { break :blk_catch_7 ((patch_log.print(Output.errorWriter())) catch |__ce_7| { _ = &__ce_7;  }); });
+            _ = (blk_catch_9: { break :blk_catch_9 ((patch_log.print(Output.errorWriter())) catch |__ce_9| { _ = &__ce_9;  }); });
 },
 .binaries => |bin_err| {
 _ = Output.err(bin_err, "failed to link binaries for package: {s}@{f}", .{ pkg_name.slice(string_buf), bun.fmt.forTerminal(pkg_res.fmt(string_buf, .auto)) });
@@ -1349,7 +1395,7 @@ else => {
                 var __staging_moved = false; _ = &__staging_moved;
                 defer if (!__staging_moved) { __staging_moved = true; cp_drop(staging); };
                 _ = self.appendGlobalStoreEntryPath((&staging.val), entry_id, .staging);
-                _ = (blk_catch_8: { break :blk_catch_8 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_8| { _ = &__ce_8;  }); });
+                _ = (blk_catch_10: { break :blk_catch_10 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_10| { _ = &__ce_10;  }); });
             }
             switch (pkg_res.tag) {
 .uninitialized, .single_file_module, .root, .workspace => {
@@ -1572,8 +1618,8 @@ pub fn resumeUnblockedTasks(self: *Installer) void {
             {
                 var id_int: usize = 0;
                 _ = &id_int;
-                const __end_9 = self.store.entries.len;
-                while (id_int < __end_9) : (id_int += 1) {
+                const __end_11 = self.store.entries.len;
+                while (id_int < __end_11) : (id_int += 1) {
                     const entry_id: Store.Entry.Id = Store.Entry.Id.from(@intCast(id_int));
                     const entry_step = entry_steps[@as(usize, @intCast(entry_id.get()))].load(.monotonic);
                     if ((entry_step != .blocked)) {
@@ -1654,7 +1700,7 @@ pub fn linkToHiddenNodeModules(self: Installer, entry_id: Store.Entry.Id) void {
             _ = symlinker.ensureSymlink(link_strategy);
     }
     
-pub fn maybeReplaceNodeModulesPath(self: Installer, entry_node_ids: []const Store.Node.Id, node_pkg_ids: []const PackageID, name_hashes: []const PackageNameHash, pkg_resolutions_lists: []const Lockfile.PackageIDSlice, pkg_resolutions_buffer: []const PackageID, pkg_metas: []const Package.Meta, pkg_id: PackageID) ?Store.Entry.Id {
+pub fn maybeReplaceNodeModulesPath(self: *const Installer, entry_node_ids: []const Store.Node.Id, node_pkg_ids: []const PackageID, name_hashes: []const PackageNameHash, pkg_resolutions_lists: []const Lockfile.PackageIDSlice, pkg_resolutions_buffer: []const PackageID, pkg_metas: []const Package.Meta, pkg_id: PackageID) ?Store.Entry.Id {
             const postinstall_optimizer = (&self.manager.postinstall_optimizer);
             if ((!postinstall_optimizer.isNativeBinlinkEnabled())) {
                 return null;
@@ -1718,7 +1764,7 @@ pub fn removePlantedLinks(self: Installer, path: []const u8, real_len_in: usize)
 if (std.posix.S.ISLNK(@as(u32, @intCast(st.mode)))) {
                     if ((sys.unlink(zpath) == .err)) {
                         if (comptime Environment.isWindows) {
-                            _ = (blk_catch_9: { break :blk_catch_9 ((sys.rmdir(zpath).unwrap()) catch |__ce_9| { _ = &__ce_9; return error.SystemError; }); });
+                            _ = (blk_catch_11: { break :blk_catch_11 ((sys.rmdir(zpath).unwrap()) catch |__ce_11| { _ = &__ce_11; return error.SystemError; }); });
                         } else {
                             return error.SystemError;
                         }
@@ -2047,7 +2093,7 @@ return .success;
 },
 .err => |err| {
 if ((!self.isRenameCollision(err))) {
-                _ = (blk_catch_11: { break :blk_catch_11 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_11| { _ = &__ce_11;  }); });
+                _ = (blk_catch_13: { break :blk_catch_13 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_13| { _ = &__ce_13;  }); });
                 return .initErr(err);
             }
             if (self.manager.options.enable.force_install) {
@@ -2059,22 +2105,22 @@ if ((!self.isRenameCollision(err))) {
                 _ = old.val.appendFmt("{f}.old-{x}", .{ Store.Entry.fmtGlobalStorePath(entry_id, self.store, self.lockfile), bun.fastRandom() });
                 if (sys.renameat(FD.cwd(), final.val.sliceZ(), FD.cwd(), old.val.sliceZ()).asErr()) |swap_err| {
                     _ = &swap_err;
-                    _ = (blk_catch_12: { break :blk_catch_12 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_12| { _ = &__ce_12;  }); });
+                    _ = (blk_catch_14: { break :blk_catch_14 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_14| { _ = &__ce_14;  }); });
                     return .initErr(swap_err);
                 }
                 switch (sys.renameat(FD.cwd(), staging.val.sliceZ(), FD.cwd(), final.val.sliceZ())) {
 .result => {
-_ = (blk_catch_13: { break :blk_catch_13 ((FD.cwd().deleteTree(old.val.slice())) catch |__ce_13| { _ = &__ce_13;  }); });
+_ = (blk_catch_15: { break :blk_catch_15 ((FD.cwd().deleteTree(old.val.slice())) catch |__ce_15| { _ = &__ce_15;  }); });
                 return .success;
 },
 .err => |publish_err| {
-_ = (blk_catch_14: { break :blk_catch_14 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_14| { _ = &__ce_14;  }); });
-                _ = (blk_catch_15: { break :blk_catch_15 ((FD.cwd().deleteTree(old.val.slice())) catch |__ce_15| { _ = &__ce_15;  }); });
+_ = (blk_catch_16: { break :blk_catch_16 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_16| { _ = &__ce_16;  }); });
+                _ = (blk_catch_17: { break :blk_catch_17 ((FD.cwd().deleteTree(old.val.slice())) catch |__ce_17| { _ = &__ce_17;  }); });
                 return (if (self.isRenameCollision(publish_err)) .success else .initErr(publish_err));
 },
 }
             }
-            _ = (blk_catch_16: { break :blk_catch_16 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_16| { _ = &__ce_16;  }); });
+            _ = (blk_catch_18: { break :blk_catch_18 ((FD.cwd().deleteTree(staging.val.slice())) catch |__ce_18| { _ = &__ce_18;  }); });
             return .success;
 },
 }
@@ -2113,7 +2159,7 @@ switch (err.getErrno()) {
 .NOENT => {
 if (dest.val.dirname()) |parent| {
                 _ = &parent;
-                _ = (blk_catch_17: { break :blk_catch_17 ((FD.cwd().makePath(u8, parent)) catch |__ce_17| { _ = &__ce_17;  }); });
+                _ = (blk_catch_19: { break :blk_catch_19 ((FD.cwd().makePath(u8, parent)) catch |__ce_19| { _ = &__ce_19;  }); });
             }
 },
 .EXIST => {
@@ -2127,7 +2173,7 @@ const is_symlink = (if (comptime Environment.isWindows) (if (sys.getFileAttribut
                     _ = sys.unlink(dest.val.sliceZ());
                 }
             } else {
-                _ = (blk_catch_18: { break :blk_catch_18 ((FD.cwd().deleteTree(dest.val.slice())) catch |__ce_18| { _ = &__ce_18;  }); });
+                _ = (blk_catch_20: { break :blk_catch_20 ((FD.cwd().deleteTree(dest.val.slice())) catch |__ce_20| { _ = &__ce_20;  }); });
             }
 },
 else => {
@@ -2319,6 +2365,53 @@ pub fn doSymlinkGlobalStore(d: [:0]const u8, t: [:0]const u8) sys.Maybe(void) {
             return sys.symlinkOrJunction(d, t, t);
         }
         return sys.symlink(t, d);
+}
+
+pub fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID) bool {
+        if (lockfile.getParentPkgOfDependency(id)) |declarer| {
+            _ = &declarer;
+            const tag = lockfile.packages.items(.resolution)[@as(usize, @intCast(declarer))].tag;
+            if ((((tag == .root) or (tag == .workspace)) or (tag == .folder))) {
+                return true;
+            }
+        } else {
+            return true;
+        }
+        const dep = (&lockfile.buffers.dependencies.items[@as(usize, @intCast(id))]);
+        var parent_name_hash: ?PackageNameHash = null;
+        _ = &parent_name_hash;
+        var parent_version: ?bun.Semver.Version = null;
+        _ = &parent_version;
+        if (lockfile.getParentPkgOfDependency(id)) |declarer| {
+            _ = &declarer;
+            parent_name_hash = lockfile.packages.items(.name_hash)[@as(usize, @intCast(declarer))];
+            const pres = lockfile.packages.items(.resolution)[@as(usize, @intCast(declarer))];
+            if ((pres.tag == .npm)) {
+                parent_version = (if (@typeInfo(@TypeOf(pres)) == .@"enum") @intFromEnum(pres) else pres.value).npm.version;
+            } else {
+                if ((pres.tag == .workspace)) {
+                    if (parent_name_hash) |pnh| {
+                        _ = &pnh;
+                        parent_version = lockfile.workspace_versions.get(pnh);
+                    }
+                }
+            }
+        }
+        const target_version: ?bun.Semver.Version = (if ((dep.version.tag == .npm)) (if (@typeInfo(@TypeOf(dep.version)) == .@"enum") @intFromEnum(dep.version) else dep.version.value).npm.version.getExactVersion() else null);
+        const target_query: ?*const bun.Semver.Query.Group = (if ((dep.version.tag == .npm)) (&dep.version.value.npm.version) else null);
+        return (lockfile.overrides.getScoped(lockfile.allocator, lockfile.buffers.string_bytes.items, parent_name_hash, parent_version, dep.name_hash, target_version, target_query, dep.version) != null);
+}
+
+pub fn isTrustedFolderPackage(lockfile: *const Lockfile, pkg_id: PackageID) bool {
+        const res_items = lockfile.buffers.resolutions.items;
+        var dep_idx: usize = 0;
+        _ = &dep_idx;
+        while ((dep_idx < res_items.len)) : (dep_idx = (dep_idx + 1)) {
+            if (((res_items[@as(usize, @intCast(dep_idx))] == pkg_id) and isTrustedFolderDependency(lockfile, @as(DependencyID, @intCast(dep_idx))))) {
+                return true;
+            }
+        }
+        return false;
 }
 
 pub fn needsCopy(hardlink_err: bun.sys.Error) bool {

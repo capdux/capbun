@@ -614,7 +614,13 @@ function emitJscPrograms(
       [...objects, ...builtinTableObjects, ...allocatorObjects],
       {
         libs: [...program.libs, ...allocatorLibs, ...webkit.libs],
-        flags: [...computeCpuTargetFlags(cfg), ...program.ldflags, ...systemLibs(cfg)],
+        flags: [
+          ...(cfg.linux ? ["-fuse-ld=lld"] : []),
+          ...(cfg.asan ? ["-fsanitize=address"] : []),
+          ...computeCpuTargetFlags(cfg),
+          ...program.ldflags,
+          ...systemLibs(cfg),
+        ],
       },
     );
     if (cfg.windows) n.phony(program.name, [exe]);

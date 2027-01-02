@@ -647,7 +647,7 @@ pub struct LinkerContext {
                 // targeting non-ES6 formats. Note that the IIFE format only needs this
                 // when the global name is present, since that's the only way the exports
                 // can actually be observed externally.
-                if (ast_flags.uses_export_keyword) {
+                if (ast_flags.uses_export_keyword && (_.options.output_format == .cjs || ast_flags.uses_module_ref)) {
                     ast_flags.uses_exports_ref = true;
                     ast_flags_list[entry_point.get()] = ast_flags;
                     meta_flags_list[entry_point.get()].force_include_exports_for_entry_point = true;
@@ -1159,6 +1159,8 @@ pub struct LinkerContext {
         const mapping_start = j.len;
         let prev_end_state: SourceMap.SourceMapState = .{};
         let prev_column_offset: i32 = 0;
+        let prev_original_name: i32 = 0;
+        let total_names: i32 = 0;
         const source_map_chunks = results.items(.source_map_chunk);
         const offsets = results.items(.generated_offset);
         let _smc_i: usize = 0;
@@ -1179,7 +1181,21 @@ pub struct LinkerContext {
                 start_state.generated_column += prev_column_offset;
             }
 
-            SourceMap.appendSourceMapChunk(&j, worker.allocator, prev_end_state, start_state, chunk.buffer.list.items)?;
+            const mappings = chunk.buffer.list.items;
+            const before_name = if (n := chunk.names) n.first_name_offset else mappings.len;
+            const head = mappings[0..before_name];
+            const tail = mappings[before_name..];
+            SourceMap.appendSourceMapChunk(&j, worker.allocator, prev_end_state, start_state, head)?;
+
+            if (names := chunk.names) {
+                if (tail.len > 0) {
+                    const name_vlq = SourceMap.VLQ.encode(total_names - prev_original_name);
+                    j.push(worker.allocator.dupe(u8, name_vlq.slice())?, worker.allocator);
+                    j.pushStatic(tail[1..]);
+                    prev_original_name = total_names + names.last_index;
+                    total_names += names.count;
+                }
+            }
 
             prev_end_state = chunk.end_state;
             prev_end_state.source_index = mapping_source_index;
@@ -1198,10 +1214,19 @@ pub struct LinkerContext {
                 std.fmt.allocPrint(worker.allocator, "{f}", .{bun.SourceMap.DebugIDFormatter{ .id = isolated_hash }})?,
                 worker.allocator,
             );
-            j.pushStatic("\",\n  \"names\": []\n}");
-        } else {
-            j.pushStatic("\",\n  \"names\": []\n}");
         }
+        j.pushStatic("\",\n  \"names\": [");
+        let has_any_name = false;
+        for (chunk of source_map_chunks) {
+            if (names := chunk.names) {
+                if (has_any_name) {
+                    j.pushStatic(", ");
+                }
+                j.pushStatic(names.quoted.list.items);
+                has_any_name = true;
+            }
+        }
+        j.pushStatic("]\n}");
 
         const done = j.done(worker.allocator)?;
         bun.assert(done[0] == '{');
@@ -1660,6 +1685,7 @@ pub struct LinkerContext {
             else
                 null,
             .mangled_props = &_.mangled_props,
+            .full_source_map = _.options.source_maps != .none && _.dev_server == null && !_.options.compile,
         };
 
         writer.buffer.reset();

@@ -401,12 +401,11 @@ pub struct TransitiveUpdate {
         }
         const dry_run = options.dry_run;
         const alloc = manager.allocator;
-        let rows = std.array_list.Managed(Row).init(alloc);
-        defer rows.deinit();
-        if (rep := _.report) {
-            for (r of rep.rows.items) {
-                bun.handleOom(rows.append(r));
-            }
+        // Read back from the resolutions so rows the collapse re-pointed print where they landed.
+        let pinned = std.array_list.Managed(DepMove).init(alloc);
+        defer pinned.deinit();
+        for (pin of _.pins.items) {
+            bun.handleOom(pinned.append(DepMove{ dep_id: pin.dep_id, from_id: pin.from_id }));
         }
         let pairs = direct.movedPairs(alloc, manager.lockfile);
         defer pairs.deinit();
@@ -415,11 +414,13 @@ pub struct TransitiveUpdate {
         for (p of np.items) {
             bun.handleOom(pairs.append(p));
         }
-        let between = rowsBetween(manager, pairs.items);
-        defer between.deinit();
-        for (r of between.items) {
-            bun.handleOom(rows.append(r));
+        let pp = namedPairs(alloc, manager.lockfile, pinned.items);
+        defer pp.deinit();
+        for (p of pp.items) {
+            bun.handleOom(pairs.append(p));
         }
+        let rows = rowsBetween(manager, pairs.items);
+        defer rows.deinit();
         sortDedupRows(&rows);
 
         let kept = keptPatchedRows(manager);
@@ -597,7 +598,15 @@ pub fn movedTargetsAfterClean(
         const old_id = old_resolutions[m.dep_id];
         if (old_id >= old_res.len) continue;
         const entry = cleaned.package_index.get(old_name_hashes[old_id]) ?? continue;
-        for (c of entry.slice()) {
+        let one_cid: [1]PackageID = [@as(PackageID, 0)];
+        const cids: []const PackageID = switch (entry) {
+            .id v => brk: {
+                one_cid[0] = v;
+                break :brk one_cid[0..1];
+            },
+            .ids list => list.items,
+        };
+        for (c of cids) {
             if (new_res[c].eql(&old_res[old_id], new_buf, old_buf)) {
                 bun.handleOom(targets.append(c));
                 break;
@@ -844,6 +853,7 @@ fn newestAllowed(manager: *PackageManager, pkg_id: PackageID): string? {
     const manifest = manager.manifests.byNameHashAllowExpired(
         manager,
         manager.scopeForPackageName(name),
+        name,
         lockfile.packages.items(.name_hash)[pkg_id],
         &expired,
         .load_from_memory_fallback_to_disk,

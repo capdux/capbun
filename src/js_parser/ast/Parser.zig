@@ -982,7 +982,8 @@ const uses_any_import_statements = brk: {
                         has_test_import = true;
                     }
                 }
-                const module_name: []const u8 = (if (imports_vitest) "vitest" else "bun:test");
+                const use_vitest = (imports_vitest or p.options.features.vitest_globals);
+                const module_name: []const u8 = (if (use_vitest) "vitest" else "bun:test");
                 const preload_mask: u32 = (if (has_test_import) p.options.features.preload_jest_globals_mask else 0);
                 const items_count = brk: {
                 var count: usize = 0;
@@ -991,8 +992,9 @@ const uses_any_import_statements = brk: {
                 _ = &field_idx;
                 inline for ((comptime std.@"meta".fieldNames(Jest))) |symbol_name| {
                     const is_bun_only = (comptime (((strings.eqlComptime(symbol_name, "jest") or strings.eqlComptime(symbol_name, "xit")) or strings.eqlComptime(symbol_name, "xtest")) or strings.eqlComptime(symbol_name, "xdescribe")));
+                    const is_vitest_only = (comptime (((strings.eqlComptime(symbol_name, "suite") or strings.eqlComptime(symbol_name, "vitest")) or strings.eqlComptime(symbol_name, "onTestFailed")) or strings.eqlComptime(symbol_name, "assertType")));
                     const is_masked = ((preload_mask & cp_shl(cp_cast_int(u32, 1), field_idx)) != 0);
-                    if (((!is_masked) and (!(imports_vitest and is_bun_only)))) {
+                    if ((((!is_masked) and (!(use_vitest and is_bun_only))) and (!((!use_vitest) and is_vitest_only)))) {
                         count = (count + @intFromBool((p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0)));
                     }
                     field_idx = (field_idx + 1);
@@ -1018,8 +1020,9 @@ const uses_any_import_statements = brk: {
                     _ = &field_idx_cjs;
                     inline for ((comptime std.@"meta".fieldNames(Jest))) |symbol_name| {
                         const is_bun_only = (comptime (((strings.eqlComptime(symbol_name, "jest") or strings.eqlComptime(symbol_name, "xit")) or strings.eqlComptime(symbol_name, "xtest")) or strings.eqlComptime(symbol_name, "xdescribe")));
+                        const is_vitest_only = (comptime (((strings.eqlComptime(symbol_name, "suite") or strings.eqlComptime(symbol_name, "vitest")) or strings.eqlComptime(symbol_name, "onTestFailed")) or strings.eqlComptime(symbol_name, "assertType")));
                         const is_masked = ((preload_mask & cp_shl(cp_cast_int(u32, 1), field_idx_cjs)) != 0);
-                        if ((((!is_masked) and (!(imports_vitest and is_bun_only))) and (p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0))) {
+                        if (((((!is_masked) and (!(use_vitest and is_bun_only))) and (!((!use_vitest) and is_vitest_only))) and (p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0))) {
                             properties[@as(usize, @intCast(prop_i))] = .{ .key = p.newExpr(E.String{ .data = symbol_name }, logger.Loc.Empty), .value = p.b(B.Identifier{ .ref = @field(jest, symbol_name) }, logger.Loc.Empty) };
                             _ = declared_symbols.appendAssumeCapacity(.{ .ref = @field(jest, symbol_name), .is_top_level = true });
                             prop_i = (prop_i + 1);
@@ -1046,8 +1049,9 @@ const uses_any_import_statements = brk: {
                     _ = &field_idx_esm;
                     inline for ((comptime std.@"meta".fieldNames(Jest))) |symbol_name| {
                         const is_bun_only = (comptime (((strings.eqlComptime(symbol_name, "jest") or strings.eqlComptime(symbol_name, "xit")) or strings.eqlComptime(symbol_name, "xtest")) or strings.eqlComptime(symbol_name, "xdescribe")));
+                        const is_vitest_only = (comptime (((strings.eqlComptime(symbol_name, "suite") or strings.eqlComptime(symbol_name, "vitest")) or strings.eqlComptime(symbol_name, "onTestFailed")) or strings.eqlComptime(symbol_name, "assertType")));
                         const is_masked = ((preload_mask & cp_shl(cp_cast_int(u32, 1), field_idx_esm)) != 0);
-                        if ((((!is_masked) and (!(imports_vitest and is_bun_only))) and (p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0))) {
+                        if (((((!is_masked) and (!(use_vitest and is_bun_only))) and (!((!use_vitest) and is_vitest_only))) and (p.symbols.items[@as(usize, @intCast(@field(jest, symbol_name).innerIndex()))].use_count_estimate > 0))) {
                             clauses[@as(usize, @intCast(clause_i))] = js_ast.ClauseItem{ .name = .{ .ref = @field(jest, symbol_name), .loc = logger.Loc.Empty }, .alias = symbol_name, .alias_loc = logger.Loc.Empty, .original_name = "" };
                             _ = declared_symbols.appendAssumeCapacity(.{ .ref = @field(jest, symbol_name), .is_top_level = true });
                             clause_i = (clause_i + 1);

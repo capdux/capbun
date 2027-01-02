@@ -3977,3 +3977,12 @@
 - **Bundler `legalComments` 全链路接线与 `lower_class.cp` 接入**：打通 23 个 `.cp` 的 `--legal-comments` CLI/API/CSS/Linker 管线（`bundler_comments` `58p/13f → 68p/3f`）；将 `lower_class.cp` 转为 `bun-only` comptime functor 接入 `visit.cp`/`visitStmt.cp`/`P.cp`（`ts-use-define-for-class-fields` `22p/12f → 31p/3f`）。
 - **Install 悬垂栈指针与迁移集中修复**：`update_scope.cp:50` 修复 `&p` 悬垂栈指针（`bun-workspaces` `326p/57f → 362p/21f`）；`yarn_berry.cp` 改用局部 `ws_json_cache` 消除 `scratch` Arena UAF（`yarn-berry` `79p/38f → 105p/12f` 零崩溃）；`Yarn.cp`/`extract_tarball.cp`/`PopulateManifestCache.cp`/`dependency.cp` 推进 `yarn-lock-migration` 至 `71p/2f`。
 - **Runtime 崩溃与覆盖率修复**：`ByteStream.cp:258` 补清 `pending_value` 消除 `fetch-backpressure` `SIGILL`；`CodeCoverage.cp` 过滤 col-0 合成重复映射并改用 `maxInt(i32) - 1`；`VirtualMachine.cp:3201` 补 `!vm.is_main_thread` 守卫阻断 Worker 线程误入 `ThreadLock`。
+
+## 2027-01-02 Wave 18 关键技术总结
+- **`build/debug/testaot` & `jsc` 解锁 121 个 AOT 引擎套件**：`scripts/build/bun.ts` `emitJscPrograms` 补 `-fuse-ld=lld` 与 `-fsanitize=address`，11s 复用缓存 `libtestaot-objects.a` 链接成功，首批 3 个 `test/aot/engine/` 套件即刻全绿，`native-1.test.ts` 13/16 part 零失败。
+- **4 大 Bundler/Transpiler 套件 100% 闭环**：
+  - `transpiler-cache.test.ts` (37/0)：`parser.cp`/`P.cp`/`Parser.cp`/`VirtualMachine.cp` 补全 vitest 专用 4 全局符号（`suite`/`vitest`/`onTestFailed`/`assertType`）并对齐 `own_test_globals` 位掩码；
+  - `bundler_comments.test.ts` (71/0)：`trivia.cp` + `Ast`/`BundledAst`/`Parser`/`P`/`parseImportExport`/`js_printer` 接通 `magic comments`，`LinkerContext.cp:650` 修复 IIFE 导出冗余包裹；
+  - `bundler_directive.test.ts` (47/0)：`lowerDecorators.cp` 统一复用 `insertStmtsAfterSuperCall`，`sourcemap/Chunk.cp` + `js_printer.cp` + `LinkerContext.cp` 实现第 5 段 VLQ `names` 编码与合并；
+  - `ts-use-define-for-class-fields.test.ts` (34/0)：`lower_class.cp` 暴露 `newTempRef` 消除 `_key`/`_dec` 冲突，`visit.cp` + `lowerDecorators.cp` 传递 `decorator_class_name_expr` 闭环匿名类命名。
+- **Worker `ThreadLock` 修复**：`VirtualMachine.cp:3201` 在 `JSMock__isInPreload` 增加 `if (!vm.is_main_thread) return false;`，彻底解除 WebWorker 下 `test/internal/trim/` 与 `test/aot/` 的 `SIGILL` 崩溃。

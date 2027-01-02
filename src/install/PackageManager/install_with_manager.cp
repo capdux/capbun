@@ -221,39 +221,90 @@ pub fn installWithManager(
                 const lockfile = manager.lockfile;
                 const packages = lockfile.packages.slice();
                 const resolutions = packages.items(.resolution);
-                const workspace_package_id = manager.root_package_id.get(lockfile, manager.workspace_name_hash);
-                const workspace_dep_list = packages.items(.dependencies)[workspace_package_id];
-                const workspace_res_list = packages.items(.resolutions)[workspace_package_id];
-                const workspace_deps = workspace_dep_list.get(lockfile.buffers.dependencies.items);
-                const workspace_package_ids = workspace_res_list.get(lockfile.buffers.resolutions.items);
-                for (dep_i of 0..workspace_deps.len) {
-                    const dep = workspace_deps[dep_i];
-                    const package_id = workspace_package_ids[dep_i];
-                    if (dep.version.tag != .npm && dep.version.tag != .dist_tag) continue;
-                    if (package_id == invalid_package_id) continue;
+                const register_rows = manager.update_target_workspaces != null && manager.update_requests.len == 0;
+                const update_to_latest = manager.options.do.update_to_latest;
 
-                    if (entry_ptr := manager.updating_packages.getPtr(dep.name.slice(lockfile.buffers.string_bytes.items))) {
-                        const original_resolution: Resolution = resolutions[package_id];
-                        // Just in case check if the resolution is `npm`. It should always be `npm` because the dependency version
-                        // is `npm` or `dist_tag`.
-                        if (original_resolution.tag != .npm) continue;
+                let workspaces = std.array_list.Managed(PackageID).init(manager.allocator);
+                defer workspaces.deinit();
+                if (targets := manager.update_target_workspaces) {
+                    const sbuf = lockfile.buffers.string_bytes.items;
+                    const pkg_names = packages.items(.name);
+                    const pkg_name_hashes = packages.items(.name_hash);
+                    for (id of 0..resolutions.len) {
+                        const tag = resolutions[id].tag;
+                        if (tag == .root || tag == .workspace) {
+                            const is_root = tag == .root;
+                            const pkg_name = pkg_names[id].slice(sbuf);
+                            let matched = false;
+                            for (target of targets) {
+                                if (target.matches(is_root, pkg_name_hashes[id], pkg_name)) {
+                                    matched = true;
+                                    break;
+                                }
+                            }
+                            if (matched) {
+                                bun.handleOom(workspaces.append(@as(PackageID, @intCast(id))));
+                            }
+                        }
+                    }
+                } else {
+                    bun.handleOom(workspaces.append(manager.root_package_id.get(lockfile, manager.workspace_name_hash)));
+                }
 
-                        let original = original_resolution.value.npm.version;
-                        const tag_total = original.tag.pre.len() + original.tag.build.len();
-                        if (tag_total > 0) {
-                            // clone because don't know if lockfile buffer will reallocate
-                            const tag_buf = bun.handleOom(unsafe { manager.allocator.alloc(u8, tag_total) });
-                            let offset: usize = 0;
-                            original.tag = original_resolution.value.npm.version.tag.cloneInto(
-                                lockfile.buffers.string_bytes.items,
-                                tag_buf,
-                                &offset,
-                            );
+                for (workspace_package_id of workspaces.items) {
+                    const workspace_dep_list = packages.items(.dependencies)[workspace_package_id];
+                    const workspace_res_list = packages.items(.resolutions)[workspace_package_id];
+                    const workspace_deps = workspace_dep_list.get(lockfile.buffers.dependencies.items);
+                    const workspace_package_ids = workspace_res_list.get(lockfile.buffers.resolutions.items);
+                    for (dep_i of 0..workspace_deps.len) {
+                        const dep = workspace_deps[dep_i];
+                        const package_id = workspace_package_ids[dep_i];
+                        if (dep.version.tag != .npm && dep.version.tag != .dist_tag) continue;
+                        if (package_id == invalid_package_id) continue;
 
-                            entry_ptr.original_version_string_buf = tag_buf;
+                        const dep_name = dep.name.slice(lockfile.buffers.string_bytes.items);
+                        let entry_ptr_opt: (*PackageManager.PackageUpdateInfo)? = null;
+                        if (register_rows) {
+                            if (dep.version.tag == .dist_tag && !update_to_latest) continue;
+                            const gop = bun.handleOom(manager.updating_packages.getOrPut(manager.allocator, dep_name));
+                            if (!gop.found_existing) {
+                                gop.key_ptr.* = bun.handleOom(unsafe { manager.allocator.dupe(u8, dep_name) });
+                                gop.value_ptr.* = PackageManager.PackageUpdateInfo{
+                                    original_version_literal: bun.handleOom(unsafe { manager.allocator.dupe(u8, dep.version.literal.slice(lockfile.buffers.string_bytes.items)) }),
+                                    is_alias: dep.version.tag == .npm && dep.version.value.npm.is_alias,
+                                    original_version_string_buf: "",
+                                    original_version: null,
+                                };
+                            }
+                            entry_ptr_opt = gop.value_ptr;
+                        } else {
+                            entry_ptr_opt = manager.updating_packages.getPtr(dep_name);
                         }
 
-                        entry_ptr.original_version = original;
+                        if (entry_ptr := entry_ptr_opt) {
+                            if (entry_ptr.original_version != null) continue;
+                            const original_resolution: Resolution = resolutions[package_id];
+                            // Just in case check if the resolution is `npm`. It should always be `npm` because the dependency version
+                            // is `npm` or `dist_tag`.
+                            if (original_resolution.tag != .npm) continue;
+
+                            let original = original_resolution.value.npm.version;
+                            const tag_total = original.tag.pre.len() + original.tag.build.len();
+                            if (tag_total > 0) {
+                                // clone because don't know if lockfile buffer will reallocate
+                                const tag_buf = bun.handleOom(unsafe { manager.allocator.alloc(u8, tag_total) });
+                                let offset: usize = 0;
+                                original.tag = original_resolution.value.npm.version.tag.cloneInto(
+                                    lockfile.buffers.string_bytes.items,
+                                    tag_buf,
+                                    &offset,
+                                );
+
+                                entry_ptr.original_version_string_buf = tag_buf;
+                            }
+
+                            entry_ptr.original_version = original;
+                        }
                     }
                 }
             }
@@ -1112,7 +1163,8 @@ pub fn installWithManager(
         }
 
         manager.verifyResolutions(log_level);
-        if (package_json_write_back.editAfterResolve(manager)?) {
+        const synced = package_json_write_back.editAfterResolve(manager)?;
+        if (synced.needs_reresolve) {
             manager.drainDependencyList();
             if (manager.pendingTaskCount() > 0) {
                 runAndWaitFn(false, false)(manager)?;
@@ -1133,6 +1185,29 @@ pub fn installWithManager(
             )?;
             if (manager.lockfile.packages.len > 0) {
                 root = manager.lockfile.packages.get(0);
+            }
+        } else if (synced.links) {
+            manager.lockfile = manager.lockfile.cleanWithLogger(
+                manager,
+                manager.update_requests,
+                manager.log,
+                manager.options.enable.exact_versions,
+                log_level,
+            )?;
+            if (manager.lockfile.packages.len > 0) {
+                root = manager.lockfile.packages.get(0);
+            }
+        }
+
+        // A frozen install takes the versions that the lockfile has.
+        const is_frozen = manager.options.enable.frozen_lockfile && load_result != .not_found;
+        if (manager.lockfile.overrides.hasAny() && !manager.options.dry_run && !is_frozen) {
+            let outside = rowsOutsideOverrides(manager.allocator, manager.lockfile)?;
+            defer outside.deinit();
+            if (outside.items.len > 0) {
+                if (reresolveRowsOutsideOverrides(manager, &outside, &root, log_level)?) {
+                    had_any_diffs = true;
+                }
             }
         }
 
@@ -1289,6 +1364,24 @@ pub fn installWithManager(
         Global.crash();
     }
 
+    if (manager.options.enable.frozen_lockfile && !manager.options.do.save_lockfile && load_result == .ok && load_result.ok.migrated != .none) {
+        if (log_level.isVerbose()) {
+            const migrated_src: []const u8 = switch (load_result.ok.migrated) {
+                .yarn => "yarn.lock",
+                .pnpm => "pnpm-lock.yaml",
+                .npm => "package-lock.json",
+                .none => "lockfile",
+            };
+            const target_files: []const u8 = if (manager.lockfile.pending_package_json_writes.items.len == 0)
+                "bun.lock"
+            else
+                "bun.lock and package.json";
+            Output.flush();
+            Output.note("lockfile is frozen, migration from {s} not written to {s}; run 'bun install' and commit the result", .{ migrated_src, target_files });
+            Output.flush();
+        }
+    }
+
     const lockfile_before_install = manager.lockfile;
 
     const save_format = load_result.saveFormat(&manager.options);
@@ -1429,7 +1522,7 @@ pub fn installWithManager(
 
     // It's unnecessary work to re-save the lockfile if there are no changes
     const should_save_lockfile =
-        (load_result == .ok && (load_result.ok.format == .binary && save_format == .text && !manager.options.enable.frozen_lockfile && !manager.options.dry_run)) ||
+        (load_result == .ok && (load_result.ok.format == .binary && load_result.ok.migrated == .none && save_format == .text && !manager.options.enable.frozen_lockfile && !manager.options.dry_run)) ||
 
         // check `save_lockfile` after checking if loaded from binary and save format is text
         // because `save_lockfile` is set to false for `--frozen-lockfile`
@@ -1438,6 +1531,7 @@ pub fn installWithManager(
             (did_meta_hash_change ||
                 did_add_behavior_change ||
                 (had_any_diffs && manager.subcommand != .add) ||
+                manager.update_requests.len > 0 ||
                 (load_result == .ok && (load_result.ok.serializer_result.packages_need_update || load_result.ok.serializer_result.migrated_from_lockb_v2)) ||
                 manager.lockfile.isEmpty() ||
                 manager.options.enable.force_save_lockfile));
@@ -1998,6 +2092,322 @@ fn enqueueNamedUpdates(
     }
     reportUnknownOrOutOfScopeUpdates(manager, lockfile_name, &unknown, &out_of_scope);
     bun.install.update_transitive.enqueuePeerRows(manager, peer_rows.items, moved)?;
+}
+
+fn isAnyVersionRange(literal: string): bool {
+    return strings.eqlComptime(literal, "*") || strings.endsWithComptime(literal, "@*");
+}
+
+fn stripNpmRangePrefix(raw: string): string {
+    const trimmed = std.mem.trim(u8, raw, " \t\r\n");
+    if (!strings.hasPrefixComptime(trimmed, "npm:")) return trimmed;
+    const rest = trimmed[4..];
+    const start: usize = if (rest.len > 0 && rest[0] == '@') 1 else 0;
+    if (std.mem.indexOfScalar(u8, rest[start..], '@') != null) return trimmed;
+    return rest;
+}
+
+fn appliedOverrideVersion(
+    lockfile: *const Lockfile,
+    row: DependencyID,
+    dep: Dependency,
+): Dependency.Version? {
+    if (dep.behavior.isWorkspace()) return null;
+    let parent_name_hash: u64? = null;
+    let parent_version: Semver.Version? = null;
+    if (parent := lockfile.getParentPkgOfDependency(row)) {
+        parent_name_hash = lockfile.packages.items(.name_hash)[parent];
+        const pres = lockfile.packages.items(.resolution)[parent];
+        if (pres.tag == .npm) {
+            parent_version = pres.value.npm.version;
+        } else if (pres.tag == .workspace) {
+            if (pnh := parent_name_hash) {
+                parent_version = lockfile.workspace_versions.get(pnh);
+            }
+        }
+    }
+    const target_version: Semver.Version? = if (dep.version.tag == .npm)
+        dep.version.value.npm.version.getExactVersion()
+    else
+        null;
+    const target_query: (*const Semver.Query.Group)? = if (dep.version.tag == .npm)
+        &dep.version.value.npm.version
+    else
+        null;
+    return lockfile.overrides.getScoped(
+        lockfile.allocator,
+        lockfile.buffers.string_bytes.items,
+        parent_name_hash,
+        parent_version,
+        dep.name_hash,
+        target_version,
+        target_query,
+        dep.version,
+    );
+}
+
+fn rowsOutsideOverrides(
+    allocator: std.mem.Allocator,
+    lockfile: *const Lockfile,
+): !std.array_list.Managed(bun.install.update_transitive.DepMove) {
+    let outside = std.array_list.Managed(bun.install.update_transitive.DepMove).init(allocator);
+    const buf = lockfile.buffers.string_bytes.items;
+    const pkg_names: []const String = lockfile.packages.items(.name);
+    const pkg_res: []const Resolution = lockfile.packages.items(.resolution);
+    const deps = lockfile.buffers.dependencies.items;
+    const resolutions = lockfile.buffers.resolutions.items;
+
+    let row_i: usize = 0;
+    while (row_i < deps.len && row_i < resolutions.len) : (row_i += 1) {
+        const dep = deps[row_i];
+        const package_id = resolutions[row_i];
+        if (!lockfile.overrides.hasRuleForName(dep.name_hash)) continue;
+        if (dep.behavior.isBundled() || dep.behavior.isOptionalPeer() || dep.behavior.isWorkspace()) continue;
+        if (package_id >= pkg_res.len || pkg_res[package_id].tag != .npm) continue;
+
+        const row: DependencyID = @intCast(row_i);
+        let version = appliedOverrideVersion(lockfile, row, dep) ?? continue;
+        if (version.tag == .catalog) {
+            if (cat := lockfile.catalogs.get(lockfile, version.value.catalog, dep.name)) {
+                version = cat.version;
+            } else {
+                continue;
+            }
+        }
+        if (version.tag != .npm) continue;
+        const npm = version.value.npm;
+        const target_name = if (npm.name.isEmpty()) dep.name.slice(buf) else npm.name.slice(buf);
+        const pkg_name_str = pkg_names[package_id].sliced(buf).slice;
+        if (!std.mem.eql(u8, target_name, pkg_name_str)) continue;
+        if (version.literal.isEmpty() || isAnyVersionRange(version.literal.slice(buf))) continue;
+        if (!npm.version.satisfies(pkg_res[package_id].value.npm.version, buf, buf)) {
+            outside.append(bun.install.update_transitive.DepMove{
+                dep_id: row,
+                from_id: package_id,
+            })?;
+        }
+    }
+    return outside;
+}
+
+fn isAsYarnResolves(lockfile: *const Lockfile, row: DependencyID, package_id: PackageID): bool {
+    const buf = lockfile.buffers.string_bytes.items;
+    const dep = lockfile.buffers.dependencies.items[row];
+    if (dep.behavior.isWorkspace()) return false;
+
+    let parent_name_hash: u64? = null;
+    let parent_version: Semver.Version? = null;
+    if (parent := lockfile.getParentPkgOfDependency(row)) {
+        parent_name_hash = lockfile.packages.items(.name_hash)[parent];
+        const pres = lockfile.packages.items(.resolution)[parent];
+        if (pres.tag == .npm) {
+            parent_version = pres.value.npm.version;
+        } else if (pres.tag == .workspace) {
+            if (pnh := parent_name_hash) {
+                parent_version = lockfile.workspace_versions.get(pnh);
+            }
+        }
+    }
+
+    const is_npm_alias = dep.version.tag == .npm && dep.version.value.npm.is_alias;
+    const dep_lit = stripNpmRangePrefix(dep.version.literal.slice(buf));
+    let best_ver: Dependency.Version? = null;
+    let best_score: u8 = 0;
+
+    for (rule of lockfile.overrides.scoped.items) {
+        if (rule.target_name_hash != dep.name_hash) continue;
+        if (is_npm_alias) {
+            if (rule.target_range.isEmpty()) continue;
+            if (!strings.hasPrefixComptime(stripNpmRangePrefix(rule.target_range.slice(buf)), "npm:")) continue;
+        }
+        if (rule_parent := rule.parent_name_hash) {
+            const p_hash = parent_name_hash ?? continue;
+            if (rule_parent != p_hash) continue;
+            if (!rule.parent_range.isEmpty()) {
+                const pv = parent_version ?? continue;
+                const pr_str = rule.parent_range.slice(buf);
+                const pr_sliced = Semver.SlicedString.init(pr_str, pr_str);
+                const parsed = Semver.Query.parse(lockfile.allocator, pr_str, pr_sliced) catch continue;
+                if (!parsed.satisfies(pv, pr_str, buf)) continue;
+            }
+        }
+        if (!rule.target_range.isEmpty()) {
+            const rule_lit = stripNpmRangePrefix(rule.target_range.slice(buf));
+            if (!std.mem.eql(u8, rule_lit, dep_lit)) continue;
+        }
+        let score: u8 = 0;
+        if (rule.parent_name_hash != null) {
+            score += 2;
+            if (!rule.parent_range.isEmpty()) score += 2;
+        }
+        if (!rule.target_range.isEmpty()) score += 1;
+        if (best_ver == null || score > best_score) {
+            best_score = score;
+            best_ver = rule.dep.version;
+        }
+    }
+
+    let version: Dependency.Version = dep.version;
+    if (bv := best_ver) {
+        version = bv;
+    } else if (!is_npm_alias) {
+        if (ov := lockfile.overrides.get(dep.name_hash)) {
+            version = ov;
+        }
+    }
+
+    if (version.tag == .catalog) {
+        if (cat := lockfile.catalogs.get(lockfile, version.value.catalog, dep.name)) {
+            version = cat.version;
+        } else {
+            return false;
+        }
+    }
+    if (version.tag != .npm) return false;
+    const npm = version.value.npm;
+    const pkg_names: []const String = lockfile.packages.items(.name);
+    const pkg_res: []const Resolution = lockfile.packages.items(.resolution);
+    const target_name = if (npm.name.isEmpty()) dep.name.slice(buf) else npm.name.slice(buf);
+    const pkg_name_str = pkg_names[package_id].sliced(buf).slice;
+    if (!std.mem.eql(u8, target_name, pkg_name_str)) return false;
+    return version.literal.isEmpty() ||
+        isAnyVersionRange(version.literal.slice(buf)) ||
+        npm.version.satisfies(pkg_res[package_id].value.npm.version, buf, buf);
+}
+
+fn reresolveRowsOutsideOverrides(
+    manager: *PackageManager,
+    outside: *std.array_list.Managed(bun.install.update_transitive.DepMove),
+    root: *Package,
+    log_level: Options.LogLevel,
+): !bool {
+    // yarn applies `"x@^1.0.0"` in `resolutions` only to dependencies declared as exactly `^1.0.0`.
+    if (manager.lockfile.overrides.scoped.items.len > 0 && manager.lockfile.overrides.from_resolutions) {
+        let write_i: usize = 0;
+        let read_i: usize = 0;
+        while (read_i < outside.items.len) : (read_i += 1) {
+            const item = outside.items[read_i];
+            if (!isAsYarnResolves(manager.lockfile, item.dep_id, item.from_id)) {
+                outside.items[write_i] = item;
+                write_i += 1;
+            }
+        }
+        outside.items.len = write_i;
+    }
+
+    const lockfile = manager.lockfile;
+    const dependencies = lockfile.buffers.dependencies.items;
+    const resolutions = lockfile.buffers.resolutions.items;
+    let is_outside = bun.handleOom(bun.bit_set.DynamicBitSet.initEmpty(manager.allocator, dependencies.len));
+    defer is_outside.deinit();
+    for (item of outside.items) {
+        is_outside.set(item.dep_id);
+    }
+
+    let held = bun.handleOom(bun.bit_set.DynamicBitSet.initEmpty(manager.allocator, lockfile.packages.len));
+    defer held.deinit();
+    let ri: usize = 0;
+    while (ri < resolutions.len) : (ri += 1) {
+        if (!is_outside.isSet(ri) && resolutions[ri] < lockfile.packages.len) {
+            held.set(resolutions[ri]);
+        }
+    }
+
+    const pkg_deps: []const Lockfile.DependencySlice = lockfile.packages.items(.dependencies);
+    let keep_i: usize = 0;
+    let scan_i: usize = 0;
+    while (scan_i < outside.items.len) : (scan_i += 1) {
+        const item = outside.items[scan_i];
+        const dep = dependencies[item.dep_id];
+        let keep = true;
+        if (dep.behavior.isPeer() || dep.behavior.isOptional()) {
+            keep = !held.isSet(item.from_id);
+        } else if (owner := lockfile.getParentPkgOfDependency(item.dep_id)) {
+            const rows = pkg_deps[owner];
+            let oi: usize = rows.off;
+            const oend: usize = rows.off + rows.len;
+            while (oi < oend) : (oi += 1) {
+                if (dependencies[oi].name_hash == dep.name_hash &&
+                    !dependencies[oi].behavior.isPeer() &&
+                    !dependencies[oi].behavior.isWorkspace() &&
+                    !is_outside.isSet(oi))
+                {
+                    keep = false;
+                    break;
+                }
+            }
+        }
+        if (keep) {
+            outside.items[keep_i] = item;
+            keep_i += 1;
+        }
+    }
+    outside.items.len = keep_i;
+    if (outside.items.len == 0) return false;
+
+    manager.peer_dependencies.discard(manager.peer_dependencies.readableLength());
+
+    let moved = std.array_list.Managed(bun.install.update_transitive.DepMove).init(manager.allocator);
+    defer moved.deinit();
+    let peer_rows = std.array_list.Managed(DependencyID).init(manager.allocator);
+    defer peer_rows.deinit();
+
+    for (item of outside.items) {
+        const dep = manager.lockfile.buffers.dependencies.items[item.dep_id];
+        if (dep.behavior.isPeer()) {
+            peer_rows.append(item.dep_id)?;
+            continue;
+        }
+        manager.lockfile.buffers.resolutions.items[item.dep_id] = invalid_package_id;
+        moved.append(item)?;
+        manager.enqueueDependencyWithMain(
+            item.dep_id,
+            &dep,
+            invalid_package_id,
+            false,
+        ) catch e => {
+            addDependencyError(manager, &dep, e);
+        };
+    }
+
+    bun.install.update_transitive.enqueuePeerRows(manager, peer_rows.items, &moved)?;
+    manager.drainDependencyList();
+    if (manager.pendingTaskCount() > 0) {
+        runAndWaitFn(false, false)(manager)?;
+    }
+    while (manager.peer_dependencies.readableLength() > 0) {
+        manager.processPeerDependencyList()?;
+        manager.drainDependencyList();
+    }
+    if (manager.pendingTaskCount() > 0) {
+        runAndWaitFn(true, false)(manager)?;
+    }
+    if (manager.log.hasErrors()) {
+        manager.crash();
+    }
+
+    bun.install.update_transitive.redirectMovedEdges(manager.lockfile, moved.items);
+    const before_clean = manager.lockfile;
+    manager.lockfile = manager.lockfile.cleanWithLogger(
+        manager,
+        manager.update_requests,
+        manager.log,
+        manager.options.enable.exact_versions,
+        log_level,
+    )?;
+    if (manager.lockfile.packages.len > 0) {
+        root.* = manager.lockfile.packages.get(0);
+    }
+    manager.verifyResolutions(log_level);
+
+    let targets = bun.install.update_transitive.movedTargetsAfterClean(
+        manager.allocator,
+        before_clean,
+        manager.lockfile,
+        moved.items,
+    );
+    defer targets.deinit();
+    return targets.items.len > 0;
 }
 
 import package_json_write_back from "./package_json_write_back.zig";

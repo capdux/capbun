@@ -571,6 +571,7 @@ pub fn NewParser_(
         pub const hasComputedNonLiteralInstanceField = lowerClass_zig.hasComputedNonLiteralInstanceField;
         pub const keepNameExpr = lowerClass_zig.keepNameExpr;
         pub const captureComputedKeyExpr = lowerClass_zig.captureComputedKeyExpr;
+        pub const newTempRef = lowerClass_zig.newTempRef;
 
         @"macro": MacroState = undefined,
         allocator: Allocator,
@@ -937,6 +938,7 @@ pub fn NewParser_(
         /// Name from assignment context for anonymous decorated class expressions.
         /// Set before visitExpr, consumed by lowerStandardDecoratorsImpl.
         decorator_class_name: ([]const u8)? = null,
+        decorator_class_name_expr: Expr? = null,
 
         /// Temp variable refs generated during `visitClass` (e.g. `_init_fn`, `_computedKey`)
         /// to be declared right before the class statement or wrapped around a class expression.
@@ -2705,6 +2707,10 @@ pub fn NewParser_(
                 p.jest.xtest = p.declareCommonJSSymbol(.unbound, "xtest")?;
                 p.jest.xdescribe = p.declareCommonJSSymbol(.unbound, "xdescribe")?;
                 p.jest.onTestFinished = p.declareCommonJSSymbol(.unbound, "onTestFinished")?;
+                p.jest.suite = p.declareCommonJSSymbol(.unbound, "suite")?;
+                p.jest.vitest = p.declareCommonJSSymbol(.unbound, "vitest")?;
+                p.jest.onTestFailed = p.declareCommonJSSymbol(.unbound, "onTestFailed")?;
+                p.jest.assertType = p.declareCommonJSSymbol(.unbound, "assertType")?;
                 p.jest.aroundEach = p.declareCommonJSSymbol(.unbound, "aroundEach")?;
                 p.jest.aroundAll = p.declareCommonJSSymbol(.unbound, "aroundAll")?;
             }
@@ -6001,10 +6007,7 @@ pub fn NewParser_(
                                 else => false,
                             };
                             if (!is_simple_const) {
-                                const key_name = std.fmt.allocPrint(p.allocator, "_key{d}", .{key_var_stmts.items.len}) catch unreachable;
-                                const key_ref = p.newSymbol(.other, key_name) catch unreachable;
-                                p.recordDeclaredSymbol(key_ref) catch unreachable;
-                                bun.handleOom(p.current_scope.generated.append(p.allocator, key_ref));
+                                const key_ref = p.newTempRef("_key");
                                 let key_decls = ListManaged(G.Decl).initCapacity(p.allocator, 1) catch unreachable;
                                 key_decls.appendAssumeCapacity(G.Decl{
                                     binding: p.b(B.Identifier{ @"ref": key_ref }, orig_key.loc),
@@ -6384,9 +6387,7 @@ pub fn NewParser_(
                                     array.append(p.callRuntime(stmt.loc, "__legacyMetadataTS", args)) catch unreachable;
                                 }
                             }
-                            const dec_ref = p.newSymbol(.other, "_dec") catch unreachable;
-                            p.recordDeclaredSymbol(dec_ref) catch unreachable;
-                            bun.handleOom(p.current_scope.generated.append(p.allocator, dec_ref));
+                            const dec_ref = p.newTempRef("_dec");
                             p.recordUsage(dec_ref);
                             p.recordUsage(dec_ref);
 

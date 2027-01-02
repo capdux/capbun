@@ -10,6 +10,7 @@ import Npm from "./npm.zig";
 import Path from "../paths/resolve_path.zig";
 import TextLockfile from "./lockfile/bun.lock.zig";
 import migration from "./migration.zig";
+import yarn_berry from "./yarn_berry.zig";
 import Fs from "../resolver/fs.zig";
 import bun from "bun";
 import ShaHmac from "../sha_hmac/sha.zig";
@@ -24,6 +25,8 @@ pub struct PendingPackageJSONWrite {
     bytes: []const u8,
     rewrote_ranges: bool = false,
     added_patches: bool = false,
+    copied_catalogs: bool = false,
+    copied_extensions: bool = false,
 }
 import TreePrinter from "./lockfile/printer/tree_printer.zig";
 import YarnPrinter from "./lockfile/printer/Yarn.zig";
@@ -34,6 +37,7 @@ import reachable_mod from "./lockfile/reachable.zig";
 import override_selector_mod from "./lockfile/override_selector.zig";
 import pruned_workspaces_mod from "./lockfile/pruned_workspaces.zig";
 import add_remove_with_filter from "./PackageManager/add_remove_with_filter.zig";
+import BinMod from "./bin.zig";
 
 type string = []const u8;
 type stringZ = [:0]const u8;
@@ -1428,6 +1432,132 @@ static fn workspacesOfUpdateRequest(
     return ids;
 }
 
+/// Returns true if `pkg_id` is a workspace whose folder is outside the project. Another project
+/// may own that folder, so nothing is ever deleted from its `node_modules`.
+pub static fn isMemberOutside(client: *const Lockfile, pkg_id: PackageID): bool {
+    const pkg_res = client.packages.items(.resolution);
+    if (pkg_id >= pkg_res.len) return false;
+    const res = pkg_res[pkg_id];
+    if (res.tag != .workspace) return false;
+    return isMemberPathOutside(client, res.value.workspace.slice(client.buffers.string_bytes.items));
+}
+
+pub static fn isMemberPathOutside(client: *const Lockfile, path: []const u8): bool {
+    * = client;
+    const p = strings.withoutTrailingSlash(path);
+    if (p.len == 0) return false;
+    if (BinMod.pathClimbsOut(p)) return true;
+
+    const top_level = FileSystem.instance.top_level_dir;
+    let path_buf = bun.path_buffer_pool.get();
+    defer bun.path_buffer_pool.put(path_buf);
+
+    let has_link = false;
+    let end: usize = 0;
+    while (end < p.len) {
+        const next_slash = strings.indexOfCharPos(p, '/', end + 1) ?? p.len;
+        const folder = p[0..next_slash];
+        const parts: [1][]const u8 = [folder];
+        const abs_z = bun.path.joinAbsStringBufZ(top_level, path_buf, &parts, .auto);
+        const is_link = if (comptime Environment.isWindows) brk: {
+            if (attrs := bun.sys.getFileAttributes(abs_z)) {
+                break :brk attrs.is_reparse_point;
+            }
+            break :brk true;
+        } else brk: {
+            if (st := bun.sys.lstat(abs_z).asValue()) {
+                break :brk std.posix.S.ISLNK(@as(std.posix.mode_t, @intCast(st.mode)));
+            }
+            break :brk true;
+        };
+        if (is_link) {
+            has_link = true;
+            break;
+        }
+        end = next_slash;
+    }
+    if (!has_link) return false;
+
+    let root_real_buf: bun.PathBuffer = undefined;
+    let target_real_buf: bun.PathBuffer = undefined;
+    const root_real = std.fs.cwd().realpath(top_level, &root_real_buf) catch return true;
+    const full_parts: [1][]const u8 = [p];
+    const abs_target = bun.path.joinAbsStringBuf(top_level, path_buf, &full_parts, .auto);
+    const target_real = std.fs.cwd().realpath(abs_target, &target_real_buf) catch return true;
+    if (root_real.len == 0 || target_real.len == 0) return true;
+    return bun.path.isParentOrEqual(root_real, target_real) == .unrelated;
+}
+
+/// Binds a dependency that `Package.parse` tagged as a workspace link to that workspace.
+/// Returns true if it was bound to another package before.
+pub fn bindWorkspaceLink(
+    *_,
+    dep_id: DependencyID,
+    link_workspace_packages: bool,
+): bool {
+    if (dep_id >= _.buffers.dependencies.items.len || dep_id >= _.buffers.resolutions.items.len) {
+        return false;
+    }
+    const dep = _.buffers.dependencies.items[dep_id];
+    if (dep.version.tag != .workspace) return false;
+    const buf = _.buffers.string_bytes.items;
+    const path = dep.version.value.workspace.slice(buf);
+
+    if (_.overrides.hasAny() && !dep.behavior.isWorkspace()) {
+        let parent_name_hash: u64? = null;
+        let parent_version: Semver.Version? = null;
+        if (parent := getParentPkgOfDependency(_, dep_id)) {
+            parent_name_hash = _.packages.items(.name_hash)[parent];
+            const pres = _.packages.items(.resolution)[parent];
+            if (pres.tag == .npm) {
+                parent_version = pres.value.npm.version;
+            } else if (pres.tag == .workspace) {
+                if (pnh := parent_name_hash) {
+                    parent_version = _.workspace_versions.get(pnh);
+                }
+            }
+        }
+        const ovr = _.overrides.getScoped(
+            _.allocator,
+            buf,
+            parent_name_hash,
+            parent_version,
+            dep.name_hash,
+            null,
+            null,
+            dep.version,
+        );
+        if (ovr != null) {
+            let links = false;
+            if (eff := Install.dedupe.effectiveNpmRange(_, dep_id, dep)) {
+                const npm = eff.value.npm;
+                const npm_nh = String.Builder.stringHash(npm.name.slice(buf));
+                if (linked := migration.linkedWorkspacePath(link_workspace_packages, _, npm_nh, &npm.version, buf)) {
+                    if (strings.eql(linked.slice(buf), path)) {
+                        links = true;
+                    }
+                }
+            }
+            if (!links) return false;
+        }
+    }
+
+    let found_id: PackageID? = null;
+    const resolutions = _.packages.items(.resolution);
+    let pkg_i: usize = 0;
+    while (pkg_i < resolutions.len) : (pkg_i += 1) {
+        const res = resolutions[pkg_i];
+        if (res.tag == .workspace && strings.eql(res.value.workspace.slice(buf), path)) {
+            found_id = @as(PackageID, @intCast(pkg_i));
+            break;
+        }
+    }
+    const id = found_id ?? return false;
+    const prev = _.buffers.resolutions.items[dep_id];
+    _.buffers.resolutions.items[dep_id] = id;
+    return prev != id;
+}
+
 pub fn bindUpdateRequests(
     *_,
     pending: (*const add_remove_with_filter.PendingWrite)?,
@@ -1905,8 +2035,15 @@ pub static fn hoist(
 
 const PendingResolutions = std.array_list.Managed(PendingResolution);
 
-pub static fn fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(client: *Lockfile, manager: *PackageManager, comptime update_os_cpu: bool): OOM!void {
+pub static fn fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(
+    client: *Lockfile,
+    manager: *PackageManager,
+    comptime update_os_cpu: bool,
+    comptime fill_integrity: bool,
+): OOM!void {
     manager.populateManifestCache(.all) catch return;
+    // Otherwise the command loading this lockfile would dedupe its own fetch of a manifest this pass failed to get.
+    manager.network_dedupe_map.clearRetainingCapacity();
 
     const pkgs = client.packages.slice();
 
@@ -1914,56 +2051,104 @@ pub static fn fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(client: *Loc
     const pkg_name_hashes = pkgs.items(.name_hash);
     const pkg_resolutions = pkgs.items(.resolution);
     const pkg_bins = pkgs.items(.bin);
-    const pkg_metas = if (update_os_cpu) pkgs.items(.@"meta") else undefined;
+    const pkg_metas = pkgs.items(.@"meta");
 
-    if (update_os_cpu) {
-        let pkg_i: usize = 0;
-        while (pkg_i < pkg_names.len) : (pkg_i += 1) {
-            const pkg_name = pkg_names[pkg_i];
-            const pkg_name_hash = pkg_name_hashes[pkg_i];
-            const pkg_res = pkg_resolutions[pkg_i];
-            const pkg_bin = &pkg_bins[pkg_i];
-            const pkg_meta = &pkg_metas[pkg_i];
-            switch (pkg_res.tag) {
-                .npm => {
-                    const manifest_opt = manager.manifests.byNameHash(
-                        manager,
-                        manager.scopeForPackageName(pkg_name.slice(client.buffers.string_bytes.items)),
-                        pkg_name_hash,
-                        .load_from_memory_fallback_to_disk,
-                        false,
-                    );
-                    if (manifest_opt == null) {
-                        continue;
+    let pkg_i: usize = 0;
+    while (pkg_i < pkg_names.len) : (pkg_i += 1) {
+        const pkg_name = pkg_names[pkg_i];
+        const pkg_name_hash = pkg_name_hashes[pkg_i];
+        const pkg_res = pkg_resolutions[pkg_i];
+        const pkg_bin = &pkg_bins[pkg_i];
+        const pkg_meta = &pkg_metas[pkg_i];
+        switch (pkg_res.tag) {
+            .npm => {
+                const buf = client.buffers.string_bytes.items;
+                const pkg_name_str = pkg_name.slice(buf);
+                const scope = manager.scopeForPackageName(pkg_name_str);
+                let expired = false;
+                const manifest_opt = manager.manifests.byNameHashAllowExpired(
+                    manager,
+                    scope,
+                    pkg_name_str,
+                    pkg_name_hash,
+                    &expired,
+                    .load_from_memory_fallback_to_disk,
+                    false,
+                );
+                if (manifest_opt == null) {
+                    continue;
+                }
+                const manifest = manifest_opt.?;
+
+                const npm_ver = pkg_res.value.npm.version;
+                const pkg_opt = manifest.findByVersion(npm_ver);
+                if (pkg_opt == null) {
+                    continue;
+                }
+                const pkg = pkg_opt.?;
+
+                // The manifest's metadata is only used if the locked tarball is the one that it describes.
+                const url = pkg_res.value.npm.url.slice(buf);
+                const locked_integrity = pkg_meta.integrity;
+                const scope_reg = yarn_berry.registryWithoutAuth(client.allocator, scope.url.href);
+                defer {
+                    if (scope_reg.ptr != scope.url.href.ptr) {
+                        unsafe { client.allocator.free(scope_reg); }
                     }
-                    const manifest = manifest_opt.?;
+                }
+                const is_from_registry = url.len == 0 ||
+                    yarn_berry.urlIsUnderRegistry(url, scope_reg) ||
+                    strings.eqlLong(url, pkg.package.tarball_url.slice(manifest.string_buf), true);
 
-                    const pkg_opt = manifest.findByVersion(pkg_res.value.npm.version);
-                    if (pkg_opt == null) {
-                        continue;
+                let is_described = is_from_registry;
+                if (!is_described) {
+                    if (locked_integrity.tag.isSupported() && locked_integrity.tag == pkg.package.integrity.tag) {
+                        is_described = strings.eqlLong(locked_integrity.slice(), pkg.package.integrity.slice(), true);
+                    } else {
+                        // There are no two hashes to compare. A mirror serves the registry's path from
+                        // its own host, so the path is compared.
+                        let tarball_path_buf = std.array_list.Managed(u8).init(client.allocator);
+                        defer tarball_path_buf.deinit();
+                        let short_name = pkg_name_str;
+                        if (short_name.len > 0 && short_name[0] == '@') {
+                            if (slash_idx := strings.indexOfChar(short_name, '/')) {
+                                short_name = short_name[slash_idx + 1 ..];
+                            }
+                        }
+                        let writer = tarball_path_buf.writer();
+                        if (!npm_ver.tag.hasPre() && !npm_ver.tag.hasBuild()) {
+                            writer.print("/{s}/-/{s}-{d}.{d}.{d}.tgz", .{ pkg_name_str, short_name, npm_ver.major, npm_ver.minor, npm_ver.patch }) catch {};
+                        } else if (npm_ver.tag.hasPre() && npm_ver.tag.hasBuild()) {
+                            writer.print("/{s}/-/{s}-{d}.{d}.{d}-{s}+{s}.tgz", .{ pkg_name_str, short_name, npm_ver.major, npm_ver.minor, npm_ver.patch, npm_ver.tag.pre.slice(buf), npm_ver.tag.build.slice(buf) }) catch {};
+                        } else if (npm_ver.tag.hasPre()) {
+                            writer.print("/{s}/-/{s}-{d}.{d}.{d}-{s}.tgz", .{ pkg_name_str, short_name, npm_ver.major, npm_ver.minor, npm_ver.patch, npm_ver.tag.pre.slice(buf) }) catch {};
+                        } else {
+                            writer.print("/{s}/-/{s}-{d}.{d}.{d}+{s}.tgz", .{ pkg_name_str, short_name, npm_ver.major, npm_ver.minor, npm_ver.patch, npm_ver.tag.build.slice(buf) }) catch {};
+                        }
+                        is_described = tarball_path_buf.items.len > 0 && strings.endsWith(url, tarball_path_buf.items);
                     }
-                    const pkg = pkg_opt.?;
+                }
+                if (!is_described) {
+                    continue;
+                }
 
-                    let builder = manager.lockfile.stringBuilder();
+                let builder = manager.lockfile.stringBuilder();
 
-                    let bin_extern_strings_count: u32 = 0;
+                let bin_extern_strings_count: u32 = 0;
 
-                    bin_extern_strings_count += pkg.package.bin.count(manifest.string_buf, manifest.extern_strings_bin_entries, @TypeOf(&builder), &builder);
+                bin_extern_strings_count += pkg.package.bin.count(manifest.string_buf, manifest.extern_strings_bin_entries, @TypeOf(&builder), &builder);
 
-                    builder.allocate()?;
-                    const _guard_builder = ClampGuard<StringBuilder>{ ptr: unsafe { &builder } };
+                builder.allocate()?;
+                const _guard_builder = ClampGuard<StringBuilder>{ ptr: unsafe { &builder } };
 
-                    let extern_strings_list = &manager.lockfile.buffers.extern_strings;
-                    extern_strings_list.ensureUnusedCapacity(manager.lockfile.allocator, bin_extern_strings_count)?;
-                    extern_strings_list.items.len += bin_extern_strings_count;
-                    const extern_strings = extern_strings_list.items[extern_strings_list.items.len - bin_extern_strings_count ..];
+                let extern_strings_list = &manager.lockfile.buffers.extern_strings;
+                extern_strings_list.ensureUnusedCapacity(manager.lockfile.allocator, bin_extern_strings_count)?;
+                extern_strings_list.items.len += bin_extern_strings_count;
+                const extern_strings = extern_strings_list.items[extern_strings_list.items.len - bin_extern_strings_count ..];
 
-                    pkg_bin.* = pkg.package.bin.clone(manifest.string_buf, manifest.extern_strings_bin_entries, extern_strings_list.items, extern_strings, @TypeOf(&builder), &builder);
+                pkg_bin.* = pkg.package.bin.clone(manifest.string_buf, manifest.extern_strings_bin_entries, extern_strings_list.items, extern_strings, @TypeOf(&builder), &builder);
 
-                    // Update os/cpu/libc/integrity metadata if not already set
-                    if (!pkg_meta.integrity.tag.isSupported() && pkg.package.integrity.tag.isSupported()) {
-                        pkg_meta.integrity = pkg.package.integrity;
-                    }
+                if (comptime update_os_cpu) {
                     if (pkg_meta.os == .all) {
                         pkg_meta.os = pkg.package.os;
                     }
@@ -1973,55 +2158,14 @@ pub static fn fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(client: *Loc
                     if (pkg_meta.libc == .all && pkg.package.libc != .none) {
                         pkg_meta.libc = pkg.package.libc;
                     }
-                },
-                else => {},
-            }
-        }
-    } else {
-        let pkg_i: usize = 0;
-        while (pkg_i < pkg_names.len) : (pkg_i += 1) {
-            const pkg_name = pkg_names[pkg_i];
-            const pkg_name_hash = pkg_name_hashes[pkg_i];
-            const pkg_res = pkg_resolutions[pkg_i];
-            const pkg_bin = &pkg_bins[pkg_i];
-            switch (pkg_res.tag) {
-                .npm => {
-                    const manifest_opt = manager.manifests.byNameHash(
-                        manager,
-                        manager.scopeForPackageName(pkg_name.slice(client.buffers.string_bytes.items)),
-                        pkg_name_hash,
-                        .load_from_memory_fallback_to_disk,
-                        false,
-                    );
-                    if (manifest_opt == null) {
-                        continue;
+                }
+                if (comptime fill_integrity) {
+                    if (is_from_registry && !pkg_meta.integrity.tag.isSupported() && pkg.package.integrity.tag.isSupported()) {
+                        pkg_meta.integrity = pkg.package.integrity;
                     }
-                    const manifest = manifest_opt.?;
-
-                    const pkg_opt = manifest.findByVersion(pkg_res.value.npm.version);
-                    if (pkg_opt == null) {
-                        continue;
-                    }
-                    const pkg = pkg_opt.?;
-
-                    let builder = manager.lockfile.stringBuilder();
-
-                    let bin_extern_strings_count: u32 = 0;
-
-                    bin_extern_strings_count += pkg.package.bin.count(manifest.string_buf, manifest.extern_strings_bin_entries, @TypeOf(&builder), &builder);
-
-                    builder.allocate()?;
-                    const _guard_builder = ClampGuard<StringBuilder>{ ptr: unsafe { &builder } };
-
-                    let extern_strings_list = &manager.lockfile.buffers.extern_strings;
-                    extern_strings_list.ensureUnusedCapacity(manager.lockfile.allocator, bin_extern_strings_count)?;
-                    extern_strings_list.items.len += bin_extern_strings_count;
-                    const extern_strings = extern_strings_list.items[extern_strings_list.items.len - bin_extern_strings_count ..];
-
-                    pkg_bin.* = pkg.package.bin.clone(manifest.string_buf, manifest.extern_strings_bin_entries, extern_strings_list.items, extern_strings, @TypeOf(&builder), &builder);
-                },
-                else => {},
-            }
+                }
+            },
+            else => {},
         }
     }
 }
@@ -2045,7 +2189,7 @@ pub static fn verifyData(client: *const Lockfile)! {
     }
 }
 
-pub static fn saveToDisk(client: *Lockfile, load_result: *const LoadResult, options: *const PackageManager.Options) {
+pub static fn saveToDisk(client: *Lockfile, load_result: *const LoadResult, options: *const PackageManager.Options): bool {
     const save_format = load_result.saveFormat(options);
     if (comptime Environment.allow_assert) {
         client.verifyData() catch e => {
@@ -2085,6 +2229,15 @@ pub static fn saveToDisk(client: *Lockfile, load_result: *const LoadResult, opti
         break :bytes bytes.items;
     };
     const _bytes_guard = FreeGuard<u8>{ allocator: bun.default_allocator, slice: bytes };
+
+    switch (File.readFrom(bun.FD.cwd(), save_format.filename(), bun.default_allocator)) {
+        .result existing => {
+            const identical = std.mem.eql(u8, existing, bytes);
+            unsafe { bun.default_allocator.free(existing); }
+            if (identical) return false;
+        },
+        .err => {},
+    }
 
     let tmpname_buf: [512]u8 = undefined;
     let base64_bytes: [8]u8 = undefined;
@@ -2127,6 +2280,7 @@ pub static fn saveToDisk(client: *Lockfile, load_result: *const LoadResult, opti
         Output.err(e, "Failed to replace old lockfile with new lockfile on disk", {});
         Global.crash();
     };
+    return true;
 }
 
 pub static fn rootPackage(client: *const Lockfile): Lockfile.Package? {
@@ -2457,6 +2611,20 @@ pub static fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count
         if (!matched) return false;
     }
 
+    if (l.workspace_versions.count() != r.workspace_versions.count()) {
+        return false;
+    }
+    const l_wv_keys = l.workspace_versions.keys();
+    const l_wv_vals = l.workspace_versions.values();
+    let wv_i: usize = 0;
+    while (wv_i < l_wv_keys.len) : (wv_i += 1) {
+        const r_ver = r.workspace_versions.get(l_wv_keys[wv_i]) ?? return false;
+        const l_ver = l_wv_vals[wv_i];
+        if (!l_ver.eql(r_ver) || l_ver.tag.build.hash != r_ver.tag.build.hash) {
+            return false;
+        }
+    }
+
     const sort_buf = unsafe { allocator.alloc(EqlSorter.PathToId, l_len + r_len) }?;
     const _sort_buf_guard = FreeGuard<EqlSorter.PathToId>{ allocator: l.allocator, slice: sort_buf };
     let l_buf = sort_buf[0..l_len];
@@ -2512,10 +2680,31 @@ pub static fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count
     const l_pkg_resolutions = l_pkgs.items(.resolution);
     const l_pkg_bins = l_pkgs.items(.bin);
     const l_pkg_scripts = l_pkgs.items(.scripts);
+    const l_pkg_deps = l_pkgs.items(.dependencies);
     const r_pkg_name_hashes = r_pkgs.items(.name_hash);
     const r_pkg_resolutions = r_pkgs.items(.resolution);
     const r_pkg_bins = r_pkgs.items(.bin);
     const r_pkg_scripts = r_pkgs.items(.scripts);
+    const r_pkg_deps = r_pkgs.items(.dependencies);
+    const l_all_deps = l.buffers.dependencies.items;
+    const r_all_deps = r.buffers.dependencies.items;
+
+    if (l_pkgs.len > 0 && r_pkgs.len > 0) {
+        const l_root_deps = l_pkg_deps[0].get(l_all_deps);
+        const r_root_deps = r_pkg_deps[0].get(r_all_deps);
+        if (l_root_deps.len != r_root_deps.len) return false;
+        for (ld of l_root_deps) {
+            let dep_matched = false;
+            for (rd of r_root_deps) {
+                if (@as(u8, @bitCast(ld.behavior)) == @as(u8, @bitCast(rd.behavior)) &&
+                    ld.eql(&rd, l_string_buf, r_string_buf)) {
+                    dep_matched = true;
+                    break;
+                }
+            }
+            if (!dep_matched) return false;
+        }
+    }
 
     std.sort.pdq(
         EqlSorter.PathToId,
@@ -2574,6 +2763,23 @@ pub static fn eql(l: *const Lockfile, r: *const Lockfile, r_loaded_package_count
 
         if (!l_pkg_scripts[l_pkg_id].eql(&r_pkg_scripts[r_pkg_id], l_string_buf, r_string_buf)) {
             return false;
+        }
+
+        if (l_res.tag == .workspace) {
+            const l_ws_deps = l_pkg_deps[l_pkg_id].get(l_all_deps);
+            const r_ws_deps = r_pkg_deps[r_pkg_id].get(r_all_deps);
+            if (l_ws_deps.len != r_ws_deps.len) return false;
+            for (ld of l_ws_deps) {
+                let dep_matched = false;
+                for (rd of r_ws_deps) {
+                    if (@as(u8, @bitCast(ld.behavior)) == @as(u8, @bitCast(rd.behavior)) &&
+                        ld.eql(&rd, l_string_buf, r_string_buf)) {
+                        dep_matched = true;
+                        break;
+                    }
+                }
+                if (!dep_matched) return false;
+            }
         }
     }
 

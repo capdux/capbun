@@ -511,6 +511,7 @@ pub struct Options {
     minify_syntax: bool = false,
     print_dce_annotations: bool = true,
     code_coverage: bool = false,
+    full_source_map: bool = false,
 
     transform_only: bool = false,
     inline_require_and_import_errors: bool = true,
@@ -1554,19 +1555,25 @@ fn NewPrinter(
             _.source_map_builder.markObjectBrace();
         }
 
-        static fn addSourceMappingForName(printer: *Printer, location: logger.Loc, name_unused: string, ref_unused: Ref) {
-            * = name_unused;
-            * = ref_unused;
+        static fn addSourceMappingForName(printer: *Printer, location: logger.Loc, name: string, sym_ref: Ref) {
             if (comptime !generate_source_map) {
                 return;
             }
-            // TODO: esbuild does this to make the source map more accurate with E.NameOfSymbol
-            // if (printer.symbols().get(printer.symbols().follow(ref))) |original_symbol| {
-            //     if (!bun.strings.eql( original_symbol.original_name, name)) {
-            //         printer.source_map_builder.addSourceMapping(location, originalName);
-            //         return;
-            //     }
-            // }
+            if (printer.options.full_source_map) {
+                addSourceMappingWithOriginalName(printer, location, name, sym_ref);
+                return;
+            }
+            printer.addSourceMapping(location);
+        }
+
+        @noinline static fn addSourceMappingWithOriginalName(printer: *Printer, location: logger.Loc, name: string, sym_ref: Ref) {
+            const syms = printer.symbols();
+            if (symbol := syms.get(syms.follow(sym_ref))) {
+                if (!strings.eql(symbol.original_name, name)) {
+                    printer.source_map_builder.addSourceMappingForName(location, symbol.original_name, printer.writer.slice());
+                    return;
+                }
+            }
             printer.addSourceMapping(location);
         }
 
@@ -3201,7 +3208,7 @@ fn NewPrinter(
                     }
 
                     p.printSpaceBeforeIdentifier();
-                    p.addSourceMapping(expr.loc);
+                    p.addSourceMappingForName(expr.loc, name, e.ref);
                     p.printIdentifier(name);
 
                     if (wrap) {
@@ -3304,8 +3311,9 @@ fn NewPrinter(
 
                     if (!didPrint) {
                         p.printSpaceBeforeIdentifier();
-                        p.addSourceMapping(expr.loc);
-                        p.printSymbol(e.ref);
+                        const name = p.renamer.nameForSymbol(e.ref);
+                        p.addSourceMappingForName(expr.loc, name, e.ref);
+                        p.printIdentifier(name);
                     }
                 },
                 .e_await e => {

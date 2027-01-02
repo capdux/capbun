@@ -17,29 +17,20 @@ const setCPUSamplingInterval = $newCppFunction("JSInspectorProfiler.cpp", "jsFun
 const isCPUProfilerRunning = $newCppFunction("JSInspectorProfiler.cpp", "jsFunction_isCPUProfilerRunning", 0);
 const startPreciseCoverage = $newCppFunction("JSInspectorProfiler.cpp", "jsFunction_startPreciseCoverage", 0);
 
-const CONSOLE_METHODS: readonly [string, string][] = [
-  ["log", "log"],
-  ["debug", "debug"],
-  ["info", "info"],
-  ["error", "error"],
-  ["warn", "warning"],
-  ["dir", "dir"],
-  ["dirxml", "dirxml"],
-  ["table", "table"],
-  ["trace", "trace"],
-  ["clear", "clear"],
-  ["count", "count"],
-  ["countReset", "countReset"],
-  ["assert", "assert"],
-  ["profile", "profile"],
-  ["profileEnd", "profileEnd"],
-  ["time", "time"],
-  ["timeEnd", "timeEnd"],
-  ["timeLog", "timeLog"],
-  ["group", "startGroup"],
-  ["groupCollapsed", "startGroupCollapsed"],
-  ["groupEnd", "endGroup"],
-];
+const CONSOLE_API_TYPES: Record<string, string> = {
+  __proto__: null as any,
+  log: "log",
+  info: "info",
+  warn: "warning",
+  error: "error",
+  debug: "debug",
+  trace: "trace",
+  dir: "dir",
+  table: "table",
+  group: "startGroup",
+  groupCollapsed: "startGroupCollapsed",
+  groupEnd: "endGroup",
+};
 
 const runtimeSessions: Session[] = [];
 const hookedConsoleOriginals = new Map<string, (...args: any[]) => any>();
@@ -146,11 +137,11 @@ function installConsoleHook() {
   const consoleObj = globalThis.console as Record<string, any>;
   if (!consoleObj || typeof consoleObj !== "object") return;
 
-  for (let i = 0; i < CONSOLE_METHODS.length; i++) {
-    const [method, cdpType] = CONSOLE_METHODS[i];
+  for (const method in CONSOLE_API_TYPES) {
     if (!ObjectHasOwn(consoleObj, method)) continue;
     const original = consoleObj[method];
     if (typeof original !== "function") continue;
+    const cdpType = CONSOLE_API_TYPES[method];
     const wrapper = function (this: any, ...args: any[]) {
       dispatchConsoleAPICalled(cdpType, args);
       return original.$apply(this, args);
@@ -166,8 +157,7 @@ function uninstallConsoleHook() {
   consoleHookInstalled = false;
   const consoleObj = globalThis.console as Record<string, any>;
   if (consoleObj && typeof consoleObj === "object") {
-    for (let i = 0; i < CONSOLE_METHODS.length; i++) {
-      const method = CONSOLE_METHODS[i][0];
+    for (const method in CONSOLE_API_TYPES) {
       const wrapper = hookedConsoleWrappers.get(method);
       const original = hookedConsoleOriginals.get(method);
       if (wrapper && original && consoleObj[method] === wrapper) {

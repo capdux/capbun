@@ -1124,31 +1124,70 @@ pub struct PackageManagerCommand {
                 while (i < sorted_dependencies.len) {
                     const first_dep = sorted_dependencies[i];
                     const group_name = dependencies[first_dep].name.slice(string_bytes);
-                    let chosen_dep = first_dep;
-                    let chosen_is_hoisted = isHoistedDependency(hoisted, first_dep);
+                    let non_ws_dep: DependencyID? = null;
+                    let non_ws_hoisted = false;
+                    let non_ws_idx: usize = 0;
+                    let ws_dep: DependencyID? = null;
+                    let ws_idx: usize = 0;
 
-                    let j = i + 1;
+                    let j = i;
                     while (j < sorted_dependencies.len) : (j += 1) {
                         const cand_dep = sorted_dependencies[j];
                         const cand_name = dependencies[cand_dep].name.slice(string_bytes);
                         if (!strings.eqlLong(group_name, cand_name, true)) break;
-                        if (!chosen_is_hoisted && isHoistedDependency(hoisted, cand_dep)) {
-                            chosen_dep = cand_dep;
-                            chosen_is_hoisted = true;
+                        if (dependencies[cand_dep].behavior.isWorkspace()) {
+                            if (ws_dep == null) {
+                                ws_dep = cand_dep;
+                                ws_idx = j;
+                            }
+                        } else if (non_ws_dep == null || (!non_ws_hoisted && isHoistedDependency(hoisted, cand_dep))) {
+                            if (non_ws_dep == null) non_ws_idx = j;
+                            non_ws_dep = cand_dep;
+                            non_ws_hoisted = isHoistedDependency(hoisted, cand_dep);
                         }
                     }
                     i = j;
 
-                    const package_id = lockfile.buffers.resolutions.items[chosen_dep];
-                    if (package_id >= lockfile.packages.len) continue;
-                    if (omit_dev && dependencies[chosen_dep].behavior.isDev()) continue;
-                    if (pr := prod_reachable_opt) {
-                        if (!pr[package_id]) continue;
+                    // If the root uses a workspace member's name for a different package, keep both.
+                    let group_deps: [2]DependencyID = undefined;
+                    let group_len: usize = 0;
+                    if (wd := ws_dep) {
+                        if (nd := non_ws_dep) {
+                            if (lockfile.buffers.resolutions.items[wd] == lockfile.buffers.resolutions.items[nd]) {
+                                group_deps[0] = if (non_ws_hoisted) nd else wd;
+                                group_len = 1;
+                            } else if (ws_idx < non_ws_idx) {
+                                group_deps[0] = wd;
+                                group_deps[1] = nd;
+                                group_len = 2;
+                            } else {
+                                group_deps[0] = nd;
+                                group_deps[1] = wd;
+                                group_len = 2;
+                            }
+                        } else {
+                            group_deps[0] = wd;
+                            group_len = 1;
+                        }
+                    } else if (nd := non_ws_dep) {
+                        group_deps[0] = nd;
+                        group_len = 1;
                     }
-                    if (!matchesAnyName(group_name, filter_names)) continue;
-                    if (has_node_modules && resolutions[package_id].tag != .workspace && !isPackageDirOnDisk(ctx.allocator, "node_modules", group_name)) continue;
-                    if (trusted_only && !lockfile.hasTrustedDependency(group_name, &resolutions[package_id])) continue;
-                    visible_guard.val.append(chosen_dep)?;
+
+                    let gi: usize = 0;
+                    while (gi < group_len) : (gi += 1) {
+                        const chosen_dep = group_deps[gi];
+                        const package_id = lockfile.buffers.resolutions.items[chosen_dep];
+                        if (package_id >= lockfile.packages.len) continue;
+                        if (omit_dev && dependencies[chosen_dep].behavior.isDev()) continue;
+                        if (pr := prod_reachable_opt) {
+                            if (!pr[package_id]) continue;
+                        }
+                        if (!matchesAnyName(group_name, filter_names)) continue;
+                        if (has_node_modules && resolutions[package_id].tag != .workspace && !isPackageDirOnDisk(ctx.allocator, "node_modules", group_name)) continue;
+                        if (trusted_only && !lockfile.hasTrustedDependency(group_name, &resolutions[package_id])) continue;
+                        visible_guard.val.append(chosen_dep)?;
+                    }
                 }
 
                 let index: usize = 0;
@@ -1315,7 +1354,7 @@ pub struct PackageManagerCommand {
                 }
                 lockfile.pending_package_json_writes.clearRetainingCapacity();
                 pm.options.config_version = load_lockfile.chooseConfigVersion()[0];
-                lockfile.saveToDisk(&load_lockfile, &pm.options);
+                * = lockfile.saveToDisk(&load_lockfile, &pm.options);
             }
             Global.exit(0);
         } else if (strings.eqlComptime(subcommand, "version")) {

@@ -417,6 +417,26 @@ pub fn isRootAboveProject(folder: string): bool {
     return is_root && !is_share && (strings.hasPrefixComptime(FileSystem.instance.relative(project, abs), "..") || strings.contains(norm_folder, "..") || strings.indexOfChar(folder, '\\') != null);
 }
 
+/// For a lockfile row that starts at the project, which is `.`. On Windows a repository can be the root of a drive.
+pub fn isWholeFileSystem(folder: string): bool {
+    if (comptime bun.Environment.isWindows) {
+        return false;
+    } else {
+        if (folder.len == 0 || strings.eqlComptime(folder, ".")) return false;
+        let norm_buf: bun.PathBuffer = undefined;
+        if (folder.len >= norm_buf.len) return false;
+        let i: usize = 0;
+        while (i < folder.len) : (i += 1) {
+            norm_buf[i] = if (folder[i] == '\\') '/' else folder[i];
+        }
+        norm_buf[folder.len] = 0;
+        const folder_z: [:0]const u8 = norm_buf[0..folder.len :0];
+        const folder_stat = bun.sys.stat(folder_z).unwrap() catch return false;
+        const root_stat = bun.sys.stat("/").unwrap() catch return false;
+        return folder_stat.dev == root_stat.dev && folder_stat.ino == root_stat.ino;
+    }
+}
+
 pub union(FolderResolutionTag) FolderResolution {
     package_id: PackageID,
     @"err": anyerror,

@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -146,6 +146,7 @@ pub const PackageUpdatePrintInfo = struct {
     version_buf: []const u8,
     resolution: Resolution,
     dependency_id: DependencyID,
+    package_id: PackageID,
 };
 
 pub const ShouldPrintPackageInstallResult = union(enum) {
@@ -175,7 +176,7 @@ const Package = Lockfile.Package;
 const Printer = Lockfile.Printer;
 pub const print = printImpl;
 
-pub fn printInstalledWorkspaceSection(printer: *const Printer, manager: *PackageManager, comptime Writer: type, writer: Writer, comptime enable_ansi_colors: bool, workspace_package_id: PackageID, installed: *const Bitset, comptime print_section_header: PrintSectionHeader, printed_new_install: *bool, id_map: ?[]DependencyID) !void {
+pub fn printInstalledWorkspaceSection(printer: *const Printer, manager: *PackageManager, comptime Writer: type, writer: Writer, comptime enable_ansi_colors: bool, workspace_package_id: PackageID, update_owners: []const PackageID, installed: *const Bitset, comptime print_section_header: PrintSectionHeader, printed_new_install: *bool, id_map: ?[]DependencyID) !void {
         const lockfile = printer.lockfile;
         const string_buf = lockfile.buffers.string_bytes.items;
         const packages_slice = lockfile.packages.slice();
@@ -199,27 +200,50 @@ pub fn printInstalledWorkspaceSection(printer: *const Printer, manager: *Package
         _ = &_dep_dedupe_guard;
         var ___dep_dedupe_guard_moved = false; _ = &___dep_dedupe_guard_moved;
         defer if (!___dep_dedupe_guard_moved) { ___dep_dedupe_guard_moved = true; cp_drop(_dep_dedupe_guard); };
-        var _upd_dep_id: u32 = resolutions_list[@as(usize, @intCast(workspace_package_id))].begin();
-        _ = &_upd_dep_id;
-        while ((_upd_dep_id < resolutions_list[@as(usize, @intCast(workspace_package_id))].end())) : (_upd_dep_id = (_upd_dep_id + 1)) {
-            const dep_id: DependencyID = @intCast(_upd_dep_id);
-            switch (shouldPrintPackageInstall(printer, manager, @intCast(dep_id), installed, id_map, pkg_metas)) {
+        var update_dedupe = std.AutoHashMap(install.PackageNameHash, void).init(manager.allocator);
+        _ = &update_dedupe;
+        var _update_dedupe_guard = DeinitGuard(@TypeOf(update_dedupe)){ .ptr = (blk_u_1: {
+        break :blk_u_1 (&update_dedupe);
+
+}) };
+        _ = &_update_dedupe_guard;
+        var ___update_dedupe_guard_moved = false; _ = &___update_dedupe_guard_moved;
+        defer if (!___update_dedupe_guard_moved) { ___update_dedupe_guard_moved = true; cp_drop(_update_dedupe_guard); };
+        for (cp_iter_slice(update_owners)) |owner| {
+            _ = &owner;
+            const owner_id_map: ?[]DependencyID = (if ((owner == workspace_package_id)) id_map else null);
+            var _upd_dep_id: u32 = resolutions_list[@as(usize, @intCast(owner))].begin();
+            _ = &_upd_dep_id;
+            while ((_upd_dep_id < resolutions_list[@as(usize, @intCast(owner))].end())) : (_upd_dep_id = (_upd_dep_id + 1)) {
+                const dep_id: DependencyID = @intCast(_upd_dep_id);
+                switch (shouldPrintPackageInstall(printer, manager, @intCast(dep_id), installed, owner_id_map, pkg_metas)) {
 .yes, .no, .@"return" => {
 
 },
 .update => |update_info| {
-printed_new_install.* = true;
-            printed_update = true;
-            if (comptime (print_section_header == .print_section_header)) {
-                if ((!printed_section_header)) {
-                    printed_section_header = true;
-                    const workspace_name = sliceFn((&names[@as(usize, @intCast(workspace_package_id))]), string_buf);
-                    _ = try writer.print((comptime Output.prettyFmt("<r>\n<cyan>{s}<r><d>:<r>\n", enable_ansi_colors)), .{ workspace_name });
+const ugop = try update_dedupe.getOrPut(dependencies[@as(usize, @intCast(dep_id))].name_hash);
+                if (ugop.found_existing) {
+                    continue;
                 }
-            }
-            _ = try printUpdatedPackage(printer, update_info, enable_ansi_colors, Writer, writer);
+                printed_new_install.* = true;
+                printed_update = true;
+                if (comptime (print_section_header == .print_section_header)) {
+                    if ((!printed_section_header)) {
+                        printed_section_header = true;
+                        const workspace_name = sliceFn((&names[@as(usize, @intCast(workspace_package_id))]), string_buf);
+                        _ = try writer.print((comptime Output.prettyFmt("<r>\n<cyan>{s}<r><d>:<r>\n", enable_ansi_colors)), .{ workspace_name });
+                    }
+                }
+                _ = try printUpdatedPackage(printer, manager, update_info, enable_ansi_colors, Writer, writer);
 },
 }
+            }
+        }
+        if (comptime (print_section_header == .dont_print_section_header)) {
+            if (try printTransitiveUpdates(printer, manager, update_owners, installed, enable_ansi_colors, Writer, writer)) {
+                printed_new_install.* = true;
+                printed_update = true;
+            }
         }
         var _dep_id: u32 = resolutions_list[@as(usize, @intCast(workspace_package_id))].begin();
         _ = &_dep_id;
@@ -272,8 +296,8 @@ pub fn shouldPrintPackageInstall(printer: *const Printer, manager: *PackageManag
             {
                 var i: usize = 0;
                 _ = &i;
-                const __end_1 = printer.updates.len;
-                while (i < __end_1) : (i += 1) {
+                const __end_3 = printer.updates.len;
+                while (i < __end_3) : (i += 1) {
                     const update = printer.updates[@as(usize, @intCast(i))];
                     var update_dependency_id = (&map[@as(usize, @intCast(i))]);
                     _ = &update_dependency_id;
@@ -304,7 +328,7 @@ pub fn shouldPrintPackageInstall(printer: *const Printer, manager: *PackageManag
                 if (entry.original_version) |original_version| {
                     _ = &original_version;
                     if ((!original_version.eql((if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version))) {
-                        return ShouldPrintPackageInstallResult{ .update = PackageUpdatePrintInfo{ .version = original_version, .version_buf = entry.original_version_string_buf, .resolution = resolution, .dependency_id = dep_id } };
+                        return ShouldPrintPackageInstallResult{ .update = PackageUpdatePrintInfo{ .version = original_version, .version_buf = entry.original_version_string_buf, .resolution = resolution, .dependency_id = dep_id, .package_id = package_id } };
                     }
                 }
             }
@@ -315,14 +339,101 @@ pub fn shouldPrintPackageInstall(printer: *const Printer, manager: *PackageManag
         return .yes;
 }
 
-pub fn printUpdatedPackage(printer: *const Printer, update_info: PackageUpdatePrintInfo, comptime enable_ansi_colors: bool, comptime Writer: type, writer: Writer) !void {
-        const string_buf = printer.lockfile.buffers.string_bytes.items;
-        const dependency = printer.lockfile.buffers.dependencies.items[@as(usize, @intCast(update_info.dependency_id))];
+pub fn writeUpdatedRow(comptime Writer: type, writer: Writer, name: []const u8, from: Semver.Version, from_buf: []const u8, to: Semver.Version, to_buf: []const u8, later: ?Semver.Version.Formatter, comptime enable_ansi_colors: bool) !void {
         if (enable_ansi_colors) {
-            _ = try writer.print((comptime Output.prettyFmt("<r><cyan>↑<r> <b>{s}<r><d> <b>{f} →<r> <b><cyan>{f}<r>\n", true)), .{ sliceFn((&dependency.name), string_buf), update_info.version.fmt(update_info.version_buf), (if (@typeInfo(@TypeOf(update_info.resolution)) == .@"enum") @intFromEnum(update_info.resolution) else update_info.resolution.value).npm.version.fmt(string_buf) });
+            _ = try writer.print((comptime Output.prettyFmt("<r><cyan>↑<r> <b>{s}<r> <d>{f} →<r> <b><cyan>{f}<r>", true)), .{ name, from.fmt(from_buf), to.fmt(to_buf) });
         } else {
-            _ = try writer.print((comptime Output.prettyFmt("<r>^ <b>{s}<r><d> <b>{f} -\\><r> <b>{f}<r>\n", false)), .{ sliceFn((&dependency.name), string_buf), update_info.version.fmt(update_info.version_buf), (if (@typeInfo(@TypeOf(update_info.resolution)) == .@"enum") @intFromEnum(update_info.resolution) else update_info.resolution.value).npm.version.fmt(string_buf) });
+            _ = try writer.print((comptime Output.prettyFmt("<r>^ <b>{s}<r> <d>{f} -\\><r> <b>{f}<r>", false)), .{ name, from.fmt(from_buf), to.fmt(to_buf) });
         }
+        if (later) |later_fmt| {
+            _ = &later_fmt;
+            _ = try writer.print((comptime Output.prettyFmt(" <d>(<blue>v{f} available<r><d>)<r>", enable_ansi_colors)), .{ later_fmt });
+        }
+        _ = try writer.writeAll("\n");
+}
+
+pub fn printUpdatedPackage(printer: *const Printer, manager: *PackageManager, update_info: PackageUpdatePrintInfo, comptime enable_ansi_colors: bool, comptime Writer: type, writer: Writer) !void {
+        const string_buf = printer.lockfile.buffers.string_bytes.items;
+        const packages_slice = printer.lockfile.packages.slice();
+        const package_id = update_info.package_id;
+        const dependency = printer.lockfile.buffers.dependencies.items[@as(usize, @intCast(update_info.dependency_id))];
+        const dep_name = sliceFn((&dependency.name), string_buf);
+        const pkg_name = sliceFn((&packages_slice.items(.name)[@as(usize, @intCast(package_id))]), string_buf);
+        const pkg_name_hash = packages_slice.items(.name_hash)[@as(usize, @intCast(package_id))];
+        const later = manager.formatLaterVersionInCache(pkg_name, pkg_name_hash, update_info.resolution);
+        _ = try writeUpdatedRow(Writer, writer, dep_name, update_info.version, update_info.version_buf, (if (@typeInfo(@TypeOf(update_info.resolution)) == .@"enum") @intFromEnum(update_info.resolution) else update_info.resolution.value).npm.version, string_buf, later, enable_ansi_colors);
+}
+
+pub fn printTransitiveUpdates(printer: *const Printer, manager: *PackageManager, update_owners: []const PackageID, installed: *const Bitset, comptime enable_ansi_colors: bool, comptime Writer: type, writer: Writer) !bool {
+        var has_transitive = false;
+        _ = &has_transitive;
+        for (manager.updating_packages.values()) |info| {
+            _ = &info;
+            if (((info.original_version_literal.len == 0) and (info.original_version != null))) {
+                has_transitive = true;
+                break;
+            }
+        }
+        if ((!has_transitive)) {
+            return false;
+        }
+        const lockfile = printer.lockfile;
+        const string_buf = lockfile.buffers.string_bytes.items;
+        const packages_slice = lockfile.packages.slice();
+        const names = packages_slice.items(.name);
+        const name_hashes = packages_slice.items(.name_hash);
+        const pkg_resolutions = packages_slice.items(.resolution);
+        const resolutions_list = packages_slice.items(.resolutions);
+        const res_buf = lockfile.buffers.resolutions.items;
+        var workspace_targets = bun.handleOom(Bitset.initEmpty(manager.allocator, pkg_resolutions.len));
+        _ = &workspace_targets;
+        defer {
+        _ = workspace_targets.deinit(manager.allocator);
+        }
+        for (cp_iter_slice(update_owners)) |owner| {
+            _ = &owner;
+            var dep_id: u32 = resolutions_list[@as(usize, @intCast(owner))].begin();
+            _ = &dep_id;
+            while ((dep_id < resolutions_list[@as(usize, @intCast(owner))].end())) : (dep_id = (dep_id + 1)) {
+                const pid = res_buf[@as(usize, @intCast(dep_id))];
+                if ((pid < pkg_resolutions.len)) {
+                    _ = workspace_targets.set(pid);
+                }
+            }
+        }
+        var printed = false;
+        _ = &printed;
+        var it = installed.iterator(.{});
+        _ = &it;
+        while (it.next()) |pid_usize| {
+            _ = &pid_usize;
+            if (((pid_usize >= pkg_resolutions.len) or workspace_targets.isSet(pid_usize))) {
+                continue;
+            }
+            const package_id: PackageID = @intCast(pid_usize);
+            const resolution = pkg_resolutions[@as(usize, @intCast(package_id))];
+            if ((resolution.tag != .npm)) {
+                continue;
+            }
+            const name = sliceFn((&names[@as(usize, @intCast(package_id))]), string_buf);
+            if (manager.updating_packages.get(name)) |info| {
+                _ = &info;
+                if ((info.original_version_literal.len != 0)) {
+                    continue;
+                }
+                if (info.original_version) |original| {
+                    _ = &original;
+                    const version = (if (@typeInfo(@TypeOf(resolution)) == .@"enum") @intFromEnum(resolution) else resolution.value).npm.version;
+                    if (original.eql(version)) {
+                        continue;
+                    }
+                    const later = manager.formatLaterVersionInCache(name, name_hashes[@as(usize, @intCast(package_id))], resolution);
+                    _ = try writeUpdatedRow(Writer, writer, name, original, info.original_version_string_buf, version, string_buf, later, enable_ansi_colors);
+                    printed = true;
+                }
+            }
+        }
+        return printed;
 }
 
 pub fn printInstalledPackage(printer: *const Printer, manager: *PackageManager, dependency: *const Dependency, package_id: PackageID, comptime enable_ansi_colors: bool, comptime Writer: type, writer: Writer) !void {
@@ -365,8 +476,8 @@ pub fn printImpl(printer: *const Printer, manager: *PackageManager, comptime Wri
         if ((dependencies_buffer.len == 0)) {
             return;
         }
-        const id_map = try (blk_u_2: {
-        break :blk_u_2 default_allocator.alloc(DependencyID, printer.updates.len);
+        const id_map = try (blk_u_6: {
+        break :blk_u_6 default_allocator.alloc(DependencyID, printer.updates.len);
 
 });
         _ = @memset(id_map, invalid_package_id);
@@ -411,13 +522,16 @@ else => {
 }
                     }
                 }
-                _ = try printInstalledWorkspaceSection(printer, manager, Writer, writer, enable_ansi_colors, 0, (&installed), .dont_print_section_header, (&had_printed_new_install), null);
+                const root_owner: [1]PackageID = [1]PackageID{ (blk_as_8: { const __cp_cv_8 = 0; break :blk_as_8 (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_8)) == .int or @typeInfo(@TypeOf(__cp_cv_8)) == .comptime_int)) @as(PackageID, @enumFromInt(__cp_cv_8)) else if (comptime @typeInfo(PackageID) == .int) cp_cast_int(PackageID, __cp_cv_8) else if (comptime @typeInfo(PackageID) == .float) cp_cast_float(PackageID, __cp_cv_8) else @as(PackageID, __cp_cv_8)); }) };
+                _ = try printInstalledWorkspaceSection(printer, manager, Writer, writer, enable_ansi_colors, 0, root_owner[0..1], (&installed), .dont_print_section_header, (&had_printed_new_install), null);
                 for (workspaces_to_print.items) |workspace_dep_id| {
                     _ = &workspace_dep_id;
-                    _ = try printInstalledWorkspaceSection(printer, manager, Writer, writer, enable_ansi_colors, resolutions_buffer[@as(usize, @intCast(workspace_dep_id))], (&installed), .print_section_header, (&had_printed_new_install), null);
+                    const ws_pid = resolutions_buffer[@as(usize, @intCast(workspace_dep_id))];
+                    const ws_owner: [1]PackageID = [1]PackageID{ ws_pid };
+                    _ = try printInstalledWorkspaceSection(printer, manager, Writer, writer, enable_ansi_colors, ws_pid, ws_owner[0..1], (&installed), .print_section_header, (&had_printed_new_install), null);
                 }
             } else {
-                var workspace_package_id: PackageID = (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(PackageID, @enumFromInt(0)) else if (comptime @typeInfo(PackageID) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(PackageID, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(PackageID, @intFromPtr(0)) else cp_cast_int(PackageID, 0)) else if (comptime @typeInfo(PackageID) == .float) cp_cast_float(PackageID, 0) else @as(PackageID, 0));
+                var workspace_package_id: PackageID = (blk_as_10: { const __cp_cv_10 = 0; break :blk_as_10 (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_10)) == .int or @typeInfo(@TypeOf(__cp_cv_10)) == .comptime_int)) @as(PackageID, @enumFromInt(__cp_cv_10)) else if (comptime @typeInfo(PackageID) == .int) cp_cast_int(PackageID, __cp_cv_10) else if (comptime @typeInfo(PackageID) == .float) cp_cast_float(PackageID, __cp_cv_10) else @as(PackageID, __cp_cv_10)); });
                 _ = &workspace_package_id;
                 if (manager.workspace_name_hash) |workspace_name_hash| {
                     _ = &workspace_name_hash;
@@ -431,7 +545,60 @@ else => {
                         }
                     }
                 }
-                _ = try printInstalledWorkspaceSection(printer, manager, Writer, writer, enable_ansi_colors, workspace_package_id, (&installed), .dont_print_section_header, (&had_printed_new_install), id_map);
+                var update_owners_list = std.array_list.Managed(PackageID).init(allocator);
+                _ = &update_owners_list;
+                defer {
+                _ = update_owners_list.deinit();
+                }
+                if ((manager.subcommand == .update)) {
+                    if (manager.update_target_workspaces) |targets| {
+                        _ = &targets;
+                        const names = slice.items(.name);
+                        const name_hashes = slice.items(.name_hash);
+                        var root_matched = false;
+                        _ = &root_matched;
+                        for (cp_iter_slice(targets)) |target| {
+                            _ = &target;
+                            if (target.matches(true, name_hashes[0], sliceFn((&names[0]), string_buf))) {
+                                root_matched = true;
+                                break;
+                            }
+                        }
+                        if (root_matched) {
+                            _ = bun.handleOom(update_owners_list.append((blk_as_12: { const __cp_cv_12 = 0; break :blk_as_12 (if (comptime @typeInfo(PackageID) == .@"enum" and (@typeInfo(@TypeOf(__cp_cv_12)) == .int or @typeInfo(@TypeOf(__cp_cv_12)) == .comptime_int)) @as(PackageID, @enumFromInt(__cp_cv_12)) else if (comptime @typeInfo(PackageID) == .int) cp_cast_int(PackageID, __cp_cv_12) else if (comptime @typeInfo(PackageID) == .float) cp_cast_float(PackageID, __cp_cv_12) else @as(PackageID, __cp_cv_12)); })));
+                        }
+                        var w_dep_id: u32 = resolutions_list[0].begin();
+                        _ = &w_dep_id;
+                        while ((w_dep_id < resolutions_list[0].end())) : (w_dep_id = (w_dep_id + 1)) {
+                            const w_dep = dependencies_buffer[@as(usize, @intCast(w_dep_id))];
+                            if ((!w_dep.behavior.isWorkspace())) {
+                                continue;
+                            }
+                            const importer = resolutions_buffer[@as(usize, @intCast(w_dep_id))];
+                            if ((importer >= end)) {
+                                continue;
+                            }
+                            const imp_name = sliceFn((&names[@as(usize, @intCast(importer))]), string_buf);
+                            var imp_matched = false;
+                            _ = &imp_matched;
+                            for (cp_iter_slice(targets)) |target| {
+                                _ = &target;
+                                if (target.matches(false, name_hashes[@as(usize, @intCast(importer))], imp_name)) {
+                                    imp_matched = true;
+                                    break;
+                                }
+                            }
+                            if (imp_matched) {
+                                _ = bun.handleOom(update_owners_list.append(importer));
+                            }
+                        }
+                    } else {
+                        _ = bun.handleOom(update_owners_list.append(workspace_package_id));
+                    }
+                } else {
+                    _ = bun.handleOom(update_owners_list.append(workspace_package_id));
+                }
+                _ = try printInstalledWorkspaceSection(printer, manager, Writer, writer, enable_ansi_colors, workspace_package_id, update_owners_list.items, (&installed), .dont_print_section_header, (&had_printed_new_install), id_map);
             }
         } else {
             const is_update = (manager.subcommand == .update);
@@ -451,8 +618,8 @@ else => {
                     {
                         var u: usize = 0;
                         _ = &u;
-                        const __end_5 = printer.updates.len;
-                        while (u < __end_5) : (u += 1) {
+                        const __end_14 = printer.updates.len;
+                        while (u < __end_14) : (u += 1) {
                             const update = printer.updates[@as(usize, @intCast(u))];
                             var dependency_id = (&id_map[@as(usize, @intCast(u))]);
                             _ = &dependency_id;
@@ -526,8 +693,8 @@ var iterator = Bin.NamesIterator{ .bin = bin, .package_name = name, .string_buff
                 if ((manager.track_installed_bin == .pending)) {
                     if (((iterator.next()) catch null)) |bin_name| {
                         _ = &bin_name;
-                        manager.track_installed_bin = .{ .basename = bun.handleOom((blk_u_7: {
-                        break :blk_u_7 bun.default_allocator.dupe(u8, bin_name);
+                        manager.track_installed_bin = .{ .basename = bun.handleOom((blk_u_16: {
+                        break :blk_u_16 bun.default_allocator.dupe(u8, bin_name);
 
 })) };
                         _ = try writer.print(fmt, .{ bin_name });

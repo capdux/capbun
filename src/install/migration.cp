@@ -377,6 +377,62 @@ fn printErrorsAndReset(manager: *Install.PackageManager, log: *logger.Log) {
     log.reset();
 }
 
+fn fallsBackToPackageJson(manager: *const Install.PackageManager): bool {
+    const is_resolving_cmd = switch (manager.subcommand) {
+        .install, .update, .add, .remove, .link, .unlink => true,
+        else => false,
+    };
+    return is_resolving_cmd && !manager.options.enable.fail_early;
+}
+
+fn reportUnsupportedLockfileVersion(
+    manager: *const Install.PackageManager,
+    lockfile_name: string,
+    version_str: string,
+    upgrade_command: string,
+    next: string?,
+) {
+    if (manager.options.log_level == .silent) {
+        return;
+    }
+    Output.flush();
+    if (next_name := next) {
+        Output.warn(
+            "cannot migrate {s}: unsupported lockfileVersion {s}, trying {s}",
+            .{ lockfile_name, version_str, next_name },
+        );
+        Output.flush();
+        return;
+    }
+    if (fallsBackToPackageJson(manager)) {
+        Output.warn(
+            "cannot migrate {s}: unsupported lockfileVersion {s}, resolving from package.json",
+            .{ lockfile_name, version_str },
+        );
+    } else {
+        Output.prettyErrorln(
+            "<r><red>error<r><d>:<r> cannot migrate {s}: unsupported lockfileVersion {s}",
+            .{ lockfile_name, version_str },
+        );
+    }
+    Output.note("{s}", .{upgrade_command});
+    Output.flush();
+}
+
+fn pnpmLockfileVersion(data: string): string {
+    let it = std.mem.splitScalar(u8, data, '\n');
+    while (line := it.next()) {
+        if (!strings.hasPrefixComptime(line, "lockfileVersion:")) continue;
+        let version = strings.trim(line["lockfileVersion:".len..], " \t\r\n");
+        if (version.len > 0 && version[0] == '\'') version = version[1..];
+        if (version.len > 0 && version[version.len - 1] == '\'') version = version[0 .. version.len - 1];
+        if (version.len > 0 && version[0] == '"') version = version[1..];
+        if (version.len > 0 && version[version.len - 1] == '"') version = version[0 .. version.len - 1];
+        return version;
+    }
+    return "< 7";
+}
+
 fn reportMigrated(
     manager: *Install.PackageManager,
     log: *logger.Log,
@@ -444,9 +500,12 @@ pub fn detectAndLoadOtherLockfile(
         } else if (strings.eqlComptime(entry.name, "pnpm-lock.yaml")) {
             migrate_result = pnpm_mod.migratePnpmLockfile(lockfile, manager, allocator, log, entry.data, dir, &timer) catch e => blk: {
                 if (e == error.PnpmLockfileTooOld) {
-                    Output.prettyErrorln(
-                        "<red><b>warning<r><d>:<r> pnpm-lock.yaml version is too old (\\< v7)\n\nPlease upgrade using 'pnpm install --lockfile-only' first, then try again.",
-                        .{},
+                    reportUnsupportedLockfileVersion(
+                        manager,
+                        "pnpm-lock.yaml",
+                        pnpmLockfileVersion(entry.data),
+                        "pnpm install --lockfile-only",
+                        next_name,
                     );
                 } else if (e == error.NonExistentWorkspaceDependency) {
                     Output.warn("Workspace link dependencies to non-existent folders aren't supported yet in pnpm-lock.yaml migration. Please follow along at <magenta>https://github.com/oven-sh/bun/issues/23026<r>", .{});
@@ -500,21 +559,12 @@ pub fn detectAndLoadOtherLockfile(
             @memcpy(lockfile_path_buf[dir_path.len + sep_len .. dir_path.len + sep_len + entry.name.len], entry.name);
             lockfile_path_buf[dir_path.len + sep_len + entry.name.len] = 0;
             const lockfile_path = lockfile_path_buf[0 .. dir_path.len + sep_len + entry.name.len :0];
-            migrate_result = migrateNPMLockfile(lockfile, manager, allocator, log, entry.data, lockfile_path, dir) catch e => blk: {
-                if (e == error.NPMLockfileVersionMismatch && next_name == null) {
-                    Output.prettyErrorln(
-                        "<red><b>error<r><d>:<r> Please upgrade package-lock.json to lockfileVersion 2 or 3\n\nRun 'npm i --lockfile-version 3 --frozen-lockfile' to upgrade your lockfile without changing dependencies.",
-                        .{},
-                    );
-                    Global.exit(1);
-                }
-                break :blk LoadResult{ err: .{
-                    step: .migrating,
-                    value: e,
-                    lockfile_path: entry.name_z,
-                    format: .text,
-                } };
-            };
+            migrate_result = migrateNPMLockfile(lockfile, manager, allocator, log, entry.data, lockfile_path, dir, entry.name, next_name) catch e => LoadResult{ err: .{
+                step: .migrating,
+                value: e,
+                lockfile_path: entry.name_z,
+                format: .text,
+            } };
         }
 
         if (migrate_result == .ok) {
@@ -550,6 +600,8 @@ pub fn migrateNPMLockfile(
     data: string,
     abs_path: string,
     dir: bun.FD,
+    lockfile_name: string,
+    next_name: string?,
 ): !LoadResult {
     debug("begin lockfile migration", .{});
 
@@ -563,11 +615,25 @@ pub fn migrateNPMLockfile(
         return error.InvalidNPMLockfile;
     }
     if (version := json.get("lockfileVersion")) {
-        if (!(version.data == .e_number &&
-            version.data.e_number.value >= 2 &&
-            version.data.e_number.value <= 4))
-        {
-            return error.NPMLockfileVersionMismatch;
+        if (version.data == .e_number) {
+            const n = version.data.e_number.value;
+            if (!(n >= 2.0 && n <= 4.0)) {
+                let ver_buf: [64]u8 = undefined;
+                const ver_str: string = if (std.math.isFinite(n) && n >= -9007199254740992.0 && n <= 9007199254740992.0)
+                    std.fmt.bufPrint(&ver_buf, "{d}", .{@as(i64, @intFromFloat(n))}) catch "?"
+                else
+                    std.fmt.bufPrint(&ver_buf, "{d}", .{n}) catch "?";
+                reportUnsupportedLockfileVersion(
+                    manager,
+                    lockfile_name,
+                    ver_str,
+                    "npm install --package-lock-only --lockfile-version=3",
+                    next_name,
+                );
+                return error.NPMLockfileVersionMismatch;
+            }
+        } else {
+            return error.InvalidNPMLockfile;
         }
     } else {
         return error.InvalidNPMLockfile;
@@ -623,7 +689,7 @@ pub fn migrateNPMLockfile(
         // due to package paths and resolved properties for links and workspaces always having
         // forward slashes, we depend on `processWorkspaceNamesArray` to always return workspace
         // paths with forward slashes on windows
-        const workspace_packages_count = workspaces.processNamesArray(
+        const workspace_packages_count = workspaces.processNamesArraySkipMissing(
             allocator,
             &manager.workspace_package_json_cache,
             log,
@@ -667,11 +733,9 @@ pub fn migrateNPMLockfile(
     }
 
     const wm_ptr: (*const Lockfile.Package.WorkspaceMap)? = if (workspace_map != null) &workspace_map.? else null;
-    npm_lock.migratePackages(lockfile, manager, allocator, packages_properties.slice(), wm_ptr)?;
+    npm_lock.migratePackages(lockfile, manager, allocator, log, &json_src, packages_properties.slice(), wm_ptr, lockfile_name)?;
     clearNonRegistryPlatformConstraints(lockfile);
-    if (manager.options.enable.frozen_lockfile) {
-        npm_lock.applyRootOverrides(lockfile, manager, allocator, log, dir, abs_path)?;
-    }
+    npm_lock.applyRootOverrides(lockfile, manager, allocator, log, dir, abs_path)?;
 
     tagWorkspaceLinks(lockfile, manager.options.link_workspace_packages);
     lockfile.resolve(log)?;
@@ -697,7 +761,7 @@ pub fn migrateNPMLockfile(
 /// packages (`Package.fromNPM`); folder, tarball, git, and workspace packages
 /// install unconditionally, so a migrated lockfile must not constrain them.
 pub fn reportedUnsupportedLockfileVersion(e: auto): bool {
-    return e.step == .migrating && (e.value == error.NPMLockfileVersionMismatch || e.value == error.PnpmLockfileVersionInvalid);
+    return e.step == .migrating && (e.value == error.NPMLockfileVersionMismatch || e.value == error.PnpmLockfileVersionInvalid || e.value == error.PnpmLockfileTooOld);
 }
 
 pub fn clearNonRegistryPlatformConstraints(lockfile: *Lockfile) {
@@ -709,6 +773,7 @@ pub fn clearNonRegistryPlatformConstraints(lockfile: *Lockfile) {
             else => {
                 metas[i].arch = Npm.Architecture.all;
                 metas[i].os = Npm.OperatingSystem.all;
+                metas[i].libc = Npm.Libc.all;
             },
         }
     }

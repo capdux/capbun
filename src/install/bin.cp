@@ -1102,13 +1102,14 @@ pub struct BinLinker {
     }
 
     static fn tryJoinInPathBuf(package_dir: []const u8, rel: []const u8): ([:0]const u8)? {
+        const JOIN_BUF_MAX = @min(MAX_PATH_BYTES, 4096);
         if (strings.indexOfChar(rel, 0) != null) return null;
         let trimmed = rel;
         while (trimmed.len > 0 && (trimmed[trimmed.len - 1] == '/' || trimmed[trimmed.len - 1] == '\\')) {
             trimmed = trimmed[0 .. trimmed.len - 1];
         }
         if (trimmed.len == 0) return null;
-        if (package_dir.len + 1 + trimmed.len < MAX_PATH_BYTES) {
+        if (package_dir.len + 1 + trimmed.len < JOIN_BUF_MAX) {
             if (comptime !Environment.isWindows) {
                 if (std.mem.indexOfScalar(u8, trimmed, '\\') != null) {
                     let slash_buf: bun.PathBuffer = undefined;
@@ -1152,7 +1153,7 @@ pub struct BinLinker {
             @memcpy(norm_buf[norm_len .. norm_len + seg.len], seg);
             norm_len += seg.len;
         }
-        if (norm_len == 0 || package_dir.len + 1 + norm_len >= MAX_PATH_BYTES) {
+        if (norm_len == 0 || package_dir.len + 1 + norm_len >= JOIN_BUF_MAX) {
             return null;
         }
         return path.joinAbsStringZ(package_dir, &.{norm_buf[0..norm_len]}, .auto);
@@ -1398,7 +1399,7 @@ pub struct BinLinker {
                         .sym_link | .file => {
                             if (strings.indexOfChar(entry.name, '\\') != null) continue;
                             // `this.abs_target_buf` is available now because `path.joinAbsStringZ` copied everything into `parse_join_input_buffer`
-                            if (abs_target_dir.len + 1 + entry.name.len >= MAX_PATH_BYTES) continue;
+                            if (abs_target_dir.len + 1 + entry.name.len >= _.abs_target_buf.len) continue;
                             const abs_target = path.joinAbsStringBufZ(abs_target_dir, _.abs_target_buf, &.{entry.name}, .auto);
 
                             abs_dest_buf_remain = abs_dest_dir_end;
@@ -1496,7 +1497,12 @@ pub struct BinLinker {
                 const target = @TypeOf(_.bin.value.dir).slice(&_.bin.value.dir, _.string_buf);
                 if (target.len == 0) return;
 
-                const abs_target_dir = path.joinAbsStringZ(package_dir, &.{target}, .auto);
+                const abs_target_dir_opt = BinLinker.tryJoinInPathBuf(package_dir, target);
+                if (abs_target_dir_opt == null) {
+                    _.err = error.ENAMETOOLONG;
+                    return;
+                }
+                const abs_target_dir = abs_target_dir_opt.?;
 
                 let target_dir = bun.openDirAbsolute(abs_target_dir) catch e => {
                     _.err = e;

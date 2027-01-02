@@ -16,7 +16,7 @@ pub fn LowerClass(
         // Temp Symbol & Expression Helpers
         // ====================================================================
 
-        static fn newTempRef(p: *P, base_name: []const u8): Ref {
+        pub static fn newTempRef(p: *P, base_name: []const u8): Ref {
             const id = g_lower_class_temp_counter;
             g_lower_class_temp_counter += 1;
             const sym_name = std.fmt.allocPrint(p.allocator, "{s}_{d}", .{ base_name, id }) catch unreachable;

@@ -4726,3 +4726,19 @@
   - `yarn-berry.test.ts`：`79p/38f` → **`105p/12f`**（0 UAF / 0 崩溃）
   - `bun-workspaces.test.ts`：`326p/57f` → **`362p/21f`**（`update_scope.cp` 29f UAF 根治）
   - `fetch-backpressure.test.ts`：`ByteStream.cp` 1 行清 `pending_value` 彻底消除 `SIGILL` 崩溃
+
+## 2027-01-02 Wave 18 进展（+7 FULL PASS：3,039 → 3,046 / 4,833 = 63.03%）
+- **用户指令 1**：`最近进度好像又变慢了`
+- **主智能体回应**：坦诚拆解 8 个套件卡在 1~3 fail 尚未兑现 + 活跃 FAIL 仅剩 183 个、大头在 1,158 `FROZEN_WEBKIT` 与 415 `FROZEN_UNIMPLEMENTED`，提出“先收割 1~3 fail + 立即切入百级批量解冻”双轨方案。
+- **用户指令 2**：`重点攻克以上两个卡点, 解决 1500多个测试`（指向 `FROZEN_WEBKIT` 1,158 与 `FROZEN_UNIMPLEMENTED` 415）
+- **主智能体回应**：立刻摸底确认 `FROZEN_WEBKIT` 中 ~1,047 个为旧 WebKit 过时冻结，且 `/root/.bun/build-cache/webkit-98ba5155977261a0-debug-asan/` 已缓存 `libtestaot-objects.a`（732MB）与全部 14 个引擎测试目录；11s 链接出 `build/debug/testaot`（543MB）+ `build/debug/jsc`（504MB），全面转入 `test/aot/` 批扫与 AOT 核心卡点攻坚。
+- **跨 AGY 提单**：提交 `task-bun-20270102-opt-type-call-arg`（`/data/dev/cp/temp/repro_opt_type_in_call_arg.cp`，`A.B?` 可选类型在调用参数内误 lowering 为 `try A.B`）。
+- **本批新增 7 个 FULL PASS**：
+  1. `test/cli/run/transpiler-cache.test.ts`（**37p/0f** — 补齐 vitest 4 个专用全局符号 + `VirtualMachine.cp` `jest_names` 对齐）
+  2. `test/bundler/bundler_comments.test.ts`（**71p/0f** — `magic comments` 10 文件全链路接线 + `LinkerContext.cp:650` `iife` 导出判断）
+  3. `test/bundler/bundler_directive.test.ts`（**47p/0f** — `lowerDecorators.cp` 切至 `insertStmtsAfterSuperCall` + `sourcemap/Chunk.cp` 5th VLQ `names` 编码）
+  4. `test/bundler/transpiler/ts-use-define-for-class-fields.test.ts`（**34p/0f** — `lower_class.cp` 接入与最后 3 处边界清零）
+  5. `test/aot/engine/what-a-todo-of-an-ir-test-stands-for.test.ts`（**4p/0f** — `build/debug/testaot` 解冻首批！）
+  6. `test/aot/engine/a-native-test-that-starts-many-processes-is-not-taken-for-hung.test.ts`（**1p/0f**）
+  7. `test/aot/engine/native-test-files-share-the-processors.test.ts`（**3p/0f**）
+- **其他进展**：`test/internal/trim/link-arguments.test.ts` 消除 `ThreadLock` 崩溃跃升至 **41p/1f**；`bun-workspaces.test.ts` → **363p/20f**；`bun-update-lockfile-sync.test.ts` → **80p/98f**；`build/debug/testaot` + `jsc` 11s 链接完成并已开启 `native-1..10`、`ir-1..12` 与顶层 `test/aot/*.test.ts` 40 套件批扫。

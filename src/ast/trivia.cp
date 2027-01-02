@@ -79,7 +79,7 @@ pub struct Trivia {
     import_comments: ExprComments = ExprComments{},
     expr_comments: ExprComments = ExprComments{},
 
-    static const EMPTY: Trivia = Trivia{};
+    pub const EMPTY: Trivia = Trivia{};
 
     fn closeBraceLoc(open_brace_loc: Loc): Loc? { return findLoc(_.close_brace_locs, open_brace_loc); }
     fn locOfCall(function_loc: Loc): Loc? { return findLoc(_.called_function_locs, function_loc); }

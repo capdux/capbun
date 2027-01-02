@@ -55,6 +55,7 @@ pub struct PackageUpdatePrintInfo {
     version_buf: string,
     resolution: Resolution,
     dependency_id: DependencyID,
+    package_id: PackageID,
 }
 
 pub union(enum) ShouldPrintPackageInstallResult {
@@ -71,6 +72,7 @@ fn printInstalledWorkspaceSection(
     writer: Writer,
     comptime enable_ansi_colors: bool,
     workspace_package_id: PackageID,
+    update_owners: []const PackageID,
     installed: *const Bitset,
     comptime print_section_header: PrintSectionHeader,
     printed_new_install: *bool,
@@ -93,30 +95,47 @@ fn printInstalledWorkspaceSection(
     // While both are technically installed, only one was chosen && should be printed.
     let dep_dedupe = std.AutoHashMap(install.PackageNameHash, void).init(manager.allocator);
     const _dep_dedupe_guard = DeinitGuard<@TypeOf(dep_dedupe)>{ ptr: unsafe { &dep_dedupe } };
+    // `updating_packages` holds one original per name, so a name declared by several owners (or groups) is one row.
+    let update_dedupe = std.AutoHashMap(install.PackageNameHash, void).init(manager.allocator);
+    const _update_dedupe_guard = DeinitGuard<@TypeOf(update_dedupe)>{ ptr: unsafe { &update_dedupe } };
 
     // find the updated packages
-    let _upd_dep_id: u32 = resolutions_list[workspace_package_id].begin();
-    while (_upd_dep_id < resolutions_list[workspace_package_id].end()) : (_upd_dep_id += 1) {
-        const dep_id: DependencyID = @intCast(_upd_dep_id);
+    for (owner of update_owners) {
+        const owner_id_map: ([]DependencyID)? = if (owner == workspace_package_id) id_map else null;
+        let _upd_dep_id: u32 = resolutions_list[owner].begin();
+        while (_upd_dep_id < resolutions_list[owner].end()) : (_upd_dep_id += 1) {
+            const dep_id: DependencyID = @intCast(_upd_dep_id);
 
-        switch (shouldPrintPackageInstall(printer, manager, @intCast(dep_id), installed, id_map, pkg_metas)) {
-            .yes, .no, .@"return" => {},
-            .update update_info => {
-                printed_new_install.* = true;
-                printed_update = true;
-
-                if (comptime print_section_header == .print_section_header) {
-                    if (!printed_section_header) {
-                        printed_section_header = true;
-                        const workspace_name = sliceFn(&names[workspace_package_id], string_buf);
-                        writer.print(comptime Output.prettyFmt("<r>\n<cyan>{s}<r><d>:<r>\n", enable_ansi_colors), .{
-                            workspace_name,
-                        })?;
+            switch (shouldPrintPackageInstall(printer, manager, @intCast(dep_id), installed, owner_id_map, pkg_metas)) {
+                .yes, .no, .@"return" => {},
+                .update update_info => {
+                    const ugop = update_dedupe.getOrPut(dependencies[dep_id].name_hash)?;
+                    if (ugop.found_existing) {
+                        continue;
                     }
-                }
+                    printed_new_install.* = true;
+                    printed_update = true;
 
-                printUpdatedPackage(printer, update_info, enable_ansi_colors, Writer, writer)?;
-            },
+                    if (comptime print_section_header == .print_section_header) {
+                        if (!printed_section_header) {
+                            printed_section_header = true;
+                            const workspace_name = sliceFn(&names[workspace_package_id], string_buf);
+                            writer.print(comptime Output.prettyFmt("<r>\n<cyan>{s}<r><d>:<r>\n", enable_ansi_colors), .{
+                                workspace_name,
+                            })?;
+                        }
+                    }
+
+                    printUpdatedPackage(printer, manager, update_info, enable_ansi_colors, Writer, writer)?;
+                },
+            }
+        }
+    }
+
+    if (comptime print_section_header == .dont_print_section_header) {
+        if (printTransitiveUpdates(printer, manager, update_owners, installed, enable_ansi_colors, Writer, writer)?) {
+            printed_new_install.* = true;
+            printed_update = true;
         }
     }
 
@@ -222,6 +241,7 @@ fn shouldPrintPackageInstall(
                             version_buf: entry.original_version_string_buf,
                             resolution: resolution,
                             dependency_id: dep_id,
+                            package_id: package_id,
                         },
                     };
                 }
@@ -234,35 +254,148 @@ fn shouldPrintPackageInstall(
     return .yes;
 }
 
+fn writeUpdatedRow(
+    comptime Writer: type,
+    writer: Writer,
+    name: string,
+    from: Semver.Version,
+    from_buf: string,
+    to: Semver.Version,
+    to_buf: string,
+    later: Semver.Version.Formatter?,
+    comptime enable_ansi_colors: bool,
+): !void {
+    if (enable_ansi_colors) {
+        writer.print(
+            comptime Output.prettyFmt("<r><cyan>↑<r> <b>{s}<r> <d>{f} →<r> <b><cyan>{f}<r>", true),
+            .{
+                name,
+                from.fmt(from_buf),
+                to.fmt(to_buf),
+            },
+        )?;
+    } else {
+        writer.print(
+            comptime Output.prettyFmt("<r>^ <b>{s}<r> <d>{f} -\\><r> <b>{f}<r>", false),
+            .{
+                name,
+                from.fmt(from_buf),
+                to.fmt(to_buf),
+            },
+        )?;
+    }
+
+    if (later_fmt := later) {
+        writer.print(
+            comptime Output.prettyFmt(" <d>(<blue>v{f} available<r><d>)<r>", enable_ansi_colors),
+            .{later_fmt},
+        )?;
+    }
+    writer.writeAll("\n")?;
+}
+
 fn printUpdatedPackage(
     printer: *const Printer,
+    manager: *PackageManager,
     update_info: PackageUpdatePrintInfo,
     comptime enable_ansi_colors: bool,
     comptime Writer: type,
     writer: Writer,
 ): !void {
     const string_buf = printer.lockfile.buffers.string_bytes.items;
+    const packages_slice = printer.lockfile.packages.slice();
+    const package_id = update_info.package_id;
     const dependency = printer.lockfile.buffers.dependencies.items[update_info.dependency_id];
+    const dep_name = sliceFn(&dependency.name, string_buf);
+    const pkg_name = sliceFn(&packages_slice.items(.name)[package_id], string_buf);
+    const pkg_name_hash = packages_slice.items(.name_hash)[package_id];
+    const later = manager.formatLaterVersionInCache(pkg_name, pkg_name_hash, update_info.resolution);
 
-    if (enable_ansi_colors) {
-        writer.print(
-            comptime Output.prettyFmt("<r><cyan>↑<r> <b>{s}<r><d> <b>{f} →<r> <b><cyan>{f}<r>\n", true),
-            .{
-                sliceFn(&dependency.name, string_buf),
-                update_info.version.fmt(update_info.version_buf),
-                update_info.resolution.value.npm.version.fmt(string_buf),
-            },
-        )?;
-    } else {
-        writer.print(
-            comptime Output.prettyFmt("<r>^ <b>{s}<r><d> <b>{f} -\\><r> <b>{f}<r>\n", false),
-            .{
-                sliceFn(&dependency.name, string_buf),
-                update_info.version.fmt(update_info.version_buf),
-                update_info.resolution.value.npm.version.fmt(string_buf),
-            },
-        )?;
+    writeUpdatedRow(
+        Writer,
+        writer,
+        dep_name,
+        update_info.version,
+        update_info.version_buf,
+        update_info.resolution.value.npm.version,
+        string_buf,
+        later,
+        enable_ansi_colors,
+    )?;
+}
+
+/// The transitive half of `bun update` registers packages that are rows of no walked workspace.
+fn printTransitiveUpdates(
+    printer: *const Printer,
+    manager: *PackageManager,
+    update_owners: []const PackageID,
+    installed: *const Bitset,
+    comptime enable_ansi_colors: bool,
+    comptime Writer: type,
+    writer: Writer,
+): !bool {
+    let has_transitive = false;
+    for (info of manager.updating_packages.values()) {
+        if (info.original_version_literal.len == 0 && info.original_version != null) {
+            has_transitive = true;
+            break;
+        }
     }
+    if (!has_transitive) return false;
+
+    const lockfile = printer.lockfile;
+    const string_buf = lockfile.buffers.string_bytes.items;
+    const packages_slice = lockfile.packages.slice();
+    const names = packages_slice.items(.name);
+    const name_hashes = packages_slice.items(.name_hash);
+    const pkg_resolutions = packages_slice.items(.resolution);
+    const resolutions_list = packages_slice.items(.resolutions);
+    const res_buf = lockfile.buffers.resolutions.items;
+
+    let workspace_targets = bun.handleOom(Bitset.initEmpty(manager.allocator, pkg_resolutions.len));
+    defer workspace_targets.deinit(manager.allocator);
+    for (owner of update_owners) {
+        let dep_id: u32 = resolutions_list[owner].begin();
+        while (dep_id < resolutions_list[owner].end()) : (dep_id += 1) {
+            const pid = res_buf[dep_id];
+            if (pid < pkg_resolutions.len) {
+                workspace_targets.set(pid);
+            }
+        }
+    }
+
+    let printed = false;
+    let it = installed.iterator(.{});
+    while (pid_usize := it.next()) {
+        if (pid_usize >= pkg_resolutions.len || workspace_targets.isSet(pid_usize)) {
+            continue;
+        }
+        const package_id: PackageID = @intCast(pid_usize);
+        const resolution = pkg_resolutions[package_id];
+        if (resolution.tag != .npm) continue;
+        const name = sliceFn(&names[package_id], string_buf);
+        if (info := manager.updating_packages.get(name)) {
+            if (info.original_version_literal.len != 0) continue;
+            if (original := info.original_version) {
+                const version = resolution.value.npm.version;
+                if (original.eql(version)) continue;
+                const later = manager.formatLaterVersionInCache(name, name_hashes[package_id], resolution);
+                writeUpdatedRow(
+                    Writer,
+                    writer,
+                    name,
+                    original,
+                    info.original_version_string_buf,
+                    version,
+                    string_buf,
+                    later,
+                    enable_ansi_colors,
+                )?;
+                printed = true;
+            }
+        }
+    }
+    return printed;
 }
 
 fn printInstalledPackage(
@@ -379,6 +512,7 @@ pub fn printImpl(
                 }
             }
 
+            const root_owner: [1]PackageID = [@as(PackageID, 0)];
             printInstalledWorkspaceSection(
                 printer,
                 manager,
@@ -386,6 +520,7 @@ pub fn printImpl(
                 writer,
                 enable_ansi_colors,
                 0,
+                root_owner[0..1],
                 &installed,
                 .dont_print_section_header,
                 &had_printed_new_install,
@@ -393,13 +528,16 @@ pub fn printImpl(
             )?;
 
             for (workspace_dep_id of workspaces_to_print.items) {
+                const ws_pid = resolutions_buffer[workspace_dep_id];
+                const ws_owner: [1]PackageID = [ws_pid];
                 printInstalledWorkspaceSection(
                     printer,
                     manager,
                     Writer,
                     writer,
                     enable_ansi_colors,
-                    resolutions_buffer[workspace_dep_id],
+                    ws_pid,
+                    ws_owner[0..1],
                     &installed,
                     .print_section_header,
                     &had_printed_new_install,
@@ -420,6 +558,47 @@ pub fn printImpl(
                 }
             }
 
+            let update_owners_list = std.array_list.Managed(PackageID).init(allocator);
+            defer update_owners_list.deinit();
+            if (manager.subcommand == .update) {
+                if (targets := manager.update_target_workspaces) {
+                    const names = slice.items(.name);
+                    const name_hashes = slice.items(.name_hash);
+                    let root_matched = false;
+                    for (target of targets) {
+                        if (target.matches(true, name_hashes[0], sliceFn(&names[0], string_buf))) {
+                            root_matched = true;
+                            break;
+                        }
+                    }
+                    if (root_matched) {
+                        bun.handleOom(update_owners_list.append(@as(PackageID, 0)));
+                    }
+                    let w_dep_id: u32 = resolutions_list[0].begin();
+                    while (w_dep_id < resolutions_list[0].end()) : (w_dep_id += 1) {
+                        const w_dep = dependencies_buffer[w_dep_id];
+                        if (!w_dep.behavior.isWorkspace()) continue;
+                        const importer = resolutions_buffer[w_dep_id];
+                        if (importer >= end) continue;
+                        const imp_name = sliceFn(&names[importer], string_buf);
+                        let imp_matched = false;
+                        for (target of targets) {
+                            if (target.matches(false, name_hashes[importer], imp_name)) {
+                                imp_matched = true;
+                                break;
+                            }
+                        }
+                        if (imp_matched) {
+                            bun.handleOom(update_owners_list.append(importer));
+                        }
+                    }
+                } else {
+                    bun.handleOom(update_owners_list.append(workspace_package_id));
+                }
+            } else {
+                bun.handleOom(update_owners_list.append(workspace_package_id));
+            }
+
             printInstalledWorkspaceSection(
                 printer,
                 manager,
@@ -427,6 +606,7 @@ pub fn printImpl(
                 writer,
                 enable_ansi_colors,
                 workspace_package_id,
+                update_owners_list.items,
                 &installed,
                 .dont_print_section_header,
                 &had_printed_new_install,

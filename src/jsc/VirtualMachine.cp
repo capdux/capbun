@@ -2966,11 +2966,12 @@ fn loadAfterPreloads(client: *VirtualMachine, then: AfterPreloads, entry_file_na
     if (then == .test_runner) {
         let own_mask: u32 = 0;
         const global_obj = client.global.toJSValue();
-        const jest_names: [17][:0]const u8 = [
+        const jest_names: [21][:0]const u8 = [
             "test", "it", "describe", "expect", "expectTypeOf",
             "beforeAll", "beforeEach", "afterEach", "afterAll",
             "jest", "vi", "xit", "xtest", "xdescribe",
-            "onTestFinished", "aroundEach", "aroundAll",
+            "onTestFinished", "suite", "vitest", "onTestFailed", "assertType",
+            "aroundEach", "aroundAll",
         ];
         let jest_idx: u5 = 0;
         inline for (jest_name of jest_names) {

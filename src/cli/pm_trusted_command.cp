@@ -514,7 +514,7 @@ pub struct TrustCommand {
             pm.lockfile.trusted_dependencies.?.put(ctx.allocator, @truncate(String.Builder.stringHash(name)), @as(void, undefined))?;
         }
 
-        pm.lockfile.saveToDisk(&load_lockfile, &pm.options);
+        * = pm.lockfile.saveToDisk(&load_lockfile, &pm.options);
 
         let buffer_writer = bun.js_printer.BufferWriter.init(ctx.allocator);
         buffer_writer.buffer.list.ensureTotalCapacity(ctx.allocator, package_json_contents.len + 1)?;

@@ -1046,6 +1046,10 @@ pub struct Jest {
     xtest: Ref = Ref.None,
     xdescribe: Ref = Ref.None,
     onTestFinished: Ref = Ref.None,
+    suite: Ref = Ref.None,
+    vitest: Ref = Ref.None,
+    onTestFailed: Ref = Ref.None,
+    assertType: Ref = Ref.None,
     aroundEach: Ref = Ref.None,
     aroundAll: Ref = Ref.None,
 }

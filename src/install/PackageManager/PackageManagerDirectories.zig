@@ -20,7 +20,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -452,9 +452,16 @@ pub fn cachedNPMPackageFolderPrintBasename(buf: []u8, name: []const u8, version:
 pub fn cachedTarballFolderNamePrint(buf: []u8, url: []const u8, integrity: ?bun.install.Integrity, patch_hash: ?u64) stringZ {
         if (integrity) |ig| {
             _ = &ig;
-            if ((ig.tag == .sha512)) {
+            const algo: []const u8 = (switch (ig.tag) {
+.sha1 => "sha1",
+.sha256 => "sha256",
+.sha384 => "sha384",
+.sha512 => "sha512",
+else => "",
+});
+            if ((algo.len > 0)) {
                 const hex = std.fmt.bytesToHex((if (@typeInfo(@TypeOf(ig)) == .@"enum") @intFromEnum(ig) else ig.value)[0..16], .lower);
-                return ((std.fmt.bufPrintZ(buf, "@T@sha512-{s}{f}{f}", .{ (&hex), CacheVersion.Formatter{ .version_number = CacheVersion.current }, PatchHashFmt{ .hash = patch_hash } })) catch unreachable);
+                return ((std.fmt.bufPrintZ(buf, "@T@{s}-{s}{f}{f}", .{ algo, (&hex), CacheVersion.Formatter{ .version_number = CacheVersion.current }, PatchHashFmt{ .hash = patch_hash } })) catch unreachable);
             }
         }
         return ((std.fmt.bufPrintZ(buf, "@T@{f}{f}{f}", .{ bun.fmt.hexIntLower(String.Builder.stringHash(url)), CacheVersion.Formatter{ .version_number = CacheVersion.current }, PatchHashFmt{ .hash = patch_hash } })) catch unreachable);
@@ -743,41 +750,72 @@ _ = Output.prettyErrorln("No packages! Deleted empty lockfile", .{});
             _ = save_node.activate();
             _ = manager.progress.refresh();
         }
-        for (manager.lockfile.pending_package_json_writes.items) |pw| {
-            _ = &pw;
-            const pw_path_z = bun.handleOom(manager.allocator.dupeZ(u8, pw.rel_path));
-            const pw_open = bun.sys.File.openat(FD.cwd(), pw_path_z, (bun.O.WRONLY | bun.O.TRUNC), 0);
-            if ((pw_open == .err)) {
-                _ = Output.err(pw_open.err, "failed to write {s}", .{ pw.rel_path });
-                _ = Global.exit(1);
-            }
-            var pw_fd = pw_open.result;
-            _ = &pw_fd;
-            defer {
-            _ = pw_fd.close();
-            }
-            switch (pw_fd.writeAll(pw.bytes)) {
+        if (((!manager.options.dry_run) and manager.options.do.save_lockfile)) {
+            for (manager.lockfile.pending_package_json_writes.items) |pw| {
+                _ = &pw;
+                const pw_path_z = bun.handleOom(manager.allocator.dupeZ(u8, pw.rel_path));
+                const pw_open = bun.sys.File.openat(FD.cwd(), pw_path_z, (bun.O.WRONLY | bun.O.TRUNC), 0);
+                if ((pw_open == .err)) {
+                    _ = Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, @tagName(if (comptime @typeInfo(@TypeOf(pw_open.err.getErrno())) == .pointer) pw_open.err.getErrno().* else pw_open.err.getErrno()) });
+                    _ = Global.exit(1);
+                }
+                var pw_fd = pw_open.result;
+                _ = &pw_fd;
+                defer {
+                _ = pw_fd.close();
+                }
+                switch (pw_fd.writeAll(pw.bytes)) {
 .result => {
 if ((log_level != .silent)) {
-                if ((pw.rewrote_ranges and pw.added_patches)) {
-                    _ = Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges, added patchedDependencies in {s}<r>", .{ pw.rel_path });
-                } else {
+                    var parts_buf: [4][]const u8 = undefined;
+                    _ = &parts_buf;
+                    var parts_len: usize = 0;
+                    _ = &parts_len;
+                    if (pw.rewrote_ranges) {
+                        parts_buf[@as(usize, @intCast(parts_len))] = "rewrote patch:/portal:/link:/npm: ranges";
+                        parts_len = (parts_len + 1);
+                    }
                     if (pw.added_patches) {
-                        _ = Output.prettyErrorln("<d>added patchedDependencies in {s}<r>", .{ pw.rel_path });
-                    } else {
-                        _ = Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges in {s}<r>", .{ pw.rel_path });
+                        parts_buf[@as(usize, @intCast(parts_len))] = "added patchedDependencies";
+                        parts_len = (parts_len + 1);
+                    }
+                    if (pw.copied_catalogs) {
+                        parts_buf[@as(usize, @intCast(parts_len))] = "copied .yarnrc.yml catalogs to workspaces";
+                        parts_len = (parts_len + 1);
+                    }
+                    if (pw.copied_extensions) {
+                        parts_buf[@as(usize, @intCast(parts_len))] = "copied .yarnrc.yml packageExtensions to packageExtensions";
+                        parts_len = (parts_len + 1);
+                    }
+                    if ((parts_len > 0)) {
+                        var msg_buf: [256]u8 = undefined;
+                        _ = &msg_buf;
+                        var msg_pos: usize = 0;
+                        _ = &msg_pos;
+                        var pi: usize = 0;
+                        _ = &pi;
+                        while ((pi < parts_len)) : (pi = (pi + 1)) {
+                            if ((pi > 0)) {
+                                _ = @memcpy(msg_buf[msg_pos..(msg_pos + 2)], ", ");
+                                msg_pos = (msg_pos + 2);
+                            }
+                            const p = parts_buf[@as(usize, @intCast(pi))];
+                            _ = @memcpy(msg_buf[msg_pos..(msg_pos + p.len)], p);
+                            msg_pos = (msg_pos + p.len);
+                        }
+                        _ = Output.prettyErrorln("<d>{s} in {s}<r>", .{ msg_buf[0..msg_pos], pw.rel_path });
                     }
                 }
-            }
 },
 .err => |e| {
-_ = Output.err(e, "failed to write {s}", .{ pw.rel_path });
-            _ = Global.exit(1);
+_ = Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, @tagName(if (comptime @typeInfo(@TypeOf(e.getErrno())) == .pointer) e.getErrno().* else e.getErrno()) });
+                _ = Global.exit(1);
 },
 }
+            }
+            _ = manager.lockfile.pending_package_json_writes.clearRetainingCapacity();
         }
-        _ = manager.lockfile.pending_package_json_writes.clearRetainingCapacity();
-        _ = manager.lockfile.saveToDisk(load_result, (&manager.options));
+        const wrote = manager.lockfile.saveToDisk(load_result, (&manager.options));
         if (((save_format == .text) and load_result.loadedFromBinaryLockfile())) {
             _ = bun.sys.unlinkat(FD.cwd(), (comptime bun.OSPathLiteral("bun.lockb")));
         }
@@ -800,7 +838,7 @@ _ = Output.err(e, "failed to write {s}", .{ pw.rel_path });
             _ = manager.progress.root.end();
             manager.progress = .{};
         } else {
-            if ((log_level != .silent)) {
+            if ((wrote and (log_level != .silent))) {
                 _ = Output.prettyErrorln("Saved lockfile", .{});
                 _ = Output.flush();
             }

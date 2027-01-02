@@ -91,6 +91,21 @@ fn parseBundle(allocator: Allocator, pkg: *const E.Object): Bundle! {
     }
 }
 
+fn parsePlatformList(comptime T: type, allocator: Allocator, value: JSAst.Expr?, absent: T): T! {
+    const expr = value ?? return absent;
+    let list = T.none.negatable();
+    if (s := expr.asString(allocator)) {
+        list.apply(s);
+        return list.combine();
+    }
+    if (expr.data != .e_array) return error.InvalidNPMLockfile;
+    for (item of expr.data.e_array.items.slice()) {
+        const s = item.asString(allocator) ?? return error.InvalidNPMLockfile;
+        list.apply(s);
+    }
+    return list.combine();
+}
+
 fn entryObject(entry: JSAst.G.Property): *const E.Object {
     return entry.value.?.data.e_object;
 }
@@ -162,6 +177,20 @@ fn binTargetEscapesPackageDir(target: string): bool {
     return false;
 }
 
+fn pathInside(dir: string, path: string): string? {
+    if (!strings.startsWith(path, dir)) return null;
+    const after = path[dir.len..];
+    if (after.len == 0 || after[0] != '/') return null;
+    const rest = after[1..];
+    if (rest.len == 0 || binTargetEscapesPackageDir(rest)) return null;
+    return rest;
+}
+
+struct FolderInDependent {
+    path: string,
+    alias: string,
+}
+
 struct QueueItem {
     j: u32,
     id: PackageID,
@@ -182,11 +211,14 @@ struct Migrator {
     link_entries: DynamicBitSet,
     shadowed: DynamicBitSet,
     skipped_external: DynamicBitSet,
+    local_declared: DynamicBitSet,
     entry_package_ids: []PackageID,
     queue: std.array_list.Managed(QueueItem),
     probe: std.array_list.Managed(u8),
     url: std.array_list.Managed(u8),
     patched: std.array_list.Managed(u8),
+    unverifiable: std.array_list.Managed(u32),
+    lockfile_name: string,
     silent: bool,
 
     fn deinit(*_) {
@@ -194,11 +226,13 @@ struct Migrator {
         _.link_entries.deinit();
         _.shadowed.deinit();
         _.skipped_external.deinit();
+        _.local_declared.deinit();
         unsafe { _.allocator.free(_.entry_package_ids); }
         _.queue.deinit();
         _.probe.deinit();
         _.url.deinit();
         _.patched.deinit();
+        _.unverifiable.deinit();
     }
 
     fn buildIndex(*_)! {
@@ -250,21 +284,22 @@ struct Migrator {
     fn buildOrGet(*_, j: u32, via_link: bool, hint: Dependency.Version.Tag): PackageID! {
         const existing = _.entry_package_ids[j];
         if (existing != invalid_package_id) return existing;
-        return _.buildPackage(j, via_link, hint);
+        return _.buildPackage(j, via_link, hint, null);
     }
 
-    fn buildPackage(*_, j: u32, via_link: bool, hint: Dependency.Version.Tag): PackageID! {
+    fn buildPackage(*_, j: u32, via_link: bool, hint: Dependency.Version.Tag, folder_in_dependent: FolderInDependent?): PackageID! {
         const entry = _.entries[j];
         const pkg = entryObject(entry);
         const key = entry.key.?.asString(_.allocator) ?? "";
         const workspace_entry = if (j == 0) null else if (wm := _.workspace_map) wm.map.get(key) else null;
 
+        const fallback_name: string = if (folder := folder_in_dependent) folder.alias else packageNameFromPath(key);
         const name: string = if (ws := workspace_entry)
             ws.name
         else if (set_name := pkg.get("name"))
-            set_name.asString(_.allocator) ?? packageNameFromPath(key)
+            set_name.asString(_.allocator) ?? fallback_name
         else
-            packageNameFromPath(key);
+            fallback_name;
 
         const name_hash = stringHash(name);
         const name_string = appendLockString(_.lockfile, name);
@@ -273,9 +308,7 @@ struct Migrator {
             if (p := pkg.get("patched")) {
                 if (!(p.data == .e_boolean && !p.data.e_boolean.value)) {
                     if (_.patched.items.len > 0) bun.handleOom(_.patched.appendSlice(", "));
-                    bun.handleOom(_.patched.append('"'));
-                    bun.handleOom(_.patched.appendSlice(name));
-                    bun.handleOom(_.patched.append('"'));
+                    _.patched.writer().print("\"{f}\"", .{bun.fmt.escapeControlChars(name)}) catch {};
                 }
             }
         }
@@ -283,34 +316,9 @@ struct Migrator {
         let meta = Lockfile.Package.Meta{
             id: invalid_package_id,
             origin: if (j == 0) .local else .npm,
-            arch: brk: {
-                if (cpu_arr := pkg.get("cpu")) {
-                    if (cpu_arr.data != .e_array) return error.InvalidNPMLockfile;
-                    let arch = Npm.Architecture.none.negatable();
-                    const items = cpu_arr.data.e_array.items.slice();
-                    if (items.len == 0) break :brk arch.combine();
-                    for (item of items) {
-                        const s = item.asString(_.allocator) ?? return error.InvalidNPMLockfile;
-                        arch.apply(s);
-                    }
-                    break :brk arch.combine();
-                }
-                break :brk Npm.Architecture.all;
-            },
-            os: brk: {
-                if (os_arr := pkg.get("os")) {
-                    if (os_arr.data != .e_array) return error.InvalidNPMLockfile;
-                    let os = Npm.OperatingSystem.none.negatable();
-                    const items = os_arr.data.e_array.items.slice();
-                    if (items.len == 0) break :brk Npm.OperatingSystem.all;
-                    for (item of items) {
-                        const s = item.asString(_.allocator) ?? return error.InvalidNPMLockfile;
-                        os.apply(s);
-                    }
-                    break :brk os.combine();
-                }
-                break :brk Npm.OperatingSystem.all;
-            },
+            arch: parsePlatformList(Npm.Architecture, _.allocator, pkg.get("cpu"), Npm.Architecture.all)?,
+            os: parsePlatformList(Npm.OperatingSystem, _.allocator, pkg.get("os"), Npm.OperatingSystem.all)?,
+            libc: parsePlatformList(Npm.Libc, _.allocator, pkg.get("libc"), Npm.Libc.all)?,
             man_dir: .{},
             has_install_script: brk: {
                 if (h := pkg.get("hasInstallScript")) {
@@ -328,7 +336,8 @@ struct Migrator {
             },
         };
 
-        const res = _.entryResolution(j, pkg, key, name, name_string, name_hash, workspace_entry != null, via_link, hint)?;
+        const path_in_dep: string? = if (folder := folder_in_dependent) folder.path else null;
+        let res = _.entryResolution(j, pkg, key, name, name_string, name_hash, workspace_entry != null, via_link, hint, path_in_dep)?;
 
         if (res.tag == .npm) {
             const buf = _.lockfile.buffers.string_bytes.items;
@@ -338,7 +347,10 @@ struct Migrator {
                 !urlIsUnderRegistry(res_url, Npm.Registry.default_url) &&
                 !meta.integrity.tag.isSupported())
             {
-                return error.InvalidNPMLockfile;
+                // A tarball from that host could not be verified. With an empty URL, the package is
+                // downloaded from the configured registry instead.
+                res.value.npm.url = String{};
+                bun.handleOom(_.unverifiable.append(j));
             }
         }
 
@@ -351,7 +363,9 @@ struct Migrator {
                         _.lockfile.packages.items(.resolution)[existing] = res;
                     }
                 }
-                _.entry_package_ids[j] = existing;
+                if (folder_in_dependent == null) {
+                    _.entry_package_ids[j] = existing;
+                }
                 _.shadow(j);
                 return existing;
             }
@@ -372,8 +386,12 @@ struct Migrator {
             .scripts = .{},
         })?;
         _.lockfile.getOrPutID(id, name_hash)?;
-        _.entry_package_ids[j] = id;
         bun.handleOom(_.queue.append(QueueItem{ j: j, id: id }));
+        if (folder_in_dependent == null) {
+            _.entry_package_ids[j] = id;
+        } else {
+            _.shadowed.set(j);
+        }
         return id;
     }
 
@@ -388,6 +406,7 @@ struct Migrator {
         is_workspace: bool,
         via_link: bool,
         hint: Dependency.Version.Tag,
+        path_in_dependent: string?,
     ): Resolution! {
         if (j == 0) return Resolution.init(.root);
         if (is_workspace) {
@@ -427,7 +446,7 @@ struct Migrator {
             }
         }
 
-        const path = appendLockString(_.lockfile, key);
+        const path = appendLockString(_.lockfile, path_in_dependent ?? key);
         return Resolution.init(.{ .folder = path });
     }
 
@@ -479,7 +498,7 @@ struct Migrator {
                 .github,
                 &sliced,
                 null,
-                _.manager,
+                null,
             )) {
                 github_repo = dep_ver.value.github;
             }
@@ -519,6 +538,7 @@ struct Migrator {
 
         const replace_optional_dups = res_tag == .root || res_tag == .npm;
         const skip_peer_dups = res_tag == .npm;
+        const installed_from_cache = res_tag.canEnqueueInstallTask();
 
         if (j == 0) {
             _.linkWorkspaces()?;
@@ -556,13 +576,17 @@ struct Migrator {
                     sliced.slice,
                     &sliced,
                     null,
-                    _.manager,
+                    null,
                 );
                 if (ver_opt == null || ver_opt.?.tag == .catalog) {
                     if (!_.silent) {
                         Output.warn(
-                            "skipped \"{s}@{s}\" from package-lock.json: unsupported version specifier",
-                            .{ name, spec },
+                            "skipping \"{f}@{f}\" from {s}: unsupported version specifier",
+                            .{
+                                bun.fmt.escapeControlChars(name),
+                                bun.fmt.forTerminal(spec),
+                                _.lockfile_name,
+                            },
                         );
                     }
                     continue;
@@ -596,26 +620,53 @@ struct Migrator {
                 if (is_peer_group && duplicate_of != null) continue;
 
                 const version_tag = version.tag;
+                const declares_folder = res_tag == .folder && version_tag == .folder && _.local_declared.isSet(j);
                 let found = _.findTarget(key, name);
                 if (f := found) {
-                    if (!is_local && _.isExternalFolder(f.t, f.through_link)) {
-                        _.skipExternal(f.t, name);
-                        found = null;
+                    if (!f.through_link && _.isCopiedFolder(f.t)) {
+                        _.skipCopiedFolder(f.t, name);
+                        continue;
+                    }
+                    if (is_local) {
+                        _.local_declared.set(f.t);
+                    }
+                }
+                const has_entry = found != null;
+                let folder_in_dependent: FolderInDependent? = null;
+                if (f := found) {
+                    if (!is_local && !declares_folder) {
+                        if (f.through_link && installed_from_cache) {
+                            const target_key = _.entries[f.t].key.?.asString(_.allocator) ?? "";
+                            if (rel := pathInside(key, target_key)) {
+                                folder_in_dependent = FolderInDependent{ path: rel, alias: name };
+                            }
+                        }
+                        if (folder_in_dependent == null && _.isExternalFolder(f.t, f.through_link)) {
+                            _.skipExternal(f.t, name);
+                            found = null;
+                        }
                     }
                 }
 
                 let target: PackageID = invalid_package_id;
                 if (f := found) {
-                    target = _.buildOrGet(f.t, f.through_link, version_tag)?;
+                    if (folder := folder_in_dependent) {
+                        target = _.buildPackage(f.t, f.through_link, version_tag, folder)?;
+                    } else {
+                        target = _.buildOrGet(f.t, f.through_link, version_tag)?;
+                    }
+                } else if (is_local && behavior.isPeer() && !behavior.isOptionalPeer() && !_.manager.options.enable.frozen_lockfile) {
+                    continue;
                 } else if (behavior.isPeer() || behavior.isOptional()) {
                     target = invalid_package_id;
                 } else {
-                    if (_.manager.options.log_level.isVerbose()) {
+                    if (!has_entry && _.manager.options.log_level.isVerbose()) {
                         Output.warn(
-                            "skipping \"{f}@{f}\" from package-lock.json: no entry for this dependency of \"{f}\"",
+                            "skipping \"{f}@{f}\" from {s}: no entry for this dependency of \"{f}\"",
                             .{
-                                bun.fmt.redacted(bun.fmt.forTerminal(name)),
-                                bun.fmt.redacted(bun.fmt.forTerminal(spec)),
+                                bun.fmt.forTerminal(name),
+                                bun.fmt.forTerminal(spec),
+                                _.lockfile_name,
                                 bun.fmt.forTerminal(if (key.len == 0) "." else key),
                             },
                         );
@@ -663,10 +714,14 @@ struct Migrator {
                 if (_.link_entries.isSet(t)) target_opt = null;
             }
             if (target_opt == null) {
-                if (!_.silent) {
+                if (_.manager.options.log_level.isVerbose()) {
                     Output.warn(
-                        "workspace \"{s}\" ({s}) is not in package-lock.json; resolving it from package.json",
-                        .{ ws.name, path },
+                        "workspace \"{f}\" ({f}) not in {s}, resolving from package.json",
+                        .{
+                            bun.fmt.escapeControlChars(ws.name),
+                            bun.fmt.escapeControlChars(path),
+                            _.lockfile_name,
+                        },
                     );
                 }
                 continue;
@@ -749,8 +804,29 @@ struct Migrator {
         if (!_.silent) {
             const key = _.entries[t].key.?.asString(_.allocator) ?? "";
             Output.warn(
-                "skipped \"{s}\" from package-lock.json: transitive folder dependency \"{s}\" is outside the project",
-                .{ name, key },
+                "skipping \"{f}\" from {s}: transitive folder dependency \"{f}\" is outside the project",
+                .{
+                    bun.fmt.escapeControlChars(name),
+                    _.lockfile_name,
+                    bun.fmt.escapeControlChars(key),
+                },
+            );
+        }
+        _.shadow(t);
+    }
+
+    fn isCopiedFolder(t: u32): bool {
+        const pkg = entryObject(_.entries[t]);
+        const resolved = pkg.get("resolved") ?? return false;
+        const r = resolved.asString(_.allocator) ?? return false;
+        return strings.hasPrefixComptime(r, "file:") && Dependency.Version.Tag.infer(r) == .folder;
+    }
+
+    fn skipCopiedFolder(*_, t: u32, name: string) {
+        if (_.manager.options.log_level.isVerbose() && !_.shadowed.isSet(t)) {
+            Output.warn(
+                "skipping \"{f}\" from {s}: folder copied by npm (--install-links)",
+                .{ bun.fmt.escapeControlChars(name), _.lockfile_name },
             );
         }
         _.shadow(t);
@@ -781,7 +857,7 @@ struct Migrator {
     }
 
     fn warnUnreachable() {
-        if (_.silent) return;
+        if (!_.manager.options.log_level.isVerbose()) return;
         let count: usize = 0;
         let list = std.array_list.Managed(u8).init(_.allocator);
         defer list.deinit();
@@ -799,9 +875,8 @@ struct Migrator {
             count += 1;
             if (count <= 5) {
                 if (count > 1) bun.handleOom(list.appendSlice(", "));
-                bun.handleOom(list.append('"'));
-                bun.handleOom(list.appendSlice(entry.key.?.asString(_.allocator) ?? ""));
-                bun.handleOom(list.append('"'));
+                const entry_key = entry.key.?.asString(_.allocator) ?? "";
+                list.writer().print("\"{f}\"", .{bun.fmt.escapeControlChars(entry_key)}) catch {};
             }
         }
         if (count == 0) return;
@@ -811,8 +886,42 @@ struct Migrator {
             bun.handleOom(list.appendSlice(extra));
         }
         const noun: string = if (count == 1) "entry" else "entries";
-        Output.warn("skipped {d} package-lock.json {s} not depended on by any package: {s}", .{ count, noun, list.items });
+        Output.warn("skipping {d} unused {s} {s}: {s}", .{ count, _.lockfile_name, noun, list.items });
     }
+}
+
+fn firstUnverifiedPackage(
+    lockfile: *const Lockfile,
+    unverifiable: []const u32,
+    entry_package_ids: []const PackageID,
+): PackageID? {
+    const resolutions = lockfile.packages.items(.resolution);
+    const metas = lockfile.packages.items(.@"meta");
+    let best: PackageID? = null;
+    for (u_idx of unverifiable) {
+        const id = entry_package_ids[u_idx];
+        if (id == invalid_package_id) continue;
+        if (!metas[id].integrity.tag.isSupported()) {
+            if (b := best) {
+                if (id < b) best = id;
+            } else {
+                best = id;
+            }
+        }
+    }
+    let id_i: usize = 0;
+    while (id_i < resolutions.len) : (id_i += 1) {
+        const res = resolutions[id_i];
+        if (res.tag == .npm && res.value.npm.url.len() == 0 && !metas[id_i].integrity.tag.isSupported()) {
+            const id = @as(PackageID, @intCast(id_i));
+            if (b := best) {
+                if (id < b) best = id;
+            } else {
+                best = id;
+            }
+        }
+    }
+    return best;
 }
 
 fn appendLockString(lockfile: *Lockfile, slice: string): String {
@@ -901,8 +1010,11 @@ pub fn migratePackages(
     lockfile: *Lockfile,
     manager: *PackageManager,
     allocator: Allocator,
+    log: *logger.Log,
+    source: *const logger.Source,
     packages_properties: []const JSAst.G.Property,
     workspace_map: (*const WorkspaceMap)?,
+    lockfile_name: string,
 )! {
     const entry_count = packages_properties.len;
     lockfile.packages.ensureTotalCapacity(lockfile.allocator, entry_count)?;
@@ -924,17 +1036,20 @@ pub fn migratePackages(
         link_entries: bun.handleOom(DynamicBitSet.initEmpty(allocator, entry_count)),
         shadowed: bun.handleOom(DynamicBitSet.initEmpty(allocator, entry_count)),
         skipped_external: bun.handleOom(DynamicBitSet.initEmpty(allocator, entry_count)),
+        local_declared: bun.handleOom(DynamicBitSet.initEmpty(allocator, entry_count)),
         entry_package_ids: entry_package_ids,
         queue: std.array_list.Managed(QueueItem).init(allocator),
         probe: std.array_list.Managed(u8).init(allocator),
         url: std.array_list.Managed(u8).init(allocator),
         patched: std.array_list.Managed(u8).init(allocator),
+        unverifiable: std.array_list.Managed(u32).init(allocator),
+        lockfile_name: lockfile_name,
         silent: manager.options.log_level == .silent,
     };
     defer migrator.deinit();
 
     migrator.buildIndex()?;
-    * = migrator.buildPackage(0, false, .npm)?;
+    * = migrator.buildPackage(0, false, .npm, null)?;
 
     let cursor: usize = 0;
     while (cursor < migrator.queue.items.len) {
@@ -949,9 +1064,59 @@ pub fn migratePackages(
 
     migrator.warnUnreachable();
 
+    // These packages now come from the configured registry, so use the integrity in its manifests.
+    if (firstUnverifiedPackage(lockfile, migrator.unverifiable.items, migrator.entry_package_ids) != null) {
+        lockfile.fetchNecessaryPackageMetadataAfterYarnOrPnpmMigration(manager, false, true)?;
+        if (refused := firstUnverifiedPackage(lockfile, migrator.unverifiable.items, migrator.entry_package_ids)) {
+            let err_loc = logger.Loc.Empty;
+            for (u_idx of migrator.unverifiable.items) {
+                if (migrator.entry_package_ids[u_idx] == refused) {
+                    if (k := packages_properties[u_idx].key) {
+                        err_loc = k.loc;
+                    }
+                    break;
+                }
+            }
+            log.addErrorFmt(
+                source,
+                err_loc,
+                allocator,
+                "missing integrity, and configured registry has none for this version",
+                .{},
+            ) catch {};
+            return error.InvalidNPMLockfile;
+        }
+    }
+
+    if (migrator.unverifiable.items.len > 0) {
+        const first = migrator.unverifiable.items[0];
+        const more_count = migrator.unverifiable.items.len - 1;
+        const first_entry = packages_properties[first];
+        const resolved_expr = entryObject(first_entry).get("resolved");
+        const url_str: string = if (r := resolved_expr) (r.asString(allocator) ?? "") else "";
+        const warn_loc = if (k := first_entry.key) k.loc else logger.Loc.Empty;
+        if (more_count == 0) {
+            log.addWarningFmt(
+                source,
+                warn_loc,
+                allocator,
+                "missing integrity, downloading from configured registry instead of {f}",
+                .{bun.fmt.forTerminal(url_str)},
+            ) catch {};
+        } else {
+            log.addWarningFmt(
+                source,
+                warn_loc,
+                allocator,
+                "missing integrity, downloading from configured registry instead of {f}, and {d} more",
+                .{ bun.fmt.forTerminal(url_str), more_count },
+            ) catch {};
+        }
+    }
+
     if (migrator.patched.items.len > 0) {
-        Output.warn("skipped npm patches for {s} from package-lock.json", .{migrator.patched.items});
-        Output.note("bun patch \\<pkg\\>", .{});
+        Output.warn("skipping npm patches for {s} from {s}", .{ migrator.patched.items, lockfile_name });
+        Output.note("recreate them with bun patch \\<pkg\\>", .{});
     }
 }
 

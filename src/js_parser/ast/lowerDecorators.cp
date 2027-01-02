@@ -7,6 +7,7 @@ struct StdDecModeExpr {
     cls: *G.Class,
     loc: logger.Loc,
     name_from_context: ([]const u8)? = null,
+    name_expr_from_context: Expr? = null,
 }
 
 union(enum) StdDecMode {
@@ -1108,11 +1109,12 @@ pub fn LowerDecorators(
             return lowerImpl(p, stmt, m);
         }
 
-        static fn lowerStandardDecoratorsExpr(p: *P, cls: *G.Class, l: logger.Loc, name_from_context: ([]const u8)?): Expr {
+        static fn lowerStandardDecoratorsExpr(p: *P, cls: *G.Class, l: logger.Loc, name_from_context: ([]const u8)?, name_expr_from_context: Expr?): Expr {
             const result = lowerImpl(p, Stmt.empty(), { expr: {
                 cls: cls,
                 loc: l,
                 name_from_context: name_from_context,
+                name_expr_from_context: name_expr_from_context,
             } });
             if (result.len == 0) return p.newExpr(E.Missing{}, l);
             return result[0].data.s_expr.value;
@@ -1132,6 +1134,10 @@ pub fn LowerDecorators(
             };
             const name_from_context: ([]const u8)? = switch (mode) {
                 .expr e => e.name_from_context,
+                .stmt => null,
+            };
+            const name_expr_from_context: Expr? = switch (mode) {
+                .expr e => e.name_expr_from_context,
                 .stmt => null,
             };
 
@@ -1232,6 +1238,8 @@ pub fn LowerDecorators(
                             if (pre_eval_stmts.items.len > 0) {
                                 cls_expr = keepNameExpr(p, cls_expr, p.newExpr(E.String.initReEncodeUTF8(nfc, p.allocator), loc), loc);
                             }
+                        } else if (nefc := name_expr_from_context) {
+                            cls_expr = keepNameExpr(p, cls_expr, nefc, loc);
                         }
                     }
                     if (pre_eval_stmts.items.len == 0) {
@@ -1772,17 +1780,19 @@ pub fn LowerDecorators(
 
             let suffix_exprs = ListManaged(Expr).init(p.allocator);
             if (class_decorators.len > 0) {
-                let cls_name_str: []const u8 = "";
-                if (cnr := class_name_ref) {
-                    cls_name_str = p.symbols.items[cnr.innerIndex()].original_name;
-                } else if (nfc := name_from_context) {
-                    cls_name_str = nfc;
-                }
+                const cls_name_expr: Expr = if (cnr := class_name_ref)
+                    p.newExpr(E.String.initReEncodeUTF8(p.symbols.items[cnr.innerIndex()].original_name, p.allocator), loc)
+                else if (nfc := name_from_context)
+                    p.newExpr(E.String.initReEncodeUTF8(nfc, p.allocator), loc)
+                else if (nefc := name_expr_from_context)
+                    nefc
+                else
+                    p.newExpr(E.String{ data: "" }, loc);
                 const dec_arr = if (cdr := class_dec_ref) useRef(p, cdr, loc) else p.newExpr(E.Array{ items: class_decorators }, loc);
                 const cls_elem = callRt(p, loc, "__decorateElement", &[
                     useRef(p, init_ref, loc),
                     p.newExpr(E.Number{ value: 0 }, loc),
-                    p.newExpr(E.String.initReEncodeUTF8(cls_name_str, p.allocator), loc),
+                    cls_name_expr,
                     dec_arr,
                     p.newExpr(E.This{}, loc),
                 ]);
@@ -1896,26 +1906,7 @@ pub fn LowerDecorators(
                 }
 
                 if (func := ctor_fn) {
-                    let body_stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, func.func.body.stmts);
-                    let super_index: usize? = null;
-                    let index: usize = 0;
-                    while (index < body_stmts.items.len) : (index += 1) {
-                        const item = body_stmts.items[index];
-                        if (item.data != .s_expr) continue;
-                        if (item.data.s_expr.value.data != .e_call) continue;
-                        if (item.data.s_expr.value.data.e_call.target.data != .e_super) continue;
-                        super_index = index;
-                        break;
-                    }
-                    if (j := super_index) {
-                        body_stmts.insertSlice(j + 1, constructor_inject_stmts.items) catch unreachable;
-                        func.func.body.stmts = body_stmts.items;
-                    } else if (cls.@"extends" != null) {
-                        func.func.body.stmts = injectAfterNestedSuperStmts(p, func.func.body.stmts, constructor_inject_stmts.items, loc);
-                    } else {
-                        body_stmts.insertSlice(0, constructor_inject_stmts.items) catch unreachable;
-                        func.func.body.stmts = body_stmts.items;
-                    }
+                    p.insertStmtsAfterSuperCall(func, cls.@"extends" != null, constructor_inject_stmts.items);
                 } else {
                     let ctor_stmts = ListManaged(Stmt).init(p.allocator);
                     if (cls.@"extends" != null) {
@@ -1962,6 +1953,8 @@ pub fn LowerDecorators(
                 if (expr_class_is_anonymous) {
                     if (nfc := name_from_context) {
                         cls_expr = keepNameExpr(p, cls_expr, p.newExpr(E.String.initReEncodeUTF8(nfc, p.allocator), loc), loc);
+                    } else if (nefc := name_expr_from_context) {
+                        cls_expr = keepNameExpr(p, cls_expr, nefc, loc);
                     }
                 }
                 comma_parts.append(cls_expr) catch unreachable;

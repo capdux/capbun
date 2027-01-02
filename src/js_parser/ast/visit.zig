@@ -571,7 +571,12 @@ var decls = st.decls.slice();
                 _ = p.visitBinding(decls[@as(usize, @intCast(i))].binding, null);
                 if ((if (@typeInfo(@TypeOf(decls[@as(usize, @intCast(i))])) == .@"enum") @intFromEnum(decls[@as(usize, @intCast(i))]) else decls[@as(usize, @intCast(i))].value)) |val| {
                     _ = &val;
+                    const prev_decorator_class_name = p.decorator_class_name;
+                    if ((((val.data == .e_class) and (val.data.e_class.class_name == null)) and (decls[@as(usize, @intCast(i))].binding.data == .b_identifier))) {
+                        p.decorator_class_name = p.loadNameFromRef(decls[@as(usize, @intCast(i))].binding.data.b_identifier.ref);
+                    }
                     decls[@as(usize, @intCast(i))].value = p.visitExpr(val);
+                    p.decorator_class_name = prev_decorator_class_name;
                 }
             }
             st.kind = p.selectLocalKind(st.kind);
@@ -879,16 +884,16 @@ pub fn visitClass(p: *P, name_scope_loc: logger.Loc, cls: *G.Class, default_name
                             } else {
                                 if ((((((property.*).flags.contains(.is_computed) and (val.data == .e_class)) and (val.data.e_class.class_name == null)) and val.data.e_class.should_lower_standard_decorators) and ((property.*).key != null))) {
                                     const orig_key = (property.*).key.?;
-                                    const visited_init = p.visitExpr(val);
-                                    const key_ref = ((p.newSymbol(.other, "_computedKey")) catch unreachable);
-                                    _ = ((p.recordDeclaredSymbol(key_ref)) catch unreachable);
-                                    _ = bun.handleOom(p.current_scope.generated.append(p.allocator, key_ref));
+                                    const key_ref = p.newTempRef("_computedKey");
                                     _ = bun.handleOom(p.pending_class_temp_refs.append(p.allocator, key_ref));
                                     const captured_key = p.captureComputedKeyExpr(orig_key, orig_key.loc);
                                     _ = p.recordUsage(key_ref);
                                     (property.*).key = Expr.assign(p.newExpr(E.Identifier{ .@"ref" = key_ref }, orig_key.loc), captured_key);
                                     _ = p.recordUsage(key_ref);
-                                    (property.*).initializer = p.keepNameExpr(visited_init, p.newExpr(E.Identifier{ .@"ref" = key_ref }, orig_key.loc), orig_key.loc);
+                                    const prev_dcn_expr = p.decorator_class_name_expr;
+                                    p.decorator_class_name_expr = p.newExpr(E.Identifier{ .@"ref" = key_ref }, orig_key.loc);
+                                    (property.*).initializer = p.visitExpr(val);
+                                    p.decorator_class_name_expr = prev_dcn_expr;
                                 } else {
                                     (property.*).initializer = p.visitExpr(val);
                                 }
@@ -1091,7 +1096,7 @@ const name_ref = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@Ty
                             if (p.hoisted_ref_for_sloppy_mode_block_fn.get(name_ref)) |hoisted_ref| {
                                 _ = &hoisted_ref;
                                 _ = p.recordUsage(name_ref);
-                                _ = (blk_catch_41: { break :blk_catch_41 ((var_decls.append(.{ .binding = p.b(B.Identifier{ .@"ref" = hoisted_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc), .value = p.newExpr(E.Identifier{ .@"ref" = name_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc) })) catch |e| { _ = &e; break :blk_catch_41 bun.handleOom(e); }); });
+                                _ = (blk_catch_39: { break :blk_catch_39 ((var_decls.append(.{ .binding = p.b(B.Identifier{ .@"ref" = hoisted_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc), .value = p.newExpr(E.Identifier{ .@"ref" = name_ref }, (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc) })) catch |e| { _ = &e; break :blk_catch_39 bun.handleOom(e); }); });
                             }
                         }
                         const name_loc = (if (@typeInfo(@TypeOf(data.func)) == .@"enum" or @typeInfo(@TypeOf(data.func)) == .@"union") @tagName(data.func) else if (@typeInfo(@TypeOf(data.func)) == .pointer and @typeInfo(@TypeOf(data.func)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(data.func)).pointer.child) == .@"union")) @tagName(data.func.*) else data.func.name).?.loc;
@@ -1311,7 +1316,7 @@ if ((output.items.len > 0)) {
                     var prev_stmt = (&output.items[@as(usize, @intCast((output.items.len - 1)))]);
                     _ = &prev_stmt;
                     if (((prev_stmt.data == .s_local) and local.canMergeWith(prev_stmt.data.s_local))) {
-                        _ = (blk_catch_47: { break :blk_catch_47 ((prev_stmt.data.s_local.decls.appendSlice(p.allocator, local.decls.slice())) catch |e| { _ = &e; break :blk_catch_47 bun.handleOom(e); }); });
+                        _ = (blk_catch_45: { break :blk_catch_45 ((prev_stmt.data.s_local.decls.appendSlice(p.allocator, local.decls.slice())) catch |e| { _ = &e; break :blk_catch_45 bun.handleOom(e); }); });
                         continue;
                     }
                 }

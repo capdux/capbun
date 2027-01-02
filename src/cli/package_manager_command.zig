@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -509,7 +509,7 @@ pub fn execCachePrune(allocator: std.mem.Allocator, cache_path: []const u8, max_
             var __cache_dir_guard_moved = false; _ = &__cache_dir_guard_moved;
             defer if (!__cache_dir_guard_moved) { __cache_dir_guard_moved = true; cp_drop(cache_dir_guard); };
             const now: i64 = std.time.timestamp();
-            const max_age_sec: i64 = ((if (comptime @typeInfo(@TypeOf(max_age_days)) == .@"enum") cp_cast_int(i64, @intFromEnum(max_age_days)) else if (comptime @typeInfo(@TypeOf(max_age_days)) == .pointer and @typeInfo(@TypeOf(max_age_days)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(max_age_days)) else cp_cast_int(i64, max_age_days)) * 86400);
+            const max_age_sec: i64 = (cp_cast_int(i64, max_age_days) * 86400);
             const cutoff_sec: i64 = (now -| max_age_sec);
             var checked: usize = 0;
             _ = &checked;
@@ -1251,11 +1251,17 @@ pub fn exec(ctx: Command.Context) !void {
                                                                     while ((i < sorted_dependencies.len)) {
                                                                         const first_dep = sorted_dependencies[@as(usize, @intCast(i))];
                                                                         const group_name = (if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])) == .@"enum" or @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])) == .@"union") @tagName(dependencies[@as(usize, @intCast(first_dep))]) else if (@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])) == .pointer and @typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(dependencies[@as(usize, @intCast(first_dep))])).pointer.child) == .@"union")) @tagName(dependencies[@as(usize, @intCast(first_dep))].*) else dependencies[@as(usize, @intCast(first_dep))].name).slice(string_bytes);
-                                                                        var chosen_dep = first_dep;
-                                                                        _ = &chosen_dep;
-                                                                        var chosen_is_hoisted = isHoistedDependency(hoisted, first_dep);
-                                                                        _ = &chosen_is_hoisted;
-                                                                        var j = (i + 1);
+                                                                        var non_ws_dep: ?DependencyID = null;
+                                                                        _ = &non_ws_dep;
+                                                                        var non_ws_hoisted = false;
+                                                                        _ = &non_ws_hoisted;
+                                                                        var non_ws_idx: usize = 0;
+                                                                        _ = &non_ws_idx;
+                                                                        var ws_dep: ?DependencyID = null;
+                                                                        _ = &ws_dep;
+                                                                        var ws_idx: usize = 0;
+                                                                        _ = &ws_idx;
+                                                                        var j = i;
                                                                         _ = &j;
                                                                         while ((j < sorted_dependencies.len)) : (j = (j + 1)) {
                                                                             const cand_dep = sorted_dependencies[@as(usize, @intCast(j))];
@@ -1263,35 +1269,83 @@ pub fn exec(ctx: Command.Context) !void {
                                                                             if ((!strings.eqlLong(group_name, cand_name, true))) {
                                                                                 break;
                                                                             }
-                                                                            if (((!chosen_is_hoisted) and isHoistedDependency(hoisted, cand_dep))) {
-                                                                                chosen_dep = cand_dep;
-                                                                                chosen_is_hoisted = true;
+                                                                            if (dependencies[@as(usize, @intCast(cand_dep))].behavior.isWorkspace()) {
+                                                                                if ((ws_dep == null)) {
+                                                                                    ws_dep = cand_dep;
+                                                                                    ws_idx = j;
+                                                                                }
+                                                                            } else {
+                                                                                if (((non_ws_dep == null) or ((!non_ws_hoisted) and isHoistedDependency(hoisted, cand_dep)))) {
+                                                                                    if ((non_ws_dep == null)) {
+                                                                                        non_ws_idx = j;
+                                                                                    }
+                                                                                    non_ws_dep = cand_dep;
+                                                                                    non_ws_hoisted = isHoistedDependency(hoisted, cand_dep);
+                                                                                }
                                                                             }
                                                                         }
                                                                         i = j;
-                                                                        const package_id = lockfile.buffers.resolutions.items[@as(usize, @intCast(chosen_dep))];
-                                                                        if ((package_id >= lockfile.packages.len)) {
-                                                                            continue;
-                                                                        }
-                                                                        if ((omit_dev and dependencies[@as(usize, @intCast(chosen_dep))].behavior.isDev())) {
-                                                                            continue;
-                                                                        }
-                                                                        if (prod_reachable_opt) |pr| {
-                                                                            _ = &pr;
-                                                                            if ((!pr[@as(usize, @intCast(package_id))])) {
-                                                                                continue;
+                                                                        var group_deps: [2]DependencyID = undefined;
+                                                                        _ = &group_deps;
+                                                                        var group_len: usize = 0;
+                                                                        _ = &group_len;
+                                                                        if (ws_dep) |wd| {
+                                                                            _ = &wd;
+                                                                            if (non_ws_dep) |nd| {
+                                                                                _ = &nd;
+                                                                                if ((lockfile.buffers.resolutions.items[@as(usize, @intCast(wd))] == lockfile.buffers.resolutions.items[@as(usize, @intCast(nd))])) {
+                                                                                    group_deps[0] = (if (non_ws_hoisted) nd else wd);
+                                                                                    group_len = 1;
+                                                                                } else {
+                                                                                    if ((ws_idx < non_ws_idx)) {
+                                                                                        group_deps[0] = wd;
+                                                                                        group_deps[1] = nd;
+                                                                                        group_len = 2;
+                                                                                    } else {
+                                                                                        group_deps[0] = nd;
+                                                                                        group_deps[1] = wd;
+                                                                                        group_len = 2;
+                                                                                    }
+                                                                                }
+                                                                            } else {
+                                                                                group_deps[0] = wd;
+                                                                                group_len = 1;
+                                                                            }
+                                                                        } else {
+                                                                            if (non_ws_dep) |nd| {
+                                                                                _ = &nd;
+                                                                                group_deps[0] = nd;
+                                                                                group_len = 1;
                                                                             }
                                                                         }
-                                                                        if ((!matchesAnyName(group_name, filter_names))) {
-                                                                            continue;
+                                                                        var gi: usize = 0;
+                                                                        _ = &gi;
+                                                                        while ((gi < group_len)) : (gi = (gi + 1)) {
+                                                                            const chosen_dep = group_deps[@as(usize, @intCast(gi))];
+                                                                            const package_id = lockfile.buffers.resolutions.items[@as(usize, @intCast(chosen_dep))];
+                                                                            if ((package_id >= lockfile.packages.len)) {
+                                                                                continue;
+                                                                            }
+                                                                            if ((omit_dev and dependencies[@as(usize, @intCast(chosen_dep))].behavior.isDev())) {
+                                                                                continue;
+                                                                            }
+                                                                            if (prod_reachable_opt) |pr| {
+                                                                                _ = &pr;
+                                                                                if ((!pr[@as(usize, @intCast(package_id))])) {
+                                                                                    continue;
+                                                                                }
+                                                                            }
+                                                                            if ((!matchesAnyName(group_name, filter_names))) {
+                                                                                continue;
+                                                                            }
+                                                                            if (((has_node_modules and (resolutions[@as(usize, @intCast(package_id))].tag != .workspace)) and (!isPackageDirOnDisk(ctx.allocator, "node_modules", group_name)))) {
+                                                                                continue;
+                                                                            }
+                                                                            if ((trusted_only and (!lockfile.hasTrustedDependency(group_name, (&resolutions[@as(usize, @intCast(package_id))]))))) {
+                                                                                continue;
+                                                                            }
+                                                                            _ = try visible_guard.val.append(chosen_dep);
                                                                         }
-                                                                        if (((has_node_modules and (resolutions[@as(usize, @intCast(package_id))].tag != .workspace)) and (!isPackageDirOnDisk(ctx.allocator, "node_modules", group_name)))) {
-                                                                            continue;
-                                                                        }
-                                                                        if ((trusted_only and (!lockfile.hasTrustedDependency(group_name, (&resolutions[@as(usize, @intCast(package_id))]))))) {
-                                                                            continue;
-                                                                        }
-                                                                        _ = try visible_guard.val.append(chosen_dep);
                                                                     }
                                                                     var index: usize = 0;
                                                                     _ = &index;

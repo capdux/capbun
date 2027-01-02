@@ -313,6 +313,7 @@ pub struct PackageUpdateInfo {
     is_alias: bool,
     original_version_string_buf: string = "",
     original_version: Semver.Version?,
+    written_back: bool = false,
 }
 
 pub fn clearCachedItemsDependingOnLockfileBuffer(client: *PackageManager) {

@@ -50,6 +50,7 @@ pub fn formatLaterVersionInCache(
             const manifest_opt = manager.manifests.byNameHash(
                 manager,
                 manager.scopeForPackageName(package_name),
+                package_name,
                 name_hash,
                 .load_from_memory,
                 manager.options.minimum_release_age_ms != null,

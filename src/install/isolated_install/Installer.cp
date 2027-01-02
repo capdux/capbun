@@ -85,6 +85,58 @@ fn doSymlinkGlobalStore(d: [:0]const u8, t: [:0]const u8): sys.Maybe(void) {
     return sys.symlink(t, d);
 }
 
+fn isTrustedFolderDependency(lockfile: *const Lockfile, id: DependencyID): bool {
+    if (declarer := lockfile.getParentPkgOfDependency(id)) {
+        const tag = lockfile.packages.items(.resolution)[declarer].tag;
+        if (tag == .root || tag == .workspace || tag == .folder) return true;
+    } else {
+        return true;
+    }
+    const dep = &lockfile.buffers.dependencies.items[id];
+    let parent_name_hash: PackageNameHash? = null;
+    let parent_version: bun.Semver.Version? = null;
+    if (declarer := lockfile.getParentPkgOfDependency(id)) {
+        parent_name_hash = lockfile.packages.items(.name_hash)[declarer];
+        const pres = lockfile.packages.items(.resolution)[declarer];
+        if (pres.tag == .npm) {
+            parent_version = pres.value.npm.version;
+        } else if (pres.tag == .workspace) {
+            if (pnh := parent_name_hash) {
+                parent_version = lockfile.workspace_versions.get(pnh);
+            }
+        }
+    }
+    const target_version: bun.Semver.Version? = if (dep.version.tag == .npm)
+        dep.version.value.npm.version.getExactVersion()
+    else
+        null;
+    const target_query: (*const bun.Semver.Query.Group)? = if (dep.version.tag == .npm)
+        &dep.version.value.npm.version
+    else
+        null;
+    return lockfile.overrides.getScoped(
+        lockfile.allocator,
+        lockfile.buffers.string_bytes.items,
+        parent_name_hash,
+        parent_version,
+        dep.name_hash,
+        target_version,
+        target_query,
+        dep.version,
+    ) != null;
+}
+
+fn isTrustedFolderPackage(lockfile: *const Lockfile, pkg_id: PackageID): bool {
+    const res_items = lockfile.buffers.resolutions.items;
+    let dep_idx: usize = 0;
+    while (dep_idx < res_items.len) : (dep_idx += 1) {
+        if (res_items[dep_idx] == pkg_id && isTrustedFolderDependency(lockfile, @as(DependencyID, @intCast(dep_idx)))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 pub struct DeinitGuard<T> {
     val: T,
     ~init() {
@@ -408,14 +460,21 @@ pub struct TopTask {
                                 .root => ".",
                                 else => unreachable,
                             };
-                            if (pkg_res.tag == .folder && install.folder_resolver.isRootAboveProject(path)) {
-                                if (installer.manager.options.log_level != .silent) {
-                                    Output.prettyErrorln(
-                                        "<r><red>error<r>: refusing to install dependency {s} with unsafe folder path",
-                                        .{pkg_name.slice(string_buf)},
-                                    );
+                            if (pkg_res.tag == .folder) {
+                                const is_inside_package = !isTrustedFolderPackage(lockfile, pkg_id);
+                                const is_unsafe = if (is_inside_package)
+                                    install.bin_mod.binTargetEscapesPackageDir(path)
+                                else
+                                    install.folder_resolver.isWholeFileSystem(path);
+                                if (is_unsafe) {
+                                    if (installer.manager.options.log_level != .silent) {
+                                        Output.prettyErrorln(
+                                            "<r><red>error<r>: refusing to install dependency {s} with unsafe folder path",
+                                            .{pkg_name.slice(string_buf)},
+                                        );
+                                    }
+                                    return Yield.failure(.{ .link_package = bun.sys.Error.fromCode(.INVAL, .open) });
                                 }
-                                return Yield.failure(.{ .link_package = bun.sys.Error.fromCode(.INVAL, .open) });
                             }
                         // the folder does not exist in the cache. xdev is per folder dependency
                         const folder_dir = CloseGuard{
@@ -534,6 +593,33 @@ pub struct TopTask {
                                 },
 
                                 else => unreachable,
+                            }
+                        }
+
+                        if (pkg_res.tag == .folder && isTrustedFolderPackage(lockfile, pkg_id)) {
+                            let dest_links = DeinitGuard<PathAuto>{ val: .init() };
+                            installer.appendStorePath(&dest_links.val, _.entry_id);
+                            if (dest_dir_raw := std.fs.cwd().openDir(dest_links.val.slice(), std.fs.Dir.OpenOptions{ .iterate = true }) catch null) {
+                                let dest_dir = dest_dir_raw;
+                                defer dest_dir.close();
+                                const warnings = PackageInstall.layFolderLinks(lockfile.allocator, path, dest_dir);
+                                defer {
+                                    for (w of warnings) unsafe { lockfile.allocator.free(w); }
+                                    if (warnings.len > 0) unsafe { lockfile.allocator.free(warnings); }
+                                }
+                                if (warnings.len > 0) {
+                                    installer.trusted_dependencies_mutex.lock();
+                                    const _warn_mutex_guard = MutexUnlockGuard{ mutex: &installer.trusted_dependencies_mutex };
+                                    for (text of warnings) {
+                                        manager.log.addWarningFmt(
+                                            null,
+                                            bun.logger.Loc.Empty,
+                                            lockfile.allocator,
+                                            "{f}",
+                                            .{bun.fmt.escapeControlChars(text)},
+                                        ) catch e => bun.handleOom(e);
+                                    }
+                                }
                             }
                         }
 

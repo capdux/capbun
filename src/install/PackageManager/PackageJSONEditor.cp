@@ -281,11 +281,12 @@ pub fn editUpdateNoArgs(
                         const val_str = value.asString(allocator) ?? bun.outOfMemory();
                         if (Dependency.Version.Tag.infer(strings.trim(val_str, strings.whitespace_chars)) == .catalog) continue;
                         updated: {
-                            // fetchSwapRemove because we want to update the first dependency with a matching
-                            // name, or none at all
-                            if (entry := manager.updating_packages.fetchSwapRemove(key_str)) {
-                                const is_alias = entry.value.is_alias;
-                                const dep_name = entry.key;
+                            // Preserve the entry for tree_printer while still updating only the first matching group.
+                            if (entry := manager.updating_packages.getPtr(key_str)) {
+                                if (entry.written_back) break :updated;
+                                entry.written_back = true;
+                                const is_alias = entry.is_alias;
+                                const dep_name = key_str;
                                 for (dep_idx of 0..workspace_deps.len) {
                                     const workspace_dep = &workspace_deps[dep_idx];
                                     const package_id = workspace_resolution_ids[dep_idx];
@@ -310,11 +311,11 @@ pub fn editUpdateNoArgs(
                                             break :new_version std.fmt.allocPrint(allocator, "{f}", .{version_fmt})?;
                                         }
                                         const version_literal = version_literal: {
-                                            if (!is_alias) break :version_literal entry.value.original_version_literal;
-                                            if (at_index := strings.lastIndexOfChar(entry.value.original_version_literal, '@')) {
-                                                break :version_literal entry.value.original_version_literal[at_index + 1 ..];
+                                            if (!is_alias) break :version_literal entry.original_version_literal;
+                                            if (at_index := strings.lastIndexOfChar(entry.original_version_literal, '@')) {
+                                                break :version_literal entry.original_version_literal[at_index + 1 ..];
                                             }
-                                            break :version_literal entry.value.original_version_literal;
+                                            break :version_literal entry.original_version_literal;
                                         };
                                         if (!manager.options.do.update_to_latest && keepsOriginalCeiling(version_literal)) {
                                             break :updated;
@@ -841,7 +842,7 @@ pub fn edit(
             e_string.data = switch (resolutions[request.package_id].tag) {
                 .npm => npm: {
                     if (manager.subcommand == .update && (request.version.tag == .dist_tag || request.version.tag == .npm)) {
-                        if (entry := manager.updating_packages.fetchSwapRemove(request.name)) {
+                        if (entry := manager.updating_packages.get(request.name)) {
                             let alias_at_index: usize? = null;
                             const new_version = new_version: {
                                 const version_fmt = resolutions[request.package_id].value.npm.version.fmt(manager.lockfile.buffers.string_bytes.items);
@@ -849,12 +850,12 @@ pub fn edit(
                                     break :new_version std.fmt.allocPrint(allocator, "{f}", .{version_fmt})?;
                                 }
                                 const version_literal = version_literal: {
-                                    if (!entry.value.is_alias) break :version_literal entry.value.original_version_literal;
-                                    if (at_index := strings.lastIndexOfChar(entry.value.original_version_literal, '@')) {
+                                    if (!entry.is_alias) break :version_literal entry.original_version_literal;
+                                    if (at_index := strings.lastIndexOfChar(entry.original_version_literal, '@')) {
                                         alias_at_index = at_index;
-                                        break :version_literal entry.value.original_version_literal[at_index + 1 ..];
+                                        break :version_literal entry.original_version_literal[at_index + 1 ..];
                                     }
-                                    break :version_literal entry.value.original_version_literal;
+                                    break :version_literal entry.original_version_literal;
                                 };
                                 const pinned_version = Semver.Version.whichVersionIsPinned(version_literal);
                                 break :new_version switch (pinned_version) {
@@ -863,8 +864,8 @@ pub fn edit(
                                     .major => std.fmt.allocPrint(allocator, "^{f}", .{version_fmt})?,
                                 };
                             };
-                            if (entry.value.is_alias) {
-                                const dep_literal = strings.trim(entry.value.original_version_literal, strings.whitespace_chars);
+                            if (entry.is_alias) {
+                                const dep_literal = strings.trim(entry.original_version_literal, strings.whitespace_chars);
                                 if (at_index := strings.lastIndexOfChar(dep_literal, '@')) {
                                     break :npm std.fmt.allocPrint(allocator, "{s}@{s}", .{
                                         dep_literal[0..at_index],
@@ -927,16 +928,16 @@ pub fn edit(
                     if (ws_ver := manager.lockfile.workspace_versions.get(request.name_hash)) {
                         const version_fmt = ws_ver.fmt(manager.lockfile.buffers.string_bytes.items);
                         if (manager.subcommand == .update && (request.version.tag == .dist_tag || request.version.tag == .npm)) {
-                            if (entry := manager.updating_packages.fetchSwapRemove(request.name)) {
+                            if (entry := manager.updating_packages.get(request.name)) {
                                 if (options.exact_versions) {
                                     break :ws std.fmt.allocPrint(allocator, "{f}", .{version_fmt})?;
                                 }
-                                const version_literal = if (entry.value.is_alias) brk: {
-                                    if (at_index := strings.lastIndexOfChar(entry.value.original_version_literal, '@')) {
-                                        break :brk entry.value.original_version_literal[at_index + 1 ..];
+                                const version_literal = if (entry.is_alias) brk: {
+                                    if (at_index := strings.lastIndexOfChar(entry.original_version_literal, '@')) {
+                                        break :brk entry.original_version_literal[at_index + 1 ..];
                                     }
-                                    break :brk entry.value.original_version_literal;
-                                } else entry.value.original_version_literal;
+                                    break :brk entry.original_version_literal;
+                                } else entry.original_version_literal;
                                 break :ws switch (Semver.Version.whichVersionIsPinned(version_literal)) {
                                     .patch => std.fmt.allocPrint(allocator, "{f}", .{version_fmt})?,
                                     .minor => std.fmt.allocPrint(allocator, "~{f}", .{version_fmt})?,

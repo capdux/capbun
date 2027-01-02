@@ -19,7 +19,7 @@ pub const Error = __CpErr;
 fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
-fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
+fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); if (comptime @typeInfo(Src) == .@"enum") return cp_cast_int(Dest, @intFromEnum(val)); if (comptime @typeInfo(Src) == .pointer and @typeInfo(Src).pointer.size != .slice) return cp_cast_int(Dest, @intFromPtr(val)); if (comptime Src == bool) return @as(Dest, @intFromBool(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -420,6 +420,61 @@ pub fn printErrorsAndReset(manager: *Install.PackageManager, log: *logger.Log) v
         _ = log.reset();
 }
 
+pub fn fallsBackToPackageJson(manager: *const Install.PackageManager) bool {
+        const is_resolving_cmd = (switch (manager.subcommand) {
+.install, .update, .add, .remove, .link, .unlink => true,
+else => false,
+});
+        return (is_resolving_cmd and (!manager.options.enable.fail_early));
+}
+
+pub fn reportUnsupportedLockfileVersion(manager: *const Install.PackageManager, lockfile_name: []const u8, version_str: []const u8, upgrade_command: []const u8, next: ?[]const u8) void {
+        if ((manager.options.log_level == .silent)) {
+            return;
+        }
+        _ = Output.flush();
+        if (next) |next_name| {
+            _ = &next_name;
+            _ = Output.warn("cannot migrate {s}: unsupported lockfileVersion {s}, trying {s}", .{ lockfile_name, version_str, next_name });
+            _ = Output.flush();
+            return;
+        }
+        if (fallsBackToPackageJson(manager)) {
+            _ = Output.warn("cannot migrate {s}: unsupported lockfileVersion {s}, resolving from package.json", .{ lockfile_name, version_str });
+        } else {
+            _ = Output.prettyErrorln("<r><red>error<r><d>:<r> cannot migrate {s}: unsupported lockfileVersion {s}", .{ lockfile_name, version_str });
+        }
+        _ = Output.note("{s}", .{ upgrade_command });
+        _ = Output.flush();
+}
+
+pub fn pnpmLockfileVersion(data: []const u8) []const u8 {
+        var it = std.mem.splitScalar(u8, data, 10);
+        _ = &it;
+        while (it.next()) |line| {
+            _ = &line;
+            if ((!strings.hasPrefixComptime(line, "lockfileVersion:"))) {
+                continue;
+            }
+            var version = strings.trim(line["lockfileVersion:".len..], " \t\r\n");
+            _ = &version;
+            if (((version.len > 0) and (version[0] == 39))) {
+                version = version[1..];
+            }
+            if (((version.len > 0) and (version[@as(usize, @intCast((version.len - 1)))] == 39))) {
+                version = version[0..(version.len - 1)];
+            }
+            if (((version.len > 0) and (version[0] == 34))) {
+                version = version[1..];
+            }
+            if (((version.len > 0) and (version[@as(usize, @intCast((version.len - 1)))] == 34))) {
+                version = version[0..(version.len - 1)];
+            }
+            return version;
+        }
+        return "< 7";
+}
+
 pub fn reportMigrated(manager: *Install.PackageManager, log: *logger.Log, timer: *std.time.Timer, lockfile_name: []const u8) void {
         if ((manager.options.log_level == .silent)) {
             _ = log.reset();
@@ -470,7 +525,7 @@ pub fn detectAndLoadOtherLockfile(lockfile: *Lockfile, dir: bun.FD, manager: *In
                 if (strings.eqlComptime(entry.name, "pnpm-lock.yaml")) {
                     migrate_result = (blk_catch_6: { break :blk_catch_6 ((pnpm_mod.migratePnpmLockfile(lockfile, manager, allocator, log, entry.data, dir, (&timer))) catch |e| { _ = &e; break :blk_catch_6 blk: {
                     if ((e == error.PnpmLockfileTooOld)) {
-                        _ = Output.prettyErrorln("<red><b>warning<r><d>:<r> pnpm-lock.yaml version is too old (\\< v7)\n\nPlease upgrade using 'pnpm install --lockfile-only' first, then try again.", .{});
+                        _ = reportUnsupportedLockfileVersion(manager, "pnpm-lock.yaml", pnpmLockfileVersion(entry.data), "pnpm install --lockfile-only", next_name);
                     } else {
                         if ((e == error.NonExistentWorkspaceDependency)) {
                             _ = Output.warn("Workspace link dependencies to non-existent folders aren't supported yet in pnpm-lock.yaml migration. Please follow along at <magenta>https://github.com/oven-sh/bun/issues/23026<r>", .{});
@@ -518,13 +573,7 @@ pub fn detectAndLoadOtherLockfile(lockfile: *Lockfile, dir: bun.FD, manager: *In
                     _ = @memcpy(lockfile_path_buf[(dir_path.len + sep_len)..((dir_path.len + sep_len) + entry.name.len)], entry.name);
                     lockfile_path_buf[@as(usize, @intCast(((dir_path.len + sep_len) + entry.name.len)))] = 0;
                     const lockfile_path = lockfile_path_buf[0..((dir_path.len + sep_len) + entry.name.len) :0];
-                    migrate_result = (blk_catch_11: { break :blk_catch_11 ((migrateNPMLockfile(lockfile, manager, allocator, log, entry.data, lockfile_path, dir)) catch |e| { _ = &e; break :blk_catch_11 @as(LoadResult, blk: {
-                    if (((e == error.NPMLockfileVersionMismatch) and (next_name == null))) {
-                        _ = Output.prettyErrorln("<red><b>error<r><d>:<r> Please upgrade package-lock.json to lockfileVersion 2 or 3\n\nRun 'npm i --lockfile-version 3 --frozen-lockfile' to upgrade your lockfile without changing dependencies.", .{});
-                        _ = Global.exit(1);
-                    }
-                    break :blk LoadResult{ .err = .{ .step = .migrating, .value = e, .lockfile_path = entry.name_z, .format = .text } };
-}); }); });
+                    migrate_result = (blk_catch_11: { break :blk_catch_11 ((migrateNPMLockfile(lockfile, manager, allocator, log, entry.data, lockfile_path, dir, entry.name, next_name)) catch |e| { _ = &e; break :blk_catch_11 @as(LoadResult, LoadResult{ .err = .{ .step = .migrating, .value = e, .lockfile_path = entry.name_z, .format = .text } }); }); });
                 }
             }
             if ((migrate_result == .ok)) {
@@ -547,7 +596,7 @@ pub fn detectAndLoadOtherLockfile(lockfile: *Lockfile, dir: bun.FD, manager: *In
         return LoadResult{ .not_found = undefined };
 }
 
-pub fn migrateNPMLockfile(lockfile: *Lockfile, manager: *Install.PackageManager, allocator: Allocator, log: *logger.Log, data: []const u8, abs_path: []const u8, dir: bun.FD) !LoadResult {
+pub fn migrateNPMLockfile(lockfile: *Lockfile, manager: *Install.PackageManager, allocator: Allocator, log: *logger.Log, data: []const u8, abs_path: []const u8, dir: bun.FD, lockfile_name: []const u8, next_name: ?[]const u8) !LoadResult {
         _ = debug("begin lockfile migration", .{});
         _ = lockfile.initEmpty(allocator);
         _ = Install.initializeStore();
@@ -558,8 +607,17 @@ pub fn migrateNPMLockfile(lockfile: *Lockfile, manager: *Install.PackageManager,
         }
         if (json.get("lockfileVersion")) |version| {
             _ = &version;
-            if ((!(((version.data == .e_number) and ((if (@typeInfo(@TypeOf(version.data.e_number)) == .@"enum") @intFromEnum(version.data.e_number) else version.data.e_number.value) >= 2)) and ((if (@typeInfo(@TypeOf(version.data.e_number)) == .@"enum") @intFromEnum(version.data.e_number) else version.data.e_number.value) <= 4)))) {
-                return error.NPMLockfileVersionMismatch;
+            if ((version.data == .e_number)) {
+                const n = (if (@typeInfo(@TypeOf(version.data.e_number)) == .@"enum") @intFromEnum(version.data.e_number) else version.data.e_number.value);
+                if ((!((n >= 2.0) and (n <= 4.0)))) {
+                    var ver_buf: [64]u8 = undefined;
+                    _ = &ver_buf;
+                    const ver_str: []const u8 = (if (((std.math.isFinite(n) and (n >= -9007199254740992.0)) and (n <= 9007199254740992.0))) (blk_catch_13: { break :blk_catch_13 ((std.fmt.bufPrint((&ver_buf), "{d}", .{ @as(i64, @intFromFloat(n)) })) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 "?"; }); }) else (blk_catch_14: { break :blk_catch_14 ((std.fmt.bufPrint((&ver_buf), "{d}", .{ n })) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 "?"; }); }));
+                    _ = reportUnsupportedLockfileVersion(manager, lockfile_name, ver_str, "npm install --package-lock-only --lockfile-version=3", next_name);
+                    return error.NPMLockfileVersionMismatch;
+                }
+            } else {
+                return error.InvalidNPMLockfile;
             }
         } else {
             return error.InvalidNPMLockfile;
@@ -628,7 +686,7 @@ else => {
 return error.InvalidNPMLockfile;
 },
 }
-            const workspace_packages_count = try workspaces.processNamesArray(allocator, (&manager.workspace_package_json_cache), log, json_array, (&json_src), wksp.loc, null);
+            const workspace_packages_count = try workspaces.processNamesArraySkipMissing(allocator, (&manager.workspace_package_json_cache), log, json_array, (&json_src), wksp.loc, null);
             _ = debug("found {d} workspace packages", .{ workspace_packages_count });
             num_deps = (num_deps + workspace_packages_count);
             workspace_map = workspaces;
@@ -665,11 +723,9 @@ return error.InvalidNPMLockfile;
             }
         }
         const wm_ptr: ?*const Lockfile.Package.WorkspaceMap = (if ((workspace_map != null)) (&workspace_map.?) else null);
-        _ = try npm_lock.migratePackages(lockfile, manager, allocator, packages_properties.slice(), wm_ptr);
+        _ = try npm_lock.migratePackages(lockfile, manager, allocator, log, (&json_src), packages_properties.slice(), wm_ptr, lockfile_name);
         _ = clearNonRegistryPlatformConstraints(lockfile);
-        if (manager.options.enable.frozen_lockfile) {
-            _ = try npm_lock.applyRootOverrides(lockfile, manager, allocator, log, dir, abs_path);
-        }
+        _ = try npm_lock.applyRootOverrides(lockfile, manager, allocator, log, dir, abs_path);
         _ = tagWorkspaceLinks(lockfile, manager.options.link_workspace_packages);
         _ = try lockfile.resolve(log);
         if (Environment.allow_assert) {
@@ -680,7 +736,7 @@ return error.InvalidNPMLockfile;
 }
 
 pub fn reportedUnsupportedLockfileVersion(e: anytype) bool {
-        return ((e.step == .migrating) and (((if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value) == error.NPMLockfileVersionMismatch) or ((if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value) == error.PnpmLockfileVersionInvalid)));
+        return ((e.step == .migrating) and ((((if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value) == error.NPMLockfileVersionMismatch) or ((if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value) == error.PnpmLockfileVersionInvalid)) or ((if (@typeInfo(@TypeOf(e)) == .@"enum") @intFromEnum(e) else e.value) == error.PnpmLockfileTooOld)));
 }
 
 pub fn clearNonRegistryPlatformConstraints(lockfile: *Lockfile) void {
@@ -698,6 +754,7 @@ pub fn clearNonRegistryPlatformConstraints(lockfile: *Lockfile) void {
 else => {
 metas[@as(usize, @intCast(i))].arch = Npm.Architecture.all;
                 metas[@as(usize, @intCast(i))].os = Npm.OperatingSystem.all;
+                metas[@as(usize, @intCast(i))].libc = Npm.Libc.all;
 },
 }
             }

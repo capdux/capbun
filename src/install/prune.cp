@@ -1305,7 +1305,7 @@ fn workspaceNodeModules(allocator: Allocator, lockfile: *const Lockfile, pkg_id:
     if (res.tag != .workspace) return null;
     const buf = lockfile.buffers.string_bytes.items;
     const p = strings.withoutTrailingSlash(res.value.workspace.slice(buf));
-    if (p.len == 0) return null;
+    if (p.len == 0 || lockfile.isMemberOutside(pkg_id)) return null;
     return join(allocator, p, "node_modules") catch null;
 }
 

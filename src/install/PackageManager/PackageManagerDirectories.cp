@@ -457,9 +457,17 @@ pub fn cachedNPMPackageFolderPrintBasename(
 
 pub fn cachedTarballFolderNamePrint(buf: []u8, url: string, integrity: bun.install.Integrity?, patch_hash: u64?): stringZ {
     if (ig := integrity) {
-        if (ig.tag == .sha512) {
+        const algo: string = switch (ig.tag) {
+            .sha1 => "sha1",
+            .sha256 => "sha256",
+            .sha384 => "sha384",
+            .sha512 => "sha512",
+            else => "",
+        };
+        if (algo.len > 0) {
             const hex = std.fmt.bytesToHex(ig.value[0..16], .lower);
-            return std.fmt.bufPrintZ(buf, "@T@sha512-{s}{f}{f}", .{
+            return std.fmt.bufPrintZ(buf, "@T@{s}-{s}{f}{f}", .{
+                algo,
                 &hex,
                 CacheVersion.Formatter{ .version_number = CacheVersion.current },
                 PatchHashFmt{ .hash = patch_hash },
@@ -810,36 +818,64 @@ pub fn saveLockfile(
         manager.progress.refresh();
     }
 
-    for (pw of manager.lockfile.pending_package_json_writes.items) {
-        const pw_path_z = bun.handleOom(manager.allocator.dupeZ(u8, pw.rel_path));
-        const pw_open = bun.sys.File.openat(FD.cwd(), pw_path_z, bun.O.WRONLY | bun.O.TRUNC, 0);
-        if (pw_open == .err) {
-            Output.err(pw_open.err, "failed to write {s}", .{pw.rel_path});
-            Global.exit(1);
-        }
-        let pw_fd = pw_open.result;
-        defer pw_fd.close();
-        switch (pw_fd.writeAll(pw.bytes)) {
-            .result => {
-                if (log_level != .silent) {
-                    if (pw.rewrote_ranges && pw.added_patches) {
-                        Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges, added patchedDependencies in {s}<r>", .{pw.rel_path});
-                    } else if (pw.added_patches) {
-                        Output.prettyErrorln("<d>added patchedDependencies in {s}<r>", .{pw.rel_path});
-                    } else {
-                        Output.prettyErrorln("<d>rewrote patch:/portal:/link:/npm: ranges in {s}<r>", .{pw.rel_path});
-                    }
-                }
-            },
-            .err => |e| {
-                Output.err(e, "failed to write {s}", .{pw.rel_path});
+    if (!manager.options.dry_run && manager.options.do.save_lockfile) {
+        for (pw of manager.lockfile.pending_package_json_writes.items) {
+            const pw_path_z = bun.handleOom(manager.allocator.dupeZ(u8, pw.rel_path));
+            const pw_open = bun.sys.File.openat(FD.cwd(), pw_path_z, bun.O.WRONLY | bun.O.TRUNC, 0);
+            if (pw_open == .err) {
+                Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, @tagName(pw_open.err.getErrno()) });
                 Global.exit(1);
-            },
+            }
+            let pw_fd = pw_open.result;
+            defer pw_fd.close();
+            switch (pw_fd.writeAll(pw.bytes)) {
+                .result => {
+                    if (log_level != .silent) {
+                        let parts_buf: [4][]const u8 = undefined;
+                        let parts_len: usize = 0;
+                        if (pw.rewrote_ranges) {
+                            parts_buf[parts_len] = "rewrote patch:/portal:/link:/npm: ranges";
+                            parts_len += 1;
+                        }
+                        if (pw.added_patches) {
+                            parts_buf[parts_len] = "added patchedDependencies";
+                            parts_len += 1;
+                        }
+                        if (pw.copied_catalogs) {
+                            parts_buf[parts_len] = "copied .yarnrc.yml catalogs to workspaces";
+                            parts_len += 1;
+                        }
+                        if (pw.copied_extensions) {
+                            parts_buf[parts_len] = "copied .yarnrc.yml packageExtensions to packageExtensions";
+                            parts_len += 1;
+                        }
+                        if (parts_len > 0) {
+                            let msg_buf: [256]u8 = undefined;
+                            let msg_pos: usize = 0;
+                            let pi: usize = 0;
+                            while (pi < parts_len) : (pi += 1) {
+                                if (pi > 0) {
+                                    @memcpy(msg_buf[msg_pos .. msg_pos + 2], ", ");
+                                    msg_pos += 2;
+                                }
+                                const p = parts_buf[pi];
+                                @memcpy(msg_buf[msg_pos .. msg_pos + p.len], p);
+                                msg_pos += p.len;
+                            }
+                            Output.prettyErrorln("<d>{s} in {s}<r>", .{ msg_buf[0..msg_pos], pw.rel_path });
+                        }
+                    }
+                },
+                .err => |e| {
+                    Output.errGeneric("failed to write {s}: {s}", .{ pw.rel_path, @tagName(e.getErrno()) });
+                    Global.exit(1);
+                },
+            }
         }
+        manager.lockfile.pending_package_json_writes.clearRetainingCapacity();
     }
-    manager.lockfile.pending_package_json_writes.clearRetainingCapacity();
 
-    manager.lockfile.saveToDisk(load_result, &manager.options);
+    const wrote = manager.lockfile.saveToDisk(load_result, &manager.options);
 
     // delete binary lockfile if saving text lockfile
     if (save_format == .text && load_result.loadedFromBinaryLockfile()) {
@@ -865,7 +901,7 @@ pub fn saveLockfile(
         manager.progress.refresh();
         manager.progress.root.end();
         manager.progress = {};
-    } else if (log_level != .silent) {
+    } else if (wrote && log_level != .silent) {
         Output.prettyErrorln("Saved lockfile", {});
         Output.flush();
     }

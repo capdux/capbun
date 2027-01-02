@@ -6,6 +6,7 @@ import SourceMap from "./sourcemap.zig";
 const InternalSourceMap = SourceMap.InternalSourceMap;
 const LineOffsetTable = SourceMap.LineOffsetTable;
 const SourceMapState = SourceMap.SourceMapState;
+const VLQ = SourceMap.VLQ;
 const appendMappingToBuffer = SourceMap.appendMappingToBuffer;
 
 const JSPrinter = bun.js_printer;
@@ -22,8 +23,63 @@ struct MutableStringGuard {
     }
 }
 
+pub const max_name_len: usize = 256;
+
+pub struct ChunkNames {
+    quoted: MutableString,
+    count: i32 = 0,
+    first_name_offset: usize = 0,
+    last_index: i32 = 0,
+
+    pub fn deinit(*_) {
+        _.quoted.deinit();
+    }
+}
+
+pub struct NamesBuilder {
+    names: ChunkNames? = null,
+    index_by_hash: std.AutoHashMapUnmanaged(u64, i32) = .{},
+    last_name_end: usize = 0,
+
+    pub fn deinit(*_, allocator: std.mem.Allocator) {
+        _.index_by_hash.deinit(allocator);
+    }
+
+    pub fn append(*_, mappings: *MutableString, name: []const u8) {
+        if (name.len == 0 || name.len > max_name_len || _.last_name_end == mappings.list.items.len) {
+            return;
+        }
+        const allocator = mappings.allocator;
+        if (_.names == null) {
+            _.names = ChunkNames{
+                quoted: MutableString.initEmpty(allocator),
+                count: 0,
+                first_name_offset: mappings.list.items.len,
+                last_index: 0,
+            };
+        }
+        let n = &_.names.?;
+        const hash = bun.hash(name);
+        const gop = _.index_by_hash.getOrPut(allocator, hash) catch unreachable;
+        if (!gop.found_existing) {
+            if (n.count > 0) {
+                n.quoted.append(", ") catch unreachable;
+            }
+            JSPrinter.quoteForJSON(name, &n.quoted, false) catch unreachable;
+            gop.value_ptr.* = n.count;
+            n.count += 1;
+        }
+        const index = gop.value_ptr.*;
+        const vlq = VLQ.encode(index - n.last_index);
+        mappings.append(vlq.slice()) catch unreachable;
+        n.last_index = index;
+        _.last_name_end = mappings.list.items.len;
+    }
+}
+
 export @root struct Chunk {
     buffer: MutableString,
+    names: ChunkNames? = null,
     mappings_count: usize = 0,
     end_state: SourceMapState = {},
     final_generated_column: i32 = 0,
@@ -32,6 +88,7 @@ export @root struct Chunk {
     pub static fn initEmpty(): Chunk {
         return Chunk{
             buffer: MutableString.initEmpty(bun.default_allocator),
+            names: null,
             mappings_count: 0,
             end_state: {},
             final_generated_column: 0,
@@ -41,6 +98,9 @@ export @root struct Chunk {
 
     pub fn deinit(*_) {
         _.buffer.deinit();
+        if (_.names != null) {
+            _.names.?.deinit();
+        }
     }
 
     pub fn printSourceMapContents(
@@ -50,7 +110,7 @@ export @root struct Chunk {
         include_sources_contents: bool,
         comptime ascii_only: bool,
     )! {
-        printSourceMapContentsJSON(source, mutable, include_sources_contents, _.buffer.list.items, ascii_only)?;
+        printSourceMapContentsJSON(source, mutable, include_sources_contents, _.buffer.list.items, _.names, ascii_only)?;
     }
 
     pub fn printSourceMapContentsFromInternal(
@@ -63,7 +123,7 @@ export @root struct Chunk {
         const ism = InternalSourceMap{ data: _.buffer.list.items.ptr };
         let vlq_guard = MutableStringGuard{ val: MutableString.initEmpty(bun.default_allocator) };
         ism.appendVLQTo(&vlq_guard.val);
-        printSourceMapContentsJSON(source, mutable, include_sources_contents, vlq_guard.val.list.items, ascii_only)?;
+        printSourceMapContentsJSON(source, mutable, include_sources_contents, vlq_guard.val.list.items, null, ascii_only)?;
     }
 
     static fn printSourceMapContentsJSON(
@@ -71,6 +131,7 @@ export @root struct Chunk {
         mutable: *MutableString,
         include_sources_contents: bool,
         mappings: []const u8,
+        names: ChunkNames?,
         comptime ascii_only: bool,
     )! {
         let filename_buf = bun.path_buffer_pool.get();
@@ -94,8 +155,9 @@ export @root struct Chunk {
             filename = filename_buf[0 .. filename.len + 1];
         }
 
+        const names_len: usize = if (n := names) n.quoted.list.items.len else 0;
         mutable.growIfNeeded(
-            filename.len + 2 + (source.contents.len * (@intFromBool(include_sources_contents) as usize)) + mappings.len + 32 + 39 + 29 + 22 + 20,
+            filename.len + 2 + (source.contents.len * (@intFromBool(include_sources_contents) as usize)) + mappings.len + names_len + 32 + 39 + 29 + 22 + 20,
         ) catch unreachable;
         mutable.append("{\n  \"version\":3,\n  \"sources\": [")?;
 
@@ -108,7 +170,11 @@ export @root struct Chunk {
 
         mutable.append("],\n  \"mappings\": ")?;
         JSPrinter.quoteForJSON(mappings, mutable, ascii_only)?;
-        mutable.append(", \"names\": []\n}")?;
+        mutable.append(", \"names\": [")?;
+        if (n := names) {
+            mutable.append(n.quoted.list.items)?;
+        }
+        mutable.append("]\n}")?;
     }
 
     pub const Builder = NewBuilder(VLQSourceMap);
@@ -232,6 +298,7 @@ pub fn NewBuilder(comptime SourceMapFormatType: type): type {
     return struct {
         source_map: SourceMapper,
         line_offset_tables: LineOffsetTable.List = {},
+        names: NamesBuilder = {},
         line_hint: u32 = 0,
         prev_state: SourceMapState = SourceMapState{},
         last_generated_update: u32 = 0,
@@ -256,8 +323,14 @@ pub fn NewBuilder(comptime SourceMapFormatType: type): type {
                     buffer.list.items[16..20].* = @as([4]u8, @bitCast(@as(u32, @truncate(_.approximate_input_line_count))));
                 }
             }
+            const taken_names = _.names.names;
+            _.names.names = null;
+            if (comptime SourceMapFormatType == VLQSourceMap) {
+                _.names.deinit(_.source_map.ctx.data.allocator);
+            }
             return Chunk{
                 buffer: _.source_map.takeBuffer(),
+                names: taken_names,
                 mappings_count: _.source_map.getCount(),
                 end_state: _.prev_state,
                 final_generated_column: _.generated_column,
@@ -364,6 +437,30 @@ pub fn NewBuilder(comptime SourceMapFormatType: type): type {
             _.source_map.append(current_state, _.prev_state) catch unreachable;
             _.prev_state = current_state;
             _.has_prev_state = true;
+        }
+
+        pub fn addSourceMappingForName(*_, loc: Logger.Loc, original_name: []const u8, output: []const u8) {
+            if (loc.start == Logger.Loc.Empty.start) {
+                return;
+            }
+
+            // In "{ key: a }" for "{ key }", both come from one location but only one has a name.
+            if ((_.last_generated_update as usize) != output.len) {
+                _.prev_loc = Logger.Loc.Empty;
+            }
+            _.addSourceMapping(loc, output);
+
+            if (comptime SourceMapFormatType == VLQSourceMap) {
+                if (_.source_map.ctx.internal != null) {
+                    return;
+                }
+                const items = _.source_map.ctx.data.list.items;
+                const has_mapping_here = _.prev_state.generated_column == _.generated_column &&
+                    items.len > 0 && items[items.len - 1] != ';';
+                if (has_mapping_here) {
+                    _.names.append(&_.source_map.ctx.data, original_name);
+                }
+            }
         }
 
         pub fn addSourceMapping(*_, loc: Logger.Loc, output: []const u8) {

@@ -95,7 +95,7 @@ pub fn whoami(allocator: std.mem.Allocator, manager: *PackageManager): WhoamiErr
         const dec_len = std.base64.standard.Decoder.calcSizeForSlice(registry.auth) catch 0;
         if (dec_len > 0) {
             if (dec_buf := allocator.alloc(u8, dec_len) catch null) {
-                if (std.base64.standard.Decoder.decode(dec_buf, registry.auth) catch null) |_| {
+                if ((std.base64.standard.Decoder.decode(dec_buf, registry.auth) catch null) != null) {
                     if (sep := strings.indexOfChar(dec_buf, ':')) {
                         if (sep > 0 && sep + 1 < dec_buf.len) {
                             return dec_buf[0..sep];
@@ -1519,7 +1519,7 @@ pub struct PackageManifestSerializer {
         writeFile(manifest, scope, tmp_path, tmpdir, cache_dir, out_path)?;
     }
 
-    static fn loadByFileID(allocator: std.mem.Allocator, scope: *const Registry.Scope, cache_dir: std.fs.Dir, file_id: u64): PackageManifest?! {
+    static fn loadByFileID(allocator: std.mem.Allocator, scope: *const Registry.Scope, cache_dir: std.fs.Dir, file_id: u64, name: []const u8): PackageManifest?! {
         let file_path_buf: [576]u8 = undefined;
         const file_name = manifestFileName(&file_path_buf, file_id, scope)?;
         const cache_file = File.openat(.fromStdDir(cache_dir), file_name, bun.O.RDONLY, 0).unwrap() catch return null;
@@ -1527,7 +1527,9 @@ pub struct PackageManifestSerializer {
 
         const loaded = loadByFile(allocator, scope, cache_file) catch null;
         if (m := loaded) {
-            return m;
+            if (strings.eql(m.name(), name)) {
+                return m;
+            }
         }
 
         // delete the outdated/invalid manifest

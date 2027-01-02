@@ -40,6 +40,7 @@
 // #include "WorkerGlobalScope.h"
 #include <JavaScriptCore/ExceptionHelpers.h>
 #include <JavaScriptCore/JSLock.h>
+#include <JavaScriptCore/TopExceptionScope.h>
 #include <JavaScriptCore/Watchdog.h>
 #include <wtf/Ref.h>
 #include <wtf/Scope.h>
@@ -148,7 +149,7 @@ void JSEventListener::handleEvent(ScriptExecutionContext& scriptExecutionContext
 
     VM& vm = scriptExecutionContext.vm();
     JSLockHolder lock(vm);
-    auto scope = DECLARE_THROW_SCOPE(vm);
+    auto scope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
 
     // See https://dom.spec.whatwg.org/#dispatching-events spec on calling handleEvent.
     // "If this throws an exception, report the exception." It should not propagate the
@@ -213,8 +214,10 @@ void JSEventListener::handleEvent(ScriptExecutionContext& scriptExecutionContext
             (void)scope.tryClearException();
             event.target()->uncaughtExceptionInEventHandler();
             reportException(lexicalGlobalObject, exception);
-            if (!scope.exception() && vm.hasTerminationRequest() && !vm.traps().isDeferringTermination())
+            if (!scope.exception() && vm.hasTerminationRequest() && !vm.traps().isDeferringTermination()) {
                 vm.throwTerminationException();
+                scope.assertNoExceptionExceptTermination();
+            }
             return;
         }
         callData = getCallData(handleEventFunction);
@@ -257,12 +260,15 @@ void JSEventListener::handleEvent(ScriptExecutionContext& scriptExecutionContext
         if (exception) {
             if (vm.isTerminationException(exception)) {
                 vm.throwTerminationException();
+                scope.assertNoExceptionExceptTermination();
                 return true;
             }
             event.target()->uncaughtExceptionInEventHandler();
             reportException(lexicalGlobalObject, exception);
-            if (!scope.exception() && vm.hasTerminationRequest() && !vm.traps().isDeferringTermination())
+            if (!scope.exception() && vm.hasTerminationRequest() && !vm.traps().isDeferringTermination()) {
                 vm.throwTerminationException();
+                scope.assertNoExceptionExceptTermination();
+            }
             return true;
         }
         return false;
@@ -282,8 +288,10 @@ void JSEventListener::handleEvent(ScriptExecutionContext& scriptExecutionContext
             (void)scope.tryClearException();
             event.target()->uncaughtExceptionInEventHandler();
             reportException(lexicalGlobalObject, exception);
-            if (!scope.exception() && vm.hasTerminationRequest() && !vm.traps().isDeferringTermination())
+            if (!scope.exception() && vm.hasTerminationRequest() && !vm.traps().isDeferringTermination()) {
                 vm.throwTerminationException();
+                scope.assertNoExceptionExceptTermination();
+            }
             return;
         }
         if (then.isCallable()) {
