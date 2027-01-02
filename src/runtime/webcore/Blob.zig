@@ -4194,6 +4194,16 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
         defer if (!___guard_input_store_moved) { ___guard_input_store_moved = true; cp_drop(_guard_input_store); };
         var needs_async = false;
         _ = &needs_async;
+        const dest_pathlike: ?jsc.Node.PathOrFileDescriptor = (if ((path_or_blob == .path)) path_or_blob.path else (if (((path_or_blob.blob.store != null) and (path_or_blob.blob.store.?.data == .file))) path_or_blob.blob.store.?.data.file.pathlike else null));
+        if (dest_pathlike) |dest| {
+            _ = &dest;
+            if ((dest == .path)) {
+                if (jsc.Node.fs.NodeFS.refuseEmbeddedWrite(dest.path.slice())) |e| {
+                    _ = &e;
+                    return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, try e.toJS(globalThis));
+                }
+            }
+        }
         if (options.mkdirp_if_not_exists) |mkdir| {
             _ = &mkdir;
             if (((((mkdir and (path_or_blob == .blob)) and (path_or_blob.blob.store != null)) and (path_or_blob.blob.store.?.data == .file)) and (path_or_blob.blob.store.?.data.file.pathlike == .fd))) {

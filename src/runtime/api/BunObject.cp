@@ -1571,7 +1571,8 @@ pub fn mmapFile(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun
                     return globalThis.throwInvalidArguments("Path too long", .{});
                 }
                 const paths: [1][]const u8 = [ path_slice ];
-                const joined = bun.path.joinAbsStringBufChecked(bun.fs.FileSystem.instance.top_level_dir, &buf, &paths, .auto) ?? {
+                const cwd = bun.Global.workingDirectoryInExecutable() ?? bun.fs.FileSystem.instance.top_level_dir;
+                const joined = bun.path.joinAbsStringBufChecked(cwd, &buf, &paths, .auto) ?? {
                     return globalThis.throwInvalidArguments("Path too long", .{});
                 };
                 if (joined.len >= bun.MAX_PATH_BYTES) {

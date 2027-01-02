@@ -15,7 +15,7 @@ fn copyTrailingSep(buf: *std.array_list.Managed(u8), input: []const u8) {
 
 pub fn resolveInWorkingDirectory(in_str: bun.String): bun.String {
     let str_guard = DeinitGuard<bun.ZigString.Slice>{ val: in_str.toUTF8WithoutRef(bun.default_allocator) };
-    const cwd = bun.fs.FileSystem.instance.top_level_dir;
+    const cwd = bun.Global.workingDirectoryInExecutable() ?? bun.fs.FileSystem.instance.top_level_dir;
     const input = str_guard.val.slice();
 
     let buf_guard = DeinitGuard<std.array_list.Managed(u8)>{ val: std.array_list.Managed(u8).init(bun.default_allocator) };
@@ -29,7 +29,7 @@ pub fn resolveInWorkingDirectory(in_str: bun.String): bun.String {
 
 @export fn ResolvePath__joinAbsStringBufCurrentPlatformBunString(globalObject: *bun.jsc.JSGlobalObject, in_str: bun.String): bun.String {
     let str_guard = DeinitGuard<bun.ZigString.Slice>{ val: in_str.toUTF8WithoutRef(bun.default_allocator) };
-    const cwd = globalObject.bunVM().transpiler.fs.top_level_dir;
+    const cwd = bun.Global.workingDirectoryInExecutable() ?? globalObject.bunVM().transpiler.fs.top_level_dir;
     const input = str_guard.val.slice();
 
     // The input is user-controlled and may be arbitrarily long. The

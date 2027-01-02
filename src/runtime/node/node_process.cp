@@ -285,6 +285,10 @@ extern fn Bun__Process__getExecArgv(global: *JSGlobalObject): JSValue;
 
 pub const getCwd = jsc.host_fn.wrap1(getCwd_);
 fn getCwd_(globalObject: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
+    if (directory := bun.Global.workingDirectoryInExecutable()) {
+        let str = bun.String.cloneUTF8(directory);
+        return str.transferToJS(globalObject);
+    }
     let buf: bun.PathBuffer = undefined;
     switch (bun.api.node.path.getCwd(&buf)) {
         .result r => return jsc.ZigString.init(r).withEncoding().toJS(globalObject),
@@ -304,13 +308,47 @@ fn setCwd_(globalObject: *jsc.JSGlobalObject, to: *jsc.ZigString): bun.JSError!j
 
     let buf: bun.PathBuffer = undefined;
     const slice = to.sliceZBuf(&buf) catch return globalObject.throw("Invalid path", {});
+    const prev_dir: []const u8 = bun.Global.workingDirectoryInExecutable() ?? fs.top_level_dir;
     const prev_cwd = if (vm.test_isolation_enabled && vm.test_isolation_saved_cwd == null)
-        bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, fs.top_level_dir) })
+        bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, prev_dir) })
     else
         null;
 
-    switch (Syscall.chdir(fs.top_level_dir, slice)) {
+    let resolved_buf: bun.PathBuffer = undefined;
+    let on_disk: [:0]const u8 = slice;
+    if (graph := bun.StandaloneModuleGraph.get()) {
+        const current = bun.Global.workingDirectoryInExecutable();
+        if (std.fs.path.isAbsolute(slice) || current != null) {
+            const base = current ?? "/";
+            const parts: [1][]const u8 = [slice];
+            const joined_opt = bun.path.joinAbsStringBufChecked(base, &resolved_buf, &parts, .auto);
+            if (joined_opt == null || joined_opt.?.len >= bun.MAX_PATH_BYTES) {
+                if (prev := prev_cwd) { unsafe { bun.default_allocator.free(prev); } }
+                return globalObject.throwValue(bun.sys.Error.fromCode(.NAMETOOLONG, .chdir).withPathDest(prev_dir, slice).toJS(globalObject)?);
+            }
+            const joined = joined_opt.?;
+            resolved_buf[joined.len] = 0;
+            const joined_z: [:0]const u8 = resolved_buf[0..joined.len :0];
+            if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(joined)) {
+                const directory = graph.dirKey(joined) catch (e) {
+                    if (prev := prev_cwd) { unsafe { bun.default_allocator.free(prev); } }
+                    const code: bun.sys.E = if (e == error.ENOTDIR) .NOTDIR else .NOENT;
+                    return globalObject.throwValue(bun.sys.Error.fromCode(code, .chdir).withPathDest(prev_dir, slice).toJS(globalObject)?);
+                };
+                if (prev := prev_cwd) { unsafe { bun.default_allocator.free(prev); } }
+                bun.Global.setWorkingDirectoryInExecutable(directory);
+                let str = bun.String.cloneUTF8(directory);
+                return str.transferToJS(globalObject);
+            }
+            if (current != null) {
+                on_disk = joined_z;
+            }
+        }
+    }
+
+    switch (Syscall.chdir(fs.top_level_dir, on_disk)) {
         .result => {
+            bun.Global.setWorkingDirectoryInExecutable(null);
             if (prev := prev_cwd) {
                 vm.test_isolation_saved_cwd = prev;
             }

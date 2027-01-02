@@ -985,6 +985,20 @@ pub fn writeFileInternal(globalThis: *JSGlobalObject, path_or_blob_: *PathOrBlob
 
     let needs_async = false;
 
+    const dest_pathlike: (jsc.Node.PathOrFileDescriptor)? = if (path_or_blob == .path)
+        path_or_blob.path
+    else if (path_or_blob.blob.store != null && path_or_blob.blob.store.?.data == .file)
+        path_or_blob.blob.store.?.data.file.pathlike
+    else
+        null;
+    if (dest := dest_pathlike) {
+        if (dest == .path) {
+            if (e := jsc.Node.fs.NodeFS.refuseEmbeddedWrite(dest.path.slice())) {
+                return JSPromise.dangerouslyCreateRejectedPromiseValueWithoutNotifyingVM(globalThis, e.toJS(globalThis)?);
+            }
+        }
+    }
+
     if (mkdir := options.mkdirp_if_not_exists) {
         if (mkdir &&
             path_or_blob == .blob &&

@@ -450,6 +450,12 @@ pub fn getEval(globalObject: *jsc.JSGlobalObject) callconv(.c) jsc.JSValue {
 }
 
 pub fn getCwd_(globalObject: *jsc.JSGlobalObject) bun.JSError!jsc.JSValue {
+        if (bun.Global.workingDirectoryInExecutable()) |directory| {
+            _ = &directory;
+            var str = bun.String.cloneUTF8(directory);
+            _ = &str;
+            return str.transferToJS(globalObject);
+        }
         var buf: bun.PathBuffer = undefined;
         _ = &buf;
         switch (bun.api.node.path.getCwd((&buf))) {
@@ -471,13 +477,63 @@ pub fn setCwd_(globalObject: *jsc.JSGlobalObject, to: *jsc.ZigString) bun.JSErro
         var buf: bun.PathBuffer = undefined;
         _ = &buf;
         const slice = (blk_catch_5: { break :blk_catch_5 ((to.sliceZBuf((&buf))) catch |__ce_5| { _ = &__ce_5; return globalObject.throw("Invalid path", .{}); }); });
+        const prev_dir: []const u8 = ((bun.Global.workingDirectoryInExecutable()) orelse (fs.top_level_dir));
         const prev_cwd = (if ((vm.test_isolation_enabled and (vm.test_isolation_saved_cwd == null))) bun.handleOom((blk_u_13: {
-        break :blk_u_13 bun.default_allocator.dupeZ(u8, fs.top_level_dir);
+        break :blk_u_13 bun.default_allocator.dupeZ(u8, prev_dir);
 
 })) else null);
-        switch (Syscall.chdir(fs.top_level_dir, slice)) {
+        var resolved_buf: bun.PathBuffer = undefined;
+        _ = &resolved_buf;
+        var on_disk: [:0]const u8 = slice;
+        _ = &on_disk;
+        if (bun.StandaloneModuleGraph.get()) |graph| {
+            _ = &graph;
+            const current = bun.Global.workingDirectoryInExecutable();
+            if ((std.fs.path.isAbsolute(slice) or (current != null))) {
+                const base = ((current) orelse (@as([]const u8, "/")));
+                const parts: [1][]const u8 = [1][]const u8{ slice };
+                const joined_opt = bun.path.joinAbsStringBufChecked(base, (&resolved_buf), (&parts), .auto);
+                if (((joined_opt == null) or (joined_opt.?.len >= bun.MAX_PATH_BYTES))) {
+                    if (prev_cwd) |prev| {
+                        _ = &prev;
+                        {
+                            _ = bun.default_allocator.free(prev);
+                        }
+                    }
+                    return globalObject.throwValue(try bun.sys.Error.fromCode(.NAMETOOLONG, .chdir).withPathDest(prev_dir, slice).toJS(globalObject));
+                }
+                const joined = joined_opt.?;
+                resolved_buf[@as(usize, @intCast(joined.len))] = 0;
+                const joined_z: [:0]const u8 = resolved_buf[0..joined.len :0];
+                if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(joined)) {
+                    const directory = (blk_catch_6: { break :blk_catch_6 ((graph.dirKey(joined)) catch |e| { _ = &e; if (prev_cwd) |prev| {
+                        _ = &prev;
+                        {
+                            _ = bun.default_allocator.free(prev);
+                        }
+                    }
+                    const code: bun.sys.E = (if ((e == error.ENOTDIR)) .NOTDIR else .NOENT);
+                    return globalObject.throwValue(try bun.sys.Error.fromCode(code, .chdir).withPathDest(prev_dir, slice).toJS(globalObject)); }); });
+                    if (prev_cwd) |prev| {
+                        _ = &prev;
+                        {
+                            _ = bun.default_allocator.free(prev);
+                        }
+                    }
+                    _ = bun.Global.setWorkingDirectoryInExecutable(directory);
+                    var str = bun.String.cloneUTF8(directory);
+                    _ = &str;
+                    return str.transferToJS(globalObject);
+                }
+                if ((current != null)) {
+                    on_disk = joined_z;
+                }
+            }
+        }
+        switch (Syscall.chdir(fs.top_level_dir, on_disk)) {
 .result => {
-if (prev_cwd) |prev| {
+_ = bun.Global.setWorkingDirectoryInExecutable(null);
+        if (prev_cwd) |prev| {
             _ = &prev;
             vm.test_isolation_saved_cwd = prev;
         }

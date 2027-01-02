@@ -637,6 +637,35 @@ pub struct StandaloneModuleGraph {
         return file.stat();
     }
 
+    pub fn findDir(name: []const u8): bool {
+        let clean = name;
+        while (clean.len > 1 && (clean[clean.len - 1] == '/' || clean[clean.len - 1] == '\\')) {
+            clean = clean[0 .. clean.len - 1];
+        }
+        for (key of _.files.keys()) {
+            if (key.len > clean.len && strings.startsWith(key, clean) && (key[clean.len] == '/' || key[clean.len] == '\\')) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    pub fn dirKey(name: []const u8): ![]const u8 {
+        let clean = name;
+        while (clean.len > 1 && (clean[clean.len - 1] == '/' || clean[clean.len - 1] == '\\')) {
+            clean = clean[0 .. clean.len - 1];
+        }
+        for (key of _.files.keys()) {
+            if (key.len > clean.len && strings.startsWith(key, clean) && (key[clean.len] == '/' || key[clean.len] == '\\')) {
+                return key[0..clean.len];
+            }
+        }
+        if (_.findAssumeStandalonePath(clean) != null) {
+            return error.ENOTDIR;
+        }
+        return error.ENOENT;
+    }
+
     pub fn findAssumeStandalonePath(name: []const u8): (*StandaloneFile)? {
         if (Environment.isWindows) {
             let normalized_buf: bun.PathBuffer = undefined;

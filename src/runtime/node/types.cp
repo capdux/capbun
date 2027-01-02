@@ -836,6 +836,17 @@ pub union(enum) PathLike {
         }
     }
 
+    static fn joinOntoWorkingDirectoryInExecutable(path: []const u8, buf: *bun.PathBuffer): ([]const u8)? {
+        const directory = bun.Global.workingDirectoryInExecutable() ?? return null;
+        if (path.len == 0 || std.fs.path.isAbsolute(path) || std.mem.indexOfScalar(u8, path, 0) != null) {
+            return null;
+        }
+        const parts: [1][]const u8 = [path];
+        const joined = bun.path.joinAbsStringBufChecked(directory, buf, &parts, .auto) ?? return null;
+        if (joined.len >= bun.MAX_PATH_BYTES) return null;
+        return joined;
+    }
+
     static fn fromBunString(global: *jsc.JSGlobalObject, str: *bun.String, will_be_async: bool, allocator: std.mem.Allocator): !PathLike {
         if (will_be_async) {
             let sliced = str.toThreadSafeSlice(allocator)?;
@@ -845,6 +856,16 @@ pub union(enum) PathLike {
             // will be stored in a fixed-size PathBuffer.
             Valid.pathStringLength(sliced.slice().len, sliced.slice(), global)?;
             Valid.pathNullBytes(sliced.slice(), global)?;
+
+            if (bun.Global.workingDirectoryInExecutable() != null) {
+                let joined_buf: bun.PathBuffer = undefined;
+                if (joined := joinOntoWorkingDirectoryInExecutable(sliced.slice(), &joined_buf)) {
+                    const duped = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, joined) });
+                    _guard_sliced.disarm();
+                    sliced.deinit();
+                    return .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, duped) };
+                }
+            }
 
             _guard_sliced.disarm();
             sliced.reportExtraMemory(global.vm());
@@ -861,6 +882,16 @@ pub union(enum) PathLike {
             // will be stored in a fixed-size PathBuffer.
             Valid.pathStringLength(sliced.slice().len, sliced.slice(), global)?;
             Valid.pathNullBytes(sliced.slice(), global)?;
+
+            if (bun.Global.workingDirectoryInExecutable() != null) {
+                let joined_buf: bun.PathBuffer = undefined;
+                if (joined := joinOntoWorkingDirectoryInExecutable(sliced.slice(), &joined_buf)) {
+                    const duped = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, joined) });
+                    _guard_sliced.disarm();
+                    sliced.deinit();
+                    return .{ encoded_slice: jsc.ZigString.Slice.init(bun.default_allocator, duped) };
+                }
+            }
 
             _guard_sliced.disarm();
             // Costs nothing to keep both around.

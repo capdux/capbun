@@ -4309,7 +4309,35 @@ pub fn chown(self: *NodeFS, args: Arguments.Chown, _: Flavor) Maybe(Return.Chown
             return Syscall.chown(path, args.uid, args.gid);
     }
     
+pub fn graphBeforeDisk(path: []const u8) ?*bun.StandaloneModuleGraph {
+            if ((!bun.StandaloneModuleGraph.isBunStandaloneFilePath(path))) {
+                return null;
+            }
+            return bun.StandaloneModuleGraph.get();
+    }
+    
+pub fn changeInExecutable(path: []const u8, syscall: bun.sys.Tag) ?bun.sys.Error {
+            const graph = ((graphBeforeDisk(path)) orelse { return null; });
+            const errno: bun.sys.E = (if (((graph.find(path) != null) or graph.findDir(path))) .ROFS else .NOENT);
+            return bun.sys.Error.fromCode(errno, syscall).withPath(path);
+    }
+    
+pub fn creationInExecutable(path: []const u8, syscall: bun.sys.Tag, if_there: bun.sys.E) ?bun.sys.Error {
+            const graph = ((graphBeforeDisk(path)) orelse { return null; });
+            const parent = bun.path.dirname(path, .posix);
+            const errno: bun.sys.E = (if (((graph.find(path) != null) or graph.findDir(path))) if_there else (if (graph.findDir((if ((parent.len > 0)) parent else "/"))) .ROFS else .NOENT));
+            return bun.sys.Error.fromCode(errno, syscall).withPath(path);
+    }
+    
+pub fn refuseEmbeddedWrite(path: []const u8) ?bun.sys.Error {
+            return creationInExecutable(path, .open, .ROFS);
+    }
+    
 pub fn chmod(self: *NodeFS, args: Arguments.Chmod, _: Flavor) Maybe(Return.Chmod) {
+            if (NodeFS.changeInExecutable(args.path.slice(), .chmod)) |e| {
+                _ = &e;
+                return .{ .err = e };
+            }
             const path = args.path.sliceZ((&self.sync_error_buf));
             if (comptime Environment.isWindows) {
                 return (switch (Syscall.chmod(path, args.mode)) {
@@ -4505,6 +4533,21 @@ pub fn lstat(self: *NodeFS, args: Arguments.Lstat, _: Flavor) Maybe(Return.Lstat
 pub fn mkdir(self: *NodeFS, args: Arguments.Mkdir, _: Flavor) Maybe(Return.Mkdir) {
             if ((args.path.slice().len == 0)) {
                 return .{ .err = .{ .errno = @intFromEnum(bun.sys.E.NOENT), .syscall = .mkdir, .path = "" } };
+            }
+            if (NodeFS.graphBeforeDisk(args.path.slice())) |graph| {
+                _ = &graph;
+                const p = args.path.slice();
+                if ((args.recursive and graph.findDir(p))) {
+                    return .{ .result = .none };
+                }
+                if (args.recursive) {
+                    const errno: bun.sys.E = (if (((graph.find(p) != null) or graph.findDir(p))) .EXIST else .ROFS);
+                    return .{ .err = bun.sys.Error.fromCode(errno, .mkdir).withPath(p) };
+                }
+                if (NodeFS.creationInExecutable(p, .mkdir, .EXIST)) |e| {
+                    _ = &e;
+                    return .{ .err = e };
+                }
             }
             return (if (args.recursive) self.mkdirRecursive(args) else self.mkdirNonRecursive(args));
     }
@@ -5809,6 +5852,10 @@ else => brk: {
 pub fn writeFileWithPathBuffer(pathbuf: *bun.PathBuffer, args: Arguments.WriteFile) Maybe(Return.WriteFile) {
             const fd = (switch (args.file) {
 .path => brk: {
+            if (creationInExecutable(args.file.path.slice(), .open, .ROFS)) |e| {
+                _ = &e;
+                return .{ .err = e };
+            }
             const path = args.file.path.sliceZWithForceCopy(pathbuf, true);
             const open_result = bun.sys.openat(args.dirfd, path, args.flag.asInt(), args.mode);
             break :brk (switch (open_result) {
@@ -6152,6 +6199,14 @@ else => |enc| .{ .string = .{ .utf8 = .{}, .underlying = jsc.WebCore.encoding.to
     }
     
 pub fn rename(self: *NodeFS, args: Arguments.Rename, _: Flavor) Maybe(Return.Rename) {
+            if (NodeFS.changeInExecutable(args.old_path.slice(), .rename)) |e| {
+                _ = &e;
+                return .{ .err = e };
+            }
+            if (NodeFS.creationInExecutable(args.new_path.slice(), .rename, .ROFS)) |e| {
+                _ = &e;
+                return .{ .err = e };
+            }
             const from_buf = (&self.sync_error_buf);
             var to_buf: bun.PathBuffer = undefined;
             _ = &to_buf;
@@ -6215,6 +6270,13 @@ else => .FAULT,
     }
     
 pub fn rm(self: *NodeFS, args: Arguments.Rm, _: Flavor) Maybe(Return.Rm) {
+            if (NodeFS.changeInExecutable(args.path.slice(), .rm)) |e| {
+                _ = &e;
+                if ((args.force and (e.getErrno() == .NOENT))) {
+                    return .success;
+                }
+                return .{ .err = e };
+            }
             if ((args.path.slice().len == 0)) {
                 if (args.force) {
                     return .success;
@@ -6408,6 +6470,10 @@ pub fn truncate(self: *NodeFS, args: Arguments.Truncate, _: Flavor) Maybe(Return
     }
     
 pub fn unlink(self: *NodeFS, args: Arguments.Unlink, _: Flavor) Maybe(Return.Unlink) {
+            if (NodeFS.changeInExecutable(args.path.slice(), .unlink)) |e| {
+                _ = &e;
+                return .{ .err = e };
+            }
             if (Environment.isWindows) {
                 return (switch (Syscall.unlink(args.path.sliceZ((&self.sync_error_buf)))) {
 .err => |e| .{ .err = e.withPath(args.path.slice()) },

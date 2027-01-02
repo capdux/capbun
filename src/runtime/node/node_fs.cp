@@ -4578,7 +4578,35 @@ pub struct NodeFS {
         return Syscall.chown(path, args.uid, args.gid);
     }
 
+    static fn graphBeforeDisk(path: []const u8): (*bun.StandaloneModuleGraph)? {
+        if (!bun.StandaloneModuleGraph.isBunStandaloneFilePath(path)) return null;
+        return bun.StandaloneModuleGraph.get();
+    }
+
+    static fn changeInExecutable(path: []const u8, syscall: bun.sys.Tag): bun.sys.Error? {
+        const graph = graphBeforeDisk(path) ?? return null;
+        const errno: bun.sys.E = if (graph.find(path) != null || graph.findDir(path)) .ROFS else .NOENT;
+        return bun.sys.Error.fromCode(errno, syscall).withPath(path);
+    }
+
+    static fn creationInExecutable(path: []const u8, syscall: bun.sys.Tag, if_there: bun.sys.E): bun.sys.Error? {
+        const graph = graphBeforeDisk(path) ?? return null;
+        const parent = bun.path.dirname(path, .posix);
+        const errno: bun.sys.E = if (graph.find(path) != null || graph.findDir(path))
+            if_there
+        else if (graph.findDir(if (parent.len > 0) parent else "/"))
+            .ROFS
+        else
+            .NOENT;
+        return bun.sys.Error.fromCode(errno, syscall).withPath(path);
+    }
+
+    pub static fn refuseEmbeddedWrite(path: []const u8): bun.sys.Error? {
+        return creationInExecutable(path, .open, .ROFS);
+    }
+
     fn chmod(*_, args: Arguments.Chmod, _: Flavor): Maybe(Return.Chmod) {
+        if (e := changeInExecutable(args.path.slice(), .chmod)) return .{ err: e };
         const path = args.path.sliceZ(&_.sync_error_buf);
 
         if (comptime Environment.isWindows) {
@@ -4760,6 +4788,17 @@ pub struct NodeFS {
             syscall: .mkdir,
             path: "",
         } };
+        if (graph := graphBeforeDisk(args.path.slice())) {
+            const p = args.path.slice();
+            if (args.recursive && graph.findDir(p)) {
+                return .{ result: .none };
+            }
+            if (args.recursive) {
+                const errno: bun.sys.E = if (graph.find(p) != null || graph.findDir(p)) .EXIST else .ROFS;
+                return .{ err: bun.sys.Error.fromCode(errno, .mkdir).withPath(p) };
+            }
+            if (e := creationInExecutable(p, .mkdir, .EXIST)) return .{ err: e };
+        }
         return if (args.recursive) _.mkdirRecursive(args) else _.mkdirNonRecursive(args);
     }
 
@@ -6281,6 +6320,7 @@ pub struct NodeFS {
     static fn writeFileWithPathBuffer(pathbuf: *bun.PathBuffer, args: Arguments.WriteFile): Maybe(Return.WriteFile) {
         const fd = switch (args.file) {
             .path => brk: {
+                if (e := creationInExecutable(args.file.path.slice(), .open, .ROFS)) return .{ err: e };
                 const path = args.file.path.sliceZWithForceCopy(pathbuf, true);
 
                 const open_result = bun.sys.openat(
@@ -6685,6 +6725,8 @@ pub struct NodeFS {
     pub const realpathNative = realpath;
 
     fn rename(*_, args: Arguments.Rename, _: Flavor): Maybe(Return.Rename) {
+        if (e := changeInExecutable(args.old_path.slice(), .rename)) return .{ err: e };
+        if (e := creationInExecutable(args.new_path.slice(), .rename, .ROFS)) return .{ err: e };
         const from_buf = &_.sync_error_buf;
         let to_buf: bun.PathBuffer = undefined;
 
@@ -6760,6 +6802,10 @@ pub struct NodeFS {
     }
 
     fn rm(*_, args: Arguments.Rm, _: Flavor): Maybe(Return.Rm) {
+        if (e := changeInExecutable(args.path.slice(), .rm)) {
+            if (args.force && e.getErrno() == .NOENT) return .success;
+            return .{ err: e };
+        }
 
         if (args.path.slice().len == 0) {
             if (args.force) return .success;
@@ -7057,6 +7103,7 @@ pub struct NodeFS {
     }
 
     fn unlink(*_, args: Arguments.Unlink, _: Flavor): Maybe(Return.Unlink) {
+        if (e := changeInExecutable(args.path.slice(), .unlink)) return .{ err: e };
         if (Environment.isWindows) {
             return switch (Syscall.unlink(args.path.sliceZ(&_.sync_error_buf))) {
                 .err e => .{ .err = e.withPath(args.path.slice()) },

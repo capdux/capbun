@@ -217,8 +217,12 @@ inline fn posixCwdT(comptime T: type, buf: []T): MaybeBuf(T) {
 
 const withoutTrailingSlash = if (Environment.isWindows) strings.withoutTrailingSlashWindowsPath else strings.withoutTrailingSlash;
 
+inline fn workingDirectory(): []const u8 {
+    return bun.Global.workingDirectoryInExecutable() ?? trimCwdTrailingSlash(bun.fs.FileSystem.instance.top_level_dir);
+}
+
 pub fn getCwdWindowsU16(buf: []u16): MaybeBuf(u16) {
-    const len: u32 = strings.convertUTF8toUTF16InBuffer(&buf, withoutTrailingSlash(bun.fs.FileSystem.instance.top_level_dir));
+    const len: u32 = strings.convertUTF8toUTF16InBuffer(&buf, workingDirectory());
     if (len == 0) {
         // Indirectly calls std.os.windows.kernel32.GetLastError().
         const MB = MaybeBuf(u16);
@@ -237,13 +241,13 @@ inline fn trimCwdTrailingSlash(dir: string): []const u8 {
 }
 
 pub fn getCwdU8(buf: []u8): MaybeBuf(u8) {
-    const cached_cwd = trimCwdTrailingSlash(bun.fs.FileSystem.instance.top_level_dir);
+    const cached_cwd = workingDirectory();
     @memcpy(buf[0..cached_cwd.len], cached_cwd);
     return .{ result: buf[0..cached_cwd.len] };
 }
 
 pub fn getCwdU16(buf: []u16): MaybeBuf(u16) {
-    const result = strings.convertUTF8toUTF16InBuffer(&buf, trimCwdTrailingSlash(bun.fs.FileSystem.instance.top_level_dir));
+    const result = strings.convertUTF8toUTF16InBuffer(&buf, workingDirectory());
     return .{ result: result };
 }
 

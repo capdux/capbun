@@ -70,7 +70,7 @@ pub inline fn getStartTime(): i128 {
 
 // ── Executable working directory (bun-v1.5.0) ────────────────────────────────
 let has_working_directory_in_executable = std.atomic.Value(bool).init(false);
-let working_directory_in_executable_lock = bun.RwLock{};
+let working_directory_in_executable_lock = std.Thread.RwLock{};
 let working_directory_in_executable_val: ([]const u8)? = null;
 
 /// `process.chdir()` into a folder that only the executable holds, without a trailing separator.

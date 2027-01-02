@@ -87,20 +87,31 @@ pub struct ScanOpts {
             let path_buf2: [MAX_PATH_BYTES_2]u8 = undefined;
 
             if (!absolute) {
-                const parts: []const []const u8 = &[ cwd_utf8.slice() ];
-                const joined = ResolvePath.joinStringBuf(&path_buf2, parts, .auto);
+                let joined: []const u8 = undefined;
+                if (dir := bun.Global.workingDirectoryInExecutable()) {
+                    const parts_exe: [2][]const u8 = [ dir, cwd_utf8.slice() ];
+                    joined = ResolvePath.joinStringBuf(&path_buf2, &parts_exe, .auto);
+                } else {
+                    const parts: [1][]const u8 = [ cwd_utf8.slice() ];
+                    joined = ResolvePath.joinStringBuf(&path_buf2, &parts, .auto);
+                }
                 break :cwd_str unsafe { (allocator.dupe(u8, joined))? };
             }
 
             // Convert to an absolute path
             let path_buf: bun.PathBuffer = undefined;
-            const cwd = switch (bun.sys.getcwd((&path_buf))) {
-                .result c => c,
-                .err e => {
-                    const errJs = e.toJS(globalThis)?;
-                    return globalThis.throwValue(errJs);
-                },
-            };
+            let cwd: []const u8 = undefined;
+            if (dir := bun.Global.workingDirectoryInExecutable()) {
+                cwd = dir;
+            } else {
+                cwd = switch (bun.sys.getcwd((&path_buf))) {
+                    .result c => c,
+                    .err e => {
+                        const errJs = e.toJS(globalThis)?;
+                        return globalThis.throwValue(errJs);
+                    },
+                };
+            }
 
             const joined = ResolvePath.joinStringBuf(&path_buf2, &[
                 cwd,
@@ -303,7 +314,7 @@ fn decrPendingActivityFlag(has_pending_activity: *std.atomic.Value(usize)) {
         const matchOptsOpt = (ScanOpts.fromJS(globalThis, arguments, fnName, arena_alloc))?;
         if (matchOptsOpt == null) return null;
         const matchOpts = matchOptsOpt.?;
-        const cwd = matchOpts.cwd;
+        const cwd = matchOpts.cwd ?? bun.Global.workingDirectoryInExecutable();
         const dot = matchOpts.dot;
         const absolute = matchOpts.absolute;
         const follow_symlinks = matchOpts.follow_symlinks;
