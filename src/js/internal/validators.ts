@@ -4,6 +4,7 @@ const { isUint8Array } = require("node:util/types");
 const RegExpPrototypeExec = RegExp.prototype.exec;
 const ArrayIsArray = Array.isArray;
 const ObjectPrototypeHasOwnProperty = Object.prototype.hasOwnProperty;
+const StringPrototypeIncludes = String.prototype.includes;
 
 const tokenRegExp = /^[\^_`a-zA-Z\-0-9!#$%&'*+.|~]+$/;
 /**
@@ -122,6 +123,13 @@ function validateString(value, name) {
   if (typeof value !== "string") throw $ERR_INVALID_ARG_TYPE(name, "string", value);
 }
 
+function validateStringWithoutNullBytes(value, name) {
+  validateString(value, name);
+  if (StringPrototypeIncludes.$call(value, "\0")) {
+    throw $ERR_INVALID_ARG_VALUE(name, value, "must be a string without null bytes");
+  }
+}
+
 function validateFunction(value, name) {
   if (typeof value !== "function") throw $ERR_INVALID_ARG_TYPE(name, "function", value);
 }
@@ -141,7 +149,7 @@ function validateInternalField(object, fieldKey, className) {
 }
 
 hideFromStack(validateLinkHeaderValue, validateInternalField);
-hideFromStack(validateString, validateFunction, validateBoolean, validateUndefined);
+hideFromStack(validateString, validateStringWithoutNullBytes, validateFunction, validateBoolean, validateUndefined);
 
 export default {
   kValidateObjectAllowNullable: 1,
@@ -157,6 +165,8 @@ export default {
   validateNumber: $newCppFunction("NodeValidator.cpp", "jsFunction_validateNumber", 0),
   /** `(value, name)` */
   validateString,
+  /** `(value, name)` */
+  validateStringWithoutNullBytes,
   /** `(number, name)` */
   validateFiniteNumber: $newCppFunction("NodeValidator.cpp", "jsFunction_validateFiniteNumber", 0),
   /** `(number, name, lower, upper, def)` */

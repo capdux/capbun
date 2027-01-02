@@ -2281,6 +2281,7 @@ restart:
             if (!s || ssl_gone(s)) return NULL;
           }
           if (already_sent_shutdown) {
+            s->ssl_fatal_error = 1;
             ssl_close(s, 0, NULL);
             return NULL;
           }
