@@ -1865,7 +1865,7 @@ _ = bun.handleOom(self.writeBuffer.write(self.allocator, bytes));
 self.has_nonnative_backpressure = true;
 },
 else => {
-if (((!self.has_nonnative_backpressure) and (self.writeBuffer.len > 0))) {
+if (((!self.has_nonnative_backpressure) and ((self.writeBuffer.len > 0) or (self.outboundQueueSize > 0)))) {
                 _ = self.flush();
             }
             return true;
@@ -3749,6 +3749,10 @@ pub fn sendData(self: *H2FrameParser, stream: *Stream, payload: []const u8, clos
                 var offset: usize = 0;
                 _ = &offset;
                 while ((offset < payload.len)) {
+                    if (((stream.state == .CLOSED) or (!stream.canSendData()))) {
+                        send_guard.enqueued = false;
+                        return;
+                    }
                     var max_size = @min(@min(MAX_PAYLOAD_SIZE_WITHOUT_FRAME, (self.remoteWindowSize -| self.remoteUsedWindowSize)), (stream.remoteWindowSize -| stream.remoteUsedWindowSize));
                     _ = &max_size;
                     var is_flow_control_limited = false;
@@ -3796,6 +3800,10 @@ pub fn sendData(self: *H2FrameParser, stream: *Stream, payload: []const u8, clos
     
 pub fn noTrailers(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
             _ = jsc.markBinding(@src());
+            self.dispatch_depth = (self.dispatch_depth + 1);
+            defer {
+            _ = self.leaveDispatch();
+            }
             const args_list = callframe.arguments_old(1);
             if ((args_list.len < 1)) {
                 return globalObject.throw("Expected stream, headers and sensitiveHeaders arguments", .{});
@@ -3818,8 +3826,11 @@ pub fn noTrailers(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callf
             if (self.streams.get(@intCast(stream_id))) |_sv_3565| {
                 _ = &_sv_3565;
                 stream = _sv_3565;
+                if ((stream.state == .CLOSED)) {
+                    return JSValue.js_undefined;
+                }
             } else {
-                return globalObject.throw("Invalid stream id", .{});
+                return JSValue.js_undefined;
             }
             stream.waitForTrailers = false;
             _ = self.sendData(stream, "", true, .js_undefined);
@@ -3899,10 +3910,10 @@ pub fn sendTrailers(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, cal
                 _ = &_sv_3642;
                 stream = _sv_3642;
                 if ((stream.state == .CLOSED)) {
-                    return globalObject.throw("Invalid stream id", .{});
+                    return JSValue.js_undefined;
                 }
             } else {
-                return globalObject.throw("Invalid stream id", .{});
+                return JSValue.js_undefined;
             }
             self.dispatch_depth = (self.dispatch_depth + 1);
             defer {
@@ -4555,7 +4566,8 @@ pub fn request(self: *H2FrameParser, globalObject: *jsc.JSGlobalObject, callfram
             }
             var stream: *Stream = undefined;
             _ = &stream;
-            if (self.handleReceivedStreamID(stream_id)) |_sv_4294| {
+            const lookup = (if ((self.isServer and (stream_id != 0))) self.streams.get(stream_id) else self.handleReceivedStreamID(stream_id));
+            if (lookup) |_sv_4294| {
                 _ = &_sv_4294;
                 stream = _sv_4294;
                 if ((stream.state == .CLOSED)) {
@@ -5200,7 +5212,7 @@ pub fn rewriteRead(self: *H2FrameParser, bytes: []const u8) void {
                 while ((pending_idx < pending_closes_len)) : (pending_idx = (pending_idx + 1)) {
                     const id = self.pending_engine_stream_closes.items[@as(usize, @intCast(pending_idx))];
                     _ = (eng.*).closeStream(id);
-                    if ((self.dispatch_depth <= 1)) {
+                    if ((self.dispatch_depth == 0)) {
                         _ = self.closeStreamEntry(id);
                     } else {
                         _ = (blk_catch_59: { break :blk_catch_59 ((self.deferred_closes.append(id)) catch |__ce_59| { _ = &__ce_59;  }); });

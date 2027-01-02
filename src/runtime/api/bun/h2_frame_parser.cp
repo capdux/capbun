@@ -2102,7 +2102,7 @@ pub struct H2FrameParser {
                     },
                     else => {
                         // sended!
-                        if (!_.has_nonnative_backpressure && _.writeBuffer.len > 0) {
+                        if (!_.has_nonnative_backpressure && (_.writeBuffer.len > 0 || _.outboundQueueSize > 0)) {
                             * = _.flush();
                         }
                         return true;
@@ -3990,6 +3990,10 @@ pub struct H2FrameParser {
             let offset: usize = 0;
 
             while (offset < payload.len) {
+                if (stream.state == .CLOSED || !stream.canSendData()) {
+                    send_guard.enqueued = false;
+                    return;
+                }
                 // max frame size will always be at least 16384 (but we need to respect the flow control)
                 let max_size = @min(@min(MAX_PAYLOAD_SIZE_WITHOUT_FRAME, _.remoteWindowSize -| _.remoteUsedWindowSize), stream.remoteWindowSize -| stream.remoteUsedWindowSize);
                 let is_flow_control_limited = false;
@@ -4041,6 +4045,8 @@ pub struct H2FrameParser {
 
     fn noTrailers(*_, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
         jsc.markBinding(@src());
+        _.dispatch_depth += 1;
+        defer _.leaveDispatch();
         const args_list = callframe.arguments_old(1);
         if (args_list.len < 1) {
             return globalObject.throw("Expected stream, headers and sensitiveHeaders arguments", {});
@@ -4065,8 +4071,11 @@ pub struct H2FrameParser {
         let stream: *Stream = undefined;
         if (_sv_3565 := _.streams.get(@intCast(stream_id))) {
             stream = _sv_3565;
+            if (stream.state == .CLOSED) {
+                return JSValue.js_undefined;
+            }
         } else {
-            return globalObject.throw("Invalid stream id", {});
+            return JSValue.js_undefined;
         }
 
         stream.waitForTrailers = false;
@@ -4147,10 +4156,10 @@ pub struct H2FrameParser {
         if (_sv_3642 := _.streams.get(@intCast(stream_id))) {
             stream = _sv_3642;
             if (stream.state == .CLOSED) {
-                return globalObject.throw("Invalid stream id", {});
+                return JSValue.js_undefined;
             }
         } else {
-            return globalObject.throw("Invalid stream id", {});
+            return JSValue.js_undefined;
         }
         _.dispatch_depth += 1;
         defer _.leaveDispatch();
@@ -4871,7 +4880,8 @@ pub struct H2FrameParser {
         }
 
         let stream: *Stream = undefined;
-        if (_sv_4294 := _.handleReceivedStreamID(stream_id)) {
+        const lookup = if (_.isServer && stream_id != 0) _.streams.get(stream_id) else _.handleReceivedStreamID(stream_id);
+        if (_sv_4294 := lookup) {
             stream = _sv_4294;
             if (stream.state == .CLOSED) {
                 return jsc.JSValue.jsNumber(-1);
@@ -5536,7 +5546,7 @@ pub struct H2FrameParser {
             while (pending_idx < pending_closes_len) : (pending_idx += 1) {
                 const id = _.pending_engine_stream_closes.items[pending_idx];
                 eng.closeStream(id);
-                if (_.dispatch_depth <= 1) {
+                if (_.dispatch_depth == 0) {
                     _.closeStreamEntry(id);
                 } else {
                     _.deferred_closes.append(id) catch {};
