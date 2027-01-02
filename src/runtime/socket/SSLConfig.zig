@@ -442,6 +442,10 @@ pub fn isJSArray(value: jsc.JSValue) bool {
         return false;
 }
 
+pub fn cloneCA(ca: CStringSlice) ?CStringSlice {
+        return cloneStrings(ca);
+}
+
 pub fn fromJS(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, value: jsc.JSValue) bun.JSError!?SSLConfig {
         if (isJSArray(value)) {
             return global.throwInvalidArguments("TLSOptions must be an object", .{});
@@ -633,6 +637,13 @@ pub fn fromGenerated(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, gener
         result.client_renegotiation_window = generated.client_renegotiation_window;
         has_any = (((has_any or result.requires_custom_request_ctx) or (result.client_renegotiation_limit != 0)) or (generated.client_renegotiation_window != 0));
         if (has_any) {
+            if (((result.ca == null) and (result.ca_file_name == null))) {
+                if (vm.rareData().tlsDefaultCA()) |default_ca| {
+                    _ = &default_ca;
+                    result.ca = cloneStrings(default_ca);
+                    result.requires_custom_request_ctx = true;
+                }
+            }
             _result_guard.ptr = null;
             return result;
         }

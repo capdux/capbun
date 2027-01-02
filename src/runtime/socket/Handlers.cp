@@ -325,6 +325,10 @@ pub struct SocketConfig {
                 .boolean b => if (b) {
                     let cfg = SSLConfig.zero;
                     cfg.reject_unauthorized = @intFromBool(is_server || vm.getTLSRejectUnauthorized());
+                    if (default_ca := vm.rareData().tlsDefaultCA()) {
+                        cfg.ca = SSLConfig.cloneCA(default_ca);
+                        cfg.requires_custom_request_ctx = true;
+                    }
                     ssl = cfg;
                 } else {},
                 .object s => {
@@ -332,6 +336,10 @@ pub struct SocketConfig {
                     if (!is_server && ssl == null) {
                         let cfg = SSLConfig.zero;
                         cfg.reject_unauthorized = @intFromBool(vm.getTLSRejectUnauthorized());
+                        if (default_ca := vm.rareData().tlsDefaultCA()) {
+                            cfg.ca = SSLConfig.cloneCA(default_ca);
+                            cfg.requires_custom_request_ctx = true;
+                        }
                         ssl = cfg;
                     }
                     if (is_server && ssl != null) ssl.?.applyServerDefaults();

@@ -1415,7 +1415,22 @@ pub fn connect(self: *JSValkeyClient) !void {
             if (((custom.ca == null) and (custom.ca_file_name == null))) {
                 var err: uws.create_bun_socket_error_t = .none;
                 _ = &err;
-                if (vm.rareData().sslCtxCache().getOrCreate(custom, (&err))) |ctx| {
+                var ctx_opt: ?*uws.SslCtx = null;
+                _ = &ctx_opt;
+                if (vm.rareData().tlsDefaultCA()) |default_ca| {
+                    _ = &default_ca;
+                    var cfg = custom.*.clone();
+                    _ = &cfg;
+                    defer {
+                    _ = cfg.deinit();
+                    }
+                    cfg.ca = bun.api.server.ServerConfig.SSLConfig.cloneCA(default_ca);
+                    cfg.requires_custom_request_ctx = true;
+                    ctx_opt = vm.rareData().sslCtxCache().getOrCreate((&cfg), (&err));
+                } else {
+                    ctx_opt = vm.rareData().sslCtxCache().getOrCreate(custom, (&err));
+                }
+                if (ctx_opt) |ctx| {
                     _ = &ctx;
                     break :brk ctx;
                 }

@@ -184,6 +184,7 @@ JSC_DEFINE_HOST_FUNCTION(getOpenSSLDefaultCertificates, (JSC::JSGlobalObject * g
 
 extern "C" JSC::EncodedJSValue Bun__getTLSDefaultCiphers(JSC::JSGlobalObject* globalObject, JSC::CallFrame* callFrame);
 extern "C" JSC::EncodedJSValue Bun__setTLSDefaultCiphers(JSC::JSGlobalObject* globalObject, JSC::CallFrame* callFrame);
+extern "C" void Bun__setTLSDefaultCA(JSC::JSGlobalObject* globalObject, const char* const* certs, const size_t* lens, size_t count, int has_override);
 
 JSC_DEFINE_HOST_FUNCTION(getDefaultCiphers, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callFrame))
 {
@@ -237,12 +238,12 @@ JSC_DEFINE_HOST_FUNCTION(setDefaultCACertificates, (JSC::JSGlobalObject * global
     auto scope = DECLARE_THROW_SCOPE(vm);
     JSC::JSValue arg = callFrame->argument(0);
     if (arg.isUndefined()) {
-        us_set_default_ca_certificates(nullptr, nullptr, 0, 0);
+        Bun__setTLSDefaultCA(globalObject, nullptr, nullptr, 0, 0);
         return JSValue::encode(jsUndefined());
     }
     auto* arr = dynamicDowncast<JSC::JSArray>(arg);
     if (!arr) {
-        us_set_default_ca_certificates(nullptr, nullptr, 0, 0);
+        Bun__setTLSDefaultCA(globalObject, nullptr, nullptr, 0, 0);
         return JSValue::encode(jsUndefined());
     }
     unsigned len = arr->length();
@@ -267,7 +268,7 @@ JSC_DEFINE_HOST_FUNCTION(setDefaultCACertificates, (JSC::JSGlobalObject * global
             sizes.push_back(owned.back().size());
         }
     }
-    us_set_default_ca_certificates(ptrs.data(), sizes.data(), ptrs.size(), 1);
+    Bun__setTLSDefaultCA(globalObject, ptrs.data(), sizes.data(), ptrs.size(), 1);
     return JSValue::encode(jsUndefined());
 }
 

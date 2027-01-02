@@ -566,6 +566,7 @@ node_quic_callbacks: jsc.Strong.Optional = .empty,
 default_csrf_secret: []const u8 = "",
 valkey_context: ValkeyContext = .{},
 tls_default_ciphers: ?[:0]const u8 = null,
+tls_default_ca: ?[][*:0]const u8 = null,
 @"#spawn_sync_event_loop": SpawnSyncEventLoopOwned = .initNull(),
 path_buf: PathBuf = .{},
 last_ropes: LastRopes = .{},
@@ -930,7 +931,13 @@ pub fn defaultClientSslCtx(self: *RareData) *uws.SslCtx {
         if ((self.default_client_ssl_ctx == null)) {
             var e: uws.create_bun_socket_error_t = .none;
             _ = &e;
-            const opts: uws.SocketContext.BunSocketContextOptions = .{ .ssl_ciphers = (if (self.tls_default_ciphers) |c| c.ptr else null) };
+            const opts: uws.SocketContext.BunSocketContextOptions = .{ .ssl_ciphers = (if (self.tls_default_ciphers) |c| c.ptr else null), .ca = (if (self.tls_default_ca) |ca| (if ((ca.len == 0)) (blk_u_8: {
+            break :blk_u_8 @ptrCast((&empty_ca_sentinel[0]));
+
+}) else (blk_u_9: {
+            break :blk_u_9 @ptrCast(@constCast(ca.ptr));
+
+})) else null), .ca_count = (if (self.tls_default_ca) |ca| @intCast(ca.len) else 0) };
             const ctx = self.ssl_ctx_cache.getOrCreateDigest(opts, opts.digest(), (&e));
             if ((ctx == null)) {
                 var msg: []const u8 = "unknown";
@@ -990,16 +997,39 @@ pub fn tlsDefaultCiphers(self: *RareData) ?[:0]const u8 {
 }
 
 pub fn setTLSDefaultCiphers(self: *RareData, ciphers: []const u8) void {
-        if (self.default_client_ssl_ctx) |ctx| {
-            _ = &ctx;
-            self.default_client_ssl_ctx = null;
-            _ = bun.BoringSSL.c.SSL_CTX_free(ctx);
-        }
+        self.default_client_ssl_ctx = null;
         if (self.tls_default_ciphers) |c| {
             _ = &c;
             _ = freeBytesZ(bun.default_allocator, c);
         }
         self.tls_default_ciphers = dupeBytesZ(bun.default_allocator, ciphers);
+}
+
+pub fn tlsDefaultCA(self: *RareData) ?[][*:0]const u8 {
+        return self.tls_default_ca;
+}
+
+pub fn freeTLSDefaultCA(self: RareData, ca: [][*:0]const u8) void {
+    _ = self;
+        for (cp_iter_slice(ca)) |item| {
+            _ = &item;
+            _ = freeBytesZ(bun.default_allocator, std.mem.span(item));
+        }
+        var list = std.array_list.Managed([*:0]const u8).fromOwnedSlice(bun.default_allocator, (blk_u_11: {
+        break :blk_u_11 @constCast(ca);
+
+}));
+        _ = &list;
+        _ = list.deinit();
+}
+
+pub fn setTLSDefaultCA(self: *RareData, certs: ?[][*:0]const u8) void {
+        self.default_client_ssl_ctx = null;
+        if (self.tls_default_ca) |old| {
+            _ = &old;
+            _ = self.freeTLSDefaultCA(old);
+        }
+        self.tls_default_ca = certs;
 }
 
 pub fn defaultCSRFSecret(self: *RareData) []const u8 {
@@ -1035,6 +1065,11 @@ pub fn deinit(self: *RareData) void {
         _ = self.cron_jobs.deinit();
         _ = self.cron_os_jobs.deinit();
         _ = self.ssl_ctx_cache.deinit();
+        if (self.tls_default_ca) |ca| {
+            _ = &ca;
+            self.tls_default_ca = null;
+            _ = self.freeTLSDefaultCA(ca);
+        }
         if (self.global_dns_data) |data| {
             _ = &data;
             self.global_dns_data = null;
@@ -1117,6 +1152,7 @@ pub const SmallBuf = [2 * S]u8;
 pub const MediumBuf = [8 * S]u8;
 pub const LargeBuf = [32 * S]u8;
 const HotMapEntry = bun.TaggedPointerUnion(.{ jsc.API.HTTPServer, jsc.API.HTTPSServer, jsc.API.DebugHTTPServer, jsc.API.DebugHTTPSServer, jsc.API.TCPSocket, jsc.API.TLSSocket, jsc.API.Listener });
+var empty_ca_sentinel: [1][*:0]const u8 = undefined;
 
 pub fn dupeBytes(allocator: std.mem.Allocator, src: []const u8) []u8 {
         var list = std.array_list.Managed(u8).init(allocator);
@@ -1133,8 +1169,8 @@ pub fn dupeBytesZ(allocator: std.mem.Allocator, src: []const u8) [:0]u8 {
 }
 
 pub fn freeBytes(allocator: std.mem.Allocator, slice: []const u8) void {
-        var tmp = std.array_list.Managed(u8).fromOwnedSlice(allocator, (blk_u_8: {
-        break :blk_u_8 @constCast(slice);
+        var tmp = std.array_list.Managed(u8).fromOwnedSlice(allocator, (blk_u_12: {
+        break :blk_u_12 @constCast(slice);
 
 }));
         _ = &tmp;
@@ -1142,8 +1178,8 @@ pub fn freeBytes(allocator: std.mem.Allocator, slice: []const u8) void {
 }
 
 pub fn freeBytesZ(allocator: std.mem.Allocator, slice: [:0]const u8) void {
-        var full = (blk_u_9: {
-        break :blk_u_9 @constCast(slice.ptr[0..(slice.len + 1)]);
+        var full = (blk_u_13: {
+        break :blk_u_13 @constCast(slice.ptr[0..(slice.len + 1)]);
 
 });
         _ = &full;
@@ -1192,4 +1228,26 @@ pub fn getTLSDefaultCiphersFromJS(globalThis: *jsc.JSGlobalObject, _: *jsc.CallF
             return try bun.String.createUTF8ForJS(globalThis, ciphers);
         }
         return try bun.String.createUTF8ForJS(globalThis, bun.uws.get_default_ciphers());
+}
+
+pub export fn Bun__setTLSDefaultCA(globalThis: *jsc.JSGlobalObject, certs: ?[*]const [*]const u8, lens: ?[*]const usize, count: usize, has_override: i32) callconv(.c) void {
+        const vm = globalThis.bunVM();
+        if ((has_override == 0)) {
+            _ = vm.rareData().setTLSDefaultCA(null);
+            return;
+        }
+        var list = bun.handleOom(std.array_list.Managed([*:0]const u8).initCapacity(bun.default_allocator, count));
+        _ = &list;
+        if (((certs != null) and (lens != null))) {
+            var i: usize = 0;
+            _ = &i;
+            while ((i < count)) : (i = (i + 1)) {
+                const bytes = (blk_u_14: {
+                break :blk_u_14 certs.?[@as(usize, @intCast(i))][0..lens.?[@as(usize, @intCast(i))]];
+
+});
+                _ = list.appendAssumeCapacity(dupeBytesZ(bun.default_allocator, bytes).ptr);
+            }
+        }
+        _ = vm.rareData().setTLSDefaultCA(bun.handleOom(list.toOwnedSlice()));
 }

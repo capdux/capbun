@@ -652,7 +652,28 @@ pub fn Bun__fetchPreconnect_(
         return JSValue.js_undefined;
     }
 
-    http.AsyncHTTP.preconnect(url, true);
+    let preconnect_tls: ServerConfig.SSLConfig.SharedPtr? = null;
+    if (url.isHTTPS()) {
+        const vm = globalObject.bunVM();
+        const default_ciphers = vm.rareData().tlsDefaultCiphers();
+        const default_ca = vm.rareData().tlsDefaultCA();
+        if (default_ciphers != null || default_ca != null) {
+            let cfg: ServerConfig.SSLConfig = .{
+                requires_custom_request_ctx: true,
+                reject_unauthorized: @intFromBool(vm.getTLSRejectUnauthorized()),
+            };
+            if (c := default_ciphers) {
+                cfg.ssl_ciphers = bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, c) }).ptr;
+                cfg.is_using_default_ciphers = false;
+            }
+            if (ca := default_ca) {
+                cfg.ca = ServerConfig.SSLConfig.cloneCA(ca);
+            }
+            preconnect_tls = ServerConfig.SSLConfig.GlobalRegistry.intern(cfg);
+        }
+    }
+
+    http.AsyncHTTP.preconnectWithTLS(url, true, preconnect_tls);
     return JSValue.js_undefined;
 }
 
@@ -1743,6 +1764,25 @@ fn fetchImpl(
         if (!(url.isHTTP() || url.isHTTPS() || url.isS3())) {
             let e = globalThis.toTypeError(.INVALID_ARG_VALUE, "protocol must be http:, https: or s3:", .{});
             return JSPromise.rejectedPromise(globalThis, e).toJS();
+        }
+    }
+    if (url.isHTTPS()) {
+        if (default_ca := vm.rareData().tlsDefaultCA()) {
+            if (sc := ServerConfig.SSLConfig.rawPtr(ssl_config)) {
+                if (sc.ca == null && sc.ca_file_name == null) {
+                    let cfg = sc.*.clone();
+                    cfg.ca = ServerConfig.SSLConfig.cloneCA(default_ca);
+                    cfg.requires_custom_request_ctx = true;
+                    ssl_config = ServerConfig.SSLConfig.GlobalRegistry.intern(cfg);
+                }
+            } else {
+                let cfg: ServerConfig.SSLConfig = .{
+                    requires_custom_request_ctx: true,
+                    reject_unauthorized: @intFromBool(vm.getTLSRejectUnauthorized()),
+                    ca: ServerConfig.SSLConfig.cloneCA(default_ca),
+                };
+                ssl_config = ServerConfig.SSLConfig.GlobalRegistry.intern(cfg);
+            }
         }
     }
 

@@ -532,6 +532,7 @@ pub struct LastRopes {
     valkey_context: ValkeyContext = .{},
 
     tls_default_ciphers: ([:0]const u8)? = null,
+    tls_default_ca: ([][*:0]const u8)? = null,
 
     @"#spawn_sync_event_loop": SpawnSyncEventLoopOwned = .initNull(),
 
@@ -907,6 +908,8 @@ pub struct LastRopes {
             let e: uws.create_bun_socket_error_t = .none;
             const opts: uws.SocketContext.BunSocketContextOptions = .{
                 ssl_ciphers: if (c := _.tls_default_ciphers) c.ptr else null,
+                ca: if (ca := _.tls_default_ca) (if (ca.len == 0) unsafe { @ptrCast(&empty_ca_sentinel[0]) } else unsafe { @ptrCast(@constCast(ca.ptr)) }) else null,
+                ca_count: if (ca := _.tls_default_ca) @intCast(ca.len) else 0,
             };
             const ctx = _.ssl_ctx_cache.getOrCreateDigest(opts, opts.digest(), &e);
             if (ctx == null) {
@@ -976,14 +979,31 @@ pub struct LastRopes {
     }
 
     pub fn setTLSDefaultCiphers(*_, ciphers: []const u8) {
-        if (ctx := _.default_client_ssl_ctx) {
-            _.default_client_ssl_ctx = null;
-            bun.BoringSSL.c.SSL_CTX_free(ctx);
-        }
+        _.default_client_ssl_ctx = null;
         if (c := _.tls_default_ciphers) {
             freeBytesZ(bun.default_allocator, c);
         }
         _.tls_default_ciphers = dupeBytesZ(bun.default_allocator, ciphers);
+    }
+
+    pub fn tlsDefaultCA(*_): ([][*:0]const u8)? {
+        return _.tls_default_ca;
+    }
+
+    fn freeTLSDefaultCA(ca: [][*:0]const u8) {
+        for (item of ca) {
+            freeBytesZ(bun.default_allocator, std.mem.span(item));
+        }
+        let list = std.array_list.Managed([*:0]const u8).fromOwnedSlice(bun.default_allocator, unsafe { @constCast(ca) });
+        list.deinit();
+    }
+
+    pub fn setTLSDefaultCA(*_, certs: ([][*:0]const u8)?) {
+        _.default_client_ssl_ctx = null;
+        if (old := _.tls_default_ca) {
+            freeTLSDefaultCA(old);
+        }
+        _.tls_default_ca = certs;
     }
 
     pub fn defaultCSRFSecret(*_): []const u8 {
@@ -1017,6 +1037,10 @@ pub struct LastRopes {
         _.cron_jobs.deinit();
         _.cron_os_jobs.deinit();
         _.ssl_ctx_cache.deinit();
+        if (ca := _.tls_default_ca) {
+            _.tls_default_ca = null;
+            freeTLSDefaultCA(ca);
+        }
         if (data := _.global_dns_data) {
             _.global_dns_data = null;
             data.deinit();
@@ -1101,6 +1125,31 @@ fn getTLSDefaultCiphersFromJS(globalThis: *jsc.JSGlobalObject, _: *jsc.CallFrame
         return bun.String.createUTF8ForJS(globalThis, ciphers)?;
     }
     return bun.String.createUTF8ForJS(globalThis, bun.uws.get_default_ciphers())?;
+}
+
+let empty_ca_sentinel: [1][*:0]const u8 = undefined;
+
+@export @c fn Bun__setTLSDefaultCA(
+    globalThis: *jsc.JSGlobalObject,
+    certs: ([*]const [*]const u8)?,
+    lens: ([*]const usize)?,
+    count: usize,
+    has_override: i32,
+) {
+    const vm = globalThis.bunVM();
+    if (has_override == 0) {
+        vm.rareData().setTLSDefaultCA(null);
+        return;
+    }
+    let list = bun.handleOom(std.array_list.Managed([*:0]const u8).initCapacity(bun.default_allocator, count));
+    if (certs != null && lens != null) {
+        let i: usize = 0;
+        while (i < count) : (i += 1) {
+            const bytes = unsafe { certs.?[i][0..lens.?[i]] };
+            list.appendAssumeCapacity(dupeBytesZ(bun.default_allocator, bytes).ptr);
+        }
+    }
+    vm.rareData().setTLSDefaultCA(bun.handleOom(list.toOwnedSlice()));
 }
 
 comptime {

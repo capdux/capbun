@@ -408,6 +408,11 @@ _ = (if (b) ({
             var cfg = SSLConfig.zero;
             _ = &cfg;
             cfg.reject_unauthorized = @intFromBool((is_server or vm.getTLSRejectUnauthorized()));
+            if (vm.rareData().tlsDefaultCA()) |default_ca| {
+                _ = &default_ca;
+                cfg.ca = SSLConfig.cloneCA(default_ca);
+                cfg.requires_custom_request_ctx = true;
+            }
             ssl = cfg;
 }) else ({
 }));
@@ -421,6 +426,11 @@ ssl = try SSLConfig.fromGenerated(vm, global, (blk_u_1: {
                 var cfg = SSLConfig.zero;
                 _ = &cfg;
                 cfg.reject_unauthorized = @intFromBool(vm.getTLSRejectUnauthorized());
+                if (vm.rareData().tlsDefaultCA()) |default_ca| {
+                    _ = &default_ca;
+                    cfg.ca = SSLConfig.cloneCA(default_ca);
+                    cfg.requires_custom_request_ctx = true;
+                }
                 ssl = cfg;
             }
             if ((is_server and (ssl != null))) {

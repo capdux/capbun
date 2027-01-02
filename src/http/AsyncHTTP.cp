@@ -244,9 +244,17 @@ export @root @value struct AsyncHTTP {
     }
 
     static fn preconnect(url: bun.URL, is_url_owned: bool) {
+        AsyncHTTP.preconnectWithTLS(url, is_url_owned, null);
+    }
+
+    static fn preconnectWithTLS(url: bun.URL, is_url_owned: bool, tls_props: bun.api.server.ServerConfig.SSLConfig.SharedPtr?) {
         if (!bun.FeatureFlags.is_fetch_preconnect_supported) {
             if (is_url_owned) {
                 unsafe { bun.default_allocator.free(url.href); }
+            }
+            if (tp := tls_props) {
+                let mut_tp = tp;
+                mut_tp.deinit();
             }
             return;
         }
@@ -271,7 +279,7 @@ export @root @value struct AsyncHTTP {
             "",
             HTTPClientResult.Callback.New(*Preconnect, Preconnect.onResult).init(preconnect_ptr),
             .manual,
-            Options{},
+            Options{ tls_props: tls_props },
         );
         preconnect_ptr.async_http.client.flags.is_preconnect_only = true;
 

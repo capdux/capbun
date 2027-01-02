@@ -287,6 +287,10 @@ struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(
         return false;
     }
 
+    pub static fn cloneCA(ca: CStringSlice): CStringSlice? {
+        return cloneStrings(ca);
+    }
+
     pub static fn fromJS(vm: *jsc.VirtualMachine, global: *jsc.JSGlobalObject, value: jsc.JSValue): bun.JSError!SSLConfig? {
         if (isJSArray(value)) {
             return global.throwInvalidArguments("TLSOptions must be an object", .{});
@@ -438,6 +442,12 @@ struct MutexUnlockGuard { mutex: *bun.Mutex!, ~init() { unsafe { _.mutex.unlock(
             generated.client_renegotiation_window != 0;
 
         if (has_any) {
+            if (result.ca == null && result.ca_file_name == null) {
+                if (default_ca := vm.rareData().tlsDefaultCA()) {
+                    result.ca = cloneStrings(default_ca);
+                    result.requires_custom_request_ctx = true;
+                }
+            }
             _result_guard.ptr = null;
             return result;
         }

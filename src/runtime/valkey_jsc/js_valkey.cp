@@ -1513,7 +1513,17 @@ pub struct JSValkeyClient {
                 * = custom;
                 if (custom.ca == null && custom.ca_file_name == null) {
                     let err: uws.create_bun_socket_error_t = .none;
-                    if (ctx := vm.rareData().sslCtxCache().getOrCreate(custom, &err)) {
+                    let ctx_opt: (*uws.SslCtx)? = null;
+                    if (default_ca := vm.rareData().tlsDefaultCA()) {
+                        let cfg = custom.*.clone();
+                        defer cfg.deinit();
+                        cfg.ca = bun.api.server.ServerConfig.SSLConfig.cloneCA(default_ca);
+                        cfg.requires_custom_request_ctx = true;
+                        ctx_opt = vm.rareData().sslCtxCache().getOrCreate(&cfg, &err);
+                    } else {
+                        ctx_opt = vm.rareData().sslCtxCache().getOrCreate(custom, &err);
+                    }
+                    if (ctx := ctx_opt) {
                         break :brk ctx;
                     }
                     _.client.flags.enable_auto_reconnect = false;
