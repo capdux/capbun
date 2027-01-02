@@ -357,6 +357,11 @@ pub struct ModuleRecord {
         w[28] = line_starts_count; // positions.line_starts.count (byte 112)
         return ModuleRecord{ words: w };
     }
+
+    fn setFunctionSource(*_, first: u32, count: u32) {
+        _.words[35] = first; // functionSource.first (byte 140)
+        _.words[36] = count; // functionSource.count (byte 144)
+    }
 }
 
 pub struct FunctionWireRecord {
@@ -466,6 +471,12 @@ pub struct FunctionWireRecord {
         w[22] = block_count;         // body.blockCount (byte 88)
         w[23] = value_count;         // body.valueCount (byte 92)
         return FunctionWireRecord{ words: w };
+    }
+
+    fn setSourceRange(*_, start: u32, end: u32) {
+        _.words[2] = start; // position (byte 8)
+        _.words[3] = start; // sourceRange.start (byte 12)
+        _.words[4] = end;   // sourceRange.end (byte 16)
     }
 }
 

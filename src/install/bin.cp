@@ -339,7 +339,7 @@
 
         // npm's `join('/', key).slice(1)` collapses `.`/`..` to empty; do the same
         // so the `.bin/<name>` destination cannot resolve outside `.bin/`.
-        if (std.mem.eql(u8, result, ".") || std.mem.eql(u8, result, "..")) {
+        if (result.len == 0 || std.mem.eql(u8, result, ".") || std.mem.eql(u8, result, "..") || Dependency.containsControlCharacter(result)) {
             return "";
         }
 
@@ -567,7 +567,9 @@ pub struct BinLinker {
     pub static fn ensureUmask() {
         if (!has_set_umask) {
             has_set_umask = true;
-            linker_umask = bun.sys.umask(0);
+            const prev = bun.sys.umask(0);
+            * = bun.sys.umask(prev);
+            linker_umask = prev;
         }
     }
 
@@ -605,42 +607,106 @@ pub struct BinLinker {
         * = bun.sys.unlinkW(abs_exe_file);
     }
 
-    static fn isTargetContainedInPackage(package_dir: []const u8, abs_target: [:0]const u8): bool {
+    static fn targetEscapesBeneathPackageDir(package_dir: []const u8, abs_target: [:0]const u8): bool? {
+        if (comptime !Environment.isLinux) return null;
+        const pkg_trimmed = strings.withoutTrailingSlash(package_dir);
+        if (pkg_trimmed.len == 0 || !strings.hasPrefix(abs_target, pkg_trimmed)) return null;
+        let rel = abs_target[pkg_trimmed.len..];
+        if (rel.len == 0 || rel[0] != '/') return null;
+        rel = rel[1..];
+        if (rel.len == 0) return null;
+        const rel_parent_opt = std.fs.path.dirname(rel);
+        if (rel_parent_opt == null) return false;
+        const rel_parent = rel_parent_opt.?;
+        if (rel_parent.len == 0) return false;
+
+        let pkg_z_buf: bun.PathBuffer = undefined;
+        if (pkg_trimmed.len >= pkg_z_buf.len) return true;
+        @memcpy(pkg_z_buf[0..pkg_trimmed.len], pkg_trimmed);
+        pkg_z_buf[pkg_trimmed.len] = 0;
+        const pkg_z: [:0]const u8 = pkg_z_buf[0..pkg_trimmed.len :0];
+
+        let dir = bun.openDirAbsolute(pkg_z) catch return true;
+        defer dir.close();
+
+        let rel_z_buf: bun.PathBuffer = undefined;
+        if (rel_parent.len >= rel_z_buf.len) return true;
+        @memcpy(rel_z_buf[0..rel_parent.len], rel_parent);
+        rel_z_buf[rel_parent.len] = 0;
+        const rel_z: [:0]const u8 = rel_z_buf[0..rel_parent.len :0];
+
+        const RESOLVE_BENEATH: u64 = 0x08;
+        const RESOLVE_NO_MAGICLINKS: u64 = 0x02;
+        const O_PATH_FLAG: u64 = 0o10000000;
+        const O_CLOEXEC_FLAG: u64 = 0o2000000;
+        let how = LinuxOpenHow{
+            flags: O_PATH_FLAG | O_CLOEXEC_FLAG,
+            mode: 0,
+            resolve: RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS,
+        };
+        const rc = unsafe {
+            std.os.linux.syscall4(
+                .openat2,
+                @as(usize, @bitCast(@as(isize, dir.fd))),
+                @intFromPtr(rel_z.ptr),
+                @intFromPtr(&how),
+                @sizeOf(LinuxOpenHow),
+            )
+        };
+        const err_code = std.os.linux.E.init(rc);
+        if (err_code == .SUCCESS) {
+            const opened_fd = bun.FD.fromNative(@as(i32, @intCast(rc)));
+            opened_fd.close();
+            return false;
+        }
+        if (err_code == .NOSYS || err_code == .PERM || err_code == .AGAIN || err_code == .INVAL) {
+            return null;
+        }
+        return true;
+    }
+
+    static fn resolvedTargetParentEscapesPackageDir(package_dir: []const u8, abs_target: [:0]const u8): bool {
+        if (comptime Environment.isLinux) {
+            if (escapes := BinLinker.targetEscapesBeneathPackageDir(package_dir, abs_target)) {
+                return escapes;
+            }
+        }
         let pkg_real_buf: bun.PathBuffer = undefined;
         let target_real_buf: bun.PathBuffer = undefined;
         const pkg_dir_trimmed = strings.withoutTrailingSlash(package_dir);
-        const pkg_real = std.fs.cwd().realpath(if (pkg_dir_trimmed.len > 0) pkg_dir_trimmed else package_dir, &pkg_real_buf) catch return false;
-        const target_dir = std.fs.path.dirname(abs_target) ?? return false;
-        const target_dir_real = std.fs.cwd().realpath(target_dir, &target_real_buf) catch return false;
-        const pkg_prefix = strings.withoutTrailingSlash(pkg_real);
-        if (pkg_prefix.len == 0) {
-            return target_dir_real.len > 0 && target_dir_real[0] == std.fs.path.sep;
-        }
-        if (!strings.hasPrefix(target_dir_real, pkg_prefix)) return false;
-        if (target_dir_real.len == pkg_prefix.len) return true;
-        const next_ch = target_dir_real[pkg_prefix.len];
-        return next_ch == std.fs.path.sep || (comptime Environment.isWindows && next_ch == '/');
+        const pkg_real = std.fs.cwd().realpath(if (pkg_dir_trimmed.len > 0) pkg_dir_trimmed else package_dir, &pkg_real_buf) catch return true;
+        const target_dir = std.fs.path.dirname(abs_target) ?? return true;
+        const target_dir_real = std.fs.cwd().realpath(target_dir, &target_real_buf) catch return true;
+        return path.isParentOrEqual(pkg_real, target_dir_real) == .unrelated;
     }
 
-    fn linkBinOrCreateShim(*_, package_dir: []const u8, abs_target: [:0]const u8, abs_dest: [:0]const u8, global: bool) {
+    static fn makeExecutable(abs_target: [:0]const u8) {
+        if (comptime Environment.isWindows) return;
+        const all_rwx = @as(bun.Mode, 0o777);
+        const default_exec = @as(bun.Mode, 0o755);
+        const mode: bun.Mode = if (has_set_umask) (all_rwx & ~linker_umask) else default_exec;
+        if (comptime Environment.isMac) {
+            * = bun.sys.fchmodat(.cwd(), abs_target, mode, std.posix.AT.SYMLINK_NOFOLLOW);
+        } else {
+            // On Linux, raw fchmodat(2) ignores AT_SYMLINK_NOFOLLOW; check lstat so we never chmod through a symlink.
+            switch (bun.sys.lstat(abs_target)) {
+                .result st => {
+                    if (bun.S.ISLNK(@as(u32, @intCast(st.mode)))) return;
+                    if ((@as(bun.Mode, @intCast(st.mode)) & all_rwx) != mode) {
+                        * = bun.sys.chmod(abs_target, mode);
+                    }
+                },
+                .err => { return; },
+            }
+        }
+        tryNormalizeShebang(abs_target);
+    }
+
+    fn linkBinOrCreateShim(*_, package_dir: []const u8, abs_target: [:0]const u8, abs_dest: [:0]const u8, global: bool, target_needs_resolved_containment_check: bool) {
         bun.assertWithLocation(std.fs.path.isAbsolute(abs_target), @src());
         bun.assertWithLocation(std.fs.path.isAbsolute(abs_dest), @src());
         bun.assertWithLocation(abs_target[abs_target.len - 1] != std.fs.path.sep, @src());
         bun.assertWithLocation(abs_dest[abs_dest.len - 1] != std.fs.path.sep, @src());
-
-        if (seen := _.seen) {
-            // Skip seen destinations for this tree
-            // https://github.com/npm/cli/blob/22731831e22011e32fa0ca12178e242c2ee2b33d/node_modules/bin-links/lib/link-gently.js#L30
-            if (seen.contains(abs_dest)) {
-                if (comptime !Environment.isWindows) {
-                    if (!_.is_symlink && bun.sys.exists(abs_target) && BinLinker.isTargetContainedInPackage(package_dir, abs_target)) {
-                        * = bun.sys.chmod(abs_target, linker_umask | 0o777);
-                        tryNormalizeShebang(abs_target);
-                    }
-                }
-                return;
-            }
-        }
 
         // Skip if the target does not exist. This is important because placing a dangling
         // shim in path might break a postinstall
@@ -650,7 +716,20 @@ pub struct BinLinker {
         }
 
         if (comptime !Environment.isWindows) {
-            if (!BinLinker.isTargetContainedInPackage(package_dir, abs_target)) {
+            if (target_needs_resolved_containment_check && BinLinker.resolvedTargetParentEscapesPackageDir(package_dir, abs_target)) {
+                return;
+            }
+        }
+
+        if (seen := _.seen) {
+            // Skip seen destinations for this tree
+            // https://github.com/npm/cli/blob/22731831e22011e32fa0ca12178e242c2ee2b33d/node_modules/bin-links/lib/link-gently.js#L30
+            if (seen.contains(abs_dest)) {
+                if (comptime !Environment.isWindows) {
+                    if (!_.is_symlink) {
+                        BinLinker.makeExecutable(abs_target);
+                    }
+                }
                 return;
             }
         }
@@ -694,7 +773,7 @@ pub struct BinLinker {
 
         if (comptime !Environment.isWindows) {
             if (!_.is_symlink) {
-                tryNormalizeShebang(abs_target);
+                BinLinker.makeExecutable(abs_target);
             }
         }
     }
@@ -883,12 +962,6 @@ pub struct BinLinker {
     }
 
     fn createSymlink(*_, abs_target: [:0]const u8, abs_dest: [:0]const u8, global: bool) {
-        defer {
-            if (_.err == null && !_.is_symlink) {
-                * = bun.sys.chmod(abs_target, linker_umask | 0o777);
-            }
-        }
-
         const abs_dest_dir = path.dirname(abs_dest, .auto);
         let real_dest_dir_buf: bun.PathBuffer = undefined;
         let real_dest_dir: []const u8 = abs_dest_dir;
@@ -1043,6 +1116,7 @@ pub struct BinLinker {
     }
 
     static fn tryJoinInPathBuf(package_dir: []const u8, rel: []const u8): ([:0]const u8)? {
+        if (strings.indexOfChar(rel, 0) != null) return null;
         let trimmed = rel;
         while (trimmed.len > 0 && (trimmed[trimmed.len - 1] == '/' || trimmed[trimmed.len - 1] == '\\')) {
             trimmed = trimmed[0 .. trimmed.len - 1];
@@ -1103,13 +1177,15 @@ pub struct BinLinker {
             return BinLinker.tryJoinInPathBuf(package_dir, target);
         }
 
-        if (primary := BinLinker.tryJoinInPathBuf(package_dir, target)) {
-            if (bun.sys.exists(primary)) {
-                return primary;
+        if (!pathClimbsOut(target)) {
+            if (primary := BinLinker.tryJoinInPathBuf(package_dir, target)) {
+                if (bun.sys.exists(primary)) {
+                    return primary;
+                }
             }
         }
 
-        if (bin_name.len > 0) {
+        if (bin_name.len > 0 && !pathClimbsOut(bin_name)) {
             if (at_root := BinLinker.tryJoinInPathBuf(package_dir, bin_name)) {
                 if (bun.sys.exists(at_root)) {
                     return at_root;
@@ -1118,7 +1194,7 @@ pub struct BinLinker {
         }
 
         const base = BinLinker.targetBasename(target);
-        if (base.len > 0 && !strings.eql(base, bin_name)) {
+        if (base.len > 0 && !strings.eql(base, bin_name) && !pathClimbsOut(base)) {
             if (at_base := BinLinker.tryJoinInPathBuf(package_dir, base)) {
                 if (bun.sys.exists(at_base)) {
                     return at_base;
@@ -1126,7 +1202,7 @@ pub struct BinLinker {
             }
         }
 
-        if (bin_name.len > 0 && !strings.endsWithComptime(bin_name, ".exe") && bin_name.len + 4 < MAX_PATH_BYTES) {
+        if (bin_name.len > 0 && !pathClimbsOut(bin_name) && !strings.endsWithComptime(bin_name, ".exe") && bin_name.len + 4 < MAX_PATH_BYTES) {
             let exe_buf: [MAX_PATH_BYTES]u8 = undefined;
             @memcpy(exe_buf[0..bin_name.len], bin_name);
             @memcpy(exe_buf[bin_name.len .. bin_name.len + 4], ".exe");
@@ -1209,10 +1285,13 @@ pub struct BinLinker {
         switch (_.bin.tag) {
             .none => {},
             .file => {
-                const target = @TypeOf(_.bin.value.file).slice(&_.bin.value.file, _.string_buf);
-                if (target.len == 0) return;
+                const raw_target = @TypeOf(_.bin.value.file).slice(&_.bin.value.file, _.string_buf);
+                const target_opt = binTargetInPackage(raw_target);
+                if (target_opt == null) return;
+                const target = target_opt.?;
 
                 const unscoped_package_name = Dependency.unscopedPackageName(_.package_name.slice());
+                if (unscoped_package_name.len == 0) return;
 
                 // for normalizing `target`
                 const abs_target_opt = _.resolveBinTarget(package_dir, target, unscoped_package_name);
@@ -1232,13 +1311,16 @@ pub struct BinLinker {
                 const abs_dest_len = unsafe { @intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(_.abs_dest_buf.ptr) };
                 const abs_dest: [:0]const u8 = _.abs_dest_buf[0..abs_dest_len :0];
 
-                _.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global);
+                _.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global, binTargetNeedsResolvedContainmentCheck(target));
             },
             .named_file => {
                 const name = @TypeOf(_.bin.value.named_file[0]).slice(&_.bin.value.named_file[0], _.string_buf);
                 const normalized_name = Bin.normalizedBinName(name);
-                const target = @TypeOf(_.bin.value.named_file[1]).slice(&_.bin.value.named_file[1], _.string_buf);
-                if (normalized_name.len == 0 || target.len == 0) return;
+                const raw_target = @TypeOf(_.bin.value.named_file[1]).slice(&_.bin.value.named_file[1], _.string_buf);
+                if (normalized_name.len == 0) return;
+                const target_opt = binTargetInPackage(raw_target);
+                if (target_opt == null) return;
+                const target = target_opt.?;
 
                 // for normalizing `target`
                 const abs_target_opt = _.resolveBinTarget(package_dir, target, normalized_name);
@@ -1258,7 +1340,7 @@ pub struct BinLinker {
                 const abs_dest_len = unsafe { @intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(_.abs_dest_buf.ptr) };
                 const abs_dest: [:0]const u8 = _.abs_dest_buf[0..abs_dest_len :0];
 
-                _.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global);
+                _.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global, binTargetNeedsResolvedContainmentCheck(target));
             },
             .map => {
                 let i = _.bin.value.map.begin();
@@ -1269,8 +1351,11 @@ pub struct BinLinker {
                 while (i < end) : (i += 2) {
                     const bin_dest = @TypeOf(_.extern_string_buf[i]).slice(&_.extern_string_buf[i], _.string_buf);
                     const normalized_bin_dest = Bin.normalizedBinName(bin_dest);
-                    const bin_target = @TypeOf(_.extern_string_buf[i + 1]).slice(&_.extern_string_buf[i + 1], _.string_buf);
-                    if (bin_target.len == 0 || normalized_bin_dest.len == 0) continue;
+                    const raw_bin_target = @TypeOf(_.extern_string_buf[i + 1]).slice(&_.extern_string_buf[i + 1], _.string_buf);
+                    if (normalized_bin_dest.len == 0) continue;
+                    const bin_target_opt = binTargetInPackage(raw_bin_target);
+                    if (bin_target_opt == null) continue;
+                    const bin_target = bin_target_opt.?;
 
                     const abs_target_opt = _.resolveBinTarget(package_dir, bin_target, normalized_bin_dest);
                     if (abs_target_opt == null) {
@@ -1290,12 +1375,14 @@ pub struct BinLinker {
                     const abs_dest_len = unsafe { @intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(_.abs_dest_buf.ptr) };
                     const abs_dest: [:0]const u8 = _.abs_dest_buf[0..abs_dest_len :0];
 
-                    _.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global);
+                    _.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global, binTargetNeedsResolvedContainmentCheck(bin_target));
                 }
             },
             .dir => {
-                const target = @TypeOf(_.bin.value.dir).slice(&_.bin.value.dir, _.string_buf);
-                if (target.len == 0) return;
+                const raw_target = @TypeOf(_.bin.value.dir).slice(&_.bin.value.dir, _.string_buf);
+                const target_opt = binTargetInPackage(raw_target);
+                if (target_opt == null) return;
+                const target = target_opt.?;
 
                 // for normalizing `target`
                 const abs_target_dir_opt = BinLinker.tryJoinInPathBuf(package_dir, target);
@@ -1309,6 +1396,7 @@ pub struct BinLinker {
                     if (open_err == error.ENOENT) {
                         // https://github.com/npm/cli/blob/366c07e2f3cb9d1c6ddbd03e624a4d73fbd2676e/node_modules/bin-links/lib/link-gently.js#L43
                         // avoid erroring when the directory does not exist
+                        _.skipped_due_to_missing_bin = true;
                         return;
                     }
                     _.err = open_err;
@@ -1322,6 +1410,7 @@ pub struct BinLinker {
                 while (entry := iter.next() catch null) {
                     switch (entry.kind) {
                         .sym_link | .file => {
+                            if (strings.indexOfChar(entry.name, '\\') != null) continue;
                             // `this.abs_target_buf` is available now because `path.joinAbsStringZ` copied everything into `parse_join_input_buffer`
                             if (abs_target_dir.len + 1 + entry.name.len >= MAX_PATH_BYTES) continue;
                             const abs_target = path.joinAbsStringBufZ(abs_target_dir, _.abs_target_buf, &.{entry.name}, .auto);
@@ -1337,7 +1426,7 @@ pub struct BinLinker {
                             const abs_dest_len = unsafe { @intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(_.abs_dest_buf.ptr) };
                             const abs_dest: [:0]const u8 = _.abs_dest_buf[0..abs_dest_len :0];
 
-                            _.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global);
+                            _.linkBinOrCreateShim(package_dir, abs_target, abs_dest, global, true);
                         },
                         else => {},
                     }
@@ -1542,20 +1631,52 @@ pub struct CloseGuardPtr<T> { ptr: *T?! = null, ~init() { if (p := _.ptr) { unsa
 pub struct FreeGuard<T> { slice: T? = null, alloc: std.mem.Allocator, ~init() { if (s := _.slice) { unsafe { _.alloc.free(s); } } } }
 pub struct UnlinkGuard { path: ([:0]const u8)? = null, ~init() { if (p := _.path) { * = bun.sys.unlinkat(.cwd(), p); } } }
 
-/// Returns true if a `bin` target escapes its package directory (Windows drive/colon or `..` climb or NUL).
-pub fn binTargetEscapesPackageDir(target: []const u8): bool {
-    if (comptime Environment.isWindows) { if (strings.indexOfChar(target, ':') != null) return true; }
-    if (std.fs.path.isAbsolute(target) || strings.indexOfChar(target, 0) != null) return true;
+/// The OS stops reading a path at a NUL byte, so `..\0x` would open `..`.
+pub fn pathClimbsOut(p: []const u8): bool {
+    if (strings.indexOfChar(p, 0) != null) return true;
+    if (p.len > 0 && (p[0] == '/' || p[0] == '\\')) return true;
     let depth: isize = 0;
-    let it = std.mem.tokenizeAny(u8, target, "/\\");
+    let it = std.mem.tokenizeAny(u8, p, "/\\");
     while (comp := it.next()) {
         if (strings.eqlComptime(comp, ".")) continue;
-        if (strings.eqlComptime(comp, "..")) { depth -= 1; if (depth < 0) return true; } else { depth += 1; }
+        if (strings.eqlComptime(comp, "..")) {
+            depth -= 1;
+            if (depth < 0) return true;
+        } else {
+            depth += 1;
+        }
     }
     return false;
 }
+
+/// Returns true if a `bin` target escapes its package directory (Windows drive/colon or `..` climb or NUL).
+pub fn binTargetEscapesPackageDir(target: []const u8): bool {
+    let first_it = std.mem.splitAny(u8, target, "/\\");
+    if (first := first_it.next()) {
+        if (strings.indexOfChar(first, ':') != null) return true;
+    }
+    if (comptime Environment.isWindows) {
+        if (strings.indexOfChar(target, ':') != null) return true;
+    }
+    return pathClimbsOut(target);
+}
+
 pub fn binTargetInPackage(target: []const u8): ([]const u8)? {
     return if (target.len > 0 && !binTargetEscapesPackageDir(target)) target else null;
+}
+
+@c struct LinuxOpenHow {
+    flags: u64,
+    mode: u64,
+    resolve: u64,
+}
+
+fn binTargetNeedsResolvedContainmentCheck(target: []const u8): bool {
+    let it = std.mem.tokenizeAny(u8, target, "/\\");
+    const first_opt = it.next();
+    if (first_opt == null) return false;
+    const first = first_opt.?;
+    return strings.eqlComptime(first, ".") || strings.eqlComptime(first, "..") || it.next() != null;
 }
 const ArrayListUnmanaged = unsafe { std.ArrayListUnmanaged };
 type WriteIndentFn = *const fn (*std.Io.Writer, *u32) std.Io.Writer.Error!void;

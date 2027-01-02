@@ -613,7 +613,7 @@ pub fn doPatchCommit(
             .result fd => fd,
             .err e => {
                 Output.prettyError(
-                    "<r><red>error<r>: failed to get cwd path {f}<r>\n",
+                    "<r><red>error<r>: could not get the path of the current directory: {f}<r>\n",
                     .{ e},
                 );
                 Global.crash();
@@ -629,12 +629,56 @@ pub fn doPatchCommit(
             Global.crash();
         }
         const git = git_opt.?;
-        const paths = bun.patch.gitDiffPreprocessPaths(bun.default_allocator, old_folder, new_folder, false);
+
+        let symlinks_dir_buf: bun.PathBuffer = undefined;
+        let symlinks_dir: []const u8 = "";
+        let old_link_buf: bun.PathBuffer = undefined;
+        let new_link_buf: bun.PathBuffer = undefined;
+        let old_diff_folder: []const u8 = old_folder;
+        let new_diff_folder: []const u8 = new_folder;
+        defer {
+            if (symlinks_dir.len > 0) {
+                FD.cwd().deleteTree(symlinks_dir) catch {};
+            }
+        }
+        if (comptime !Environment.isWindows) {
+            const need_old = gitDiffNeedsSymlink(old_folder);
+            const need_new = gitDiffNeedsSymlink(new_folder);
+            if (need_old || need_new) {
+                let tmp_name_buf: [128]u8 = undefined;
+                const tmp_name = bun.fs.FileSystem.tmpname(".bun-patch-diff", &tmp_name_buf, bun.fastRandom()) catch e => {
+                    Output.err(e, "failed to create the diff", {});
+                    Global.crash();
+                };
+                symlinks_dir = std.fmt.bufPrint(&symlinks_dir_buf, "node_modules/{s}", .{ tmp_name }) catch {
+                    Output.prettyError("<r><red>error<r>: failed to create the diff: NameTooLong<r>\n", .{});
+                    Global.crash();
+                };
+                FD.cwd().makePath(u8, symlinks_dir) catch e => {
+                    Output.err(e, "failed to create the diff", {});
+                    Global.crash();
+                };
+                if (need_old) {
+                    old_diff_folder = makeGitDiffSymlink(&old_link_buf, symlinks_dir, "old", old_folder) catch e => {
+                        Output.err(e, "failed to create the diff", {});
+                        Global.crash();
+                    };
+                }
+                if (need_new) {
+                    new_diff_folder = makeGitDiffSymlink(&new_link_buf, symlinks_dir, "new", new_folder) catch e => {
+                        Output.err(e, "failed to create the diff", {});
+                        Global.crash();
+                    };
+                }
+            }
+        }
+
+        const paths = bun.patch.gitDiffPreprocessPaths(bun.default_allocator, old_diff_folder, new_diff_folder, false);
         const opts = bun.patch.spawnOpts(paths[0], paths[1], cwd, git, &manager.event_loop);
 
         let spawn_result = switch (bun.spawnSync(&opts) catch e => {
             Output.prettyError(
-                "<r><red>error<r>: failed to make diff {s}<r>\n",
+                "<r><red>error<r>: failed to create the diff: {s}<r>\n",
                 .{ @errorName(e)},
             );
             Global.crash();
@@ -642,7 +686,7 @@ pub fn doPatchCommit(
             .result r => r,
             .err e => {
                 Output.prettyError(
-                    "<r><red>error<r>: failed to make diff {f}<r>\n",
+                    "<r><red>error<r>: failed to create the diff: {f}<r>\n",
                     .{ e},
                 );
                 Global.crash();
@@ -651,7 +695,7 @@ pub fn doPatchCommit(
 
         const contents = switch (bun.patch.diffPostProcess(&spawn_result, paths[0], paths[1]) catch e => {
             Output.prettyError(
-                "<r><red>error<r>: failed to make diff {s}<r>\n",
+                "<r><red>error<r>: failed to create the diff: {s}<r>\n",
                 .{ @errorName(e)},
             );
             Global.crash();
@@ -661,7 +705,7 @@ pub fn doPatchCommit(
                 const _guard_stderr = DeinitValGuard<@TypeOf(stderr)>{ val: stderr };
 
                 Output.prettyError(
-                    "<r><red>error<r>: failed to make diff {f}<r>\n",
+                    "<r><red>error<r>: failed to create the diff: {f}<r>\n",
                     .{ 
                         Truncate{ stderr: stderr },
                     },
@@ -703,7 +747,7 @@ pub fn doPatchCommit(
                 if (!found_binary) {
                     found_binary = true;
                     Output.prettyError(
-                        "<r><red>error<r>: patches cannot contain binary file changes. found in {s}:\n",
+                        "<r><red>error<r>: patches cannot contain binary file changes. found in <b>{s}<r>:\n",
                         .{ new_folder },
                     );
                 }
@@ -1063,7 +1107,7 @@ pub fn preparePatch(manager: *PackageManager)! {
 
     overwritePackageInNodeModulesFolder(cache_dir, cache_dir_subpath, target_folder) catch e => {
         Output.prettyError(
-            "<r><red>error<r>: error overwriting folder in node_modules: {s}\n<r>",
+            "<r><red>error<r>: could not overwrite the package folder in node_modules: {s}\n<r>",
             .{ @errorName(e)},
         );
         Global.crash();
@@ -1101,7 +1145,7 @@ fn pathExists(path: []const u8): bool {
         break :native slice;
     } else path;
 
-    let p = bun.Path({ sep: .auto }).@"from"(native);
+    let p = PathAny.@"from"(native);
     const _guard_p = DeinitGuard<*@TypeOf(p)!>{ ptr: &p };
     if (comptime Environment.isWindows) {
         return bun.sys.getFileAttributes(p.sliceZ()) != null;
@@ -1271,7 +1315,7 @@ fn isRealDirNotSymlink(path: []const u8): bool {
         break :native slice;
     } else path;
 
-    let p = bun.Path({ sep: .auto }).@"from"(native);
+    let p = PathAny.@"from"(native);
     const _guard_p = DeinitGuard<*@TypeOf(p)!>{ ptr: &p };
     if (comptime Environment.isWindows) {
         if (attrs := bun.sys.getFileAttributes(p.sliceZ())) {
@@ -1299,7 +1343,7 @@ fn detachModuleFolderFromSharedStore(module_folder: []const u8) {
         break :native slice;
     } else module_folder;
 
-    let path = bun.Path({ sep: .auto }).@"from"(native);
+    let path = PathAny.@"from"(native);
     const _guard_path = DeinitGuard<*@TypeOf(path)!>{ ptr: &path };
     let components: usize = 1;
     for (c of native) {
@@ -1423,6 +1467,31 @@ enum PatchArgKind {
         if (bun.Environment.isWindows && bun.strings.hasPrefix(argument, "node_modules\\")) return .path;
         return .name_and_version;
     }
+}
+
+const PathAny = bun.Path(.{});
+
+fn gitDiffNeedsSymlink(path: []const u8): bool {
+    for (b of path) {
+        if (b == '\\' || b == '"' || b < 0x20 || b == 0x7f) return true;
+    }
+    return false;
+}
+
+fn makeGitDiffSymlink(out_buf: *bun.PathBuffer, symlinks_dir: []const u8, link_name: []const u8, target: []const u8): ![]const u8 {
+    let target_buf: bun.PathBuffer = undefined;
+    if (target.len >= target_buf.len) return error.NameTooLong;
+    @memcpy(target_buf[0..target.len], target);
+    target_buf[target.len] = 0;
+    const target_z: [:0]const u8 = target_buf[0..target.len :0];
+
+    let link_buf: bun.PathBuffer = undefined;
+    const link_z = std.fmt.bufPrintZ(&link_buf, "{s}/{s}", .{ symlinks_dir, link_name }) catch return error.NameTooLong;
+    switch (bun.sys.symlink(target_z, link_z)) {
+        .result => {},
+        .err e => return e.toZigErr(),
+    }
+    return std.fmt.bufPrint(out_buf, "./{s}/{s}/.", .{ symlinks_dir, link_name }) catch return error.NameTooLong;
 }
 
 type string = []const u8;

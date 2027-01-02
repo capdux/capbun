@@ -388,7 +388,16 @@ var entry_arr: [1]*lib.Archive.Entry = [1]*lib.Archive.Entry{ undefined };
 return;
 },
 .eof => {
-client.phase = .done;
+if ((client.entry_count == 0)) {
+                if ((client.fail_detail.len == 0)) {
+                    client.fail_detail = (blk_catch_1: { break :blk_catch_1 (((blk_u_0: {
+                    break :blk_u_0 client.allocator.dupe(u8, "archive is empty");
+
+})) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 ""; }); });
+                }
+                return error.Fail;
+            }
+            client.phase = .done;
             return;
 },
 .ok, .warn => {
@@ -398,10 +407,10 @@ _ = try client.beginEntry(entry_arr[0]);
 const err_s: []const u8 = archive.errorString();
             _ = log("readNextHeader: {s}", .{ err_s });
             if (((client.fail_detail.len == 0) and (err_s.len > 0))) {
-                client.fail_detail = (blk_catch_1: { break :blk_catch_1 (((blk_u_0: {
-                break :blk_u_0 client.allocator.dupe(u8, err_s);
+                client.fail_detail = (blk_catch_2: { break :blk_catch_2 (((blk_u_1: {
+                break :blk_u_1 client.allocator.dupe(u8, err_s);
 
-})) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 ""; }); });
+})) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 ""; }); });
             }
             return error.Fail;
 },
@@ -427,10 +436,10 @@ const db_err_msg: []const u8 = archive.errorString();
                 const db_err: struct { []const u8 } = .{ db_err_msg };
                 _ = log("read_data_block: {s}", db_err);
                 if (((client.fail_detail.len == 0) and (db_err_msg.len > 0))) {
-                    client.fail_detail = (blk_catch_2: { break :blk_catch_2 (((blk_u_1: {
-                    break :blk_u_1 client.allocator.dupe(u8, db_err_msg);
+                    client.fail_detail = (blk_catch_3: { break :blk_catch_3 (((blk_u_2: {
+                    break :blk_u_2 client.allocator.dupe(u8, db_err_msg);
 
-})) catch |__ce_2| { _ = &__ce_2; break :blk_catch_2 ""; }); });
+})) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 ""; }); });
                 }
                 return error.Fail;
 },
@@ -451,27 +460,27 @@ pub fn openArchive(client: *TarballStream) !void {
         _ = &guard_ar;
         var __guard_ar_moved = false; _ = &__guard_ar_moved;
         defer if (!__guard_ar_moved) { __guard_ar_moved = true; cp_drop(guard_ar); };
-        if (((blk_u_2: {
-        break :blk_u_2 lib.archive_read_append_filter(@ptrCast(ar), 1);
-
-}) != 0)) {
-            return error.Fail;
-        }
         if (((blk_u_3: {
-        break :blk_u_3 lib.archive_read_set_format(@ptrCast(ar), 196608);
+        break :blk_u_3 lib.archive_read_append_filter(@ptrCast(ar), 1);
 
 }) != 0)) {
             return error.Fail;
         }
-        _ = ar.readSetOptions("read_concatenated_archives");
         if (((blk_u_4: {
         break :blk_u_4 lib.archive_read_set_format(@ptrCast(ar), 196608);
 
 }) != 0)) {
             return error.Fail;
         }
-        switch (@as(lib.Archive.Result, @enumFromInt((blk_u_5: {
-        break :blk_u_5 lib.archive_read_open(@ptrCast(ar), client, null, archiveReadCallback, null);
+        _ = ar.readSetOptions("read_concatenated_archives");
+        if (((blk_u_5: {
+        break :blk_u_5 lib.archive_read_set_format(@ptrCast(ar), 196608);
+
+}) != 0)) {
+            return error.Fail;
+        }
+        switch (@as(lib.Archive.Result, @enumFromInt((blk_u_6: {
+        break :blk_u_6 lib.archive_read_open(@ptrCast(ar), client, null, archiveReadCallback, null);
 
 })))) {
 .ok, .warn => {
@@ -500,8 +509,8 @@ pub fn openDestination(client: *TarballStream) !void {
         var buf: bun.PathBuffer = undefined;
         _ = &buf;
         const tmpname = try FileSystem.tmpname(basename[0..@min(basename.len, 32)], buf[0..], bun.fastRandom());
-        client.tmpname = try (blk_u_6: {
-        break :blk_u_6 client.allocator.dupeZ(u8, tmpname);
+        client.tmpname = try (blk_u_7: {
+        break :blk_u_7 client.allocator.dupeZ(u8, tmpname);
 
 });
         client.dest = .fromStdDir(try bun.MakePath.makeOpenPath(tarball.temp_dir, client.tmpname, .{}));
@@ -545,58 +554,69 @@ pub fn beginEntry(client: *TarballStream, entry: *lib.Archive.Entry) !void {
             client.out_fd = null;
             return;
         }
-        var tokenizer = std.mem.tokenizeScalar(bun.OSPathChar, pathname, 47);
-        _ = &tokenizer;
-        if ((tokenizer.next() == null)) {
-            client.phase = .want_data;
-            client.out_fd = null;
-            return;
-        }
-        const rest = tokenizer.rest();
         var norm_buf: bun.OSPathBuffer = undefined;
         _ = &norm_buf;
-        if ((rest.len >= norm_buf.len)) {
-            client.phase = .want_data;
-            client.out_fd = null;
-            return;
-        }
-        var part_it = std.mem.tokenizeAny(bun.OSPathChar, rest, (if (comptime Environment.isWindows) "/\\" else "/"));
-        _ = &part_it;
-        while (part_it.next()) |part| {
-            _ = &part;
-            if ((((part.len == 2) and (part[0] == 46)) and (part[1] == 46))) {
+        var path: [:0]bun.OSPathChar = undefined;
+        _ = &path;
+        if (client.npm_mode) {
+            const npm_dest = try npmEntryDestinationOS(pathname[0..pathname.len], (&norm_buf));
+            if (npm_dest) |p| {
+                _ = &p;
+                path = p;
+            } else {
                 client.phase = .want_data;
                 client.out_fd = null;
                 return;
             }
-        }
-        const stripped_pathname = rest.ptr[0..rest.len :0];
-        const normalized = bun.path.normalizeBufT(bun.OSPathChar, stripped_pathname, (&norm_buf), .auto);
-        if ((normalized.len >= norm_buf.len)) {
-            client.phase = .want_data;
-            client.out_fd = null;
-            return;
-        }
-        norm_buf[@as(usize, @intCast(normalized.len))] = 0;
-        const path = norm_buf[0..normalized.len :0];
-        if (((path.len == 0) or ((path.len == 1) and (path[0] == 46)))) {
-            client.phase = .want_data;
-            client.out_fd = null;
-            return;
-        }
-        if (((((path.len >= 2) and (path[0] == 46)) and (path[1] == 46)) and ((path.len == 2) or (path[2] == std.fs.path.sep)))) {
-            client.phase = .want_data;
-            client.out_fd = null;
-            return;
-        }
-        if (comptime Environment.isWindows) {
-            if (std.fs.path.isAbsoluteWindowsWTF16(path)) {
+        } else {
+            var tokenizer = std.mem.tokenizeScalar(bun.OSPathChar, pathname, 47);
+            _ = &tokenizer;
+            if ((tokenizer.next() == null)) {
                 client.phase = .want_data;
                 client.out_fd = null;
                 return;
             }
-            if (client.npm_mode) {
-                _ = applyWindowsNpmPathEscapes(path);
+            const rest = tokenizer.rest();
+            if ((rest.len >= norm_buf.len)) {
+                client.phase = .want_data;
+                client.out_fd = null;
+                return;
+            }
+            var part_it = std.mem.tokenizeAny(bun.OSPathChar, rest, (comptime strings.literal(bun.OSPathChar, "/\\")));
+            _ = &part_it;
+            while (part_it.next()) |part| {
+                _ = &part;
+                if ((((part.len == 2) and (part[0] == 46)) and (part[1] == 46))) {
+                    client.phase = .want_data;
+                    client.out_fd = null;
+                    return;
+                }
+            }
+            const stripped_pathname = rest.ptr[0..rest.len :0];
+            const normalized = bun.path.normalizeBufT(bun.OSPathChar, stripped_pathname, (&norm_buf), .auto);
+            if ((normalized.len >= norm_buf.len)) {
+                client.phase = .want_data;
+                client.out_fd = null;
+                return;
+            }
+            norm_buf[@as(usize, @intCast(normalized.len))] = 0;
+            path = norm_buf[0..normalized.len :0];
+            if (((path.len == 0) or ((path.len == 1) and (path[0] == 46)))) {
+                client.phase = .want_data;
+                client.out_fd = null;
+                return;
+            }
+            if (((((path.len >= 2) and (path[0] == 46)) and (path[1] == 46)) and ((path.len == 2) or (path[2] == std.fs.path.sep)))) {
+                client.phase = .want_data;
+                client.out_fd = null;
+                return;
+            }
+            if (comptime Environment.isWindows) {
+                if (std.fs.path.isAbsoluteWindowsWTF16(path)) {
+                    client.phase = .want_data;
+                    client.out_fd = null;
+                    return;
+                }
             }
         }
         const path_slice = path[0..path.len];
@@ -607,21 +627,14 @@ _ = makeDirectory(entry, dest, path, path_slice);
         client.phase = .want_data;
         client.out_fd = null;
 },
-.sym_link => {
-if (Environment.isPosix) {
-            _ = makeSymlink(entry, dest, path, path_slice);
-        }
-        client.phase = .want_data;
-        client.out_fd = null;
-},
 .file => {
-const mode = (if (comptime Environment.isWindows) (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(bun.Mode, @enumFromInt(0)) else if (comptime @typeInfo(bun.Mode) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(0)) else cp_cast_int(bun.Mode, 0)) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 0) else @as(bun.Mode, 0)) else @as(bun.Mode, @intCast((entry.perm() | 438))));
+const mode = (if (comptime Environment.isWindows) (if (comptime @typeInfo(bun.Mode) == .@"enum" and (@typeInfo(@TypeOf(0)) == .int or @typeInfo(@TypeOf(0)) == .comptime_int)) @as(bun.Mode, @enumFromInt(0)) else if (comptime @typeInfo(bun.Mode) == .int) (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(bun.Mode, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(bun.Mode, @intFromPtr(0)) else cp_cast_int(bun.Mode, 0)) else if (comptime @typeInfo(bun.Mode) == .float) cp_cast_float(bun.Mode, 0) else @as(bun.Mode, 0)) else @as(bun.Mode, @intCast(((entry.perm() & 511) | 438))));
         const fd = try openOutputFile(dest, path, path_slice, mode);
         client.entry_count = (client.entry_count + 1);
         if (comptime Environment.isLinux) {
             const size: usize = @intCast(@max(entry.size(), 0));
             if ((size > 1000000)) {
-                _ = (blk_catch_5: { break :blk_catch_5 ((bun.sys.preallocate_file(fd.cast(), 0, (if (comptime @typeInfo(@TypeOf(size)) == .@"enum") cp_cast_int(i32, @intFromEnum(size)) else if (comptime @typeInfo(@TypeOf(size)) == .pointer and @typeInfo(@TypeOf(size)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(size)) else cp_cast_int(i32, size)))) catch |__ce_5| { _ = &__ce_5;  }); });
+                _ = (blk_catch_6: { break :blk_catch_6 ((bun.sys.preallocate_file(fd.cast(), 0, (if (comptime @typeInfo(@TypeOf(size)) == .@"enum") cp_cast_int(i32, @intFromEnum(size)) else if (comptime @typeInfo(@TypeOf(size)) == .pointer and @typeInfo(@TypeOf(size)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(size)) else cp_cast_int(i32, size)))) catch |__ce_6| { _ = &__ce_6;  }); });
             }
         }
         client.out_fd = fd;
@@ -643,7 +656,7 @@ pub fn openOutputFile(dest_fd: bun.FD, path: [:0]bun.OSPathChar, path_slice: bun
 .result => |fd| fd,
 .err => |e| (switch (e.errno) {
 @intFromEnum(bun.sys.E.PERM), @intFromEnum(bun.sys.E.NOENT) => brk: {
-            _ = (blk_catch_6: { break :blk_catch_6 ((dest_fd.makePath(u16, ((bun.Dirname.dirname(u16, path_slice)) orelse { return bun.errnoToZigErr(e.errno); }))) catch |__ce_6| { _ = &__ce_6;  }); });
+            _ = (blk_catch_7: { break :blk_catch_7 ((dest_fd.makePath(u16, ((bun.Dirname.dirname(u16, path_slice)) orelse { return bun.errnoToZigErr(e.errno); }))) catch |__ce_7| { _ = &__ce_7;  }); });
             break :brk try bun.sys.openatWindows(dest_fd, path, flags, 0).unwrap();
 },
 else => {
@@ -656,7 +669,7 @@ return bun.errnoToZigErr(e.errno);
 .result => |fd| fd,
 .err => |e| (switch (e.getErrno()) {
 .ACCES, .NOENT => brk: {
-        _ = (blk_catch_7: { break :blk_catch_7 ((dest_fd.makePath(u8, ((std.fs.path.dirname(path_slice)) orelse { return bun.errnoToZigErr(e.errno); }))) catch |__ce_7| { _ = &__ce_7;  }); });
+        _ = (blk_catch_8: { break :blk_catch_8 ((dest_fd.makePath(u8, ((std.fs.path.dirname(path_slice)) orelse { return bun.errnoToZigErr(e.errno); }))) catch |__ce_8| { _ = &__ce_8;  }); });
         break :brk try bun.sys.openat(dest_fd, path, flags, mode).unwrap();
 },
 else => {
@@ -667,7 +680,7 @@ return bun.errnoToZigErr(e.errno);
 }
 
 pub fn makeDirectory(entry: *lib.Archive.Entry, dest_fd: bun.FD, path: [:0]bun.OSPathChar, path_slice: bun.OSPathSlice) void {
-        var mode = (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(entry.perm())) == .@"enum") cp_cast_int(i32, @intFromEnum(entry.perm())) else if (comptime @typeInfo(@TypeOf(entry.perm())) == .pointer and @typeInfo(@TypeOf(entry.perm())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(entry.perm())) else cp_cast_int(i32, entry.perm())))) == .@"enum") cp_cast_int(i32, @intFromEnum((if (comptime @typeInfo(@TypeOf(entry.perm())) == .@"enum") cp_cast_int(i32, @intFromEnum(entry.perm())) else if (comptime @typeInfo(@TypeOf(entry.perm())) == .pointer and @typeInfo(@TypeOf(entry.perm())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(entry.perm())) else cp_cast_int(i32, entry.perm())))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(entry.perm())) == .@"enum") cp_cast_int(i32, @intFromEnum(entry.perm())) else if (comptime @typeInfo(@TypeOf(entry.perm())) == .pointer and @typeInfo(@TypeOf(entry.perm())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(entry.perm())) else cp_cast_int(i32, entry.perm())))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(entry.perm())) == .@"enum") cp_cast_int(i32, @intFromEnum(entry.perm())) else if (comptime @typeInfo(@TypeOf(entry.perm())) == .pointer and @typeInfo(@TypeOf(entry.perm())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(entry.perm())) else cp_cast_int(i32, entry.perm())))).pointer.size != .slice) cp_cast_int(i32, @intFromPtr((if (comptime @typeInfo(@TypeOf(entry.perm())) == .@"enum") cp_cast_int(i32, @intFromEnum(entry.perm())) else if (comptime @typeInfo(@TypeOf(entry.perm())) == .pointer and @typeInfo(@TypeOf(entry.perm())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(entry.perm())) else cp_cast_int(i32, entry.perm())))) else cp_cast_int(i32, (if (comptime @typeInfo(@TypeOf(entry.perm())) == .@"enum") cp_cast_int(i32, @intFromEnum(entry.perm())) else if (comptime @typeInfo(@TypeOf(entry.perm())) == .pointer and @typeInfo(@TypeOf(entry.perm())).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(entry.perm())) else cp_cast_int(i32, entry.perm()))));
+        var mode = @as(i32, @intCast((entry.perm() & 4095)));
         _ = &mode;
         if (((mode & 256) != 0)) {
             mode = (mode | 64);
@@ -679,7 +692,7 @@ pub fn makeDirectory(entry: *lib.Archive.Entry, dest_fd: bun.FD, path: [:0]bun.O
             mode = (mode | 1);
         }
         if (comptime Environment.isWindows) {
-            _ = (blk_catch_8: { break :blk_catch_8 ((dest_fd.makePath(u16, path)) catch |__ce_8| { _ = &__ce_8;  }); });
+            _ = (blk_catch_9: { break :blk_catch_9 ((dest_fd.makePath(u16, path)) catch |__ce_9| { _ = &__ce_9;  }); });
         } else {
             switch (bun.sys.mkdiratZ(dest_fd, path, @intCast(mode))) {
 .result => {
@@ -691,7 +704,7 @@ switch (e.getErrno()) {
 
 },
 else => {
-_ = (blk_catch_9: { break :blk_catch_9 ((dest_fd.makePath(u8, ((std.fs.path.dirname(path_slice)) orelse { return; }))) catch |__ce_9| { _ = &__ce_9;  }); });
+_ = (blk_catch_10: { break :blk_catch_10 ((dest_fd.makePath(u8, ((std.fs.path.dirname(path_slice)) orelse { return; }))) catch |__ce_10| { _ = &__ce_10;  }); });
             _ = bun.sys.mkdiratZ(dest_fd, path, 511);
 },
 }
@@ -700,67 +713,172 @@ _ = (blk_catch_9: { break :blk_catch_9 ((dest_fd.makePath(u8, ((std.fs.path.dirn
         }
 }
 
-pub fn isPosixSeparator(comptime T: type, ch: T) bool {
+pub fn isAnySepOS(ch: bun.OSPathChar) bool {
+        return ((ch == 47) or (ch == 92));
+}
+
+pub fn isPlatformSepOS(ch: bun.OSPathChar) bool {
+        if (comptime Environment.isWindows) {
+            return ((ch == 47) or (ch == 92));
+        }
         return (ch == 47);
 }
 
-pub fn makeSymlink(entry: *lib.Archive.Entry, dest_fd: bun.FD, path: [:0]bun.OSPathChar, path_slice: bun.OSPathSlice) void {
-        const target = entry.symlink();
-        if (((target.len == 0) or (target[0] == 47))) {
-            return;
-        }
-        {
-            const symlink_dir = ((std.fs.path.dirname(path_slice)) orelse (@as([]const u8, "")));
-            var join_buf: bun.PathBuffer = undefined;
-            _ = &join_buf;
-            if ((((symlink_dir.len + 1) + target.len) >= join_buf.len)) {
-                return;
-            }
-            var written: usize = 0;
-            _ = &written;
-            if ((symlink_dir.len > 0)) {
-                _ = @memcpy(join_buf[0..symlink_dir.len], symlink_dir);
-                written = symlink_dir.len;
-                join_buf[@as(usize, @intCast(written))] = 47;
-                written = (written + 1);
-            }
-            _ = @memcpy(join_buf[written..(written + target.len)], target);
-            written = (written + target.len);
-            var norm_buf: bun.PathBuffer = undefined;
-            _ = &norm_buf;
-            const resolved = bun.path.normalizeStringGenericT(u8, join_buf[0..written], (&norm_buf), true, 47, isPosixSeparator, false);
-            if ((strings.eqlComptime(resolved, "..") or strings.hasPrefixComptime(resolved, "../"))) {
-                return;
-            }
-        }
-        _ = (blk_catch_10: { break :blk_catch_10 ((bun.sys.symlinkat(target, dest_fd, path).unwrap()) catch |e| { _ = &e; break :blk_catch_10 (switch (e) {
-error.EPERM, error.ENOENT => blk_sw_arm_7: {
-_ = (blk_catch_11: { break :blk_catch_11 ((dest_fd.makePath(u8, ((std.fs.path.dirname(path_slice)) orelse { return; }))) catch |__ce_11| { _ = &__ce_11;  }); });
-        break :blk_sw_arm_7 (blk_catch_12: { break :blk_catch_12 ((bun.sys.symlinkat(target, dest_fd, path).unwrap()) catch |__ce_12| { _ = &__ce_12;  }); });
-},
-else => {
-
-},
-}); }); });
+pub fn isAsciiAlphaOS(ch: bun.OSPathChar) bool {
+        return (((ch >= 97) and (ch <= 122)) or ((ch >= 65) and (ch <= 90)));
 }
 
-pub fn applyWindowsNpmPathEscapes(path: [:0]bun.OSPathChar) void {
-        var remain: []bun.OSPathChar = path;
-        _ = &remain;
-        if (strings.startsWithWindowsDriveLetterT(bun.OSPathChar, remain)) {
-            remain = remain[2..];
+pub fn npmShareLenOS(p: []const bun.OSPathChar) usize {
+        const server = p[2..];
+        var server_len: usize = 0;
+        _ = &server_len;
+        while (((server_len < server.len) and (!isAnySepOS(server[@as(usize, @intCast(server_len))])))) : (server_len = (server_len + 1)) {
         }
-        for (cp_mut_slice(&remain)) |*char| {
-            _ = &char;
-            switch ((char.*).*) {
+        if (((server_len == 0) or (server_len >= server.len))) {
+            return 1;
+        }
+        var share_start: usize = (2 + server_len);
+        _ = &share_start;
+        while (((share_start < p.len) and isAnySepOS(p[@as(usize, @intCast(share_start))]))) : (share_start = (share_start + 1)) {
+        }
+        if ((share_start >= p.len)) {
+            return 1;
+        }
+        var share_end: usize = share_start;
+        _ = &share_end;
+        while (((share_end < p.len) and (!isAnySepOS(p[@as(usize, @intCast(share_end))])))) : (share_end = (share_end + 1)) {
+        }
+        if ((share_end < p.len)) {
+            share_end = (share_end + 1);
+        }
+        return share_end;
+}
+
+pub fn npmRootLenOS(p: []const bun.OSPathChar) usize {
+        if ((((((p.len >= 4) and isPlatformSepOS(p[0])) and isPlatformSepOS(p[1])) and (p[2] == 63)) and isPlatformSepOS(p[3]))) {
+            return npmShareLenOS(p);
+        }
+        if (((p.len >= 1) and isPlatformSepOS(p[0]))) {
+            return 1;
+        }
+        if ((((p.len >= 2) and (p[0] == 92)) and isAnySepOS(p[1]))) {
+            return npmShareLenOS(p);
+        }
+        if (((p.len >= 1) and (p[0] == 92))) {
+            return 1;
+        }
+        if (((((p.len >= 3) and isAsciiAlphaOS(p[0])) and (p[1] == 58)) and isAnySepOS(p[2]))) {
+            return 3;
+        }
+        if ((((p.len >= 2) and isAsciiAlphaOS(p[0])) and (p[1] == 58))) {
+            return 2;
+        }
+        return 0;
+}
+
+pub fn npmEntryDestinationOS(raw_path: []const bun.OSPathChar, out_buf: *bun.OSPathBuffer) !?[:0]bun.OSPathChar {
+        var first_sep: usize = 0;
+        _ = &first_sep;
+        var found_sep = false;
+        _ = &found_sep;
+        while ((first_sep < raw_path.len)) : (first_sep = (first_sep + 1)) {
+            if (isPlatformSepOS(raw_path[@as(usize, @intCast(first_sep))])) {
+                found_sep = true;
+                break;
+            }
+        }
+        if ((!found_sep)) {
+            return null;
+        }
+        var p = raw_path[(first_sep + 1)..];
+        _ = &p;
+        if ((p.len >= NPM_MAX_DEPTH)) {
+            var depth: usize = 1;
+            _ = &depth;
+            for (cp_iter_slice(p)) |ch| {
+                _ = &ch;
+                if (isPlatformSepOS(ch)) {
+                    depth = (depth + 1);
+                    if ((depth > NPM_MAX_DEPTH)) {
+                        return null;
+                    }
+                }
+            }
+        }
+        while (true) {
+            const rlen = npmRootLenOS(p);
+            if ((rlen == 0)) {
+                break;
+            }
+            p = p[rlen..];
+        }
+        var check_i: usize = 0;
+        _ = &check_i;
+        while ((check_i <= p.len)) {
+            const seg_start = check_i;
+            while (((check_i < p.len) and (!isAnySepOS(p[@as(usize, @intCast(check_i))])))) : (check_i = (check_i + 1)) {
+            }
+            const seg = p[seg_start..check_i];
+            if ((((seg.len == 2) and (seg[0] == 46)) and (seg[1] == 46))) {
+                return null;
+            }
+            if ((check_i == p.len)) {
+                break;
+            }
+            check_i = (check_i + 1);
+        }
+        var out_len: usize = 0;
+        _ = &out_len;
+        var has_sep_in_out = false;
+        _ = &has_sep_in_out;
+        var i: usize = 0;
+        _ = &i;
+        while ((i < p.len)) {
+            while (((i < p.len) and isPlatformSepOS(p[@as(usize, @intCast(i))]))) : (i = (i + 1)) {
+            }
+            if ((i >= p.len)) {
+                break;
+            }
+            const seg_start = i;
+            while (((i < p.len) and (!isPlatformSepOS(p[@as(usize, @intCast(i))])))) : (i = (i + 1)) {
+            }
+            const seg = p[seg_start..i];
+            if (((seg.len == 1) and (seg[0] == 46))) {
+                continue;
+            }
+            const sep_len: usize = (if ((out_len > 0)) @as(usize, 1) else 0);
+            if ((((out_len + sep_len) + seg.len) >= out_buf.len)) {
+                if ((has_sep_in_out or (sep_len == 1))) {
+                    return error.NameTooLong;
+                }
+                return null;
+            }
+            if ((sep_len == 1)) {
+                out_buf[@as(usize, @intCast(out_len))] = std.fs.path.sep;
+                out_len = (out_len + 1);
+                has_sep_in_out = true;
+            }
+            _ = @memcpy(out_buf[out_len..(out_len + seg.len)], seg);
+            out_len = (out_len + seg.len);
+        }
+        if ((out_len == 0)) {
+            return null;
+        }
+        if (comptime Environment.isWindows) {
+            for (cp_mut_slice(&out_buf[0..out_len])) |*ch| {
+                _ = &ch;
+                switch ((ch.*).*) {
 '|', '<', '>', '?', ':' => {
-(char.*).* = ((char.*).* + (if (comptime @typeInfo(bun.OSPathChar) == .@"enum" and (@typeInfo(@TypeOf(61440)) == .int or @typeInfo(@TypeOf(61440)) == .comptime_int)) @as(bun.OSPathChar, @enumFromInt(61440)) else if (comptime @typeInfo(bun.OSPathChar) == .int) (if (comptime @typeInfo(@TypeOf(61440)) == .@"enum") cp_cast_int(bun.OSPathChar, @intFromEnum(61440)) else if (comptime @typeInfo(@TypeOf(61440)) == .pointer and @typeInfo(@TypeOf(61440)).pointer.size != .slice) cp_cast_int(bun.OSPathChar, @intFromPtr(61440)) else cp_cast_int(bun.OSPathChar, 61440)) else if (comptime @typeInfo(bun.OSPathChar) == .float) cp_cast_float(bun.OSPathChar, 61440) else @as(bun.OSPathChar, 61440)));
+(ch.*).* = ((ch.*).* + (if (comptime @typeInfo(bun.OSPathChar) == .@"enum" and (@typeInfo(@TypeOf(61440)) == .int or @typeInfo(@TypeOf(61440)) == .comptime_int)) @as(bun.OSPathChar, @enumFromInt(61440)) else if (comptime @typeInfo(bun.OSPathChar) == .int) (if (comptime @typeInfo(@TypeOf(61440)) == .@"enum") cp_cast_int(bun.OSPathChar, @intFromEnum(61440)) else if (comptime @typeInfo(@TypeOf(61440)) == .pointer and @typeInfo(@TypeOf(61440)).pointer.size != .slice) cp_cast_int(bun.OSPathChar, @intFromPtr(61440)) else cp_cast_int(bun.OSPathChar, 61440)) else if (comptime @typeInfo(bun.OSPathChar) == .float) cp_cast_float(bun.OSPathChar, 61440) else @as(bun.OSPathChar, 61440)));
 },
 else => {
 
 },
 }
+            }
         }
+        out_buf[@as(usize, @intCast(out_len))] = 0;
+        return out_buf[0..out_len :0];
 }
 
 pub fn writeDataBlock(client: *TarballStream, fd: bun.FD, block: lib.Archive.Block) !void {
@@ -837,7 +955,7 @@ pub fn finish(client: *TarballStream) void {
                         _ = d.close();
                         client.dest = null;
                     }
-                    _ = (blk_catch_13: { break :blk_catch_13 ((task.request.extract.tarball.temp_dir.deleteTree(client.tmpname)) catch |__ce_13| { _ = &__ce_13;  }); });
+                    _ = (blk_catch_11: { break :blk_catch_11 ((task.request.extract.tarball.temp_dir.deleteTree(client.tmpname)) catch |__ce_11| { _ = &__ce_11;  }); });
                 }
                 network.response.fail = http_err;
                 network.streaming_committed = false;
@@ -855,7 +973,7 @@ pub fn finish(client: *TarballStream) void {
                 _ = d.close();
                 client.dest = null;
             }
-            _ = (blk_catch_14: { break :blk_catch_14 ((task.request.extract.tarball.temp_dir.deleteTree(client.tmpname)) catch |__ce_14| { _ = &__ce_14;  }); });
+            _ = (blk_catch_12: { break :blk_catch_12 ((task.request.extract.tarball.temp_dir.deleteTree(client.tmpname)) catch |__ce_12| { _ = &__ce_12;  }); });
         }
         _ = client.deinit();
         _ = manager.resolve_tasks.push(task);
@@ -895,13 +1013,13 @@ pub fn populateResult(client: *TarballStream, task: *Task) void {
             if ((client.resolved_github_dirname.len > 0)) {
                 _ = insert_tag: {
                 const tag_flags = (((bun.O.WRONLY | bun.O.CREAT) | bun.O.TRUNC) | (if (comptime Environment.isWindows) 0 else bun.O.NOFOLLOW));
-                const gh_tag = (blk_catch_18: { break :blk_catch_18 ((bun.sys.openat(client.dest.?, ".bun-tag", tag_flags, 420).unwrap()) catch |__ce_18| { _ = &__ce_18; break :insert_tag; }); });
+                const gh_tag = (blk_catch_16: { break :blk_catch_16 ((bun.sys.openat(client.dest.?, ".bun-tag", tag_flags, 420).unwrap()) catch |__ce_16| { _ = &__ce_16; break :insert_tag; }); });
                 var _guard_gh_tag = CloseValGuard(@TypeOf(gh_tag)){ .val = gh_tag };
                 _ = &_guard_gh_tag;
                 var ___guard_gh_tag_moved = false; _ = &___guard_gh_tag_moved;
                 defer if (!___guard_gh_tag_moved) { ___guard_gh_tag_moved = true; cp_drop(_guard_gh_tag); };
                 const gh_file = bun.sys.File{ .handle = gh_tag };
-                break :insert_tag (blk_catch_19: { break :blk_catch_19 ((gh_file.writeAll(client.resolved_github_dirname).unwrap()) catch |__ce_19| { _ = &__ce_19; _ = bun.sys.unlinkat(client.dest.?, ".bun-tag"); }); });
+                break :insert_tag (blk_catch_17: { break :blk_catch_17 ((gh_file.writeAll(client.resolved_github_dirname).unwrap()) catch |__ce_17| { _ = &__ce_17; _ = bun.sys.unlinkat(client.dest.?, ".bun-tag"); }); });
 };
             }
         }
@@ -918,7 +1036,7 @@ pub fn populateResult(client: *TarballStream, task: *Task) void {
 else => tarball.integrity,
 });
         const tarball_ig: ?Integrity = (if (((tarball.resolution.tag == .local_tarball) or (tarball.resolution.tag == .remote_tarball))) (if ((final_integrity.tag == .sha512)) final_integrity else null) else null);
-        var result = (blk_catch_20: { break :blk_catch_20 ((tarball.moveToCacheDirectoryWithIntegrity((&task.log), client.tmpname, name, basename, client.resolved_github_dirname, tarball_ig)) catch |e| { _ = &e; task.err = e;
+        var result = (blk_catch_18: { break :blk_catch_18 ((tarball.moveToCacheDirectoryWithIntegrity((&task.log), client.tmpname, name, basename, client.resolved_github_dirname, tarball_ig)) catch |e| { _ = &e; task.err = e;
         task.status = .fail;
         return; }); });
         _ = &result;
@@ -951,6 +1069,7 @@ pub fn resetForRetry(client: *TarballStream) void {
 }
 pub const new = bun.TrivialNew(@This());
 const log = Output.scoped(.TarballStream, .hidden);
+const NPM_MAX_DEPTH: usize = 1024;
 const Integrity = integrity_mod.Integrity;
 const NetworkTask = install.NetworkTask;
 const PackageManager = install.PackageManager;
@@ -966,8 +1085,8 @@ const lib = bun.libarchive.lib;
 const string = []const u8;
 
 pub fn archiveReadCallback(_: *lib.struct_archive, ctx: *anyopaque, out_buffer: [*c]*const anyopaque) callconv(.c) lib.la_ssize_t {
-        const stream: *TarballStream = (blk_u_9: {
-        break :blk_u_9 @ptrCast(@alignCast(ctx));
+        const stream: *TarballStream = (blk_u_10: {
+        break :blk_u_10 @ptrCast(@alignCast(ctx));
 
 });
         const remaining = stream.reading.items[stream.read_pos..];

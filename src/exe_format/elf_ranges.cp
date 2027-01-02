@@ -571,7 +571,8 @@ fn findCuttableSpans(elf_bytes: []const u8, ehdr: Elf64_Ehdr, table: ProgramHead
     for (load of table.headers.slice()) {
         if (load.p_type != elf.PT_LOAD || load.p_filesz == 0 || (load.p_flags & elf.PF_W) != 0) continue;
         const addresses = addressRangeFromSize(load.p_vaddr, load.p_filesz)?;
-        const mapped_end = addressRangeFromSize(load.p_vaddr, load.p_memsz)?.end;
+        const mapped_range = addressRangeFromSize(load.p_vaddr, load.p_memsz)?;
+        const mapped_end = mapped_range.end;
         const pieces = subtractCuts(addresses, required.slice());
         for (span of pieces.slice()) {
             spans.push(CuttableEntry{
@@ -690,7 +691,8 @@ struct Removal {
     }
     fn splitLoadSegment(load: Elf64_Phdr): RangeList<Elf64_Phdr>!ImageErr {
         const addresses = addressRangeFromSize(load.p_vaddr, load.p_memsz)?;
-        const file_backed_end = addressRangeFromSize(load.p_vaddr, load.p_filesz)?.end;
+        const file_backed_range = addressRangeFromSize(load.p_vaddr, load.p_filesz)?;
+        const file_backed_end = file_backed_range.end;
         const pieces = subtractCuts(addresses, _.cuts);
         let out = RangeList<Elf64_Phdr>.initCapacity(pieces.len());
         for (piece of pieces.slice()) {

@@ -27,6 +27,8 @@ const Removal = lib.Removal;
     }
 }
 
+pub const MAGIC: [8]u8 = RemovableFeatureState.MAGIC;
+
 pub const STATE_SECTION: []const u8 = if (builtin.os.tag == .macos || builtin.os.tag == .ios)
     "__TEXT,__bun_features"
 else if (builtin.os.tag == .windows)
@@ -54,7 +56,7 @@ comptime {
     }
 }
 
-export const Bun__removableFeatureState: RemovableFeatureState = RemovableFeatureState{
+const Bun__removableFeatureState: RemovableFeatureState = RemovableFeatureState{
     magic: RemovableFeatureState.MAGIC,
     is_trimmed: 0,
     removed_range_count: 0,

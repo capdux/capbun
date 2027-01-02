@@ -1,5 +1,6 @@
 // Source: bun-v1.5.0 src/exe_format/cut_model.rs | Eco: standalone
 import bun from "bun";
+import cut_choice from "./cut_choice.cp";
 
 /// Half-open virtual/file address range `[start, end)`.
 pub struct AddressRange {
@@ -64,6 +65,11 @@ pub struct OwnedList<T> {
         if (_.len_val == 0) { let empty: [0]T = undefined; return empty[0..0]; }
         return unsafe { _.ptr[0.._.len_val] };
     }
+    fn sliceMut(*_): []T {
+        if (_.len_val == 0) { let empty: [0]T = undefined; return empty[0..0]; }
+        return unsafe { _.ptr[0.._.len_val] };
+    }
+    fn push(*_, item: T) { _.append(item); }
     fn append(*_, item: T) {
         if (_.len_val == _.cap_val) {
             const new_cap: usize = if (_.cap_val == 0) 8 else _.cap_val * 2;
@@ -169,6 +175,10 @@ pub struct CutModel {
             saved = costs.saved_in_span.slice()[index] + start_bonus + end_bonus;
         }
         return @as(isize, @intCast(costs.slots_for_a_cut)) - @as(isize, @intCast(saved));
+    }
+
+    fn choose(removable: []const RemovableBytes): CutPlan {
+        return cut_choice.chooseCuts(_, removable);
     }
 }
 

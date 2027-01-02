@@ -12,6 +12,7 @@ import fs from "../resolver/fs.zig";
 const FileSystem = fs.FileSystem;
 import { Integrity } from "./integrity.zig";
 import { Resolution } from "./resolution.zig";
+import Repository from "./repository.zig";
 import Install from "./install.zig";
 const DependencyID = Install.DependencyID;
 const PackageManager = Install.PackageManager;
@@ -348,6 +349,7 @@ struct DirnameReader {
                         .{
                             .depth_to_skip = 1,
                             .log = true,
+                            .skip_symlinks = true,
                         },
                     )?;
                 } else {
@@ -360,16 +362,19 @@ struct DirnameReader {
                         .{
                             .depth_to_skip = 1,
                             .log = false,
+                            .skip_symlinks = true,
                         },
                     )?;
                 }
 
                 if (resolved.len > 0) {
-                    if (gh_tag_res := extract_destination.createFileZ(".bun-tag", .{ .truncate = true }) catch null) {
-                        let gh_tag = gh_tag_res;
-                        let _gh_tag_guard = CloseGuard<@TypeOf(gh_tag)>{ ptr: unsafe { &gh_tag } };
-                        gh_tag.writeAll(resolved) catch {
-                            extract_destination.deleteFileZ(".bun-tag") catch {};
+                    const tag_flags = bun.O.WRONLY | bun.O.CREAT | bun.O.TRUNC | (if (comptime Environment.isWindows) 0 else bun.O.NOFOLLOW);
+                    const dest_fd = bun.FD.fromStdDir(extract_destination);
+                    if (gh_tag_fd := bun.sys.openat(dest_fd, ".bun-tag", tag_flags, 0o664).unwrap() catch null) {
+                        defer gh_tag_fd.close();
+                        const gh_tag_file = bun.sys.File{ handle: gh_tag_fd };
+                        gh_tag_file.writeAll(resolved).unwrap() catch {
+                            * = bun.sys.unlinkat(dest_fd, ".bun-tag");
                         };
                     }
                 }
@@ -461,6 +466,26 @@ struct DirnameReader {
             }
         }
         const bufs = tl_bufs.get();
+        if (_.resolution.tag == .github) {
+            const safe_tag = blk_tag: {
+                if (resolved.len == 0) break :blk_tag false;
+                if (std.mem.eql(u8, resolved, ".") || std.mem.eql(u8, resolved, "..")) break :blk_tag false;
+                for (c of resolved) {
+                    if (c == '/' || c == '\\' || c < 0x20 || c == 0x7f) break :blk_tag false;
+                }
+                break :blk_tag true;
+            };
+            if (!safe_tag) {
+                log.addErrorFmt(
+                    null,
+                    logger.Loc.Empty,
+                    bun.default_allocator,
+                    "Refusing to install \"{f}\": tarball root directory \"{s}\" is not a valid folder name",
+                    .{ bun.fmt.forTerminal(name), resolved },
+                ) catch unreachable;
+                return error.InstallFailed;
+            }
+        }
         const folder_name = switch (_.resolution.tag) {
             .npm => _.package_manager.cachedNPMPackageFolderNamePrint(&bufs.folder_name_buf, name, _.resolution.value.npm.version, null),
             .github => PackageManager.cachedGitHubFolderNamePrint(&bufs.folder_name_buf, resolved, null),

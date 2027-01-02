@@ -179,8 +179,23 @@ fn isPosixSeparator(comptime T: type, ch: T): bool {
 /// Returns true if the symlink is safe (target stays within extraction dir),
 /// false if it would escape (e.g., via ../ traversal or absolute path).
 fn isSymlinkTargetSafe(symlink_path: []const u8, link_target: [:0]const u8, symlink_join_buf: *((*bun.PathBuffer)?)): bool {
-    if (link_target.len > 0 && link_target[0] == '/') {
+    if (link_target.len == 0 || link_target[0] == '/') {
         return false;
+    }
+
+    const link_target_slice = std.mem.sliceTo(link_target, 0);
+    // Reject any `..` component that follows a named component: lexically `a/..`
+    // collapses to `.`, but if `a` is itself a symlink from the same archive the
+    // kernel resolves `a` before applying `..` and climbs out of the package.
+    let seen_named_component = false;
+    let target_it = std.mem.splitScalar(u8, link_target_slice, '/');
+    while (comp := target_it.next()) {
+        if (comp.len == 0 || strings.eqlComptime(comp, ".")) continue;
+        if (strings.eqlComptime(comp, "..")) {
+            if (seen_named_component) return false;
+        } else {
+            seen_named_component = true;
+        }
     }
 
     const symlink_dir = std.fs.path.dirname(symlink_path) ?? "";
@@ -200,7 +215,6 @@ fn isSymlinkTargetSafe(symlink_path: []const u8, link_target: [:0]const u8, syml
     // root cannot be used here: POSIX normalization clamps excess `..` at `/`,
     // so a target like `../../../packages/x` would normalize back under any
     // fake root that happens to match a real ancestor directory name.
-    const link_target_slice = std.mem.sliceTo(link_target, 0);
     if (symlink_dir.len + 1 + link_target_slice.len >= join_buf.len) {
         return false;
     }
@@ -275,11 +289,134 @@ export struct ArchiverContext {
     pub const U64Context = ArchiverU64Context;
 }
 
+const NPM_MAX_DEPTH: usize = 1024;
+
+fn isAnySepOS(ch: bun.OSPathChar): bool {
+    return ch == '/' || ch == '\\';
+}
+
+fn isPlatformSepOS(ch: bun.OSPathChar): bool {
+    if (comptime Environment.isWindows) {
+        return ch == '/' || ch == '\\';
+    }
+    return ch == '/';
+}
+
+fn isAsciiAlphaOS(ch: bun.OSPathChar): bool {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
+}
+
+fn npmShareLenOS(p: []const bun.OSPathChar): usize {
+    const server = p[2..];
+    let server_len: usize = 0;
+    while (server_len < server.len && !isAnySepOS(server[server_len])) : (server_len += 1) {}
+    if (server_len == 0 || server_len >= server.len) return 1;
+    let share_start: usize = 2 + server_len;
+    while (share_start < p.len && isAnySepOS(p[share_start])) : (share_start += 1) {}
+    if (share_start >= p.len) return 1;
+    let share_end: usize = share_start;
+    while (share_end < p.len && !isAnySepOS(p[share_end])) : (share_end += 1) {}
+    if (share_end < p.len) share_end += 1;
+    return share_end;
+}
+
+fn npmRootLenOS(p: []const bun.OSPathChar): usize {
+    if (p.len >= 4 && isPlatformSepOS(p[0]) && isPlatformSepOS(p[1]) && p[2] == '?' && isPlatformSepOS(p[3])) {
+        return npmShareLenOS(p);
+    }
+    if (p.len >= 1 && isPlatformSepOS(p[0])) return 1;
+    if (p.len >= 2 && p[0] == '\\' && isAnySepOS(p[1])) return npmShareLenOS(p);
+    if (p.len >= 1 && p[0] == '\\') return 1;
+    if (p.len >= 3 && isAsciiAlphaOS(p[0]) && p[1] == ':' && isAnySepOS(p[2])) return 3;
+    if (p.len >= 2 && isAsciiAlphaOS(p[0]) && p[1] == ':') return 2;
+    return 0;
+}
+
+fn npmEntryDestinationOS(raw_path: []const bun.OSPathChar, out_buf: *bun.OSPathBuffer): ([:0]bun.OSPathChar)?! {
+    // The empty name before a leading separator counts as the folder of the package.
+    let first_sep: usize = 0;
+    let found_sep = false;
+    while (first_sep < raw_path.len) : (first_sep += 1) {
+        if (isPlatformSepOS(raw_path[first_sep])) {
+            found_sep = true;
+            break;
+        }
+    }
+    if (!found_sep) return null;
+    let p = raw_path[first_sep + 1 ..];
+
+    if (p.len >= NPM_MAX_DEPTH) {
+        let depth: usize = 1;
+        for (ch of p) {
+            if (isPlatformSepOS(ch)) {
+                depth += 1;
+                if (depth > NPM_MAX_DEPTH) return null;
+            }
+        }
+    }
+
+    while (true) {
+        const rlen = npmRootLenOS(p);
+        if (rlen == 0) break;
+        p = p[rlen..];
+    }
+
+    // Reject any `..` segment split on either `/` or `\` on all platforms.
+    let check_i: usize = 0;
+    while (check_i <= p.len) {
+        let seg_start = check_i;
+        while (check_i < p.len && !isAnySepOS(p[check_i])) : (check_i += 1) {}
+        const seg = p[seg_start..check_i];
+        if (seg.len == 2 && seg[0] == '.' && seg[1] == '.') return null;
+        if (check_i == p.len) break;
+        check_i += 1;
+    }
+
+    let out_len: usize = 0;
+    let has_sep_in_out = false;
+    let i: usize = 0;
+    while (i < p.len) {
+        while (i < p.len && isPlatformSepOS(p[i])) : (i += 1) {}
+        if (i >= p.len) break;
+        const seg_start = i;
+        while (i < p.len && !isPlatformSepOS(p[i])) : (i += 1) {}
+        const seg = p[seg_start..i];
+        if (seg.len == 1 && seg[0] == '.') continue;
+
+        const sep_len: usize = if (out_len > 0) 1 else 0;
+        if (out_len + sep_len + seg.len >= out_buf.len) {
+            if (has_sep_in_out || sep_len == 1) return error.NameTooLong;
+            return null;
+        }
+        if (sep_len == 1) {
+            out_buf[out_len] = std.fs.path.sep;
+            out_len += 1;
+            has_sep_in_out = true;
+        }
+        @memcpy(out_buf[out_len .. out_len + seg.len], seg);
+        out_len += seg.len;
+    }
+    if (out_len == 0) return null;
+
+    if (comptime Environment.isWindows) {
+        for (*ch of out_buf[0..out_len]) {
+            switch (ch.*) {
+                '|' | '<' | '>' | '?' | ':' => { ch.* += @as(bun.OSPathChar, 0xf000); },
+                else => {},
+            }
+        }
+    }
+
+    out_buf[out_len] = 0;
+    return out_buf[0..out_len :0];
+}
+
 export struct ArchiverExtractOptions {
     depth_to_skip: usize,
     close_handles: bool = true,
     log: bool = false,
     npm: bool = false,
+    skip_symlinks: bool = false,
 }
 
 export struct Archiver {
@@ -480,41 +617,53 @@ export struct Archiver {
                         if (kind != .file || entry.isHardlink()) continue;
                     }
 
-                    let tokenizer = std.mem.tokenizeScalar(bun.OSPathChar, pathname, '/');
-                    let skip_i: usize = 0;
-                    while (skip_i < options.depth_to_skip) : (skip_i += 1) {
-                        if (tokenizer.next() == null) continue :loop;
-                    }
+                    if (options.skip_symlinks && kind == .sym_link) continue;
 
-                    const rest = tokenizer.rest();
-                    if (rest.len >= normalized_buf.len) continue :loop;
-                    let part_it = std.mem.tokenizeAny(bun.OSPathChar, rest, if (comptime Environment.isWindows) "/\\" else "/");
-                    while (part := part_it.next()) {
-                        if (part.len == 2 && part[0] == '.' && part[1] == '.') continue :loop;
-                    }
-                    const pathname_rest = unsafe { rest.ptr[0..rest.len :0] };
-
-                    const normalized = bun.path.normalizeBufT(bun.OSPathChar, pathname_rest, *normalized_buf, .auto);
-                    if (normalized.len >= normalized_buf.len) continue :loop;
-                    normalized_buf[normalized.len] = 0;
-                    const path: [:0]bun.OSPathChar = normalized_buf[0..normalized.len :0];
-                    if (path.len == 0 || (path.len == 1 && path[0] == '.')) continue;
-
-                    if (comptime Environment.isWindows) {
-                        if (std.fs.path.isAbsoluteWindowsWTF16(path)) continue :loop;
-                    }
-
-                    if (options.npm && Environment.isWindows) {
-                        let remain: []bun.OSPathChar = normalized_buf[0..normalized.len];
-                        if (strings.startsWithWindowsDriveLetterT(bun.OSPathChar, remain)) {
-                            remain = remain[2..];
+                    let path: [:0]bun.OSPathChar = undefined;
+                    if (options.npm && options.depth_to_skip == 1) {
+                        const npm_dest = npmEntryDestinationOS(pathname[0..pathname.len], &normalized_buf)?;
+                        if (p := npm_dest) {
+                            path = p;
+                        } else {
+                            continue :loop;
+                        }
+                    } else {
+                        let tokenizer = std.mem.tokenizeScalar(bun.OSPathChar, pathname, '/');
+                        let skip_i: usize = 0;
+                        while (skip_i < options.depth_to_skip) : (skip_i += 1) {
+                            if (tokenizer.next() == null) continue :loop;
                         }
 
-                        for (*char of remain) {
-                            unsafe {
-                                switch (char) {
-                                    '|' | '<' | '>' | '?' | ':' => { char += @as(bun.OSPathChar, 0xf000); },
-                                    else => {},
+                        const rest = tokenizer.rest();
+                        if (rest.len >= normalized_buf.len) continue :loop;
+                        let part_it = std.mem.tokenizeAny(bun.OSPathChar, rest, comptime strings.literal(bun.OSPathChar, "/\\"));
+                        while (part := part_it.next()) {
+                            if (part.len == 2 && part[0] == '.' && part[1] == '.') continue :loop;
+                        }
+                        const pathname_rest = unsafe { rest.ptr[0..rest.len :0] };
+
+                        const normalized = bun.path.normalizeBufT(bun.OSPathChar, pathname_rest, *normalized_buf, .auto);
+                        if (normalized.len >= normalized_buf.len) continue :loop;
+                        normalized_buf[normalized.len] = 0;
+                        path = normalized_buf[0..normalized.len :0];
+                        if (path.len == 0 || (path.len == 1 && path[0] == '.')) continue;
+
+                        if (comptime Environment.isWindows) {
+                            if (std.fs.path.isAbsoluteWindowsWTF16(path)) continue :loop;
+                        }
+
+                        if (options.npm && Environment.isWindows) {
+                            let remain: []bun.OSPathChar = normalized_buf[0..normalized.len];
+                            if (strings.startsWithWindowsDriveLetterT(bun.OSPathChar, remain)) {
+                                remain = remain[2..];
+                            }
+
+                            for (*char of remain) {
+                                unsafe {
+                                    switch (char) {
+                                        '|' | '<' | '>' | '?' | ':' => { char += @as(bun.OSPathChar, 0xf000); },
+                                        else => {},
+                                    }
                                 }
                             }
                         }
@@ -751,11 +900,8 @@ export struct Archiver {
             }
         }
 
-        const close_res = stream.archive.readClose();
+        * = stream.archive.readClose();
         stream.closed = true;
-        if (close_res != .ok && close_res != .eof) {
-            return error.Fail;
-        }
 
         return count;
     }

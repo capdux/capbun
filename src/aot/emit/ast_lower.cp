@@ -128,6 +128,9 @@ pub const FuncDef = struct {
     may_import_own_original: bool = false,
     captures_first: u32 = 0,
     captures_count: u32 = 0,
+    source_start: u32 = 0,
+    source_end: u32 = 0,
+    class_id: u32 = 0,
 };
 
 pub const SwitchClause = struct {
@@ -179,6 +182,8 @@ pub const ClassMethodEntry = struct {
     is_accessor: bool,
     computed_key_start: usize = 0,
     computed_key_end: usize = 0,
+    is_private: bool = false,
+    class_id: u32 = 0,
 };
 
 pub const ClassFieldEntry = struct {
@@ -189,6 +194,25 @@ pub const ClassFieldEntry = struct {
     is_static: bool,
     computed_key_start: usize = 0,
     computed_key_end: usize = 0,
+    is_private: bool = false,
+    class_id: u32 = 0,
+    is_static_block: bool = false,
+};
+
+pub const ClassPrivateMember = struct {
+    name: []const u8,
+    is_proto_member: bool,
+};
+
+pub const ClassPrivateScope = struct {
+    parent_class_id: u32,
+    members_start: u32,
+    members_count: u32,
+};
+
+pub const ResolvedPrivate = struct {
+    sid: u32,
+    is_proto_member: bool,
 };
 
 pub const IRBlock = struct {
@@ -256,6 +280,8 @@ pub const LoweredModule = struct {
     exports: std.array_list.Managed(ModuleExportEntry),
     functions: std.array_list.Managed(FuncDef),
     class_fields: std.array_list.Managed(ClassFieldEntry),
+    class_private_members: std.array_list.Managed(ClassPrivateMember),
+    class_private_scopes: std.array_list.Managed(ClassPrivateScope),
     capture_names: std.array_list.Managed([]const u8),
     capture_boxed: std.array_list.Managed(bool),
     loop_stack: std.array_list.Managed(LoopContext),
@@ -296,6 +322,7 @@ pub const LoweredModule = struct {
     cur_super_end: usize,
     cur_ctor_fields_start: u32,
     cur_ctor_fields_count: u32,
+    cur_class_id: u32,
     has_return: bool,
     return_val: u32,
     orig_source: []const u8,
@@ -318,6 +345,8 @@ pub const LoweredModule = struct {
             exports: std.array_list.Managed(ModuleExportEntry).init(allocator),
             functions: std.array_list.Managed(FuncDef).init(allocator),
             class_fields: std.array_list.Managed(ClassFieldEntry).init(allocator),
+            class_private_members: std.array_list.Managed(ClassPrivateMember).init(allocator),
+            class_private_scopes: std.array_list.Managed(ClassPrivateScope).init(allocator),
             capture_names: std.array_list.Managed([]const u8).init(allocator),
             capture_boxed: std.array_list.Managed(bool).init(allocator),
             loop_stack: std.array_list.Managed(LoopContext).init(allocator),
@@ -358,6 +387,7 @@ pub const LoweredModule = struct {
             cur_super_end: 0,
             cur_ctor_fields_start: 0,
             cur_ctor_fields_count: 0,
+            cur_class_id: 0,
             has_return: false,
             return_val: 0,
             orig_source: source,
@@ -384,6 +414,8 @@ pub const LoweredModule = struct {
         _.exports.deinit();
         _.functions.deinit();
         _.class_fields.deinit();
+        _.class_private_members.deinit();
+        _.class_private_scopes.deinit();
         _.capture_names.deinit();
         _.capture_boxed.deinit();
         _.loop_stack.deinit();
@@ -491,8 +523,7 @@ pub const LoweredModule = struct {
         return _.internString(text);
     }
 
-    fn internPropKey(*_, name: []const u8): u32! {
-        const sid = _.internString(name)?;
+    fn internPropKeyFromSid(*_, sid: u32): u32! {
         if (existing := _.prop_key_map.get(sid)) {
             return existing;
         }
@@ -500,6 +531,73 @@ pub const LoweredModule = struct {
         _.prop_keys.append(sid)?;
         _.prop_key_map.put(_.allocator, sid, pk_id)?;
         return pk_id;
+    }
+
+    fn internPropKey(*_, name: []const u8): u32! {
+        const sid = _.internString(name)?;
+        return _.internPropKeyFromSid(sid);
+    }
+
+    fn internPrivateStringId(*_, class_id: u32, raw_name: []const u8): u32! {
+        let buf = std.array_list.Managed(u8).init(_.allocator);
+        defer buf.deinit();
+        buf.appendSlice("__bun_priv_")?;
+        buf.appendSlice(_.mod_hash[0..8])?;
+        buf.append('_')?;
+        let id_buf: [16]u8 = undefined;
+        const id_str = std.fmt.bufPrint(id_buf[0..], "{d}", .{class_id}) catch "0";
+        buf.appendSlice(id_str)?;
+        buf.append('_')?;
+        buf.appendSlice(raw_name)?;
+        return _.internString(buf.items);
+    }
+
+    fn resolvePrivateMember(*_, raw_name: []const u8): ResolvedPrivate! {
+        let cid = _.cur_class_id;
+        let is_proto = false;
+        let found_cid: u32 = 0;
+        while (cid != 0) {
+            const scope = _.class_private_scopes.items[@as(usize, cid - 1)];
+            let i: u32 = 0;
+            while (i < scope.members_count) : (i += 1) {
+                const pm = _.class_private_members.items[@as(usize, scope.members_start + i)];
+                if (std.mem.eql(u8, pm.name, raw_name)) {
+                    found_cid = cid;
+                    is_proto = pm.is_proto_member;
+                    break;
+                }
+            }
+            if (found_cid != 0) break;
+            cid = scope.parent_class_id;
+        }
+        const target_cid = if (found_cid != 0) found_cid else _.cur_class_id;
+        const sid = _.internPrivateStringId(target_cid, raw_name)?;
+        return ResolvedPrivate{
+            sid: sid,
+            is_proto_member: is_proto,
+        };
+    }
+
+    fn internRawOrPrivatePropKey(*_, raw_name: []const u8, is_private: bool): u32! {
+        if (is_private) {
+            const resolved = _.resolvePrivateMember(raw_name)?;
+            return _.internPropKeyFromSid(resolved.sid);
+        }
+        return _.internPropKey(raw_name);
+    }
+
+    fn readMemberPropKey(*_): u32?! {
+        _.skipWsAndComments();
+        if (_.peek() == '#' && isIdentStart(_.peekAt(1))) {
+            _.pos += 1;
+            const raw = _.readIdent();
+            if (raw.len == 0) return null;
+            const resolved = _.resolvePrivateMember(raw)?;
+            return _.internPropKeyFromSid(resolved.sid)?;
+        }
+        const prop = _.readIdent();
+        if (prop.len == 0) return null;
+        return _.internPropKey(prop)?;
     }
 
     fn createBlock(*_): u32! {
@@ -645,11 +743,15 @@ pub const LoweredModule = struct {
         return id;
     }
 
-    fn emitString(*_, text: []const u8): u32! {
-        const sid = _.internOwnedString(text)?;
+    fn emitStringId(*_, sid: u32): u32! {
         const id = _.beginInst(wire_records.OPCODE_STRING, wire_records.NONE)?;
         _.emitWord(sid)?;
         return id;
+    }
+
+    fn emitString(*_, text: []const u8): u32! {
+        const sid = _.internOwnedString(text)?;
+        return _.emitStringId(sid);
     }
 
     fn emitGlobalThis(*_): u32! {
@@ -747,16 +849,17 @@ pub const LoweredModule = struct {
         return id;
     }
 
-    fn emitDefineOwnField(*_, obj: u32, key_val: u32, val: u32)! {
+    fn emitDefineOwnFieldWithEnum(*_, obj: u32, key_val: u32, val: u32, is_enum: bool)! {
         const desc = _.emitNewDictionary()?;
         const v_pk = _.internPropKey("value")?;
         const w_pk = _.internPropKey("writable")?;
         const e_pk = _.internPropKey("enumerable")?;
         const c_pk = _.internPropKey("configurable")?;
         const t = _.emitBoolean(true)?;
+        const ev = if (is_enum) t else _.emitBoolean(false)?;
         * = _.emitPropDefine(desc, v_pk, val)?;
         * = _.emitPropDefine(desc, w_pk, t)?;
-        * = _.emitPropDefine(desc, e_pk, t)?;
+        * = _.emitPropDefine(desc, e_pk, ev)?;
         * = _.emitPropDefine(desc, c_pk, t)?;
         const g = _.emitGlobalThis()?;
         const obj_pk = _.internPropKey("Object")?;
@@ -765,6 +868,10 @@ pub const LoweredModule = struct {
         const def_fn = _.emitPropGet(obj_ctor, def_pk)?;
         const args: [3]u32 = [ obj, key_val, desc ];
         * = _.emitCall(def_fn, obj_ctor, args[0..3], wire_records.NONE)?;
+    }
+
+    fn emitDefineOwnField(*_, obj: u32, key_val: u32, val: u32)! {
+        _.emitDefineOwnFieldWithEnum(obj, key_val, val, true)?;
     }
 
     fn emitElemDefine(*_, obj: u32, key_val: u32, val: u32): u32! {
@@ -1021,7 +1128,7 @@ pub const LoweredModule = struct {
                 const id_start = i;
                 i += 1;
                 while (i < end && isIdentContinue(src[i])) : (i += 1) {}
-                if (prev_non_ws != '.' || prev_was_spread) {
+                if ((prev_non_ws != '.' && prev_non_ws != '#') || prev_was_spread) {
                     _.addCaptureIfPresent(src[id_start..i], capture_this, cap_names, cap_vals, cap_boxed)?;
                 }
                 prev_non_ws = 'a';
@@ -1848,7 +1955,18 @@ pub const LoweredModule = struct {
         }
     }
 
-    fn parseArrowFunc(*_, has_parens: bool, is_async: bool): u32!anyerror {
+    fn setFuncSourceSpan(*_, fn_id: u32, start_pos: usize, end_pos: usize) {
+        if (fn_id == 0 || fn_id == wire_records.NONE) return;
+        const idx = @as(usize, fn_id - 1);
+        if (idx >= _.functions.items.len) return;
+        if (_.source.ptr != _.orig_source.ptr) return;
+        if (end_pos > start_pos && end_pos <= _.orig_source.len) {
+            _.functions.items[idx].source_start = @as(u32, @intCast(start_pos));
+            _.functions.items[idx].source_end = @as(u32, @intCast(end_pos));
+        }
+    }
+
+    fn parseArrowFunc(*_, has_parens: bool, is_async: bool, fn_source_start: usize): u32!anyerror {
         let params_pos = _.pos;
         let param_count: u32 = 0;
         if (has_parens) {
@@ -1940,7 +2058,20 @@ pub const LoweredModule = struct {
             ctor_fields_count: 0,
             is_async: is_async,
             is_arrow: true,
+            class_id: _.cur_class_id,
         })?;
+        let fn_source_end = _.pos;
+        if (is_expr_body) {
+            while (fn_source_end > fn_source_start) {
+                const tc = _.source[fn_source_end - 1];
+                if (tc == ' ' || tc == '\t' || tc == '\r' || tc == '\n') {
+                    fn_source_end -= 1;
+                } else {
+                    break;
+                }
+            }
+        }
+        _.setFuncSourceSpan(fn_id, fn_source_start, fn_source_end);
         return _.emitClosureForFn(fn_id, true);
     }
 
@@ -2080,7 +2211,7 @@ pub const LoweredModule = struct {
         return _.emitNewRegExp(pat_sid, flags);
     }
 
-    fn parseFuncDefWithName(*_, display_name: []const u8, is_async: bool): u32!anyerror {
+    fn parseFuncDefWithName(*_, display_name: []const u8, is_async: bool, fn_source_start: usize): u32!anyerror {
         _.skipWsAndComments();
         * = _.matchByte('(');
         const params_pos = _.pos;
@@ -2142,28 +2273,48 @@ pub const LoweredModule = struct {
             ctor_fields_start: 0,
             ctor_fields_count: 0,
             is_async: is_async,
+            class_id: _.cur_class_id,
         })?;
+        _.setFuncSourceSpan(fn_id, fn_source_start, _.pos);
         return fn_id;
     }
 
-    fn parseFunctionExpr(*_, is_async: bool): u32!anyerror {
+    fn parseFunctionExpr(*_, is_async: bool, fn_source_start: usize): u32!anyerror {
         _.skipWsAndComments();
         let fn_name: []const u8 = "";
         if (isIdentStart(_.peek())) {
             fn_name = _.readIdent();
         }
         const display_name = if (fn_name.len > 0) fn_name else "<anonymous>";
-        const fn_id = _.parseFuncDefWithName(display_name, is_async)?;
+        const fn_id = _.parseFuncDefWithName(display_name, is_async, fn_source_start)?;
         return _.emitClosureForFn(fn_id, false);
     }
 
-    fn parseClass(*_, is_expr: bool): u32!anyerror {
+    fn parseClass(*_, is_expr: bool, class_start: usize): u32!anyerror {
         _.skipWsAndComments();
         let class_name: []const u8 = "";
-        if (isIdentStart(_.peek()) && !_.peekKeyword("extends")) {
+        if (isIdentStart(_.peek()) && !_.peekKeyword("extends") && !_.peekKeyword("implements")) {
             class_name = _.readIdent();
         }
         _.skipWsAndComments();
+        if (_.peek() == '<') {
+            let td: usize = 0;
+            while (_.pos < _.source.len) {
+                const tc = _.source[_.pos];
+                if (tc == '<') {
+                    td += 1;
+                } else if (tc == '>') {
+                    if (td > 0) td -= 1;
+                    _.pos += 1;
+                    if (td == 0) break;
+                    continue;
+                } else if (tc == '{' && td == 0) {
+                    break;
+                }
+                _.pos += 1;
+            }
+            _.skipWsAndComments();
+        }
         let base_val: u32 = wire_records.NONE;
         let base_expr_start: usize = 0;
         let base_expr_end: usize = 0;
@@ -2179,7 +2330,7 @@ pub const LoweredModule = struct {
                     edepth += 1;
                 } else if (ec == ')' || ec == ']') {
                     if (edepth > 0) edepth -= 1;
-                } else if (ec == '{' && edepth == 0) {
+                } else if (edepth == 0 && (ec == '{' || _.peekKeyword("implements"))) {
                     break;
                 }
                 _.pos += 1;
@@ -2203,7 +2354,23 @@ pub const LoweredModule = struct {
                 _.pos = saved_after;
             }
         }
+        _.skipWsAndComments();
+        if (_.peekKeyword("implements")) {
+            * = _.readIdent();
+            while (_.pos < _.source.len && _.source[_.pos] != '{') {
+                _.pos += 1;
+            }
+        }
         * = _.matchByte('{');
+        const class_id = @as(u32, @intCast(1 + _.class_private_scopes.items.len));
+        const priv_members_start = @as(u32, @intCast(_.class_private_members.items.len));
+        const prev_class_id = _.cur_class_id;
+        _.class_private_scopes.append(ClassPrivateScope{
+            parent_class_id: prev_class_id,
+            members_start: priv_members_start,
+            members_count: 0,
+        })?;
+        _.cur_class_id = class_id;
         let ctor_fn_id: u32 = wire_records.NONE;
         const empty_pos = _.pos;
         let methods = std.array_list.Managed(ClassMethodEntry).init(_.allocator);
@@ -2219,15 +2386,33 @@ pub const LoweredModule = struct {
             if (_.matchByte(';')) continue;
             let is_static = false;
             let is_async = false;
+            let is_declare = false;
+            let is_abstract = false;
+            let is_static_block = false;
+            let method_start = _.pos;
             while (true) {
                 if (!is_static && _.peekKeyword("static")) {
+                    const saved_st = _.pos;
                     const skw = _.readIdent();
                     * = skw;
-                    is_static = true;
                     _.skipWsAndComments();
+                    const sc = _.peek();
+                    if (sc == '{') {
+                        is_static_block = true;
+                        break;
+                    }
+                    if (sc == '(' || sc == '=' || sc == ';' || sc == '}' || sc == ':') {
+                        _.pos = saved_st;
+                        break;
+                    }
+                    is_static = true;
+                    if (!is_async) method_start = _.pos;
                     continue;
                 }
-                if (_.peekKeyword("public") || _.peekKeyword("readonly") || _.peekKeyword("async")) {
+                if (_.peekKeyword("public") || _.peekKeyword("private") || _.peekKeyword("protected") ||
+                    _.peekKeyword("readonly") || _.peekKeyword("override") || _.peekKeyword("declare") ||
+                    _.peekKeyword("abstract") || _.peekKeyword("async") || _.peekKeyword("accessor"))
+                {
                     const saved_mod = _.pos;
                     const mkw = _.readIdent();
                     _.skipWsAndComments();
@@ -2238,10 +2423,32 @@ pub const LoweredModule = struct {
                     }
                     if (std.mem.eql(u8, mkw, "async")) {
                         is_async = true;
+                    } else if (std.mem.eql(u8, mkw, "declare")) {
+                        is_declare = true;
+                    } else if (std.mem.eql(u8, mkw, "abstract")) {
+                        is_abstract = true;
+                    } else if (!is_async) {
+                        method_start = _.pos;
                     }
                     continue;
                 }
                 break;
+            }
+            if (is_static_block) {
+                * = _.matchByte('{');
+                const blk_start = _.pos;
+                _.skipRemainingBlock();
+                const blk_end = if (_.pos > 0 && _.source[_.pos - 1] == '}') _.pos - 1 else _.pos;
+                static_fields.append(ClassFieldEntry{
+                    name: "",
+                    init_start: blk_start,
+                    init_end: blk_end,
+                    has_init: true,
+                    is_static: true,
+                    is_static_block: true,
+                    class_id: class_id,
+                })?;
+                continue;
             }
             let accessor_kind: u8 = 0; // 0 = method, 1 = get, 2 = set
             if (_.peekKeyword("get") || _.peekKeyword("set")) {
@@ -2259,6 +2466,7 @@ pub const LoweredModule = struct {
                 _.skipWsAndComments();
             }
             let member_name: []const u8 = "";
+            let is_private = false;
             let computed_key_start: usize = 0;
             let computed_key_end: usize = 0;
             if (_.peek() == '[') {
@@ -2278,6 +2486,10 @@ pub const LoweredModule = struct {
                 computed_key_end = _.pos;
                 * = _.matchByte(']');
                 member_name = _.source[computed_key_start..computed_key_end];
+            } else if (_.peek() == '#' && isIdentStart(_.peekAt(1))) {
+                is_private = true;
+                _.pos += 1;
+                member_name = _.readIdent();
             } else if (isIdentStart(_.peek())) {
                 member_name = _.readIdent();
             } else if (_.peek() == '"' || _.peek() == '\'') {
@@ -2293,13 +2505,82 @@ pub const LoweredModule = struct {
                 continue;
             }
             _.skipWsAndComments();
+            if (_.peek() == '?' || _.peek() == '!') {
+                _.pos += 1;
+                _.skipWsAndComments();
+            }
+            if (_.peek() == '<') {
+                let md: usize = 0;
+                const saved_gen = _.pos;
+                while (_.pos < _.source.len) {
+                    const gc = _.source[_.pos];
+                    if (gc == '<') {
+                        md += 1;
+                    } else if (gc == '>') {
+                        if (md > 0) md -= 1;
+                        _.pos += 1;
+                        if (md == 0) break;
+                        continue;
+                    } else if (gc == ';' || gc == '{' || gc == '}' || gc == '\n') {
+                        _.pos = saved_gen;
+                        break;
+                    }
+                    _.pos += 1;
+                }
+                _.skipWsAndComments();
+            }
             if (_.peek() == '(') {
-                const is_ctor = !is_static && accessor_kind == 0 && computed_key_end == 0 && std.mem.eql(u8, member_name, "constructor");
+                if (is_abstract || is_declare) {
+                    * = _.matchByte('(');
+                    let pd: usize = 1;
+                    while (_.pos < _.source.len && pd > 0) : (_.pos += 1) {
+                        const pc = _.source[_.pos];
+                        if (pc == '(') pd += 1 else if (pc == ')') pd -= 1;
+                    }
+                    _.skipWsAndComments();
+                    if (_.peek() == ':') {
+                        _.pos += 1;
+                        let td: usize = 0;
+                        while (_.pos < _.source.len) {
+                            const tc = _.source[_.pos];
+                            if (tc == '<' || tc == '(' || tc == '[' || tc == '{') {
+                                td += 1;
+                            } else if (tc == '>' || tc == ')' || tc == ']' || tc == '}') {
+                                if (td == 0) break;
+                                td -= 1;
+                            } else if (td == 0 && (tc == ';' || tc == '\n')) {
+                                break;
+                            }
+                            _.pos += 1;
+                        }
+                    }
+                    if (_.pos < _.source.len && _.source[_.pos] == ';') _.pos += 1;
+                    continue;
+                }
+                const is_ctor = !is_static && !is_private && accessor_kind == 0 && computed_key_end == 0 && std.mem.eql(u8, member_name, "constructor");
                 const disp = if (is_ctor) (if (class_name.len > 0) class_name else "") else if (member_name.len > 0) member_name else "<method>";
-                const m_fn_id = _.parseFuncDefWithName(disp, is_async)?;
+                const m_fn_id = _.parseFuncDefWithName(disp, is_async, method_start)?;
                 if (base_expr_end > base_expr_start) {
                     _.functions.items[@as(usize, m_fn_id - 1)].super_base_start = base_expr_start;
                     _.functions.items[@as(usize, m_fn_id - 1)].super_base_end = base_expr_end;
+                }
+                if (is_private && member_name.len > 0) {
+                    let already_pm = false;
+                    const sc_ref = _.class_private_scopes.items[@as(usize, class_id - 1)];
+                    let pmi: u32 = 0;
+                    while (pmi < sc_ref.members_count) : (pmi += 1) {
+                        if (std.mem.eql(u8, _.class_private_members.items[@as(usize, sc_ref.members_start + pmi)].name, member_name)) {
+                            already_pm = true;
+                            break;
+                        }
+                    }
+                    if (!already_pm) {
+                        _.class_private_members.append(ClassPrivateMember{
+                            name: member_name,
+                            is_proto_member: !is_static,
+                        })?;
+                        _.class_private_scopes.items[@as(usize, class_id - 1)].members_count += 1;
+                    }
                 }
                 if (is_ctor) {
                     ctor_fn_id = m_fn_id;
@@ -2309,6 +2590,7 @@ pub const LoweredModule = struct {
                     while (mi < methods.items.len) : (mi += 1) {
                         if (methods.items[mi].is_accessor &&
                             methods.items[mi].is_static == is_static &&
+                            methods.items[mi].is_private == is_private &&
                             std.mem.eql(u8, methods.items[mi].name, member_name))
                         {
                             if (accessor_kind == 1) {
@@ -2329,6 +2611,8 @@ pub const LoweredModule = struct {
                             is_accessor: true,
                             computed_key_start: computed_key_start,
                             computed_key_end: computed_key_end,
+                            is_private: is_private,
+                            class_id: class_id,
                         })?;
                     }
                 } else {
@@ -2340,6 +2624,8 @@ pub const LoweredModule = struct {
                         is_accessor: false,
                         computed_key_start: computed_key_start,
                         computed_key_end: computed_key_end,
+                        is_private: is_private,
+                        class_id: class_id,
                     })?;
                 }
             } else {
@@ -2429,7 +2715,14 @@ pub const LoweredModule = struct {
                 if (_.pos < _.source.len && _.source[_.pos] == ';') {
                     _.pos += 1;
                 }
-                if (member_name.len > 0) {
+                if (member_name.len > 0 && !is_declare && !is_abstract) {
+                    if (is_private) {
+                        _.class_private_members.append(ClassPrivateMember{
+                            name: member_name,
+                            is_proto_member: false,
+                        })?;
+                        _.class_private_scopes.items[@as(usize, class_id - 1)].members_count += 1;
+                    }
                     const entry = ClassFieldEntry{
                         name: member_name,
                         init_start: init_start,
@@ -2438,6 +2731,8 @@ pub const LoweredModule = struct {
                         is_static: is_static,
                         computed_key_start: computed_key_start,
                         computed_key_end: computed_key_end,
+                        is_private: is_private,
+                        class_id: class_id,
                     };
                     if (is_static) {
                         static_fields.append(entry)?;
@@ -2447,6 +2742,7 @@ pub const LoweredModule = struct {
                 }
             }
         }
+        const class_end = _.pos;
 
         if (ctor_fn_id == wire_records.NONE) {
             const cname = if (class_name.len > 0) class_name else "";
@@ -2478,8 +2774,10 @@ pub const LoweredModule = struct {
                 ctor_fields_start: 0,
                 ctor_fields_count: 0,
                 has_rest: is_derived_default,
+                class_id: class_id,
             })?;
         }
+        _.setFuncSourceSpan(ctor_fn_id, class_start, class_end);
         if (inst_fields.items.len > 0) {
             const cf_start = @as(u32, @intCast(_.class_fields.items.len));
             for (f of inst_fields.items) {
@@ -2586,28 +2884,39 @@ pub const LoweredModule = struct {
                 const enum_pk = _.internPropKey("enumerable")?;
                 const false_val = _.emitBoolean(false)?;
                 * = _.emitPropDefine(desc, enum_pk, false_val)?;
-                const key_str = if (m.computed_key_end > m.computed_key_start) brk: {
-                    const saved_source = _.source;
-                    const saved_pos = _.pos;
-                    _.source = saved_source[0..m.computed_key_end];
-                    _.pos = m.computed_key_start;
-                    const kv = _.parseExpr()?;
-                    _.source = saved_source;
-                    _.pos = saved_pos;
-                    break :brk kv;
-                } else _.emitString(m.name)?;
-                const def_args: [3]u32 = [target_val, key_str, desc];
-                * = _.emitCall(define_prop_fn, object_val, def_args[0..3], define_prop_pk)?;
-            } else {
-                const m_fn = _.emitClosureForFn(m.fn_id, false)?;
+                let key_str: u32 = wire_records.NONE;
                 if (m.computed_key_end > m.computed_key_start) {
                     const saved_source = _.source;
                     const saved_pos = _.pos;
                     _.source = saved_source[0..m.computed_key_end];
                     _.pos = m.computed_key_start;
-                    const key_val = _.parseExpr()?;
+                    key_str = _.parseExpr()?;
                     _.source = saved_source;
                     _.pos = saved_pos;
+                } else if (m.is_private) {
+                    const psid = _.internPrivateStringId(m.class_id, m.name)?;
+                    key_str = _.emitStringId(psid)?;
+                } else {
+                    key_str = _.emitString(m.name)?;
+                }
+                const def_args: [3]u32 = [target_val, key_str, desc];
+                * = _.emitCall(define_prop_fn, object_val, def_args[0..3], define_prop_pk)?;
+            } else {
+                const m_fn = _.emitClosureForFn(m.fn_id, false)?;
+                if (m.computed_key_end > m.computed_key_start || m.is_private) {
+                    let key_val: u32 = wire_records.NONE;
+                    if (m.computed_key_end > m.computed_key_start) {
+                        const saved_source = _.source;
+                        const saved_pos = _.pos;
+                        _.source = saved_source[0..m.computed_key_end];
+                        _.pos = m.computed_key_start;
+                        key_val = _.parseExpr()?;
+                        _.source = saved_source;
+                        _.pos = saved_pos;
+                    } else {
+                        const psid = _.internPrivateStringId(m.class_id, m.name)?;
+                        key_val = _.emitStringId(psid)?;
+                    }
                     let target_val = ctor_val;
                     if (!m.is_static) {
                         if (proto_val == wire_records.NONE) {
@@ -2616,19 +2925,23 @@ pub const LoweredModule = struct {
                         }
                         target_val = proto_val;
                     }
-                    const g_obj = _.emitGlobalThis()?;
-                    const cm_obj = _.emitPropGet(g_obj, _.internPropKey("Object")?)?;
-                    const cm_dp_pk = _.internPropKey("defineProperty")?;
-                    const cm_dp_fn = _.emitPropGet(cm_obj, cm_dp_pk)?;
+                    if (object_val == wire_records.NONE) {
+                        const g_obj = _.emitGlobalThis()?;
+                        object_val = _.emitPropGet(g_obj, _.internPropKey("Object")?)?;
+                    }
+                    if (define_prop_fn == wire_records.NONE) {
+                        define_prop_pk = _.internPropKey("defineProperty")?;
+                        define_prop_fn = _.emitPropGet(object_val, define_prop_pk)?;
+                    }
                     const cm_desc = _.emitNewDictionary()?;
                     const cm_true = _.emitBoolean(true)?;
                     const cm_false = _.emitBoolean(false)?;
                     * = _.emitPropDefine(cm_desc, _.internPropKey("value")?, m_fn)?;
-                    * = _.emitPropDefine(cm_desc, _.internPropKey("writable")?, cm_true)?;
+                    * = _.emitPropDefine(cm_desc, _.internPropKey("writable")?, if (m.is_private) cm_false else cm_true)?;
                     * = _.emitPropDefine(cm_desc, _.internPropKey("enumerable")?, cm_false)?;
                     * = _.emitPropDefine(cm_desc, _.internPropKey("configurable")?, cm_true)?;
                     const cm_args: [3]u32 = [target_val, key_val, cm_desc];
-                    * = _.emitCall(cm_dp_fn, cm_obj, cm_args[0..3], cm_dp_pk)?;
+                    * = _.emitCall(define_prop_fn, object_val, cm_args[0..3], define_prop_pk)?;
                 } else {
                     const m_pk = _.internPropKey(m.name)?;
                     if (m.is_static) {
@@ -2649,6 +2962,25 @@ pub const LoweredModule = struct {
             const prev_this = _.current_this_val;
             _.current_this_val = ctor_val;
             for (sf of static_fields.items) {
+                if (sf.is_static_block) {
+                    if (sf.init_end > sf.init_start) {
+                        const sb_locals_len = _.locals.items.len;
+                        const prev_bd = _.block_depth;
+                        _.block_depth += 1;
+                        _.source = _.orig_source[0..sf.init_end];
+                        _.pos = sf.init_start;
+                        while (!_.atEnd() && !_.cur_terminated) {
+                            const sb_before = _.pos;
+                            _.parseStatement()?;
+                            if (_.pos == sb_before) {
+                                _.pos += 1;
+                            }
+                        }
+                        _.block_depth = prev_bd;
+                        _.locals.items.len = sb_locals_len;
+                    }
+                    continue;
+                }
                 let fval: u32 = wire_records.NONE;
                 if (sf.has_init && sf.init_end > sf.init_start) {
                     _.source = _.orig_source[0..sf.init_end];
@@ -2662,6 +2994,10 @@ pub const LoweredModule = struct {
                     _.pos = sf.computed_key_start;
                     const key_val = _.parseExpr()?;
                     * = _.emitElemDefine(ctor_val, key_val, fval)?;
+                } else if (sf.is_private) {
+                    const psid = _.internPrivateStringId(sf.class_id, sf.name)?;
+                    const key_val = _.emitStringId(psid)?;
+                    _.emitDefineOwnFieldWithEnum(ctor_val, key_val, fval, false)?;
                 } else {
                     const fpk = _.internPropKey(sf.name)?;
                     * = _.emitPropDefine(ctor_val, fpk, fval)?;
@@ -2671,6 +3007,7 @@ pub const LoweredModule = struct {
             _.source = saved_source;
             _.pos = saved_pos;
         }
+        _.cur_class_id = prev_class_id;
         return ctor_val;
     }
 
@@ -2695,6 +3032,10 @@ pub const LoweredModule = struct {
                 _.pos = cf.computed_key_start;
                 const key_val = _.parseExpr()?;
                 _.emitDefineOwnField(this_v, key_val, fval)?;
+            } else if (cf.is_private) {
+                const psid = _.internPrivateStringId(cf.class_id, cf.name)?;
+                const key_val = _.emitStringId(psid)?;
+                _.emitDefineOwnFieldWithEnum(this_v, key_val, fval, false)?;
             } else {
                 const key_val = _.emitString(cf.name)?;
                 _.emitDefineOwnField(this_v, key_val, fval)?;
@@ -2722,7 +3063,7 @@ pub const LoweredModule = struct {
         }
         if (c == '(') {
             if (_.isArrowFuncParen()) {
-                return _.parseArrowFunc(true, false);
+                return _.parseArrowFunc(true, false, _.pos);
             }
             _.pos += 1;
             let inner = _.parseExpr()?;
@@ -2745,15 +3086,15 @@ pub const LoweredModule = struct {
             _.skipWsAndComments();
             if (_.peek() == '=' && _.peekAt(1) == '>') {
                 _.pos = ident_start;
-                return _.parseArrowFunc(false, false);
+                return _.parseArrowFunc(false, false, ident_start);
             }
             if (std.mem.eql(u8, name, "async") && std.mem.indexOfScalar(u8, _.source[after_ident.._.pos], '\n') == null) {
                 if (_.peekKeyword("function")) {
                     * = _.readIdent();
-                    return _.parseFunctionExpr(true);
+                    return _.parseFunctionExpr(true, ident_start);
                 }
                 if (_.peek() == '(' && _.isArrowFuncParen()) {
-                    return _.parseArrowFunc(true, true);
+                    return _.parseArrowFunc(true, true, ident_start);
                 }
                 if (isIdentStart(_.peek())) {
                     const async_param_pos = _.pos;
@@ -2761,13 +3102,13 @@ pub const LoweredModule = struct {
                     _.skipWsAndComments();
                     if (_.peek() == '=' && _.peekAt(1) == '>') {
                         _.pos = async_param_pos;
-                        return _.parseArrowFunc(false, true);
+                        return _.parseArrowFunc(false, true, ident_start);
                     }
                 }
             }
             _.pos = after_ident;
-            if (std.mem.eql(u8, name, "function")) return _.parseFunctionExpr(false);
-            if (std.mem.eql(u8, name, "class")) return _.parseClass(true);
+            if (std.mem.eql(u8, name, "function")) return _.parseFunctionExpr(false, ident_start);
+            if (std.mem.eql(u8, name, "class")) return _.parseClass(true, ident_start);
             if (std.mem.eql(u8, name, "this")) {
                 if (_.current_this_val != wire_records.NONE) return _.current_this_val;
                 return _.emitUndefined();
@@ -2869,13 +3210,14 @@ pub const LoweredModule = struct {
                     const spread_val = _.parseExpr()?;
                     * = _.emitCopyDataProperties(obj, spread_val, empty_u32_buf[0..0], empty_u32_buf[0..0])?;
                 } else if (_.peek() == '[') {
+                    const prop_start = _.pos;
                     _.pos += 1;
                     const key_expr = _.parseExpr()?;
                     * = _.matchByte(']');
                     _.skipWsAndComments();
                     let val: u32 = 0;
                     if (_.peek() == '(') {
-                        const m_fn_id = _.parseFuncDefWithName("", false)?;
+                        const m_fn_id = _.parseFuncDefWithName("", false, prop_start)?;
                         val = _.emitClosureForFn(m_fn_id, false)?;
                     } else {
                         * = _.matchByte(':');
@@ -2883,12 +3225,13 @@ pub const LoweredModule = struct {
                     }
                     * = _.emitElemDefine(obj, key_expr, val)?;
                 } else if (_.peek() == '"' || _.peek() == '\'') {
+                    const prop_start = _.pos;
                     const key_name = _.readStringKey(_.peek())?;
                     const pk = _.internPropKey(key_name)?;
                     _.skipWsAndComments();
                     let val: u32 = 0;
                     if (_.peek() == '(') {
-                        const m_fn_id = _.parseFuncDefWithName(key_name, false)?;
+                        const m_fn_id = _.parseFuncDefWithName(key_name, false, prop_start)?;
                         val = _.emitClosureForFn(m_fn_id, false)?;
                     } else {
                         * = _.matchByte(':');
@@ -2896,11 +3239,12 @@ pub const LoweredModule = struct {
                     }
                     * = _.emitPropDefine(obj, pk, val)?;
                 } else if (_.peek() >= '0' && _.peek() <= '9') {
+                    const prop_start = _.pos;
                     const key_expr = _.parseNumberLiteral()?;
                     _.skipWsAndComments();
                     let val: u32 = 0;
                     if (_.peek() == '(') {
-                        const m_fn_id = _.parseFuncDefWithName("", false)?;
+                        const m_fn_id = _.parseFuncDefWithName("", false, prop_start)?;
                         val = _.emitClosureForFn(m_fn_id, false)?;
                     } else {
                         * = _.matchByte(':');
@@ -2908,6 +3252,7 @@ pub const LoweredModule = struct {
                     }
                     * = _.emitElemDefine(obj, key_expr, val)?;
                 } else if (isIdentStart(_.peek())) {
+                    const prop_start = _.pos;
                     let is_async_method = false;
                     let key_name = _.readIdent();
                     _.skipWsAndComments();
@@ -2929,7 +3274,7 @@ pub const LoweredModule = struct {
                         }
                         _.skipWsAndComments();
                         if (_.peek() == '(') {
-                            const acc_fn_id = _.parseFuncDefWithName(acc_name, false)?;
+                            const acc_fn_id = _.parseFuncDefWithName(acc_name, false, prop_start)?;
                             const acc_fn = _.emitClosureForFn(acc_fn_id, false)?;
                             const g_acc = _.emitGlobalThis()?;
                             const obj_ctor = _.emitPropGet(g_acc, _.internPropKey("Object")?)?;
@@ -2953,7 +3298,7 @@ pub const LoweredModule = struct {
                         const pk = _.internPropKey(key_name)?;
                         let val: u32 = 0;
                         if (_.peek() == '(') {
-                            const m_fn_id = _.parseFuncDefWithName(key_name, is_async_method)?;
+                            const m_fn_id = _.parseFuncDefWithName(key_name, is_async_method, prop_start)?;
                             val = _.emitClosureForFn(m_fn_id, false)?;
                         } else if (_.matchByte(':')) {
                             val = _.parseExpr()?;
@@ -3091,23 +3436,25 @@ pub const LoweredModule = struct {
                     last_key = wire_records.NONE;
                     continue;
                 }
-                const prop = _.readIdent();
-                if (prop.len == 0) break;
-                const pk = _.internPropKey(prop)?;
-                last_this = obj;
-                last_key = pk;
-                obj = _.emitPropGet(obj, pk)?;
-                continue;
+                const pk_opt = _.readMemberPropKey()?;
+                if (pk := pk_opt) {
+                    last_this = obj;
+                    last_key = pk;
+                    obj = _.emitPropGet(obj, pk)?;
+                    continue;
+                }
+                break;
             }
             if (_.peek() == '.' && _.peekAt(1) != '.') {
                 _.pos += 1;
-                const prop = _.readIdent();
-                if (prop.len == 0) break;
-                const pk = _.internPropKey(prop)?;
-                last_this = obj;
-                last_key = pk;
-                obj = _.emitPropGet(obj, pk)?;
-                continue;
+                const pk_opt = _.readMemberPropKey()?;
+                if (pk := pk_opt) {
+                    last_this = obj;
+                    last_key = pk;
+                    obj = _.emitPropGet(obj, pk)?;
+                    continue;
+                }
+                break;
             }
             if (_.peek() == '[') {
                 _.pos += 1;
@@ -3199,11 +3546,12 @@ pub const LoweredModule = struct {
                 _.skipWsAndComments();
                 if (_.peek() == '.' && _.peekAt(1) != '.') {
                     _.pos += 1;
-                    const prop = _.readIdent();
-                    if (prop.len == 0) break;
-                    const pk = _.internPropKey(prop)?;
-                    obj = _.emitPropGet(obj, pk)?;
-                    continue;
+                    const pk_opt = _.readMemberPropKey()?;
+                    if (pk := pk_opt) {
+                        obj = _.emitPropGet(obj, pk)?;
+                        continue;
+                    }
+                    break;
                 }
                 if (_.peek() == '[') {
                     _.pos += 1;
@@ -3483,6 +3831,19 @@ pub const LoweredModule = struct {
             _.pos += 2;
             const name = _.readIdent();
             if (name.len > 0) {
+                _.skipWsAndComments();
+                if (_.peek() == '.' && _.peekAt(1) != '.') {
+                    _.pos += 1;
+                    const pk_opt = _.readMemberPropKey()?;
+                    if (pk := pk_opt) {
+                        const obj = _.getOrGlobal(name)?;
+                        const old = _.emitPropGet(obj, pk)?;
+                        const one = _.emitInteger(1)?;
+                        const next = _.emitBinary(wire_records.OPCODE_ADD, 0, old, one)?;
+                        * = _.emitPropSet(obj, pk, 0, next)?;
+                        return next;
+                    }
+                }
                 const old = _.getOrGlobal(name)?;
                 const one = _.emitInteger(1)?;
                 const next = _.emitBinary(wire_records.OPCODE_ADD, 0, old, one)?;
@@ -3495,6 +3856,19 @@ pub const LoweredModule = struct {
             _.pos += 2;
             const name = _.readIdent();
             if (name.len > 0) {
+                _.skipWsAndComments();
+                if (_.peek() == '.' && _.peekAt(1) != '.') {
+                    _.pos += 1;
+                    const pk_opt = _.readMemberPropKey()?;
+                    if (pk := pk_opt) {
+                        const obj = _.getOrGlobal(name)?;
+                        const old = _.emitPropGet(obj, pk)?;
+                        const one = _.emitInteger(1)?;
+                        const next = _.emitBinary(wire_records.OPCODE_SUB, 0, old, one)?;
+                        * = _.emitPropSet(obj, pk, 0, next)?;
+                        return next;
+                    }
+                }
                 const old = _.getOrGlobal(name)?;
                 const one = _.emitInteger(1)?;
                 const next = _.emitBinary(wire_records.OPCODE_SUB, 0, old, one)?;
@@ -3716,7 +4090,36 @@ pub const LoweredModule = struct {
     }
 
     fn parseRel(*_): u32!anyerror {
-        let lhs = _.parseShift()?;
+        let lhs: u32 = wire_records.NONE;
+        _.skipWsAndComments();
+        if (_.peek() == '#' && isIdentStart(_.peekAt(1))) {
+            const saved_priv = _.pos;
+            _.pos += 1;
+            const priv_name = _.readIdent();
+            _.skipWsAndComments();
+            if (_.peekKeyword("in")) {
+                * = _.readIdent();
+                const rhs = _.parseShift()?;
+                const resolved = _.resolvePrivateMember(priv_name)?;
+                if (resolved.is_proto_member) {
+                    const pk = _.internPropKeyFromSid(resolved.sid)?;
+                    lhs = _.emitPropHas(rhs, pk)?;
+                } else {
+                    const key_val = _.emitStringId(resolved.sid)?;
+                    const g = _.emitGlobalThis()?;
+                    const obj_ctor = _.emitPropGet(g, _.internPropKey("Object")?)?;
+                    const ho_pk = _.internPropKey("hasOwn")?;
+                    const ho_fn = _.emitPropGet(obj_ctor, ho_pk)?;
+                    const ho_args: [2]u32 = [ rhs, key_val ];
+                    lhs = _.emitCall(ho_fn, obj_ctor, ho_args[0..2], ho_pk)?;
+                }
+            } else {
+                _.pos = saved_priv;
+                lhs = _.parseShift()?;
+            }
+        } else {
+            lhs = _.parseShift()?;
+        }
         while (true) {
             const before_ws = _.pos;
             _.skipWsAndComments();
@@ -4125,12 +4528,15 @@ pub const LoweredModule = struct {
                                     _.skipWsAndComments();
                                     if (!_.matchByte(']')) { ok = false; break; }
                                 } else {
+                                    _.skipWsAndComments();
+                                    const is_seg_priv = _.peek() == '#' && isIdentStart(_.peekAt(1));
+                                    if (is_seg_priv) _.pos += 1;
                                     const sp = _.readIdent();
                                     if (sp.len == 0) { ok = false; break; }
-                                    if (first_seg && std.mem.eql(u8, tname, "require") && std.mem.eql(u8, sp, "cache")) {
+                                    if (!is_seg_priv && first_seg && std.mem.eql(u8, tname, "require") && std.mem.eql(u8, sp, "cache")) {
                                         seg_is_req_cache = true;
                                     } else {
-                                        seg_key = _.internPropKey(sp)?;
+                                        seg_key = _.internRawOrPrivatePropKey(sp, is_seg_priv)?;
                                     }
                                 }
                                 first_seg = false;
@@ -4410,6 +4816,7 @@ pub const LoweredModule = struct {
                         if (scan < _.source.len && _.source[scan] == '.' && (scan + 1 >= _.source.len || _.source[scan + 1] != '.')) {
                             scan += 1;
                             while (scan < _.source.len && (_.source[scan] == ' ' || _.source[scan] == '\t' || _.source[scan] == '\r' || _.source[scan] == '\n')) : (scan += 1) {}
+                            if (scan < _.source.len && _.source[scan] == '#') scan += 1;
                             if (scan >= _.source.len || !isIdentStart(_.source[scan])) break;
                             while (scan < _.source.len && isIdentContinue(_.source[scan])) : (scan += 1) {}
                             seg_count += 1;
@@ -4451,12 +4858,15 @@ pub const LoweredModule = struct {
                             }
                             if (_.peek() == '.') {
                                 _.pos += 1;
+                                _.skipWsAndComments();
+                                const is_sp_priv = _.peek() == '#' && isIdentStart(_.peekAt(1));
+                                if (is_sp_priv) _.pos += 1;
                                 const sp = _.readIdent();
-                                if (si == 0 && std.mem.eql(u8, name, "require") && std.mem.eql(u8, sp, "cache")) {
+                                if (!is_sp_priv && si == 0 && std.mem.eql(u8, name, "require") && std.mem.eql(u8, sp, "cache")) {
                                     _.uses_require_cache = true;
                                     cur_obj = _.emitBuiltin(wire_records.BUILTIN_MODULE_CACHE)?;
                                 } else {
-                                    const spk = _.internPropKey(sp)?;
+                                    const spk = _.internRawOrPrivatePropKey(sp, is_sp_priv)?;
                                     cur_obj = _.emitPropGet(cur_obj, spk)?;
                                 }
                             } else if (_.peek() == '[') {
@@ -4476,8 +4886,10 @@ pub const LoweredModule = struct {
                         let last_key: u32 = 0;
                         if (_.peek() == '.') {
                             _.pos += 1;
-                            const lp = _.readIdent();
-                            last_key = _.internPropKey(lp)?;
+                            const lpk_opt = _.readMemberPropKey()?;
+                            if (lpk := lpk_opt) {
+                                last_key = lpk;
+                            }
                         } else if (_.peek() == '[') {
                             _.pos += 1;
                             last_key = _.parseExpr()?;
@@ -4674,6 +5086,9 @@ pub const LoweredModule = struct {
                 }
                 if (_.peek() == '.' && _.peekAt(1) != '.') {
                     _.pos += 1;
+                    _.skipWsAndComments();
+                    const is_priv_prop = _.peek() == '#' && isIdentStart(_.peekAt(1));
+                    if (is_priv_prop) _.pos += 1;
                     const prop = _.readIdent();
                     if (prop.len > 0) {
                         _.skipWsAndComments();
@@ -4681,7 +5096,7 @@ pub const LoweredModule = struct {
                             _.pos += 1;
                             const rhs = _.parseAssign()?;
                             const obj = _.getOrGlobal(name)?;
-                            const pk = _.internPropKey(prop)?;
+                            const pk = _.internRawOrPrivatePropKey(prop, is_priv_prop)?;
                             * = _.emitPropSet(obj, pk, 0, rhs)?;
                             return rhs;
                         }
@@ -4689,7 +5104,7 @@ pub const LoweredModule = struct {
                             const inc_op = if (_.peek() == '+') wire_records.OPCODE_ADD else wire_records.OPCODE_SUB;
                             _.pos += 2;
                             const obj = _.getOrGlobal(name)?;
-                            const pk = _.internPropKey(prop)?;
+                            const pk = _.internRawOrPrivatePropKey(prop, is_priv_prop)?;
                             const old = _.emitPropGet(obj, pk)?;
                             const one = _.emitInteger(1)?;
                             const next = _.emitBinary(inc_op, 0, old, one)?;
@@ -4701,7 +5116,7 @@ pub const LoweredModule = struct {
                             _.pos += 2;
                             const rhs = _.parseAssign()?;
                             const obj = _.getOrGlobal(name)?;
-                            const pk = _.internPropKey(prop)?;
+                            const pk = _.internRawOrPrivatePropKey(prop, is_priv_prop)?;
                             const old = _.emitPropGet(obj, pk)?;
                             const op = if (op_ch == '+') wire_records.OPCODE_ADD
                                 else if (op_ch == '-') wire_records.OPCODE_SUB
@@ -4719,7 +5134,7 @@ pub const LoweredModule = struct {
                             _.pos += 4;
                             const rhs = _.parseAssign()?;
                             const obj = _.getOrGlobal(name)?;
-                            const pk = _.internPropKey(prop)?;
+                            const pk = _.internRawOrPrivatePropKey(prop, is_priv_prop)?;
                             const old = _.emitPropGet(obj, pk)?;
                             const next = _.emitBinary(wire_records.OPCODE_UR_SHIFT, 0, old, rhs)?;
                             * = _.emitPropSet(obj, pk, 0, next)?;
@@ -4730,7 +5145,7 @@ pub const LoweredModule = struct {
                             _.pos += 3;
                             const rhs = _.parseAssign()?;
                             const obj = _.getOrGlobal(name)?;
-                            const pk = _.internPropKey(prop)?;
+                            const pk = _.internRawOrPrivatePropKey(prop, is_priv_prop)?;
                             const old = _.emitPropGet(obj, pk)?;
                             const next = _.emitBinary(op, 0, old, rhs)?;
                             * = _.emitPropSet(obj, pk, 0, next)?;
@@ -4742,7 +5157,7 @@ pub const LoweredModule = struct {
                         if (is_prop_nullish || is_prop_or || is_prop_and) {
                             _.pos += 3;
                             const obj = _.getOrGlobal(name)?;
-                            const pk = _.internPropKey(prop)?;
+                            const pk = _.internRawOrPrivatePropKey(prop, is_priv_prop)?;
                             const old = _.emitPropGet(obj, pk)?;
                             const rhs_id = _.createBlock()?;
                             const merge_id = _.createBlock()?;
@@ -4819,6 +5234,7 @@ pub const LoweredModule = struct {
                     if (scan < _.source.len && _.source[scan] == '.' && (scan + 1 >= _.source.len || _.source[scan + 1] != '.')) {
                         scan += 1;
                         while (scan < _.source.len && (_.source[scan] == ' ' || _.source[scan] == '\t' || _.source[scan] == '\r' || _.source[scan] == '\n')) : (scan += 1) {}
+                        if (scan < _.source.len && _.source[scan] == '#') scan += 1;
                         if (scan >= _.source.len || !isIdentStart(_.source[scan])) break;
                         while (scan < _.source.len && isIdentContinue(_.source[scan])) : (scan += 1) {}
                         seg_count += 1;
@@ -4859,9 +5275,10 @@ pub const LoweredModule = struct {
                         _.skipWsAndComments();
                         if (_.peek() == '.') {
                             _.pos += 1;
-                            const sp = _.readIdent();
-                            const spk = _.internPropKey(sp)?;
-                            cur_obj = _.emitPropGet(cur_obj, spk)?;
+                            const spk_opt = _.readMemberPropKey()?;
+                            if (spk := spk_opt) {
+                                cur_obj = _.emitPropGet(cur_obj, spk)?;
+                            }
                         } else if (_.peek() == '[') {
                             _.pos += 1;
                             const sidx = _.parseExpr()?;
@@ -4875,8 +5292,10 @@ pub const LoweredModule = struct {
                     let last_key: u32 = 0;
                     if (_.peek() == '.') {
                         _.pos += 1;
-                        const lp = _.readIdent();
-                        last_key = _.internPropKey(lp)?;
+                        const lpk_opt = _.readMemberPropKey()?;
+                        if (lpk := lpk_opt) {
+                            last_key = lpk;
+                        }
                     } else if (_.peek() == '[') {
                         _.pos += 1;
                         last_key = _.parseExpr()?;
@@ -6963,10 +7382,23 @@ pub const LoweredModule = struct {
             return;
         }
 
+        if (_.peekKeyword("abstract")) {
+            const saved_abs = _.pos;
+            * = _.readIdent();
+            _.skipWsAndComments();
+            if (_.peekKeyword("class")) {
+                * = _.readIdent();
+                * = _.parseClass(false, saved_abs)?;
+                return;
+            }
+            _.pos = saved_abs;
+        }
+
         if (_.peekKeyword("class")) {
+            const cls_start = _.pos;
             const kw = _.readIdent();
             * = kw;
-            * = _.parseClass(false)?;
+            * = _.parseClass(false, cls_start)?;
             return;
         }
 
@@ -6986,7 +7418,7 @@ pub const LoweredModule = struct {
                 _.skipWsAndComments();
                 const fn_name = if (isIdentStart(_.peek())) _.readIdent() else "";
                 const display_name = if (fn_name.len > 0) fn_name else "<anonymous>";
-                const fn_id = _.parseFuncDefWithName(display_name, !is_gen)?;
+                const fn_id = _.parseFuncDefWithName(display_name, !is_gen, saved_a)?;
                 if (is_gen) {
                     _.functions.items[@as(usize, fn_id - 1)].is_generator = true;
                 }
@@ -7001,13 +7433,14 @@ pub const LoweredModule = struct {
                 _.skipFuncDecl();
                 return;
             }
+            const fn_stmt_start = _.pos;
             * = _.readIdent();
             _.skipWsAndComments();
             const is_gen = _.matchByte('*');
             _.skipWsAndComments();
             const fn_name = if (isIdentStart(_.peek())) _.readIdent() else "";
             const display_name = if (fn_name.len > 0) fn_name else "<anonymous>";
-            const fn_id = _.parseFuncDefWithName(display_name, false)?;
+            const fn_id = _.parseFuncDefWithName(display_name, false, fn_stmt_start)?;
             if (is_gen) {
                 _.functions.items[@as(usize, fn_id - 1)].is_generator = true;
             }
@@ -7060,16 +7493,29 @@ pub const LoweredModule = struct {
                     } else {
                         const fkw2 = _.readIdent();
                         * = fkw2;
-                        const fn_val = _.parseFunctionExpr(is_async_def)?;
+                        const fn_val = _.parseFunctionExpr(is_async_def, saved_def)?;
                         _.emitExportProp("default", fn_val)?;
                         * = _.matchByte(';');
                     }
                     return;
                 }
+                if (_.peekKeyword("abstract")) {
+                    const saved_abs = _.pos;
+                    * = _.readIdent();
+                    _.skipWsAndComments();
+                    if (_.peekKeyword("class")) {
+                        * = _.readIdent();
+                        const cls_val = _.parseClass(false, saved_abs)?;
+                        _.emitExportProp("default", cls_val)?;
+                        return;
+                    }
+                    _.pos = saved_abs;
+                }
                 if (_.peekKeyword("class")) {
+                    const cls_start = _.pos;
                     const ckw = _.readIdent();
                     * = ckw;
-                    const cls_val = _.parseClass(false)?;
+                    const cls_val = _.parseClass(false, cls_start)?;
                     _.emitExportProp("default", cls_val)?;
                     return;
                 }
@@ -7581,7 +8027,7 @@ pub const LoweredModule = struct {
         }
     }
 
-    fn hoistFunctionDecl(*_, is_async: bool)! {
+    fn hoistFunctionDecl(*_, is_async: bool, decl_start: usize)! {
         const kw = _.readIdent();
         * = kw;
         _.skipWsAndComments();
@@ -7661,6 +8107,7 @@ pub const LoweredModule = struct {
             is_async: is_async,
             is_generator: is_gen,
         })?;
+        _.setFuncSourceSpan(fn_id, decl_start, _.pos);
         if (name.len > 0 && !_.function_map.contains(name)) {
             _.function_map.put(_.allocator, name, _.functions.items.len - 1)?;
         }
@@ -7898,14 +8345,14 @@ pub const LoweredModule = struct {
                     * = _.readIdent();
                     _.skipWsAndComments();
                     if (_.peekKeyword("function")) {
-                        _.hoistFunctionDecl(true)?;
+                        _.hoistFunctionDecl(true, saved_a)?;
                         stmt_start = true;
                         continue;
                     }
                     _.pos = saved_a;
                 }
                 if (_.peekKeyword("function")) {
-                    _.hoistFunctionDecl(false)?;
+                    _.hoistFunctionDecl(false, _.pos)?;
                     stmt_start = true;
                     continue;
                 }
@@ -7917,14 +8364,14 @@ pub const LoweredModule = struct {
                 * = _.readIdent();
                 _.skipWsAndComments();
                 if (_.peekKeyword("function")) {
-                    _.hoistFunctionDecl(true)?;
+                    _.hoistFunctionDecl(true, saved_a)?;
                     stmt_start = true;
                     continue;
                 }
                 _.pos = saved_a;
             }
             if (brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 && stmt_start && _.peekKeyword("function")) {
-                _.hoistFunctionDecl(false)?;
+                _.hoistFunctionDecl(false, _.pos)?;
                 stmt_start = true;
                 continue;
             }
@@ -8297,6 +8744,7 @@ pub const LoweredModule = struct {
             _.cur_super_end = _.functions.items[fi].super_base_end;
             _.cur_ctor_fields_start = _.functions.items[fi].ctor_fields_start;
             _.cur_ctor_fields_count = _.functions.items[fi].ctor_fields_count;
+            _.cur_class_id = _.functions.items[fi].class_id;
             _.cur_block = 0;
             _.cur_terminated = false;
             _.cur_fn_has_await = false;
@@ -8556,6 +9004,7 @@ pub const LoweredModule = struct {
         _.cur_super_end = 0;
         _.cur_ctor_fields_start = 0;
         _.cur_ctor_fields_count = 0;
+        _.cur_class_id = 0;
         _.block_count = _.module_block_count;
         _.next_val = _.module_value_count;
     }

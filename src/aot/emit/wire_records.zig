@@ -201,6 +201,11 @@ pub fn sourceTextWithFlags(path_string_id: u32, display_path_string_id: u32, bod
             w[28] = line_starts_count;
             return ModuleRecord{ .words = w };
     }
+    
+pub fn setFunctionSource(self: *ModuleRecord, first: u32, count: u32) void {
+            self.words[35] = first;
+            self.words[36] = count;
+    }
 };
 
 pub const FunctionWireRecord = struct {
@@ -257,6 +262,12 @@ pub fn plainWithRest(name_string_id: u32, module_index: u32, captures_first: u32
             w[22] = block_count;
             w[23] = value_count;
             return FunctionWireRecord{ .words = w };
+    }
+    
+pub fn setSourceRange(self: *FunctionWireRecord, start: u32, end: u32) void {
+            self.words[2] = start;
+            self.words[3] = start;
+            self.words[4] = end;
     }
 };
 

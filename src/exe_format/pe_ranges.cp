@@ -639,8 +639,10 @@ fn findCuttableSpans(pe: []const u8, headers: Headers): PePodList<CuttableSpanIn
             saved_at_end = 1;
             end = mapped.end;
         } else {
-            saved_at_start = 1 + @as(usize, if (is_behind_hole) 1 else 0);
-            saved_at_end = 1 + @as(usize, if (is_next_hole) 1 else 0);
+            const start_bonus: usize = if (is_behind_hole) 1 else 0;
+            const end_bonus: usize = if (is_next_hole) 1 else 0;
+            saved_at_start = 1 + start_bonus;
+            saved_at_end = 1 + end_bonus;
             end = mapped.start + pages;
         }
 

@@ -530,6 +530,15 @@ function linkNdkRuntimesIntoClang(cc: string, ndk: string, host: Host, triple: s
   }
 }
 
+export function detectWindowsSysroot(): string | undefined {
+  const looksValid = (p: string) =>
+    existsSync(join(p, "Windows Kits", "10", "Include")) || existsSync(join(p, "Windows Kits", "10", "include"));
+  const env = process.env.WINDOWS_SYSROOT;
+  if (env && looksValid(env)) return env;
+  if (looksValid("/opt/xwin")) return "/opt/xwin";
+  return undefined;
+}
+
 export function sharedCacheDir(cwd: string): string {
   if (process.env.BUN_BUILD_CACHE_DIR) return resolve(cwd, process.env.BUN_BUILD_CACHE_DIR);
   const bunInstall = process.env.BUN_INSTALL ? resolve(cwd, process.env.BUN_INSTALL) : join(homedir(), ".bun");

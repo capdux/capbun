@@ -8,7 +8,9 @@ import elf from "./elf.cp";
 import elf_program_headers from "./elf_program_headers.cp";
 import elf_ranges from "./elf_ranges.cp";
 import elf_relocations from "./elf_relocations.cp";
+import macho_ranges from "./macho_ranges.cp";
 import macho_types from "./macho_types.cp";
+import pe_ranges from "./pe_ranges.cp";
 import section from "./section.cp";
 
 pub const AddressRange = cut_model.AddressRange;
@@ -597,79 +599,12 @@ fn readPeArchitecture(bytes: []const u8): Architecture!ImageErr {
     return error.UnrecognizedExecutable;
 }
 
-fn sortMappedSpans(spans: *ImageList<MappedSpan>) {
-    let items = spans.sliceMut();
-    let i: usize = 1;
-    while (i < items.len) : (i += 1) {
-        const key = items[i];
-        let j: usize = i;
-        while (j > 0 && items[j - 1].addresses.start > key.addresses.start) {
-            items[j] = items[j - 1];
-            j -= 1;
-        }
-        items[j] = key;
-    }
-}
-
-fn readMachoMappedSpans(bytes: []const u8): ImageList<MappedSpan>!ImageErr {
-    if (bytes.len < 32) return error.MalformedHeaders;
-    const ncmds = std.mem.readInt(u32, bytes[16..20], .little);
-    const sizeofcmds = usize(std.mem.readInt(u32, bytes[20..24], .little));
-    if (32 + sizeofcmds > bytes.len) return error.MalformedHeaders;
-    let spans = ImageList<MappedSpan>.init();
-    let off: usize = 32;
-    const end_cmds = 32 + sizeofcmds;
-    let i: u32 = 0;
-    while (i < ncmds) : (i += 1) {
-        if (off + 8 > end_cmds) return error.MalformedHeaders;
-        const cmd = std.mem.readInt(u32, bytes[off..off + 4][0..4], .little);
-        const cmdsize = usize(std.mem.readInt(u32, bytes[off + 4..off + 8][0..4], .little));
-        if (cmdsize < 8 || off + cmdsize > end_cmds) return error.MalformedHeaders;
-        if (cmd == macho_types.LC_SEGMENT_64 && cmdsize >= 72) {
-            const vmaddr = std.mem.readInt(u64, bytes[off + 24..off + 32][0..8], .little);
-            const vmsize = std.mem.readInt(u64, bytes[off + 32..off + 40][0..8], .little);
-            const fileoff = std.mem.readInt(u64, bytes[off + 40..off + 48][0..8], .little);
-            const filesize = std.mem.readInt(u64, bytes[off + 48..off + 56][0..8], .little);
-            const mapped_len = @min(vmsize, filesize);
-            if (mapped_len > 0) {
-                const addrs = addressRangeFromSize(vmaddr, mapped_len)?;
-                spans.push(MappedSpan{ addresses: addrs, file_offset: fileoff });
-            }
-        }
-        off += cmdsize;
-    }
-    sortMappedSpans(&spans);
-    return move spans;
-}
-
-fn readPeMappedSpans(bytes: []const u8): ImageList<MappedSpan>!ImageErr {
-    if (bytes.len < 0x40) return error.MalformedHeaders;
-    const pe_off = usize(std.mem.readInt(u32, bytes[0x3c..0x40], .little));
-    if (pe_off + 24 > bytes.len) return error.MalformedHeaders;
-    const num_sections = usize(std.mem.readInt(u16, bytes[pe_off + 6..pe_off + 8][0..2], .little));
-    const opt_hdr_size = usize(std.mem.readInt(u16, bytes[pe_off + 20..pe_off + 22][0..2], .little));
-    const opt_off = pe_off + 24;
-    if (opt_off + 32 > bytes.len) return error.MalformedHeaders;
-    const image_base = std.mem.readInt(u64, bytes[opt_off + 24..opt_off + 32][0..8], .little);
-    const sec_table_off = opt_off + opt_hdr_size;
-    if (sec_table_off + num_sections * 40 > bytes.len) return error.MalformedHeaders;
-    let spans = ImageList<MappedSpan>.initCapacity(num_sections);
-    let i: usize = 0;
-    while (i < num_sections) : (i += 1) {
-        const s = sec_table_off + i * 40;
-        const virt_size = u64(std.mem.readInt(u32, bytes[s + 8..s + 12][0..4], .little));
-        const virt_addr = u64(std.mem.readInt(u32, bytes[s + 12..s + 16][0..4], .little));
-        const raw_size = u64(std.mem.readInt(u32, bytes[s + 16..s + 20][0..4], .little));
-        const raw_ptr = u64(std.mem.readInt(u32, bytes[s + 20..s + 24][0..4], .little));
-        const mapped_len = @min(virt_size, raw_size);
-        if (mapped_len > 0) {
-            const start_addr = std.math.add(u64, image_base, virt_addr) catch return error.MalformedHeaders;
-            const addrs = addressRangeFromSize(start_addr, mapped_len)?;
-            spans.push(MappedSpan{ addresses: addrs, file_offset: raw_ptr });
-        }
-    }
-    sortMappedSpans(&spans);
-    return move spans;
+fn mapPeErr(e: pe_ranges.PeRangeErr): ImageErr {
+    if (e == error.UnrecognizedExecutable) return error.UnrecognizedExecutable;
+    if (e == error.CutHoldsHeaders) return error.CutHoldsHeaders;
+    if (e == error.TooManyCuts) return error.TooManyCuts;
+    if (e == error.HeaderRoomExhausted) return error.HeaderRoomExhausted;
+    return error.MalformedHeaders;
 }
 
 fn readMappedSpans(format: ExecutableFormat, bytes: []const u8): ImageList<MappedSpan>!ImageErr {
@@ -680,12 +615,18 @@ fn readMappedSpans(format: ExecutableFormat, bytes: []const u8): ImageList<Mappe
             spans.appendSlice(elf_spans.slice());
         },
         .MachO => {
-            let macho_spans = readMachoMappedSpans(bytes)?;
-            spans = move macho_spans;
+            const macho_spans = macho_ranges.mappedSpans(bytes)?;
+            spans.reserve(macho_spans.len());
+            for (s of macho_spans.slice()) {
+                spans.push(MappedSpan{ addresses: s.addresses, file_offset: s.file_offset });
+            }
         },
         .Pe => {
-            let pe_spans = readPeMappedSpans(bytes)?;
-            spans = move pe_spans;
+            const pe_spans = pe_ranges.mappedSpans(bytes) catch e => return mapPeErr(e);
+            spans.reserve(pe_spans.len());
+            for (s of pe_spans.slice()) {
+                spans.push(MappedSpan{ addresses: s.addresses, file_offset: s.file_offset });
+            }
         },
     }
     checkSpans(spans.slice(), bytes.len)?;
@@ -782,35 +723,38 @@ pub struct ImageEditor {
 
     fn cutModel(): CutModel {
         const raw = _.bytes.slice();
-        const model = switch (_.fmt) {
+        let model = switch (_.fmt) {
             .Elf => elf_ranges.cutModel(raw),
-            .MachO => CutModel{
-                format: .MachO,
-                alignment: 0x4000,
-                capacity: CutCapacity{ NoCuts: .HeadersUnreadable },
-                slot_costs: SlotCosts{ middle: 1, end: 0, whole: -1 },
-                end_savings: EndSavings{ start: false, end: true },
-                min_kept_bytes: 0,
-                keeps_trailing_bytes: false,
-            },
-            .Pe => CutModel{
-                format: .Pe,
-                alignment: 0x1000,
-                capacity: CutCapacity{ NoCuts: .HeadersUnreadable },
-                slot_costs: SlotCosts{ middle: 1, end: 0, whole: -1 },
-                end_savings: EndSavings{ start: false, end: true },
-                min_kept_bytes: 0,
-                keeps_trailing_bytes: false,
-            },
+            .MachO => macho_ranges.cutModel(raw),
+            .Pe => pe_ranges.cutModel(raw),
         };
-        return model.keepSlots(_.kept_slots);
+        model.keepSlots(_.kept_slots);
+        return move model;
+    }
+
+    fn isPeThatCanBeLaidAnew(): bool {
+        return _.fmt == .Pe && pe_ranges.canBeLaidAnew(_.bytes.slice());
+    }
+
+    fn replaceBytes(*_, updated: []const u8) {
+        if (updated.len > _.bytes.len()) {
+            _.bytes.grow(updated.len);
+        }
+        if (updated.len > 0) {
+            @memcpy(_.bytes.sliceMut()[0..updated.len], updated);
+        }
+        _.bytes.truncate(updated.len);
     }
 
     /// Returns the number of bytes that the file has grown by (PE only).
     fn giveBackCuts(*_, stay_cut: []const AddressRange): u64!ImageErr {
-        * = stay_cut;
         if (_.fmt != .Pe) return 0;
         const old_len = _.bytes.len();
+        const merged = mergeRanges(ImageList<AddressRange>.fromSlice(stay_cut));
+        let tmp = pe_ranges.PeByteBuf.fromSlice(_.bytes.slice());
+        defer tmp.~init();
+        pe_ranges.fillHoles(&tmp, merged.slice()) catch e => return mapPeErr(e);
+        _.replaceBytes(tmp.slice());
         let new_spans = readMappedSpans(_.fmt, _.bytes.slice())?;
         _.spans = move new_spans;
         const cur_len = _.bytes.len();
@@ -826,23 +770,27 @@ pub struct ImageEditor {
 
     /// Takes `cuts` out of the file. Returns the number of bytes that the file has shrunk by.
     fn removeRanges(*_, cuts: []const AddressRange, fills: []const Fill): u64!ImageErr {
-        * = fills;
-        if (cuts.len == 0) return 0;
+        if (cuts.len == 0 && (fills.len == 0 || !_.isPeThatCanBeLaidAnew())) return 0;
         _.checkCuts(cuts)?;
         const old_len = _.bytes.len();
         switch (_.fmt) {
             .Elf => {
                 let tmp = elf_ranges.ImageBuf.fromSlice(_.bytes.slice());
                 elf_ranges.removeRanges(&tmp, cuts)?;
-                const updated = tmp.slice();
-                if (updated.len > _.bytes.len()) {
-                    _.bytes.grow(updated.len);
-                }
-                @memcpy(_.bytes.sliceMut()[0..updated.len], updated);
-                _.bytes.truncate(updated.len);
+                _.replaceBytes(tmp.slice());
             },
-            .MachO => return error.MalformedHeaders,
-            .Pe => return error.MalformedHeaders,
+            .MachO => {
+                let tmp = macho_ranges.MachoImageBuf.fromSlice(_.bytes.slice());
+                defer tmp.~init();
+                macho_ranges.removeRanges(&tmp, cuts)?;
+                _.replaceBytes(tmp.slice());
+            },
+            .Pe => {
+                let tmp = pe_ranges.PeByteBuf.fromSlice(_.bytes.slice());
+                defer tmp.~init();
+                pe_ranges.removeRanges(&tmp, cuts, fills) catch e => return mapPeErr(e);
+                _.replaceBytes(tmp.slice());
+            },
         }
         let new_spans = readMappedSpans(_.fmt, _.bytes.slice())?;
         _.spans = move new_spans;

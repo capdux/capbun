@@ -649,6 +649,27 @@ export const aotNameClass: (text: string) => string | undefined = $newCppFunctio
   1,
 );
 
-export const readTrimTable = (_path: string): unknown => {
-  throw new Error("this build of Bun doesn't support --trim (NoTrimTable)");
+const trimExecutableNative = $newZigFunction("runtime/api/trim_testing.zig", "jsTrimExecutable", 4) as (
+  path: string,
+  out: string,
+  featureNames: string,
+  usedFeatureNames: string,
+) => string;
+
+export const trimExecutable = (
+  path: string,
+  out: string,
+  featureNames: string[],
+  usedFeatureNames: string[] = [],
+): { removed: string[]; removedBytes: number; fileBytesSaved: number; uncutReason: string | null } =>
+  JSON.parse(trimExecutableNative(path, out, featureNames.join("\n"), usedFeatureNames.join("\n")));
+
+const readTrimTableNative = $newZigFunction("runtime/api/trim_testing.zig", "jsReadTrimTable", 1) as (
+  path: string,
+) => string;
+
+export const readTrimTable = (path: string): unknown => {
+  const table = JSON.parse(readTrimTableNative(path));
+  table.featuresHash = BigInt(table.featuresHash);
+  return table;
 };

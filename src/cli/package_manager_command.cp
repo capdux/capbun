@@ -102,6 +102,15 @@ pub struct PackageManagerCommand {
         Output.flush();
     }
 
+    static fn loadStepVerb(step: auto): []const u8 {
+        return switch (step) {
+            .open_file => "open",
+            .read_file => "read",
+            .parse_file => "parse",
+            .migrating => "migrate",
+        };
+    }
+
     pub static fn handleLoadLockfileErrors(load_lockfile: Lockfile.LoadResult, pm: *PackageManager) {
         if (load_lockfile == .not_found) {
             if (pm.options.log_level != .silent) {
@@ -111,8 +120,12 @@ pub struct PackageManagerCommand {
         }
 
         if (load_lockfile == .err) {
-            if (pm.options.log_level != .silent) {
-                Output.errGeneric("failed to parse lockfile: {s}", .{ @errorName(load_lockfile.err.value) });
+            const load_err = load_lockfile.err;
+            if (pm.options.log_level != .silent && !migration.reportedUnsupportedLockfileVersion(load_err)) {
+                Output.errGeneric("failed to {s} lockfile: {s}", .{
+                    PackageManagerCommand.loadStepVerb(load_err.step),
+                    @errorName(load_err.value),
+                });
             }
             Global.exit(1);
         }
@@ -173,24 +186,6 @@ pub struct PackageManagerCommand {
                     bi_abs = bun.path.joinAbsStringBuf(cwd, &bi_join_buf, &bi_parts, .auto);
                 }
                 if (PackageManagerCommand.isSameOrParentDir(dir, bi_abs)) return "$BUN_INSTALL";
-                if (comptime !Environment.isWindows) {
-                    if (std.mem.indexOfScalar(u8, bi_exp, '\\') != null && !bun.sys.exists(bi_abs)) {
-                        let bi_norm_buf: bun.PathBuffer = undefined;
-                        if (bi_exp.len <= bi_norm_buf.len) {
-                            let ni: usize = 0;
-                            while (ni < bi_exp.len) : (ni += 1) {
-                                bi_norm_buf[ni] = if (bi_exp[ni] == '\\') '/' else bi_exp[ni];
-                            }
-                            let bi_norm_abs: []const u8 = bi_norm_buf[0..bi_exp.len];
-                            let bi_norm_join_buf: bun.PathBuffer = undefined;
-                            if (!std.fs.path.isAbsolute(bi_norm_abs) && cwd.len > 0) {
-                                const bi_nparts: [1][]const u8 = [bi_norm_abs];
-                                bi_norm_abs = bun.path.joinAbsStringBuf(cwd, &bi_norm_join_buf, &bi_nparts, .auto);
-                            }
-                            if (PackageManagerCommand.isSameOrParentDir(dir, bi_norm_abs)) return "$BUN_INSTALL";
-                        }
-                    }
-                }
             }
         }
 
@@ -510,8 +505,12 @@ pub struct PackageManagerCommand {
         }
 
         if (load_lockfile == .err) {
-            if (not_silent) {
-                Output.errGeneric("failed to parse lockfile: {s}", .{ @errorName(load_lockfile.err.value) });
+            const load_err = load_lockfile.err;
+            if (not_silent && !migration.reportedUnsupportedLockfileVersion(load_err)) {
+                Output.errGeneric("failed to {s} lockfile: {s}", .{
+                    PackageManagerCommand.loadStepVerb(load_err.step),
+                    @errorName(load_err.value),
+                });
             }
             Global.exit(1);
         }
@@ -530,7 +529,13 @@ pub struct PackageManagerCommand {
         const load_lockfile = Lockfile.loadFromBytes(lockfile, null, bytes, ctx.allocator, ctx.log);
 
         if (load_lockfile == .err) {
-            Output.errGeneric("failed to parse lockfile: {s}", .{ @errorName(load_lockfile.err.value) });
+            const load_err = load_lockfile.err;
+            if (!migration.reportedUnsupportedLockfileVersion(load_err)) {
+                Output.errGeneric("failed to {s} lockfile: {s}", .{
+                    PackageManagerCommand.loadStepVerb(load_err.step),
+                    @errorName(load_err.value),
+                });
+            }
             Global.exit(1);
         }
 
@@ -867,17 +872,10 @@ pub struct PackageManagerCommand {
                         Global.exit(1);
                     }
                     const src_raw = pm.options.positionals[2];
-                    const src_norm = if (std.mem.indexOfScalar(u8, src_raw, '\\') != null) brk: {
-                        const copy = ctx.allocator.dupe(u8, src_raw) catch break :brk src_raw;
-                        for (*ch of copy) {
-                            if (ch == '\\') ch = '/';
-                        }
-                        break :brk copy;
-                    } else src_raw;
-                    const src_path = if (std.fs.path.isAbsolute(src_norm))
-                        src_norm
+                    const src_path = if (std.fs.path.isAbsolute(src_raw))
+                        src_raw
                     else
-                        std.fs.path.resolve(ctx.allocator, &[cwd, src_norm]) catch src_norm;
+                        std.fs.path.resolve(ctx.allocator, &[cwd, src_raw]) catch src_raw;
                     cache_pack.execUnpack(pm, ctx.allocator, src_path, pm.options.dry_run);
                     Global.exit(0);
                 } else {

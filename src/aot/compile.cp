@@ -374,6 +374,7 @@ pub struct FrontEndOutput {
     entry_points: std.array_list.Managed(EntryPointPaths),
     folders: std.array_list.Managed(FolderPaths),
     holds_source_paths: bool,
+    hides_names: bool,
     modules: ModuleList?,
 
     static fn init(allocator: std.mem.Allocator): FrontEndOutput {
@@ -383,6 +384,7 @@ pub struct FrontEndOutput {
             entry_points: std.array_list.Managed(EntryPointPaths).init(allocator),
             folders: std.array_list.Managed(FolderPaths).init(allocator),
             holds_source_paths: false,
+            hides_names: false,
             modules: null,
         };
     }
@@ -1079,8 +1081,11 @@ pub struct Build {
 
         // Stage 3: Check & Lower
         _.clock.start(.Lower);
-        let embeds_fn_src = false;
-        unsafe { if (p := aot_ptr.ir_output_path) { embeds_fn_src = p.len_val > 0; } }
+        const embeds_fn_src = unsafe { aot_ptr.embeds_function_source };
+        const obfuscates = unsafe { aot_ptr.obfuscates };
+        const keeps_names = unsafe { aot_ptr.keeps_names };
+        const hides_names = obfuscates && !keeps_names;
+        const emit_fn_source = embeds_fn_src && !hides_names;
         const lower_opts = lower_stage.BuildOptions{
             runs_tests: runs_tests,
             react_compiler: .Disabled,
@@ -1091,8 +1096,8 @@ pub struct Build {
             reads_back_what_it_writes: unsafe { _.options.readsBackWhatItWrites() },
             minifies_identifiers: unsafe { _.options.minifies_identifiers },
             minifies_whitespace: unsafe { _.options.minifies_whitespace },
-            hides_names: false,
-            obfuscates: false,
+            hides_names: hides_names,
+            obfuscates: obfuscates,
             counts_executions: false,
             lowers_small_files_in_parts: false,
             explains_causes: explains != 0,
@@ -1221,6 +1226,7 @@ pub struct Build {
 
         // Feed linked program metadata into FrontEndOutput
         let output = FrontEndOutput.init(_.allocator);
+        output.hides_names = hides_names;
         let mod_i: usize = 0;
         for (mod_rec of link_program.modules.items) {
             let mod_path = std.array_list.Managed(u8).init(_.allocator);
@@ -1234,6 +1240,7 @@ pub struct Build {
             const unit_file_idx: usize = if (mod_i < lowered_units.items.len) usize(lowered_units.items[mod_i].file) else mod_i;
             let body_fn_val: u32? = null;
             let lowered_mod: ast_lower.LoweredModule? = null;
+            let fn_src_buf = std.array_list.Managed(u8).init(_.allocator);
             if (unit_file_idx < all_sources.items.len && all_sources.items[unit_file_idx].len > 0) {
                 const resolved_path = if (path_slice.len > 0) path_slice else "main.js";
                 const raw_src = all_sources.items[unit_file_idx];
@@ -1271,10 +1278,14 @@ pub struct Build {
                         stage: @intFromEnum(Stage.Lower),
                         message: move msg,
                     }) catch {};
+                    fn_src_buf.deinit();
                     mod_path.deinit();
                     mod_i += 1;
                     continue;
                 };
+                if (emit_fn_source) {
+                    fn_src_buf.appendSlice(lower_src) catch {};
+                }
                 const extra_fns = lm.functions.items.len;
                 const fn_base = @as(u32, @intCast(output.program.function_count));
                 output.program.function_count += 1 + extra_fns;
@@ -1283,6 +1294,7 @@ pub struct Build {
             }
             output.program.modules.ensureUnusedCapacity(1) catch {
                 if (*lm := lowered_mod) lm.~init();
+                fn_src_buf.deinit();
                 mod_path.deinit();
                 mod_i += 1;
                 continue;
@@ -1290,7 +1302,7 @@ pub struct Build {
             output.program.modules.appendAssumeCapacity(ProgramModule{
                 path: move mod_path,
                 body_fn: body_fn_val,
-                function_source: std.array_list.Managed(u8).init(_.allocator),
+                function_source: move fn_src_buf,
                 lowered: move lowered_mod,
             });
             mod_i += 1;
@@ -1328,7 +1340,7 @@ pub fn emitWireProgram(allocator: std.mem.Allocator, output: *const FrontEndOutp
     if (mod_count == 1) {
         const m0 = &output.program.modules.items[0];
         if (m0.lowered != null) {
-            return encodeLoweredModule(allocator, &m0.lowered.?);
+            return encodeLoweredModuleWithSource(allocator, &m0.lowered.?, m0.function_source.items, output.hides_names);
         }
     }
     if (mod_count == 0) {
@@ -2132,6 +2144,27 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         }
     }
 
+    // Append per-module function_source bytes into Bytes section when enabled.
+    const hides_names = output.hides_names;
+    let fn_src_offsets = allocator.alloc(u32, mod_count)?;
+    defer allocator.free(fn_src_offsets);
+    let fn_src_lens = allocator.alloc(u32, mod_count)?;
+    defer allocator.free(fn_src_lens);
+    {
+        let fsi: usize = 0;
+        while (fsi < mod_count) : (fsi += 1) {
+            const fsrc = output.program.modules.items[fsi].function_source.items;
+            if (!hides_names && fsrc.len > 0) {
+                fn_src_offsets[fsi] = @as(u32, @intCast(dedup_bytes.items.len));
+                fn_src_lens[fsi] = @as(u32, @intCast(fsrc.len));
+                dedup_bytes.appendSlice(fsrc)?;
+            } else {
+                fn_src_offsets[fsi] = 0;
+                fn_src_lens[fsi] = 0;
+            }
+        }
+    }
+
     const bytes_total = dedup_bytes.items.len;
     const str_count = dedup_strings.items.len;
     const pk_count = dedup_pks.items.len;
@@ -2247,6 +2280,9 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         const has_req_cache = lowered.uses_require_cache;
         const per_mod_flags: u32 = (if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (has_req_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0);
         let mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(mod_str_id, disp_str_id, fn_base, 0, 1, lowered.module_is_async, per_mod_flags);
+        if (fn_src_lens[mi] > 0) {
+            mod_rec.setFunctionSource(fn_src_offsets[mi], fn_src_lens[mi]);
+        }
         let mod_req_count: u32 = 0;
         for (dep_path of lowered.dep_paths.items) {
             if (target_mod_u32 := path_to_mod_id.get(dep_path)) {
@@ -2347,7 +2383,9 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
         sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1)?;
 
         for (fdef of lowered.functions.items) {
-            const name_sid = if (fdef.name_str_id != wire_records.NONE && @as(usize, fdef.name_str_id) < s_remap.len)
+            const name_sid = if (hides_names)
+                wire_records.NONE
+            else if (fdef.name_str_id != wire_records.NONE && @as(usize, fdef.name_str_id) < s_remap.len)
                 s_remap[@as(usize, fdef.name_str_id)]
             else
                 wire_records.NONE;
@@ -2369,6 +2407,9 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 fdef.may_import_own_original,
             );
             if (fdef.is_arrow) user_fn.words[5] = wire_records.FUNCTION_KIND_ARROW;
+            if (fn_src_lens[mi] > 0 && fdef.source_end > fdef.source_start && fdef.source_end <= fn_src_lens[mi]) {
+                user_fn.setSourceRange(fdef.source_start, fdef.source_end);
+            }
             sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1)?;
         }
 
@@ -2469,7 +2510,18 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
 }
 
 pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_lower.LoweredModule): ProgramBytes! {
-    const bytes_total = lowered.bytes.items.len;
+    return encodeLoweredModuleWithSource(allocator, lowered, "", false);
+}
+
+pub fn encodeLoweredModuleWithSource(
+    allocator: std.mem.Allocator,
+    lowered: *const ast_lower.LoweredModule,
+    function_source: []const u8,
+    hides_names: bool,
+): ProgramBytes! {
+    const has_fn_src = !hides_names && function_source.len > 0;
+    const fn_src_bytes: []const u8 = if (has_fn_src) function_source else "";
+    const bytes_total = lowered.bytes.items.len + fn_src_bytes.len;
     const str_count = lowered.strings.items.len;
     const pk_count = lowered.prop_keys.items.len;
     const code_count = lowered.code.items.len;
@@ -2533,6 +2585,9 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
     // Module[0], Function[0] (module body), Function[1..] (user functions), Code, Entry[0]
     const single_extra_flags: u32 = (if (lowered.runs_tests) wire_records.MODULE_FLAGS_TEST_RUN else 0) | (if (lowered.uses_require_cache) wire_records.MODULE_FLAGS_REQUIRE_CACHE else 0);
     let mod_rec = wire_records.ModuleRecord.sourceTextWithFlags(0, 0, 0, 0, 1, lowered.module_is_async, single_extra_flags);
+    if (has_fn_src) {
+        mod_rec.setFunctionSource(@as(u32, @intCast(lowered.bytes.items.len)), @as(u32, @intCast(fn_src_bytes.len)));
+    }
     const mod_exp_count = @as(u32, @intCast(lowered.exports.items.len));
     if (mod_exp_count > 0) {
         mod_rec.words[17] = 0;
@@ -2590,8 +2645,9 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
     );
     sections.pushRecords(.Functions, fn_rec.words[0..wire_records.FUNCTION_WORDS], 1)?;
     for (fdef of lowered.functions.items) {
+        const fn_name_sid = if (hides_names) wire_records.NONE else fdef.name_str_id;
         let user_fn = wire_records.FunctionWireRecord.plainWithRest(
-            fdef.name_str_id,
+            fn_name_sid,
             0,
             fdef.captures_first,
             fdef.captures_count,
@@ -2608,6 +2664,9 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
             fdef.may_import_own_original,
         );
         if (fdef.is_arrow) user_fn.words[5] = wire_records.FUNCTION_KIND_ARROW;
+        if (has_fn_src && fdef.source_end > fdef.source_start && @as(usize, fdef.source_end) <= fn_src_bytes.len) {
+            user_fn.setSourceRange(fdef.source_start, fdef.source_end);
+        }
         sections.pushRecords(.Functions, user_fn.words[0..wire_records.FUNCTION_WORDS], 1)?;
     }
     sections.pushRecords(.Code, lowered.code.items, code_count)?;
@@ -2626,8 +2685,12 @@ pub fn encodeLoweredModule(allocator: std.mem.Allocator, lowered: *const ast_low
     wire_records.writeWordsLE(out.bytes.items, 0, header_words.items);
 
     const write_byte_off = @as(usize, plan.sections[@intFromEnum(emit_layout.ProgramList.Bytes)].offset_in_bytes);
-    if (bytes_total > 0) {
-        @memcpy(out.bytes.items[write_byte_off .. write_byte_off + bytes_total], lowered.bytes.items);
+    if (lowered.bytes.items.len > 0) {
+        @memcpy(out.bytes.items[write_byte_off .. write_byte_off + lowered.bytes.items.len], lowered.bytes.items);
+    }
+    if (fn_src_bytes.len > 0) {
+        const fn_off = write_byte_off + lowered.bytes.items.len;
+        @memcpy(out.bytes.items[fn_off .. fn_off + fn_src_bytes.len], fn_src_bytes);
     }
 
     for (list of emit_layout.ALL_PROGRAM_LISTS) {
@@ -2649,7 +2712,7 @@ pub fn emitProgramFromEntry(allocator: std.mem.Allocator, entry_path: []const u8
     }
     let lowered = ast_lower.lowerSource(allocator, resolved_path, source)?;
     defer lowered.~init();
-    return encodeLoweredModule(allocator, &lowered);
+    return encodeLoweredModuleWithSource(allocator, &lowered, source, false);
 }
 
 pub fn linkProgram(

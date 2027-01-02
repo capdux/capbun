@@ -393,6 +393,12 @@ static fn step(client: *TarballStream)! {
                 switch (archive.readNextHeader(&entry_arr)) {
                     .retry => { return; },
                     .eof => {
+                        if (client.entry_count == 0) {
+                            if (client.fail_detail.len == 0) {
+                                client.fail_detail = unsafe { client.allocator.dupe(u8, "archive is empty") } catch "";
+                            }
+                            return error.Fail;
+                        }
                         client.phase = .done;
                         return;
                     },
@@ -550,64 +556,68 @@ static fn beginEntry(client: *TarballStream, entry: *lib.Archive.Entry)! {
         return;
     }
 
-    // Strip the leading `package/` (or `<repo>-<sha>/` for GitHub) and
-    // normalise. Same transformation as Archiver.extractToDir so both
-    // paths produce identical on-disk layouts.
-    let tokenizer = std.mem.tokenizeScalar(bun.OSPathChar, pathname, '/');
-    if (tokenizer.next() == null) {
-        client.phase = .want_data;
-        client.out_fd = null;
-        return;
-    }
-    const rest = tokenizer.rest();
     let norm_buf: bun.OSPathBuffer = undefined;
-    if (rest.len >= norm_buf.len) {
-        client.phase = .want_data;
-        client.out_fd = null;
-        return;
-    }
-    let part_it = std.mem.tokenizeAny(bun.OSPathChar, rest, if (comptime Environment.isWindows) "/\\" else "/");
-    while (part := part_it.next()) {
-        if (part.len == 2 && part[0] == '.' && part[1] == '.') {
+    let path: [:0]bun.OSPathChar = undefined;
+    if (client.npm_mode) {
+        const npm_dest = npmEntryDestinationOS(pathname[0..pathname.len], &norm_buf)?;
+        if (p := npm_dest) {
+            path = p;
+        } else {
             client.phase = .want_data;
             client.out_fd = null;
             return;
         }
-    }
-    const stripped_pathname = rest.ptr[0..rest.len :0];
+    } else {
+        // Strip the leading `<repo>-<sha>/` for GitHub and normalise.
+        let tokenizer = std.mem.tokenizeScalar(bun.OSPathChar, pathname, '/');
+        if (tokenizer.next() == null) {
+            client.phase = .want_data;
+            client.out_fd = null;
+            return;
+        }
+        const rest = tokenizer.rest();
+        if (rest.len >= norm_buf.len) {
+            client.phase = .want_data;
+            client.out_fd = null;
+            return;
+        }
+        let part_it = std.mem.tokenizeAny(bun.OSPathChar, rest, comptime strings.literal(bun.OSPathChar, "/\\"));
+        while (part := part_it.next()) {
+            if (part.len == 2 && part[0] == '.' && part[1] == '.') {
+                client.phase = .want_data;
+                client.out_fd = null;
+                return;
+            }
+        }
+        const stripped_pathname = rest.ptr[0..rest.len :0];
 
-    const normalized = bun.path.normalizeBufT(bun.OSPathChar, stripped_pathname, &norm_buf, .auto);
-    if (normalized.len >= norm_buf.len) {
-        client.phase = .want_data;
-        client.out_fd = null;
-        return;
-    }
-    norm_buf[normalized.len] = 0;
-    const path = norm_buf[0..normalized.len :0];
-    if (path.len == 0 || (path.len == 1 && path[0] == '.')) {
-        client.phase = .want_data;
-        client.out_fd = null;
-        return;
-    }
-    // `normalizeBufT` collapses interior `..` but leaves a leading `..`
-    // on a relative input. Reject those so `openat(dest_fd, ...)` can
-    // never escape the temp extraction root. `Archiver.extractToDir`
-    // sees the same normalised path; this check is belt-and-braces on
-    // top of the integrity gate.
-    if (path.len >= 2 && path[0] == '.' && path[1] == '.' &&
-        (path.len == 2 || path[2] == std.fs.path.sep))
-    {
-        client.phase = .want_data;
-        client.out_fd = null;
-        return;
-    }
-    if (comptime Environment.isWindows) {
-        if (std.fs.path.isAbsoluteWindowsWTF16(path)) {
+        const normalized = bun.path.normalizeBufT(bun.OSPathChar, stripped_pathname, &norm_buf, .auto);
+        if (normalized.len >= norm_buf.len) {
             client.phase = .want_data;
             client.out_fd = null;
             return;
         }
-        if (client.npm_mode) applyWindowsNpmPathEscapes(path);
+        norm_buf[normalized.len] = 0;
+        path = norm_buf[0..normalized.len :0];
+        if (path.len == 0 || (path.len == 1 && path[0] == '.')) {
+            client.phase = .want_data;
+            client.out_fd = null;
+            return;
+        }
+        if (path.len >= 2 && path[0] == '.' && path[1] == '.' &&
+            (path.len == 2 || path[2] == std.fs.path.sep))
+        {
+            client.phase = .want_data;
+            client.out_fd = null;
+            return;
+        }
+        if (comptime Environment.isWindows) {
+            if (std.fs.path.isAbsoluteWindowsWTF16(path)) {
+                client.phase = .want_data;
+                client.out_fd = null;
+                return;
+            }
+        }
     }
 
     const path_slice = path[0..path.len];
@@ -619,13 +629,8 @@ static fn beginEntry(client: *TarballStream, entry: *lib.Archive.Entry)! {
             client.phase = .want_data;
             client.out_fd = null;
         },
-        .sym_link => {
-            if (Environment.isPosix) makeSymlink(entry, dest, path, path_slice);
-            client.phase = .want_data;
-            client.out_fd = null;
-        },
         .file => {
-            const mode = if (comptime Environment.isWindows) @as(bun.Mode, 0) else @as(bun.Mode, @intCast(entry.perm() | 0o666));
+            const mode = if (comptime Environment.isWindows) @as(bun.Mode, 0) else @as(bun.Mode, @intCast((entry.perm() & 0o777) | 0o666));
             const fd = openOutputFile(dest, path, path_slice, mode)?;
             client.entry_count += 1;
 
@@ -642,6 +647,7 @@ static fn beginEntry(client: *TarballStream, entry: *lib.Archive.Entry)! {
             client.phase = .want_data;
         },
         else => {
+            // Never materialize symlinks or other special entries from tarballs.
             client.phase = .want_data;
             client.out_fd = null;
         },
@@ -685,7 +691,7 @@ static fn makeDirectory(
     path: [:0]bun.OSPathChar,
     path_slice: bun.OSPathSlice,
 ) {
-    let mode = @as(i32, i32(entry.perm()));
+    let mode = @as(i32, @intCast(entry.perm() & 0o7777));
     // if dirs are readable, then they should be listable
     // https://github.com/npm/node-tar/blob/main/lib/mode-fix.js
     if ((mode & 0o400) != 0) mode |= 0o100;
@@ -707,72 +713,124 @@ static fn makeDirectory(
     }
 }
 
-static fn isPosixSeparator(comptime T: type, ch: T): bool {
+const NPM_MAX_DEPTH: usize = 1024;
+
+static fn isAnySepOS(ch: bun.OSPathChar): bool {
+    return ch == '/' || ch == '\\';
+}
+
+static fn isPlatformSepOS(ch: bun.OSPathChar): bool {
+    if (comptime Environment.isWindows) {
+        return ch == '/' || ch == '\\';
+    }
     return ch == '/';
 }
 
-static fn makeSymlink(
-    entry: *lib.Archive.Entry,
-    dest_fd: bun.FD,
-    path: [:0]bun.OSPathChar,
-    path_slice: bun.OSPathSlice,
-) {
-    const target = entry.symlink();
-    // Same safety rule as `isSymlinkTargetSafe` in the buffered path:
-    // reject absolute targets and anything that escapes via `..`.
-    if (target.len == 0 || target[0] == '/') return;
-    {
-        // Normalize `symlink_dir/target` as a *relative* path with leading
-        // `..` preserved, and reject targets that climb above the extraction
-        // root. A fake absolute root cannot be used here: POSIX normalization
-        // clamps excess `..` at `/`, so a target like `../../packages/x`
-        // would normalize back under the fake root while the kernel still
-        // resolves the raw `..` components and escapes the extraction
-        // directory.
-        const symlink_dir = std.fs.path.dirname(path_slice) ?? "";
-        let join_buf: bun.PathBuffer = undefined;
-        if (symlink_dir.len + 1 + target.len >= join_buf.len) return;
-        let written: usize = 0;
-        if (symlink_dir.len > 0) {
-            @memcpy(join_buf[0..symlink_dir.len], symlink_dir);
-            written = symlink_dir.len;
-            join_buf[written] = '/';
-            written += 1;
-        }
-        @memcpy(join_buf[written .. written + target.len], target);
-        written += target.len;
-
-        let norm_buf: bun.PathBuffer = undefined;
-        const resolved = bun.path.normalizeStringGenericT(
-            u8,
-            join_buf[0..written],
-            &norm_buf,
-            true,
-            '/',
-            isPosixSeparator,
-            false,
-        );
-        if (strings.eqlComptime(resolved, "..") || strings.hasPrefixComptime(resolved, "../")) return;
-    }
-    bun.sys.symlinkat(target, dest_fd, path).unwrap() catch e => switch (e) {
-        error.EPERM, error.ENOENT => {
-            dest_fd.makePath(u8, std.fs.path.dirname(path_slice) ?? return) catch {};
-            bun.sys.symlinkat(target, dest_fd, path).unwrap() catch {};
-        },
-        else => {},
-    };
+static fn isAsciiAlphaOS(ch: bun.OSPathChar): bool {
+    return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
 }
 
-static fn applyWindowsNpmPathEscapes(path: [:0]bun.OSPathChar) {
-    // Same transformation as Archiver.extractToDir: encode characters
-    // Windows rejects in filenames into the 0xf000 private-use range so
-    // the extraction round-trips with node-tar.
-    let remain: []bun.OSPathChar = path;
-    if (strings.startsWithWindowsDriveLetterT(bun.OSPathChar, remain)) remain = remain[2..];
-    for (*char of remain) switch (char.*) {
-        '|', '<', '>', '?', ':' => char.* += @as(bun.OSPathChar, 0xf000),
-        else => {},
-    };
+static fn npmShareLenOS(p: []const bun.OSPathChar): usize {
+    const server = p[2..];
+    let server_len: usize = 0;
+    while (server_len < server.len && !isAnySepOS(server[server_len])) : (server_len += 1) {}
+    if (server_len == 0 || server_len >= server.len) return 1;
+    let share_start: usize = 2 + server_len;
+    while (share_start < p.len && isAnySepOS(p[share_start])) : (share_start += 1) {}
+    if (share_start >= p.len) return 1;
+    let share_end: usize = share_start;
+    while (share_end < p.len && !isAnySepOS(p[share_end])) : (share_end += 1) {}
+    if (share_end < p.len) share_end += 1;
+    return share_end;
+}
+
+static fn npmRootLenOS(p: []const bun.OSPathChar): usize {
+    if (p.len >= 4 && isPlatformSepOS(p[0]) && isPlatformSepOS(p[1]) && p[2] == '?' && isPlatformSepOS(p[3])) {
+        return npmShareLenOS(p);
+    }
+    if (p.len >= 1 && isPlatformSepOS(p[0])) return 1;
+    if (p.len >= 2 && p[0] == '\\' && isAnySepOS(p[1])) return npmShareLenOS(p);
+    if (p.len >= 1 && p[0] == '\\') return 1;
+    if (p.len >= 3 && isAsciiAlphaOS(p[0]) && p[1] == ':' && isAnySepOS(p[2])) return 3;
+    if (p.len >= 2 && isAsciiAlphaOS(p[0]) && p[1] == ':') return 2;
+    return 0;
+}
+
+static fn npmEntryDestinationOS(raw_path: []const bun.OSPathChar, out_buf: *bun.OSPathBuffer): ([:0]bun.OSPathChar)?! {
+    let first_sep: usize = 0;
+    let found_sep = false;
+    while (first_sep < raw_path.len) : (first_sep += 1) {
+        if (isPlatformSepOS(raw_path[first_sep])) {
+            found_sep = true;
+            break;
+        }
+    }
+    if (!found_sep) return null;
+    let p = raw_path[first_sep + 1 ..];
+
+    if (p.len >= NPM_MAX_DEPTH) {
+        let depth: usize = 1;
+        for (ch of p) {
+            if (isPlatformSepOS(ch)) {
+                depth += 1;
+                if (depth > NPM_MAX_DEPTH) return null;
+            }
+        }
+    }
+
+    while (true) {
+        const rlen = npmRootLenOS(p);
+        if (rlen == 0) break;
+        p = p[rlen..];
+    }
+
+    let check_i: usize = 0;
+    while (check_i <= p.len) {
+        const seg_start = check_i;
+        while (check_i < p.len && !isAnySepOS(p[check_i])) : (check_i += 1) {}
+        const seg = p[seg_start..check_i];
+        if (seg.len == 2 && seg[0] == '.' && seg[1] == '.') return null;
+        if (check_i == p.len) break;
+        check_i += 1;
+    }
+
+    let out_len: usize = 0;
+    let has_sep_in_out = false;
+    let i: usize = 0;
+    while (i < p.len) {
+        while (i < p.len && isPlatformSepOS(p[i])) : (i += 1) {}
+        if (i >= p.len) break;
+        const seg_start = i;
+        while (i < p.len && !isPlatformSepOS(p[i])) : (i += 1) {}
+        const seg = p[seg_start..i];
+        if (seg.len == 1 && seg[0] == '.') continue;
+
+        const sep_len: usize = if (out_len > 0) 1 else 0;
+        if (out_len + sep_len + seg.len >= out_buf.len) {
+            if (has_sep_in_out || sep_len == 1) return error.NameTooLong;
+            return null;
+        }
+        if (sep_len == 1) {
+            out_buf[out_len] = std.fs.path.sep;
+            out_len += 1;
+            has_sep_in_out = true;
+        }
+        @memcpy(out_buf[out_len .. out_len + seg.len], seg);
+        out_len += seg.len;
+    }
+    if (out_len == 0) return null;
+
+    if (comptime Environment.isWindows) {
+        for (*ch of out_buf[0..out_len]) {
+            switch (ch.*) {
+                '|' | '<' | '>' | '?' | ':' => { ch.* += @as(bun.OSPathChar, 0xf000); },
+                else => {},
+            }
+        }
+    }
+
+    out_buf[out_len] = 0;
+    return out_buf[0..out_len :0];
 }
 
 /// Write one data block from `archive_read_data_block`. Mirrors the

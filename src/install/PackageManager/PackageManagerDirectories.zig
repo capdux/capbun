@@ -314,6 +314,10 @@ pub noinline fn tryEnsureCacheDirectory(manager: *PackageManager) anyerror!std.f
         _ = unreachable;
 }
 
+pub fn nodeCanImportFrom(dir: []const u8) bool {
+        return ((comptime bun.Environment.isWindows) or (std.mem.indexOfScalar(u8, dir, 92) == null));
+}
+
 pub fn fetchCacheDirectoryPath(env: *DotEnv.Loader, options: ?*const Options) CacheDir {
         return fetchCacheDirectoryPathImpl(env, options, false);
 }
@@ -322,45 +326,15 @@ pub fn fetchUserCacheDirectoryPath(env: *DotEnv.Loader, options: ?*const Options
         return fetchCacheDirectoryPathImpl(env, options, true);
 }
 
-pub fn joinDirBackslashFallback(base: []const u8, raw: []const u8, suffix: []const []const u8) []const u8 {
-        const first_parts: [1][]const u8 = [1][]const u8{ raw };
-        const literal_base = bun.path.joinAbsString(base, (&first_parts), .auto);
-        if (comptime (!bun.Environment.isWindows)) {
-            if (((std.mem.indexOfScalar(u8, raw, 92) != null) and (!bun.sys.exists(literal_base)))) {
-                var norm_buf: bun.PathBuffer = undefined;
-                _ = &norm_buf;
-                if ((raw.len < norm_buf.len)) {
-                    var i: usize = 0;
-                    _ = &i;
-                    while ((i < raw.len)) : (i = (i + 1)) {
-                        norm_buf[@as(usize, @intCast(i))] = (if ((raw[@as(usize, @intCast(i))] == 92)) 47 else raw[@as(usize, @intCast(i))]);
-                    }
-                    norm_buf[@as(usize, @intCast(raw.len))] = 0;
-                    const norm_slice: []const u8 = bun.sliceTo((&norm_buf), 0);
-                    const norm_parts: [1][]const u8 = [1][]const u8{ norm_slice };
-                    const norm_base = bun.path.joinAbsString(base, (&norm_parts), .auto);
-                    if ((suffix.len == 0)) {
-                        return norm_base;
-                    }
-                    return bun.path.joinAbsString(norm_base, suffix, .auto);
-                }
-            }
-        }
-        if ((suffix.len == 0)) {
-            return literal_base;
-        }
-        return bun.path.joinAbsString(literal_base, suffix, .auto);
-}
-
 pub fn fetchCacheDirectoryPathImpl(env: *DotEnv.Loader, options: ?*const Options, user_only: bool) CacheDir {
         var tilde_buf: bun.PathBuffer = undefined;
         _ = &tilde_buf;
-        const empty_suffix: [0][]const u8 = [0][]const u8{};
         if (env.get("BUN_INSTALL_CACHE_DIR")) |dir| {
             _ = &dir;
             if ((dir.len > 0)) {
                 const expanded = Options.expandTildeBuf(dir, (&tilde_buf));
-                return CacheDir{ .path = joinDirBackslashFallback(Fs.FileSystem.instance.top_level_dir, expanded, empty_suffix[0..0]), .is_node_modules = false };
+                const parts: [1][]const u8 = [1][]const u8{ expanded };
+                return CacheDir{ .path = bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, (&parts), .auto), .is_node_modules = false };
             }
         }
         if (options) |opts| {
@@ -368,30 +342,31 @@ pub fn fetchCacheDirectoryPathImpl(env: *DotEnv.Loader, options: ?*const Options
             const cfg_dir = (if (user_only) opts.user_cache_directory else opts.cache_directory);
             if ((cfg_dir.len > 0)) {
                 const expanded = Options.expandTildeBuf(cfg_dir, (&tilde_buf));
-                return CacheDir{ .path = joinDirBackslashFallback(Fs.FileSystem.instance.top_level_dir, expanded, empty_suffix[0..0]), .is_node_modules = false };
+                const parts: [1][]const u8 = [1][]const u8{ expanded };
+                return CacheDir{ .path = bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, (&parts), .auto), .is_node_modules = false };
             }
         }
         if (env.get("BUN_INSTALL")) |dir| {
             _ = &dir;
             if ((dir.len > 0)) {
                 const expanded = Options.expandTildeBuf(dir, (&tilde_buf));
-                const parts: [2][]const u8 = [2][]const u8{ "install/", "cache/" };
-                return CacheDir{ .path = joinDirBackslashFallback(Fs.FileSystem.instance.top_level_dir, expanded, (&parts)), .is_node_modules = false };
+                const parts: [3][]const u8 = [3][]const u8{ expanded, "install/", "cache/" };
+                return CacheDir{ .path = bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, (&parts), .auto), .is_node_modules = false };
             }
         }
         if (bun.env_var.XDG_CACHE_HOME.get()) |dir| {
             _ = &dir;
             if ((dir.len > 0)) {
                 const expanded = Options.expandTildeBuf(dir, (&tilde_buf));
-                const parts: [3][]const u8 = [3][]const u8{ ".bun/", "install/", "cache/" };
-                return CacheDir{ .path = joinDirBackslashFallback(Fs.FileSystem.instance.top_level_dir, expanded, (&parts)), .is_node_modules = false };
+                const parts: [4][]const u8 = [4][]const u8{ expanded, ".bun/", "install/", "cache/" };
+                return CacheDir{ .path = bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, (&parts), .auto), .is_node_modules = false };
             }
         }
         if (bun.env_var.HOME.get()) |dir| {
             _ = &dir;
             if ((dir.len > 0)) {
                 const expanded = Options.expandTildeBuf(dir, (&tilde_buf));
-                const parts: [4][]const u8 = .{ expanded, ".bun/", "install/", "cache/" };
+                const parts: [4][]const u8 = [4][]const u8{ expanded, ".bun/", "install/", "cache/" };
                 return CacheDir{ .path = bun.path.joinAbsString(Fs.FileSystem.instance.top_level_dir, (&parts), .auto), .is_node_modules = false };
             }
         }

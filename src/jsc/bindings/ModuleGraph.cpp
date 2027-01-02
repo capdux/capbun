@@ -620,7 +620,6 @@ void initJSModuleGraphClassStructure(LazyClassStructure::Initializer& init)
     auto* structure = JSModuleGraph::createStructure(init.vm, init.global, prototype);
     auto* ctorStructure = JSModuleGraphConstructor::createStructure(init.vm, init.global, init.global->functionPrototype());
     auto* constructor = JSModuleGraphConstructor::create(init.vm, init.global, ctorStructure, prototype);
-    prototype->putDirect(init.vm, init.vm.propertyNames->constructor, constructor, static_cast<unsigned>(PropertyAttribute::DontEnum));
     init.setPrototype(prototype);
     init.setStructure(structure);
     init.setConstructor(constructor);

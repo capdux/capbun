@@ -73,6 +73,8 @@ const PathAuto = bun.Path(.{ .sep = .auto });
 const AbsPathOsAuto = bun.AbsPath(.{ .unit = .os, .sep = .auto });
 const PathOsAuto = bun.Path(.{ .unit = .os, .sep = .auto });
 const AbsPathEmpty = bun.AbsPath(.{});
+const RelPathEmpty = bun.RelPath(.{});
+const PathEmpty = bun.Path(.{});
 const EntryDedupeMap = std.AutoArrayHashMap(Store.Entry.Id, void);
 const SeenMap = bun.StringHashMap(void);
 
@@ -308,10 +310,11 @@ pub struct TopTask {
         const string_buf = lockfile.buffers.string_bytes.items;
         const dep_name = lockfile.buffers.dependencies.items[dep_id].name.slice(string_buf);
         const pkg_res = pkgs.items(.resolution)[pkg_id];
-        let pkg_cwd = DeinitGuard<AbsPathAuto>{ val: .initTopLevelDir() };
+        let pkg_cwd = DeinitGuard<AbsPathEmpty>{ val: .initTopLevelDir() };
         installer.appendRealStorePath(&pkg_cwd.val, entry_id, which);
         let log = DeinitGuard<bun.logger.Log>{ val: bun.logger.Log.init(bun.default_allocator) };
-        const list = pkg_scripts.getList(&log.val, lockfile, &pkg_cwd.val, dep_name, &pkg_res) catch e => {
+        let pkg_cwd_auto = DeinitGuard<AbsPathAuto>{ val: AbsPathAuto.from(pkg_cwd.val.slice()) };
+        const list = pkg_scripts.getList(&log.val, lockfile, &pkg_cwd_auto.val, dep_name, &pkg_res) catch e => {
             if (manager.options.log_level != .silent) {
                 Output.errGeneric("failed to fill lifecycle scripts for <b>{s}<r>: {s}", .{ dep_name, @errorName(e) });
                 Output.flush();
@@ -563,7 +566,7 @@ pub struct TopTask {
                     // directory, which dangles after the next
                     // `rm -rf node_modules`. Detach first so the build
                     // lands in a real project-local directory.
-                    let local = DeinitGuard<PathAuto>{ val: .initTopLevelDir() };
+                    let local = DeinitGuard<PathEmpty>{ val: .initTopLevelDir() };
                     installer.appendLocalStoreEntryPath(&local.val, _.entry_id);
                     const is_stale_link = if (comptime Environment.isWindows)
                         if (a := sys.getFileAttributes(local.val.sliceZ())) a.is_reparse_point else false
@@ -591,7 +594,7 @@ pub struct TopTask {
                     // Clear any leftover staging directory from a crashed
                     // earlier run with the same suffix (vanishingly
                     // unlikely with a 64-bit random suffix, but cheap).
-                    let staging = DeinitGuard<AbsPathAuto>{ val: .init() };
+                    let staging = DeinitGuard<AbsPathEmpty>{ val: .init() };
                     installer.appendGlobalStoreEntryPath(&staging.val, _.entry_id, .staging);
                     FD.cwd().deleteTree(staging.val.slice()) catch {};
                 }
@@ -925,7 +928,7 @@ pub struct TopTask {
                     continue;
                 }
 
-                let pkg_cwd = DeinitGuard<AbsPathAuto>{ val: .initTopLevelDir() };
+                let pkg_cwd = DeinitGuard<AbsPathEmpty>{ val: .initTopLevelDir() };
                 installer.appendStorePath(&pkg_cwd.val, _.entry_id);
 
                 enqueue_lifecycle_scripts: {
@@ -947,11 +950,12 @@ pub struct TopTask {
                     }
 
                     let log = DeinitGuard<bun.logger.Log>{ val: bun.logger.Log.init(bun.default_allocator) };
+                    let pkg_cwd_auto = DeinitGuard<AbsPathAuto>{ val: AbsPathAuto.from(pkg_cwd.val.slice()) };
 
                     const scripts_list = pkg_scripts.getList(
                         &log.val,
                         installer.lockfile,
-                        &pkg_cwd.val,
+                        &pkg_cwd_auto.val,
                         dep.name.slice(string_buf),
                         &pkg_res,
                     ) catch e => {
@@ -1478,7 +1482,7 @@ pub struct Installer {
         // doesn't leak in the cache (it would never be reused — the suffix is
         // random — but it's wasted disk).
         if (_.entryUsesGlobalStore(entry_id)) {
-            let staging = DeinitGuard<AbsPathAuto>{ val: .init() };
+            let staging = DeinitGuard<AbsPathEmpty>{ val: .init() };
             _.appendGlobalStoreEntryPath(&staging.val, entry_id, .staging);
             FD.cwd().deleteTree(staging.val.slice()) catch {};
         }
@@ -1502,7 +1506,7 @@ pub struct Installer {
             .local_tarball,
             .remote_tarball,
             .folder => {
-                let store_path = DeinitGuard<RelPathAuto>{ val: .init() };
+                let store_path = DeinitGuard<RelPathEmpty>{ val: .init() };
 
                 store_path.val.appendFmt("node_modules/{f}", .{
                     Store.Entry.fmtStorePath(entry_id, _.store, _.lockfile),
@@ -1558,7 +1562,7 @@ pub struct Installer {
                 if (!is_left_out) continue;
 
                 const dep_name = dependencies[dep.dep_id].name.slice(string_buf);
-                let dest = DeinitGuard<PathAuto>{ val: .initTopLevelDir() };
+                let dest = DeinitGuard<PathEmpty>{ val: .initTopLevelDir() };
                 _.appendRealStoreNodeModulesPath(&dest.val, entry_id, .final);
                 dest.val.append(dep_name);
                 if (entry_nm_name := _.entryStoreNodeModulesPackageName(dep_id, pkg_id, &pkg_res, pkg_names)) {
@@ -1585,7 +1589,7 @@ pub struct Installer {
             const node_id = entry_node_ids[entry_id.get()];
             const pkg_id = node_pkg_ids[node_id.get()];
             const pkg_name = pkg_names[pkg_id].slice(string_buf);
-            let hidden = DeinitGuard<PathAuto>{ val: .init() };
+            let hidden = DeinitGuard<PathEmpty>{ val: .init() };
             hidden.val.append(hidden_nm);
             hidden.val.append(pkg_name);
             const scope = bun.path.dirname(hidden.val.slice(), .auto);
@@ -1893,7 +1897,7 @@ pub struct Installer {
     }
 
     static fn storePathLen(): usize {
-        let store_dir = DeinitGuard<PathAuto>{ val: .initTopLevelDir() };
+        let store_dir = DeinitGuard<PathEmpty>{ val: .initTopLevelDir() };
         store_dir.val.append("node_modules/.bun");
         return store_dir.val.slice().len;
     }
@@ -1932,12 +1936,12 @@ pub struct Installer {
 
     fn removePlantedLinksIn(*_, entry_id: Store.Entry.Id, real_len: usize): !void {
         if (_.is_new_bun_modules) return;
-        let bin = DeinitGuard<AbsPathAuto>{ val: .initTopLevelDir() };
+        let bin = DeinitGuard<AbsPathEmpty>{ val: .initTopLevelDir() };
         _.appendRealStoreNodeModulesPath(&bin.val, entry_id, .final);
         const nm_len = bin.val.slice().len;
         bin.val.append(".bin");
         removePlantedLinks(bin.val.slice(), real_len)?;
-        let pkg = DeinitGuard<AbsPathAuto>{ val: .initTopLevelDir() };
+        let pkg = DeinitGuard<AbsPathEmpty>{ val: .initTopLevelDir() };
         _.appendStorePath(&pkg.val, entry_id);
         const pkg_slice = pkg.val.slice();
         const node_id = _.store.entries.items(.node_id)[entry_id.get()];
@@ -2213,7 +2217,13 @@ pub struct Installer {
     /// Root, workspace, folder, symlink, && patched packages always stay
     /// project-local because their contents are mutable / project-specific.
     pub fn entryUsesGlobalStore(entry_id: Store.Entry.Id): bool {
-        if (_.global_store_path == null) return false;
+        if (gsp := _.global_store_path) {
+            if (comptime !Environment.isWindows) {
+                if (std.mem.indexOfScalar(u8, gsp, '\\') != null) return false;
+            }
+        } else {
+            return false;
+        }
         return _.store.entries.items(.entry_hash)[entry_id.get()] != 0;
     }
 
@@ -2245,9 +2255,9 @@ pub struct Installer {
     /// existing is the only completeness signal — no separate stamp file.
     pub fn commitGlobalStoreEntry(entry_id: Store.Entry.Id): sys.Maybe(void) {
         if (!_.entryUsesGlobalStore(entry_id)) return .success;
-        let staging = DeinitGuard<AbsPathAuto>{ val: .init() };
+        let staging = DeinitGuard<AbsPathEmpty>{ val: .init() };
         _.appendGlobalStoreEntryPath(&staging.val, entry_id, .staging);
-        let final = DeinitGuard<AbsPathAuto>{ val: .init() };
+        let final = DeinitGuard<AbsPathEmpty>{ val: .init() };
         _.appendGlobalStoreEntryPath(&final.val, entry_id, .final);
 
         switch (sys.renameat(FD.cwd(), staging.val.sliceZ(), FD.cwd(), final.val.sliceZ())) {
@@ -2265,7 +2275,7 @@ pub struct Installer {
                 // concurrent install && is content-identical — keep it &&
                 // discard ours.
                 if (_.manager.options.enable.force_install) {
-                    let old = DeinitGuard<AbsPathAuto>{ val: .init() };
+                    let old = DeinitGuard<AbsPathEmpty>{ val: .init() };
                     old.val.append(_.global_store_path.?);
                     old.val.appendFmt("{f}.old-{x}", .{
                         Store.Entry.fmtGlobalStorePath(entry_id, _.store, _.lockfile),
@@ -2322,10 +2332,10 @@ pub struct Installer {
     /// `<cache>/links/<storepath>-<hash>`. This is the only per-install
     /// filesystem write for a warm global-store hit.
     pub fn linkProjectToGlobalStore(entry_id: Store.Entry.Id): sys.Maybe(void) {
-        let dest = DeinitGuard<PathAuto>{ val: .initTopLevelDir() };
+        let dest = DeinitGuard<PathEmpty>{ val: .initTopLevelDir() };
         _.appendLocalStoreEntryPath(&dest.val, entry_id);
 
-        let target_abs = DeinitGuard<AbsPathAuto>{ val: .init() };
+        let target_abs = DeinitGuard<AbsPathEmpty>{ val: .init() };
         _.appendGlobalStoreEntryPath(&target_abs.val, entry_id, .final);
 
         switch (doSymlinkGlobalStore(dest.val.sliceZ(), target_abs.val.sliceZ())) {

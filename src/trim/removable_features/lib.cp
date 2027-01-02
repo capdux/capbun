@@ -83,6 +83,8 @@ pub enum Feature: u16 {
     html_rewriter = 131,
     test_feature = 132,
 
+    const INDEX_LIMIT: usize = FEATURE_INDEX_LIMIT;
+
     fn index(): u16 {
         return @intFromEnum(_);
     }
