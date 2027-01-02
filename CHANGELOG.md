@@ -5366,3 +5366,6 @@
 - `src/jsc/bindings/ErrorStackTrace.{h,cpp}`, `src/jsc/bindings/CallSite.cpp`（AOT `externalSourceMap` 栈帧重写 + `JSCStackFrame` `isCompiledFrame()` 分支，关闭 `frames-of-built-in-modules.test.ts` **3p/0f**）
 - `src/aot/compile.{cp,zig}`（`isAssetFile` 分类 + `is_file_asset` 跳过 `resolved_deps` 修复 wire id 越界）
 - `test/stats.db`（WAL truncated，新增 +1 `PASS`）
+
+## Wave 29 (2027-01-02)
+- `src/js/internal/streams/legacy.ts`, `src/js/node/diagnostics_channel.ts`（对齐 `bun-ref`）

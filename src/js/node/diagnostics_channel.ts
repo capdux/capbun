@@ -88,22 +88,58 @@ function maybeMarkInactive(channel) {
   }
 }
 
-function defaultTransform(data) {
-  return data;
+const kNoScopes: any[] = [];
+
+// Node throws without withScope(). dd-trace up to 5.35 binds an object of its own that lacks it.
+function enterStore(store, context) {
+  if (store.withScope) return store.withScope(context);
+  const previous = store.getStore();
+  store.enterWith(context);
+  return { [Symbol.dispose]: () => store.enterWith(previous) };
 }
 
-function wrapStoreRun(store, data, next, transform = defaultTransform) {
-  return () => {
-    let context;
-    try {
-      context = transform(data);
-    } catch (err) {
-      process.nextTick(() => reportError(err));
-      return next();
+function enterBoundStores(stores, data, scopes) {
+  for (const entry of stores.entries()) {
+    const store = entry[0];
+    const transform = entry[1];
+    let context = data;
+    if (transform) {
+      try {
+        context = transform(data);
+      } catch (err) {
+        process.nextTick(() => reportError(err));
+        continue;
+      }
     }
+    ArrayPrototypePush.$call(scopes, enterStore(store, context));
+  }
+}
 
-    return store.run(context, next);
-  };
+/** Enters the stores and publishes. If that throws, no store stays entered. */
+function enterStores(channel, data) {
+  const stores = channel._stores;
+  const scopes = stores?.size ? [] : kNoScopes;
+  try {
+    if (scopes !== kNoScopes) enterBoundStores(stores, data, scopes);
+    channel.publish(data);
+  } catch (err) {
+    exitStores(scopes, true, err);
+  }
+  return scopes;
+}
+
+/** Throws `error` if `failed`, together with whatever the scopes throw. */
+function exitStores(scopes, failed, error?) {
+  for (let i = scopes.length - 1; i >= 0; i--) {
+    try {
+      scopes[i]?.[Symbol.dispose]();
+    } catch (thrown) {
+      error = failed ? new SuppressedError(thrown, error, "An error was suppressed during disposal.") : thrown;
+      failed = true;
+    }
+  }
+
+  if (failed) throw error;
 }
 
 class ActiveChannel {
@@ -169,48 +205,24 @@ class ActiveChannel {
   }
 
   runStores(data, fn, thisArg, ...args) {
-    let run = () => {
-      this.publish(data);
-      return fn.$apply(thisArg, args);
-    };
-
-    for (const entry of this._stores.entries()) {
-      const store = entry[0];
-      const transform = entry[1];
-      run = wrapStoreRun(store, data, run, transform);
+    const scopes = enterStores(this, data);
+    let result;
+    try {
+      result = fn.$apply(thisArg, args);
+    } catch (err) {
+      exitStores(scopes, true, err);
     }
-
-    return run();
+    exitStores(scopes, false);
+    return result;
   }
 
   withStoreScope(data) {
-    const saved: Array<[any, any]> = [];
-    for (const entry of this._stores.entries()) {
-      const store = entry[0];
-      const transform = entry[1] ?? defaultTransform;
-      const prev = store.getStore();
-      let context;
-      let shouldEnter = true;
-      try {
-        context = transform(data);
-      } catch (err) {
-        shouldEnter = false;
-        process.nextTick(() => reportError(err));
-      }
-      if (shouldEnter) {
-        saved.push([store, prev]);
-        store.enterWith(context);
-      }
-    }
-    let disposed = false;
+    let scopes = enterStores(this, data);
     return {
       [Symbol.dispose]() {
-        if (disposed) return;
-        disposed = true;
-        for (let i = saved.length - 1; i >= 0; i--) {
-          const [store, prev] = saved[i];
-          store.enterWith(prev);
-        }
+        const current = scopes;
+        scopes = kNoScopes;
+        exitStores(current, false);
       },
     };
   }
@@ -504,30 +516,43 @@ class BoundedChannel {
   }
 
   withScope(context = {}) {
+    if (!this.hasSubscribers) {
+      return {
+        [Symbol.dispose]() {},
+      };
+    }
     const { start, end } = this;
-    const storeScope = start.withStoreScope(context);
-    start.publish(context);
+    let storeScope = start.withStoreScope(context);
     let disposed = false;
     return {
       [Symbol.dispose]() {
         if (disposed) return;
         disposed = true;
+        const current = storeScope;
+        storeScope = undefined;
+        let failed = false;
+        let error;
         try {
           end.publish(context);
-        } finally {
-          storeScope[Symbol.dispose]();
+        } catch (err) {
+          failed = true;
+          error = err;
         }
+        exitStores(current ? [current] : kNoScopes, failed, error);
       },
     };
   }
 
   run(context = {}, fn, thisArg, ...args) {
     const scope = this.withScope(context);
+    let result;
     try {
-      return fn.$apply(thisArg, args);
-    } finally {
-      scope[Symbol.dispose]();
+      result = fn.$apply(thisArg, args);
+    } catch (err) {
+      exitStores([scope], true, err);
     }
+    scope[Symbol.dispose]();
+    return result;
   }
 }
 

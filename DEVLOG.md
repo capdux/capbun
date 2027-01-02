@@ -4023,3 +4023,6 @@
 ## Wave 26–27 (2027-01-02)
 - `ErrorStackTrace.{h,cpp}` 与 `CallSite.cpp` 移植 AOT `externalSourceMapFileURL` / `externalSourceMapDisplayPath` 与 `JSCStackFrame::JSCStackFrame` 中的 `frame.isCompiledFrame()` 分支，使 `error.stack`、`Bun.inspect(error)`、`Error.prepareStackTrace` 三种格式全部通过 `frames-of-built-in-modules.test.ts`（**3p/0f**）。
 - `compile.cp` 区分入口点与非入口点未知扩展名资产，并在 `discoverVisitDFS` 中对 `is_file_asset` 跳过 `resolved_deps` 写入，消除 `entry-points-that-are-not-text.test.ts` 的 wire id 越界。
+
+## Wave 29 (2027-01-02)
+- `src/js/internal/streams/legacy.ts` 缓存 `emitter._events` 并改为不可变数组拷贝；`src/js/node/diagnostics_channel.ts` 以 `enterStore` / `enterStores` / `exitStores` 替代 `wrapStoreRun`（支持 `store.withScope` 与 `SuppressedError`）。
