@@ -140,6 +140,7 @@ public:
     Bun::JSCTaskScheduler deferredWorkTimer;
     Bun::StrongRootBlockNode* strongRootBlockHead { nullptr };
     JSC::Structure* strongRootBlockStructure { nullptr };
+    JSC::JSGlobalObject* testEnvironmentRealm { nullptr };
 
     // Backing storage for Bun::IsolatedModuleCache (see IsolatedModuleCache.h).
     // All access should go through that class. Stored as the JSC base type to

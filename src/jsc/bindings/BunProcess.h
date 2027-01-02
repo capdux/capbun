@@ -135,6 +135,9 @@ public:
 
 bool isSignalName(WTF::String input);
 JSC_DECLARE_HOST_FUNCTION(Process_functionDlopen);
+
+// Routes its argument onto the uncaught-exception path. Used, via $newCppFunction, by src/js.
+JSC_DECLARE_HOST_FUNCTION(jsFunctionReportUncaughtException);
 JSC_DECLARE_HOST_FUNCTION(jsFunctionIsStandardStream);
 JSC_DECLARE_HOST_FUNCTION(jsFunctionMakeProcessInheritFrom);
 JSC_DECLARE_HOST_FUNCTION(jsFunctionRunWhenProcessExits);

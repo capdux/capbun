@@ -1212,7 +1212,7 @@ function attachExternalSocketParser(
       if (req._readableState) req._readableState.autoDestroy = false;
       req.push(null);
       req.complete = true;
-      return 1;
+      return 2;
     }
 
     const createExternalRes = (queuedReq, shouldKeepAlive) => {
@@ -1420,9 +1420,10 @@ function attachExternalSocketParser(
     if (pendingUpgradeReq && !(ret instanceof Error)) {
       const req = pendingUpgradeReq;
       pendingUpgradeReq = null;
-      const head = ret < buf.length ? buf.subarray(ret) : kEmptyBuffer;
+      const head = typeof ret === "number" && ret >= 0 && ret < buf.length ? buf.subarray(ret) : kEmptyBuffer;
       socket[kUpgraded] = true;
       socket[kRawUpgraded] = true;
+      socket.removeListener("data", boundOnData);
       server.emit("upgrade", req, socket, head);
       return;
     }

@@ -5316,3 +5316,7 @@
 
 ## 2027-01-02 Wave 6–10 (+3 FULL PASS: 3,028 → 3,031 / 4,833)
 - 修改：`vendor/boringssl/include/openssl/ssl.h` (`PSK_MAX_IDENTITY_LEN=256`, `PSK_MAX_PSK_LEN=512`)、`src/js/node/{_http_server,net,tls}.ts`、`src/js/thirdparty/ws.ts`、`src/runtime/webcore/websocket/for_ws.{cp,zig}`、`src/test_runner/{bun_test,Execution,jest,ScopeFunctions}.{cp,zig}`、`src/test_runner/jest.classes.ts`、`src/test_runner/expect/toHaveReturnedWith.{cp,zig}`、`src/cli/{test_command,test/parallel/runner}.{cp,zig}`、`src/jsc/ModuleLoader.{cp,zig}`、`src/aot/emit/ast_lower.{cp,zig}`、`src/js_parser/ast/P.{cp,zig}`、`src/sourcemap_jsc/CodeCoverage.{cp,zig}`、`src/jsc/bindings/{JSEnvironmentVariableMap,JSMockFunction,ViUtils}.cpp`、`test/stats.db`。
+
+## 2027-01-02 Wave 11 (+2 FULL PASS: 3,031 → 3,033 / 4,833)
+- 新增：`src/jsc/bindings/TestEnvironment.{h,cpp}`、`src/js/internal/test/{environment,saved_properties,globals}.ts`。
+- 修改：`src/js/node/_http_server.ts`、`src/js/thirdparty/ws.ts`、`src/jsc/bindings/{BunClientData.h,BunProcess.h}`、`test/stats.db`。

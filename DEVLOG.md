@@ -3954,3 +3954,8 @@
 - **`ws-server-compat-handshake.test.ts` (179/0) & `ws-server-compat-transports.test.ts` (108p/4f)**：`_http_server.ts` 区分 `kRawUpgraded` 与 `'request'` 监听器 `handleUpgrade()` socket、`attachExternalSocket` 透传同包 `head`、upgrade `req` 关闭 `autoDestroy`；`for_ws.cp` Close 回显携带 `ci.reason` 而协议失败不带 reason。
 - **`renegotiation.test.ts` (68/0)**：对齐 BoringSSL `PSK_MAX_IDENTITY_LEN=256` / `PSK_MAX_PSK_LEN=512`（与 `src/js/internal/tls.ts:563-565` 一致），66 个 C/C++ 对象增量重编仅耗时 11s。
 - **`test_command.cp:3105`**：直连 5 个已链接的 `ViUtils__*` / `JSMock__didFinishTestFile` 函数替代未链接的 `vi_utils.cp`。
+
+## 2027-01-02 Wave 11 关键技术总结
+- **`ws-server-compat-transports.test.ts` (112/0)**：`_http_server.ts` 在 `isUpgrade` 分支返回 `2`（`AFTER_HEAD_UPGRADE`），并在 `onData` emit `"upgrade"` 前移除 `boundOnData` 且校验 `ret` 切片 `head`。
+- **`ws-client-compat-send.test.ts` (97/0)**：`ws.ts` 对 `STREAM` 传输层抛错后延迟到 `close` 的已写入回调新增 `written` 标记（正常 close 1000 传 `null`，中止 close 1006 传 `ERR_STREAM_DESTROYED`）。
+- **`TestEnvironment.{h,cpp}` & `internal/test/*`**：1:1 移植并自动收录为 174 个 internal modules，0 报错通过编译与打包。

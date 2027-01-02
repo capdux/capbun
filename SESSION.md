@@ -4674,3 +4674,10 @@
   - `test/js/junit-reporter/junit.test.js` (**39p/0f/0s**，闭合整个 `test/js/junit-reporter/` 目录！)
   - `test/js/node/tls/renegotiation.test.ts` (**68p/0f/0s**，BoringSSL `PSK_MAX_IDENTITY_LEN=256` / `PSK_MAX_PSK_LEN=512`)
 - **大幅收敛**：`ws-compat-shape.test.ts` (`96p/0f/2s`)、`ws-server-compat-transports.test.ts` (`100p/12f → 108p/4f`)、`ws-client-compat-send.test.ts` (`94p/3f → 95p/2f`)、`import-meta-env.test.ts` (`207p/4f`)、`standalone.test.ts` (`38p/1f` 逻辑全绿)。
+
+### Wave 11 批量验收里程碑（+2 FULL PASS：`3,031 → 3,033 / 4,833`，`62.76%`）
+- **新增 +2 PASS**（`test/js/first_party/ws/` 连续收口！）：
+  - `test/js/first_party/ws/ws-server-compat-transports.test.ts` (**112p/0f/1s**)
+  - `test/js/first_party/ws/ws-client-compat-send.test.ts` (**97p/0f/21s**)
+  - 回归验证：`test/js/first_party/ws/ws-server-compat-handshake.test.ts` (**179p/0f/5s**)
+- **同步合入**：`TestEnvironment.{h,cpp}` 与 `src/js/internal/test/{environment,saved_properties,globals}.ts`（174 internal modules 编译打包 0 报错通过，待 `8d54c310` 接线 `--environment`）。

@@ -100,7 +100,7 @@ type Transport = typeof NATIVE_CLIENT | typeof NATIVE_SERVER | typeof STREAM;
 type Data = string | Buffer | ArrayBufferLike | Buffer[] | Blob;
 type SendCallback = (err?: Error | null) => void;
 // A send(), ping() or pong() callback that waits, with the async context of its call. `callback` is unset once it ran.
-type WaitingCallback = { callback: SendCallback | undefined; asyncContext: unknown };
+type WaitingCallback = { callback: SendCallback | undefined; asyncContext: unknown; written?: boolean };
 // Null-prototype literals are written `{ __proto__: null as never }` because TypeScript treats `__proto__` as a key.
 type Dictionary<T> = { [key: string]: T };
 
@@ -1623,7 +1623,9 @@ function settleCallbacks(websocket: WebSocket, failed: boolean, onDone?: () => v
   }
 
   websocket[kCallbacks] = null;
-  runCallbacks(callbacks, 0, failed ? $ERR_STREAM_DESTROYED("write") : null, onDone);
+  const err = failed ? $ERR_STREAM_DESTROYED("write") : null;
+  const keepWrittenNull = failed && websocket[kTransport] === STREAM && websocket._closeCode !== 1006;
+  runCallbacks(callbacks, 0, err, onDone, keepWrittenNull);
 }
 
 // Once the closing handshake is done, uWS keeps writing what is queued but no longer reports a drain. So when the socket
@@ -1632,18 +1634,27 @@ function wroteEverything(websocket: WebSocket): boolean {
   return websocket[kTransport] === NATIVE_SERVER && closedWithAllDataSent(websocket[kSocketHandle]);
 }
 
-function runCallbacks(callbacks: WaitingCallback[], start: number, err: Error | null, onDone?: () => void): void {
+function runCallbacks(
+  callbacks: WaitingCallback[],
+  start: number,
+  err: Error | null,
+  onDone?: () => void,
+  keepWrittenNull?: boolean,
+): void {
   let i = start;
   let threw = false;
   try {
-    for (; i < callbacks.length; i++) runWaitingCallback(callbacks[i], err);
+    for (; i < callbacks.length; i++) {
+      const entry = callbacks[i];
+      runWaitingCallback(entry, keepWrittenNull && entry.written ? null : err);
+    }
   } catch (e) {
     threw = true;
     throw e;
   } finally {
     // One of them threw. In node:stream each write has its own callback, so the rest still run.
     if (threw && ++i < callbacks.length) {
-      process.nextTick(runCallbacks, callbacks, i, err, onDone);
+      process.nextTick(runCallbacks, callbacks, i, err, onDone, keepWrittenNull);
     } else if (onDone) {
       onDone();
     }
@@ -1858,10 +1869,9 @@ function runStreamWrites(
       if (entry.callback === undefined) continue;
       // If a previous callback called terminate()/destroy(), report the stream error instead of null.
       const socket = websocket._socket as ServerSocket | null;
-      const effectiveErr =
-        err == null && (socket === null || socket.destroyed || websocket._readyState >= CLOSING)
-          ? $ERR_STREAM_DESTROYED("write")
-          : err;
+      const aborted =
+        (socket === null || socket.destroyed || websocket._readyState >= CLOSING) && websocket._closeCode === 1006;
+      const effectiveErr = err == null && aborted ? $ERR_STREAM_DESTROYED("write") : err;
       runWaitingCallback(entry, effectiveErr);
     }
   } catch (e) {
@@ -1880,7 +1890,10 @@ function runStreamWrites(
         const cbs = websocket[kCallbacks];
         for (let j = writes.length - 1; j >= i; j--) {
           const w = writes[j];
-          if (w.entry.callback !== undefined) cbs.unshift(w.entry);
+          if (w.entry.callback !== undefined) {
+            if (w.err == null) w.entry.written = true;
+            cbs.unshift(w.entry);
+          }
         }
         flushingStreamWrites.delete(websocket);
       }
