@@ -4031,3 +4031,6 @@
 - 纯 CP 实现 `src/jsc/NodeCompileCache.cp`（0 `zig {}`, 0 `var`, 0 `*anyopaque`），匹配 `ZigSourceProvider.cpp` 的 24B `BUNJSC01` 尾标与 FNV-1a 64-bit 校验。
 - 在 `VirtualMachine.cp`（`reload` 与 `onExitWithOptions`）及 `hot_reloader.cp`（`forceWatchReload` 与 `enqueue`）调用 `NodeCompileCache.flush()`，使 `test/cli/watch/watch.test.ts` 达到 **26p/0f/1s**。
 - 在 `ModuleLoader.cp`（含 line 794）接入 `applyNodeCompileCache`。
+
+## Wave 32 (2027-01-02)
+- 在 `RuntimeTranspilerStore.cp` 异步转译输出路径（使用 `_.path.text` 与 `printer.ctx.getWritten()`）接入 `NodeCompileCache`，使 `NODE_COMPILE_CACHE` 同时缓存导入的 ESM `.ts` 模块，`compile-bytecode-tooling.test.ts` 达到 **5p/0f**。

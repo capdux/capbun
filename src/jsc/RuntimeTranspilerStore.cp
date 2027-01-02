@@ -1,4 +1,5 @@
 // Source: bun-v1.5.0 src/jsc/RuntimeTranspilerStore.rs | Eco: bun-only
+import NodeCompileCache from "./NodeCompileCache.cp";
 import Fs from "../resolver/fs.zig";
 import analyze_transpiled_module from "../bundler/analyze_transpiled_module.zig";
 import node_fallbacks from "../resolver/node_fallbacks.zig";
@@ -629,6 +630,21 @@ pub struct TranspilerJobInternal {
             dumpSource(_.vm, specifier, &printer);
         }
 
+        let cached_bc_ptr: ([*]u8)? = null;
+        let cached_bc_len: usize = 0;
+        if (NodeCompileCache.isEnabled()) {
+            const written_slice = printer.ctx.getWritten();
+            const file_path = _.path.text;
+            if (file_path.len > 0 && written_slice.len > 0 && !strings.hasPrefixComptime(file_path, "node:") && !strings.hasPrefixComptime(file_path, "bun:")) {
+                if (cached_bc := NodeCompileCache.maybeLoad(file_path, written_slice, is_commonjs_module)) {
+                    cached_bc_ptr = cached_bc.ptr;
+                    cached_bc_len = cached_bc.len;
+                } else {
+                    NodeCompileCache.generateAndQueue(file_path, written_slice, is_commonjs_module);
+                }
+            }
+        }
+
         const source_code = brk: {
             const written = printer.ctx.getWritten();
 
@@ -655,6 +671,8 @@ pub struct TranspilerJobInternal {
             .allocator = null,
             .source_code = source_code,
             .is_commonjs_module = is_commonjs_module,
+            .bytecode_cache = cached_bc_ptr,
+            .bytecode_cache_size = cached_bc_len,
             .module_info = deserialized_module_info,
             .tag = _.resolved_source.tag,
         };

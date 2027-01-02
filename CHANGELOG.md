@@ -5375,3 +5375,7 @@
 - `src/bun_core/env_var.{cp,zig}`（新增 `NODE_COMPILE_CACHE` / `NODE_COMPILE_CACHE_PORTABLE`）
 - `src/jsc/VirtualMachine.{cp,zig}`, `src/jsc/hot_reloader.{cp,zig}`, `src/jsc/ModuleLoader.{cp,zig}`（接入 `NodeCompileCache` 与 `watch` reload / exit flush，关闭 `watch.test.ts` **26p/0f/1s**）
 - `test/stats.db`（WAL truncated，新增 +1 `PASS`）
+
+## Wave 32 (2027-01-02) — `3,067 → 3,068 PASS` (+1 FULL PASS)
+- `src/jsc/RuntimeTranspilerStore.{cp,zig}`（接入 `NodeCompileCache.maybeLoad` / `generateAndQueue`，关闭 `compile-bytecode-tooling.test.ts` **5p/0f**）
+- `test/stats.db`（WAL truncated，新增 +1 `PASS`）

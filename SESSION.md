@@ -4822,3 +4822,9 @@
   - `test/cli/watch/watch.test.ts` (**26p/0f/1s**, `42.3s` — `FAIL` → `PASS`！纯 CP `NodeCompileCache` 落地并接入 `hot_reloader.cp` 两次 `reloadProcess`！)
 - **进展**: `compile-bytecode-tooling.test.ts` 已落盘入口 `.jsc`（`2` 条目，仅差 `RuntimeTranspilerStore.cp:654` 异步转译路径缓存 `./b.ts`/`./c.ts` 即可 **> 3** FULL PASS）。
 - **最新统计 (`test/stats.db`, `version='1.5.0'`)**: `PASS 3,067` / `FAIL 172` / `TIMEOUT 24` / `FROZEN_WEBKIT 1,143` / `FROZEN_UNIMPLEMENTED 410` / `FROZEN_DEP 14` / `FROZEN_ENV 3`（合计 `4,833`，通过率 **63.46%**）。
+
+### Wave 32 阶段性提交 (`3,067 → 3,068 PASS`, **+1 FULL PASS**)
+- **时间**: `2027-01-02T22:17:50+11:00`
+- **新增通过 (1)**:
+  - `test/cli/inspect/compile-bytecode-tooling.test.ts` (**5p/0f/0s**, `20.3s` — `FAIL` → `PASS`！`RuntimeTranspilerStore.cp` 接入 `NodeCompileCache`，异步转译的 ESM `.ts` 全部落盘！)
+- **最新统计 (`test/stats.db`, `version='1.5.0'`)**: `PASS 3,068` / `FAIL 171` / `TIMEOUT 24` / `FROZEN_WEBKIT 1,143` / `FROZEN_UNIMPLEMENTED 410` / `FROZEN_DEP 14` / `FROZEN_ENV 3`（合计 `4,833`，通过率 **63.48%**）。
